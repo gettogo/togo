@@ -40,12 +40,27 @@ public struct HarnessDescriptor: Codable, Hashable, Sendable {
         public var name: String
         public var harnessVersion: String
         public var revision: Int
+        public var untested: Bool
 
-        public init(id: String, name: String, harnessVersion: String, revision: Int) {
+        private enum CodingKeys: String, CodingKey {
+            case id, name, harnessVersion, revision, untested
+        }
+
+        public init(id: String, name: String, harnessVersion: String, revision: Int, untested: Bool = false) {
             self.id = id
             self.name = name
             self.harnessVersion = harnessVersion
             self.revision = revision
+            self.untested = untested
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            name = try container.decode(String.self, forKey: .name)
+            harnessVersion = try container.decode(String.self, forKey: .harnessVersion)
+            revision = try container.decode(Int.self, forKey: .revision)
+            untested = try container.decodeIfPresent(Bool.self, forKey: .untested) ?? false
         }
     }
 

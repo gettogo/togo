@@ -237,14 +237,20 @@ struct WorkspaceTitle: Equatable {
     var subtitle: String
     /// The bib, status, agent, machine and link (or the passing message), for the session menu.
     var detail: String
+    /// The helper's agent version, for the session menu.
+    let agentDetails: String?
     /// Why the link fell back from the transport asked for, for the session menu.
     var fallback: String?
 
     /// `brief`: the subtitle is the bib and status only, for a compact bar, where a longer one
     /// pushes the bar's items into an overflow menu.
-    init(tab: WorkspaceTab, row: SessionRow?, machine: String?, message: String?, glance: String? = nil, brief: Bool = false) {
+    init(
+        tab: WorkspaceTab, row: SessionRow?, machine: String?, message: String?, glance: String? = nil, brief: Bool = false,
+        adapter: HarnessDescriptor.Adapter? = nil
+    ) {
         let name = row.map { $0.name.isEmpty ? $0.agentName : $0.name } ?? tab.title
         title = name
+        agentDetails = WorkspaceCopy.agentDetails(adapter)
         let link = tab.link
         if case .live(let transport, let note?) = link {
             fallback = WorkspaceCopy.fallback(transport: transport, note: note)

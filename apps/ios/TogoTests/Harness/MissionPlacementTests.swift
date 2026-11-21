@@ -108,6 +108,23 @@ struct MissionPlacementTests {
         #expect(message.subtitle == "Copied")
     }
 
+    @Test(arguments: [false, true])
+    func theAgentVersionAppearsOnlyInTheSessionDetails(compact: Bool) {
+        let tab = WorkspaceTab(hostID: Samples.studio, sessionID: "s-01", bib: "01", title: "api", link: .connecting)
+        let adapter = HarnessDescriptor.Adapter(id: "omp", name: "OMP", harnessVersion: "20.0.1", revision: 1, untested: true)
+        let untested = WorkspaceTitle(tab: tab, row: nil, machine: "Studio", message: nil, brief: compact, adapter: adapter)
+        var testedAdapter = adapter
+        testedAdapter.untested = false
+        let tested = WorkspaceTitle(tab: tab, row: nil, machine: "Studio", message: nil, brief: compact, adapter: testedAdapter)
+        let absent = WorkspaceTitle(tab: tab, row: nil, machine: "Studio", message: nil, brief: compact)
+
+        #expect(untested.agentDetails == "OMP 20.0.1, newer than this helper was tested with")
+        #expect(tested.agentDetails == "OMP 20.0.1")
+        #expect(absent.agentDetails == nil)
+        #expect(untested.subtitle == absent.subtitle)
+        #expect(untested.detail == absent.detail)
+    }
+
     // MARK: Long press
 
     @Test func theLongPressOffersOnlyWhatTheSessionCanDoNow() {
