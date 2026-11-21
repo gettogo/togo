@@ -19,6 +19,48 @@ type asker interface {
 	CloseDesk(requestID string)
 }
 
+// phoneCloser is an asker that can close a request as answered on the
+// phone. The approvals store implements it.
+type phoneCloser interface {
+	ClosePhone(requestID string)
+}
+
+// closeOffer closes a question's offered ask: as the phone's answer when
+// the phone gave it, otherwise as the desk's.
+func closeOffer(ask asker, req string, byPhone bool) {
+	if pc, ok := ask.(phoneCloser); ok && byPhone {
+		pc.ClosePhone(req)
+		return
+	}
+	ask.CloseDesk(req)
+}
+
+// byPhone runs an answer the phone sends to question item target through
+// the agent's dialog or hook, then settles the ask offered for it as
+// answered on the phone: the agent's own record of the answer would
+// otherwise close it as the desk's.
+func (e *Engine) byPhone(s *sess, target string, answer func() (harness.ActionResult, error)) (harness.ActionResult, error) {
+	s.mu.Lock()
+	if s.needs.phone == nil {
+		s.needs.phone = map[string]bool{}
+	}
+	s.needs.phone[target] = true
+	s.mu.Unlock()
+	res, err := answer()
+	s.mu.Lock()
+	delete(s.needs.phone, target)
+	req := ""
+	if err == nil && res.Result == harness.ResultApplied {
+		req = s.needs.asked[target]
+		delete(s.needs.asked, target)
+	}
+	s.mu.Unlock()
+	if ask, ok := e.cfg.Approvals.(asker); ok && req != "" {
+		closeOffer(ask, req, true)
+	}
+	return res, err
+}
+
 // offerGrace is how long an open question waits for the pane watcher to
 // find its dialog on screen before the engine offers it as an ask of its
 // own. A prompt the watcher finds is the real dialog, answered with keys,
@@ -60,7 +102,7 @@ func (s *sess) offerLocked(it harness.Item) {
 		if offered {
 			delete(n.asked, it.ID)
 			if req != "" {
-				go ask.CloseDesk(req)
+				go closeOffer(ask, req, n.phone[it.ID])
 			}
 		}
 		return

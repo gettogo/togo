@@ -34,15 +34,24 @@ func (s *Store) AnswerChoice(ctx context.Context, sessionID string, answers []As
 // pane lock is held, so an answer that waited behind another one is not
 // typed into a follow-up dialog asking the same; and a form's answer is
 // taken only once open turns false (the agent recorded it).
-func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers []AskAnswer, open func() bool) error {
-	held, release, err := panelock.Acquire(ctx, sessionID)
-	if err != nil {
+func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers []AskAnswer, open func() bool) (err error) {
+	held, release, aerr := panelock.Acquire(ctx, sessionID)
+	if aerr != nil {
 		return &AskError{"The terminal is busy with another answer or prompt; nothing was typed. Try again"}
 	}
 	defer release()
 	if open != nil && !open() {
 		return &AskError{"The question was already answered"}
 	}
+	// Only the request of the prompt on screen now is the phone's to
+	// settle; a form waits for omp's record after the pane is given back,
+	// and what the watcher opens meanwhile is not touched.
+	req := s.screenRequestFor(held, sessionID)
+	defer func() {
+		if err == nil && req != "" {
+			s.ClosePhone(req)
+		}
+	}()
 	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen()}
 	if d.form() {
 		fd, err := s.answerForm(held, sessionID, answers)
