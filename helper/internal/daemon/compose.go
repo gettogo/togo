@@ -178,6 +178,7 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	c.Sender.Remind = &push.Reminders{
 		After:   func() time.Duration { return time.Duration(c.Notify.Get().RemindMinutes) * time.Minute },
 		Pending: c.approvalPending,
+		Expiry:  c.approvalExpiry,
 	}
 	c.Will = &push.WillKeeper{Hub: c.Hub, Devices: c.Push.Devices(), Keys: c.Push.HostKeys, Muted: c.Sender.Muted, Logf: logf,
 		Sessions: func(ctx context.Context) ([]session.Session, error) {
@@ -469,6 +470,17 @@ func (c *Components) approvalPending(requestID string) bool {
 		}
 	}
 	return false
+}
+
+// approvalExpiry reports when a pending request stops taking answers: the
+// time of its latest renewal, not of its first push.
+func (c *Components) approvalExpiry(requestID string) (time.Time, bool) {
+	for _, a := range c.Approvals.Pending("") {
+		if a.RequestID == requestID && a.ExpiresAt != nil {
+			return *a.ExpiresAt, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // ownScreens keeps the watcher from reporting, as the program asking for

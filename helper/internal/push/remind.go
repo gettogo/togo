@@ -17,6 +17,10 @@ type Reminders struct {
 	After func() time.Duration
 	// Pending reports whether the request is still waiting for an answer.
 	Pending func(requestID string) bool
+	// Expiry reports when the request stops taking answers now, which a
+	// renewed request has moved on from the time its first push carried; nil,
+	// or false, keeps the first push's time.
+	Expiry func(requestID string) (time.Time, bool)
 	// Deliver sends the reminder.
 	Deliver func(context.Context, Message)
 	// Now stamps the reminder; nil means time.Now.
@@ -161,6 +165,11 @@ func (r *Reminders) fire(t *reminder) {
 	}
 	m := t.msg
 	m.Plaintext.Reminder = true
+	if r.Expiry != nil {
+		if exp, ok := r.Expiry(t.id); ok {
+			m.Plaintext.Expires = exp.Unix()
+		}
+	}
 	m.Plaintext.TS = r.now().UnixMilli()
 	r.Deliver(context.Background(), m)
 }
