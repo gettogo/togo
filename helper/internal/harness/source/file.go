@@ -118,7 +118,7 @@ func (f File) Watch(ctx context.Context, s harness.SourceSpec, env harness.Env, 
 			return err
 		}
 		t := &tail{path: p, name: s.Name, header: fs.Header, replay: true, lines: lines}
-		return pollWatch(ctx, func() []string { return fileTargets(p) }, func(bool) error { return t.poll(emit) })
+		return pollWatch(ctx, pacedTargets(func() []string { return fileTargets(p) }, tuningOf(ctx).glob, tuningOf(ctx).scanned, nil), func(bool) error { return t.poll(emit) })
 	}
 	if fs.Exclusive {
 		return watchGlobExclusive(ctx, s.Name, fs.Glob, fs.Header, env, emit)
@@ -150,13 +150,14 @@ func watchGlob(ctx context.Context, name, pattern, header string, whole bool, en
 	tails := map[string]*tail{}
 	var lastGlob time.Time
 	every := tuningOf(ctx).glob
-	targets := func() []string {
-		out := globTargets(pattern, env)
+	tu := tuningOf(ctx)
+	targets := pacedTargets(func() []string { return globTargets(pattern, env) }, every, tu.scanned, func() []string {
+		out := make([]string, 0, len(tails))
 		for p := range tails {
 			out = append(out, p)
 		}
 		return out
-	}
+	})
 	return pollWatch(ctx, targets, func(structural bool) error {
 		if structural || time.Since(lastGlob) >= every || len(tails) == 0 {
 			lastGlob = time.Now()
@@ -320,7 +321,8 @@ func lineRecord(b []byte) json.RawMessage {
 func watchWhole(ctx context.Context, name string, fs spec.File, format string, env harness.Env, emit func(harness.Record)) error {
 	var last time.Time
 	var lastSize int64 = -1
-	targets := func() []string {
+	tu := tuningOf(ctx)
+	targets := pacedTargets(func() []string {
 		if fs.Glob != "" {
 			return globTargets(fs.Glob, env)
 		}
@@ -328,7 +330,7 @@ func watchWhole(ctx context.Context, name string, fs spec.File, format string, e
 			return fileTargets(p)
 		}
 		return nil
-	}
+	}, tu.glob, tu.scanned, nil)
 	return pollWatch(ctx, targets, func(bool) error {
 		var p string
 		if fs.Glob != "" {

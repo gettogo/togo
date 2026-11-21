@@ -117,13 +117,14 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	defer unregisterWatch(pattern, id, me, tails)
 	var lastGlob time.Time
 	every := tuningOf(ctx).glob
-	targets := func() []string {
-		out := globTargets(pattern, env)
+	tu := tuningOf(ctx)
+	targets := pacedTargets(func() []string { return globTargets(pattern, env) }, every, tu.scanned, func() []string {
+		out := make([]string, 0, len(tails))
 		for p := range tails {
 			out = append(out, p)
 		}
 		return out
-	}
+	})
 	return pollWatch(ctx, targets, func(bool) error {
 		// Asking who holds files costs a process listing, so with a process
 		// view the look-around is paced even while the session has no file.
@@ -444,7 +445,7 @@ func followNamed(ctx context.Context, name, pattern, header string, env harness.
 	}
 	saveFollow(env, p)
 	t := &tail{path: p, name: name, header: header, replay: true}
-	return pollWatch(ctx, func() []string { return fileTargets(p) }, func(bool) error {
+	return pollWatch(ctx, pacedTargets(func() []string { return fileTargets(p) }, tuningOf(ctx).glob, tuningOf(ctx).scanned, nil), func(bool) error {
 		if err := t.poll(emit); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

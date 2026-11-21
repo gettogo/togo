@@ -56,6 +56,7 @@ var Notify = true
 type tuning struct {
 	poll, glob time.Duration
 	open       func() (watcher, error)
+	scanned    func() // called each time a folder scan runs (tests count it)
 }
 
 type tuneKey struct{}
@@ -73,7 +74,7 @@ func tuningOf(ctx context.Context) tuning {
 		t.glob = globEvery
 	}
 	if t.open == nil {
-		t.open = newPlatformWatcher
+		t.open = sharedHub.attach
 		if !Notify {
 			t.open = func() (watcher, error) { return nil, errNoWatcher }
 		}
@@ -85,10 +86,11 @@ var noWatcherLog sync.Once
 
 // pollWatch runs step until ctx ends: at once, on every timed look
 // (PollEvery) and shortly after a change in what targets names. step is
-// told whether the change was structural. With targets nil, or when the
+// told whether the change was structural, and so is targets, which names
+// what to watch: it need not look at the disk again after a plain write. With targets nil, or when the
 // watcher cannot be had, only the timed look runs. Nothing here holds a
 // lock while it waits.
-func pollWatch(ctx context.Context, targets func() []string, step func(structural bool) error) error {
+func pollWatch(ctx context.Context, targets func(structural bool) []string, step func(structural bool) error) error {
 	tu := tuningOf(ctx)
 	var w watcher
 	if targets != nil {
@@ -110,10 +112,11 @@ func pollWatch(ctx context.Context, targets func() []string, step func(structura
 		if err := step(structural); err != nil {
 			return err
 		}
+		look := structural
 		structural = false
 		var wake <-chan struct{}
 		if w != nil {
-			changed, err := w.Set(targets())
+			changed, err := w.Set(targets(look))
 			switch {
 			case err != nil:
 				fellBack(err, tu.poll)
@@ -160,6 +163,30 @@ func fellBack(err error, every time.Duration) {
 	})
 }
 
+// pacedTargets wraps a function that scans the disk for what to watch. It
+// runs it on the first call, after a structural change and every `every`,
+// and otherwise returns the last answer, so a stream of writes to a known
+// file costs no folder scan. extra is added fresh to every answer.
+func pacedTargets(scan func() []string, every time.Duration, scanned func(), extra func() []string) func(bool) []string {
+	var last []string
+	var at time.Time
+	return func(structural bool) []string {
+		if last == nil || structural || time.Since(at) >= every {
+			last, at = scan(), time.Now()
+			if last == nil {
+				last = []string{}
+			}
+			if scanned != nil {
+				scanned()
+			}
+		}
+		if extra == nil {
+			return last
+		}
+		return append(append([]string(nil), last...), extra()...)
+	}
+}
+
 // nearestDir is the closest existing folder at or above dir.
 func nearestDir(dir string) string {
 	for {
@@ -196,7 +223,7 @@ func globTargets(pattern string, env harness.Env) []string {
 	out := []string{nearestDir(filepath.Dir(dir[:i] + "x"))}
 	ds, _ := filepath.Glob(dir)
 	for _, d := range ds {
-		if len(out) > maxGlobDirs {
+		if len(out) >= maxGlobDirs {
 			break
 		}
 		if st, err := os.Stat(d); err == nil && st.IsDir() {

@@ -218,7 +218,7 @@ func TestWatchBurstIsCoalesced(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = pollWatch(ctx, func() []string { return nil }, func(bool) error { steps.Add(1); return nil })
+		_ = pollWatch(ctx, func(bool) []string { return nil }, func(bool) error { steps.Add(1); return nil })
 	}()
 	for i := 0; i < 1000; i++ {
 		select {
@@ -248,17 +248,17 @@ func openFDs(t *testing.T) int {
 
 func TestWatchLeavesNothingBehind(t *testing.T) {
 	env, d := tmpEnv(t)
-	for i := 0; i < 5; i++ {
-		appendLine(t, filepath.Join(d, "f"+string(rune('a'+i))+".jsonl"), `{"n":1}`)
-	}
+	appendLine(t, filepath.Join(d, "fa.jsonl"), `{"n":1}`)
 	runtime.GC()
 	fds, gos := openFDs(t), runtime.NumGoroutine()
 	for i := 0; i < 5; i++ {
 		f, stop := follow(t, globSpec(filepath.Join(d, "*.jsonl")), env, realWatcher())
-		f.next(t, time.Now())
-		appendLine(t, filepath.Join(d, "fa.jsonl"), `{"n":2}`)
-		f.next(t, time.Now())
-		stop()
+		func() {
+			defer stop()
+			f.next(t, time.Now())
+			appendLine(t, filepath.Join(d, "fa.jsonl"), `{"n":2}`)
+			f.next(t, time.Now())
+		}()
 	}
 	deadline := time.Now().Add(ceiling)
 	for {
@@ -269,5 +269,192 @@ func TestWatchLeavesNothingBehind(t *testing.T) {
 			t.Fatalf("descriptors %d -> %d, goroutines %d -> %d", fds, openFDs(t), gos, runtime.NumGoroutine())
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// fakeKernel records the set the hub gives it.
+type fakeKernel struct {
+	set    map[string]bool
+	closed bool
+	notify func(fsEvent)
+}
+
+func (f *fakeKernel) Set(paths []string) (bool, error) {
+	f.set = map[string]bool{}
+	for _, p := range paths {
+		f.set[p] = true
+	}
+	return true, nil
+}
+func (f *fakeKernel) Close() error { f.closed = true; return nil }
+
+func newFakeHub() (*hub, *[]*fakeKernel) {
+	var made []*fakeKernel
+	h := &hub{open: func(n func(fsEvent)) (kernel, error) {
+		k := &fakeKernel{notify: n}
+		made = append(made, k)
+		return k, nil
+	}}
+	return h, &made
+}
+
+func woken(w watcher) bool {
+	select {
+	case <-w.Wake():
+		return true
+	default:
+		return false
+	}
+}
+
+func TestHubSharesOneKernelAndKeepsWatchesWhileInterested(t *testing.T) {
+	h, made := newFakeHub()
+	a, _ := h.attach()
+	b, _ := h.attach()
+	if len(*made) != 1 {
+		t.Fatalf("%d kernel watchers for two followers", len(*made))
+	}
+	k := (*made)[0]
+	a.Set([]string{"/d", "/d/x", "/d/y"})
+	b.Set([]string{"/d", "/d/x"})
+	if len(k.set) != 3 {
+		t.Fatalf("set %v", k.set)
+	}
+	// A write to /d/x wakes both, one to /d/y only a.
+	k.notify(fsEvent{path: "/d", name: "x"})
+	if !woken(a) || !woken(b) {
+		t.Fatal("a follower of /d/x was not woken")
+	}
+	k.notify(fsEvent{path: "/d", name: "y"})
+	if woken(b) {
+		t.Fatal("follower of /d/x woken by a write to /d/y")
+	}
+	if !woken(a) {
+		t.Fatal("follower of /d/y not woken")
+	}
+	// a leaves: only b's interest stays, and the watcher with it.
+	a.Close()
+	if len(k.set) != 2 || !k.set["/d/x"] || k.closed {
+		t.Fatalf("after a closed: %v closed=%v", k.set, k.closed)
+	}
+	if _, err := a.Set([]string{"/d"}); err == nil {
+		t.Fatal("a closed follower can still set watches")
+	}
+	b.Close()
+	if !k.closed {
+		t.Fatal("kernel watcher left open after the last follower")
+	}
+	c, err := h.attach() // the next follower gets a fresh one
+	if err != nil || len(*made) != 2 {
+		t.Fatalf("attach after close: %v, %d made", err, len(*made))
+	}
+	c.Close()
+}
+
+func TestHubStructuralChangeReachesFolderWatchers(t *testing.T) {
+	h, made := newFakeHub()
+	a, _ := h.attach()
+	a.Set([]string{"/d"})
+	(*made)[0].notify(fsEvent{path: "/d", name: "new", structural: true})
+	if !woken(a) || !a.Structural() || a.Structural() {
+		t.Fatal("structural flag must be set once and cleared by reading")
+	}
+	(*made)[0].notify(fsEvent{path: "/d", name: "new"}) // a plain write in the folder
+	if woken(a) {
+		t.Fatal("a plain write to an unknown file woke a folder follower")
+	}
+	a.Close()
+}
+
+func TestWatchTwoFollowersOneFile(t *testing.T) {
+	env, d := tmpEnv(t)
+	p := filepath.Join(d, "a.jsonl")
+	appendLine(t, p, `{"n":1}`)
+	fds := openFDs(t)
+	f1, stop1 := follow(t, pathSpec(p), env, realWatcher())
+	f2, stop2 := follow(t, pathSpec(p), env, realWatcher())
+	f1.next(t, time.Now())
+	f2.next(t, time.Now())
+	start := time.Now()
+	appendLine(t, p, `{"n":2}`)
+	for _, f := range []feed{f1, f2} {
+		if got := f.next(t, start); got > notified {
+			t.Fatalf("took %s", got)
+		}
+	}
+	stop1()
+	start = time.Now()
+	appendLine(t, p, `{"n":3}`)
+	if got := f2.next(t, start); got > notified {
+		t.Fatalf("second follower after the first left: %s", got)
+	}
+	stop2()
+	deadline := time.Now().Add(ceiling)
+	for {
+		sharedHub.mu.Lock()
+		idle := sharedHub.k == nil
+		sharedHub.mu.Unlock()
+		if idle && openFDs(t) <= fds {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("kernel watcher idle=%v, descriptors %d -> %d", idle, fds, openFDs(t))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestWatchWritesDoNotRescanFolder(t *testing.T) {
+	env, d := tmpEnv(t)
+	p := filepath.Join(d, "a.jsonl")
+	appendLine(t, p, `{"n":0}`)
+	var scans atomic.Int32
+	tu := realWatcher()
+	tu.scanned = func() { scans.Add(1) }
+	f, stop := follow(t, globSpec(filepath.Join(d, "*.jsonl")), env, tu)
+	defer stop()
+	f.next(t, time.Now())
+	for i := 0; i < 5; i++ { // the start-up looks (a new watch is looked at again) are over
+		appendLine(t, p, `{"n":1}`)
+		f.next(t, time.Now())
+	}
+	before := scans.Load()
+	if before == 0 {
+		t.Fatal("the scan hook never ran")
+	}
+	for i := 0; i < 30; i++ {
+		appendLine(t, p, `{"n":2}`)
+		f.next(t, time.Now())
+	}
+	if got := scans.Load(); got != before {
+		t.Fatalf("%d folder scans for 30 writes to a known file", got-before)
+	}
+	// A new file is structural: it is scanned for and found.
+	b := filepath.Join(d, "b.jsonl")
+	appendLine(t, b, `{"n":3}`)
+	for got := (harness.Record{}); got.File != b; {
+		select {
+		case got = <-f.ch: // records of a.jsonl may still be queued
+		case <-time.After(ceiling):
+			t.Fatal("the new file was not followed")
+		}
+	}
+	// The record is emitted inside the look, a moment before the scan.
+	for deadline := time.Now().Add(ceiling); scans.Load() == before; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a new file did not cause a scan")
+		}
+	}
+}
+
+func TestGlobTargetsFolderLimit(t *testing.T) {
+	env, d := tmpEnv(t)
+	for i := 0; i < maxGlobDirs+20; i++ {
+		if err := os.Mkdir(filepath.Join(d, "d"+string(rune('a'+i/26))+string(rune('a'+i%26))), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(globTargets(filepath.Join(d, "*", "x.jsonl"), env)); got != maxGlobDirs {
+		t.Fatalf("%d folders watched, want %d", got, maxGlobDirs)
 	}
 }

@@ -5,8 +5,8 @@ package source
 import (
 	"errors"
 	"os"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -20,20 +20,20 @@ const inotifyStructural = unix.IN_CREATE | unix.IN_DELETE | unix.IN_MOVED_FROM |
 	unix.IN_MOVED_TO | unix.IN_DELETE_SELF | unix.IN_MOVE_SELF | unix.IN_Q_OVERFLOW
 
 // inotifyWatcher watches files and folders with one inotify descriptor. A
-// folder's watch reports writes to the files in it as well.
+// folder's watch reports writes to the files in it as well. It tells the
+// hub, never anything else, what changed.
 type inotifyWatcher struct {
-	f          *os.File // nonblocking, so Close unblocks the reader
-	fd         int
-	mu         sync.Mutex
-	closed     bool
-	wd         map[string]int
-	path       map[int]string
-	wake       chan struct{}
-	structural atomic.Bool
-	done       chan struct{}
+	notify func(fsEvent)
+	f      *os.File // nonblocking, so Close unblocks the reader
+	fd     int
+	mu     sync.Mutex
+	closed bool
+	wd     map[string]int
+	path   map[int]string
+	done   chan struct{}
 }
 
-func newPlatformWatcher() (watcher, error) {
+func newKernel(notify func(fsEvent)) (kernel, error) {
 	fd, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
 	if err != nil {
 		return nil, err
@@ -41,14 +41,11 @@ func newPlatformWatcher() (watcher, error) {
 	w := &inotifyWatcher{
 		f: os.NewFile(uintptr(fd), "inotify"), fd: fd,
 		wd: map[string]int{}, path: map[int]string{},
-		wake: make(chan struct{}, 1), done: make(chan struct{}),
+		notify: notify, done: make(chan struct{}),
 	}
 	go w.loop()
 	return w, nil
 }
-
-func (w *inotifyWatcher) Wake() <-chan struct{} { return w.wake }
-func (w *inotifyWatcher) Structural() bool      { return w.structural.Swap(false) }
 
 func (w *inotifyWatcher) Set(paths []string) (bool, error) {
 	w.mu.Lock()
@@ -96,35 +93,40 @@ func (w *inotifyWatcher) loop() {
 		if err != nil {
 			return
 		}
-		sig, structural := false, false
+		var evs []fsEvent
+		w.mu.Lock()
 		for off := 0; off+unix.SizeofInotifyEvent <= n; {
 			ev := (*unix.InotifyEvent)(unsafe.Pointer(&buf[off]))
-			off += unix.SizeofInotifyEvent + int(ev.Len)
-			sig = true
-			if ev.Mask&inotifyStructural != 0 {
-				structural = true
+			name := ""
+			if ev.Len > 0 {
+				end := min(off+unix.SizeofInotifyEvent+int(ev.Len), n)
+				name = strings.TrimRight(string(buf[off+unix.SizeofInotifyEvent:end]), "\x00")
 			}
+			off += unix.SizeofInotifyEvent + int(ev.Len)
+			structural := ev.Mask&inotifyStructural != 0
+			if ev.Mask&unix.IN_Q_OVERFLOW != 0 {
+				evs = append(evs, fsEvent{structural: true}) // no path: everyone looks
+				continue
+			}
+			p, ok := w.path[int(ev.Wd)]
 			if ev.Mask&(unix.IN_IGNORED|unix.IN_DELETE_SELF|unix.IN_MOVE_SELF) != 0 {
 				w.forget(int(ev.Wd), ev.Mask&unix.IN_IGNORED == 0)
+				structural = true
+			}
+			if ok {
+				evs = append(evs, fsEvent{path: p, name: name, structural: structural})
 			}
 		}
-		if structural {
-			w.structural.Store(true)
-		}
-		if sig {
-			select {
-			case w.wake <- struct{}{}:
-			default:
-			}
+		w.mu.Unlock()
+		for _, ev := range evs { // outside the lock: the hub calls Set
+			w.notify(ev)
 		}
 	}
 }
 
 // forget drops a watch whose file was removed or moved, so Set adds the
-// path again if something new stands there.
+// path again if something new stands there. Callers hold mu.
 func (w *inotifyWatcher) forget(wd int, remove bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	p, ok := w.path[wd]
 	if !ok {
 		return

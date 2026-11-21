@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"sync"
-	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,14 +18,13 @@ const vnodeFlags = unix.NOTE_WRITE | unix.NOTE_EXTEND | unix.NOTE_DELETE |
 // so files are watched themselves and a folder only for creation and
 // removal.
 type kqueueWatcher struct {
-	kq         int
-	mu         sync.Mutex
-	closed     bool
-	fds        map[string]int
-	byFD       map[int]watched
-	wake       chan struct{}
-	structural atomic.Bool
-	done       chan struct{}
+	notify func(fsEvent)
+	kq     int
+	mu     sync.Mutex
+	closed bool
+	fds    map[string]int
+	byFD   map[int]watched
+	done   chan struct{}
 }
 
 type watched struct {
@@ -34,7 +32,7 @@ type watched struct {
 	dir  bool
 }
 
-func newPlatformWatcher() (watcher, error) {
+func newKernel(notify func(fsEvent)) (kernel, error) {
 	kq, err := unix.Kqueue()
 	if err != nil {
 		return nil, err
@@ -46,15 +44,12 @@ func newPlatformWatcher() (watcher, error) {
 		return nil, err
 	}
 	w := &kqueueWatcher{
-		kq: kq, fds: map[string]int{}, byFD: map[int]watched{},
-		wake: make(chan struct{}, 1), done: make(chan struct{}),
+		notify: notify, kq: kq, fds: map[string]int{}, byFD: map[int]watched{},
+		done: make(chan struct{}),
 	}
 	go w.loop()
 	return w, nil
 }
-
-func (w *kqueueWatcher) Wake() <-chan struct{} { return w.wake }
-func (w *kqueueWatcher) Structural() bool      { return w.structural.Swap(false) }
 
 func (w *kqueueWatcher) Set(paths []string) (bool, error) {
 	w.mu.Lock()
@@ -122,35 +117,32 @@ func (w *kqueueWatcher) loop() {
 			}
 			return
 		}
-		sig, structural := false, false
+		var evs []fsEvent
+		w.mu.Lock()
 		for _, ev := range events[:n] {
 			if ev.Filter == unix.EVFILT_USER {
+				w.mu.Unlock()
 				return
 			}
-			sig = true
-			w.mu.Lock()
 			item, ok := w.byFD[int(ev.Ident)]
-			if ok {
-				switch {
-				case ev.Fflags&(unix.NOTE_DELETE|unix.NOTE_RENAME|unix.NOTE_REVOKE) != 0:
-					// The file at this path was replaced or removed:
-					// Set watches what stands there now.
-					w.drop(item.path)
-					structural = true
-				case item.dir && ev.Fflags&unix.NOTE_WRITE != 0:
-					structural = true
-				}
+			if !ok {
+				continue
 			}
-			w.mu.Unlock()
-		}
-		if structural {
-			w.structural.Store(true)
-		}
-		if sig {
-			select {
-			case w.wake <- struct{}{}:
-			default:
+			structural := false
+			switch {
+			case ev.Fflags&(unix.NOTE_DELETE|unix.NOTE_RENAME|unix.NOTE_REVOKE) != 0:
+				// The file at this path was replaced or removed: the
+				// next Set watches what stands there now.
+				w.drop(item.path)
+				structural = true
+			case item.dir && ev.Fflags&unix.NOTE_WRITE != 0:
+				structural = true
 			}
+			evs = append(evs, fsEvent{path: item.path, structural: structural})
+		}
+		w.mu.Unlock()
+		for _, ev := range evs { // outside the lock: the hub calls Set
+			w.notify(ev)
 		}
 	}
 }

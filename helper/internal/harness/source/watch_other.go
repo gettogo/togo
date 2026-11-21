@@ -2,4 +2,4 @@
 
 package source
 
-func newPlatformWatcher() (watcher, error) { return nil, errNoWatcher }
+func newKernel(func(fsEvent)) (kernel, error) { return nil, errNoWatcher }
