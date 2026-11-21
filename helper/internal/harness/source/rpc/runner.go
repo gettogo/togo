@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 	"github.com/gettogo/togo/helper/internal/version"
@@ -228,32 +229,46 @@ func (r *Runner) Watch(ctx context.Context, s harness.SourceSpec, env harness.En
 // the handshake, so a mapper can tell its harness is no longer followed.
 const MethodClosed = "rpc/closed"
 
+type feedMessage struct {
+	Message
+	deskHint string
+	deskMove *deskResume
+}
+
 // watchOnce follows one connection. connected says the handshake passed.
 func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env harness.Env, allow map[string]bool, emit func(harness.Record)) (connected bool, err error) {
-	in := make(chan Message, 256)
+	in := make(chan feedMessage, 256)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	push := func(m Message) {
+	enqueue := func(m feedMessage) {
 		select {
 		case in <- m:
 		case <-ctx.Done():
 		}
 	}
+	push := func(m Message) { enqueue(feedMessage{Message: m}) }
+	var tr *threads
+	if b.Method == MethodResume && params(b.Params)["threadId"] == "" {
+		tr = newThreads()
+	}
+	notification := func(m Message) {
+		entry := feedMessage{Message: m}
+		if tr != nil {
+			entry.deskHint = tr.observeDesk(m, time.Now())
+		}
+		enqueue(entry)
+	}
 	t, err := r.Dial(ctx, env.Endpoint)
 	if err != nil {
 		return false, err
 	}
-	c := NewConn(t, Handler{Notification: push, Request: push})
+	c := NewConn(t, Handler{Notification: notification, Request: push})
 	defer func() {
 		c.Close()
 		r.dropConn(env.Endpoint, c)
 	}()
 	if err := Initialize(ctx, c); err != nil {
 		return false, err
-	}
-	var tr *threads
-	if b.Method == MethodResume && params(b.Params)["threadId"] == "" {
-		tr = newThreads()
 	}
 	go r.attach(ctx, c, b, env, tr, push)
 	for {
@@ -262,7 +277,24 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 			return true, ctx.Err()
 		case <-c.Done():
 			return true, c.Err()
-		case m := <-in:
+		case entry := <-in:
+			m := entry.Message
+			if entry.deskHint != "" {
+				if move := tr.claimDesk(entry.deskHint, source.LoadFollowed(env, FollowedThread)); move != nil {
+					go func() {
+						res, err := callResume(ctx, c, move.to, tr)
+						if err == nil && topThread(res) == move.to {
+							enqueue(feedMessage{Message: joinRecord(res, true), deskMove: move})
+						} else {
+							enqueue(feedMessage{deskMove: move})
+						}
+					}()
+				}
+				continue
+			}
+			if entry.deskMove != nil && !tr.takeDesk(entry.deskMove, source.LoadFollowed(env, FollowedThread), m.Method == MethodResume) {
+				continue
+			}
 			// The feed's own call result arrives as {"method": b.Method,
 			// "params": {"result": ...}} and always passes.
 			if m.IsNotification() && len(allow) > 0 && !allow[m.Method] && m.Method != b.Method {
