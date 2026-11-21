@@ -21,7 +21,11 @@ type needsState struct {
 	// request id; once the question's asked entry is gone, the ask is a
 	// copy of a question no longer open, and is not drawn.
 	opening map[string]string
-	hint    bool // the setup-hooks notice is showing
+	// phone holds the question items the phone is answering right now: the
+	// agent's record of the answer can be read before the answer returns,
+	// and the offer it settles then closes as the phone's.
+	phone map[string]bool
+	hint  bool // the setup-hooks notice is showing
 }
 
 // needsOpenLocked reports whether a question item is unanswered or an

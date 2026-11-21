@@ -118,6 +118,12 @@ func (s *sess) matchPhoneLocked(self, text string) (phoneText, bool) {
 			continue
 		}
 		if p.text == text || (len(p.images) > 0 && strings.Join(strings.Fields(p.text), " ") == withoutImages(text, p.images)) {
+			// A known agent item is a replay or revision of an earlier
+			// prompt. It cannot claim a new send with the same text.
+			// prepareLocked has already applied any existing alias.
+			if _, seen := s.e.log.Get(s.id, self); seen {
+				return phoneText{}, false
+			}
 			if p.pending {
 				// Recorded while its sender still waits: the sender
 				// settles the note. The record is the proof it was sent.

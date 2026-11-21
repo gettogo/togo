@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -98,4 +99,40 @@ func (s *Store) closeScreenLocked(sessionID string) {
 	for cur := s.pendingForSession(sessionID); cur != nil && cur.a.Source == wire.SourceScreen; cur = s.pendingForSession(sessionID) {
 		s.closeLocked(cur, wire.ResolutionDesk)
 	}
+}
+
+// ClosePhone closes a pending approval as answered on the phone, for an
+// answer that reached the agent another way than approval.answer: the
+// keys of a question card, or a hook's reply.
+func (s *Store) ClosePhone(requestID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.entries[requestID]; ok && e.state == statePending {
+		s.closeLocked(e, wire.ResolutionPhone)
+	}
+}
+
+// screenRequestFor returns the id of the pending request the watcher
+// opened for the prompt the session's screen shows now, or "". The key
+// drivers take it before the first key, once they hold the pane: that
+// request, and no other, is the one the phone's answer settles. A prompt
+// the detector does not read (omp's form) has none.
+func (s *Store) screenRequestFor(ctx context.Context, sessionID string) string {
+	screen, err := s.cfg.Tmux.CapturePane(ctx, target(sessionID))
+	if err != nil {
+		return ""
+	}
+	p, ok := detect.Detect(screen)
+	if !ok {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.entries {
+		if e.state == statePending && e.a.Source == wire.SourceScreen && e.a.SessionID != nil &&
+			*e.a.SessionID == sessionID && e.fingerprint == p.Fingerprint {
+			return e.a.RequestID
+		}
+	}
+	return ""
 }

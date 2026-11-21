@@ -47,7 +47,7 @@ var (
 // answers on the review. It stops at the first mismatch and says so;
 // nothing is sent once the screen shows something else. The pane lock is
 // held throughout, so the prompt watcher and other answers wait.
-func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAnswer) error {
+func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAnswer) (err error) {
 	for _, a := range answers {
 		if a.Keep {
 			return &AskError{"Answer every question"}
@@ -64,6 +64,12 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 	mu := s.lockFor(sessionID)
 	mu.Lock()
 	defer mu.Unlock()
+	req := s.screenRequestFor(ctx, sessionID)
+	defer func() {
+		if err == nil && req != "" {
+			s.ClosePhone(req)
+		}
+	}()
 	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: mu.Gen()}
 	var last detect.Ask
 	for i, a := range answers {
