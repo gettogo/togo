@@ -60,10 +60,15 @@ func TestMovedPromptMatchesOnlyARecordMadeAfterTheSendBegan(t *testing.T) {
 	if _, ok := s.matchPhoneLocked("deskrec", "carry on", time.Time{}); ok {
 		t.Error("a record with no time was taken for it")
 	}
+	if _, ok := s.matchPhoneLocked("deskrec", "carry on", began.Add(-2*time.Second)); ok {
+		t.Error("a record from two seconds before the send began was taken for it")
+	}
 	if _, ok := s.matchPhoneLocked("deskrec", "something else", began.Add(time.Second)); ok {
 		t.Error("another prompt's record was taken for it")
 	}
-	p, ok := s.matchPhoneLocked("agentrec", "carry on", began.Add(time.Second))
+	// An agent that stamps to the whole second: the record's time can be
+	// just before the send began.
+	p, ok := s.matchPhoneLocked("agentrec", "carry on", began.Add(-500*time.Millisecond))
 	if !ok || p.id != note {
 		t.Fatalf("the record made after the send began was not matched: %+v %v", p, ok)
 	}

@@ -124,7 +124,7 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 		if p.matched {
 			continue
 		}
-		if p.moved && (at.IsZero() || at.Before(p.began)) {
+		if p.moved && (at.IsZero() || at.Before(p.began.Add(-stampSlack))) {
 			continue
 		}
 		if p.text == text || (len(p.images) > 0 && strings.Join(strings.Fields(p.text), " ") == withoutImages(text, p.images)) {
@@ -175,6 +175,11 @@ func (s *sess) carryInFlightLocked() []phoneText {
 	}
 	return keep
 }
+
+// stampSlack allows for agents that stamp their records to the whole
+// second: a record made just after a send began can carry a time up to a
+// second before it.
+const stampSlack = time.Second
 
 // movedWait is how long a send that saw the chat start over waits for the
 // agent's record of its prompt in the new conversation. Without the record
