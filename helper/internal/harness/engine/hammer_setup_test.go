@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -69,11 +70,12 @@ func hammerEngine(t *testing.T, ids ...string) *Engine {
 	for _, id := range ids {
 		sessions[id] = session.Session{ID: id, Agent: "hammer", Managed: true, Cwd: cwd}
 	}
+	var epochs atomic.Int64
 	pane := &fakePane{mode: "a"}
 	e := New(Config{
 		Sessions: sessions, Typist: pane, Marker: &hammerMarker{}, Screen: pane.Screen, Home: home,
 		LoginPath: func(context.Context) string { return bin + ":/bin:/usr/bin" },
-		Log:       &Log{NewEpoch: func() string { return "e1" }},
+		Log:       &Log{NewEpoch: func() string { return fmt.Sprintf("e%d", epochs.Add(1)) }},
 		Scale:     0.05,
 	})
 	t.Cleanup(func() {

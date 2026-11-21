@@ -170,11 +170,19 @@ func (s *storm) churn(r *rand.Rand, id string) {
 	case 1:
 		close(sub.done)
 	}
+	// Seqs rise within one epoch. A session removed and tracked again under
+	// the same id starts a new log, so a subscriber that was open across
+	// that sees the epoch change and the seqs start over: the protocol
+	// voids what the client held for the old epoch (harness.open result).
 	var last int64
+	var epoch string
 	for _, n := range sub.notes() {
+		if n.Epoch != epoch {
+			last, epoch = 0, n.Epoch
+		}
 		for _, it := range n.Items {
 			if it.Seq <= last && n.Kind == harness.NoteItems && len(n.Items) == 1 {
-				s.failf("notification seq %d after %d for %s", it.Seq, last, id)
+				s.failf("notification seq %d after %d in epoch %s for %s", it.Seq, last, n.Epoch, id)
 			}
 			last = it.Seq
 		}
