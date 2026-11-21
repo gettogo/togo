@@ -66,6 +66,9 @@ type entry struct {
 	ask         chan string
 	labels      map[int]string // an ask's option labels as given, by option number
 	restored    bool           // opened again from Config.Path after a restart
+	// keep is set on an ask the engine offered for an agent's question: at
+	// its lifetime the ask is kept while keep reports the question open.
+	keep func() bool
 	// hookSubject is what the permission hook asked about; shown is what
 	// the prompt this approval answers asks about, as read off the screen
 	// (adopt.go).
@@ -375,6 +378,19 @@ func (s *Store) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval, <
 		full[i+1] = label
 	}
 	return s.open(a, "", ch, full), ch
+}
+
+// KeepOpen marks an ask the engine offered for an agent's question: at its
+// lifetime the ask gets another one while still reports true, as a screen
+// prompt that is still shown does. still is called with no store lock held,
+// and may take the caller's own locks. A `togo ask` never gets one: its
+// caller's timeout decides.
+func (s *Store) KeepOpen(requestID string, still func() bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.entries[requestID]; ok && e.a.Source == wire.SourceAsk {
+		e.keep = still
+	}
 }
 
 // CloseDesk closes a pending approval as answered at the desk.

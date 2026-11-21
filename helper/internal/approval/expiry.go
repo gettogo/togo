@@ -33,10 +33,26 @@ func (s *Store) expire(requestID string) {
 
 // extend gives a pending screen or hook approval another TTL when its
 // prompt is still shown, and announces the new expiry. Asks are not on the
-// pane: their caller's timeout decides.
+// pane: their caller's timeout decides, except an ask the engine offered
+// for an agent's question, which lasts while that question is open.
 func (s *Store) extend(requestID string) bool {
 	s.mu.Lock()
 	e, ok := s.entries[requestID]
+	if ok && e.state == statePending && e.a.Source == wire.SourceAsk && e.keep != nil {
+		keep := e.keep
+		s.mu.Unlock()
+		// The engine's lock is taken inside keep: never with s.mu held.
+		if !keep() {
+			return false
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if e, ok = s.entries[requestID]; !ok || e.state != statePending {
+			return false
+		}
+		s.renewLocked(requestID, e)
+		return true
+	}
 	if !ok || e.state != statePending || e.a.Source == wire.SourceAsk || e.a.SessionID == nil {
 		s.mu.Unlock()
 		return false
@@ -64,9 +80,15 @@ func (s *Store) extend(requestID string) bool {
 	if e, ok = s.entries[requestID]; !ok || e.state != statePending {
 		return false
 	}
+	s.renewLocked(requestID, e)
+	return true
+}
+
+// renewLocked gives e another TTL and announces its new expiry. Callers
+// hold s.mu.
+func (s *Store) renewLocked(requestID string, e *entry) {
 	exp := wire.Stamp(s.cfg.Clock()).Add(s.cfg.TTL)
 	e.a.ExpiresAt = &exp
 	time.AfterFunc(s.cfg.TTL, func() { s.expire(requestID) })
 	s.cfg.Pub.Publish(wire.EventApprovalOpen, e.a.SessionID, openEvent(e))
-	return true
 }
