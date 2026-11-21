@@ -116,8 +116,15 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	askedDropped := map[string]asked{} // when a dropped file was last put to the process view
 	defer unregisterWatch(pattern, id, me, tails)
 	var lastGlob time.Time
-	every := globEvery
-	return pollLoop(ctx, func() error {
+	every := tuningOf(ctx).glob
+	targets := func() []string {
+		out := globTargets(pattern, env)
+		for p := range tails {
+			out = append(out, p)
+		}
+		return out
+	}
+	return pollWatch(ctx, targets, func(bool) error {
 		// Asking who holds files costs a process listing, so with a process
 		// view the look-around is paced even while the session has no file.
 		if time.Since(lastGlob) >= every || (len(tails) == 0 && env.Procs == nil) {
@@ -437,7 +444,7 @@ func followNamed(ctx context.Context, name, pattern, header string, env harness.
 	}
 	saveFollow(env, p)
 	t := &tail{path: p, name: name, header: header, replay: true}
-	return pollLoop(ctx, func() error {
+	return pollWatch(ctx, func() []string { return fileTargets(p) }, func(bool) error {
 		if err := t.poll(emit); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
