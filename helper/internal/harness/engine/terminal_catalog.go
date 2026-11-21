@@ -54,8 +54,30 @@ func (e *Engine) terminalCommands(s *sess) (rows []harness.Completion, pending b
 	s.mu.Lock()
 	conv := s.convGen
 	s.mu.Unlock()
+	// A list kept from an earlier reading (another conversation, another
+	// session in the folder, before a restart) is used without typing.
+	if kept, ok := e.keptCatalog(s, conv); ok {
+		e.menuMu.Lock()
+		defer e.menuMu.Unlock()
+		c := e.catalogFor(s, conv)
+		if c.due(time.Now()) && len(c.rows) == 0 {
+			c.take(kept, true, time.Now())
+		}
+		return c.rows, c.reading
+	}
 	e.menuMu.Lock()
 	defer e.menuMu.Unlock()
+	c := e.catalogFor(s, conv)
+	if c.due(time.Now()) {
+		c.reading = true
+		go e.readCatalog(s, c)
+	}
+	return c.rows, c.reading
+}
+
+// catalogFor is the in-memory catalog of s for the conversation conv, under
+// menuMu.
+func (e *Engine) catalogFor(s *sess, conv uint64) *terminalCatalog {
 	if e.catalogs == nil {
 		e.catalogs = map[*sess]*terminalCatalog{}
 	}
@@ -64,11 +86,19 @@ func (e *Engine) terminalCommands(s *sess) (rows []harness.Completion, pending b
 		c = &terminalCatalog{conv: conv}
 		e.catalogs[s] = c
 	}
-	if c.due(time.Now()) {
-		c.reading = true
-		go e.readCatalog(s, c)
+	return c
+}
+
+// keptCatalog reads the kept list when this conversation has none in memory.
+func (e *Engine) keptCatalog(s *sess, conv uint64) ([]harness.Completion, bool) {
+	e.menuMu.Lock()
+	c := e.catalogFor(s, conv)
+	need := c.due(time.Now()) && len(c.rows) == 0
+	e.menuMu.Unlock()
+	if !need {
+		return nil, false
 	}
-	return c.rows, c.reading
+	return e.loadCatalog(s)
 }
 
 // due reports whether the list is to be read now: never while a reading
@@ -95,17 +125,45 @@ func (c *terminalCatalog) take(rows []harness.Completion, whole bool, now time.T
 }
 
 func (e *Engine) readCatalog(s *sess, c *terminalCatalog) {
+	// One reading per key at a time: a second session in the same folder
+	// waits, then finds the list kept.
+	if path := e.catalogPath(s); path != "" {
+		l := catalogLock(path)
+		l.Lock()
+		defer l.Unlock()
+		if kept, ok := e.loadCatalog(s); ok {
+			e.menuMu.Lock()
+			c.reading = false
+			c.take(kept, true, time.Now())
+			e.menuMu.Unlock()
+			e.notifyCommands(s)
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), catalogBudget)
 	defer cancel()
 	rows, whole := e.walkCommandList(ctx, s, c.conv)
 	e.menuMu.Lock()
-	defer e.menuMu.Unlock()
-	c.reading = false
 	if len(rows) == 0 {
-		c.failed = time.Now()
+		c.reading, c.failed = false, time.Now()
+		e.menuMu.Unlock()
 		return
 	}
 	c.take(rows, whole, time.Now())
+	keep, final := c.rows, c.whole
+	e.menuMu.Unlock()
+	// Kept before the reading counts as ended, so whoever sees it end finds
+	// the file.
+	if final {
+		e.saveCatalog(s, keep)
+	}
+	e.menuMu.Lock()
+	c.reading = false
+	e.menuMu.Unlock()
+	e.notifyCommands(s)
+}
+
+func (e *Engine) notifyCommands(s *sess) {
 	// Tell the open chats the list has grown; they ask for it again.
 	go func() {
 		s.mu.Lock()
