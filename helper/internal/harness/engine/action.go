@@ -534,11 +534,15 @@ func (e *Engine) runBuiltin(ctx context.Context, s *sess, name string, args map[
 	case "claude_ask":
 		answers := answerArgs(args)
 		target, _ := args["target"].(string)
-		return e.answerClaudeQuestion(ctx, s, target, answers)
+		return e.byPhone(s, target, func() (harness.ActionResult, error) {
+			return e.answerClaudeQuestion(ctx, s, target, answers)
+		})
 	case "screen_answer":
 		answers := answerArgs(args)
 		target, _ := args["target"].(string)
-		return e.answerScreenQuestion(ctx, s, target, answers)
+		return e.byPhone(s, target, func() (harness.ActionResult, error) {
+			return e.answerScreenQuestion(ctx, s, target, answers)
+		})
 	case "rpc_reply":
 		return e.rpcReply(ctx, s, args)
 	}
