@@ -32,7 +32,7 @@ type v2State struct {
 func newV2State() *v2State {
 	dir := filepath.Join(sourceDir(), "harness", "adapters", "opencode", "testdata", "v2")
 	fx := map[string][]byte{}
-	for _, n := range []string{"models-variants.json", "integrations-methods.json", "agents-custom.json", "mcp-servers.json", "mcp-servers-after.json"} {
+	for _, n := range []string{"models-variants.json", "models-limits.json", "integrations-methods.json", "agents-custom.json", "mcp-servers.json", "mcp-servers-after.json"} {
 		if b, err := os.ReadFile(filepath.Join(dir, n)); err == nil {
 			fx[n] = b
 		}
@@ -143,7 +143,7 @@ func (s *APIServer) route2(method string, u *url.URL, body []byte) (int, []byte)
 	case method == http.MethodGet && len(parts) == 4 && parts[3] == "message":
 		return s.messages2(j, parts[2], q)
 	case method == http.MethodGet && path == "/api/model" && fx["models-variants.json"] != nil:
-		return http.StatusOK, fx["models-variants.json"]
+		return http.StatusOK, withLimits(fx["models-variants.json"], fx["models-limits.json"])
 	case method == http.MethodGet && path == "/api/integration" && fx["integrations-methods.json"] != nil:
 		return http.StatusOK, fx["integrations-methods.json"]
 	case method == http.MethodGet && path == "/api/agent" && fx["agents-custom.json"] != nil:
@@ -295,4 +295,30 @@ func (s *APIServer) reply2(j journal2, sess, kind, id string, body []byte) (int,
 		return http.StatusNotFound, nil
 	}
 	return http.StatusNoContent, nil
+}
+
+// withLimits gives the recorded model list (models-variants.json, trimmed
+// of limits) the windows the real one carries: each model gets the limit
+// of the item with its provider and id in the limits fixture, if it has one.
+func withLimits(models, limits []byte) []byte {
+	var m, l struct {
+		Data []any `json:"data"` // the limits fixture holds items that are not objects
+	}
+	if json.Unmarshal(models, &m) != nil || json.Unmarshal(limits, &l) != nil {
+		return models
+	}
+	for _, x := range m.Data {
+		it, _ := x.(map[string]any)
+		for _, y := range l.Data {
+			w, _ := y.(map[string]any)
+			if it != nil && w != nil && w["id"] == it["id"] && w["providerID"] == it["providerID"] && w["limit"] != nil {
+				it["limit"] = w["limit"]
+			}
+		}
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return models
+	}
+	return out
 }

@@ -64,6 +64,10 @@ func (h *history2) add(ev event2) {
 		}
 		push(map[string]any{"id": msg, "time": map[string]any{"created": ev.Created, "completed": ev.Created}, "type": "assistant",
 			"agent": str(d, "agent"), "model": ref, "content": []any{}})
+	case "session.step.ended":
+		if m := h.last(sess, msg); m != nil && d["tokens"] != nil {
+			m["tokens"] = d["tokens"] // the message's own, as the route gives it
+		}
 	case "session.reasoning.ended":
 		content(map[string]any{"type": "reasoning", "text": str(d, "text")})
 	case "session.text.ended":
