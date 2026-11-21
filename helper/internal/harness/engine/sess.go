@@ -592,6 +592,9 @@ func (s *sess) runFeed(ctx context.Context, run *feedRun, spec harness.SourceSpe
 		}
 		missing := isNotExist(err)
 		s.mu.Lock()
+		if s.feeds[run.name] == run && ctx.Err() == nil {
+			s.finishInitialReplayLocked(run.name)
+		}
 		if !missing {
 			run.failures++
 			if run.failures == 3 {

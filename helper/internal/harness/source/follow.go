@@ -61,7 +61,6 @@ func saveFollow(env harness.Env, path string) {
 	}
 }
 
-// loadFollow returns the remembered file, "" when there is none.
 // FollowedFile returns the path a file watcher remembered, if any. The
 // caller must still confine it to the session's allowed paths.
 func FollowedFile(env harness.Env) string {

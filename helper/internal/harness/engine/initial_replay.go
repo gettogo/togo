@@ -10,10 +10,11 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/harness/source/rpc"
+	"github.com/gettogo/togo/helper/internal/session"
 )
 
-// Stay within the client's harness.open deadline. A retry can still wait
-// for the same replay if reading the source takes longer.
+// Stay within the client's harness.open deadline. After this first wait
+// the log can be opened even if the source has not replayed.
 const initialOpenTimeout = 10 * time.Second
 
 type initialReplay struct {
@@ -77,7 +78,7 @@ func (s *sess) waitInitialOpen(ctx context.Context) error {
 		case <-done:
 			return ctx.Err()
 		case <-s.ctx.Done():
-			return s.ctx.Err()
+			return session.ErrNotFound
 		case <-wait.Done():
 			if err := ctx.Err(); err != nil {
 				return err
@@ -91,8 +92,16 @@ func (s *sess) waitInitialOpen(ctx context.Context) error {
 	s.mu.Lock()
 	replay := s.initialReplay
 	s.mu.Unlock()
-	if replay != nil {
-		return await(replay.done)
+	if replay == nil {
+		return nil
 	}
-	return nil
+	if err := await(replay.done); err != harness.ErrBusy {
+		return err
+	}
+	// A file may never produce a complete record, or an agent may never
+	// rejoin. Release all opens and let a later replay reset the chat.
+	s.mu.Lock()
+	s.finishInitialReplayLocked(replay.feed)
+	s.mu.Unlock()
+	return ctx.Err()
 }

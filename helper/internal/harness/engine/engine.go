@@ -293,6 +293,9 @@ func (e *Engine) Open(ctx context.Context, sub harness.Subscriber, id string, af
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return harness.OpenResult{}, session.ErrNotFound
+	}
 	if !s.gateOK {
 		return harness.OpenResult{}, &harness.FallbackError{Reason: "version", Detail: s.gateWhy}
 	}
