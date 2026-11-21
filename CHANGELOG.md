@@ -4,7 +4,7 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
-### 1.1.3
+### 1.1.3 (2026-11-21)
 
 **Added**
 
