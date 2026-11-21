@@ -309,6 +309,7 @@ import TogoKit
         if id == workspace.secondary {
             workspace.secondary = workspace.selected
         }
+        workspace.ended = nil
         workspace.selected = id
         touch(id)
         // The tab's chat store exists before the first frame, so the layer is decided there
