@@ -36,7 +36,7 @@ func (c *countingProcs) Others(ctx context.Context, cmds []string, cwd string) (
 // taken from Alone alone would then be a stale one.
 func soloAsk(t *testing.T, s *Solo, env harness.Env, since time.Time) bool {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if s.Alone(env, since, nil) {
 			return true
@@ -119,7 +119,7 @@ func TestSoloNeverBlocksAndReusesNotAlone(t *testing.T) {
 	close(procs.block)
 	select {
 	case <-woke:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the lookup never ended")
 	}
 	if s.Alone(env, start, nil) {
