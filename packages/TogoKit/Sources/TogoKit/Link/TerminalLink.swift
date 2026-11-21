@@ -135,10 +135,14 @@ public actor TerminalLink {
     /// refused it. It is never kept for the next attachment, whose screen may be another one
     /// (a different prompt, a confirmation) by then, so the caller says the input was dropped.
     @discardableResult
-    public func send(_ data: Data) async -> Bool {
-        guard isLive, let transport = current?.transport else { return false }
+    public func send(_ data: Data, exitingScrollback: Bool = false) async -> Bool {
+        guard isLive, let current else { return false }
         do {
-            try await transport.send(data)
+            if exitingScrollback, let exit = current.scrollbackExit {
+                try await current.transport.send(Data(exit.utf8) + data)
+            } else {
+                try await current.transport.send(data)
+            }
             return true
         } catch {
             return false

@@ -45,7 +45,7 @@ extension SwiftTermEngine: GestureTarget {
     /// SwiftTerm encodes whatever it is handed, whatever the mode, so the mode is checked here.
     func sendMouse(button: Int, release: Bool, motion: Bool, at cell: GridCell) {
         guard mouseTracking.reports(release: release, motion: motion) else { return }
-        terminalView.sendMouseEvent(button: button, release: release, motion: motion, col: cell.col, row: cell.row)
+        reportMouse(button: button, release: release, motion: motion, at: cell)
     }
 
     func open(_ url: URL) {

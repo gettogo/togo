@@ -7,8 +7,17 @@ import Foundation
 @MainActor public protocol TerminalEngine: AnyObject {
     func feed(_ bytes: ArraySlice<UInt8>)
     var onInput: (Data) -> Void { get set }
+    /// The first user input after scrolling remote history, when the link can return to live first.
+    var onScrollbackInput: ((Data) -> Void)? { get set }
     var onResize: ((cols: Int, rows: Int)) -> Void { get set }
     var size: (cols: Int, rows: Int) { get }
     func send(_ key: KeyStroke)
     func paste(_ text: String)
+}
+
+extension TerminalEngine {
+    public var onScrollbackInput: ((Data) -> Void)? {
+        get { nil }
+        set {}
+    }
 }

@@ -75,6 +75,7 @@ public struct Attachment: Sendable {
     public var kind: TransportKind
     public var notes: [FallbackNote]
     public var connection: SSHConnection
+    var scrollbackExit: String?
 
     public init(transport: any ByteTransport, kind: TransportKind, notes: [FallbackNote], connection: SSHConnection) {
         self.transport = transport

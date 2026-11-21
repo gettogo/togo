@@ -85,8 +85,11 @@ public actor HelperClient {
     /// The argv to run on the host. Pass it through `shellQuote` before sending it
     /// as an exec command, because the host's login shell parses that string.
     public func attachCommand(id: String) async throws -> [String] {
-        let result: AttachCommandResult = try await readyCall(.sessionAttachCommand, SessionIDParams(id: id))
-        return result.argv
+        try await attachDetails(id: id).argv
+    }
+
+    func attachDetails(id: String) async throws -> AttachCommandResult {
+        try await readyCall(.sessionAttachCommand, SessionIDParams(id: id))
     }
 
     public func capture(id: String, lines: Int, join: Bool) async throws -> CaptureResult {

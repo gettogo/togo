@@ -29,6 +29,13 @@ struct HarnessContractCodingTests {
         #expect(!adapter.untested)
     }
 
+    @Test func attachPreservesScrollbackExit() throws {
+        let json = #"{"argv":["tmux","attach"],"scrollbackExit":"\u001b[7767~"}"#
+        let command = try JSONDecoder().decode(AttachCommandResult.self, from: Data(json.utf8))
+        let fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+        #expect(fields["scrollbackExit"] as? String == "\u{1b}[7767~")
+    }
+
     @Test func unanswerableApprovalDecodesAndRoundTrips() throws {
         struct List: Codable { var approvals: [Approval] }
         let list = try Self.result(List.self, "approval.list-unanswerable.json")

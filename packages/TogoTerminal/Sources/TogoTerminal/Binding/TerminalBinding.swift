@@ -13,6 +13,7 @@ import Foundation
 @MainActor public final class TerminalBinding {
     private enum Event: Sendable {
         case bytes(Data)
+        case scrollbackInput(Data)
         case resize(Int, Int)
     }
 
@@ -52,6 +53,7 @@ import Foundation
     private let ticker: any FrameTicker
     private let read: @Sendable () async -> Data?
     private let send: @Sendable (Data) async -> Void
+    private let sendAfterScrollback: @Sendable (Data) async -> Void
     private let resize: @Sendable (Int, Int) async -> Void
     private let now: () -> Duration
 
@@ -71,11 +73,13 @@ import Foundation
         engine: any TerminalEngine, ticker: any FrameTicker,
         read: @escaping @Sendable () async -> Data?,
         send: @escaping @Sendable (Data) async -> Void,
+        sendAfterScrollback: (@Sendable (Data) async -> Void)? = nil,
         resize: @escaping @Sendable (Int, Int) async -> Void,
         frameBudget: Duration = TerminalBinding.defaultFrameBudget
     ) {
         self.init(
-            engine: engine, ticker: ticker, read: read, send: send, resize: resize, frameBudget: frameBudget,
+            engine: engine, ticker: ticker, read: read, send: send, sendAfterScrollback: sendAfterScrollback,
+            resize: resize, frameBudget: frameBudget,
             now: { .nanoseconds(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) }
         )
     }
@@ -85,6 +89,7 @@ import Foundation
         engine: any TerminalEngine, ticker: any FrameTicker,
         read: @escaping @Sendable () async -> Data?,
         send: @escaping @Sendable (Data) async -> Void,
+        sendAfterScrollback: (@Sendable (Data) async -> Void)? = nil,
         resize: @escaping @Sendable (Int, Int) async -> Void,
         frameBudget: Duration = TerminalBinding.defaultFrameBudget,
         now: @escaping () -> Duration
@@ -94,6 +99,7 @@ import Foundation
         self.ticker = ticker
         self.read = read
         self.send = send
+        self.sendAfterScrollback = sendAfterScrollback ?? send
         self.resize = resize
         self.frameBudget = frameBudget
         self.now = now
@@ -106,11 +112,13 @@ import Foundation
         let (events, sink) = AsyncStream<Event>.makeStream()
         inputSink = sink
         engine.onInput = { sink.yield(.bytes($0)) }
+        engine.onScrollbackInput = { sink.yield(.scrollbackInput($0)) }
         engine.onResize = { sink.yield(.resize($0.cols, $0.rows)) }
-        inputTask = Task { [send, resize] in
+        inputTask = Task { [send, sendAfterScrollback, resize] in
             for await event in events {
                 switch event {
                 case .bytes(let data): await send(data)
+                case .scrollbackInput(let data): await sendAfterScrollback(data)
                 case .resize(let cols, let rows): await resize(cols, rows)
                 }
             }
@@ -134,6 +142,7 @@ import Foundation
         inputSink?.finish()
         inputSink = nil
         engine.onInput = { _ in }
+        engine.onScrollbackInput = nil
         engine.onResize = { _ in }
         ticker.onFrame = {}
         ticker.stop()
