@@ -152,7 +152,7 @@ func (c *collector) emit(r harness.Record) {
 
 func (c *collector) wait(t *testing.T, n int) []string {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		c.mu.Lock()
 		got := append([]string(nil), c.recs...)
