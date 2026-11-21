@@ -271,6 +271,11 @@ func Descendants(table map[int][]int, roots []int) []int {
 // Holders finds the processes (of this user) that have each path open:
 // /proc/<pid>/fd on Linux, lsof elsewhere. Paths are compared after
 // symlinks are resolved, so a /tmp or /var path matches what lsof prints.
+//
+// The calling process is left out. Holding a file open is evidence that an
+// agent is writing it, and the helper's own descriptors are not: on macOS
+// its file watch (kqueue) opens every file it follows, which would make a
+// file nobody holds look held by a foreign process.
 func Holders(ctx context.Context, paths []string) (map[string][]int, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -283,10 +288,33 @@ func Holders(ctx context.Context, paths []string) (map[string][]int, error) {
 		}
 		real[r] = p
 	}
-	if _, err := os.Stat("/proc/self/fd"); err == nil {
-		return procHolders(real)
+	var held map[string][]int
+	var err error
+	if _, serr := os.Stat("/proc/self/fd"); serr == nil {
+		held, err = procHolders(real)
+	} else {
+		held, err = lsofHolders(ctx, real)
 	}
-	return lsofHolders(ctx, real)
+	return withoutPID(held, os.Getpid()), err
+}
+
+// withoutPID removes pid from every path's holders and drops paths left
+// with none.
+func withoutPID(held map[string][]int, pid int) map[string][]int {
+	for p, pids := range held {
+		kept := pids[:0:0]
+		for _, x := range pids {
+			if x != pid {
+				kept = append(kept, x)
+			}
+		}
+		if len(kept) == 0 {
+			delete(held, p)
+		} else {
+			held[p] = kept
+		}
+	}
+	return held
 }
 
 func procHolders(real map[string]string) (map[string][]int, error) {
