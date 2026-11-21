@@ -52,7 +52,7 @@ func TestExclusiveUnheldResumeOfAnEarlierConversation(t *testing.T) {
 	if got[1] != string(lines[0]) || got[len(got)-1] != prompt {
 		t.Fatalf("the earlier conversation was not read from its start: first %q, last %q", got[1], got[len(got)-1])
 	}
-	if loadFollow(env) != earlier {
-		t.Fatalf("remembered %q, want the resumed file", loadFollow(env))
+	if FollowedFile(env) != earlier {
+		t.Fatalf("remembered %q, want the resumed file", FollowedFile(env))
 	}
 }

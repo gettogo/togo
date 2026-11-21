@@ -31,7 +31,8 @@ type sess struct {
 
 	mu sync.Mutex
 	// restoring suppresses intermediate history notifications under mu.
-	restoring bool
+	restoring     bool
+	initialReplay *initialReplay
 	// conv is the conversation the chat shows, as the mappers named it,
 	// and convGen counts the times the chat started over for another one
 	// (see conversation.go).
@@ -306,6 +307,7 @@ func (s *sess) start() {
 		go s.watchPane()
 	}
 	s.storeSummaryLocked()
+	s.expectInitialReplayLocked()
 	s.syncFeedsLocked()
 	s.mu.Unlock()
 	go s.seedAtStart()
