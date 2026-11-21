@@ -16,9 +16,8 @@ import (
 )
 
 // The 2.x gauge (context2.go) over the recorded 2.2.5 stream and messages.
-// The recorded session ran local/qwen3.8-27b and local/coder-fast, which
-// the model list fixture does not carry; the tests replay it as the models
-// the list does (big-pickle and iceman-free).
+// The recorded session's models are not in the model list fixture, so the
+// tests replay it as models the list holds.
 
 // asListed renames the recorded session's models to ones in
 // testdata/v2/models-limits.json.
@@ -376,5 +375,30 @@ func TestContext2BadTokensKeepTheEvent(t *testing.T) {
 	r := rec2(t, "session.step.ended", map[string]any{"sessionID": "ses_a", "assistantMessageID": "msg_1", "tokens": "many"})
 	if ops := feed2(m, r); len(ops) != 0 {
 		t.Fatalf("%+v", ops)
+	}
+}
+
+// A model selected while a step runs does not take the step: the step
+// counts against the model it started with.
+func TestContext2ModelSelectedMidStep(t *testing.T) {
+	env, _, _ := modelsServer(t)
+	m, woke := newMapper2(t, env)
+	start := step2(t, "ses_a", "msg_001", "opencode", "big-pickle", 99000, 1000)
+	feed2(m, start[0])
+	feed2(m, rec2(t, "session.model.selected", map[string]any{"sessionID": "ses_a", "model": map[string]any{"id": "iceman-free", "providerID": "opencode"}}))
+	feed2(m, start[1])
+	near(t, pct(t, waitWoken2(t, m, woke)), 50) // big-pickle's 200000, not iceman-free's 1048576
+}
+
+// A past message whose model cannot be read still shows its text and
+// counts nothing.
+func TestContext2BadModelKeepsTheMessage(t *testing.T) {
+	env, _, _ := modelsServer(t)
+	m, _ := bareMapper2(env)
+	msg := `{"id":"msg_1","type":"assistant","model":7,"tokens":{"input":10,"output":5},"time":{"created":1794686485970},"content":[{"type":"text","text":"Still here"}]}`
+	b, _ := json.Marshal(map[string]any{"type": historyMessage, "conversation": "ses_x", "data": json.RawMessage(msg)})
+	items, ops := m.Map(harness.Record{Source: "events", At: time.Now(), Data: b})
+	if len(items) != 1 || items[0].Assistant == nil || items[0].Assistant.Text != "Still here" || len(ops) != 0 {
+		t.Fatalf("items %+v, ops %+v", items, ops)
 	}
 }

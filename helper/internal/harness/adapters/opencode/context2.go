@@ -27,6 +27,10 @@ import (
 // limit.context. It is read off the session's lock, as 1.x reads its
 // provider list.
 
+// stepModel2 is the main session's latest started step and the model it
+// started with.
+type stepModel2 struct{ msg, provider, model string }
+
 // models2Path is the model list of the conversation's folder.
 func (e *Events2) models2Path() string {
 	cwd := e.state["conversation_cwd"]
