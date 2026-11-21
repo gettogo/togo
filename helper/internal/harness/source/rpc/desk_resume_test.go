@@ -121,11 +121,53 @@ func TestDeskResumeDiscardsAResultIfTheFollowedThreadHasStartedWorking(t *testin
 func TestDeskResumeDiscardsASupersededResult(t *testing.T) {
 	tr := deskTestThreads(true)
 	first := tr.claimDesk("alpha", "beta")
-	if first == nil || tr.claimDesk("alpha", "beta") != nil {
-		t.Fatal("expected exactly one pending desk hint")
+	if first == nil {
+		t.Fatal("the desk resume was refused")
 	}
 	tr.joined(json.RawMessage(`{"thread":{"id":"new-conversation"}}`), true)
 	if tr.takeDesk(first, "new-conversation", true) {
 		t.Fatal("a desk hint replaced a newer conversation")
+	}
+}
+
+func TestDeskResumeDiscardsPendingMoveAfterAnotherWarmResume(t *testing.T) {
+	tr := deskTestThreads(true)
+	gamma := json.RawMessage(`{"thread":{"id":"gamma","parentThreadId":null,"ephemeral":false}}`)
+	tr.observeDesk(Message{Method: "thread/started", Params: gamma}, deskTestTime)
+	tr.joined(gamma, false)
+	first := tr.claimDesk("alpha", "beta")
+	if first == nil {
+		t.Fatal("the first desk resume was refused")
+	}
+	hint := tr.observeDesk(deskThreadEvent(methodGoalCleared, "gamma"), deskTestTime)
+	if hint != "gamma" || tr.claimDesk(hint, "beta") != nil {
+		t.Fatal("the second desk resume must be seen without starting a parallel join")
+	}
+	if tr.takeDesk(first, "beta", true) {
+		t.Fatal("the first resume moved the chat after the desk resumed gamma")
+	}
+}
+
+func TestDeskResumeDiscardsPendingMoveWhenANewTopLevelThreadStarts(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		thread json.RawMessage
+		keep   bool
+	}{
+		{"top level", json.RawMessage(`{"thread":{"id":"new","parentThreadId":null,"ephemeral":false}}`), false},
+		{"ephemeral", json.RawMessage(`{"thread":{"id":"title","parentThreadId":null,"ephemeral":true}}`), true},
+		{"subagent", json.RawMessage(`{"thread":{"id":"child","parentThreadId":"beta","ephemeral":false}}`), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := deskTestThreads(true)
+			first := tr.claimDesk("alpha", "beta")
+			if first == nil {
+				t.Fatal("the desk resume was refused")
+			}
+			tr.observeDesk(Message{Method: "thread/started", Params: tc.thread}, deskTestTime)
+			if kept := tr.takeDesk(first, "beta", true); kept != tc.keep {
+				t.Fatalf("applied the pending move = %t, want %t", kept, tc.keep)
+			}
+		})
 	}
 }

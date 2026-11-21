@@ -97,6 +97,7 @@ func (t *threads) observeDesk(m Message, at time.Time) string {
 	defer t.mu.Unlock()
 	if m.Method == "thread/started" {
 		if p.Thread.ID != "" && !p.Thread.Ephemeral && (p.Thread.Parent == nil || *p.Thread.Parent == "") {
+			t.desk.seq++
 			if th := t.deskThread(p.Thread.ID); th != nil {
 				th.started = true
 			}
@@ -137,7 +138,12 @@ func (t *threads) observeDesk(m Message, at time.Time) string {
 func (t *threads) claimDesk(id, followed string) *deskResume {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.desk.move != nil || followed == "" || t.cur != followed || !t.canMoveDesk(id) {
+	if t.desk.move != nil {
+		// Neither hint is safe to apply once a second resume overlaps it.
+		t.desk.seq++
+		return nil
+	}
+	if followed == "" || t.cur != followed || !t.canMoveDesk(id) {
 		return nil
 	}
 	t.desk.move = &deskResume{from: followed, to: id, seq: t.desk.seq}

@@ -14,7 +14,7 @@ import (
 
 // Codex 0.167.0 broadcasts this goal snapshot after a warm desk resume.
 // The loaded list stays unchanged and the terminal starts no new turn.
-func TestKnownFault_Codex_ResumeLoadedThread(t *testing.T) {
+func TestCodexDeskResumeOfALoadedThreadMovesAtOnce(t *testing.T) {
 	coverage.Covers(t, "generated", "codex/lifecycle/resume")
 	c := codexStart(t, 194, nil, sessiongen.Turn{Say: 20})
 	initial := support.SettleUntil(c.r, 1)
