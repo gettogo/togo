@@ -66,16 +66,19 @@ type sess struct {
 	// adapter does not read (format.go). Both are set once, at the start.
 	untested    bool
 	formatWatch bool
-	degraded    map[string]bool
-	mappers     map[string]harness.Mapper // by mapper name, shared by feeds
-	feeds       map[string]*feedRun
-	last        map[string]json.RawMessage // latest record per feed
-	anchors     map[string]*harness.Anchor
-	mission     *missionState
-	subs        map[harness.Subscriber]*subQueue
-	queue       []queued
-	sent        map[string]bool // queued prompts already typed, by item id
-	phone       []phoneText
+	// formatRefused: a record named a newer format after the start. The
+	// session has no summary from then on, as one refused at its start.
+	formatRefused bool
+	degraded      map[string]bool
+	mappers       map[string]harness.Mapper // by mapper name, shared by feeds
+	feeds         map[string]*feedRun
+	last          map[string]json.RawMessage // latest record per feed
+	anchors       map[string]*harness.Anchor
+	mission       *missionState
+	subs          map[harness.Subscriber]*subQueue
+	queue         []queued
+	sent          map[string]bool // queued prompts already typed, by item id
+	phone         []phoneText
 	// phoneAlias maps the agent's id of a prompt to the phone item that
 	// took its place, so the record seen again stays that item. Cleared
 	// when the chat starts over.

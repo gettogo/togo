@@ -432,7 +432,7 @@ func (e *Engine) TurnRunning(id string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failedHold || agentGone(s.hubStatus()) {
+	if s.failedHold || s.formatRefused || agentGone(s.hubStatus()) {
 		return false
 	}
 	working, known := s.turnLocked()

@@ -28,6 +28,19 @@ func (s *sess) formatRefusesLocked(datas ...json.RawMessage) bool {
 		if !ok || got <= float64(f.Max) {
 			continue
 		}
+		// What the adapter held open ends as it does when the agent is
+		// gone: nothing will be read to end it later. Running rows end
+		// interrupted, open questions stop asking, queued prompts are
+		// withdrawn, and the session
+		// stops counting as working or as waiting for the user.
+		s.agentExitedLocked()
+		s.working = false
+		if d := s.mission.setWorking(false); d != nil {
+			s.missionDeltaLocked(d)
+		}
+		s.summaryChangedLocked()
+		s.formatRefused = true
+		s.sum.Store(nil)
 		s.gateOK = false
 		s.gateWhy = fmt.Sprintf("version %s writes its sessions in a format this adapter does not read (%s %v, read up to %d)", s.version, f.Field, got, f.Max)
 		s.e.cfg.Logf("harness: %s: %s; the session shows the terminal", s.ad.Adapter.Adapter, s.gateWhy)
@@ -38,8 +51,8 @@ func (s *sess) formatRefusesLocked(datas ...json.RawMessage) bool {
 }
 
 // formatOf reads the number in field of a record of the given type. A
-// record of that type without a number there counts as a format unknown
-// to every adapter.
+// record of that type without a number there says nothing: a newer format
+// raises the number, and a file from before the field existed has none.
 func formatOf(d json.RawMessage, typ, field string) (float64, bool) {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(d, &m) != nil {
@@ -51,10 +64,7 @@ func formatOf(d json.RawMessage, typ, field string) (float64, bool) {
 	}
 	var n float64
 	if json.Unmarshal(m[field], &n) != nil {
-		return harnessFormatUnknown, true
+		return 0, false
 	}
 	return n, true
 }
-
-// harnessFormatUnknown stands for a format record with no readable number.
-const harnessFormatUnknown = 1 << 30

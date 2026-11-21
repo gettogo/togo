@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/session"
@@ -82,6 +83,8 @@ func TestNewerMajorIsServedWhileTheFormatIsKnown(t *testing.T) {
 	feedFormat(t, e, id, `{"type":"title","v":1,"title":"x"}`)
 	feedFormat(t, e, id, `{"type":"session","version":3,"id":"a"}`)
 	feedFormat(t, e, id, `{"type":"message","version":9}`)
+	// A header from before the field existed names no format.
+	feedFormat(t, e, id, `{"type":"session","id":"old"}`)
 	if d := describeFormat(t, e, id); !d.Adapter.Untested || len(d.Degraded) != 0 {
 		t.Fatalf("after a header of a known format: %+v, degraded %v", d.Adapter, d.Degraded)
 	}
@@ -94,7 +97,6 @@ func TestNewerMajorIsServedWhileTheFormatIsKnown(t *testing.T) {
 func TestNewerFormatLeavesTheSessionToTheTerminal(t *testing.T) {
 	for name, header := range map[string]string{
 		"newer":     `{"type":"session","version":4,"id":"a"}`,
-		"no number": `{"type":"session","id":"a"}`,
 		"in replay": "",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -139,5 +141,52 @@ func TestFormatCheckOnlyWhereItApplies(t *testing.T) {
 	feedFormat(t, e, id, `{"type":"session","version":4}`)
 	if d := describeFormat(t, e, id); d.Adapter.Untested || len(d.Degraded) != 0 {
 		t.Fatalf("inside the range: %+v, degraded %v", d.Adapter, d.Degraded)
+	}
+}
+
+// A session left to the terminal in the middle of a turn keeps nothing
+// open: it no longer counts as working or as waiting for the user, its
+// running turn ends interrupted, and it has no summary, as a session
+// refused at its start has none. Nothing would be read to end them later.
+func TestNewerFormatMidTurnLeavesNothingOpen(t *testing.T) {
+	e, id := formatEngine(t, "fakeformat", "2.0.0")
+	describeFormat(t, e, id)
+	now := time.Now()
+	items := []harness.Item{
+		{ID: "t1", Kind: harness.KindTurn, TurnID: "t1", At: now, Turn: &harness.TurnBody{State: harness.StateRunning}},
+		{ID: "q1", Kind: harness.KindQuestion, TurnID: "t1", At: now, Question: &harness.QuestionBody{Questions: []harness.Question{{ID: "0", Prompt: "Go on?"}}}},
+	}
+	rec, err := json.Marshal(map[string]any{"items": items, "state": map[string]string{"working": "true", "turn": "t1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	feedFormat(t, e, id, string(rec))
+	if sum, ok := e.Summary(id); !ok || !sum.Working || !e.NeedsYou(id) {
+		t.Fatalf("before the new header: summary %+v %v, needs you %v", sum, ok, e.NeedsYou(id))
+	}
+	feedFormat(t, e, id, `{"type":"session","version":4,"id":"b"}`)
+	if sum, ok := e.Summary(id); ok {
+		t.Errorf("a summary is left: %+v", sum)
+	}
+	if e.NeedsYou(id) || e.TurnRunning(id) {
+		t.Errorf("needs you %v, turn running %v", e.NeedsYou(id), e.TurnRunning(id))
+	}
+	got, _, _ := e.log.Since(id, 0, 50)
+	states := map[string]string{}
+	for _, it := range got {
+		switch {
+		case it.Turn != nil:
+			states[it.ID] = it.Turn.State
+		case it.Question != nil && it.Question.Answerable != nil && !*it.Question.Answerable:
+			states[it.ID] = "closed"
+		}
+	}
+	if states["t1"] == harness.StateRunning || states["q1"] != "closed" {
+		t.Errorf("left open in the chat: %v", states)
+	}
+	// What the agent goes on writing is not read.
+	feedFormat(t, e, id, string(rec))
+	if _, ok := e.Summary(id); ok || e.NeedsYou(id) {
+		t.Error("a later record brought the session back")
 	}
 }
