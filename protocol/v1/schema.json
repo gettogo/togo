@@ -3493,7 +3493,8 @@
                 "id": { "type": "string" },
                 "name": { "type": "string" },
                 "harnessVersion": { "type": "string" },
-                "revision": { "type": "integer", "minimum": 1 }
+                "revision": { "type": "integer", "minimum": 1 },
+                "untested": { "type": "boolean" }
               },
               "required": ["id", "name", "harnessVersion", "revision"],
               "additionalProperties": false

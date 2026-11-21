@@ -6,7 +6,7 @@ adapter: omp
 name: omp
 revision: 1
 match: { agents: [omp], commands: [omp] }
-harness: { version: [omp, --version], pattern: 'omp/(\S+)', range: ">=18.10 <20" }
+harness: { version: [omp, --version], pattern: 'omp/(\S+)', range: ">=18.10 <20", format: { type: session, field: version, max: 3 } }
 capabilities: [chat, chat.anchors, chat.history, send.queue, interrupt, commands, files, model, effort,
   agents, background, plan, changes, ports, status, compact, settings, needs.questions]
 images: { insert: together }   # how image paths are pasted into the input

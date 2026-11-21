@@ -257,6 +257,12 @@ func TestVersionGate(t *testing.T) {
 	if r := judgeVersion("0.150.0", "", ">=0.144 <0.168"); r.newer {
 		t.Error("a version inside the range is marked newer")
 	}
+	if r := judgeVersion("20.0.1", "", ">=18.10 <20"); r.ok || !r.major {
+		t.Errorf("a newer major version: %+v", r)
+	}
+	if r := judgeVersion("18.1.0", "", ">=18.10 <20"); r.ok || r.major {
+		t.Errorf("an older version: %+v", r)
+	}
 	if _, err := parseRange("~2"); err == nil {
 		t.Error("bad range parsed")
 	}

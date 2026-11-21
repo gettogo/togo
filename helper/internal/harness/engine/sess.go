@@ -61,16 +61,21 @@ type sess struct {
 	planWarned bool // the unrecognised-todo-format line was logged
 	gateOK     bool
 	gateWhy    string
-	degraded   map[string]bool
-	mappers    map[string]harness.Mapper // by mapper name, shared by feeds
-	feeds      map[string]*feedRun
-	last       map[string]json.RawMessage // latest record per feed
-	anchors    map[string]*harness.Anchor
-	mission    *missionState
-	subs       map[harness.Subscriber]*subQueue
-	queue      []queued
-	sent       map[string]bool // queued prompts already typed, by item id
-	phone      []phoneText
+	// untested: the harness is newer than the adapter was checked against.
+	// formatWatch: its session records are checked for a format the
+	// adapter does not read (format.go). Both are set once, at the start.
+	untested    bool
+	formatWatch bool
+	degraded    map[string]bool
+	mappers     map[string]harness.Mapper // by mapper name, shared by feeds
+	feeds       map[string]*feedRun
+	last        map[string]json.RawMessage // latest record per feed
+	anchors     map[string]*harness.Anchor
+	mission     *missionState
+	subs        map[harness.Subscriber]*subQueue
+	queue       []queued
+	sent        map[string]bool // queued prompts already typed, by item id
+	phone       []phoneText
 	// phoneAlias maps the agent's id of a prompt to the phone item that
 	// took its place, so the record seen again stays that item. Cleared
 	// when the chat starts over.
@@ -263,10 +268,16 @@ func (s *sess) checkGate() gateResult {
 func (s *sess) start() {
 	defer close(s.ready)
 	r := s.checkGate()
+	ahead := !r.ok && r.major && s.ad.Harness.Format != nil
+	if ahead {
+		r.ok, r.newer, r.reason = true, true, ""
+	}
 	fence := s.e.loadExitFence(s.id)
 	s.mu.Lock()
 	s.exit = fence
 	s.version, s.gateOK, s.gateWhy = r.version, r.ok, r.reason
+	s.untested = r.ok && r.newer
+	s.formatWatch = s.untested && s.ad.Harness.Format != nil
 	if !r.ok {
 		for _, c := range s.ad.Capabilities {
 			s.degraded[c] = true
@@ -655,6 +666,9 @@ func (s *sess) record(ctx context.Context, mapper string, rec harness.Record) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
+		return
+	}
+	if s.formatRefusesLocked(rec.Data) {
 		return
 	}
 	if s.heldForHistoryLocked(rec) {

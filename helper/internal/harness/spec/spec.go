@@ -126,6 +126,20 @@ type Gate struct {
 	// Stderr "merge" reads the version from stderr too, for harnesses
 	// that print it there when stdin is not a terminal (pi).
 	Stderr string `yaml:"stderr"`
+	// Format lets a newer major version through: the adapter reads the
+	// harness's own files and starts it with no flags of its own, so what
+	// can break is the file format, and the session's file says which it
+	// is. Each such record of a version past Range is checked as it is
+	// read; one naming a newer format leaves the session to the terminal.
+	Format *GateFormat `yaml:"format"`
+}
+
+// GateFormat names the record that carries a session file's format
+// version, and the newest one the adapter reads.
+type GateFormat struct {
+	Type  string `yaml:"type"`  // the record's "type", such as session
+	Field string `yaml:"field"` // the number field, such as version
+	Max   int    `yaml:"max"`
 }
 
 // StderrMerge reads a program's stderr together with its stdout.

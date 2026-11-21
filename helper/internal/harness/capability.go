@@ -77,6 +77,9 @@ type AdapterInfo struct {
 	HarnessVersion string `json:"harnessVersion"`
 	// Revision is the adapter file's schema revision.
 	Revision int `json:"revision"`
+	// Untested says the harness is newer than the versions the adapter was
+	// checked against: it is served, and something in it may not show.
+	Untested bool `json:"untested,omitempty"`
 }
 
 // ScreenRef lists a screen in harness.describe without its data.
