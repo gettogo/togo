@@ -220,6 +220,7 @@ func TestWatchBurstIsCoalesced(t *testing.T) {
 		defer close(done)
 		_ = pollWatch(ctx, func(bool) []string { return nil }, func(bool) error { steps.Add(1); return nil })
 	}()
+	began := time.Now()
 	for i := 0; i < 1000; i++ {
 		select {
 		case b.ch <- struct{}{}:
@@ -227,11 +228,15 @@ func TestWatchBurstIsCoalesced(t *testing.T) {
 		}
 		time.Sleep(100 * time.Microsecond)
 	}
+	lasted := time.Since(began)
 	cancel()
 	<-done
-	// One window is 20 ms, so a 100+ ms burst is a handful of looks.
-	if n := steps.Load(); n > 15 {
-		t.Fatalf("%d looks for one burst", n)
+	// At most one look per window, however many changes arrive in it. How
+	// long a thousand short sleeps last depends on the machine, so the
+	// bound is the windows that fit in the burst, not a fixed count.
+	most := int32(lasted/coalesce) + 3
+	if n := steps.Load(); n > most {
+		t.Fatalf("%d looks for a burst of 1000 changes over %s, want at most %d", n, lasted, most)
 	}
 }
 
