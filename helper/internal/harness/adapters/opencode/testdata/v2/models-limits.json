@@ -1,0 +1,54 @@
+{
+ "data": [
+  {
+   "id": "big-pickle",
+   "providerID": "opencode",
+   "type": "chat",
+   "name": "Big Pickle",
+   "variants": [],
+   "enabled": true,
+   "limit": {"context": 200000, "output": 128000}
+  },
+  {
+   "id": "iceman-free",
+   "providerID": "opencode",
+   "type": "chat",
+   "name": "Iceman Free",
+   "variants": [],
+   "enabled": true,
+   "limit": {"context": 1048576, "output": 131072}
+  },
+  {
+   "id": "inkling-2-small-free",
+   "providerID": "opencode",
+   "type": "chat",
+   "name": "Inkling 2 Small Free",
+   "variants": [],
+   "enabled": true
+  },
+  {
+   "id": "inkling-2-large-free",
+   "providerID": "opencode",
+   "type": "chat",
+   "name": "Inkling 2 Large Free",
+   "variants": [],
+   "enabled": true,
+   "limit": {"context": 262144.9, "output": 32000}
+  },
+  {
+   "id": "odd-limit-free",
+   "providerID": "opencode",
+   "type": "chat",
+   "name": "Odd Limit Free",
+   "variants": [],
+   "enabled": true,
+   "limit": {"context": 1e30, "output": 0}
+  },
+  {
+   "providerID": "opencode",
+   "name": "No Id",
+   "limit": {"context": 4096}
+  },
+  "not an item"
+ ]
+}

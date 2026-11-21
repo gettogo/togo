@@ -50,6 +50,7 @@ type Events2 struct {
 	loc         located         // the followed conversation's folder (needs2.go)
 	flagMain    bool            // main comes from the launch flag alone (history2.go)
 	kids        childSet        // every session reported with a parent (children.go)
+	ctx         contextState    // how full the context window is (context2.go)
 }
 
 // NewEvents2 returns a 2.x mapper for one session.
@@ -135,6 +136,7 @@ type ev2 struct {
 	Form        *form2          `json:"form"`
 	Answer      map[string]any  `json:"answer"`
 	ContextUsed *int            `json:"contextUsed"`
+	Tokens      json.RawMessage `json:"tokens"`
 	Location    *location2      `json:"location"`
 	Revert      *revert2        `json:"revert"`
 	Info        *shell2         `json:"info"`
@@ -237,6 +239,8 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		if d.SessionID == e.main {
 			e.setAgentModel(d.Agent, d.Model)
 		}
+	case "session.step.ended":
+		return nil, e.usage2(d.SessionID, d.MessageID, e.state["provider"], e.state["model_id"], tokensOf(d.Tokens))
 	case "session.agent.selected", "session.model.selected":
 		if d.SessionID == e.main || e.main == "" {
 			e.setAgentModel(d.Agent, d.Model)
@@ -315,6 +319,7 @@ func (e *Events2) setMain(id string) {
 			delete(e.state, "turn")
 			e.lost = false
 		}
+		e.ctx.reset()
 		e.forgetUndo()
 		e.forgetShells()
 	}
