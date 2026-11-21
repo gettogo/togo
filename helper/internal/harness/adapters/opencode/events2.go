@@ -50,6 +50,8 @@ type Events2 struct {
 	loc         located         // the followed conversation's folder (needs2.go)
 	flagMain    bool            // main comes from the launch flag alone (history2.go)
 	kids        childSet        // every session reported with a parent (children.go)
+	ctx         contextState    // how full the context window is (context2.go)
+	stepModel   stepModel2      // the main session's running step and its model (context2.go)
 }
 
 // NewEvents2 returns a 2.x mapper for one session.
@@ -135,6 +137,7 @@ type ev2 struct {
 	Form        *form2          `json:"form"`
 	Answer      map[string]any  `json:"answer"`
 	ContextUsed *int            `json:"contextUsed"`
+	Tokens      json.RawMessage `json:"tokens"`
 	Location    *location2      `json:"location"`
 	Revert      *revert2        `json:"revert"`
 	Info        *shell2         `json:"info"`
@@ -187,6 +190,13 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		at = time.Now()
 	}
 	at = at.UTC()
+	if ev.Type == historyMessage {
+		// A past message is read on its own, whatever its fields hold.
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		defer e.locate("", ev.Location)
+		return e.pastMessage(ev.Conversation, ev.Data)
+	}
 	var d ev2
 	if len(ev.Data) > 0 && json.Unmarshal(ev.Data, &d) != nil {
 		return nil, nil
@@ -195,8 +205,6 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	defer e.mu.Unlock()
 	defer e.locate(d.SessionID, ev.Location)
 	switch ev.Type {
-	case historyMessage:
-		return e.pastMessage(ev.Conversation, ev.Data)
 	case httpsrc.Reconnected:
 		e.lostTrack()
 		// A reload while the stream was down sent its events to nobody.
@@ -236,7 +244,19 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		e.running(d.SessionID)
 		if d.SessionID == e.main {
 			e.setAgentModel(d.Agent, d.Model)
+			e.stepModel = stepModel2{}
+			if d.Model != nil && d.MessageID != "" {
+				e.stepModel = stepModel2{d.MessageID, d.Model.ProviderID, d.Model.ID}
+			}
 		}
+	case "session.step.ended":
+		// The model the step started with made it, even if another was
+		// selected meanwhile; with no start seen, the session's current one.
+		provider, model := e.state["provider"], e.state["model_id"]
+		if sm := e.stepModel; sm.msg != "" && sm.msg == d.MessageID {
+			provider, model = sm.provider, sm.model
+		}
+		return nil, e.usage2(d.SessionID, d.MessageID, provider, model, tokensOf(d.Tokens))
 	case "session.agent.selected", "session.model.selected":
 		if d.SessionID == e.main || e.main == "" {
 			e.setAgentModel(d.Agent, d.Model)
@@ -315,6 +335,8 @@ func (e *Events2) setMain(id string) {
 			delete(e.state, "turn")
 			e.lost = false
 		}
+		e.ctx.reset()
+		e.stepModel = stepModel2{}
 		e.forgetUndo()
 		e.forgetShells()
 	}

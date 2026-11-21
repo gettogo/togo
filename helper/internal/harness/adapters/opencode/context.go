@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -66,6 +67,13 @@ type contextState struct {
 	wake    func()
 }
 
+// windowList is the route that gives the models' windows, and how to read
+// its answer: the 1.x provider list or the 2.x model list (context2.go).
+type windowList struct {
+	path  string
+	parse func(json.RawMessage) (map[string]int64, error)
+}
+
 // Wake keeps the engine's wake for the provider list reads
 // (harness.Waker).
 func (e *Events) Wake(f func()) {
@@ -78,16 +86,23 @@ func (e *Events) Wake(f func()) {
 func (e *Events) Woken() ([]harness.Item, []harness.Op) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !e.ctx.pending {
-		return nil, nil
+	return nil, e.ctx.woken()
+}
+
+// woken is the status op a finished read made ready, once.
+func (c *contextState) woken() []harness.Op {
+	if !c.pending {
+		return nil
 	}
-	e.ctx.pending = false
-	return nil, e.contextOps()
+	c.pending = false
+	return c.ops()
 }
 
 // resetContext forgets the count of the conversation left.
-func (e *Events) resetContext() {
-	e.ctx.used, e.ctx.model, e.ctx.id, e.ctx.pending = 0, "", "", false
+func (e *Events) resetContext() { e.ctx.reset() }
+
+func (c *contextState) reset() {
+	c.used, c.model, c.id, c.pending = 0, "", "", false
 }
 
 // usage takes the tokens of an assistant message of the main conversation
@@ -99,18 +114,23 @@ func (e *Events) usage(sess, id, provider, model string, t *tokenCounts) []harne
 	if sess != e.main || t == nil || t.Output <= 0 || provider == "" || model == "" {
 		return nil
 	}
-	used := t.sum()
-	if id < e.ctx.id {
+	return e.ctx.count(id, provider+"/"+model, t.sum(), e.askWindows)
+}
+
+// count notes the tokens of the message id, made by the model key, and
+// returns the status op once the window is known; ask reads the windows
+// (off the lock) when this model's is not yet.
+func (c *contextState) count(id, key string, used int64, ask func(key string)) []harness.Op {
+	if id < c.id {
 		return nil
 	}
-	key := provider + "/" + model
-	if used == e.ctx.used && key == e.ctx.model && id == e.ctx.id {
+	if used == c.used && key == c.model && id == c.id {
 		return nil // the same message again
 	}
-	prev := e.ctx.model
-	e.ctx.used, e.ctx.model, e.ctx.id = used, key, id
-	if _, ok := e.ctx.windows[key]; !ok {
-		e.askWindows(key)
+	prev := c.model
+	c.used, c.model, c.id = used, key, id
+	if _, ok := c.windows[key]; !ok {
+		ask(key)
 		if prev != "" && prev != key {
 			// Another model, its window not known yet: the last model's
 			// percent says nothing about it.
@@ -118,23 +138,25 @@ func (e *Events) usage(sess, id, provider, model string, t *tokenCounts) []harne
 		}
 		return nil
 	}
-	return e.contextOps()
+	return c.ops()
 }
 
 // contextOps is the status op for the counted message. A model with no
 // window clears a percent shown for the model before it.
-func (e *Events) contextOps() []harness.Op {
-	if e.ctx.used <= 0 {
+func (e *Events) contextOps() []harness.Op { return e.ctx.ops() }
+
+func (c *contextState) ops() []harness.Op {
+	if c.used <= 0 {
 		return nil
 	}
-	w, known := e.ctx.windows[e.ctx.model]
+	w, known := c.windows[c.model]
 	if !known {
 		return nil
 	}
 	if w <= 0 {
 		return []harness.Op{unknownOp()}
 	}
-	pct := min(100, float64(e.ctx.used)*100/float64(w))
+	pct := min(100, float64(c.used)*100/float64(w))
 	pct = float64(int(pct*10+0.5)) / 10
 	return []harness.Op{{Op: harness.OpStatus, Status: &harness.StatusBlock{ContextPercent: &pct}}}
 }
@@ -147,47 +169,53 @@ func unknownOp() harness.Op {
 // askWindows reads the provider list once per model it lacks, off the
 // lock; the engine is woken when it is in.
 func (e *Events) askWindows(key string) {
-	if e.ctx.asking || e.ctx.asked[key] || e.env.Endpoint == "" ||
-		e.ctx.fails >= providersTries && time.Now().Before(e.ctx.retryAt) {
+	e.ctx.ask(&e.mu, e.env, windowList{"/config/providers", parseWindows}, key)
+}
+
+// ask reads the window list once per model it lacks, off the lock mu
+// (which guards c); the engine is woken when it is in. A list that cannot
+// be read providersTries times in a row is left alone for providersRetry.
+func (c *contextState) ask(mu *sync.Mutex, env harness.Env, l windowList, key string) {
+	if c.asking || c.asked[key] || env.Endpoint == "" ||
+		c.fails >= providersTries && time.Now().Before(c.retryAt) {
 		return
 	}
-	if e.ctx.asked == nil {
-		e.ctx.asked = map[string]bool{}
+	if c.asked == nil {
+		c.asked = map[string]bool{}
 	}
-	e.ctx.asked[key], e.ctx.asking = true, true
-	env := e.env
+	c.asked[key], c.asking = true, true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), providersTimeout)
 		defer cancel()
-		out, err := httpsrc.DoLimit(ctx, env, spec.HTTP{Method: "GET", Path: "/config/providers"}, providersMaxBody)
+		out, err := httpsrc.DoLimit(ctx, env, spec.HTTP{Method: "GET", Path: l.path}, providersMaxBody)
 		var windows map[string]int64
 		if err == nil {
-			windows, err = parseWindows(out)
+			windows, err = l.parse(out)
 		}
-		e.mu.Lock()
-		e.ctx.asking = false
+		mu.Lock()
+		c.asking = false
 		if err != nil {
-			e.ctx.fails++
-			delete(e.ctx.asked, key)
-			if e.ctx.fails >= providersTries {
-				e.ctx.retryAt = time.Now().Add(providersRetry)
-				log.Printf("opencode: the model list could not be read %d times, the context gauge waits %v to try again: %v", e.ctx.fails, providersRetry, err)
+			c.fails++
+			delete(c.asked, key)
+			if c.fails >= providersTries {
+				c.retryAt = time.Now().Add(providersRetry)
+				log.Printf("opencode: the model list could not be read %d times, the context gauge waits %v to try again: %v", c.fails, providersRetry, err)
 			}
 		} else {
-			e.ctx.fails = 0
-			if e.ctx.windows == nil {
-				e.ctx.windows = map[string]int64{}
+			c.fails = 0
+			if c.windows == nil {
+				c.windows = map[string]int64{}
 			}
 			for k, w := range windows {
-				e.ctx.windows[k] = w
+				c.windows[k] = w
 			}
-			if _, ok := e.ctx.windows[key]; !ok {
-				e.ctx.windows[key] = 0 // not in the list: no window known
+			if _, ok := c.windows[key]; !ok {
+				c.windows[key] = 0 // not in the list: no window known
 			}
-			e.ctx.pending = e.ctx.model != ""
+			c.pending = c.model != ""
 		}
-		wake := e.ctx.wake
-		e.mu.Unlock()
+		wake := c.wake
+		mu.Unlock()
 		if wake != nil {
 			wake()
 		}

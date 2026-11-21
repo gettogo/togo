@@ -20,7 +20,10 @@ type message2 struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 	Text string `json:"text"`
-	Time struct {
+	// Model and Tokens are the assistant message's own.
+	Model  json.RawMessage `json:"model"`
+	Tokens json.RawMessage `json:"tokens"`
+	Time   struct {
 		Created   int64 `json:"created"`
 		Completed int64 `json:"completed"`
 	} `json:"time"`
@@ -111,7 +114,12 @@ func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item,
 				items = append(items, toolItemIn(e.env.Cwd, p.ID, "", p.Name, st, e.pastTurn, "", ms(st.Time.Start).UTC()))
 			}
 		}
-		return items, nil
+		var ops []harness.Op
+		var ref modelRef2
+		if len(m.Model) > 0 && json.Unmarshal(m.Model, &ref) == nil {
+			ops = e.usage2(conv, m.ID, ref.ProviderID, ref.ID, tokensOf(m.Tokens))
+		}
+		return items, ops
 	}
 	return nil, nil
 }
