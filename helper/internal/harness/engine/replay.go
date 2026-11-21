@@ -11,10 +11,18 @@ import (
 func (s *sess) restore(ctx context.Context, mapper string, rec harness.Record) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ctx.Err() != nil || s.formatRefusesLocked(rec.Replay...) {
+	if ctx.Err() != nil {
+		return
+	}
+	if s.formatRefusesLocked(rec.Replay...) {
+		s.finishInitialReplayLocked(rec.Source)
 		return
 	}
 	s.restoreLocked(ctx, mapper, rec)
+	// A Codex resume of a subagent can arrive before the main thread.
+	if ctx.Err() == nil && (rec.Source != "appserver" || s.conv != "") {
+		s.finishInitialReplayLocked(rec.Source)
+	}
 	s.wantHistoryLocked(mapper, rec.Source)
 }
 

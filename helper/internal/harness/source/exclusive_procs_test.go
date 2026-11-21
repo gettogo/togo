@@ -385,7 +385,7 @@ func TestExclusiveRemembersWhatItFollows(t *testing.T) {
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
 	c.wait(t, 1)
-	if got := loadFollow(env); got != f {
+	if got := FollowedFile(env); got != f {
 		t.Fatalf("remembered %q, want %q", got, f)
 	}
 }

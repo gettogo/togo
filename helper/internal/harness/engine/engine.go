@@ -288,8 +288,17 @@ func (e *Engine) Open(ctx context.Context, sub harness.Subscriber, id string, af
 	if err != nil {
 		return harness.OpenResult{}, err
 	}
+	if err := s.waitInitialOpen(ctx); err != nil {
+		return harness.OpenResult{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return harness.OpenResult{}, session.ErrNotFound
+	}
+	if !s.gateOK {
+		return harness.OpenResult{}, &harness.FallbackError{Reason: "version", Detail: s.gateWhy}
+	}
 	items, cursor, more := e.log.Since(id, after, 0)
 	covered := after
 	if after > cursor {

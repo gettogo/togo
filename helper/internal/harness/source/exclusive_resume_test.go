@@ -37,8 +37,8 @@ func TestExclusiveUnheldResumeToDroppedFile(t *testing.T) {
 	if got[2] != `{"f":"a1"}` || got[3] != `{"f":"a2"}` {
 		t.Fatalf("resume not followed: %v", got)
 	}
-	if loadFollow(env) != first {
-		t.Fatalf("remembered %q, want the resumed file", loadFollow(env))
+	if FollowedFile(env) != first {
+		t.Fatalf("remembered %q, want the resumed file", FollowedFile(env))
 	}
 	time.Sleep(2 * droppedGrace())
 	writeLine(t, second, `{"f":"b2"}`) // resumed back to the second

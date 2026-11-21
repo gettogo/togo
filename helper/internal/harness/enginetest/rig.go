@@ -214,7 +214,7 @@ func (r *Rig) SetStatus(s string) {
 	r.mu.Unlock()
 }
 
-func (r *Rig) start() {
+func (r *Rig) start() harness.OpenResult {
 	path := r.bin + ":/usr/bin:/bin"
 	log := &engine.Log{}
 	if r.Opt.MaxItems > 0 {
@@ -315,13 +315,13 @@ func (r *Rig) start() {
 	if err != nil && r.Opt.Version != "" && errors.As(err, &fallback) {
 		// A version the adapter does not serve: the session is its
 		// terminal, which the test checks.
-		return
+		return harness.OpenResult{}
 	}
 	if err != nil {
 		r.T.Fatalf("open: %v", err)
 	}
 	r.Engine.Release(r.Sub, r.ID)
-	_ = res
+	return res
 }
 
 // approvals is the engine's view of the store; it follows the store a
@@ -402,8 +402,9 @@ func (r *Rig) Stop() {
 	store.Flush()
 }
 
-// Start builds a new engine over the same TOGO_HOME and files.
-func (r *Rig) Start() { r.start() }
+// Start builds a new engine over the same TOGO_HOME and files and returns
+// the first chat snapshot the engine served.
+func (r *Rig) Start() harness.OpenResult { return r.start() }
 
 // Deliver sends a hook payload as the agent's hook command would.
 func (r *Rig) Deliver(event string, payload []byte) {

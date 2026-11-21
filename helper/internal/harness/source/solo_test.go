@@ -170,7 +170,7 @@ func TestFollowedIsRememberedAndRemoved(t *testing.T) {
 	}
 	saveFollow(env, "/x.jsonl")
 	RemoveFollows(home, "s_followed01")
-	if LoadFollowed(env, "goose") != "" || loadFollow(env) != "" {
+	if LoadFollowed(env, "goose") != "" || FollowedFile(env) != "" {
 		t.Fatal("a removed session's follows are kept")
 	}
 	SaveFollowed(env, "goose", "a")

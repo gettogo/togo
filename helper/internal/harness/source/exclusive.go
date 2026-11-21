@@ -130,7 +130,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			// restart; it comes first.
 			remembered := ""
 			if len(tails) == 0 {
-				remembered = loadFollow(env)
+				remembered = FollowedFile(env)
 			}
 			type cand struct {
 				m       match

@@ -29,7 +29,7 @@ func TestFollowFilesGarbageAndListing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if LoadFollowed(env, "claude") != "" || loadFollow(env) != "" {
+	if LoadFollowed(env, "claude") != "" || FollowedFile(env) != "" {
 		t.Fatal("a torn file was read")
 	}
 	for _, name := range []string{"follow-s_garbage01.claude.json", "follow-s_garbage01.json"} {
