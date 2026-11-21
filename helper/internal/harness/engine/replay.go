@@ -11,7 +11,7 @@ import (
 func (s *sess) restore(ctx context.Context, mapper string, rec harness.Record) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || s.formatRefusesLocked(rec.Replay...) {
 		return
 	}
 	s.restoreLocked(ctx, mapper, rec)

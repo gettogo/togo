@@ -33,6 +33,9 @@ type gateResult struct {
 	// version: a release the adapter was not checked against. Harnesses
 	// ship often and mostly stay compatible, so the adapter still serves it.
 	newer bool
+	// major is a refusal for a newer major version alone: an adapter with
+	// a format check serves it for as long as the session's file passes.
+	major bool
 	// transient is a failure to run the version command (a timeout under
 	// load, a PATH not yet read from the login shell) rather than an answer:
 	// it is not cached and the session asks again.
@@ -123,7 +126,7 @@ func judgeVersion(out, pattern, rng string) gateResult {
 			return gateResult{version: v, reason: "version " + v + " is older than this adapter supports (" + rng + ")"}
 		}
 		if !sameMajor(ver, cs) {
-			return gateResult{version: v, reason: "version " + v + " is a newer major version than this adapter supports (" + rng + ")"}
+			return gateResult{version: v, major: true, reason: "version " + v + " is a newer major version than this adapter supports (" + rng + ")"}
 		}
 		newer = true
 	}

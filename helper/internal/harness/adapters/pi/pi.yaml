@@ -9,7 +9,7 @@ name: Pi
 revision: 1
 match: { agents: [pi], commands: [pi] }
 # Without a terminal on stdin pi prints its version on stderr.
-harness: { version: [pi, --version], pattern: '^(\d+\.\d+\.\d+)', range: ">=0.73 <0.80", stderr: merge }
+harness: { version: [pi, --version], pattern: '^(\d+\.\d+\.\d+)', range: ">=0.73 <0.80", stderr: merge, format: { type: session, field: version, max: 3 } }
 capabilities: [chat, chat.anchors, chat.history, send.queue, interrupt, commands, files, model, effort,
   changes, status, resume, compact]
 feeds:

@@ -238,7 +238,7 @@ func (e *Engine) Describe(ctx context.Context, id string) (harness.Descriptor, e
 	defer s.mu.Unlock()
 	a := s.ad
 	d := harness.Descriptor{
-		Adapter:      &harness.AdapterInfo{ID: a.Adapter.Adapter, Name: a.Name, HarnessVersion: s.version, Revision: a.Revision},
+		Adapter:      &harness.AdapterInfo{ID: a.Adapter.Adapter, Name: a.Name, HarnessVersion: s.version, Revision: a.Revision, Untested: s.untested && s.gateOK},
 		Capabilities: slices.Clone(a.Capabilities),
 		Screens:      []harness.ScreenRef{},
 		Modes:        []harness.Choice{},
@@ -432,7 +432,7 @@ func (e *Engine) TurnRunning(id string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failedHold || agentGone(s.hubStatus()) {
+	if s.failedHold || s.formatRefused || agentGone(s.hubStatus()) {
 		return false
 	}
 	working, known := s.turnLocked()

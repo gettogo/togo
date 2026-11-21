@@ -240,7 +240,7 @@ func (s *sess) missionDeltaLocked(d *harness.Delta) {
 }
 
 func (s *sess) storeSummaryLocked() {
-	if s.restoring {
+	if s.restoring || s.formatRefused {
 		return
 	}
 	sum := s.mission.summary

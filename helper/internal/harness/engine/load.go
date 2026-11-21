@@ -123,6 +123,15 @@ func compileAdapter(b []byte, origin string) (*adapter, error) {
 	if _, err := parseRange(a.Harness.Range); a.Harness.Range != "" && err != nil {
 		bad("harness.range: %v", err)
 	}
+	if f := a.Harness.Format; f != nil {
+		if f.Type == "" || f.Field == "" || f.Max <= 0 {
+			bad("harness.format: type, field and max are all needed")
+		}
+		if a.Endpoint != nil {
+			// Launch flags belong to the versions the adapter knows.
+			bad("harness.format: not for an adapter that starts the harness with an endpoint")
+		}
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
