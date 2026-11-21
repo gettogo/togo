@@ -4,6 +4,21 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
+### 1.1.3
+
+**Added**
+
+- In OpenCode 2.x, the chat shows how full the context is.
+
+**Changed**
+
+- A new major version of OMP or Pi keeps its chat as long as it writes its sessions in the format the helper reads. Before, the session showed only the terminal until a helper update.
+
+**Fixed**
+
+- In Codex, going back to an earlier conversation with /resume in the terminal showed in the chat only after the next message. It now shows at once, with its history.
+- In OMP, after a helper restart, a subagent's steps could show under another subagent.
+
 ### 1.1.2 (2026-11-20)
 
 **Added**
