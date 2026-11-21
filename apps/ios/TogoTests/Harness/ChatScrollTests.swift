@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import Testing
 import TogoKit
 @testable import Togo
@@ -63,21 +64,35 @@ struct ChatScrollTests {
 
     @Test func aDragSuppressesEveryAutomaticScroll() {
         #expect(ChatScroll.decide(.needsChanged(old: [], new: [a]), dragging: true) == nil)
-        #expect(ChatScroll.decide(.sent, dragging: true, pinned: false, lastRow: "sent") == nil)
-        #expect(ChatScroll.decide(.liveAppeared(afterSend: true), dragging: true) == nil)
         #expect(ChatScroll.decide(.reveal("approval-a"), dragging: true) == nil)
     }
 
-    @Test func sendingAtTheFootLeavesTheOffsetToTheSizeChangeAnchor() {
-        #expect(ChatScroll.decide(.sent, dragging: false, pinned: true, lastRow: "sent") == nil)
-        #expect(ChatScroll.decide(.liveAppeared(afterSend: true), dragging: false, pinned: true) == nil)
+    @Test func followingResumesOnlyAfterTheReaderReturnsToTheEnd() {
+        let scroll = ChatScrollModel()
+        #expect(scroll.followsEnd)
+        scroll.observePhase(.tracking, atEnd: true)
+        #expect(!scroll.followsEnd)
+        scroll.observePhase(.decelerating, atEnd: true)
+        #expect(scroll.dragging && !scroll.followsEnd)
+        scroll.observePhase(.idle, atEnd: false)
+        #expect(!scroll.dragging && !scroll.followsEnd)
+        scroll.observePhase(.idle, atEnd: true)
+        #expect(scroll.followsEnd)
     }
 
-    @Test func sendingFromHistoryTargetsTheLastRealRowOnlyOnce() {
-        #expect(ChatScroll.decide(.sent, dragging: false, pinned: false, lastRow: "sent") == .row("sent"))
-        #expect(ChatScroll.decide(.sent, dragging: false, pinned: false, lastRow: nil) == nil)
-        #expect(ChatScroll.decide(.liveAppeared(afterSend: true), dragging: false, pinned: false) == nil)
-        #expect(ChatScroll.decide(.liveAppeared(afterSend: false), dragging: false, pinned: false) == nil)
+    @Test func aSentPromptUsesThisComposersOriginOnlyWhileFollowing() {
+        let scroll = ChatScrollModel()
+        let now = ContinuousClock.now
+        scroll.composerY = 420
+        scroll.recordSentPrompt(id: "sent", now: now)
+        #expect(scroll.promptOrigin(id: "sent", now: now) == 420)
+        #expect(scroll.promptOrigin(id: "desk", now: now) == nil)
+        #expect(scroll.promptOrigin(id: "sent", now: now + .seconds(1)) == nil)
+        scroll.observePhase(.interacting, atEnd: false)
+        #expect(scroll.promptOrigin(id: "sent", now: now) == nil)
+        scroll.recordSentPrompt(id: "while reading", now: now)
+        #expect(scroll.promptOrigin(id: "while reading", now: now) == nil)
+        #expect(scroll.request == nil)
     }
 
     @Test func aRevealedFieldOrGoToRequestScrollsToItsRow() {

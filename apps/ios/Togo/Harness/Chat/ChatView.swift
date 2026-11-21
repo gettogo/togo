@@ -52,8 +52,10 @@ struct ChatView: View {
                         .id(row.id)
                         .modifier(NeedsVisibility(id: row.isNeeds ? row.id : nil, scroll: scroll))
                         .accessibilityRotorEntry(id: row.id, in: rotorSpace)
-                        // motion: preventing a jump — the conversation glides up to make room while the new row only fades in place; a needs card instead grows in place as it is scrolled into view (attention).
-                        .transition(row.isNeeds ? Motion.unfold(reduce: reduceMotion) : Motion.arrive(reduce: reduceMotion))
+                        .modifier(ReducedChatArrival(fades: reduceMotion && scroll.fadesInPlace(row.id)))
+                        // motion: origin — a sent prompt comes from its composer; other new rows fade in.
+                        .transition(row.isNeeds ? Motion.unfold(reduce: reduceMotion)
+                            : Motion.promptArrival(from: scroll.promptOrigin(id: row.id), reduce: reduceMotion))
                 }
                 // The chat's one live indicator stays at the foot for the whole turn: one view,
                 // so waiting and working morph in place. Stop lives in the composer.
@@ -73,8 +75,9 @@ struct ChatView: View {
                         onRetry: { store.retryQueued(prompt.id) }
                     )
                     .chatColumn()
-                    // motion: cause → effect — the sent prompt lands in the send's own transaction as the draft clears; it only fades, nothing flies.
-                    .transition(Motion.arrive(reduce: reduceMotion))
+                    .modifier(ReducedChatArrival(fades: reduceMotion && scroll.fadesInPlace(prompt.id.uuidString)))
+                    // motion: origin — a queued prompt enters from the field where it was typed.
+                    .transition(Motion.promptArrival(from: scroll.promptOrigin(id: prompt.id.uuidString), reduce: reduceMotion))
                 }
                 // Pages the agent asked to open and the user has not used: here until used,
                 // dismissed or expired, however the sheet that asked went.
@@ -173,16 +176,11 @@ struct ChatView: View {
     /// the first load it is simply there.
     private func follow(_ work: WorkingState?) {
         let change = LiveFollow.change(from: live, to: work, loaded: store.hasLoaded)
-        if change.animates {
+        if change.animates && scroll.followsEnd && !reduceMotion {
             // motion: preventing a jump — the rows above make room as the turn's live line comes or goes.
             withAnimation(Motion.animation(.resize, reduce: reduceMotion)) { live = work }
         } else {
             withTransaction(Transaction(animation: nil)) { live = work }
-        }
-        if change == .appear, let target = ChatScroll.decide(
-            .liveAppeared(afterSend: store.awaitingSince != nil), dragging: scroll.dragging
-        ) {
-            scroll.go(target, reduce: reduceMotion)
         }
     }
 

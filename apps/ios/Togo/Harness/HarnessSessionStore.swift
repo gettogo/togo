@@ -77,8 +77,6 @@ import UIKit
     var scrollRequest: ChatScrollRequest?
     /// A notification's request waits for its full timeline item on a cold open.
     var pendingNeedsRequestID: String?
-    /// Bumped on every prompt this phone sends, so the chat scrolls to it.
-    private(set) var sends = 0
     /// A subagent whose own conversation is shown (its agent item id), or nil for the main one.
     var focusedAgent: String?
     /// Set by "Show in terminal"; the terminal layer consumes and clears it.
@@ -199,7 +197,6 @@ import UIKit
 
     /// A prompt just went: the working row shows at once, before the helper reports the turn.
     func markSent(at now: Date = .now) {
-        sends += 1
         awaitingSince = now
         sawWorking = working
         if localWorkSince == nil { localWorkSince = now }
@@ -455,10 +452,10 @@ import UIKit
             return outcome
         }
         var outcome = HarnessApply.applied
-        // motion: preventing a jump — whatever a note brings lands on one `resize` transaction, so its neighbours make room together.
-        withAnimation(Motion.animation(.resize, reduce: Self.reduceMotion)) {
+        // motion: preventing a jump — arrivals at the foot make room together in one transaction.
+        Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) {
             outcome = feed.apply(note)
-            if outcome != .reopen { changed(arrivals: false) }
+            if outcome != .reopen { changed() }
         }
         return outcome
     }
@@ -483,7 +480,6 @@ import UIKit
         pump()
     }
 
-    /// Rows and queued prompts arrive and leave on `resize`; under Reduce Motion a fade.
     static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
     func setRows(_ fed: [ChatRow], arrivals: Bool) {
@@ -492,8 +488,12 @@ import UIKit
             rows = next
             return
         }
+        if Self.reduceMotion {
+            let before = Set(rows.map(\.id))
+            chatScroll.recordReducedArrivals(next.map(\.id).filter { !before.contains($0) })
+        }
         // motion: preventing a jump — new rows make room on the same transaction as their neighbours.
-        withAnimation(Motion.animation(.resize, reduce: Self.reduceMotion)) { rows = next }
+        Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) { rows = next }
     }
 
 }

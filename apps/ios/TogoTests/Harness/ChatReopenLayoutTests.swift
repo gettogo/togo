@@ -54,6 +54,68 @@ import UIKit
         #expect(abs(frame.minY - finalViewport.minY - offset) < 8, "Keep the position within a tall reply, not merely its row")
     }
 
+    @Test(arguments: [false, true])
+    func sendingAndReceivingNewRowsRespectTheReadersPosition(atFoot: Bool) async throws {
+        let services = FakeHarnessServices(descriptor: ChatTests.claude)
+        let stream = AsyncThrowingStream<HarnessFeed, any Error>.makeStream()
+        let initial = snapshot(epoch: "reading")
+        services.sentSequenceBase = initial.cursor
+        services.feeds = [.init(stream: stream.stream)]
+        stream.continuation.yield(.opened(initial))
+        let store = HarnessSessionStore(subject: ChatTests.subject, services: services)
+        store.launch()
+        defer { store.stop(); stream.continuation.finish() }
+        try await until { store.phase == .live }
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
+        let host = UIHostingController(rootView: ChatView(store: store))
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 550)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        try await until { findMainScroll(host.view) != nil }
+        let scroll = try mainScroll(host.view)
+        let marker = "Response 4.14, paragraph 0."
+        let start: CGFloat
+        if atFoot {
+            try await until { atBottom(scroll) }
+            start = 0
+        } else {
+            store.chatScroll.go(.row("reply-4-14"), reduce: true)
+            try await until { readerOffset(marker, in: scroll) != nil }
+            start = try #require(readerOffset(marker, in: scroll))
+        }
+        #expect(store.chatScroll.followsEnd == atFoot)
+
+        try await store.send("Send while reading history", mode: .now)
+        let reply = HarnessItem(id: "new-reply", seq: initial.cursor + 2, turnId: "sent-1", at: HarnessSamples.at,
+                                body: .assistant(.init(text: "A new reply after sending.", partial: false)))
+        let prompt = try #require(store.timeline.item("sent-1"))
+        stream.continuation.yield(.note(.init(sessionId: ChatTests.subject.sessionID, kind: .items, ts: HarnessSamples.at,
+                                              epoch: "reading", items: [prompt, reply])))
+        let deadline = ContinuousClock.now + .milliseconds(420)
+        var worstOffset: CGFloat = 0
+        while ContinuousClock.now < deadline {
+            host.view.layoutIfNeeded()
+            if !atFoot {
+                let offset = try #require(readerOffset(marker, in: scroll), "The reader's row left the viewport")
+                worstOffset = max(worstOffset, abs(offset - start))
+            }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        #expect(store.rows.contains { $0.id == reply.id })
+        if atFoot {
+            try await until { readerOffset("A new reply after sending.", in: scroll) != nil }
+            #expect(atBottom(scroll))
+        } else {
+            #expect(worstOffset < 8, "The visible reply moved \(worstOffset) points")
+        }
+    }
+
     /// Matches the observed shape: six prompts, tool-heavy turns, and tall markdown replies.
     private func snapshot(epoch: String) -> HarnessOpenResult {
         var items: [HarnessItem] = []
@@ -81,11 +143,25 @@ import UIKit
 
     private func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
     private func mainScroll(_ view: UIView) throws -> UIScrollView {
-        try #require(all(view).compactMap { $0 as? UIScrollView }.first { !($0 is UITextView) && $0.bounds.height > 200 })
+        try #require(findMainScroll(view))
+    }
+    private func findMainScroll(_ view: UIView) -> UIScrollView? {
+        all(view).compactMap { $0 as? UIScrollView }.first { !($0 is UITextView) && $0.bounds.height > 200 }
     }
     private func visible(_ scroll: UIScrollView) -> CGRect {
         CGRect(x: scroll.bounds.minX, y: scroll.bounds.minY + scroll.adjustedContentInset.top,
                width: scroll.bounds.width, height: scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom)
+    }
+    private func readerOffset(_ marker: String, in scroll: UIScrollView) -> CGFloat? {
+        let viewport = visible(scroll)
+        return all(scroll).compactMap { view -> CGFloat? in
+            guard let text = view as? UITextView, text.text?.hasPrefix(marker) == true else { return nil }
+            let frame = view.convert(view.bounds, to: scroll)
+            return frame.intersects(viewport) ? frame.minY - viewport.minY : nil
+        }.first
+    }
+    private func atBottom(_ scroll: UIScrollView) -> Bool {
+        scroll.contentSize.height > scroll.bounds.height && visible(scroll).maxY >= scroll.contentSize.height - 8
     }
     private func until(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
