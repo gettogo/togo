@@ -154,7 +154,8 @@ func (e *Engine) saveCatalog(s *sess, rows []harness.Completion) {
 func pruneCatalogs(dir string, now time.Time) {
 	ents, _ := os.ReadDir(dir)
 	for _, ent := range ents {
-		if !strings.HasSuffix(ent.Name(), ".json") {
+		// Lists, and what an interrupted atomic write left (.<name>.togo-*).
+		if n := ent.Name(); !strings.HasSuffix(n, ".json") && !(strings.HasPrefix(n, ".") && strings.Contains(n, ".togo-")) {
 			continue
 		}
 		if info, err := ent.Info(); err == nil && now.Sub(info.ModTime()) > catalogKeep {

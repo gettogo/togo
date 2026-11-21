@@ -325,16 +325,20 @@ func TestTwoSessionsInOneFolderReadTheListOnce(t *testing.T) {
 	home, term, clock := t.TempDir(), newListTerm(), startClock()
 	e := catalogEngine(t, home, "1.2.3", term, clock)
 	var wg sync.WaitGroup
-	for _, id := range []string{catA, catB} {
+	got := make([]int, 2)
+	for i, id := range []string{catA, catB} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			catalogRead(t, e, id)
+			got[i] = catalogRead(t, e, id)
 		}()
 	}
 	wg.Wait()
 	if n := term.slash.Load(); n != 1 {
 		t.Errorf("%d readings, want 1", n)
+	}
+	if got[0] != len(term.cmds) || got[1] != len(term.cmds) {
+		t.Errorf("rows for the two sessions: %v, want %d each", got, len(term.cmds))
 	}
 }
 
@@ -353,12 +357,59 @@ func TestOldKeptListsAreRemovedWhenOneIsWritten(t *testing.T) {
 	if err := os.Chtimes(old, then, then); err != nil {
 		t.Fatal(err)
 	}
+	leftover := filepath.Join(dir, ".old.json.togo-123")
+	if err := os.WriteFile(leftover, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(leftover, then, then); err != nil {
+		t.Fatal(err)
+	}
 	e := catalogEngine(t, home, "1.2.3", term, clock)
 	catalogRead(t, e, catA)
-	if _, err := os.Stat(old); err == nil {
-		t.Error("the old file stayed")
+	for _, p := range []string{old, leftover} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s stayed", filepath.Base(p))
+		}
 	}
 	if len(keptFiles(t, home)) != 1 {
 		t.Errorf("files: %v", keptFiles(t, home))
+	}
+}
+
+// A second reading that brings no more rows than the first ends the
+// readings for that conversation, but it is not the whole list: nothing is
+// kept for a day. A later reading that reaches the end is.
+func TestAStalledListIsNotKeptButAWholeOneIs(t *testing.T) {
+	home, term, clock := t.TempDir(), newListTerm(), startClock()
+	// The list closes after every third Down: each reading ends early.
+	term.onDown = func(t *listTerm, downs int) {
+		if downs%3 == 0 {
+			t.open = false
+		}
+	}
+	e := catalogEngine(t, home, "1.2.3", term, clock)
+	first := catalogRead(t, e, catA)
+	s, _ := e.served(context.Background(), catA)
+	e.menuMu.Lock()
+	e.catalogs[s].at = time.Now().Add(-time.Hour) // the retry is due
+	e.menuMu.Unlock()
+	if second := catalogRead(t, e, catA); second != first || term.slash.Load() != 2 {
+		t.Fatalf("rows %d then %d after %d readings", first, second, term.slash.Load())
+	}
+	e.menuMu.Lock()
+	stalled := e.catalogs[s].whole
+	e.menuMu.Unlock()
+	if !stalled {
+		t.Fatal("the second cut-short reading did not end the readings")
+	}
+	if files := keptFiles(t, home); len(files) != 0 {
+		t.Fatalf("a stalled list was kept: %v", files)
+	}
+	term.mu.Lock()
+	term.onDown = nil
+	term.mu.Unlock()
+	newConversation(t, e, catA)
+	if n := catalogRead(t, e, catA); n != len(term.cmds) || len(keptFiles(t, home)) != 1 {
+		t.Errorf("a whole reading: %d rows, files %v", n, keptFiles(t, home))
 	}
 }

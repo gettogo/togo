@@ -150,11 +150,13 @@ func (e *Engine) readCatalog(s *sess, c *terminalCatalog) {
 		return
 	}
 	c.take(rows, whole, time.Now())
-	keep, final := c.rows, c.whole
+	keep := c.rows
 	e.menuMu.Unlock()
 	// Kept before the reading counts as ended, so whoever sees it end finds
-	// the file.
-	if final {
+	// the file. Only a reading that reached the end of the list is kept: a
+	// "stalled" one is final for this conversation, but its rows are not
+	// the whole list, and a day is too long to serve them.
+	if whole {
 		e.saveCatalog(s, keep)
 	}
 	e.menuMu.Lock()
