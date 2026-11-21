@@ -100,6 +100,9 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	} else {
 		err = e.typePrompt(ctx, s, req.Text, req.Images)
 	}
+	if err == nil {
+		e.awaitMovedRecord(ctx, s, gen, id)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.sentLocked(gen, id, req.Text, images, err)
@@ -117,10 +120,12 @@ func (s *sess) pendPhone(text string, images []harness.ImageRef) string {
 // sentLocked settles the pending prompt id once sending returned with err,
 // and publishes it as sent when it went.
 func (s *sess) sentLocked(gen uint64, id, text string, images []harness.ImageRef, err error) (harness.SendResult, error) {
-	if s.convGen != gen {
+	if s.convGen != gen && !(err == nil && s.matchedLocked(id)) {
 		// The chat started over while the prompt travelled: it is not
 		// shown as sent in a conversation it may not be part of. A note
-		// made after the start-over cleared the old ones goes too.
+		// made after the start-over cleared the old ones goes too. When
+		// the agent's record of it opens the new conversation, the prompt
+		// made that conversation and went.
 		s.settlePhoneLocked(id, false)
 		return harness.SendResult{}, errMoved
 	}

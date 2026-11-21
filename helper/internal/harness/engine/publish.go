@@ -298,7 +298,7 @@ func (s *sess) prepareLocked(it *harness.Item, mark func() (harness.Anchor, bool
 					// again (its conversation's past was loaded): the same
 					// item, not a second one.
 					it.ID, u.Source = id, "phone"
-				} else if p, ok := s.matchPhoneLocked(it.ID, u.Text); ok {
+				} else if p, ok := s.matchPhoneLocked(it.ID, u.Text, it.At); ok {
 					if s.phoneAlias == nil {
 						s.phoneAlias = map[string]string{}
 					}

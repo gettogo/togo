@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"time"
@@ -32,6 +33,12 @@ type phoneText struct {
 	at      time.Time
 	pending bool
 	matched bool
+	// began is when the send began. moved says the chat started over while
+	// the prompt was on its way: only a record made since it began, in the
+	// conversation the chat moved to, can be the prompt's (the conversation
+	// may hold the same words typed earlier at the desk).
+	began time.Time
+	moved bool
 	// ends is s.turnEnds when the prompt was noted: a turn that ended
 	// since did not answer it.
 	ends uint64
@@ -63,7 +70,7 @@ func (s *sess) addPhoneLocked(p phoneText) {
 			keep = append(keep, q)
 		}
 	}
-	p.at = now
+	p.at, p.began = now, now
 	s.phone = append(keep, p)
 }
 
@@ -108,13 +115,16 @@ var imagePlaceholder = regexp.MustCompile(`\[Image #?\d+\]`)
 // A prompt sent with pictures matches once the pasted paths and the
 // agent's [Image #n] placeholders are taken out. Notes are taken oldest
 // first, each once, so the same words sent twice are two prompts.
-func (s *sess) matchPhoneLocked(self, text string) (phoneText, bool) {
+func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, bool) {
 	text = strings.TrimSpace(text)
 	for i, p := range s.phone {
 		if p.id == self {
 			return phoneText{}, false
 		}
 		if p.matched {
+			continue
+		}
+		if p.moved && (at.IsZero() || at.Before(p.began)) {
 			continue
 		}
 		if p.text == text || (len(p.images) > 0 && strings.Join(strings.Fields(p.text), " ") == withoutImages(text, p.images)) {
@@ -147,4 +157,65 @@ func withoutImages(text string, images []harness.ImageRef) string {
 	}
 	text = imagePlaceholder.ReplaceAllString(text, "")
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// carryInFlightLocked is what a conversation start-over keeps of the phone
+// prompts: the ones still on their way and not yet recorded, once. The
+// conversation the agent moved to may begin with such a prompt (a /new typed
+// at the desk makes the conversation with the next prompt, which can be the
+// phone's); the sender settles the note either way. Every other note is the
+// old conversation's.
+func (s *sess) carryInFlightLocked() []phoneText {
+	var keep []phoneText
+	for _, p := range s.phone {
+		if p.pending && !p.matched && !p.moved {
+			p.moved = true
+			keep = append(keep, p)
+		}
+	}
+	return keep
+}
+
+// movedWait is how long a send that saw the chat start over waits for the
+// agent's record of its prompt in the new conversation. Without the record
+// the prompt is refused, as it may not have arrived.
+const movedWait = 5 * time.Second
+
+// awaitMovedRecord waits, after typing returned, for the agent's record of
+// prompt id in the conversation the chat moved to while it was typed. It
+// returns when the record matched the note, the note is gone, or the wait
+// is over.
+func (e *Engine) awaitMovedRecord(ctx context.Context, s *sess, gen uint64, id string) {
+	deadline := time.Now().Add(e.scaled(movedWait))
+	for {
+		s.mu.Lock()
+		done := s.convGen == gen
+		if !done {
+			done = true
+			for _, p := range s.phone {
+				if p.id == id {
+					done = p.matched
+				}
+			}
+		}
+		s.mu.Unlock()
+		if done || !time.Now().Before(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(e.scaled(readyPoll)):
+		}
+	}
+}
+
+// matchedLocked reports whether the agent's record of prompt id arrived.
+func (s *sess) matchedLocked(id string) bool {
+	for _, p := range s.phone {
+		if p.id == id {
+			return p.matched
+		}
+	}
+	return false
 }

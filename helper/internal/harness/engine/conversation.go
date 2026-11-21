@@ -145,7 +145,10 @@ func (c *convCarry) take(id string) string {
 // Prompts held for the old conversation are not sent to the new one: a
 // notice in the new chat carries their text. A prompt already on its way
 // is bound to the conversation it was admitted in by convGen: its sender
-// checks the count again before it publishes or records anything.
+// checks the count again before it publishes or records anything. Its note
+// is kept, once, for the agent's record of it in the new conversation
+// (carryInFlightLocked): the prompt that makes the conversation is the
+// phone's when the record is of it.
 func (s *sess) startOverLocked(mapper string) harness.Mapper {
 	s.forgetSuggestionLocked()
 	var held []string
@@ -171,7 +174,7 @@ func (s *sess) startOverLocked(mapper string) harness.Mapper {
 		s.mappers[mapper] = fresh
 	}
 	s.conv = ""
-	s.queue, s.sent, s.phone = nil, map[string]bool{}, nil
+	s.queue, s.sent, s.phone = nil, map[string]bool{}, s.carryInFlightLocked()
 	s.phoneAlias = nil
 	s.anchors = map[string]*harness.Anchor{}
 	s.pending, s.sentText, s.lastPart = map[string]harness.Item{}, map[string]string{}, map[string]time.Time{}
