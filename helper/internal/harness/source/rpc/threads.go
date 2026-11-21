@@ -19,10 +19,9 @@ import (
 //     within one poll, before any prompt. Its resume result goes out
 //     marked late (joinRecord), which the mapper takes as the terminal
 //     having moved there.
-//   - The server still had it loaded (a conversation shown earlier in
-//     this run, which the feed's own subscription keeps loaded): nothing
-//     is sent before its next turn starts. Then the feed joins it again,
-//     so the chat that starts over on it gets its earlier turns too.
+//   - The server still had it loaded: on Codex 0.167.0, a goal snapshot
+//     can be a hint to rejoin (deskResume). Otherwise the next turn
+//     starts the chat over on it and a fresh join supplies its history.
 //
 // A late thread is one this session's own server loaded, so it is this
 // session's terminal (or the phone through it) that opened it. Checked on
@@ -43,6 +42,7 @@ type threads struct {
 	initial map[string]bool // the first listing; nil until the server answered
 	top     map[string]bool
 	cur     string // the top-level thread taken to be on the terminal
+	desk    deskThreads
 }
 
 func newThreads() *threads { return &threads{top: map[string]bool{}} }
@@ -67,9 +67,8 @@ func (t *threads) late(id string) bool {
 	return t.initial != nil && !t.initial[id]
 }
 
-// joined records a resume result. The first top-level thread, or one
-// loaded late, is taken to be the one on the terminal.
-func (t *threads) joined(res json.RawMessage, late bool) {
+// topThread reads the identity of a non-ephemeral top-level resume result.
+func topThread(res json.RawMessage) string {
 	var r struct {
 		Thread struct {
 			ID        string  `json:"id"`
@@ -78,15 +77,26 @@ func (t *threads) joined(res json.RawMessage, late bool) {
 		} `json:"thread"`
 	}
 	if json.Unmarshal(res, &r) != nil || r.Thread.ID == "" || r.Thread.Ephemeral || (r.Thread.Parent != nil && *r.Thread.Parent != "") {
+		return ""
+	}
+	return r.Thread.ID
+}
+
+// joined records a resume result. The first top-level thread, or one
+// loaded late, is taken to be the one on the terminal.
+func (t *threads) joined(res json.RawMessage, late bool) {
+	id := topThread(res)
+	if id == "" {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if len(t.top) < 4096 {
-		t.top[r.Thread.ID] = true
+		t.top[id] = true
 	}
-	if t.cur == "" || late {
-		t.cur = r.Thread.ID
+	if (t.cur == "" || late) && t.cur != id {
+		t.cur = id
+		t.desk.seq++
 	}
 }
 
@@ -107,6 +117,7 @@ func (t *threads) turnStarted(params json.RawMessage, followed func() string) st
 		return ""
 	}
 	t.cur = p.ThreadID
+	t.desk.seq++
 	t.mu.Unlock()
 	if followed() == p.ThreadID {
 		return ""

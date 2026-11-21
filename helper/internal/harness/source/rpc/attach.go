@@ -107,9 +107,7 @@ func (r *Runner) sleep(ctx context.Context, c *Conn, d time.Duration) bool {
 // resume joins thread id and feeds its result, marked late when the
 // thread was loaded after the feed first asked (threads).
 func (r *Runner) resume(ctx context.Context, c *Conn, id string, late bool, tr *threads, push func(Message)) bool {
-	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	res, err := c.Call(cctx, MethodResume, map[string]string{"threadId": id})
+	res, err := callResume(ctx, c, id, tr)
 	if err != nil {
 		// A thread the terminal has started but not yet written ("no
 		// rollout found") is retried on the next poll.
@@ -120,6 +118,23 @@ func (r *Runner) resume(ctx context.Context, c *Conn, id string, late bool, tr *
 	}
 	push(joinRecord(res, late))
 	return true
+}
+
+func callResume(ctx context.Context, c *Conn, id string, tr *threads) (json.RawMessage, error) {
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var finish func(time.Time, bool)
+	if tr != nil {
+		finish = tr.ownResume(id)
+	}
+	res, err := c.Call(cctx, MethodResume, map[string]string{"threadId": id})
+	if finish != nil {
+		// The server can refuse a new thread while its rollout is not yet
+		// available. That reply is conclusive, unlike a transport error.
+		var rejected *Error
+		finish(time.Now(), err == nil || errors.As(err, &rejected))
+	}
+	return res, err
 }
 
 // FollowedThread names the main thread a mapper keeps under the run

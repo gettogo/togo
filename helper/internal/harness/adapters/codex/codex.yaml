@@ -42,7 +42,8 @@ feeds:
       # Codex's SessionStart hook ran, and 0.167 runs hooks only once the
       # user trusts them. A thread the server loads after the feed first asked
       # (a /resume or /new at the desk) is joined marked late and moves the chat
-      # at once; one it kept loaded is joined again when its next turn starts.
+      # at once. For a thread it kept loaded, the RPC feed can rejoin on
+      # the goal snapshot from a desk resume, or when its next turn starts.
       method: thread/resume
       notifications: [thread/status/changed, thread/settings/updated, thread/tokenUsage/updated,
         thread/compacted, turn/started, turn/completed, turn/plan/updated, turn/diff/updated,
