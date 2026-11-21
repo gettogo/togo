@@ -21,6 +21,7 @@ The helper and the app are versioned separately. A newer helper always works wit
 - A question answered from the phone was recorded as answered at the desk in OMP and Claude Code. It is now recorded as answered from the phone.
 - A prompt sent from the phone could show with an unknown source, with an extra row in the chat, when the helper read the conversation again while the prompt was being sent. It now shows once, as sent from the phone.
 - A chat opened right after a helper restart could be empty until the helper had read the conversation again. It now waits for the conversation.
+- The first prompt sent from the phone after starting a new conversation could be reported as failed although the agent received it. It is now reported as sent.
 
 ### 1.1.2 (2026-11-20)
 
