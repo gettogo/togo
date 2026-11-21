@@ -45,6 +45,12 @@ const coalesce = 20 * time.Millisecond
 // folder part; the timed look covers the rest.
 const maxGlobDirs = 64
 
+// Notify turns on file change notification. A test that runs followers
+// under testing/synctest turns it off before it starts: a goroutine
+// waiting in the kernel is not blocked as far as synctest can tell, so its
+// clock would never advance. Set it once, before any follower runs.
+var Notify = true
+
 // tuning lets a test set the timed looks and the watcher for one loop
 // without touching package state that other loops read.
 type tuning struct {
@@ -68,6 +74,9 @@ func tuningOf(ctx context.Context) tuning {
 	}
 	if t.open == nil {
 		t.open = newPlatformWatcher
+		if !Notify {
+			t.open = func() (watcher, error) { return nil, errNoWatcher }
+		}
 	}
 	return t
 }
@@ -143,6 +152,9 @@ func pollWatch(ctx context.Context, targets func() []string, step func(structura
 }
 
 func fellBack(err error, every time.Duration) {
+	if errors.Is(err, errNoWatcher) {
+		return // not an event: this platform, or a test, has none
+	}
 	noWatcherLog.Do(func() {
 		log.Printf("harness: file change notification unavailable (%v); looking for changes every %s", err, every)
 	})
