@@ -12,7 +12,7 @@
 #   IOS_E2E_RECORD   set to 1 to record the simulator's screen for the whole
 #                    test run into <results>/recording.mp4, passing or not
 #   IOS_E2E_APPROVAL_TTL  how long the staged helper keeps a request before it
-#                    renews or drops it, as a duration such as 10s (default: 10 minutes)
+#                    renews or drops it, as a duration (default: 10s for the UI suite)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -55,9 +55,7 @@ echo "e2e-app: building the helper, the test host and the stand-in agent"
 
 echo "e2e-app: starting the staged helper"
 host_args=(start --togo "$work/togo" --standin "$work/togo-standin" --ready-file "$work/ready.json")
-if [ -n "${IOS_E2E_APPROVAL_TTL:-}" ]; then
-  host_args+=(--approval-ttl "$IOS_E2E_APPROVAL_TTL")
-fi
+host_args+=(--approval-ttl "${IOS_E2E_APPROVAL_TTL:-10s}")
 "$work/togo-e2e-host" "${host_args[@]}" >"$work/host.out" 2>"$work/host.log" &
 host_pid=$!
 for _ in $(seq 1 300); do

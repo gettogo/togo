@@ -74,6 +74,39 @@ struct AppE2EControl {
 
     private struct AgentAnswers: Decodable { let answers: [AgentAnswer] }
 
+    struct Approval: Decodable {
+        let id: String
+        let session: String?
+        let expiresAt: String
+
+        func expiry() throws -> Date {
+            if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(expiresAt) {
+                return date
+            }
+            return try Date.ISO8601FormatStyle().parse(expiresAt)
+        }
+    }
+
+    private struct Approvals: Decodable { let approvals: [Approval] }
+
+    func approvals(timeout: TimeInterval = 30) throws -> [Approval] {
+        let result: Approvals = try send("approvals", timeout: timeout)
+        return result.approvals
+    }
+
+    func waitForApproval(session: String) throws -> Approval {
+        let deadline = ProcessInfo.processInfo.systemUptime + 30
+        while true {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw AppE2EError.controlTimeout("approvals for " + session) }
+            if let approval = try approvals(timeout: remaining).first(where: { $0.session == session }) {
+                return approval
+            }
+            let nextPoll = min(0.2, deadline - ProcessInfo.processInfo.systemUptime)
+            if nextPoll > 0 { RunLoop.current.run(until: Date(timeIntervalSinceNow: nextPoll)) }
+        }
+    }
+
     struct Pane: Decodable {
         let text: String
         let inMode: Int

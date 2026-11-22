@@ -211,6 +211,71 @@ import XCTest
         holdForRecording()
     }
 
+    func testAnswersQuestionAndApprovalAfterTheirOriginalLifetime() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let session = try control.createSession(agent: "opencode", name: "OpenCode request lifetime")
+        let app = launchConnected(environment)
+        holdForRecording()
+        openSession(session, named: "the OpenCode session", in: app)
+        try control.waitForPane(session: session.id, "the OpenCode input footer") {
+            $0.text.contains("Build · stand-in")
+        }
+        holdForRecording()
+
+        sendPrompt("ASK Which color?", in: app)
+        let question = chatRow("chat.needs.question", containing: "Which color?", in: app)
+        let blue = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "chat.needs.question.option.", "Blue"
+        )).firstMatch
+        waitFor(question, "the color question")
+        waitFor(blue, "the Blue answer", condition: actionable)
+        captureStep("Question shown before its original expiry", in: app)
+        try waitPastRequestLifetime(blue, session: session.id, control: control)
+        captureStep("Question still shown after its original expiry", in: app)
+        holdForRecording()
+        blue.tap()
+        waitForReply("Answered: Blue", in: app)
+        holdForRecording()
+
+        sendPrompt("RUN: ls", in: app)
+        let permission = chatRow("chat.needs.question", containing: "Allow shell: ls", in: app)
+        let allow = permission.buttons.matching(NSPredicate(format: "identifier ENDSWITH %@", ".once")).firstMatch
+        waitFor(allow, "the Allow once answer", condition: actionable)
+        captureStep("Approval shown before its original expiry", in: app)
+        try waitPastRequestLifetime(allow, session: session.id, control: control)
+        captureStep("Approval still shown after its original expiry", in: app)
+        holdForRecording()
+        allow.tap()
+        waitForReply("Answered: once", in: app)
+        XCTAssertEqual(try control.agentAnswers(session: session.id), [
+            .init(kind: "question", prompt: "Which color?", answer: "Blue", decision: nil),
+            .init(kind: "permission", prompt: "ls", answer: "once", decision: "allow"),
+        ])
+        holdForRecording()
+    }
+
+    private func waitPastRequestLifetime(
+        _ option: XCUIElement, session: String, control: AppE2EControl
+    ) throws {
+        // Chat can draw the request before the helper registers its approval offer.
+        let original = try control.waitForApproval(session: session)
+        let expires = try original.expiry()
+        XCTAssertLessThanOrEqual(expires.timeIntervalSinceNow, 11,
+                                 "The staged helper must use a 10-second approval lifetime")
+        // Wait a full lifetime from observing the card as well as crossing the first expiry.
+        let deadline = ContinuousClock.now + .seconds(11)
+        repeat {
+            XCTAssertTrue(option.isHittable, "The request disappeared before it could be answered")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        } while ContinuousClock.now < deadline
+
+        let renewed = try XCTUnwrap(control.approvals().first { $0.id == original.id && $0.session == session },
+                                    "The original request was missing after its first expiry")
+        XCTAssertGreaterThan(Date(), expires)
+        XCTAssertGreaterThan(try renewed.expiry(), expires, "The same request must have a renewed expiry")
+    }
+
     private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
         terminal.swipeDown()
         try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }
