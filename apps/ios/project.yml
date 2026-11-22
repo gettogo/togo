@@ -417,5 +417,8 @@ schemes:
         TogoUITests: [test]
     test:
       config: Debug
+      captureScreenshotsAutomatically: true
+      deleteScreenshotsWhenEachTestSucceeds: true
+      preferredScreenCaptureFormat: screenRecording
       targets:
         - TogoUITests

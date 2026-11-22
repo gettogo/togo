@@ -1,0 +1,157 @@
+import Synchronization
+import XCTest
+
+/// The launcher builds and owns the host. The test runner receives its contract with the
+/// TEST_RUNNER_ prefix removed and passes only the SSH settings on to the app.
+struct AppE2EEnvironment {
+    private static let sshVariables = [
+        "TOGO_E2E_KEY", "TOGO_E2E_HOSTKEYS", "TOGO_E2E_USER", "TOGO_E2E_ADDRESS", "TOGO_E2E_PORT",
+    ]
+    private static let controlURL = "TOGO_E2E_CONTROL_URL"
+    private static let controlToken = "TOGO_E2E_CONTROL_TOKEN"
+
+    private let ssh: [String: String]
+    let control: AppE2EControl
+
+    init() throws {
+        let environment = ProcessInfo.processInfo.environment
+        let variables = Self.sshVariables + [Self.controlURL, Self.controlToken]
+        guard variables.contains(where: { environment[$0] != nil }) else {
+            throw XCTSkip("No staged helper was configured for this run")
+        }
+        func value(_ name: String) throws -> String {
+            guard let value = environment[name], !value.isEmpty else {
+                throw AppE2EError.missingVariable(name)
+            }
+            return value
+        }
+
+        let address = try value("TOGO_E2E_ADDRESS")
+        let port = try value("TOGO_E2E_PORT")
+        guard address == "127.0.0.1", let sshPort = Int(port), (1024...65535).contains(sshPort) else {
+            throw AppE2EError.invalidSSHAddress
+        }
+        guard let endpoint = URL(string: try value(Self.controlURL)),
+              endpoint.scheme == "http", endpoint.host == address,
+              let controlPort = endpoint.port, (1024...65535).contains(controlPort),
+              endpoint.user == nil, endpoint.password == nil,
+              endpoint.query == nil, endpoint.fragment == nil,
+              endpoint.path.isEmpty || endpoint.path == "/" else {
+            throw AppE2EError.invalidControlURL
+        }
+
+        ssh = try Dictionary(uniqueKeysWithValues: Self.sshVariables.map { ($0, try value($0)) })
+        control = AppE2EControl(endpoint: endpoint, token: try value(Self.controlToken))
+    }
+
+    @MainActor func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-e2e-host", "-ui-still-loops"]
+        app.launchEnvironment = ssh
+        app.launch()
+        return app
+    }
+}
+
+struct AppE2EControl {
+    let endpoint: URL
+    let token: String
+
+    private struct Health: Decodable { let ok: Bool }
+
+    struct Session: Decodable { let id: String }
+
+    private struct SessionRequest: Encodable {
+        let agent: String
+        let name: String
+        let muted = true
+    }
+
+    func checkHealth() throws {
+        let health: Health = try send("health")
+        guard health.ok else { throw AppE2EError.unhealthyHost }
+    }
+
+    func createSession(agent: String, name: String) throws -> Session {
+        let request = SessionRequest(agent: agent, name: name)
+        return try send("session", body: JSONEncoder().encode(request))
+    }
+
+    private func send<Response: Decodable & Sendable>(_ path: String, body: Data? = nil) throws -> Response {
+        var request = URLRequest(url: endpoint.appending(path: path), timeoutInterval: 30)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        let completed = XCTestExpectation(description: "Staged helper /" + path)
+        let reply = Mutex<Result<Response, Error>?>(nil)
+        let task = URLSession.shared.dataTask(with: request) { data, response, error in
+            let result = Result {
+                if let error { throw error }
+                let status = (response as? HTTPURLResponse)?.statusCode
+                guard let status, (200..<300).contains(status), let data else {
+                    throw AppE2EError.controlResponse(path, status)
+                }
+                return try JSONDecoder().decode(Response.self, from: data)
+            }
+            reply.withLock { $0 = result }
+            completed.fulfill()
+        }
+        task.resume()
+        guard XCTWaiter.wait(for: [completed], timeout: 30) == .completed,
+              let result = reply.withLock({ $0 }) else {
+            task.cancel()
+            throw AppE2EError.controlTimeout(path)
+        }
+        return try result.get()
+    }
+}
+
+private enum AppE2EError: LocalizedError {
+    case missingVariable(String)
+    case invalidSSHAddress
+    case invalidControlURL
+    case unhealthyHost
+    case controlResponse(String, Int?)
+    case controlTimeout(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingVariable(let name): "Missing staged helper environment variable: \(name)"
+        case .invalidSSHAddress: "The staged SSH server must use an unprivileged loopback port"
+        case .invalidControlURL: "The staged control server must use an unprivileged loopback port"
+        case .unhealthyHost: "The staged helper did not report healthy"
+        case .controlResponse(let path, let status): "Staged helper /\(path) returned HTTP \(status ?? 0)"
+        case .controlTimeout(let path): "Timed out waiting for staged helper /\(path)"
+        }
+    }
+}
+
+extension AppE2ETests {
+    @discardableResult
+    func waitFor(
+        _ element: XCUIElement, _ description: String, condition: NSPredicate? = nil,
+        file: StaticString = #filePath, line: UInt = #line
+    ) -> XCUIElement {
+        let ready: Bool
+        if let condition {
+            let expectation = XCTNSPredicateExpectation(predicate: condition, object: element)
+            ready = XCTWaiter.wait(for: [expectation], timeout: 30) == .completed
+        } else {
+            ready = element.waitForExistence(timeout: 30)
+        }
+        XCTAssertTrue(ready, "Timed out waiting for \(description)", file: file, line: line)
+        return element
+    }
+
+    func captureStep(_ name: String, in app: XCUIApplication) {
+        XCTContext.runActivity(named: name) { activity in
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
+        }
+    }
+}
