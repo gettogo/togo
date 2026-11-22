@@ -61,3 +61,23 @@ func install(t *testing.T, s daemon.Service) {
 		t.Fatal(err)
 	}
 }
+
+// scripts/install.sh rewrites the service file when status prints this line.
+func TestServiceStatusNamesAnotherBinary(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TOGO_HOME", filepath.Join(home, ".togo"))
+	oldRunner := serviceRunner
+	serviceRunner = func(context.Context, []string) error { return nil }
+	t.Cleanup(func() { serviceRunner = oldRunner })
+	svc := daemon.Service{Manager: daemon.Launchd, Home: home, TogoHome: filepath.Join(home, ".togo"),
+		Exe: filepath.Join(home, "removed", "togo"), UID: 501, Run: serviceRunner}
+	install(t, svc)
+	var out, errb strings.Builder
+	if code := runService(context.Background(), []string{"status"}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), serviceOtherBinary+": "+svc.Exe) {
+		t.Errorf("status = %q", out.String())
+	}
+}

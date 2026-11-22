@@ -429,6 +429,17 @@ main() {
   service=$("$dir/togo" service status </dev/null 2>/dev/null || true)
   next=no
   case $service in
+    *"Service file names another binary"*)
+      # The service file runs a binary that is gone or is not the one just
+      # installed; a restart would run that one, or nothing. Rewrite it.
+      if [ "$restart" = no ]; then
+        say "The service file names another binary; run: $dir/togo service install"
+      elif "$dir/togo" service install </dev/null >/dev/null; then
+        say "The service file now runs $dir/togo"
+      else
+        warn "could not rewrite the login service; run: $dir/togo service install"
+      fi
+      ;;
     Installed*)
       if [ "$restart" = no ]; then
         say "The running helper keeps the old version until: togo daemon restart --when-idle"

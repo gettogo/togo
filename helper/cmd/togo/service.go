@@ -42,6 +42,10 @@ var serviceRunner daemon.Runner = func(ctx context.Context, argv []string) error
 	return nil
 }
 
+// serviceOtherBinary starts the status line printed when the service file
+// runs a program other than this binary. scripts/install.sh matches it.
+const serviceOtherBinary = "Service file names another binary"
+
 func runService(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
 		return usageError(stderr, fmt.Errorf("service needs one of install, uninstall, status"))
@@ -76,6 +80,12 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			fmt.Fprintf(stdout, "Installed and running from %s\n", st.Path)
 		default:
 			fmt.Fprintf(stdout, "Installed but not running: %s\n", st.Path)
+		}
+		if st.Installed && !st.Legacy {
+			if f, err := svc.BinaryFinding(); err == nil && (f.Kind == daemon.BinaryMissing || f.Kind == daemon.BinaryOther) {
+				// scripts/install.sh looks for this line to rewrite the file.
+				fmt.Fprintf(stdout, "%s: %s; run togo service install to replace it.\n", serviceOtherBinary, f.Program)
+			}
 		}
 		if st.Legacy {
 			fmt.Fprintln(stdout, "This service uses an older name; run togo service install to replace it.")

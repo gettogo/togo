@@ -15,7 +15,7 @@ CASES=(
   openssl_path_without_minisign minisign_path codesign_path_on_darwin
   refuses_without_any_verifier installs_to_togo_bin_by_default
   adds_togo_bin_to_shell_profile leaves_profile_alone_when_asked_or_unknown
-  restarts_daemon_when_service_installed installs_service_by_default runs_from_a_pipe rejects_bad_usage
+  restarts_daemon_when_service_installed rewrites_service_naming_another_binary installs_service_by_default runs_from_a_pipe rejects_bad_usage
 )
 
 BASE_TOOLS=(awk cat chmod cp cut grep gzip head mkdir mktemp mv od pwd rm sed tail tar tr uname wc sysctl ln readlink)
@@ -531,6 +531,19 @@ case_restarts_daemon_when_service_installed() {
   : >"$C/togo.log"
   run_install TOGO_FAKE_LOG="$C/togo.log" -- --version v1.0.0 --dir "$C/dir"
   ! grep -q "daemon restart" "$C/togo.log" || fail_msg "restarted without an installed service"
+}
+
+case_rewrites_service_naming_another_binary() {
+  tools default
+  run_install TOGO_FAKE_SERVICE=installed TOGO_FAKE_SERVICE_BINARY=other TOGO_FAKE_LOG="$C/togo.log" -- --version v1.0.0 --dir "$C/dir"
+  expect_code 0
+  grep -qx "service install" "$C/togo.log" || fail_msg "service file was not rewritten"
+  ! grep -q "daemon restart" "$C/togo.log" || fail_msg "restarted instead of rewriting"
+  : >"$C/togo.log"
+  run_install TOGO_FAKE_SERVICE=installed TOGO_FAKE_SERVICE_BINARY=other TOGO_FAKE_LOG="$C/togo.log" -- --version v1.0.0 --dir "$C/dir" --no-restart
+  expect_code 0
+  ! grep -q "service install" "$C/togo.log" || fail_msg "--no-restart rewrote the service"
+  expect_out "togo service install"
 }
 
 case_installs_service_by_default() {
