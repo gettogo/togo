@@ -9,6 +9,8 @@
 #   IOS_E2E_DEST     xcodebuild destination (default: the iPhone test simulator)
 #   IOS_E2E_RESULTS  folder for the result bundle, screenshots and video
 #                    (default: apps/ios/DerivedData-AppE2E/results)
+#   IOS_E2E_APPROVAL_TTL  how long the staged helper keeps a request before it
+#                    renews or drops it, as a duration such as 10s (default: 10 minutes)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -39,8 +41,11 @@ echo "e2e-app: building the helper, the test host and the stand-in agent"
   && go build -o "$work/togo-standin" ./cmd/togo-standin)
 
 echo "e2e-app: starting the staged helper"
-"$work/togo-e2e-host" start --togo "$work/togo" --standin "$work/togo-standin" \
-  --ready-file "$work/ready.json" >"$work/host.out" 2>"$work/host.log" &
+host_args=(start --togo "$work/togo" --standin "$work/togo-standin" --ready-file "$work/ready.json")
+if [ -n "${IOS_E2E_APPROVAL_TTL:-}" ]; then
+  host_args+=(--approval-ttl "$IOS_E2E_APPROVAL_TTL")
+fi
+"$work/togo-e2e-host" "${host_args[@]}" >"$work/host.out" 2>"$work/host.log" &
 host_pid=$!
 for _ in $(seq 1 300); do
   [ -s "$work/ready.json" ] && break
