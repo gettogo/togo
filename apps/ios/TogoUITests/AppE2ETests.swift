@@ -284,7 +284,7 @@ import XCTest
         let session = try control.createSession(agent: "omp", name: "Typing at the desk")
         try control.waitForPane(session: session.id, "the OMP input footer") { $0.text.contains("╰─") }
         let app = launchConnected(environment)
-        let row = waitFor(sessionRow(session.id, in: app), "the OMP roster row", condition: actionable)
+        let row = revealSessionRow(session, named: "the OMP roster row", in: app)
         let working = NSPredicate(format: "label MATCHES[c] %@", ".*, Working(,.*)?")
         waitFor(row, "the idle roster row", condition: NSPredicate(format: "label CONTAINS %@", ", Idle"))
         captureStep("Agent idle before typing", in: app)
@@ -371,8 +371,33 @@ import XCTest
     }
 
     func openSession(_ session: AppE2EControl.Session, named description: String, in app: XCUIApplication) {
-        waitFor(sessionRow(session.id, in: app), description, condition: actionable).tap()
+        revealSessionRow(session, named: description, in: app).tap()
         captureStep("Session opened", in: app)
+    }
+
+    private func revealSessionRow(
+        _ session: AppE2EControl.Session, named description: String, in app: XCUIApplication
+    ) -> XCUIElement {
+        let row = sessionRow(session.id, in: app)
+        let search = app.searchFields.firstMatch
+        // The bottom search bar can overlap a row that XCTest reports as hittable.
+        func searchCoversRow() -> Bool {
+            search.exists && search.isHittable && row.frame.intersects(search.frame)
+        }
+        if !row.isHittable || searchCoversRow() {
+            let roster = app.collectionViews.containing(NSPredicate(
+                format: "identifier BEGINSWITH %@", "roster.session."
+            )).firstMatch
+            if roster.exists {
+                for _ in 0..<3 {
+                    roster.swipeUp(velocity: .slow)
+                    if row.isHittable && !searchCoversRow() { break }
+                }
+            }
+        }
+        waitFor(row, description, condition: actionable)
+        XCTAssertFalse(searchCoversRow(), "Search still covers " + description)
+        return row
     }
 
     var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
