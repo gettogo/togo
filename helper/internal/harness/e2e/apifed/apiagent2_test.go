@@ -29,13 +29,16 @@ func (s *apiSession) sendGoesTo(t *testing.T, text, want string) {
 	if got := s.posted(); len(got) > 0 {
 		t.Errorf("%q was posted to the API: %v", text, got)
 	}
-	for _, p := range s.prompts() {
-		if p[1] == text {
-			if p[0] != want {
-				t.Errorf("%q went to session %s, the terminal shows %s", text, p[0], want)
+	for range 100 {
+		for _, p := range s.prompts() {
+			if p[1] == text {
+				if p[0] != want {
+					t.Errorf("%q was recorded in session %s, the terminal shows %s", text, p[0], want)
+				}
+				return
 			}
-			return
 		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	t.Errorf("%q never reached the agent: %v", text, s.prompts())
 }
@@ -248,27 +251,38 @@ func hasPromptText(st enginetest.State, text string) bool {
 	return false
 }
 
-// apiErrors: a prompt is typed into the terminal, so the agent's API
-// refusing a post, answering slowly or being gone does not touch it: it is
-// sent once, shown once, and nothing is posted.
+// apiErrors: a prompt the agent's input route refuses is reported to the
+// phone and not shown; a prompt the agent never records (a dialog is open
+// in its terminal: the routes still answer true) is reported failed after
+// the wait and not shown; neither is sent again, and a prompt posted to a
+// session id is never an answer.
 func apiErrors(t *testing.T, agent string) {
 	s := apiStart(t, agent, 63, nil, sessiongen.Turn{Say: 20})
 	support.SettleUntil(s.r, 1)
-	s.api.Fail("/session/", 500, 1)
-	if _, err := s.r.Send("Typed past a refusing API", harness.SendNow); err != nil {
-		t.Errorf("send with the API refusing posts: %v", err)
+	s.answerPrompts(t)
+	s.api.Fail("/tui/", 500, 1)
+	if _, err := s.r.Send("Refused by the agent", harness.SendNow); err == nil {
+		t.Error("a send the agent refused was reported as sent")
 	}
 	s.api.Heal()
-	if got := s.posted(); len(got) > 0 {
-		t.Errorf("a prompt was posted to the API: %v", got)
+	s.api.OpenDialog(true)
+	if _, err := s.r.Send("Behind a dialog", harness.SendNow); err == nil {
+		t.Error("a prompt the agent never recorded was reported as sent")
 	}
-	n := 0
-	for _, it := range s.r.Settle(time.Second).Items {
-		if it.User != nil && it.User.Text == "Typed past a refusing API" {
-			n++
+	s.api.OpenDialog(false)
+	if _, err := s.r.Send("After the dialog", harness.SendNow); err != nil {
+		t.Errorf("send after the dialog closed: %v", err)
+	}
+	st := s.r.Settle(time.Second)
+	for _, it := range st.Items {
+		if it.User != nil && (it.User.Text == "Refused by the agent" || it.User.Text == "Behind a dialog") {
+			t.Errorf("the unsent prompt is in the chat as %+v", it.User)
 		}
 	}
-	if n != 1 {
-		t.Errorf("the prompt is in the chat %d times, want once", n)
+	if got := s.prompts(); len(got) != 1 || got[0][1] != "After the dialog" {
+		t.Errorf("the agent took %v, want only the last prompt", got)
+	}
+	if got := s.posted(); len(got) > 0 {
+		t.Errorf("a prompt was posted to a session id: %v", got)
 	}
 }

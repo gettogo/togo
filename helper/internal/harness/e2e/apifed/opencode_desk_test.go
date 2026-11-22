@@ -33,10 +33,10 @@ func deskStart(t *testing.T, agent string, seed int64, turns ...sessiongen.Turn)
 	s := &atTheDesk{apiSession: apiStart(t, agent, seed, nil, turns...)}
 	s.r.Term.OnSubmit = func(text string) {
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		support.Now(s.l)
-		_ = s.l.Append(sessiongen.Turn{Prompt: text, Say: 12, New: s.fresh})
+		fresh := s.fresh
 		s.fresh = false
+		s.mu.Unlock()
+		s.take(text, fresh)
 	}
 	return s
 }
@@ -172,5 +172,38 @@ func TestOpenCodeKiloPromptWithoutASwitchStaysInTheConversation(t *testing.T) {
 		if s.p.Session() != first || len(textsOf(st)) != 3 {
 			t.Errorf("session %s (was %s), chat %q", s.p.Session(), first, textsOf(st))
 		}
+	})
+}
+
+// Text typed at the desk and not submitted: append-prompt adds to it, so
+// the agent records the two joined, which is not the phone's prompt. The
+// send is reported failed and the phone's text is not shown as its own;
+// the joined prompt is the agent's record, shown as it recorded it. The
+// helper does not clear the box (that would erase the desk's text).
+func TestOpenCodeKiloHalfTypedDeskText(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "opencode/capability/send.api", "kilo/capability/send.api")
+	eachDeskAgent(t, func(t *testing.T, agent string) {
+		s := deskStart(t, agent, 84, sessiongen.Turn{Say: 20})
+		support.SettleUntil(s.r, 1)
+		s.api.TypeAtDesk("fix the")
+		if _, err := s.r.Send("PHONE", harness.SendNow); err == nil {
+			t.Fatal("a prompt joined to text typed at the desk was reported as sent")
+		}
+		st := support.WaitFor(t, s.r, "the joined prompt the agent recorded", shown("fix thePHONE"))
+		for _, it := range support.UserPrompts(st) {
+			if it.User.Text == "fix thePHONE" && it.User.Source == "phone" {
+				t.Errorf("the joined prompt is shown as the phone's: %+v", it.User)
+			}
+			if it.User.Text == "PHONE" {
+				t.Errorf("the phone's own text is shown as sent: %+v", it.User)
+			}
+		}
+		for _, c := range s.api.Posts() {
+			if strings.HasSuffix(c.Path, "/tui/clear-prompt") {
+				t.Error("the helper cleared the prompt box, erasing what the desk typed")
+			}
+		}
+		s.notPosted(t)
 	})
 }

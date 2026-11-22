@@ -1,7 +1,6 @@
 package apifed
 
 import (
-	"encoding/json"
 	"os"
 	"strings"
 	"sync"
@@ -28,6 +27,9 @@ type apiSession struct {
 	r   *enginetest.Rig
 	api *enginetest.APIServer
 	mu  sync.Mutex // Append from the agent's prompt hook and the test
+	// landed lists where the agent recorded each prompt it took: the
+	// session its record was written to and its text.
+	landed [][2]string
 }
 
 func apiStart(t *testing.T, agent string, seed int64, mod func(*enginetest.Options), turns ...sessiongen.Turn) *apiSession {
@@ -103,45 +105,30 @@ func (s *apiSession) hold(t *testing.T, n int, turn sessiongen.Turn) (release fu
 // answerPrompts makes the agent run a short turn for each prompt it takes
 // through its API, as the real agent does.
 func (s *apiSession) answerPrompts(t *testing.T) {
-	s.r.Term.OnSubmit = func(text string) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		support.Now(s.l)
-		_ = s.l.Append(sessiongen.Turn{Prompt: text, Say: 12})
-	}
+	s.r.Term.OnSubmit = func(text string) { s.take(text, false) }
 }
 
-// prompts lists the prompts the agent was given: the session each went to
-// and its text. A prompt posted to the agent's API names its session; one
-// typed into the terminal lands in the session on screen, s.p.Session().
-func (s *apiSession) prompts() [][2]string {
-	var out [][2]string
-	for _, c := range s.api.Posts() {
-		if !strings.HasSuffix(c.Path, "/prompt_async") || c.Status/100 != 2 {
-			continue
-		}
-		var body struct {
-			Parts []struct {
-				Text string `json:"text"`
-			} `json:"parts"`
-		}
-		_ = json.Unmarshal([]byte(c.Body), &body)
-		sess := strings.TrimSuffix(strings.TrimPrefix(c.Path, "/session/"), "/prompt_async")
-		if len(body.Parts) > 0 {
-			out = append(out, [2]string{sess, body.Parts[0].Text})
-		}
-	}
+// take is the agent taking a prompt from its terminal's input: it records
+// it, and answers it, in the conversation the terminal shows (a new one
+// when fresh: the terminal showed a conversation not made yet).
+func (s *apiSession) take(text string, fresh bool) {
 	s.mu.Lock()
-	on := s.p.Session()
-	s.mu.Unlock()
-	for _, text := range s.r.Term.Submitted() {
-		out = append(out, [2]string{on, text})
-	}
-	return out
+	defer s.mu.Unlock()
+	support.Now(s.l)
+	_ = s.l.Append(sessiongen.Turn{Prompt: text, Say: 12, New: fresh})
+	s.landed = append(s.landed, [2]string{s.p.Session(), text})
 }
 
-// posted lists the prompts posted to the agent's API: none should be, as
-// the helper cannot know which session the terminal shows.
+// prompts lists the prompts the agent took: the session its record of each
+// was written to and its text.
+func (s *apiSession) prompts() [][2]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][2]string(nil), s.landed...)
+}
+
+// posted lists the prompts posted to a session id of the agent's API: none
+// should be, as the helper cannot know which session the terminal shows.
 func (s *apiSession) posted() []string {
 	var out []string
 	for _, c := range s.api.Posts() {
