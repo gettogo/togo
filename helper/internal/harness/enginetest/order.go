@@ -2,6 +2,7 @@ package enginetest
 
 import (
 	"sync"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -12,11 +13,14 @@ import (
 // return of the engine's OpenAsk call. Real scheduling may run either
 // late; a test holds them to reach that order every time.
 type orderState struct {
-	omu      sync.Mutex
-	holding  bool
-	held     []wire.Event
-	askGate  chan struct{}
-	askEnter chan struct{}
+	omu     sync.Mutex
+	holding bool
+	held    []wire.Event
+	// holdingCloses keeps approval closed events back the same way, until
+	// a test waits for the close to show (WaitResolved).
+	holdingCloses bool
+	askGate       chan struct{}
+	askEnter      chan struct{}
 }
 
 // HoldApprovalOpens keeps the approval open events from the engine until
@@ -38,15 +42,60 @@ func (r *Rig) HoldApprovalOpens() (release func()) {
 	}
 }
 
-// holdEvent reports whether ev is kept back by HoldApprovalOpens, keeping it.
+// holdEvent reports whether ev is kept back by HoldApprovalOpens or
+// HoldApprovalCloses, keeping it.
 func (r *Rig) holdEvent(ev wire.Event) bool {
 	r.omu.Lock()
 	defer r.omu.Unlock()
-	if !r.holding || ev.Kind != wire.EventApprovalOpen {
+	switch {
+	case r.holding && ev.Kind == wire.EventApprovalOpen:
+	case r.holdingCloses && ev.Kind == wire.EventApprovalClosed:
+	default:
 		return false
 	}
 	r.held = append(r.held, ev)
 	return true
+}
+
+// HoldApprovalCloses keeps the approval closed events from the engine
+// (engine.Observe runs approvalClosed on its own goroutine, so real
+// scheduling may run it late) until WaitResolved asks for the close: what
+// happens before that wait, the engine has not taken the close yet.
+func (r *Rig) HoldApprovalCloses() {
+	r.omu.Lock()
+	r.holdingCloses = true
+	r.omu.Unlock()
+}
+
+// WaitResolved hands the engine any approval closed events
+// HoldApprovalCloses kept, then waits until the chat shows approval
+// request reqID resolved.
+func (r *Rig) WaitResolved(reqID string, limit time.Duration) State {
+	r.T.Helper()
+	r.omu.Lock()
+	var closes, rest []wire.Event
+	for _, ev := range r.held {
+		if ev.Kind == wire.EventApprovalClosed {
+			closes = append(closes, ev)
+		} else {
+			rest = append(rest, ev)
+		}
+	}
+	r.held, r.holdingCloses = rest, false
+	r.omu.Unlock()
+	if e := r.engine(); e != nil {
+		for _, ev := range closes {
+			e.Observe(ev)
+		}
+	}
+	return r.SettleUntil(limit, func(st State) bool {
+		for _, it := range st.Items {
+			if it.Approval != nil && it.Approval.RequestID == reqID && it.Approval.Resolved != "" {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // GateAsks makes the engine's next OpenAsk calls wait, once the store has
