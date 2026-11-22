@@ -47,6 +47,40 @@ import XCTest
         holdForRecording()
     }
 
+    func testMultilineDraftWithTheSoftwareReturnKey() throws {
+        let app = try openSeededChat(named: "Multiline draft")
+        let composer = focusComposer(in: app)
+        let keyboard = waitFor(app.keyboards.firstMatch, "the software keyboard", condition: actionable)
+        holdForRecording()
+        tapSoftwareKeys("story", on: keyboard)
+        XCTAssertEqual((composer.value as? String)?.lowercased(), "story")
+        XCTAssertTrue(keyboard.isHittable)
+        holdForRecording()
+
+        let returnKey = keyboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label ==[c] %@", "Return")).firstMatch
+        waitFor(returnKey, "the keyboard's Return key", condition: actionable).tap()
+        XCTAssertEqual((composer.value as? String)?.lowercased(), "story\n")
+        XCTAssertTrue(keyboard.isHittable)
+        captureStep("Return inserted a line break with the keyboard visible", in: app)
+        holdForRecording()
+
+        tapSoftwareKeys("retry", on: keyboard)
+        XCTAssertEqual((composer.value as? String)?.lowercased(), "story\nretry")
+        XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(hasKeyboardFocus(composer))
+        captureStep("Multiline draft stays focused", in: app)
+        holdForRecording()
+    }
+
+    private func tapSoftwareKeys(_ text: String, on keyboard: XCUIElement) {
+        for character in text {
+            let key = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", String(character))).firstMatch
+            waitFor(key, "the \(character) key", condition: actionable).tap()
+            XCTAssertTrue(keyboard.isHittable)
+        }
+    }
+
     func testReadWhileItStreams() throws {
         try recordReading(reduceMotion: false)
     }
