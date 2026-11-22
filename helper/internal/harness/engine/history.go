@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
-	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 	"github.com/gettogo/togo/helper/internal/session"
 )
@@ -200,13 +199,6 @@ const (
 // after a read that failed outright.
 const historyRetries = 3
 
-// An unpaged route whose answer is too large is asked again with half the
-// limit, at most historyShrinks times and down to historyFloor.
-const (
-	historyShrinks = 6
-	historyFloor   = 5
-)
-
 // olderLoaded replaces the line below once a later read brought the past.
 const olderLoaded = "Earlier messages loaded."
 
@@ -257,25 +249,19 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		}
 		return list, nil
 	}
-	answer, size, err := fetch(first)
-	shrunk := false
-	// A route that cannot be paged is asked for its newest `limit`
-	// records, and its answer may pass what one read takes (long tool
-	// outputs). Ask again for half as many, a bounded number of times: the
-	// newest records that fit are shown and the chat says the rest is not.
-	if paged := h.Page != nil && h.Page.Cursor != "" && h.Page.Param != ""; err != nil && !paged && h.Full > 0 && errors.Is(err, httpsrc.ErrTooLarge) {
-		limit := h.Full
-		for try := 0; try < historyShrinks && err != nil && errors.Is(err, httpsrc.ErrTooLarge) && limit/2 >= historyFloor; try++ {
-			limit /= 2
-			if path, ok := withLimit(first, limit); ok {
-				answer, size, err = fetch(path)
-				shrunk = true
-			}
-		}
-		if err == nil {
-			e.cfg.Logf("harness: %s: the conversation's messages passed the read limit; the newest %d are shown", s.ad.Adapter.Adapter, limit)
-		}
+	// A route that is asked for its newest `limit` records may answer more
+	// than one read takes (long tool outputs). The request is repeated with
+	// half the limit, a bounded number of times: the newest records that
+	// fit are shown, older ones follow by the route's cursor where it has
+	// one, and the chat says when some are left out.
+	startLimit := h.Full
+	if paged {
+		startLimit = pathLimit(first)
 	}
+	shrinking := func(path string) (any, int, string, bool, error) {
+		return e.fetchShrinking(s, fetch, path, startLimit)
+	}
+	answer, size, first, shrunk, err := shrinking(first)
 	if err != nil {
 		return nil, false, err
 	}
@@ -317,9 +303,15 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 			if !ok {
 				break
 			}
-			older, n, err := fetch(next)
+			older, n, nextFirst, again, err := shrinking(next)
 			if err != nil || size+n > historyBytesMax {
 				break
+			}
+			if again {
+				// The pages after this one are asked for as small.
+				if p, ok := withLimit(first, pathLimit(nextFirst)); ok {
+					first = p
+				}
 			}
 			olderList, err := listOf(older)
 			if err != nil {
