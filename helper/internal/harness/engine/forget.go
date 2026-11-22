@@ -35,6 +35,7 @@ func (e *Engine) Forget(id string) {
 // restart stays. Serving the session again restores from there.
 func (e *Engine) Unload(id string) {
 	e.unload(id)
+	source.FlushFollowed() // what a mapper handed over is on disk for the next start
 	e.convCarry.take(id)
 	e.dropRelaunch(id)
 	typing.Delete(id)

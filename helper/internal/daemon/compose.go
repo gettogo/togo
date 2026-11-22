@@ -23,6 +23,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/gitx"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/hostinfo"
 	"github.com/gettogo/togo/helper/internal/hub"
 	"github.com/gettogo/togo/helper/internal/integrations"
@@ -315,6 +316,7 @@ func (c *Components) Run(ctx context.Context) {
 	// The open approvals are written off the store's lock: finish the
 	// last write before the helper exits.
 	c.Approvals.Flush()
+	source.FlushFollowed() // the followed conversations and plans mappers handed over
 }
 
 func (c *Components) runFollowups(ctx context.Context) {

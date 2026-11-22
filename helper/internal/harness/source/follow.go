@@ -181,6 +181,9 @@ func FollowSessions(togoHome string) map[string]time.Time {
 
 // RemoveFollows forgets everything a removed session followed.
 func RemoveFollows(togoHome, id string) {
+	follows.cancel(id)
+	follows.io.Lock()
+	defer follows.io.Unlock()
 	p := followFile(harness.Env{SessionID: id, Vars: map[string]string{VarTogoHome: togoHome}})
 	if p == "" {
 		return

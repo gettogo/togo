@@ -32,26 +32,32 @@ func noticeRecords(t *testing.T) (plan, diff harness.Record) {
 	return plan, diff
 }
 
-// until waits for cond, which the helper's background write makes true.
-func until(t *testing.T, what string, cond func() bool) {
+// saved waits for the background write and checks the plan of turn is on
+// disk for the session.
+func saved(t *testing.T, env harness.Env, turn string) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
+	source.FlushFollowed()
+	if k := loadKept(env); k.Plan == nil || k.Plan.Turn != turn {
+		t.Fatalf("saved %+v, want the plan of turn %s", k.Plan, turn)
 	}
 }
 
-// saved waits until the plan of turn is on disk for the session.
-func saved(t *testing.T, env harness.Env, turn string) {
+// forgotten waits for the background write and checks nothing is saved.
+func forgotten(t *testing.T, env harness.Env) {
 	t.Helper()
-	until(t, "the saved plan", func() bool { k := loadKept(env); return k.Plan != nil && k.Plan.Turn == turn })
+	source.FlushFollowed()
+	if k := loadKept(env); k.Thread != "" {
+		t.Fatalf("saved %+v, want nothing", k)
+	}
 }
 
 const planTurn = "019a0000-0000-7000-8000-0000000000a2"
 
 func keptEnv(t *testing.T) harness.Env {
-	return harness.Env{SessionID: "s_codexkeep1", Vars: map[string]string{source.VarTogoHome: t.TempDir()}}
+	// The background writes end before the folder is removed.
+	home := t.TempDir()
+	t.Cleanup(source.FlushFollowed)
+	return harness.Env{SessionID: "s_codexkeep1", Vars: map[string]string{source.VarTogoHome: home}}
 }
 
 func sectionOf(ops []harness.Op, section string) (harness.Op, bool) {
@@ -124,7 +130,7 @@ func TestKeptPlanBelongsToItsConversation(t *testing.T) {
 	// The desk resumes another conversation: the server loaded it after
 	// the helper first asked.
 	m.Map(lateOf(t, resumeOf(t, threadB, 1794000100)))
-	until(t, "the plan to be forgotten", func() bool { return loadKept(env).Thread == "" })
+	forgotten(t, env)
 }
 
 // The desk's turn on a thread the server still had loaded moves the chat
@@ -142,7 +148,7 @@ func TestKeptPlanGoesWhenTheDeskStartsATurnElsewhere(t *testing.T) {
 	if got := m.State()["harness_session"]; got != threadB {
 		t.Fatalf("main thread %q, want %q", got, threadB)
 	}
-	until(t, "the plan to be forgotten", func() bool { return loadKept(env).Thread == "" })
+	forgotten(t, env)
 }
 
 // A connection that drops and comes back (or a Codex that restarts on the
@@ -186,7 +192,7 @@ func TestKeptPlanIsDroppedWhenALaterTurnStarted(t *testing.T) {
 			t.Errorf("%s: plan drawn %v", c.name, drawn)
 		}
 	}
-	until(t, "the stale plan to be deleted", func() bool { return loadKept(env).Thread == "" })
+	forgotten(t, env)
 }
 
 // A subagent's plan notice that comes before the main thread's resume does

@@ -3,7 +3,6 @@ package codex
 import (
 	"bytes"
 	"encoding/json"
-	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -34,7 +33,8 @@ import (
 // when a resume shows a later turn, and with the session
 // (source.RemoveFollows). A helper restart, a reconnect, the end of a turn
 // and a close of the connection keep it. The write happens off the
-// caller's goroutine, in order, the last one wins.
+// caller's goroutine (source.SaveFollowedAsync), in order, the last one
+// wins; the helper's exit and the session's unload flush it.
 const keepName = "codex-live"
 
 // Bounds on what is saved and read back.
@@ -56,47 +56,12 @@ type kept struct {
 	Plan   *keptPlan `json:"plan,omitempty"`
 
 	raw []byte // what was last handed to the writer
-	out *keepWriter
-}
-
-// keepWriter writes the saved state off the session's lock: put hands it
-// the newest value and returns; one goroutine, running only while there
-// is something to write, writes values in order and skips superseded ones.
-type keepWriter struct {
-	mu      sync.Mutex
-	pending *string
-	running bool
-}
-
-func (w *keepWriter) put(env harness.Env, value string) {
-	w.mu.Lock()
-	w.pending = &value
-	if w.running {
-		w.mu.Unlock()
-		return
-	}
-	w.running = true
-	w.mu.Unlock()
-	go func() {
-		for {
-			w.mu.Lock()
-			v := w.pending
-			w.pending = nil
-			if v == nil {
-				w.running = false
-				w.mu.Unlock()
-				return
-			}
-			w.mu.Unlock()
-			source.SaveFollowed(env, keepName, *v)
-		}
-	}()
 }
 
 // loadKept reads what an earlier helper saved; unreadable or oversized
 // content is ignored, and text is clipped as a notice's is.
 func loadKept(env harness.Env) kept {
-	k := kept{out: &keepWriter{}}
+	k := kept{}
 	raw := source.LoadFollowed(env, keepName)
 	var got kept
 	if raw == "" || json.Unmarshal([]byte(raw), &got) != nil || !threadID.MatchString(got.Thread) {
@@ -122,13 +87,13 @@ func (a *AppServer) saveKept() {
 		return
 	}
 	a.kept.raw = b
-	a.kept.out.put(a.env, string(b))
+	source.SaveFollowedAsync(a.env, keepName, string(b))
 }
 
 // forgetKept drops the saved plan, in memory and on disk.
 func (a *AppServer) forgetKept() {
 	a.kept.Thread, a.kept.Plan, a.kept.raw = "", nil, nil
-	a.kept.out.put(a.env, "")
+	source.SaveFollowedAsync(a.env, keepName, "")
 }
 
 // forgetKeptUnless drops what was saved unless it is for thread.
