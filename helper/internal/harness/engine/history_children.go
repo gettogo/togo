@@ -4,33 +4,49 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 )
 
-// Bounds on the child conversations (subagents) one history read brings:
-// how many, and how many messages of each. A child's past is one page of
-// its newest messages, not all of it.
+// Bounds on the child conversations (subagents) one history read brings.
+// They are read after the conversation's own past is shown, in a time of
+// their own, and together they may bring no more than these budgets: the
+// newest children are read first, and one that does not fit in what is
+// left is still listed (its record, from which the agent row comes), with
+// no messages. The outcome depends only on what the server answers.
 const (
-	historyChildren     = 20
-	historyChildrenMax  = 50
-	historyChildMessage = 50
+	historyChildren     = 20      // children listed, the newest
+	historyChildrenMax  = 50      // the most an adapter may ask for
+	historyChildMessage = 50      // messages read of one child: its newest page
+	historyChildBytes   = 4 << 20 // bytes of messages kept, all children together
+	historyChildEvents  = 400     // records of messages kept, all children together
+	historyChildTime    = 8 * time.Second
 )
 
 // fetchHistory reads one history route and decodes the answer; size is the
-// answer's length in bytes.
-func fetchHistory(ctx context.Context, s *sess, path string) (any, int, error) {
-	r, ok := harness.LookupRunner(spec.KindHTTP)
-	if !ok {
-		return nil, 0, errors.New("no http runner")
+// answer's length in bytes. limit is the most it may be (httpsrc.MaxBody
+// for an ordinary read).
+func fetchHistory(ctx context.Context, s *sess, path string, limit int) (any, int, error) {
+	var out json.RawMessage
+	var err error
+	if limit > httpsrc.MaxBody {
+		out, err = httpsrc.DoLimit(ctx, s.env, spec.HTTP{Method: "GET", Path: path}, limit)
+	} else {
+		r, ok := harness.LookupRunner(spec.KindHTTP)
+		if !ok {
+			return nil, 0, errors.New("no http runner")
+		}
+		var raw json.RawMessage
+		if raw, err = json.Marshal(spec.HTTP{Method: "GET", Path: path}); err != nil {
+			return nil, 0, err
+		}
+		out, err = r.Fetch(ctx, harness.SourceSpec{Name: "history", Kind: spec.KindHTTP, Raw: raw}, s.env)
 	}
-	raw, err := json.Marshal(spec.HTTP{Method: "GET", Path: path})
-	if err != nil {
-		return nil, 0, err
-	}
-	out, err := r.Fetch(ctx, harness.SourceSpec{Name: "history", Kind: spec.KindHTTP, Raw: raw}, s.env)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -41,18 +57,41 @@ func fetchHistory(ctx context.Context, s *sess, path string) (any, int, error) {
 	return v, len(out), nil
 }
 
-// readChildren reads the child conversations of conv: for each one, a
-// record that names it ({"type": As, "conversation": conv, "data": the
-// child}) followed by its own messages, oldest first, as records of the
-// same kind as the main conversation's. The newest children are read,
-// oldest first. A child that cannot be read is left out; the main
-// conversation's past does not depend on them.
-func (e *Engine) readChildren(ctx context.Context, s *sess, h *spec.History, conv string) []json.RawMessage {
-	c := h.Children
-	if c.Path == "" || c.ID == "" || c.As == "" {
+// readSettle reads the conversation's own session object and returns it as
+// a record. Nothing depends on it: when it cannot be read, there is none.
+func (e *Engine) readSettle(ctx context.Context, s *sess, c *spec.HistorySettle, conv string) []json.RawMessage {
+	if c.Path == "" || c.As == "" {
 		return nil
 	}
-	v, _, err := fetchHistory(ctx, s, strings.ReplaceAll(c.Path, "{{.conversation}}", conv))
+	v, _, err := fetchHistory(ctx, s, strings.ReplaceAll(c.Path, "{{.conversation}}", conv), httpsrc.MaxBody)
+	if err != nil {
+		return nil
+	}
+	if c.Items != "" {
+		if v, err = JQFirst(c.Items, v, nil); err != nil {
+			return nil
+		}
+	}
+	rec, err := json.Marshal(map[string]any{"type": c.As, "conversation": conv, "data": v})
+	if err != nil {
+		return nil
+	}
+	return []json.RawMessage{rec}
+}
+
+// readChildren reads the child conversations of conv: for each one, a record
+// that names it ({"type": As, "conversation": conv, "data": the child}),
+// its own messages, oldest first, as records of the same kind as the main
+// conversation's, and the child's record again, which tells the mapper the
+// child's messages are all in. Children come oldest first. The newest are
+// read first, within the budgets above; the rest, and one that cannot be
+// read, are the record alone, twice. A line says when messages were left out.
+func (e *Engine) readChildren(ctx context.Context, s *sess, h *spec.History, conv string) []json.RawMessage {
+	c := h.Children
+	if c == nil || c.Path == "" || c.ID == "" || c.As == "" {
+		return nil
+	}
+	v, _, err := fetchHistory(ctx, s, strings.ReplaceAll(c.Path, "{{.conversation}}", conv), httpsrc.MaxBody)
 	if err != nil {
 		return nil
 	}
@@ -71,33 +110,67 @@ func (e *Engine) readChildren(ctx context.Context, s *sess, h *spec.History, con
 	}
 	// A child's messages are read like the main conversation's, one page.
 	own := *h
-	own.Children = nil
+	own.Children, own.Settle = nil, nil
 	if h.Page != nil {
 		page := *h.Page
 		page.MaxPages = 1
 		own.Page = &page
 	}
-	var out []json.RawMessage
-	for _, el := range list {
-		id, _ := JQFirst(c.ID, el, nil)
+	bytes, events, skipped := 0, 0, 0
+	groups := make([][]json.RawMessage, len(list)) // each child's records, in list order
+	for i := len(list) - 1; i >= 0; i-- {          // the newest first
+		rec, err := json.Marshal(map[string]any{"type": c.As, "conversation": conv, "data": list[i]})
+		if err != nil {
+			continue
+		}
+		groups[i] = []json.RawMessage{rec}
+		id, _ := JQFirst(c.ID, list[i], nil)
 		child, ok := id.(string)
-		if !ok || !conversationID.MatchString(child) || ctx.Err() != nil {
+		if !ok || !conversationID.MatchString(child) {
+			continue
+		}
+		if ctx.Err() != nil || bytes >= historyChildBytes || events >= historyChildEvents {
+			skipped++
 			continue
 		}
 		own.Path = capLimit(strings.ReplaceAll(h.Path, "{{.conversation}}", child), historyChildMessage)
 		past, _, err := e.readHistory(ctx, s, &own, child)
-		if err != nil {
-			e.cfg.Logf("harness: %s: a subagent's messages could not be read: %v", s.ad.Adapter.Adapter, err)
+		size := 0
+		for _, p := range past {
+			size += len(p)
+		}
+		if err != nil || bytes+size > historyChildBytes || events+len(past) > historyChildEvents {
+			skipped++
 			continue
 		}
-		rec, err := json.Marshal(map[string]any{"type": c.As, "conversation": conv, "data": el})
-		if err != nil {
-			continue
-		}
-		out = append(out, rec)
-		out = append(out, past...)
+		bytes, events = bytes+size, events+len(past)
+		groups[i] = append(append(groups[i], past...), rec)
 	}
-	return out
+	if skipped > 0 {
+		e.cfg.Logf("harness: %s: the messages of %d subagents were not read (the read bounds, or the server)", s.ad.Adapter.Adapter, skipped)
+	}
+	var out []json.RawMessage
+	for _, g := range groups {
+		out = append(out, g...)
+	}
+	return slices.Clip(out)
+}
+
+// hydrateChildren reads the child conversations of conv and gives them to
+// the mapper, after the conversation's own past is shown: a chat that is
+// slow to read them is not slow to open.
+func (e *Engine) hydrateChildren(s *sess, mapper, feed, conv string, gen uint64) {
+	ctx, cancel := context.WithTimeout(s.ctx, historyChildTime)
+	events := e.readChildren(ctx, s, s.ad.Feeds[feed].History, conv)
+	cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil || s.convGen != gen || (s.conv != "" && s.conv != conv) {
+		return
+	}
+	for _, raw := range events {
+		s.recordLocked(mapper, harness.Record{Source: feed, At: e.cfg.Now(), Data: s.e.red.JSON(raw)})
+	}
 }
 
 // capLimit is path with its limit lowered to n, when it is higher.

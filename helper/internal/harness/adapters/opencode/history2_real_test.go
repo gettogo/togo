@@ -34,13 +34,15 @@ func recorded225(t *testing.T, name string) []json.RawMessage {
 const (
 	realMain  = "ses_dfe75890affeSjUmKQbLI1s6E7"
 	realChild = "ses_dfe75435bffe3Zc5BPMhdowugD"
-	// The child's prompt: its id is the inbox id the stream names the turn after.
+	// The child's prompt. No recording in the repo pairs a stream inboxID with
+	// the id of the message it became; the mapper assumes they are the same
+	// (TestTheStreamsStartThenThePastPromptIsOneTurn holds for either).
 	realChildPrompt = "msg_2018abca8002PtlQn710HH99Dt"
 )
 
 // A chat that saw a subagent on the stream and then reads the past shows one
-// turn item for it: the stream names the turn after the prompt's inbox id,
-// the past after the prompt's message, and they are the same id.
+// turn item for it. The test assumes the stream's inbox id is the prompt's
+// message id; the mapper does not depend on it.
 func TestARealSubagentSeenOnTheStreamAndInThePastIsOneTurn(t *testing.T) {
 	m := NewEvents2(harness.Env{Cwd: "/home/user/proj"})
 	got := latest{}

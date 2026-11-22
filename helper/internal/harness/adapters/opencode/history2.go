@@ -88,8 +88,12 @@ func (e *Events2) pastOf(sess string) *past2 {
 // as it does on the stream.
 func (e *Events2) pastBegin(sess, id string, at time.Time) (string, []harness.Item) {
 	p := e.pastOf(sess)
-	if p.turn != "" && e.turns[p.turn] != nil {
-		return p.turn, nil
+	if open := e.turnOf[sess]; open != "" && e.turns[open] != nil {
+		// A turn is running, from the past or from the stream (which names
+		// it after the prompt's inbox id, a name the past cannot be sure of):
+		// this message is in it.
+		p.turn = open
+		return open, nil
 	}
 	tu := &turn{session: sess, started: at, state: harness.StateRunning, steps: map[string]bool{}, files: map[string]bool{}}
 	e.turns[id] = tu
@@ -256,44 +260,4 @@ func (e *Events2) pastTool(conv, turnID, parent string, m message2, id, name str
 		}
 	}
 	return x
-}
-
-// child2 is a session of GET /api/session?parentID= (children.json).
-type child2 struct {
-	ID       string `json:"id"`
-	ParentID string `json:"parentID"`
-	Title    string `json:"title"`
-	Agent    string `json:"agent"`
-	Time     struct {
-		Created int64 `json:"created"`
-		Updated int64 `json:"updated"`
-		Busy    int64 `json:"busy"`
-		Idle    int64 `json:"idle"`
-	} `json:"time"`
-}
-
-// pastChild maps a child session of the conversation read from its past: the
-// subagent's item, as session.created gives it on the stream, running when
-// the session went busy after it last went idle (the children source tells
-// it the same way). Its messages follow.
-func (e *Events2) pastChild(conv string, raw json.RawMessage) ([]harness.Item, []harness.Op) {
-	var c child2
-	if json.Unmarshal(raw, &c) != nil || c.ID == "" || conv == "" || conv != e.main || c.ParentID != conv || e.children[c.ID] != nil {
-		return nil, nil
-	}
-	e.kids.add(c.ID)
-	at := ms(c.Time.Created).UTC()
-	name := c.Title
-	if name == "" {
-		name = "Subagent"
-	}
-	body := &harness.AgentBody{AgentID: c.ID, Name: truncate(name, harness.MaxTitle), Role: c.Agent, State: harness.StateOK, Started: at}
-	if c.Time.Busy > c.Time.Idle {
-		body.State = harness.StateRunning
-	} else if end := max(c.Time.Idle, c.Time.Updated); end > 0 {
-		body.Ended = ptr(ms(end).UTC())
-	}
-	x := harness.Item{ID: "agent-" + c.ID, Parent: e.parent(conv), Kind: harness.KindAgent, At: at, Agent: body}
-	e.children[c.ID] = &session{parent: x.ID, title: c.Title, agent: x}
-	return []harness.Item{x}, []harness.Op{agentRow(x)}
 }

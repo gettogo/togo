@@ -161,6 +161,9 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	}
 	if err == nil && !moved {
 		e.refreshMissionSources(s)
+		if s.ad.Feeds[feed].History.Children != nil {
+			go e.hydrateChildren(s, mapper, feed, conv, gen)
+		}
 	}
 }
 
@@ -214,7 +217,7 @@ const olderInTerminal = "Earlier messages are not shown here. Open the terminal 
 // a first page that cannot be read is an error.
 func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv string) (events []json.RawMessage, partial bool, err error) {
 	first := strings.ReplaceAll(h.Path, "{{.conversation}}", conv)
-	fetch := func(path string) (any, int, error) { return fetchHistory(ctx, s, path) }
+	fetch := func(path string, limit int) (any, int, error) { return fetchHistory(ctx, s, path, limit) }
 	paged := h.Page != nil && h.Page.Cursor != "" && h.Page.Param != ""
 	listOf := func(v any) ([]any, error) {
 		if h.Items != "" {
@@ -315,6 +318,7 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		list, partial = list[len(list)-maxHistory:], true
 	}
 	events = make([]json.RawMessage, 0, len(list))
+	dropped := 0
 	seenRecord := map[string]bool{}
 	for _, el := range list {
 		var rec any = el
@@ -325,6 +329,11 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		if err != nil {
 			continue
 		}
+		if len(b) > historyRecordMax {
+			// Too long to keep: left out, and the chat says the past is not whole.
+			dropped++
+			continue
+		}
 		// Pages that overlap list a record twice: it is replayed once.
 		if key := string(b); seenRecord[key] {
 			continue
@@ -333,10 +342,12 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		}
 		events = append(events, b)
 	}
-	if h.Children != nil {
-		// The main conversation's records come first: a mapper learns
-		// which conversation it follows from them.
-		events = append(events, e.readChildren(ctx, s, h, conv)...)
+	if dropped > 0 {
+		partial = true
+		e.cfg.Logf("harness: %s: %d messages of the conversation were too long to show and are left out", s.ad.Adapter.Adapter, dropped)
+	}
+	if h.Settle != nil {
+		events = append(events, e.readSettle(ctx, s, h.Settle, conv)...)
 	}
 	return events, partial, nil
 }

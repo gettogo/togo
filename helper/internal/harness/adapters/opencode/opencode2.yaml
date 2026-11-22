@@ -60,6 +60,9 @@ feeds:
         items: '[.data[]] | sort_by(.time.created)'
         id: .id
         as: session.child
+      # The session object says whether the conversation runs; a prompt with no
+      # idle marker after it is a turn only if it does (2.2.5-session-busy.json).
+      settle: { path: '/api/session/{{.conversation}}', items: .data, as: session.info }
     mapper: opencode2.events
     stability: documented
 sources:

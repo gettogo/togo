@@ -215,8 +215,24 @@ type History struct {
 	// may have left older ones out, and the chat says so.
 	Full int `yaml:"full"`
 	// Children, when set, also reads the past of the conversation's child
-	// conversations (a subagent's), so a mapper can show them.
+	// conversations (a subagent's), so a mapper can show them. They are read
+	// after the conversation's own past has been shown.
 	Children *HistoryChildren `yaml:"children"`
+	// Settle, when set, names the conversation's own session object, read
+	// after its messages: it says whether the conversation is running, which
+	// the messages alone may not (a prompt with no end after it).
+	Settle *HistorySettle `yaml:"settle"`
+}
+
+// HistorySettle is where the conversation's own session object is read.
+type HistorySettle struct {
+	// Path is the request path; {{.conversation}} is the conversation's id.
+	Path string `yaml:"path"`
+	// Items is jq over the answer that gives the object.
+	Items string `yaml:"items"`
+	// As is the record type it is given to the mapper in:
+	// {"type": As, "conversation": id, "data": the object}.
+	As string `yaml:"as"`
 }
 
 // HistoryChildren is where a conversation's child conversations are listed.
