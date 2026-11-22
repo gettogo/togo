@@ -33,6 +33,16 @@ func TestParsePrompt(t *testing.T) {
 		{"exit", Directive{Kind: KindEcho, Reply: "Echo: exit"}},
 		{"ask later", Directive{Kind: KindEcho, Reply: "Echo: ask later"}},
 		{"  spaced  ", Directive{Kind: KindEcho, Reply: "Echo: spaced"}},
+		// A long turn: STORY alone takes the default, a number sets the
+		// seconds (5 to 120).
+		{"STORY", Directive{Kind: KindStory, N: 24}},
+		{"STORY 40", Directive{Kind: KindStory, N: 40}},
+		{"STORY 5 for the demo", Directive{Kind: KindStory, N: 5}},
+		{"STORY 120", Directive{Kind: KindStory, N: 120}},
+		{"STORY 4", Directive{Kind: KindEcho, Reply: "Echo: STORY 4"}},
+		{"STORY 121", Directive{Kind: KindEcho, Reply: "Echo: STORY 121"}},
+		{"STORY soon", Directive{Kind: KindEcho, Reply: "Echo: STORY soon"}},
+		{"story", Directive{Kind: KindEcho, Reply: "Echo: story"}},
 	}
 	for _, c := range cases {
 		if got := ParsePrompt(c.in); got != c.want {
