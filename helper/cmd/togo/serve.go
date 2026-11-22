@@ -15,6 +15,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/sockd"
 	"github.com/gettogo/togo/helper/internal/state"
 	"github.com/gettogo/togo/helper/internal/update"
 	"github.com/gettogo/togo/helper/internal/version"
@@ -33,7 +34,9 @@ var daemonCapabilities = daemon.Capabilities
 var startDaemon = func(home string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return startDaemonVia(ctx, home, managedService(ctx), detachDaemon)
+	return startDaemonVia(ctx, home, managedService(ctx), detachDaemon,
+		func() bool { return daemonSocketUp(home) },
+		func(f string, a ...any) { logDaemonLine(home, f, a...) })
 }
 
 // detachDaemon launches a detached daemon, outside any service manager.
@@ -56,18 +59,82 @@ func managedService(ctx context.Context) *daemon.Service {
 	return &svc
 }
 
+// managedStartWait is how long a start through the service manager may take
+// to bind the socket before the daemon is started directly. Shorter than the
+// wait that follows (daemon.StartWait), so a slow manager and a direct start
+// still fit in a connection's patience.
+var managedStartWait = 1500 * time.Millisecond
+
 // startDaemonVia picks how a missing daemon is started. Under a service
 // manager it asks the manager, so the daemon stays supervised: a detached
 // daemon would take the lock, the manager's own restart would lose the race
 // and exit 0, and the manager would then never restart the daemon again.
-// Without a service, or when the manager refuses, it falls back to detach.
-func startDaemonVia(ctx context.Context, home string, svc *daemon.Service, detach func(home string) error) error {
+// A manager can accept the start and still not run the daemon (launchd with
+// a service file that names a removed binary), so the socket is watched for
+// managedStartWait; when nothing binds, one line is logged and the daemon is
+// started directly. The daemon's lock keeps a later start by the manager
+// from creating a second daemon. Without a service, or when the manager
+// refuses, it detaches at once.
+func startDaemonVia(ctx context.Context, home string, svc *daemon.Service, detach func(home string) error, up func() bool, logf func(string, ...any)) error {
 	if svc != nil {
+		if f, err := svc.BinaryFinding(); err == nil && f.Kind == daemon.BinaryMissing {
+			logf("service file %s runs %s, which is not there; starting the daemon directly. Run: togo service install", svc.Path(), f.Program)
+			return detach(home)
+		}
 		if err := svc.Start(ctx); err == nil {
-			return nil
+			if waitUp(ctx, up, managedStartWait) {
+				return nil
+			}
+			logf("the service manager did not bring up the daemon within %v; starting it directly. Run: togo doctor", managedStartWait)
 		}
 	}
 	return detach(home)
+}
+
+// waitUp polls up until it is true, wait passes or ctx ends.
+func waitUp(ctx context.Context, up func() bool, wait time.Duration) bool {
+	deadline := time.Now().Add(wait)
+	for {
+		if up() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+// daemonSocketUp reports whether something accepts connections on the
+// daemon socket.
+func daemonSocketUp(home string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	c, err := sockd.Dial(ctx, daemon.SocketPath(home))
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+// logDaemonLine appends one line to $TOGO_HOME/log/daemon.log, where the
+// daemon's own output goes. Failing to write is ignored: the line is advice.
+func logDaemonLine(home, format string, args ...any) {
+	dir := filepath.Join(home, "log")
+	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	f, err := logfile.Open(filepath.Join(dir, "daemon.log"), logfile.MaxSize)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s togo: %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
 }
 
 // runServe answers protocol requests on stdin and stdout until stdin ends.
