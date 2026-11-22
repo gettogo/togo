@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
@@ -77,7 +78,12 @@ func (t *listTerm) Type(_ context.Context, _, text string, _, _ bool) error {
 	return nil
 }
 
-func (t *listTerm) Keys(_ context.Context, _ string, keys ...string) error {
+func (t *listTerm) Keys(ctx context.Context, id string, keys ...string) error {
+	_, release, err := panelock.Acquire(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer release()
 	t.calls.Add(1)
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -155,6 +161,19 @@ func catalogRead(t *testing.T, e *Engine, id string) int {
 		t.Fatal("the reading did not end")
 	}
 	return len(rows)
+}
+
+func TestCommandListRemovesItsSlashBeforeReleasingThePane(t *testing.T) {
+	term := newListTerm()
+	e := catalogEngine(t, t.TempDir(), "1.2.3", term, &fakeClock{at: time.Now()})
+	if got := catalogRead(t, e, catA); got != len(term.cmds) {
+		t.Fatalf("read %d command rows, want %d", got, len(term.cmds))
+	}
+	term.mu.Lock()
+	defer term.mu.Unlock()
+	if term.slash.Load() != 1 || term.open || term.draft != "" {
+		t.Fatalf("command reading left the pane with draft %q and open menu %v", term.draft, term.open)
+	}
 }
 
 func newConversation(t *testing.T, e *Engine, id string) {
