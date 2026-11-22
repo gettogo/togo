@@ -10,7 +10,7 @@ import TogoKit
 /// the menu, the terminal peek or interrupts, Control-U empties a peeked command, Command-K
 /// focuses the field.
 ///
-/// Motion: what the bar shows besides the field (the menu, the queued count, notices, the
+/// Motion: what the bar shows besides the field (the menu, notices, the
 /// pictures) is mirrored in `shown`, so each change runs in one explicit transaction that moves
 /// the glass and the chat's inset with it. The `/` menu unfolds upward from the composer's edge,
 /// where `/` was typed; a picture's chip arrives by opacity as the strip makes room; status
@@ -138,16 +138,17 @@ struct SmartCommandLine: View {
 
     private var bar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The prompts themselves show in the chat, each with Take back; here only how many.
-            if shown.queued > 0 {
-                Text(ComposerCopy.queuedCount(shown.queued))
+            // The prompts themselves show in the chat. Read their count in the same layout
+            // pass, so confirming the last queued prompt also clears its composer space.
+            let queued = model.queuedCount
+            if queued > 0 {
+                Text(ComposerCopy.queuedCount(queued))
                     .font(.footnote)
                     .foregroundStyle(Color.togoMute)
-                    .countChange(Double(shown.queued))
+                    .countChange(Double(queued))
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(fades(.queued))
                     // motion: state change — status: the line is simply there (a cut).
                     .transition(.identity)
             }

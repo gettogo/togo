@@ -92,13 +92,21 @@ extension HarnessSessionStore {
         do {
             let item = try await services.send(subject, text: prompt.text, mode: .queue, images: prompt.images)
             guard conversation == binding else { return }
-            // motion: continuity — one transaction: the held row leaves as the delivered prompt arrives in its place.
-            Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) {
+            // The prompt is already on screen. Replace its queued row and count in the same
+            // layout pass as the confirmed row, so the footer anchor can settle once.
+            var handoff = Transaction(animation: nil)
+            handoff.disablesAnimations = true
+            withTransaction(handoff) {
                 queue.sent(prompt.id)
                 feed.insertSent(item)
                 setRows(SubagentThread.mainRows(feed.timeline, resolvedAt: resolvedAt), arrivals: false)
+                markSent()
+                if chatScroll.followsEnd, !chatScroll.dragging {
+                    // The lazy list is replacing a row at the foot, possibly while the
+                    // keyboard also moves. Re-anchor once to the confirmed content.
+                    chatScroll.go(.bottom, reduce: true)
+                }
             }
-            markSent()
         } catch let error as HelperError where error.conflictReason == "busy" {
             guard conversation == binding else { return }
             // The turn is still going; the next change of the mission tries again.

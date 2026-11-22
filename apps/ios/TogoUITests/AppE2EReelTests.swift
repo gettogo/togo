@@ -46,9 +46,14 @@ import XCTest
         holdForRecording()
         waitFor(storyEnd(in: app), "the final paragraph of the first turn")
         mark("First reply fully arrived")
+        waitFor(pending, "the pending row to clear", condition: NSPredicate(format: "exists == false"))
+        let firstReply = storyEnd(in: app)
+        let composer = app.textViews["composer.field"].firstMatch
+        XCTAssertTrue(firstReply.isHittable, "The first reply should stay visible through queue delivery")
+        XCTAssertLessThanOrEqual(firstReply.frame.maxY, composer.frame.minY,
+                                 "The first reply should clear the composer through queue delivery")
         waitFor(chatRow("chat.assistant", containing: "Echo: " + followUp, in: app),
                 "the reply to the queued prompt at the bottom", condition: actionable)
-        waitFor(pending, "the pending row to clear", condition: NSPredicate(format: "exists == false"))
         waitForTurnToEnd(in: app)
         captureStep("Second prompt answered", in: app)
         holdForRecording()
