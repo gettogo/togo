@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"regexp"
 	"strings"
 	"time"
@@ -124,7 +123,11 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 		if p.matched {
 			continue
 		}
-		if p.moved && (at.IsZero() || at.Before(p.began.Add(-stampSlack))) {
+		// A record replayed from the conversation's past, or one the chat
+		// moved to while the prompt travelled, is the prompt's only when it
+		// was made since the send began: the past may hold the same words
+		// typed earlier at the desk.
+		if (p.moved || s.restoring) && (at.IsZero() || at.Before(p.began.Add(-stampSlack))) {
 			continue
 		}
 		if p.text == text || (len(p.images) > 0 && strings.Join(strings.Fields(p.text), " ") == withoutImages(text, p.images)) {
@@ -191,35 +194,6 @@ const stampSlack = time.Second
 // agent's record of its prompt in the new conversation. Without the record
 // the prompt is refused, as it may not have arrived.
 const movedWait = 5 * time.Second
-
-// awaitMovedRecord waits, after typing returned, for the agent's record of
-// prompt id in the conversation the chat moved to while it was typed. It
-// returns when the record matched the note, the note is gone, or the wait
-// is over.
-func (e *Engine) awaitMovedRecord(ctx context.Context, s *sess, gen uint64, id string) {
-	deadline := time.Now().Add(e.scaled(movedWait))
-	for {
-		s.mu.Lock()
-		done := s.convGen == gen
-		if !done {
-			done = true
-			for _, p := range s.phone {
-				if p.id == id {
-					done = p.matched
-				}
-			}
-		}
-		s.mu.Unlock()
-		if done || !time.Now().Before(deadline) {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(e.scaled(readyPoll)):
-		}
-	}
-}
 
 // matchedLocked reports whether the agent's record of prompt id arrived.
 func (s *sess) matchedLocked(id string) bool {
