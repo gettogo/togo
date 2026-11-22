@@ -31,6 +31,12 @@ type Stage struct {
 	// ApprovalTTL, when positive, is how long the staged helper keeps an
 	// approval open (TOGO_TEST_APPROVAL_TTL); zero keeps the normal lifetime.
 	ApprovalTTL time.Duration
+	// RealAgent names a real agent staged in place of its stand-in. It puts
+	// the agent's config and data folders inside the sandbox.
+	RealAgent string
+	// AgentEnv holds extra variables for the staged environment, such as the
+	// real agent's API key. They never reach a log or a file.
+	AgentEnv []string
 }
 
 // NewStage lays out the paths for id under base. It creates nothing. base is
@@ -87,8 +93,24 @@ func (s *Stage) Env() []string {
 	if s.ApprovalTTL > 0 {
 		env = append(env, "TOGO_TEST_APPROVAL_TTL="+s.ApprovalTTL.String())
 	}
+	if s.RealAgent != "" {
+		// A real agent keeps its config, sessions and credentials under the
+		// XDG folders; point every one inside the sandbox.
+		env = append(env,
+			"XDG_CONFIG_HOME="+s.XDGConfig(),
+			"XDG_DATA_HOME="+s.XDGData(),
+			"XDG_CACHE_HOME="+s.XDGCache(),
+			"XDG_STATE_HOME="+s.XDGState())
+		env = append(env, s.AgentEnv...)
+	}
 	return env
 }
+
+// XDGConfig, XDGData, XDGCache and XDGState are the sandbox's XDG folders.
+func (s *Stage) XDGConfig() string { return filepath.Join(s.Home, ".config") }
+func (s *Stage) XDGData() string   { return filepath.Join(s.Home, ".local", "share") }
+func (s *Stage) XDGCache() string  { return filepath.Join(s.Home, ".cache") }
+func (s *Stage) XDGState() string  { return filepath.Join(s.Home, ".local", "state") }
 
 // Guard refuses a stage that could reach the user's real setup: a TOGO_HOME
 // or HOME that resolves, after symlinks, to or under realHome/.togo, or a tmux

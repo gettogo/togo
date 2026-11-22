@@ -18,6 +18,16 @@
 #                    <results> 'AppE2ETests/testName()'.
 #   IOS_E2E_RECORD_IDLE  set to 1 to wait for the one-minute load to fall below 4
 #                        before starting the recorder
+#   IOS_E2E_REAL_AGENT  set to opencode to run the real OpenCode (2.x, found on PATH)
+#                    instead of its stand-in, with a cheap OpenRouter model, for
+#                    recorded demonstration runs. OPENROUTER_API_KEY must be in the
+#                    environment of this script (load it in your shell first; the
+#                    script never prints it). The agent's config and data live in
+#                    the staged sandbox, never in your own OpenCode folders.
+#                    A real-agent run costs money and is not repeatable: replies
+#                    differ every time, so the scripted flows that expect fixed
+#                    text do not apply.
+#   IOS_E2E_REAL_MODEL  model for it (default openrouter/anthropic/claude-haiku-4.5)
 #   IOS_E2E_APPROVAL_TTL  how long the staged helper keeps a request before it
 #                    renews or drops it, as a duration (default: the helper's normal 600s)
 set -euo pipefail
@@ -66,6 +76,12 @@ host_args=(start --togo "$work/togo" --standin "$work/togo-standin" --ready-file
 export TEST_RUNNER_TOGO_E2E_APPROVAL_TTL="${IOS_E2E_APPROVAL_TTL:-}"
 if [ -n "$TEST_RUNNER_TOGO_E2E_APPROVAL_TTL" ]; then
   host_args+=(--approval-ttl "$TEST_RUNNER_TOGO_E2E_APPROVAL_TTL")
+fi
+if [ -n "${IOS_E2E_REAL_AGENT:-}" ]; then
+  host_args+=(--real-agent "$IOS_E2E_REAL_AGENT")
+  if [ -n "${IOS_E2E_REAL_MODEL:-}" ]; then
+    host_args+=(--real-model "$IOS_E2E_REAL_MODEL")
+  fi
 fi
 "$work/togo-e2e-host" "${host_args[@]}" >"$work/host.out" 2>"$work/host.log" &
 host_pid=$!
