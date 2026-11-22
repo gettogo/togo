@@ -70,6 +70,7 @@ struct CodeWell: View {
             }
             .fixedSize(horizontal: true, vertical: true)
         }
+        .modifier(HorizontalScrollFade())
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.togoDeepest, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay(alignment: .topTrailing) { copyButton }

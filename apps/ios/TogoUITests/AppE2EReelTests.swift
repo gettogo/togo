@@ -95,6 +95,33 @@ import XCTest
         holdForRecording()
     }
 
+    func testLongCodeLinesScrollSideways() throws {
+        let app = try openChat(named: "Long code lines")
+        let repeated = String(repeating: " 0123456789", count: 12)
+        // Put the well at the end of a short reply so the visible row has a stable
+        // swipe location on both sizes. VoiceOver groups the nested well with the reply.
+        enterPrompt("Scroll this line.\n```text\nstart\(repeated) right edge\n```", in: app)
+        tapSend(in: app)
+        dismissKeyboard(in: app)
+        let reply = waitFor(chatRow("chat.assistant", containing: "right edge", in: app),
+                            "the reply with a long code line", condition: actionable)
+        waitForTurnToEnd(in: app)
+        let leading = reply.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.74))
+        let trailing = reply.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.74))
+        captureStep("Code shows where it extends past the edge", in: app)
+        holdForRecording()
+        for _ in 0..<2 {
+            trailing.press(forDuration: 0.05, thenDragTo: leading, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        captureStep("Right end of the code line", in: app)
+        holdForRecording()
+        for _ in 0..<2 {
+            leading.press(forDuration: 0.05, thenDragTo: trailing, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        captureStep("Leading edge after scrolling back", in: app)
+        holdForRecording()
+    }
+
     func testReadWhileItStreams() throws {
         try recordReading(reduceMotion: false)
     }
