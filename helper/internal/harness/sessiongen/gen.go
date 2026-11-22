@@ -29,8 +29,11 @@ type Script struct {
 	Gap   time.Duration
 	// Cwd is the folder the agent runs in; it must lie under the home
 	// folder passed to Write.
-	Cwd   string
-	Turns []Turn
+	Cwd string
+	// OutsideHome allows a Cwd that is not under the home folder, for a
+	// profile that names its folders by absolute path (omp).
+	OutsideHome bool
+	Turns       []Turn
 }
 
 // Turn is one user prompt and what the agent does with it.
@@ -59,6 +62,14 @@ type Turn struct {
 	Error     bool
 	// Exit records the agent's own exit after the turn.
 	Exit bool
+	// Reply is the text of the reply that ends the turn; empty writes
+	// generated text of Say bytes. Only the omp and opencode2 profiles read it.
+	Reply string
+	// Hold writes the prompt and stops: the turn is still open, as while the
+	// agent works. Resume then writes the rest of that turn (the reply or
+	// the failure) without a new prompt. Only the omp profile reads them.
+	Hold   bool
+	Resume bool
 	// Hook holds what only hook-driven agents (copilot, droid, cursor,
 	// amp) do; the other profiles ignore it.
 	Hook *HookTurn
@@ -167,7 +178,7 @@ func Write(home string, p Profile, s Script) (*Layout, error) {
 	if s.Start.IsZero() {
 		return nil, fmt.Errorf("sessiongen: script has no start time")
 	}
-	if rel, err := filepath.Rel(home, s.Cwd); err != nil || !filepath.IsLocal(rel) {
+	if rel, err := filepath.Rel(home, s.Cwd); !s.OutsideHome && (err != nil || !filepath.IsLocal(rel)) {
 		return nil, fmt.Errorf("sessiongen: cwd %q is not under %q", s.Cwd, home)
 	}
 	l := &Layout{Records: map[string]int{}, p: p}

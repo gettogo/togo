@@ -41,7 +41,12 @@ func (o *OMP) Name() string { return "omp" }
 // sessionsDir is omp's sessions folder for a folder under home: "-" and
 // the path from home with "/" as "-".
 func (o *OMP) sessionsDir(g *Gen) string {
-	rel, _ := filepath.Rel(g.Home, g.Cwd)
+	rel, err := filepath.Rel(g.Home, g.Cwd)
+	if err != nil || !filepath.IsLocal(rel) {
+		// Outside home omp names the folder "--<path>--".
+		name := "--" + strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(strings.TrimLeft(g.Cwd, "/")) + "--"
+		return filepath.Join(g.Home, ".omp", "agent", "sessions", name)
+	}
 	name := "-" + strings.ReplaceAll(filepath.ToSlash(rel), "/", "-")
 	return filepath.Join(g.Home, ".omp", "agent", "sessions", name)
 }
@@ -128,22 +133,30 @@ func (o *OMP) Turn(g *Gen, t Turn) error {
 		}
 	}
 	x := o.Extra[g.L.Truth.Prompts+1]
-	if err := o.before(g, x); err != nil {
-		return err
-	}
-	if t.Compact {
-		if err := o.entry(g, map[string]any{"type": "compaction", "method": "snapcompact", "tokensBefore": 120000, "tokensAfter": 31000}); err != nil {
+	if t.Resume {
+		x = o.Extra[g.L.Truth.Prompts]
+	} else {
+		if err := o.before(g, x); err != nil {
 			return err
 		}
+		if t.Compact {
+			if err := o.entry(g, map[string]any{"type": "compaction", "method": "snapcompact", "tokensBefore": 120000, "tokensAfter": 31000}); err != nil {
+				return err
+			}
+		}
+		prompt := t.Prompt
+		if prompt == "" {
+			prompt = fmt.Sprintf("Step %d: %s", g.L.Truth.Prompts+1, g.Text(40))
+		}
+		g.L.Truth.Prompts++
+		if err := o.entry(g, message(map[string]any{"role": "user", "content": textBlock(prompt)})); err != nil {
+			return err
+		}
+		if t.Hold {
+			return nil
+		}
 	}
-	prompt := t.Prompt
-	if prompt == "" {
-		prompt = fmt.Sprintf("Step %d: %s", g.L.Truth.Prompts+1, g.Text(40))
-	}
-	g.L.Truth.Prompts++
-	if err := o.entry(g, message(map[string]any{"role": "user", "content": textBlock(prompt)})); err != nil {
-		return err
-	}
+	var err error
 	for i := 0; i < t.Tools; i++ {
 		id := "call_" + g.Hex(8)
 		if err := o.entry(g, o.assistant(g, []any{toolCall(id, "read", map[string]any{"path": filepath.Join(g.Cwd, "f"+g.Hex(4)+".go")})}, "toolUse")); err != nil {
@@ -182,6 +195,9 @@ func (o *OMP) Turn(g *Gen, t Turn) error {
 		g.L.Truth.Last = o.parent + "-error"
 	default:
 		reply := textBlock(g.Text(max(t.Say, 1)))
+		if t.Reply != "" {
+			reply = textBlock(t.Reply)
+		}
 		if x.Think {
 			reply = append([]any{map[string]any{"type": "thinking", "thinking": "Think about " + g.Text(20)}}, reply...)
 		}

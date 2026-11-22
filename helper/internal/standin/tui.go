@@ -1,0 +1,87 @@
+package standin
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"sync"
+)
+
+// runTUI is the screen and the input loop the stand-ins share: it prints the
+// banner, draws the footer, and runs turn for each line submitted, beside the
+// loop so the line can be typed into while a turn works. Enter while one
+// works is ignored, as the helper never sends then. It returns when the
+// input ends or ctx is done.
+func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []string, turn func(context.Context, *term, string)) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	fmt.Fprint(out, "\x1b[?2004h")
+	defer fmt.Fprint(out, "\x1b[?2004l")
+	t.print(banner...)
+
+	reads := make(chan []byte)
+	readErr := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := in.Read(buf)
+			if n > 0 {
+				select {
+				case reads <- append([]byte(nil), buf[:n]...):
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err != nil {
+				readErr <- err
+				return
+			}
+		}
+	}()
+
+	var (
+		parser Parser
+		line   Editor
+		busy   bool
+		turns  sync.WaitGroup
+		idle   = make(chan struct{}, 1)
+	)
+	defer turns.Wait()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-readErr:
+			return nil
+		case <-idle:
+			busy = false
+			t.show(line.Text(), false)
+		case b := <-reads:
+			for _, ev := range parser.Feed(b) {
+				if ev.Kind != EvSubmit {
+					line.Apply(ev)
+					continue
+				}
+				if busy || line.Text() == "" {
+					continue
+				}
+				text := line.Take()
+				busy = true
+				t.show("", true)
+				t.print("› " + text)
+				turns.Add(1)
+				go func() {
+					defer turns.Done()
+					turn(ctx, t, text)
+					select {
+					case idle <- struct{}{}:
+					default:
+					}
+				}()
+			}
+			if !busy || line.Text() != "" {
+				t.show(line.Text(), busy)
+			}
+		}
+	}
+}

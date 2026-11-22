@@ -1,4 +1,4 @@
-package enginetest
+package fakeapi
 
 import (
 	"encoding/json"
@@ -66,7 +66,7 @@ func TestServer2AnswersAsRecorded(t *testing.T) {
 	if _, err := sessiongen.Write(home, p, sessiongen.Script{Seed: 3, Start: time.Now().UTC(), Cwd: cwd, Turns: turns}); err != nil {
 		t.Fatal(err)
 	}
-	s := newAPIServer("opencode", home)
+	s := New("opencode", home)
 	s.v2 = newV2State()
 	get := func(path string) any {
 		t.Helper()

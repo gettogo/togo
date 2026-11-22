@@ -1,4 +1,4 @@
-package enginetest
+package fakeapi
 
 import (
 	"bufio"
@@ -52,7 +52,7 @@ func TestAPIServer(t *testing.T) {
 	if err := os.WriteFile(journal, []byte(`{"type":"session.idle","properties":{"sessionID":"ses_1"}}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := newAPIServer("opencode", home)
+	s := New("opencode", home)
 	port := freeTestPort(t)
 	if err := s.Start(port, "pw", true); err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestAPIServerStreamStartsWhenCounted(t *testing.T) {
 	if err := os.WriteFile(journal, []byte(`{"type":"session.idle","properties":{"sessionID":"ses_1"}}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := newAPIServer("opencode", home)
+	s := New("opencode", home)
 	counted, resume := make(chan struct{}), make(chan struct{})
 	s.opened = func() {
 		close(counted)

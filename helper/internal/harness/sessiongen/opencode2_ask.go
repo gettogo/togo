@@ -1,6 +1,7 @@
 package sessiongen
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -32,15 +33,38 @@ const releaseFields = `[{"key":"notify","title":"Send a notice","required":true,
 	`{"key":"retries","title":"Retries","type":"integer","default":2},` +
 	`{"key":"quiet_reason","title":"Why no notice","when":[{"key":"notify","op":"neq","value":true}],"type":"string"}]`
 
+// AskSpec says what an Ask asks about. Every field is optional: left out,
+// it is the recorded one (or generated text, for the prompt).
+type AskSpec struct {
+	Kind string
+	// Prompt is the user's text that starts the turn.
+	Prompt string
+	// Command is what a permission asks to run.
+	Command string
+	// Question is a question form's text; Options its choices, each a
+	// label that is also its value.
+	Question string
+	Options  []string
+}
+
 // Ask starts a turn that stops on a permission or a form and returns the
 // request's id. The reply is the server's to write (permission.replied,
 // form.replied) when the helper answers; EndAsk finishes the turn.
 func (p *OpenCode2) Ask(l *Layout, kind string) (string, error) {
-	g := l.g
+	return p.AskWith(l, AskSpec{Kind: kind})
+}
+
+// AskWith is Ask with its prompt, command, question and options given.
+func (p *OpenCode2) AskWith(l *Layout, spec AskSpec) (string, error) {
+	g, kind := l.g, spec.Kind
 	if p.ask != nil {
 		return "", errors.New("sessiongen: a turn already waits")
 	}
-	if _, err := p.Prompt(g, p.main, "Step "+strconv.Itoa(g.L.Truth.Prompts+1)+": "+g.Text(30)); err != nil {
+	prompt := spec.Prompt
+	if prompt == "" {
+		prompt = "Step " + strconv.Itoa(g.L.Truth.Prompts+1) + ": " + g.Text(30)
+	}
+	if _, err := p.Prompt(g, p.main, prompt); err != nil {
 		return "", err
 	}
 	if err := p.emit(g, g.Tick(), "session.execution.started", false, map[string]any{"sessionID": p.main}); err != nil {
@@ -55,7 +79,7 @@ func (p *OpenCode2) Ask(l *Layout, kind string) (string, error) {
 	var id string
 	switch kind {
 	case AskPermission:
-		const cmd = "echo hi > a.txt"
+		cmd := cmp.Or(spec.Command, "echo hi > a.txt")
 		if err := p.emit(g, g.Tick(), "session.tool.input.started", true, with(base, "name", "shell")); err != nil {
 			return "", err
 		}
@@ -67,15 +91,24 @@ func (p *OpenCode2) Ask(l *Layout, kind string) (string, error) {
 			"resources": []any{cmd}, "source": map[string]any{"type": "tool", "id": a.call}})
 	case AskQuestion:
 		a.form = true
-		qs := []any{map[string]any{"question": "Do you prefer red or blue?", "header": "Color preference",
-			"options": []any{map[string]any{"label": "Red", "description": "I prefer red"}, map[string]any{"label": "Blue", "description": "I prefer blue"}}}}
+		question := cmp.Or(spec.Question, "Do you prefer red or blue?")
+		var qopts, fopts []any
+		if len(spec.Options) == 0 {
+			qopts = []any{map[string]any{"label": "Red", "description": "I prefer red"}, map[string]any{"label": "Blue", "description": "I prefer blue"}}
+			fopts = []any{map[string]any{"value": "Red", "label": "Red", "description": "I prefer red"},
+				map[string]any{"value": "Blue", "label": "Blue", "description": "I prefer blue"}}
+		}
+		for _, o := range spec.Options {
+			qopts = append(qopts, map[string]any{"label": o, "description": o})
+			fopts = append(fopts, map[string]any{"value": o, "label": o, "description": o})
+		}
+		qs := []any{map[string]any{"question": question, "header": "Color preference", "options": qopts}}
 		if err := p.emit(g, g.Tick(), "session.tool.called", true, with(base, "input", map[string]any{"questions": qs})); err != nil {
 			return "", err
 		}
 		id = ocID(g, "frm")
-		field := map[string]any{"key": "q0", "title": "Color preference", "description": "Do you prefer red or blue?", "type": "string",
-			"options": []any{map[string]any{"value": "Red", "label": "Red", "description": "I prefer red"},
-				map[string]any{"value": "Blue", "label": "Blue", "description": "I prefer blue"}}, "custom": true}
+		field := map[string]any{"key": "q0", "title": "Color preference", "description": question, "type": "string",
+			"options": fopts, "custom": true}
 		err = p.emit(g, g.Tick(), "form.created", true, map[string]any{"form": map[string]any{"id": id, "sessionID": p.main, "title": "Questions",
 			"metadata": map[string]any{"kind": "question", "tool": map[string]any{"messageID": msg, "id": a.call}}, "fields": []any{field}}})
 	case AskRelease:
@@ -97,9 +130,16 @@ func (p *OpenCode2) Ask(l *Layout, kind string) (string, error) {
 	return id, g.flush()
 }
 
+// DropAsk forgets the request a turn waits on, after the server ended the
+// turn itself (an interrupt): the profile takes new turns again.
+func (p *OpenCode2) DropAsk() { p.ask = nil }
+
 // EndAsk finishes the turn Ask started, after the request was answered:
 // the call's result, a reply, the end of the turn.
-func (p *OpenCode2) EndAsk(l *Layout) error {
+func (p *OpenCode2) EndAsk(l *Layout) error { return p.EndAskReply(l, "") }
+
+// EndAskReply is EndAsk with the reply's own words, generated when empty.
+func (p *OpenCode2) EndAskReply(l *Layout, reply string) error {
 	g, a := l.g, p.ask
 	if a == nil {
 		return errors.New("sessiongen: no turn waits")
@@ -111,11 +151,11 @@ func (p *OpenCode2) EndAsk(l *Layout) error {
 			return err
 		}
 	}
-	reply, err := p.step(g, p.main)
+	step, err := p.step(g, p.main)
 	if err != nil {
 		return err
 	}
-	last, err := p.text(g, p.main, reply, 30)
+	last, err := p.replyText(g, p.main, step, 30, reply)
 	if err != nil {
 		return err
 	}
@@ -147,16 +187,19 @@ func (p *OpenCode2) Hold(l *Layout, prompt string) (msg string, err error) {
 }
 
 // Finish ends a held turn with a reply.
-func (p *OpenCode2) Finish(l *Layout, msg string) error {
+func (p *OpenCode2) Finish(l *Layout, msg string) error { return p.FinishReply(l, msg, "") }
+
+// FinishReply is Finish with the reply's own words, generated when empty.
+func (p *OpenCode2) FinishReply(l *Layout, msg, reply string) error {
 	g := l.g
 	if _, err := p.shell(g, p.main, msg, "echo held", 20); err != nil {
 		return err
 	}
-	reply, err := p.step(g, p.main)
+	step, err := p.step(g, p.main)
 	if err != nil {
 		return err
 	}
-	last, err := p.text(g, p.main, reply, 40)
+	last, err := p.replyText(g, p.main, step, 40, reply)
 	if err != nil {
 		return err
 	}
