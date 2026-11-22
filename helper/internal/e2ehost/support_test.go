@@ -65,6 +65,13 @@ func startHost(t *testing.T) (*Host, string) {
 // startHostWith is startHost with a stand-in binary (or none when empty).
 func startHostWith(t *testing.T, standin string) (*Host, string) {
 	t.Helper()
+	return startHostOpts(t, Options{StandinBin: standin})
+}
+
+// startHostOpts is startHost with options; Base, TogoBin, NoSweep and Log are
+// set here.
+func startHostOpts(t *testing.T, opt Options) (*Host, string) {
+	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not on PATH")
 	}
@@ -74,7 +81,8 @@ func startHostWith(t *testing.T, standin string) (*Host, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
-	h, err := Start(t.Context(), Options{Base: base, TogoBin: bin, StandinBin: standin, NoSweep: true, Log: io.Discard})
+	opt.Base, opt.TogoBin, opt.NoSweep, opt.Log = base, bin, true, io.Discard
+	h, err := Start(t.Context(), opt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +211,17 @@ func (h *Host) api(t *testing.T, method, path, body string) map[string]json.RawM
 func (h *Host) newSession(t *testing.T) string {
 	t.Helper()
 	out := h.api(t, "POST", "/session", `{"agent":"shell","name":"e2e shell"}`)
+	var id string
+	json.Unmarshal(out["id"], &id)
+	if !strings.HasPrefix(id, "s_") {
+		t.Fatalf("session id = %q", id)
+	}
+	return id
+}
+
+func (h *Host) newAgentSession(t *testing.T, agent string) string {
+	t.Helper()
+	out := h.api(t, "POST", "/session", `{"agent":"`+agent+`"}`)
 	var id string
 	json.Unmarshal(out["id"], &id)
 	if !strings.HasPrefix(id, "s_") {

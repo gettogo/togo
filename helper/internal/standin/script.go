@@ -15,6 +15,7 @@ const (
 	KindPrint             // print N numbered lines to the terminal, then reply
 	KindRun               // ask permission to run a command, then reply with the answer
 	KindAsk               // ask a question with options, then reply with the answer
+	KindExit              // end the agent process, cleanly
 )
 
 // Directive is a parsed prompt.
@@ -41,6 +42,7 @@ const (
 //	RUN: <cmd>    ask permission to run cmd; the reply names the answer
 //	ASK <q>       ask the question q (options Red and Blue); the reply
 //	              names the answer
+//	EXIT          the agent process exits with status 0, as if quit
 //
 // A directive is upper case and its count a whole number in range; anything
 // else is plain text and is echoed. RUN: and ASK need a stand-in that can
@@ -78,6 +80,9 @@ var directives = map[string]directiveFunc{
 	},
 	"RUN:": func(text, rest string) (Directive, bool) {
 		return Directive{Kind: KindRun, Arg: rest, Reply: "Echo: " + text}, rest != ""
+	},
+	"EXIT": func(text, rest string) (Directive, bool) {
+		return Directive{Kind: KindExit}, rest == ""
 	},
 	"ASK": func(text, rest string) (Directive, bool) {
 		return Directive{Kind: KindAsk, Arg: rest, Reply: "Echo: " + text}, rest != ""

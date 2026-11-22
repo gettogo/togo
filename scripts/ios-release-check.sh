@@ -20,7 +20,7 @@ fi
 
 # Names that exist only in debug builds: the debug screens, and the hooks the UI
 # and end-to-end tests use to start the app on fake or staged services.
-debug_names='Debug(Entry|RootView)|E2EHost|UITestLaunch|TOGO_E2E_|-e2e-host|-ui-still-loops'
+debug_names='Debug(Entry|RootView)|E2EHost|UITestLaunch|TOGO_E2E_|-e2e-|-ui-still-loops'
 
 failed=0
 symbols=0

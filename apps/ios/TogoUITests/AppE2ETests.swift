@@ -160,6 +160,162 @@ import XCTest
         waitForReply("Echo: " + second, in: app)
     }
 
+    func testShowsSecondSessionTitleAfterFirstEnds() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let firstName = "First session"
+        let secondName = "Second session"
+        let first = try control.createSession(agent: "omp", name: firstName)
+        let second = try control.createSession(agent: "omp", name: secondName)
+        try control.waitForPane(session: first.id, "the first agent's input footer") { $0.text.contains("╰─") }
+        let app = launchConnected(environment)
+        holdForRecording()
+        openSession(first, named: "the first session", in: app)
+        let firstBar = waitFor(app.navigationBars[firstName], "the first session title")
+        holdForRecording()
+
+        try control.endAgent(session: first.id)
+        let ended = NSPredicate(format: "label CONTAINS[c] %@", "ended")
+        waitFor(firstBar.staticTexts.matching(ended).firstMatch, "the first session's ended status")
+        captureStep("First session ended", in: app)
+        holdForRecording()
+
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        if back.exists && back.isHittable { back.tap() }
+        openSession(second, named: "the second session", in: app)
+        let secondBar = waitFor(app.navigationBars[secondName], "the second session title")
+        captureStep("Second session title shown", in: app)
+        XCTAssertFalse(secondBar.staticTexts.matching(ended).firstMatch.exists,
+                       "The second session inherited the first session's ended status")
+        holdForRecording()
+    }
+
+    func testShowsUntestedAgentVersionInSessionDetails() throws {
+        let environment = try AppE2EEnvironment()
+        let version = "99.0.0"
+        let session = try environment.control.createSession(agent: "omp", name: "Agent version", version: version)
+        let app = launchConnected(environment)
+        holdForRecording()
+        openSession(session, named: "the OMP session", in: app)
+        holdForRecording()
+
+        waitFor(app.buttons["Session Actions"].firstMatch, "the session details menu", condition: actionable).tap()
+        // The system menu exposes its read-only text as a disabled menu item.
+        let versionLines = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "newer than this helper was tested with"
+        ))
+        let line = waitFor(versionLines.firstMatch, "the untested agent version line")
+        captureStep("Session details show the agent version", in: app)
+        XCTAssertEqual(line.label, "omp \(version), newer than this helper was tested with")
+        XCTAssertEqual(versionLines.count, 1)
+        holdForRecording()
+    }
+
+    func testAnswersQuestionAndApprovalAfterTheirOriginalLifetime() throws {
+        let environment = try AppE2EEnvironment()
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TOGO_E2E_APPROVAL_TTL"] == "10s",
+                          "Run this test separately with IOS_E2E_APPROVAL_TTL=10s")
+        let control = environment.control
+        let session = try control.createSession(agent: "opencode", name: "OpenCode request lifetime")
+        let app = launchConnected(environment)
+        holdForRecording()
+        openSession(session, named: "the OpenCode session", in: app)
+        try control.waitForPane(session: session.id, "the OpenCode input footer") {
+            $0.text.contains("Build · stand-in")
+        }
+        holdForRecording()
+
+        sendPrompt("ASK Which color?", in: app)
+        let question = chatRow("chat.needs.question", containing: "Which color?", in: app)
+        let blue = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "chat.needs.question.option.", "Blue"
+        )).firstMatch
+        waitFor(question, "the color question")
+        waitFor(blue, "the Blue answer", condition: actionable)
+        captureStep("Question shown before its original expiry", in: app)
+        try waitPastRequestLifetime(blue, session: session.id, control: control)
+        captureStep("Question still shown after its original expiry", in: app)
+        holdForRecording()
+        blue.tap()
+        waitForReply("Answered: Blue", in: app)
+        holdForRecording()
+
+        sendPrompt("RUN: ls", in: app)
+        let permission = chatRow("chat.needs.question", containing: "Allow shell: ls", in: app)
+        let allow = permission.buttons.matching(NSPredicate(format: "identifier ENDSWITH %@", ".once")).firstMatch
+        waitFor(allow, "the Allow once answer", condition: actionable)
+        captureStep("Approval shown before its original expiry", in: app)
+        try waitPastRequestLifetime(allow, session: session.id, control: control)
+        captureStep("Approval still shown after its original expiry", in: app)
+        holdForRecording()
+        allow.tap()
+        waitForReply("Answered: once", in: app)
+        XCTAssertEqual(try control.agentAnswers(session: session.id), [
+            .init(kind: "question", prompt: "Which color?", answer: "Blue", decision: nil),
+            .init(kind: "permission", prompt: "ls", answer: "once", decision: "allow"),
+        ])
+        holdForRecording()
+    }
+
+    private func waitPastRequestLifetime(
+        _ option: XCUIElement, session: String, control: AppE2EControl
+    ) throws {
+        // Chat can draw the request before the helper registers its approval offer.
+        let original = try control.waitForApproval(session: session)
+        let expires = try original.expiry()
+        XCTAssertLessThanOrEqual(expires.timeIntervalSinceNow, 11,
+                                 "The staged helper must use a 10-second approval lifetime")
+        // Wait a full lifetime from observing the card as well as crossing the first expiry.
+        let deadline = ContinuousClock.now + .seconds(11)
+        repeat {
+            XCTAssertTrue(option.isHittable, "The request disappeared before it could be answered")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        } while ContinuousClock.now < deadline
+
+        let renewed = try XCTUnwrap(control.approvals().first { $0.id == original.id && $0.session == session },
+                                    "The original request was missing after its first expiry")
+        XCTAssertGreaterThan(Date(), expires)
+        XCTAssertGreaterThan(try renewed.expiry(), expires, "The same request must have a renewed expiry")
+    }
+
+    func testRosterShowsWorkingOnlyAfterTypingIsSubmitted() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let session = try control.createSession(agent: "omp", name: "Typing at the desk")
+        try control.waitForPane(session: session.id, "the OMP input footer") { $0.text.contains("╰─") }
+        let app = launchConnected(environment)
+        let row = revealSessionRow(session, named: "the OMP roster row", in: app)
+        let working = NSPredicate(format: "label MATCHES[c] %@", ".*, Working(,.*)?")
+        waitFor(row, "the idle roster row", condition: NSPredicate(format: "label CONTAINS %@", ", Idle"))
+        captureStep("Agent idle before typing", in: app)
+        holdForRecording()
+
+        // Space the unsubmitted draft across eight seconds, then submit the same exact command.
+        var draft = ""
+        for chunk in ["PR", "IN", "T ", "40", "0 ", "  ", "  ", "  "] {
+            try control.typeAtDesk(chunk, session: session.id, enter: false)
+            draft += chunk
+            let typed = draft.trimmingCharacters(in: .whitespaces)
+            try control.waitForPane(session: session.id, "the unsubmitted draft " + typed) {
+                $0.text.split(whereSeparator: \.isNewline).contains { $0.trimmingCharacters(in: .whitespaces) == "╰─ " + typed }
+            }
+            let until = ContinuousClock.now + .seconds(1)
+            repeat {
+                XCTAssertFalse(working.evaluate(with: row), "The roster showed Working for the unsubmitted draft")
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+            } while ContinuousClock.now < until
+        }
+        captureStep("Roster stayed idle while typing", in: app)
+
+        try control.typeAtDesk("", session: session.id)
+        waitFor(row, "the roster to show Working after submitting PRINT 400", condition: working)
+        captureStep("Roster shows Working after Enter", in: app)
+        holdForRecording()
+        openSession(session, named: "the OMP session", in: app)
+        waitForReply("Printed 400 lines", in: app)
+        holdForRecording()
+    }
+
     private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
         terminal.swipeDown()
         try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }
@@ -188,14 +344,22 @@ import XCTest
     }
 
     private func sendPrompt(_ prompt: String, in app: XCUIApplication) {
+        focusComposer(in: app).typeText(prompt)
+        captureStep("Prompt entered", in: app)
+        tapSend(in: app)
+    }
+
+    func focusComposer(in app: XCUIApplication) -> XCUIElement {
         let composer = waitFor(app.textViews["composer.field"].firstMatch,
                                "the message composer", condition: actionable)
         composer.tap()
         if !hasKeyboardFocus(composer) { composer.tap() }
         waitFor(composer, "the composer to take keyboard focus",
                 condition: NSPredicate(format: "hasKeyboardFocus == true"))
-        composer.typeText(prompt)
-        captureStep("Prompt entered", in: app)
+        return composer
+    }
+
+    func tapSend(in app: XCUIApplication) {
         let send = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
                                                     "composer.send", "Send")).firstMatch
         waitFor(send, "the Send button", condition: actionable).tap()
@@ -206,15 +370,42 @@ import XCTest
         captureStep("Reply shown: " + reply, in: app)
     }
 
-    private func openSession(_ session: AppE2EControl.Session, named description: String, in app: XCUIApplication) {
-        waitFor(sessionRow(session.id, in: app), description, condition: actionable).tap()
+    func openSession(_ session: AppE2EControl.Session, named description: String, in app: XCUIApplication) {
+        revealSessionRow(session, named: description, in: app).tap()
         captureStep("Session opened", in: app)
     }
 
-    private var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
+    private func revealSessionRow(
+        _ session: AppE2EControl.Session, named description: String, in app: XCUIApplication
+    ) -> XCUIElement {
+        let row = sessionRow(session.id, in: app)
+        let search = app.searchFields.firstMatch
+        // The bottom search bar can overlap a row that XCTest reports as hittable.
+        func searchCoversRow() -> Bool {
+            search.exists && search.isHittable && row.frame.intersects(search.frame)
+        }
+        if !row.isHittable || searchCoversRow() {
+            let roster = app.collectionViews.containing(NSPredicate(
+                format: "identifier BEGINSWITH %@", "roster.session."
+            )).firstMatch
+            if roster.exists {
+                for _ in 0..<3 {
+                    roster.swipeUp(velocity: .slow)
+                    if row.isHittable && !searchCoversRow() { break }
+                }
+            }
+        }
+        waitFor(row, description, condition: actionable)
+        XCTAssertFalse(searchCoversRow(), "Search still covers " + description)
+        return row
+    }
 
-    private func launchConnected(_ environment: AppE2EEnvironment, terminalPasteText: String? = nil) -> XCUIApplication {
-        let app = environment.launch(terminalPasteText: terminalPasteText)
+    var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
+
+    func launchConnected(
+        _ environment: AppE2EEnvironment, terminalPasteText: String? = nil, reduceMotion: Bool = false
+    ) -> XCUIApplication {
+        let app = environment.launch(terminalPasteText: terminalPasteText, reduceMotion: reduceMotion)
         captureStep("App launched", in: app)
         waitForMachineConnected(in: app)
         captureStep("Machine connected", in: app)
@@ -234,7 +425,7 @@ import XCTest
         )).firstMatch
     }
 
-    private func chatRow(_ id: String, containing text: String, in app: XCUIApplication) -> XCUIElement {
+    func chatRow(_ id: String, containing text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == %@ AND label CONTAINS %@", id, text
         )).firstMatch

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness/adapters/omp"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
+	"github.com/gettogo/togo/helper/internal/standin/reported"
 )
 
 func run(name string, args ...string) (code int, out, errOut string) {
@@ -55,5 +56,28 @@ func TestUnknownAgentNameFails(t *testing.T) {
 	code, _, errOut := run("/bin/claude", "--version")
 	if code == 0 || !strings.Contains(errOut, "claude") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+// The host can set the version a stand-in reports, per agent, for the
+// helper's version check.
+func TestReportedVersionReplacesTheDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := reported.Write(home, "omp", "20.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := reported.Write(home, "opencode", "2.9.0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := run("/x/omp", "--version"); out != "omp/20.1.0\n" {
+		t.Errorf("omp --version = %q", out)
+	}
+	if _, out, _ := run("/x/opencode", "--version"); out != "2.9.0\n" {
+		t.Errorf("opencode --version = %q", out)
+	}
+	reported.Write(home, "omp", "")
+	if _, out, _ := run("/x/omp", "--version"); out != "omp/"+OMPVersion+"\n" {
+		t.Errorf("after clearing, omp --version = %q", out)
 	}
 }

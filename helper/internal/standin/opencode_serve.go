@@ -5,7 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"syscall"
 
 	"github.com/gettogo/togo/helper/internal/harness/fakeapi"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
@@ -40,4 +44,32 @@ func runOpenCodeServe(ctx context.Context, args []string, stderr io.Writer) int 
 	<-ctx.Done()
 	s.Stop()
 	return 0
+}
+
+// stopServer ends the `serve` process listening on port, the server a
+// terminal of this stand-in was started against (--server URL), once the
+// terminal has quit: the real server is a background service of its own, but
+// the helper starts one for each session, so a session that ended leaves
+// none behind. It does nothing when no such process runs.
+func stopServer(port int) {
+	if port <= 0 {
+		return
+	}
+	out, err := exec.Command("ps", "-axo", "pid=,command=").Output()
+	if err != nil {
+		return
+	}
+	want := "--port " + strconv.Itoa(port)
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[2] != "serve" || !strings.HasSuffix(strings.Join(f, " "), want) {
+			continue
+		}
+		if filepath.Base(f[1]) != "opencode" && filepath.Base(f[1]) != "togo-standin" {
+			continue
+		}
+		if pid, err := strconv.Atoi(f[0]); err == nil && pid > 1 {
+			_ = syscall.Kill(pid, syscall.SIGTERM)
+		}
+	}
 }

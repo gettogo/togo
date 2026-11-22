@@ -14,7 +14,13 @@ import (
 // opencode, and creates an opencode session through the staged helper.
 func startOpenCodeHost(t *testing.T) (*Host, string) {
 	t.Helper()
-	h, _ := startHostWith(t, buildCommand(t, "togo-standin"))
+	return startOpenCodeHostOpts(t, Options{})
+}
+
+func startOpenCodeHostOpts(t *testing.T, opt Options) (*Host, string) {
+	t.Helper()
+	opt.StandinBin = buildCommand(t, "togo-standin")
+	h, _ := startHostOpts(t, opt)
 	out := h.api(t, "POST", "/session", `{"agent":"opencode","name":"standin opencode"}`)
 	var id string
 	json.Unmarshal(out["id"], &id)
