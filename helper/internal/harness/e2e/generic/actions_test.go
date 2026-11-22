@@ -27,8 +27,9 @@ var elsewhere = map[string]string{
 	"interrupt": "TestSend's interrupt and TestLifecycle's interrupt",
 	// An API agent's prompt and / line travel through these; the phone
 	// reaches them by sending, not as actions of their own.
-	"send":    "TestSend sends prompts; the OpenCode and Kilo scenarios check the calls",
-	"command": "a / line sent from the phone; the OpenCode and Kilo scenarios check the call",
+	"send":        "TestSend sends prompts; the OpenCode and Kilo scenarios check the calls",
+	"send_submit": "the second call of an API agent's send: the input is filled, then submitted",
+	"command":     "a / line sent from the phone; the OpenCode and Kilo scenarios check the call",
 }
 
 // choice is the value an action is called with: a mode the adapter lists

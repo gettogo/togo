@@ -11,11 +11,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/adapters/hookstyle"
+	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 )
@@ -118,6 +120,9 @@ type live struct {
 	// heldFrom is the first hook call held back; heldLines the records.
 	heldFrom  int
 	heldLines []byte
+	// recMu orders the agent's record of a prompt it took with the test's
+	// own writes to the files.
+	recMu sync.Mutex
 }
 
 // script tries the richest script the profile can write: two finished
@@ -200,6 +205,16 @@ func start(t *testing.T, agent string, mods ...func(*enginetest.Options)) *live 
 	}
 	r := enginetest.New(t, opt)
 	lv.r = r
+	if enginetest.IsAPIAgent(agent) {
+		// OpenCode and Kilo Code take a prompt through their input and
+		// record it: the helper counts a send as made by that record.
+		r.Term.OnSubmit = func(text string) {
+			lv.recMu.Lock()
+			defer lv.recMu.Unlock()
+			support.Now(lv.l)
+			_ = lv.l.Append(sessiongen.Turn{Prompt: text, Say: 12})
+		}
+	}
 	if rel, ok := idleScreens[agent]; ok {
 		r.Term.Show(r.Term.MustCapture(rel))
 	}

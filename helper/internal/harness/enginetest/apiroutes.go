@@ -88,6 +88,11 @@ func jsonOf(v any) []byte {
 
 // route answers one request other than the stream.
 func (s *APIServer) route(method, path string, q url.Values, body []byte) (int, []byte) {
+	if method == http.MethodPost {
+		if code, out, ok := s.tuiPrompt(path, body); ok {
+			return code, out
+		}
+	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	st := s.state()
 	s.mu.Lock()

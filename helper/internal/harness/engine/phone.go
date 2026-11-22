@@ -160,15 +160,21 @@ func withoutImages(text string, images []harness.ImageRef) string {
 }
 
 // carryInFlightLocked is what a conversation start-over keeps of the phone
-// prompts: the ones still on their way and not yet recorded, once. The
+// prompts: the ones still on their way and not yet recorded, and the ones
+// sent in the last movedWait whose record has not arrived, once. The
 // conversation the agent moved to may begin with such a prompt (a /new typed
 // at the desk makes the conversation with the next prompt, which can be the
-// phone's); the sender settles the note either way. Every other note is the
-// old conversation's.
+// phone's, and the agent's first event of it can come before or after the
+// typing returns); the sender settles the note either way. Every other note
+// is the old conversation's.
 func (s *sess) carryInFlightLocked() []phoneText {
 	var keep []phoneText
+	now := s.e.cfg.Now()
 	for _, p := range s.phone {
-		if p.pending && !p.matched && !p.moved {
+		if p.matched || p.moved {
+			continue
+		}
+		if p.pending || now.Sub(p.at) < movedWait {
 			p.moved = true
 			keep = append(keep, p)
 		}

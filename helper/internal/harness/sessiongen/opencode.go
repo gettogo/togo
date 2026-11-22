@@ -40,8 +40,9 @@ import (
 //   - sources: GET /session (resume list), /config/providers (models,
 //     providers), /provider, /agent, /command, /mcp, and per session
 //     /session/{id}/todo, /children, /diff (opencode.yaml:20-73).
-//   - actions, all API calls, none typed: send is POST
-//     /session/{id}/prompt_async; interrupt POST /session/{id}/abort;
+//   - actions, API calls except send, which is typed into the terminal (the
+//     API's prompt_async needs a session id, and nothing reports which one
+//     the terminal shows); interrupt POST /session/{id}/abort;
 //     answers POST /permission/{id}/reply ({"reply"}) or
 //     /question/{id}/reply ({"answers"}); model POST
 //     /api/session/{id}/model; mode POST /api/session/{id}/agent; a /
