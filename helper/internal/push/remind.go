@@ -1,6 +1,7 @@
 package push
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"time"
@@ -21,6 +22,11 @@ type Reminders struct {
 	// renewed request has moved on from the time its first push carried; nil,
 	// or false, keeps the first push's time.
 	Expiry func(requestID string) (time.Time, bool)
+	// RenewMargin is how much of its lifetime a request must have left for
+	// a reminder to be worth sending; zero means 5 seconds. A reminder due
+	// at the very end of a lifetime waits for the request to be renewed or
+	// to end: the phone drops a reminder whose expiry has passed.
+	RenewMargin time.Duration
 	// Deliver sends the reminder.
 	Deliver func(context.Context, Message)
 	// Now stamps the reminder; nil means time.Now.
@@ -40,6 +46,8 @@ type reminder struct {
 	msg     Message
 	opened  time.Time
 	stop    func() bool
+	// held is set once the reminder waited for the request's renewal.
+	held bool
 }
 
 func (r *Reminders) now() time.Time {
@@ -148,6 +156,21 @@ func (r *Reminders) CancelSession(sessionID string) {
 	}
 }
 
+// hold puts t back for d: its request is at the end of a lifetime, and by
+// then it has been renewed, with a later expiry to send, or has ended.
+// A reminder is held once.
+func (r *Reminders) hold(t *reminder, d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.fired[t.id]; !ok {
+		return // cancelled meanwhile
+	}
+	delete(r.fired, t.id)
+	t.held = true
+	r.arm(t, d)
+	r.timers[t.id] = t
+}
+
 func (r *Reminders) fire(t *reminder) {
 	r.mu.Lock()
 	if r.timers[t.id] != t {
@@ -167,6 +190,10 @@ func (r *Reminders) fire(t *reminder) {
 	m.Plaintext.Reminder = true
 	if r.Expiry != nil {
 		if exp, ok := r.Expiry(t.id); ok {
+			if left := exp.Sub(r.now()); left < cmp.Or(r.RenewMargin, 5*time.Second) && !t.held {
+				r.hold(t, max(left, 0)+time.Second)
+				return
+			}
 			m.Plaintext.Expires = exp.Unix()
 		}
 	}

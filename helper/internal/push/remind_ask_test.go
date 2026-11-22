@@ -71,6 +71,9 @@ func askReminders(t *testing.T) (st *approval.Store, pub *askPub, rem *Reminders
 			return time.Time{}, false
 		},
 		Deliver: func(_ context.Context, m Message) { askLast.Store(&m); sent.Add(1) },
+		// The store's lifetime here is 40 ms on the store's own clock.
+		Now:         func() time.Time { return askBase.Add(time.Duration(askAdvance.Load()) * time.Second) },
+		RenewMargin: time.Nanosecond,
 		AfterFunc: func(_ time.Duration, fn func()) func() bool {
 			*timers = append(*timers, fn)
 			return func() bool { return true }
@@ -185,5 +188,89 @@ func TestReminderCarriesTheRenewedExpiryOfAnApproval(t *testing.T) {
 				t.Fatalf("first expires %d, reminder %d, want %d", first.Expires, rem.Expires, tc.want)
 			}
 		})
+	}
+}
+
+// holdEnv is a Reminders whose request is pending with the expiry *exp, on
+// a clock that stands still, with its timers collected in order.
+func holdEnv(pending *bool, exp *time.Time) (r *Reminders, now time.Time, sent *[]Message, waits *[]time.Duration, timers *[]func()) {
+	now = time.Unix(1793707200, 0)
+	sent, waits, timers = new([]Message), new([]time.Duration), new([]func())
+	r = &Reminders{
+		After:   func() time.Duration { return 10 * time.Minute },
+		Pending: func(string) bool { return *pending },
+		Expiry:  func(string) (time.Time, bool) { return *exp, true },
+		Deliver: func(_ context.Context, m Message) { *sent = append(*sent, m) },
+		Now:     func() time.Time { return now },
+		AfterFunc: func(d time.Duration, fn func()) func() bool {
+			*waits, *timers = append(*waits, d), append(*timers, fn)
+			return func() bool { return true }
+		},
+	}
+	sid := "s_abcdefghij"
+	r.Schedule(Message{Plaintext: wire.PushPlaintext{Kind: wire.PushNeedsYou, RequestID: "r1", SessionID: &sid, Expires: now.Unix()}})
+	return
+}
+
+// A reminder at 10 minutes is due at the instant the request's lifetime of
+// 10 minutes ends. When it runs before the renewal it must not go out with
+// the old expiry, which the phone drops: it waits for the renewal.
+func TestReminderAtTheEndOfALifetimeWaitsForTheRenewal(t *testing.T) {
+	pending, exp := true, time.Unix(1793707200, 0)
+	r, now, sent, waits, timers := holdEnv(&pending, &exp)
+	(*timers)[0]()
+	if len(*sent) != 0 || len(*timers) != 2 {
+		t.Fatalf("%d reminders sent and %d timers after the first run, want 0 and 2", len(*sent), len(*timers))
+	}
+	if (*waits)[1] != time.Second {
+		t.Fatalf("held for %v, want 1s past the expiry", (*waits)[1])
+	}
+	exp = now.Add(10 * time.Minute) // renewed
+	(*timers)[1]()
+	if len(*sent) != 1 || (*sent)[0].Plaintext.Expires != exp.Unix() || !(*sent)[0].Plaintext.Reminder {
+		t.Fatalf("sent %+v, want one reminder with the renewed expiry", *sent)
+	}
+	// It is not scheduled again.
+	r.Schedule((*sent)[0])
+	if len(*timers) != 2 {
+		t.Fatal("a reminded request was scheduled again")
+	}
+}
+
+// A request that ended while its reminder waited gets none.
+func TestHeldReminderIsDroppedWhenTheRequestEnded(t *testing.T) {
+	pending, exp := true, time.Unix(1793707200+2, 0)
+	_, _, sent, waits, timers := holdEnv(&pending, &exp)
+	(*timers)[0]()
+	if (*waits)[1] != 3*time.Second {
+		t.Fatalf("held for %v, want 1s past the expiry 2s away", (*waits)[1])
+	}
+	pending = false
+	(*timers)[1]()
+	if len(*sent) != 0 {
+		t.Fatalf("%d reminders for an ended request", len(*sent))
+	}
+}
+
+// A reminder waits once: still not renewed, it goes out as it is.
+func TestReminderIsHeldOnlyOnce(t *testing.T) {
+	pending, exp := true, time.Unix(1793707200, 0)
+	_, _, sent, _, timers := holdEnv(&pending, &exp)
+	(*timers)[0]()
+	(*timers)[1]()
+	if len(*sent) != 1 || len(*timers) != 2 {
+		t.Fatalf("%d reminders and %d timers, want 1 and 2", len(*sent), len(*timers))
+	}
+}
+
+// A request answered while its reminder waited is forgotten, not re-armed.
+func TestCancelDuringTheHoldDropsTheReminder(t *testing.T) {
+	pending, exp := true, time.Unix(1793707200, 0)
+	r, _, sent, _, timers := holdEnv(&pending, &exp)
+	(*timers)[0]()
+	r.Cancel("r1")
+	(*timers)[1]()
+	if len(*sent) != 0 {
+		t.Fatalf("%d reminders after a cancel", len(*sent))
 	}
 }
