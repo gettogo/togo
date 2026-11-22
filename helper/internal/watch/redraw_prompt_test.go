@@ -15,7 +15,7 @@ import (
 func TestPromptRevealedByAResizeIsReported(t *testing.T) {
 	h := newHarness(t)
 	geom := "80x24/0"
-	h.w.geometry = func(context.Context, string) (string, error) { return geom, nil }
+	h.w.geometry = func(context.Context, string) (string, time.Time, error) { return geom, time.Time{}, nil }
 	h.setScreen("Copilot\n")
 	h.signal(t, wire.SignalOutput, "")
 	h.advance(10 * time.Second)

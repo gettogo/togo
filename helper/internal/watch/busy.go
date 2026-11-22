@@ -23,6 +23,10 @@ import (
 //     the indicator is gone, even if redraws continue;
 //   - any other program is working only after startupGrace has passed
 //     since the tap attached and output has run for sustainedOutput;
+//   - for a program without an indicator, a run of output counts toward
+//     sustainedOutput only from the last input a client sent: what the
+//     user types is echoed back as output, one signal after each key,
+//     and never runs two seconds past the key that caused it;
 //   - for a coding agent without an indicator, output that leaves the
 //     screen's text as it was is no output at all: Vibe draws its own
 //     blinking cursor at the idle input box, so its pane never falls
@@ -112,11 +116,18 @@ func (w *Watcher) output(ctx context.Context, id string, e *entry) {
 // seen only sets the baseline.
 func (w *Watcher) selfRedraw(ctx context.Context, id string, e *entry, now time.Time) bool {
 	if w.geometry != nil {
-		if g, err := w.geometry(ctx, id); err == nil && g != e.geom {
-			if e.geom != "" {
-				e.quietUntil = now.Add(redrawGrace)
+		if g, in, err := w.geometry(ctx, id); err == nil {
+			if !in.IsZero() {
+				// tmux stamps input to the whole second: it happened
+				// by the end of that second.
+				e.inputEnd = in.Add(time.Second)
 			}
-			e.geom = g
+			if g != e.geom {
+				if e.geom != "" {
+					e.quietUntil = now.Add(redrawGrace)
+				}
+				e.geom = g
+			}
 		}
 	}
 	return now.Before(e.quietUntil)
@@ -206,6 +217,11 @@ func (w *Watcher) plainOutput(id string, e *entry, now time.Time) {
 		e.burstStart = now
 	}
 	e.lastOutput = now
+	if e.burstStart.Before(e.inputEnd) {
+		// Echo follows its key within a signal, so typing never runs
+		// sustainedOutput past its own last key; a turn does.
+		e.burstStart = e.inputEnd
+	}
 	if e.working {
 		e.awaitingIdle = true
 		return
