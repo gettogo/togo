@@ -42,6 +42,7 @@ type AppServer struct {
 	started map[string]time.Time
 	status  harness.StatusBlock
 	planned map[string]time.Time // plan item id -> first time, kept on updates
+	kept    kept                 // the last plan and changed files seen, saved (keep.go)
 }
 
 type threadInfo struct {
@@ -82,6 +83,7 @@ func NewAppServer(env harness.Env) *AppServer {
 		tools:   map[string]harness.Item{},
 		started: map[string]time.Time{},
 		planned: map[string]time.Time{},
+		kept:    loadKept(env),
 	}
 }
 
@@ -135,7 +137,7 @@ func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	case "item/commandExecution/outputDelta":
 		return a.output(m.Params, at)
 	case "turn/plan/updated":
-		return a.plan(m.Params, at)
+		return a.planNotice(m.Params, at)
 	case "turn/diff/updated":
 		return a.diff(m.Params)
 	case "thread/tokenUsage/updated":
@@ -254,7 +256,7 @@ func (a *AppServer) resumed(params json.RawMessage, at time.Time) ([]harness.Ite
 		items = append(items, history...)
 		ops = append(ops, historyOps...)
 	}
-	return items, ops
+	return a.withKept(id, r.Thread.Turns, items, ops)
 }
 
 // history replays one finished or running turn from a resume result.
@@ -371,6 +373,7 @@ func (a *AppServer) turnStarted(params json.RawMessage, at time.Time) ([]harness
 		// ran /new or /resume, so it is now the main thread.
 		a.setMain(p.ThreadID)
 		a.follow = ""
+		a.forgetKeptUnless(p.ThreadID)
 		// Fresh as of this turn: an older thread the server loads again
 		// does not take the chat back.
 		a.mainFresh = orNow(secs(p.Turn.StartedAt), at)

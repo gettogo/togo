@@ -3,6 +3,7 @@ package source
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -36,5 +37,23 @@ func TestFollowFilesGarbageAndListing(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(run, name)); !os.IsNotExist(err) {
 			t.Errorf("%s was kept: %v", name, err)
 		}
+	}
+}
+
+// A followed file larger than anything the helper writes is not read: it
+// is foreign, ignored and removed.
+func TestLoadFollowedIgnoresAHugeFile(t *testing.T) {
+	home := t.TempDir()
+	env := harness.Env{SessionID: "s_huge00001", Vars: map[string]string{VarTogoHome: home}}
+	SaveFollowed(env, "codex", "t1")
+	p := filepath.Join(home, "run", "follow-s_huge00001.codex.json")
+	if err := os.WriteFile(p, []byte(`{"id":"`+strings.Repeat("x", 3<<20)+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadFollowed(env, "codex"); got != "" {
+		t.Fatalf("read %d bytes", len(got))
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("the huge file was kept: %v", err)
 	}
 }
