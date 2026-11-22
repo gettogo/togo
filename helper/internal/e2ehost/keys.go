@@ -50,3 +50,6 @@ func (k *Keys) HostKeyLine() string {
 
 // UserKeyPEM is the user's private key as OpenSSH PEM text.
 func (k *Keys) UserKeyPEM() string { return k.userPEM }
+
+// HostFingerprint is the host key's SHA256 fingerprint ("SHA256:...").
+func (k *Keys) HostFingerprint() string { return ssh.FingerprintSHA256(k.host.PublicKey()) }

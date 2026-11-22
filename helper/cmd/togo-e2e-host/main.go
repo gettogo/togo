@@ -3,7 +3,7 @@
 //
 // It is developer and test tooling, never part of a release.
 //
-//	togo-e2e-host start --togo <togo binary> [--standin <binary>]
+//	togo-e2e-host start --togo <togo binary> [--standin <binary>] [--ready-file <path>]
 //	togo-e2e-host sweep
 //
 // start prints one JSON line on stdout once everything is ready (the
@@ -22,13 +22,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/gettogo/togo/helper/internal/e2ehost"
 )
 
 const usage = `usage:
-  togo-e2e-host start --togo <togo binary> [--standin <binary>]
+  togo-e2e-host start --togo <togo binary> [--standin <binary>] [--ready-file <path>]
   togo-e2e-host sweep
 `
 
@@ -64,6 +65,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	ready := fs.String("ready-file", "", "also write the contract line to this file, atomically, mode 0600")
 	togo := fs.String("togo", "", "path to a built togo binary")
 	standin := fs.String("standin", "", "path to a built stand-in agent binary")
 	if err := fs.Parse(args); err != nil {
@@ -89,6 +91,13 @@ func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "togo-e2e-host:", err)
 		return 1
 	}
+	if *ready != "" {
+		if err := writeAtomic(*ready, append(line, '\n')); err != nil {
+			h.Stop()
+			fmt.Fprintln(stderr, "togo-e2e-host:", err)
+			return 1
+		}
+	}
 	fmt.Fprintf(stdout, "%s\n", line)
 	select {
 	case <-ctx.Done():
@@ -96,4 +105,28 @@ func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	h.Stop()
 	return 0
+}
+
+// writeAtomic writes data to path through a temporary file in the same
+// folder, so a reader waiting for the file never sees half of it.
+func writeAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }

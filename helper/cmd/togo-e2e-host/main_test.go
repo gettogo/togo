@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUsageErrors(t *testing.T) {
@@ -51,5 +54,55 @@ func TestNotPartOfTheShippedHelper(t *testing.T) {
 	}
 	if !strings.Contains(string(build), `"./cmd/togo"`) || strings.Contains(string(build), "e2e") {
 		t.Error("the release build no longer names ./cmd/togo alone")
+	}
+}
+
+func TestReadyFileHoldsTheContractLine(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not on PATH")
+	}
+	togo := filepath.Join(t.TempDir(), "togo")
+	if out, err := exec.Command("go", "build", "-o", togo, "../togo").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	t.Setenv("TOGO_TEST_NO_SWEEP", "1")
+	ready := filepath.Join(t.TempDir(), "ready.json")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var out, errOut bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- run(ctx, []string{"start", "--togo", togo, "--ready-file", ready}, &out, &errOut)
+	}()
+	var data []byte
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var err error
+		if data, err = os.ReadFile(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no ready file; stderr %q", errOut.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	fi, _ := os.Stat(ready)
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("ready file mode = %v", fi.Mode().Perm())
+	}
+	var c map[string]any
+	if err := json.Unmarshal(data, &c); err != nil || c["version"] != float64(1) || c["env"] == nil {
+		t.Fatalf("ready file = %q (%v)", data, err)
+	}
+	if leftovers, _ := filepath.Glob(ready + ".*"); len(leftovers) != 0 {
+		t.Errorf("temporary files left: %v", leftovers)
+	}
+	cancel()
+	if code := <-done; code != 0 {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
+	}
+	// stdout carries the same single line.
+	if strings.TrimSpace(out.String()) != strings.TrimSpace(string(data)) {
+		t.Errorf("stdout %q differs from the ready file %q", out.String(), data)
 	}
 }

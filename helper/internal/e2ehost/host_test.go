@@ -1,6 +1,7 @@
 package e2ehost
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -342,4 +343,53 @@ func TestSweepRemovesOnlyDeadSandboxes(t *testing.T) {
 		t.Errorf("a folder without the tool's lock was removed: %v", err)
 	}
 	live.api(t, "GET", "/health", "")
+}
+
+func TestContractEnvMatchesTheServer(t *testing.T) {
+	h, _ := startHost(t)
+	c := h.Contract()
+	want := map[string]string{
+		"TOGO_E2E_USER":          c.SSH.User,
+		"TOGO_E2E_ADDRESS":       c.SSH.Address,
+		"TOGO_E2E_PORT":          strconv.Itoa(c.SSH.Port),
+		"TOGO_E2E_CONTROL_URL":   c.Control.URL,
+		"TOGO_E2E_CONTROL_TOKEN": c.Control.Token,
+	}
+	for k, v := range want {
+		if c.Env[k] != v {
+			t.Errorf("env %s = %q, want %q", k, c.Env[k], v)
+		}
+	}
+	// The key is one line of padded Base64 over the whole PEM file.
+	b64 := c.Env["TOGO_E2E_KEY"]
+	if strings.ContainsAny(b64, "\r\n ") {
+		t.Fatalf("TOGO_E2E_KEY is not one line")
+	}
+	pemText, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil || string(pemText) != c.SSH.UserKey {
+		t.Fatalf("TOGO_E2E_KEY does not decode to the contract key (%v)", err)
+	}
+	if _, err := ssh.ParsePrivateKey(pemText); err != nil {
+		t.Fatal(err)
+	}
+	// The host key list is SHA256 fingerprints of the server's key.
+	hostKey, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(c.SSH.HostKeys[0]))
+	if got := c.Env["TOGO_E2E_HOSTKEYS"]; got != ssh.FingerprintSHA256(hostKey) || strings.ContainsAny(got, " ,") {
+		t.Errorf("TOGO_E2E_HOSTKEYS = %q, want %q", got, ssh.FingerprintSHA256(hostKey))
+	}
+	// The server really presents that key.
+	var seen string
+	signer, _ := ssh.ParsePrivateKey(pemText)
+	cl, err := ssh.Dial("tcp", c.Env["TOGO_E2E_ADDRESS"]+":"+c.Env["TOGO_E2E_PORT"], &ssh.ClientConfig{
+		User: c.Env["TOGO_E2E_USER"], Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error { seen = ssh.FingerprintSHA256(k); return nil },
+		Timeout:         waitLimit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.Close()
+	if seen != c.Env["TOGO_E2E_HOSTKEYS"] {
+		t.Errorf("server key %s, env says %s", seen, c.Env["TOGO_E2E_HOSTKEYS"])
+	}
 }

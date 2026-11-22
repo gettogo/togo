@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -51,6 +53,10 @@ type Contract struct {
 	} `json:"control"`
 	TmuxLabel string `json:"tmuxLabel"`
 	TogoHome  string `json:"togoHome"`
+	// Env holds the variables the app's test seam reads, ready to pass on
+	// verbatim: the key as one line of Base64 over the whole PEM file, host
+	// keys as comma-separated SHA256 fingerprints.
+	Env map[string]string `json:"env"`
 }
 
 // Host is a running sandbox: the staged helper, its SSH server and its
@@ -221,6 +227,15 @@ func (h *Host) serve(ctx context.Context) error {
 	c.SSH.HostKeys = []string{keys.HostKeyLine()}
 	c.Control.URL = h.ctl.url()
 	c.Control.Token = h.ctl.token
+	c.Env = map[string]string{
+		"TOGO_E2E_KEY":           base64.StdEncoding.EncodeToString([]byte(c.SSH.UserKey)),
+		"TOGO_E2E_HOSTKEYS":      keys.HostFingerprint(),
+		"TOGO_E2E_USER":          c.SSH.User,
+		"TOGO_E2E_ADDRESS":       c.SSH.Address,
+		"TOGO_E2E_PORT":          strconv.Itoa(c.SSH.Port),
+		"TOGO_E2E_CONTROL_URL":   c.Control.URL,
+		"TOGO_E2E_CONTROL_TOKEN": c.Control.Token,
+	}
 	h.contract = c
 	return nil
 }
