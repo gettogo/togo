@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 )
@@ -12,6 +13,12 @@ import (
 // items are built with the ids the stream's events give them, so a message
 // that is also seen live is one item, not two.
 const historyMessage = "session.message"
+
+// historyChild is the record type of a child session (a subagent) read
+// from the conversation's past: a session of GET /api/session?parentID=
+// (testdata/v2/children.json). Its own messages follow it, as
+// historyMessage records of its conversation.
+const historyChild = "session.child"
 
 // message2 is a message of GET /api/session/{id}/message (2.2.5): a user
 // prompt, an assistant message with its parts, or a marker (idle and the
@@ -27,6 +34,8 @@ type message2 struct {
 		Created   int64 `json:"created"`
 		Completed int64 `json:"completed"`
 	} `json:"time"`
+	// Outcome is an idle marker's: how the turn that ended there ended.
+	Outcome string `json:"outcome"`
 	Content []struct {
 		Type  string `json:"type"`
 		Text  string `json:"text"`
@@ -46,13 +55,106 @@ type message2 struct {
 	} `json:"content"`
 }
 
-// pastMessage maps one message of the conversation's past.
+// past2 is where the past of one session (the conversation, or a child's)
+// stands: the turn the messages read so far are in, and the time of the last.
+type past2 struct {
+	turn string
+	last time.Time
+}
+
+// pastOf is the past of a session; a session's turns are rebuilt from its
+// messages as the live stream tells them: a turn begins at the prompt that
+// starts it (named after it, as the stream's inbox names it) and ends at
+// the idle marker the server writes when the execution ends. A turn with
+// no idle marker after it is still running: the stream's execution end
+// finds it among the running turns and closes it.
+func (e *Events2) pastOf(sess string) *past2 {
+	if e.pasts == nil {
+		e.pasts = map[string]*past2{}
+	}
+	p := e.pasts[sess]
+	if p == nil {
+		if len(e.pasts) > maxChildren {
+			e.pasts = map[string]*past2{}
+		}
+		p = &past2{}
+		e.pasts[sess] = p
+	}
+	return p
+}
+
+// pastBegin gives the turn a message of the past belongs to, opening one
+// named id when none is running. A prompt typed while a turn runs joins it,
+// as it does on the stream.
+func (e *Events2) pastBegin(sess, id string, at time.Time) (string, []harness.Item) {
+	p := e.pastOf(sess)
+	if open := e.turnOf[sess]; open != "" && e.turns[open] != nil {
+		// A turn is running, from the past or from the stream (which names
+		// it after the prompt's inbox id, a name the past cannot be sure of):
+		// this message is in it.
+		p.turn = open
+		return open, nil
+	}
+	tu := &turn{session: sess, started: at, state: harness.StateRunning, steps: map[string]bool{}, files: map[string]bool{}}
+	e.turns[id] = tu
+	e.turnOf[sess] = id
+	p.turn = id
+	if sess == e.main {
+		e.state["turn"] = id
+		e.state["working"], e.state["idle"] = "true", "false"
+	}
+	return id, []harness.Item{e.turnItem(id, tu, nil)}
+}
+
+// pastEnd closes the running turn of a session at an idle marker, and the
+// session's agent when it is a subagent still shown as running. The marker
+// says how the execution ended (recorded: succeeded, interrupted). An
+// interrupted turn says so, as the stream's end of it does.
+func (e *Events2) pastEnd(sess, marker, outcome string, at time.Time) ([]harness.Item, []harness.Op) {
+	p := e.pastOf(sess)
+	state := harness.StateOK
+	switch outcome {
+	case "failed":
+		state = harness.StateFailed
+	case "interrupted":
+		state = harness.StateInterrupted
+	}
+	var items []harness.Item
+	var ops []harness.Op
+	if tu := e.turns[p.turn]; tu != nil {
+		id := p.turn
+		p.turn = ""
+		tu.state = state
+		delete(e.turns, id)
+		delete(e.turnOf, sess)
+		if sess == e.main {
+			e.state["working"], e.state["idle"] = "false", "true"
+		}
+		items = append(e.flushTexts(sess), e.turnItem(id, tu, ptr(at)))
+		if state == harness.StateInterrupted {
+			items = append(items, e.notice("interrupted-"+marker, id, sess, at, "info", harness.NoticeInterrupted, "Interrupted"))
+		}
+	}
+	if c := e.children[sess]; c != nil && c.agent.Agent != nil && c.agent.Agent.State == harness.StateRunning {
+		x := c.agent
+		body := *x.Agent
+		body.State, body.Ended = state, ptr(at)
+		x.Agent = &body
+		c.agent = x
+		items = append(items, x)
+		ops = append(ops, agentRow(x))
+	}
+	return items, ops
+}
+
+// pastMessage maps one message of the conversation's past, or of a child
+// session's.
 func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item, []harness.Op) {
 	var m message2
 	if json.Unmarshal(raw, &m) != nil || m.ID == "" {
 		return nil, nil
 	}
-	if conv != "" && conv != e.main && (e.main == "" || e.flagMain) {
+	if conv != "" && conv != e.main && (e.main == "" || e.flagMain) && e.children[conv] == nil {
 		// The past being read is the conversation the chat shows: after a
 		// helper restart nothing else has named it yet, and after a move
 		// the fresh mapper starts on the launch flag's (`--session`, the
@@ -61,57 +163,61 @@ func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item,
 		// another one's past is not this chat's.
 		e.setMain(conv)
 	}
-	if conv != e.main {
+	if conv != e.main && e.children[conv] == nil {
 		return nil, nil
 	}
+	parent := e.parent(conv)
 	at := ms(m.Time.Created).UTC()
+	p := e.pastOf(conv)
+	p.last = at
 	switch m.Type {
+	case "idle":
+		return e.pastEnd(conv, m.ID, m.Outcome, at)
 	case "user":
-		e.pastTurn = "turn-" + m.ID
+		id, items := e.pastBegin(conv, "turn-"+m.ID, at)
 		if m.Text == "" {
-			return nil, nil
+			return items, nil
 		}
-		return []harness.Item{textItem(m.ID, e.pastTurn, "", harness.KindUser, at, m.Text, false)}, nil
+		return append(items, textItem(m.ID, id, parent, harness.KindUser, at, m.Text, false)), nil
 	case "assistant":
-		var items []harness.Item
+		id, items := e.pastBegin(conv, "turn-"+m.ID, at)
+		tu := e.turns[id]
+		// A message with no completed time is still being made: its text is
+		// partial and kept, so the stream's deltas and its end apply.
+		making := m.Time.Completed == 0
 		texts, thoughts := 0, 0
-		for _, p := range m.Content {
-			switch p.Type {
-			case "text":
-				if p.Text != "" {
-					items = append(items, textItem(textID("session.text", m.ID, texts), e.pastTurn, "", harness.KindAssistant, at, p.Text, false))
+		for _, c := range m.Content {
+			switch c.Type {
+			case "text", "reasoning":
+				kind, tid := harness.KindAssistant, textID("session.text", m.ID, texts)
+				if c.Type == "reasoning" {
+					kind, tid = harness.KindThinking, textID("session.reasoning", m.ID, thoughts)
+					thoughts++
+				} else {
+					texts++
 				}
-				texts++
-			case "reasoning":
-				if p.Text != "" {
-					items = append(items, textItem(textID("session.reasoning", m.ID, thoughts), e.pastTurn, "", harness.KindThinking, at, p.Text, false))
+				partial := making && c.Time.Completed == 0
+				if partial {
+					// Kept even when empty (a part just opened): the stream's
+					// deltas of it apply to it.
+					e.texts[tid] = &part{kind: kind, turn: id, sess: conv, text: c.Text, start: at}
 				}
-				thoughts++
-			case "tool":
-				if p.ID == "" {
+				if c.Text == "" {
 					continue
 				}
-				st := toolState{Status: p.State.Status, Metadata: p.State.Metadata, Output: contentText(p.State.Content)}
-				// A call still streaming holds its input as text, not yet an object.
-				if len(p.State.Input) > 0 && p.State.Input[0] == '{' {
-					st.Input = p.State.Input
+				items = append(items, textItem(tid, id, parent, kind, at, c.Text, partial))
+			case "tool":
+				if c.ID == "" {
+					continue
 				}
-				if st.Status == "streaming" {
-					st.Status = "running"
+				x := e.pastTool(conv, id, parent, m, c.ID, c.Name, c.Time.Created, c.Time.Completed, c.State.Status, c.State.Input, c.State.Content, c.State.Error, c.State.Metadata)
+				if tu != nil {
+					tu.steps[x.ID] = true
+					for _, f := range x.Tool.Files {
+						tu.files[f.Path] = true
+					}
 				}
-				if p.State.Error != nil {
-					st.Error = errText(p.State.Error)
-				}
-				st.Time.Start = p.Time.Created
-				st.Time.End = p.Time.Completed
-				if st.Time.Start == 0 {
-					st.Time.Start = m.Time.Created
-				}
-				if st.Time.End == 0 && st.Status != "running" {
-					// A settled call with no end time ended with its message.
-					st.Time.End = max(m.Time.Completed, st.Time.Start)
-				}
-				items = append(items, toolItemIn(e.env.Cwd, p.ID, "", p.Name, st, e.pastTurn, "", ms(st.Time.Start).UTC()))
+				items = append(items, x)
 			}
 		}
 		var ops []harness.Op
@@ -122,4 +228,36 @@ func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item,
 		return items, ops
 	}
 	return nil, nil
+}
+
+// pastTool maps one tool part of a past assistant message.
+func (e *Events2) pastTool(conv, turnID, parent string, m message2, id, name string, created, completed int64, status string, input json.RawMessage, content []content2, failure *error2, metadata json.RawMessage) harness.Item {
+	st := toolState{Status: status, Metadata: metadata, Output: contentText(content)}
+	// A call still streaming holds its input as text, not yet an object.
+	if len(input) > 0 && input[0] == '{' {
+		st.Input = input
+	}
+	if st.Status == "streaming" {
+		st.Status = "running"
+	}
+	if failure != nil {
+		st.Error = errText(failure)
+	}
+	st.Time.Start, st.Time.End = created, completed
+	if st.Time.Start == 0 {
+		st.Time.Start = m.Time.Created
+	}
+	if st.Time.End == 0 && st.Status != "running" {
+		// A settled call with no end time ended with its message.
+		st.Time.End = max(m.Time.Completed, st.Time.Start)
+	}
+	x := toolItemIn(e.env.Cwd, id, "", name, st, turnID, parent, ms(st.Time.Start).UTC())
+	if x.Tool.State == harness.StateRunning {
+		// The stream's later events of the call find it as it was.
+		e.tools[id] = x
+		if len(st.Input) > 0 {
+			e.inputs[id] = st.Input
+		}
+	}
+	return x
 }

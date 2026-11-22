@@ -354,6 +354,12 @@ func (p *OpenCode2) children(g *Gen, b *Batch) error {
 		if err != nil {
 			return err
 		}
+		// A subagent starts with a prompt of its own (testdata/v2/2.2.5-child-messages.json:
+		// a user message first), which the stream names its turn after.
+		if err := p.emit(g, g.Tick(), "session.inbox.enqueued", false, map[string]any{"inboxID": ocID(g, "msg"), "sessionID": child,
+			"item": map[string]any{"type": "user", "payload": map[string]any{"text": title}}}); err != nil {
+			return err
+		}
 		if err := p.emit(g, g.Tick(), "session.execution.started", false, map[string]any{"sessionID": child}); err != nil {
 			return err
 		}

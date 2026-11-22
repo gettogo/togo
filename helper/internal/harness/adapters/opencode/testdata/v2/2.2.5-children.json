@@ -1,0 +1,35 @@
+{
+  "data": [
+    {
+      "id": "ses_dfe75435bffe3Zc5BPMhdowugD",
+      "parentID": "ses_dfe75890affeSjUmKQbLI1s6E7",
+      "projectID": "global",
+      "agent": "general",
+      "cost": 0.001057575,
+      "tokens": {
+        "input": 11493,
+        "output": 35,
+        "reasoning": 41,
+        "cache": {
+          "read": 11520,
+          "write": 0
+        }
+      },
+      "outcome": "succeeded",
+      "time": {
+        "created": 1795322199207,
+        "updated": 1795322205112,
+        "busy": 1795322199210,
+        "idle": 1795322205115
+      },
+      "title": "Read note.txt",
+      "location": {
+        "directory": "/home/user/proj"
+      }
+    }
+  ],
+  "cursor": {
+    "previous": "eyJwYXJlbnRJRCI6InNlc19kZmU3NTg5MGFmZmVTalVtS1FiTEkxczZFNyIsImFuY2hvciI6eyJpZCI6InNlc19kZmU3NTQzNWJmZmUzWmM1QlBNaGRvd3VnRCIsInRpbWUiOjE3OTUzMjIyMDUxMTIsImRpcmVjdGlvbiI6InByZXZpb3VzIn19",
+    "next": "eyJwYXJlbnRJRCI6InNlc19kZmU3NTg5MGFmZmVTalVtS1FiTEkxczZFNyIsImFuY2hvciI6eyJpZCI6InNlc19kZmU3NTQzNWJmZmUzWmM1QlBNaGRvd3VnRCIsInRpbWUiOjE3OTUzMjIyMDUxMTIsImRpcmVjdGlvbiI6Im5leHQifX0"
+  }
+}
