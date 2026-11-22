@@ -14,6 +14,98 @@ struct MarkdownBlocksTests {
         #expect(MarkdownBlocks.parse("a\n```\nx").blocks == [.prose("a"), .code(language: nil, text: "x")])
     }
 
+    @Test func streamingStoryTableGrowsByCompleteRows() {
+        let intro = "For the default base, the waits come out like this:"
+        let header = "| Retry | Base delay | Longest wait |\n"
+        let delimiter = "| ----- | ---------- | ------------ |\n"
+        let row = "| 1 | 1s | 1.25s |\n"
+        let columns = ["Retry", "Base delay", "Longest wait"]
+        let alignments: [MarkdownTable.Alignment] = [.leading, .leading, .leading]
+        var parsed = MarkdownBlocks.parse(intro + "\n\n" + header, streaming: true)
+        let headerOnly: [B] = [.prose(intro), .table(.init(header: columns, alignments: alignments, rows: []))]
+        #expect(parsed.blocks == headerOnly)
+        parsed = parsed.continued(to: parsed.text + "| ----- | --")
+        #expect(parsed.blocks == headerOnly)
+        parsed = parsed.continued(to: intro + "\n\n" + header + delimiter + "| 1 | 1")
+        #expect(parsed.blocks == headerOnly)
+        parsed = parsed.continued(to: intro + "\n\n" + header + delimiter + row)
+        let firstRow: [B] = [.prose(intro), .table(.init(header: columns, alignments: alignments, rows: [["1", "1s", "1.25s"]]))]
+        #expect(parsed.blocks == firstRow)
+        parsed = parsed.continued(to: parsed.text + "\nI did not touch the tests.")
+        #expect(parsed.blocks == firstRow + [.prose("I did not touch the tests.")])
+    }
+
+    @Test(arguments: [
+        ("`", [] as [B]), ("`\n", [.prose("`")]), ("```go\nx\n``", [.code(language: "go", text: "x")]),
+        ("- ", []), ("- item", [.prose("• item")]), ("## ", []), ("## Next", [.heading("Next")]),
+        ("> quote", [.prose("┃ quote")]),
+    ])
+    func streamingBlockMarkers(prefix: String, expected: [B]) {
+        #expect(MarkdownBlocks.parse(prefix, streaming: true).blocks == expected)
+    }
+
+    @Test func provisionalTableCanReturnToProse() {
+        let prefix = "Intro\n\n| left | right |\n"
+        let preview = MarkdownBlocks.parse(prefix, streaming: true)
+        let finished = prefix + "A literal pipe-delimited line."
+        #expect(preview.continued(to: finished).blocks == [.prose(finished)])
+        #expect(MarkdownBlocks.parse(prefix).blocks == [.prose("Intro\n\n| left | right |")])
+        #expect(MarkdownBlocks.parse("a | b", streaming: true).blocks == [.prose("a | b")])
+    }
+
+    @Test func liveAndFinalCachesKeepTheirOwnInterpretation() {
+        let source = "| left | right |\n"
+        let live = MarkdownBlocksCache(streaming: true)
+        let history = MarkdownBlocksCache()
+        #expect(live.blocks(source).count == 1)
+        #expect(live.blocks(source) != history.blocks(source))
+        #expect(history.blocks(source) == [.prose("| left | right |")])
+    }
+
+    @Test(arguments: [
+        ("See [the guide](https://exa", "See the guide"),
+        ("See [the guide", "See the guide"),
+        ("See [the guide](https://example.com)", "See the guide"),
+        ("Run **the test", "Run the test"),
+        ("Check _these details  ", "Check these details  "),
+        ("PROJ-1234 and primary_key=True", "PROJ-1234 and primary_key=True"),
+        ("Use \\* for the literal", "Use * for the literal"),
+        ("Type `[x`", "Type [x"),
+        ("3 * 4", "3 * 4"),
+        ("<div> is ordinary text", "<div> is ordinary text"),
+    ])
+    func inlinePrefixesReadAsWords(source: String, words: String) throws {
+        let blocks = MarkdownBlocks.parse(source, streaming: true).blocks
+        guard case let .prose(markdown) = try #require(blocks.first) else {
+            Issue.record("Expected prose")
+            return
+        }
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let rendered = try AttributedString(markdown: markdown, options: options)
+        #expect(String(rendered.characters) == words)
+        if source == "Run **the test" {
+            #expect(rendered.runs.last?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        }
+        if source.hasSuffix("https://exa") {
+            #expect(rendered.runs.allSatisfy { $0.link == nil })
+        }
+    }
+
+    @Test(arguments: [
+        "Intro\n\n| a | b |\n| :--- | ---: |\n| a | b |\n| d | ê |\n\n## After",
+        "Label | Value\n--- | ---\nA | B\n\nEnd",
+        "Plain\n| a | b |\nAnother line",
+        "Intro\n\n> Quote\n\n- Item\n\n```go\nx := 1\n```\n## **Later**\nSee [more](https://example.com)",
+    ])
+    func liveContinuationMatchesFullParse(source: String) {
+        var parsed = MarkdownBlocks.parse("", streaming: true)
+        for end in source.indices {
+            let prefix = String(source[...end])
+            parsed = parsed.continued(to: prefix)
+            #expect(parsed.blocks == MarkdownBlocks.parse(prefix, streaming: true).blocks, "prefix \(prefix.debugDescription)")
+        }
+    }
+
     /// Streaming a reply chunk by chunk gives the same blocks as parsing it whole, at every step.
     @Test func continuingMatchesAFullParseAtEveryStep() {
         let full = "Intro line\nmore\n\n# Head\n```swift\nlet a = 1\n\nlet b = 2\n```\n* item\n  - sub\nTail ```not a fence\n## End\n"
