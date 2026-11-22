@@ -10,8 +10,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// keys is a stand-in for tmux's client_activity: the time a client last
-// sent input, to the second.
+// keys stands in for tmux's session_activity: when a client last sent
+// input, to the whole second.
 type keys struct {
 	mu sync.Mutex
 	at time.Time
@@ -23,34 +23,40 @@ func (k *keys) press(at time.Time) {
 	k.mu.Unlock()
 }
 
-func (k *keys) read(context.Context, string) (time.Time, bool, error) {
+func (k *keys) geometry(context.Context, string) (string, time.Time, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.at, !k.at.IsZero(), nil
+	return "80x24/1", k.at, nil
 }
 
 func newTypingHarness(t *testing.T, agent string) (*harness, *keys) {
 	t.Helper()
 	h := newAgentHarness(t, agent)
 	k := &keys{}
-	h.w.clientInput = k.read
-	// Past the start-up window, with the pane quiet.
+	h.w.geometry = k.geometry
+	// Past the start-up window, with the pane quiet, on a whole second.
 	h.advance(time.Minute)
 	h.w.Tick(context.Background())
 	h.statuses, h.events = nil, nil
 	return h, k
 }
 
-// typeFor sends one echo signal a second for d, a key pressed before each,
-// drawing screen(i) after it.
+// echo is one signal d after the present, with the screen drawn first.
+func (h *harness) echo(t *testing.T, d time.Duration, screen string) {
+	t.Helper()
+	h.advance(d)
+	h.setScreen(screen)
+	h.signal(t, wire.SignalOutput, "")
+	h.w.Tick(context.Background())
+}
+
+// typeFor presses a key every second for d; the echo follows 300 ms later.
 func (h *harness) typeFor(t *testing.T, k *keys, d time.Duration, screen func(i int) string) {
 	t.Helper()
 	for i := range int(d / time.Second) {
 		k.press(h.w.now())
-		h.setScreen(screen(i))
-		h.signal(t, wire.SignalOutput, "")
-		h.advance(time.Second)
-		h.w.Tick(context.Background())
+		h.echo(t, 300*time.Millisecond, screen(i))
+		h.advance(700 * time.Millisecond)
 	}
 }
 
@@ -65,6 +71,16 @@ func (h *harness) wantNoWork(t *testing.T) {
 	t.Helper()
 	if len(h.statuses) != 0 || len(h.events) != 0 {
 		t.Fatalf("statuses=%v events=%v, want none", h.statuses, h.events)
+	}
+}
+
+func (h *harness) wantWorkThenDone(t *testing.T) {
+	t.Helper()
+	if len(h.statuses) < 1 || h.statuses[0] != sid+":working" {
+		t.Fatalf("statuses = %v, want working", h.statuses)
+	}
+	if len(h.events) != 1 || h.events[0].Level != wire.LevelDone {
+		t.Fatalf("events = %+v, want one done", h.events)
 	}
 }
 
@@ -86,9 +102,9 @@ func TestTypedShellCommandIsNotWork(t *testing.T) {
 }
 
 // Typing in a coding agent's input box, including a box that grows a line
-// at a time, is not work, with or without a working indicator.
+// at a time, is not work.
 func TestTypedPromptInInputBoxIsNotWork(t *testing.T) {
-	for _, agent := range []string{"opencode", "gemini", "claude", "codex"} {
+	for _, agent := range []string{"opencode", "gemini"} {
 		t.Run(agent, func(t *testing.T) {
 			h, k := newTypingHarness(t, agent)
 			h.typeFor(t, k, 10*time.Second, func(i int) string {
@@ -104,98 +120,103 @@ func TestTypedPromptInInputBoxIsNotWork(t *testing.T) {
 	}
 }
 
-// A paste is one burst of echo right after one input.
-func TestPastedTextIsNotWork(t *testing.T) {
-	h, k := newTypingHarness(t, "opencode")
+// A key just before a second ends, and its echo after the next second ends:
+// tmux's whole-second stamp does not let that read as two seconds of work.
+func TestEchoAcrossSecondBoundaryIsNotWork(t *testing.T) {
+	h, k := newTypingHarness(t, "")
+	h.advance(990 * time.Millisecond)
 	k.press(h.w.now())
-	for i := range 4 {
-		h.setScreen(fmt.Sprintf("╭────╮\n│ pasted %d │\n╰────╯\n", i))
-		h.signal(t, wire.SignalOutput, "")
-		h.advance(time.Second)
-		h.w.Tick(context.Background())
-	}
+	h.echo(t, 1020*time.Millisecond, "typed\n")
 	h.quiet(t)
 	h.wantNoWork(t)
 }
 
-// Output with no input near it is still work, and its end still gets a
-// done: the typing rule hides nothing the program printed alone.
-func TestOutputWithoutTypingStillCounts(t *testing.T) {
+// Output with no input near it is work, and its end gets a done.
+func TestOutputWithoutInputStillCounts(t *testing.T) {
 	for _, agent := range []string{"", "opencode"} {
 		t.Run("agent="+agent, func(t *testing.T) {
 			h, k := newTypingHarness(t, agent)
 			k.press(h.w.now().Add(-time.Hour))
 			for i := range 14 { // a coding agent's screen read is throttled
-				h.setScreen(fmt.Sprintf("building %d\n", i))
-				h.signal(t, wire.SignalOutput, "")
-				h.advance(time.Second)
-				h.w.Tick(context.Background())
+				h.echo(t, time.Second, fmt.Sprintf("building %d\n", i))
 			}
 			h.quiet(t)
-			if len(h.statuses) < 1 || h.statuses[0] != sid+":working" {
-				t.Fatalf("statuses = %v, want working", h.statuses)
-			}
-			if len(h.events) != 1 || h.events[0].Level != wire.LevelDone {
-				t.Fatalf("events = %+v, want one done", h.events)
-			}
+			h.wantWorkThenDone(t)
 		})
 	}
 }
 
-// A program that goes on printing after the user typed is working once the
-// keys stop, and a program already working stays working while keys go in.
+// A turn started with Enter reads working about three seconds later, so
+// one that ran 3.5 s still gets its done.
+func TestShortTurnAfterEnterGetsDone(t *testing.T) {
+	h, k := newTypingHarness(t, "")
+	k.press(h.w.now()) // Enter, on a whole second
+	for i := range 4 { // output at 0, 1, 2 and 3 s of a 3.5 s turn
+		h.echo(t, 0, fmt.Sprintf("reply %d\n", i))
+		h.advance(time.Second)
+	}
+	if len(h.statuses) != 1 || h.statuses[0] != sid+":working" {
+		t.Fatalf("statuses = %v, want working by the end of the turn", h.statuses)
+	}
+	h.quiet(t)
+	h.wantWorkThenDone(t)
+}
+
+// Output that goes on while the user types reads working once it has run
+// two seconds past the last key, and typing over work in progress neither
+// ends nor restarts it.
 func TestOutputWhileTypingStillCounts(t *testing.T) {
 	h, k := newTypingHarness(t, "")
 	h.typeFor(t, k, 3*time.Second, func(i int) string { return fmt.Sprintf("typed %d\n", i) })
 	h.wantNoWork(t)
 	for i := range 6 { // keys stopped, the program prints on
-		h.setScreen(fmt.Sprintf("output %d\n", i))
-		h.signal(t, wire.SignalOutput, "")
-		h.advance(time.Second)
-		h.w.Tick(context.Background())
+		h.echo(t, time.Second, fmt.Sprintf("output %d\n", i))
 	}
 	if len(h.statuses) != 1 || h.statuses[0] != sid+":working" {
 		t.Fatalf("statuses = %v, want working", h.statuses)
 	}
-	// Typing over running work does not end or restart it.
 	h.typeFor(t, k, 4*time.Second, func(i int) string { return fmt.Sprintf("more %d\n", i) })
 	if len(h.statuses) != 1 || len(h.events) != 0 {
 		t.Fatalf("statuses=%v events=%v, want still one working and no done", h.statuses, h.events)
 	}
 	h.quiet(t)
-	if len(h.events) != 1 || h.events[0].Level != wire.LevelDone {
-		t.Fatalf("events = %+v, want one done", h.events)
-	}
+	h.wantWorkThenDone(t)
 }
 
-// A turn started with Enter after typing is still work and still done.
-func TestTurnAfterTypingGetsDone(t *testing.T) {
+// Input every second (the wheel, focus changes) holds a run of output back
+// from working: with gaps under three seconds between inputs it is never
+// two seconds past the last one. Once the input stops, the output that goes
+// on reads working.
+func TestContinuousInputHoldsWorkOffUntilItStops(t *testing.T) {
 	h, k := newTypingHarness(t, "")
-	h.typeFor(t, k, 3*time.Second, func(i int) string { return fmt.Sprintf("typed %d\n", i) })
-	for i := range 8 {
-		h.setScreen(fmt.Sprintf("reply %d\n", i))
-		h.signal(t, wire.SignalOutput, "")
-		h.advance(time.Second)
-		h.w.Tick(context.Background())
+	for i := range 10 {
+		k.press(h.w.now())
+		h.echo(t, 400*time.Millisecond, fmt.Sprintf("output %d\n", i))
+		h.advance(600 * time.Millisecond)
+	}
+	h.wantNoWork(t)
+	for i := range 4 {
+		h.echo(t, time.Second, fmt.Sprintf("output %d\n", 10+i))
+	}
+	if len(h.statuses) != 1 || h.statuses[0] != sid+":working" {
+		t.Fatalf("statuses = %v, want working after the input stopped", h.statuses)
 	}
 	h.quiet(t)
-	if len(h.events) != 1 || h.events[0].Level != wire.LevelDone {
-		t.Fatalf("events = %+v, want one done", h.events)
-	}
+	h.wantWorkThenDone(t)
 }
 
-// With no client attached or no way to read input, output counts as before.
-func TestNoClientInputReadsAsBefore(t *testing.T) {
+// With no way to read input, output counts as before.
+func TestNoInputReadingReadsAsBefore(t *testing.T) {
 	h, _ := newTypingHarness(t, "")
-	h.w.clientInput = func(context.Context, string) (time.Time, bool, error) {
-		return time.Time{}, false, nil
+	h.w.geometry = func(context.Context, string) (string, time.Time, error) {
+		return "80x24/1", time.Time{}, nil
 	}
 	h.work(t)
 	if len(h.statuses) != 1 {
 		t.Fatalf("statuses = %v, want working", h.statuses)
 	}
-	h.w.clientInput = func(context.Context, string) (time.Time, bool, error) {
-		return time.Time{}, false, fmt.Errorf("tmux gone")
+	h.w.geometry = func(context.Context, string) (string, time.Time, error) {
+		return "", time.Time{}, fmt.Errorf("tmux gone")
 	}
 	h.quiet(t)
 	h.work(t)

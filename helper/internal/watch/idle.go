@@ -50,8 +50,10 @@ type sessionState struct {
 	textSum  [32]byte
 	textAt   time.Time
 	textSame bool
-	// burstStart is when the current run of output began.
+	// burstStart is when the current run of output began, no earlier than
+	// inputEnd: the end of the second of the last input a client sent.
 	burstStart time.Time
+	inputEnd   time.Time
 	// promptCheck asks for a prompt check once output that did not mark
 	// the session working falls silent.
 	promptCheck bool
