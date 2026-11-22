@@ -33,6 +33,7 @@ func runOpenCodeServe(ctx context.Context, args []string, stderr io.Writer) int 
 	}
 	s := fakeapi.New("opencode", home)
 	s.UseV2()
+	s.SetModel(ModelProvider, ModelID, ModelName)
 	// The helper is connected from the launch, so a stream opened first starts
 	// at the journal's start; a journal that holds a past (an earlier server
 	// of this HOME) is not played again, as the real stream has no history.

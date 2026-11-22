@@ -5,6 +5,7 @@
 //
 //	togo-e2e-host start --togo <togo binary> [--standin <binary>] [--ready-file <path>]
 //	                    [--approval-ttl <duration>]
+//	                    [--real-agent opencode [--real-model <openrouter/...>]]
 //	togo-e2e-host sweep
 //
 // start prints one JSON line on stdout once everything is ready (the
@@ -31,6 +32,7 @@ import (
 
 const usage = `usage:
   togo-e2e-host start --togo <togo binary> [--standin <binary>] [--ready-file <path>] [--approval-ttl <duration>]
+                      [--real-agent opencode [--real-model <openrouter/provider/model>]]
   togo-e2e-host sweep
 `
 
@@ -70,12 +72,18 @@ func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	togo := fs.String("togo", "", "path to a built togo binary")
 	standin := fs.String("standin", "", "path to a built stand-in agent binary")
 	ttl := fs.Duration("approval-ttl", 0, "how long the staged helper keeps an approval open, such as 10s (default: its normal 600s)")
+	realAgent := fs.String("real-agent", "", "run the real agent (opencode, 2.x) instead of its stand-in; needs "+e2ehost.KeyVar+" in the environment; costs money")
+	realModel := fs.String("real-model", "", "model for --real-agent (default "+e2ehost.DefaultRealModel+")")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if ttlSet(fs) && *ttl <= 0 {
 		fmt.Fprintln(stderr, "togo-e2e-host: --approval-ttl must be a positive duration such as 10s")
 		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if *realModel != "" && *realAgent == "" {
+		fmt.Fprintln(stderr, "togo-e2e-host: --real-model needs --real-agent")
 		return 2
 	}
 	if *togo == "" || fs.NArg() != 0 {
@@ -86,6 +94,8 @@ func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		TogoBin:     *togo,
 		StandinBin:  *standin,
 		ApprovalTTL: *ttl,
+		RealAgent:   *realAgent,
+		RealModel:   *realModel,
 		NoSweep:     os.Getenv("TOGO_TEST_NO_SWEEP") != "",
 		Log:         stderr,
 	})

@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/standin/ctl"
 )
 
 // Options configure Start.
@@ -32,6 +34,15 @@ type Options struct {
 	// ApprovalTTL, when positive, shortens the staged helper's approval
 	// lifetime (600 s normally). It is set for the whole daemon.
 	ApprovalTTL time.Duration
+	// StandinTimeScale, when above 1, makes the stand-in agents' pauses that
+	// many times shorter (a turn of STORY 24 takes 24 s / scale), for tests
+	// that must not wait. Real runs leave it out.
+	StandinTimeScale float64
+	// RealAgent, when set ("opencode"), stages the real agent found on PATH
+	// in place of that agent's stand-in. The key comes from KeyVar in the
+	// process environment. RealModel defaults to DefaultRealModel.
+	RealAgent string
+	RealModel string
 	// NoSweep skips the sweep of earlier runs' leftovers.
 	NoSweep bool
 	// Log receives the tool's own messages; nil discards them.
@@ -60,6 +71,8 @@ type Contract struct {
 	// verbatim: the key as one line of Base64 over the whole PEM file, host
 	// keys as comma-separated SHA256 fingerprints.
 	Env map[string]string `json:"env"`
+	// RealAgent is set when a real agent runs in place of a stand-in.
+	RealAgent *RealAgent `json:"realAgent,omitempty"`
 }
 
 // Host is a running sandbox: the staged helper, its SSH server and its
@@ -71,6 +84,7 @@ type Host struct {
 	ssh      *SSHServer
 	ctl      *control
 	lock     *os.File
+	real     *RealAgent
 	contract Contract
 	log      io.Writer
 
@@ -186,8 +200,16 @@ func (h *Host) create(opt Options) error {
 	if err := copyExecutable(opt.TogoBin, st.HelperPath()); err != nil {
 		return err
 	}
+	if err := h.prepareReal(opt); err != nil {
+		return err
+	}
+	if opt.StandinTimeScale > 1 {
+		if err := ctl.WriteTimeScale(st.Home, opt.StandinTimeScale); err != nil {
+			return err
+		}
+	}
 	if opt.StandinBin != "" {
-		return linkStandin(st, opt.StandinBin)
+		return linkStandin(st, opt.StandinBin, opt.RealAgent)
 	}
 	return nil
 }
@@ -200,12 +222,16 @@ var standinAgents = []string{"omp", "opencode"}
 
 // linkStandin copies the stand-in into bin as togo-standin and links it under
 // each agent name.
-func linkStandin(st *Stage, bin string) error {
+// An agent run for real (skip) is not linked.
+func linkStandin(st *Stage, bin, skip string) error {
 	dest := filepath.Join(st.BinDir, "togo-standin")
 	if err := copyExecutable(bin, dest); err != nil {
 		return err
 	}
 	for _, name := range standinAgents {
+		if name == skip {
+			continue
+		}
 		if err := os.Symlink("togo-standin", filepath.Join(st.BinDir, name)); err != nil {
 			return err
 		}
@@ -263,6 +289,7 @@ func (h *Host) serve(ctx context.Context) error {
 		"TOGO_E2E_CONTROL_URL":   c.Control.URL,
 		"TOGO_E2E_CONTROL_TOKEN": c.Control.Token,
 	}
+	c.RealAgent = h.real
 	h.contract = c
 	return nil
 }

@@ -15,6 +15,10 @@ type OMP struct {
 	// TTY is the pane's terminal without /dev/ ("ttys042"); empty writes
 	// no terminal record.
 	TTY string
+	// Default, when set, is the "provider/id" the agent starts with and
+	// answers as in place of the recordings' model, for a stand-in that
+	// must not show it. Empty keeps the recorded one.
+	Default string
 	// Extra adds records to a turn, keyed by the number of the turn's
 	// prompt (1 is the first), so a script written in pieces keeps its
 	// meaning.
@@ -71,7 +75,7 @@ func (o *OMP) newFile(g *Gen) error {
 	if err := g.Emit(o.main, at, hdr); err != nil {
 		return err
 	}
-	if err := o.entry(g, map[string]any{"type": "model_change", "model": "llama.cpp/qwen3.8-27b"}); err != nil {
+	if err := o.entry(g, map[string]any{"type": "model_change", "model": o.defaultModel()}); err != nil {
 		return err
 	}
 	if o.TTY == "" {
@@ -79,6 +83,14 @@ func (o *OMP) newFile(g *Gen) error {
 	}
 	g.L.Terminal = filepath.Join(g.Home, ".omp", "agent", "terminal-sessions", strings.ReplaceAll(o.TTY, "/", "-"))
 	return g.Replace(g.L.Terminal, at, g.Cwd+"\n"+o.main+"\n")
+}
+
+// defaultModel is the model a session starts with.
+func (o *OMP) defaultModel() string {
+	if o.Default != "" {
+		return o.Default
+	}
+	return "llama.cpp/qwen3.8-27b"
 }
 
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
@@ -102,10 +114,11 @@ func message(m map[string]any) map[string]any { return map[string]any{"type": "m
 func textBlock(s string) []any { return []any{map[string]any{"type": "text", "text": s}} }
 
 func (o *OMP) assistant(g *Gen, content []any, stop string) map[string]any {
-	provider, id := "llama.cpp", "qwen3.8-27b"
-	if o.model != "" {
-		provider, id, _ = strings.Cut(o.model, "/")
+	ref := o.model
+	if ref == "" {
+		ref = o.defaultModel()
 	}
+	provider, id, _ := strings.Cut(ref, "/")
 	return message(map[string]any{"role": "assistant", "content": content, "provider": provider, "model": id,
 		"usage":      map[string]any{"input": 1200 + g.Intn(800), "output": 40, "cacheRead": 800, "cost": map[string]any{"total": 0.001}},
 		"stopReason": stop})

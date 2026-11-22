@@ -1,11 +1,7 @@
 import XCTest
 
 /// Drives the app against a helper started by the host-side test launcher.
-@MainActor final class AppE2ETests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-    }
-
+@MainActor final class AppE2ETests: AppE2ETestCase {
     func testConnectsAndShowsSessions() throws {
         let environment = try AppE2EEnvironment()
         try environment.control.checkHealth()
@@ -349,6 +345,17 @@ import XCTest
         tapSend(in: app)
     }
 
+    private func waitForReply(_ reply: String, in app: XCUIApplication) {
+        waitFor(chatRow("chat.assistant", containing: reply, in: app), "the agent reply " + reply)
+        captureStep("Reply shown: " + reply, in: app)
+    }
+}
+
+@MainActor class AppE2ETestCase: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
     func focusComposer(in app: XCUIApplication) -> XCUIElement {
         let composer = waitFor(app.textViews["composer.field"].firstMatch,
                                "the message composer", condition: actionable)
@@ -365,17 +372,12 @@ import XCTest
         waitFor(send, "the Send button", condition: actionable).tap()
     }
 
-    private func waitForReply(_ reply: String, in app: XCUIApplication) {
-        waitFor(chatRow("chat.assistant", containing: reply, in: app), "the agent reply " + reply)
-        captureStep("Reply shown: " + reply, in: app)
-    }
-
     func openSession(_ session: AppE2EControl.Session, named description: String, in app: XCUIApplication) {
         revealSessionRow(session, named: description, in: app).tap()
         captureStep("Session opened", in: app)
     }
 
-    private func revealSessionRow(
+    func revealSessionRow(
         _ session: AppE2EControl.Session, named description: String, in app: XCUIApplication
     ) -> XCUIElement {
         let row = sessionRow(session.id, in: app)
@@ -403,23 +405,25 @@ import XCTest
     var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
 
     func launchConnected(
-        _ environment: AppE2EEnvironment, terminalPasteText: String? = nil, reduceMotion: Bool = false
+        _ environment: AppE2EEnvironment, terminalPasteText: String? = nil,
+        reduceMotion: Bool = false, animateLoops: Bool = false
     ) -> XCUIApplication {
-        let app = environment.launch(terminalPasteText: terminalPasteText, reduceMotion: reduceMotion)
+        let app = environment.launch(terminalPasteText: terminalPasteText,
+                                     reduceMotion: reduceMotion, animateLoops: animateLoops)
         captureStep("App launched", in: app)
         waitForMachineConnected(in: app)
         captureStep("Machine connected", in: app)
         return app
     }
 
-    private func waitForMachineConnected(in app: XCUIApplication) {
+    func waitForMachineConnected(in app: XCUIApplication) {
         let status = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "roster.machine.status.", ".connected"
         )).firstMatch
         waitFor(status, "the staged machine to connect")
     }
 
-    private func sessionRow(_ id: String, in app: XCUIApplication) -> XCUIElement {
+    func sessionRow(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "roster.session.", "." + id
         )).firstMatch
@@ -431,7 +435,7 @@ import XCTest
         )).firstMatch
     }
 
-    private func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+    func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
         (element.value(forKey: "hasKeyboardFocus") as? Bool) == true
     }
 }

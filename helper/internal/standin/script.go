@@ -16,12 +16,13 @@ const (
 	KindRun               // ask permission to run a command, then reply with the answer
 	KindAsk               // ask a question with options, then reply with the answer
 	KindExit              // end the agent process, cleanly
+	KindStory             // one long turn: reasoning, three tools, a long reply
 )
 
 // Directive is a parsed prompt.
 type Directive struct {
 	Kind Kind
-	N    int // seconds (SLOW) or lines (PRINT)
+	N    int // seconds (SLOW, STORY) or lines (PRINT)
 	// Arg is the command (RUN:) or the question (ASK).
 	Arg string
 	// Reply is the text of the agent's answer.
@@ -32,6 +33,10 @@ type Directive struct {
 const (
 	maxSlowSeconds = 600
 	maxPrintLines  = 5000
+	// STORY takes defaultStorySeconds, or a number from min to max.
+	defaultStorySeconds = 24
+	minStorySeconds     = 5
+	maxStorySeconds     = 120
 )
 
 // ParsePrompt reads the script a prompt carries:
@@ -43,13 +48,22 @@ const (
 //	ASK <q>       ask the question q (options Red and Blue); the reply
 //	              names the answer
 //	EXIT          the agent process exits with status 0, as if quit
+//	STORY [n]     first line of a long turn that takes about n seconds (5 to 120, 24 by
+//	              default): reasoning, three tool steps and a long reply
+//	              (story.go)
 //
 // A directive is upper case and its count a whole number in range; anything
 // else is plain text and is echoed. RUN: and ASK need a stand-in that can
 // raise an approval or a question (OpenCode); the others echo them.
 func ParsePrompt(prompt string) Directive {
 	text := strings.TrimSpace(prompt)
-	word, rest, _ := strings.Cut(text, " ")
+	directiveText := text
+	line, _, _ := strings.Cut(text, "\n")
+	line = strings.TrimSpace(line)
+	if line == "STORY" || strings.HasPrefix(line, "STORY ") {
+		directiveText = line
+	}
+	word, rest, _ := strings.Cut(directiveText, " ")
 	if d, ok := directives[word]; ok {
 		if dir, ok := d(text, strings.TrimSpace(rest)); ok {
 			return dir
@@ -83,6 +97,13 @@ var directives = map[string]directiveFunc{
 	},
 	"EXIT": func(text, rest string) (Directive, bool) {
 		return Directive{Kind: KindExit}, rest == ""
+	},
+	"STORY": func(text, rest string) (Directive, bool) {
+		if rest == "" {
+			return Directive{Kind: KindStory, N: defaultStorySeconds}, true
+		}
+		n, ok := count(rest, maxStorySeconds)
+		return Directive{Kind: KindStory, N: n}, ok && n >= minStorySeconds
 	},
 	"ASK": func(text, rest string) (Directive, bool) {
 		return Directive{Kind: KindAsk, Arg: rest, Reply: "Echo: " + text}, rest != ""
