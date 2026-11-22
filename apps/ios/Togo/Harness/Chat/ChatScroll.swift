@@ -77,16 +77,10 @@ enum ChatScroll {
         }?.id
     }
 
-    /// At the foot, within a few points: the last line shows above the composer. The visible
-    /// region starts below the top inset (the tab strip's bar the chat scrolls under, and the
-    /// chat's own top margin); the bottom margin is no more content than the top one is.
-    static func isPinned(offset: CGFloat, topInset: CGFloat, container: CGFloat, content: CGFloat) -> Bool {
-        offset + topInset + container >= content - 8
-    }
-
+    /// At the foot, within a few points. Use the actual visible rectangle so the top bar never
+    /// counts as extra room below the last reply when the composer or keyboard takes space.
     static func isPinned(_ geometry: ScrollGeometry) -> Bool {
-        isPinned(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
-                 container: geometry.containerSize.height, content: geometry.contentSize.height)
+        geometry.visibleRect.maxY >= geometry.contentSize.height - 8
     }
 
     /// Where a rebuilt chat returns to: nothing at the foot (the default anchor gives it), the
@@ -279,8 +273,16 @@ struct NeedsScrolling: ViewModifier {
                 // is at the end. Away from the end, retain their viewport.
                 .defaultScrollAnchor(ChatScroll.foot)
                 .defaultScrollAnchor(scroll.followsEnd ? ChatScroll.foot : nil, for: .sizeChanges)
-                .onScrollPhaseChange { _, phase, context in
-                    scroll.observePhase(phase, atEnd: ChatScroll.isPinned(context.geometry))
+                .onScrollPhaseChange { previous, phase, context in
+                    let geometry = context.geometry
+                    let atEnd = ChatScroll.isPinned(geometry)
+                    scroll.observePhase(phase, atEnd: atEnd)
+                    // A manual return can settle just short of the foot. Finish that scroll
+                    // once so the tolerance for following never hides part of a line.
+                    if phase == .idle, previous == .interacting || previous == .decelerating,
+                       atEnd, geometry.visibleRect.maxY < geometry.contentSize.height {
+                        move(.bottom, reduce: reduceMotion, proxy: proxy)
+                    }
                 }
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     ChatScroll.isPinned(geometry)

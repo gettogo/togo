@@ -22,6 +22,60 @@ import XCTest
         try recordReading(reduceMotion: false)
     }
 
+    func testReplyClearsComposerAfterReturningToTheBottom() throws {
+        let app = try openSeededChat(named: "Return to the latest reply")
+        enterPrompt("STORY 48", in: app)
+        tapSend(in: app)
+        dismissKeyboard(in: app)
+        waitForReplyStart(storyOpening, in: app)
+
+        let reply = chatRow("chat.assistant", containing: storyOpening, in: app)
+        let viewport = waitFor(app.scrollViews.containing(NSPredicate(
+            format: "identifier == %@", "chat.assistant"
+        )).firstMatch, "the transcript", condition: actionable)
+        let upper = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+        let lower = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        for _ in 0..<3 where reply.isHittable {
+            upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        XCTAssertFalse(reply.isHittable, "The reader must leave the end of the transcript")
+        mark("Reading earlier replies")
+        holdForRecording()
+
+        for _ in 0..<5 {
+            viewport.swipeUp(velocity: .fast)
+            if reply.isHittable && working(in: app).isHittable { break }
+        }
+        waitFor(working(in: app), "the Working line after returning", condition: actionable)
+        let composer = app.textViews["composer.field"].firstMatch
+        assertTailClearsComposer(reply, working: working(in: app), composer: composer)
+        mark("Streaming reply clears the composer with the keyboard down")
+
+        _ = focusComposer(in: app)
+        waitFor(app.keyboards.firstMatch, "the software keyboard", condition: actionable)
+        assertTailClearsComposer(reply, working: working(in: app), composer: composer)
+        mark("Streaming reply clears the composer with the keyboard up")
+
+        let finished = waitFor(storyEnd(in: app), "the closing paragraph")
+        waitForTurnToEnd(in: app)
+        assertTailClearsComposer(finished, working: nil, composer: composer)
+        mark("Finished reply clears the composer with the keyboard up")
+        dismissKeyboard(in: app)
+        assertTailClearsComposer(finished, working: nil, composer: composer)
+        captureStep("Finished reply above the composer", in: app)
+        holdForRecording()
+    }
+
+    private func assertTailClearsComposer(_ reply: XCUIElement, working: XCUIElement?, composer: XCUIElement) {
+        XCTAssertTrue(reply.exists, "The latest reply should be present")
+        XCTAssertLessThan(reply.frame.maxY, composer.frame.minY, "The composer covers the end of the latest reply")
+        if let working {
+            XCTAssertTrue(working.isHittable, "The Working line should be visible at the bottom")
+            XCTAssertLessThanOrEqual(reply.frame.maxY, working.frame.minY)
+            XCTAssertLessThan(working.frame.maxY, composer.frame.minY)
+        }
+    }
+
     func testSecondTurnQueued() throws {
         let app = try openChat(named: "Second turn queued")
         enterPrompt("STORY 12", in: app)
