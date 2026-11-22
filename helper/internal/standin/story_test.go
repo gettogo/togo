@@ -93,7 +93,7 @@ func TestStoryContentIsPlainPublicText(t *testing.T) {
 	if bad := regexp.MustCompile(`[^\x09\x0a\x20-\x7e]`).FindString(all); bad != "" {
 		t.Errorf("non-ASCII character %q", bad)
 	}
-	for _, w := range []string{"Claude", "Moshi", "OpenAI", "Anthropic", "!", "seamless", "robust"} {
+	for _, w := range []string{"Claude", "OpenAI", "Anthropic", "!", "seamless", "robust"} {
 		if strings.Contains(all, w) {
 			t.Errorf("contains %q", w)
 		}

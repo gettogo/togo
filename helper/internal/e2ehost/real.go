@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,11 @@ const KeyVar = "OPENROUTER_API_KEY"
 
 // DefaultRealModel is the model a real OpenCode run uses unless told otherwise.
 const DefaultRealModel = "openrouter/anthropic/claude-haiku-4.5"
+
+// RealModels are the models a real-agent run may use: low-cost ones on
+// OpenRouter. A run spends real money, so nothing else is taken, and a local
+// or self-hosted model can never be selected.
+var RealModels = []string{DefaultRealModel, "openrouter/deepseek/deepseek-v4-flash"}
 
 // RealAgent is the real agent a host stages in place of a stand-in.
 type RealAgent struct {
@@ -73,8 +79,8 @@ func (h *Host) prepareReal(opt Options) error {
 	if model == "" {
 		model = DefaultRealModel
 	}
-	if !strings.HasPrefix(model, "openrouter/") {
-		return fmt.Errorf("e2ehost: --real-model %q must be an openrouter/ model", model)
+	if !slices.Contains(RealModels, model) {
+		return fmt.Errorf("e2ehost: --real-model %q is not allowed; use one of %s", model, strings.Join(RealModels, ", "))
 	}
 	path, err := exec.LookPath(opt.RealAgent)
 	if err != nil {
