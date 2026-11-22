@@ -213,6 +213,8 @@ import XCTest
 
     func testAnswersQuestionAndApprovalAfterTheirOriginalLifetime() throws {
         let environment = try AppE2EEnvironment()
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TOGO_E2E_APPROVAL_TTL"] == "10s",
+                          "Run this test separately with IOS_E2E_APPROVAL_TTL=10s")
         let control = environment.control
         let session = try control.createSession(agent: "opencode", name: "OpenCode request lifetime")
         let app = launchConnected(environment)

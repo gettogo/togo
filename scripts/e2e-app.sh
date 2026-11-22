@@ -5,6 +5,9 @@
 # on 127.0.0.1.
 #
 # Usage: scripts/e2e-app.sh [-only-testing:TogoUITests/AppE2ETests/<test> ...]
+# The default suite uses the helper's normal request lifetime. Run the expiry case separately:
+#   IOS_E2E_APPROVAL_TTL=10s scripts/e2e-app.sh \
+#     -only-testing:TogoUITests/AppE2ETests/testAnswersQuestionAndApprovalAfterTheirOriginalLifetime
 # Environment:
 #   IOS_E2E_DEST     xcodebuild destination (default: the iPhone test simulator)
 #   IOS_E2E_RESULTS  folder for the result bundle, screenshots and video
@@ -12,7 +15,7 @@
 #   IOS_E2E_RECORD   set to 1 to record the simulator's screen for the whole
 #                    test run into <results>/recording.mp4, passing or not
 #   IOS_E2E_APPROVAL_TTL  how long the staged helper keeps a request before it
-#                    renews or drops it, as a duration (default: 10s for the UI suite)
+#                    renews or drops it, as a duration (default: the helper's normal 600s)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -55,7 +58,10 @@ echo "e2e-app: building the helper, the test host and the stand-in agent"
 
 echo "e2e-app: starting the staged helper"
 host_args=(start --togo "$work/togo" --standin "$work/togo-standin" --ready-file "$work/ready.json")
-host_args+=(--approval-ttl "${IOS_E2E_APPROVAL_TTL:-10s}")
+export TEST_RUNNER_TOGO_E2E_APPROVAL_TTL="${IOS_E2E_APPROVAL_TTL:-}"
+if [ -n "$TEST_RUNNER_TOGO_E2E_APPROVAL_TTL" ]; then
+  host_args+=(--approval-ttl "$TEST_RUNNER_TOGO_E2E_APPROVAL_TTL")
+fi
 "$work/togo-e2e-host" "${host_args[@]}" >"$work/host.out" 2>"$work/host.log" &
 host_pid=$!
 for _ in $(seq 1 300); do
