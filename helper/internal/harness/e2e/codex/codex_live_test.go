@@ -80,16 +80,16 @@ func TestCodexLiveTurn(t *testing.T) {
 	support.NothingRuns(t, st)
 }
 
-// The plan and the changed files of a thread reach the helper only as
-// notifications, turn/plan/updated and turn/diff/updated; the
-// thread/resume a restarted helper joins with carries turns and items,
-// and neither the plan nor the turn's diff is among what a recorded
-// resume holds. The helper keeps what it last saw under TOGO_HOME/run
-// and shows it again when it joins the same thread, so the plan and the
-// changes shown before a restart are shown after it (#159).
-func TestCodexRestartKeepsPlanAndChanges(t *testing.T) {
+// The plan of a thread reaches the helper only as turn/plan/updated
+// notifications; the thread/resume a restarted helper joins with holds
+// turns and items and no plan. The helper keeps the plan it last saw
+// under TOGO_HOME/run and shows it again when it joins the same thread
+// (#159). The changed files are not kept: the engine reads them from git,
+// and a folder that is not a repository shows none after a restart, as
+// before.
+func TestCodexRestartKeepsThePlan(t *testing.T) {
 	t.Parallel()
-	coverage.Covers(t, "generated", "codex/capability/plan", "codex/capability/changes", "codex/lifecycle/helper_restart")
+	coverage.Covers(t, "generated", "codex/capability/plan", "codex/lifecycle/helper_restart")
 	c := codexStart(t, 73, nil)
 	c.joined(t)
 	c.p.Plan = true
@@ -102,8 +102,8 @@ func TestCodexRestartKeepsPlanAndChanges(t *testing.T) {
 	}
 	c.r.Restart()
 	after := support.SettleUntil(c.r, 1)
-	if p, ch := sectionRows(after, harness.SectionPlan), sectionRows(after, harness.SectionChanges); p != 3 || ch != 1 {
-		t.Fatalf("after the restart: %d plan rows, %d changed files, want 3 and 1", p, ch)
+	if p, ch := sectionRows(after, harness.SectionPlan), sectionRows(after, harness.SectionChanges); p != 3 || ch != 0 {
+		t.Fatalf("after the restart: %d plan rows, %d changed files, want 3 and 0", p, ch)
 	}
 	// A later notice replaces the restored rows and does not add to them.
 	c.add(t, sessiongen.Turn{Say: 20, Tools: 1, Output: 20})
@@ -112,6 +112,35 @@ func TestCodexRestartKeepsPlanAndChanges(t *testing.T) {
 	})
 	if p, ch := sectionRows(later, harness.SectionPlan), sectionRows(later, harness.SectionChanges); p != 3 || ch != 1 {
 		t.Fatalf("after the next turn: %d plan rows, %d changed files, want 3 and 1", p, ch)
+	}
+}
+
+// In a repository the changed files after a restart are git's, with git's
+// words and no line counts of a notice from before; after a commit the
+// next restart shows none.
+func TestCodexRestartShowsChangesFromGit(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "codex/capability/changes", "codex/lifecycle/helper_restart")
+	c := codexStart(t, 75, func(o *enginetest.Options) { o.Git = true })
+	c.joined(t)
+	support.GitTree(t, c.e.Cwd)
+	c.p.Plan = true
+	c.add(t, sessiongen.Turn{Say: 20, Tools: 1, Output: 20})
+	c.r.SettleUntil(support.Quick, func(st enginetest.State) bool {
+		return support.HasPrompt(1)(st) && !st.Mission.Summary.Working
+	})
+	c.r.Restart()
+	c.r.SettleUntil(support.DriveLimit, func(st enginetest.State) bool {
+		return support.HasPrompt(1)(st) && support.ChangesAre(support.ChangesAtStart)(st)
+	})
+	support.GitIn(t, c.e.Cwd, "add", "-A")
+	support.GitIn(t, c.e.Cwd, "commit", "-qm", "all")
+	c.r.Restart()
+	st := c.r.SettleUntil(support.DriveLimit, func(st enginetest.State) bool {
+		return support.HasPrompt(1)(st) && sectionRows(st, harness.SectionChanges) == 0
+	})
+	if sectionRows(st, harness.SectionPlan) != 3 {
+		t.Errorf("%d plan rows after the second restart, want 3", sectionRows(st, harness.SectionPlan))
 	}
 }
 

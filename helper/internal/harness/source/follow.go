@@ -2,6 +2,8 @@ package source
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -108,6 +110,26 @@ func SaveFollowed(env harness.Env, name, value string) {
 	}
 }
 
+// maxFollowFile is the most a followed file may hold: what the helper
+// writes is far smaller.
+const maxFollowFile = 1 << 20
+
+var errTooBig = errors.New("followed file too big")
+
+// readBounded reads a followed file, refusing one over maxFollowFile.
+func readBounded(p string) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxFollowFile+1))
+	if err == nil && len(b) > maxFollowFile {
+		err = errTooBig
+	}
+	return b, err
+}
+
 // LoadFollowed returns what SaveFollowed remembered, "" when nothing.
 func LoadFollowed(env harness.Env, name string) string {
 	p := followFile(env)
@@ -115,8 +137,11 @@ func LoadFollowed(env harness.Env, name string) string {
 		return ""
 	}
 	p = strings.TrimSuffix(p, ".json") + "." + name + ".json"
-	b, err := os.ReadFile(p)
+	b, err := readBounded(p)
 	if err != nil {
+		if errors.Is(err, errTooBig) {
+			_ = os.Remove(p) // not ours: forgotten
+		}
 		return ""
 	}
 	var v struct {
