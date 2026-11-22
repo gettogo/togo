@@ -103,9 +103,7 @@ func (a *AppServer) otherConversation(id, up string) bool {
 // listed again after a reconnect, does not take the chat back.
 func (a *AppServer) resumedAtDesk(at time.Time) {
 	a.follow = ""
-	if a.kept.Thread != a.main {
-		a.forgetKept()
-	}
+	a.forgetKeptUnless(a.main)
 	if at.After(a.mainFresh) {
 		a.mainFresh = at
 	}

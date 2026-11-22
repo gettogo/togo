@@ -42,10 +42,7 @@ type AppServer struct {
 	started map[string]time.Time
 	status  harness.StatusBlock
 	planned map[string]time.Time // plan item id -> first time, kept on updates
-	// kept is the last plan and changed files seen, saved across helper
-	// restarts (keep.go); keptRaw is what was last written.
-	kept    kept
-	keptRaw []byte
+	kept    kept                 // the last plan and changed files seen, saved (keep.go)
 }
 
 type threadInfo struct {
@@ -260,11 +257,7 @@ func (a *AppServer) resumed(params json.RawMessage, at time.Time) ([]harness.Ite
 		items = append(items, history...)
 		ops = append(ops, historyOps...)
 	}
-	if id == a.main {
-		keptItems, keptOps := a.restoreKept(id)
-		items, ops = append(items, keptItems...), append(ops, keptOps...)
-	}
-	return items, ops
+	return a.withKept(id, items, ops)
 }
 
 // history replays one finished or running turn from a resume result.
@@ -381,9 +374,7 @@ func (a *AppServer) turnStarted(params json.RawMessage, at time.Time) ([]harness
 		// ran /new or /resume, so it is now the main thread.
 		a.setMain(p.ThreadID)
 		a.follow = ""
-		if a.kept.Thread != p.ThreadID {
-			a.forgetKept()
-		}
+		a.forgetKeptUnless(p.ThreadID)
 		// Fresh as of this turn: an older thread the server loads again
 		// does not take the chat back.
 		a.mainFresh = orNow(secs(p.Turn.StartedAt), at)

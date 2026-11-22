@@ -43,6 +43,8 @@ type kept struct {
 	Thread  string        `json:"thread"`
 	Plan    *keptPlan     `json:"plan,omitempty"`
 	Changes []harness.Row `json:"changes,omitempty"`
+
+	raw []byte // what was last written
 }
 
 // loadKept reads what an earlier helper saved; unreadable or oversized
@@ -69,16 +71,16 @@ func (a *AppServer) keptFor(thread string) *kept {
 // saveKept writes the state when it changed since the last write.
 func (a *AppServer) saveKept() {
 	b, err := json.Marshal(a.kept)
-	if err != nil || !threadID.MatchString(a.kept.Thread) || bytes.Equal(b, a.keptRaw) {
+	if err != nil || !threadID.MatchString(a.kept.Thread) || bytes.Equal(b, a.kept.raw) {
 		return
 	}
-	a.keptRaw = b
+	a.kept.raw = b
 	source.SaveFollowed(a.env, keepName, string(b))
 }
 
 // forgetKept drops the saved plan and changes, in memory and on disk.
 func (a *AppServer) forgetKept() {
-	a.kept, a.keptRaw = kept{}, nil
+	a.kept = kept{}
 	source.SaveFollowed(a.env, keepName, "")
 }
 
@@ -101,6 +103,23 @@ func (a *AppServer) keepChanges(thread string, rows []harness.Row) {
 	}
 	a.keptFor(thread).Changes = rows
 	a.saveKept()
+}
+
+// forgetKeptUnless drops what was saved unless it is for thread.
+func (a *AppServer) forgetKeptUnless(thread string) {
+	if a.kept.Thread != thread {
+		a.forgetKept()
+	}
+}
+
+// withKept adds the saved plan and changes to what joining thread drew,
+// when thread is the main one.
+func (a *AppServer) withKept(thread string, items []harness.Item, ops []harness.Op) ([]harness.Item, []harness.Op) {
+	if thread != a.main {
+		return items, ops
+	}
+	keptItems, keptOps := a.restoreKept(thread)
+	return append(items, keptItems...), append(ops, keptOps...)
 }
 
 // restoreKept draws the plan and the changed files saved for thread, when
