@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"regexp"
 	"strings"
 	"time"
@@ -124,7 +123,11 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 		if p.matched {
 			continue
 		}
-		if p.moved && (at.IsZero() || at.Before(p.began.Add(-stampSlack))) {
+		// A record replayed from the conversation's past, or one the chat
+		// moved to while the prompt travelled, is the prompt's only when it
+		// was made since the send began: the past may hold the same words
+		// typed earlier at the desk.
+		if (p.moved || s.restoring) && (at.IsZero() || at.Before(p.began.Add(-stampSlack))) {
 			continue
 		}
 		if p.text == text || (len(p.images) > 0 && strings.Join(strings.Fields(p.text), " ") == withoutImages(text, p.images)) {
@@ -192,36 +195,6 @@ const stampSlack = time.Second
 // the prompt is refused, as it may not have arrived.
 const movedWait = 5 * time.Second
 
-// awaitMovedRecord waits, after typing returned, for the agent's record of
-// prompt id in the conversation the chat moved to while it was typed. It
-// returns when the record matched the note, the note is gone, or the wait
-// is over. As in awaitRecord, the wait does not end while the past of the
-// conversation moved to is read and the stream's records are held.
-func (e *Engine) awaitMovedRecord(ctx context.Context, s *sess, gen uint64, id string) {
-	deadline := time.Now().Add(e.confirmWait(movedWait))
-	for {
-		s.mu.Lock()
-		done, reading := s.convGen == gen, s.held != nil
-		if !done {
-			done = true
-			for _, p := range s.phone {
-				if p.id == id {
-					done = p.matched
-				}
-			}
-		}
-		s.mu.Unlock()
-		if done || !reading && !time.Now().Before(deadline) {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(e.scaled(readyPoll)):
-		}
-	}
-}
-
 // matchedLocked reports whether the agent's record of prompt id arrived.
 func (s *sess) matchedLocked(id string) bool {
 	for _, p := range s.phone {
@@ -230,15 +203,4 @@ func (s *sess) matchedLocked(id string) bool {
 		}
 	}
 	return false
-}
-
-// confirmFloor is the least a wait for the agent to confirm something lasts
-// when tests scale the engine's waits down. Such a wait ends as soon as the
-// confirmation comes; scaled to a quarter second, a test machine under load
-// missed one the agent had made (a prompt reported not taken).
-const confirmFloor = 2 * time.Second
-
-// confirmWait is d scaled, but no shorter than confirmFloor or d itself.
-func (e *Engine) confirmWait(d time.Duration) time.Duration {
-	return max(e.scaled(d), min(d, confirmFloor))
 }

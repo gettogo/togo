@@ -43,6 +43,18 @@ func TestOpenCodeSendDuringHistoryRead(t *testing.T) {
 	apiRecordDuringHistory(t, "opencode")
 }
 
+func TestOpenCodeSendPastNotTaken(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "opencode/capability/send.api", "opencode/lifecycle/resume")
+	apiPastNotTaken(t, "opencode")
+}
+
+func TestOpenCodeSendCapDuringRead(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "opencode/capability/send.api", "opencode/lifecycle/resume")
+	apiCapDuringRead(t, "opencode")
+}
+
 func TestOpenCodeNewAndResume(t *testing.T) {
 	t.Parallel()
 	coverage.Covers(t, "generated", "opencode/lifecycle/new_conversation", "opencode/lifecycle/resume",
