@@ -101,6 +101,8 @@ func main() {
 		} else {
 			fmt.Println("Not installed")
 		}
+	case "service install --write-only":
+		fmt.Println("Updated /fake/togo.plist")
 	case "service install":
 		fmt.Println("Installed /fake/togo.plist")
 	case "daemon restart --when-idle":

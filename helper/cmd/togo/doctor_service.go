@@ -29,7 +29,7 @@ func serviceDoctorCheckFor(_ context.Context, svc daemon.Service) *doctor.Check 
 	switch f.Kind {
 	case daemon.BinaryMissing:
 		return &doctor.Check{Name: "service", Status: doctor.StatusWarn,
-			Detail: fmt.Sprintf("%s runs %s, which is not there; the helper then starts without live events, approvals or push", svc.Path(), f.Program),
+			Detail: fmt.Sprintf("%s runs %s, which is not there; the helper runs outside the service, so it does not start at login or restart after a crash", svc.Path(), f.Program),
 			Fix:    fix}
 	case daemon.BinaryOther:
 		return &doctor.Check{Name: "service", Status: doctor.StatusNote,

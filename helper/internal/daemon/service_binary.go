@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -24,6 +23,10 @@ const (
 	BinaryMissing
 	// BinaryOther means the file names another binary that exists.
 	BinaryOther
+	// BinaryUnknown means the file's program could not be read with
+	// certainty (an ExecStart reset or a continuation line, or no program).
+	// No finding is made.
+	BinaryUnknown
 )
 
 // BinaryFinding is the result of reading a service file's program.
@@ -49,14 +52,14 @@ func (s Service) BinaryFinding() (BinaryFinding, error) {
 		prog = plistProgram(data)
 	}
 	if prog == "" {
-		return BinaryFinding{}, fmt.Errorf("service file %s names no program", s.Path())
+		return BinaryFinding{Kind: BinaryUnknown}, nil
 	}
 	f := BinaryFinding{Program: prog}
 	if !isExecutableFile(prog) {
 		f.Kind = BinaryMissing
 		return f, nil
 	}
-	if sameFile(prog, StableExecutable(s.Exe)) || sameFile(prog, s.Exe) {
+	if sameFile(prog, StableExecutable(s.Exe)) || sameFile(prog, s.Exe) || prog == s.Exe {
 		f.Kind = BinaryOK
 		return f, nil
 	}
@@ -69,16 +72,19 @@ func isExecutableFile(p string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
 
+// sameFile reports whether a and b are one file on disk. Comparing the files
+// rather than the strings makes symlinks and paths that differ only in case
+// (macOS volumes) equal.
 func sameFile(a, b string) bool {
-	ra, err := filepath.EvalSymlinks(a)
+	ia, err := os.Stat(a)
 	if err != nil {
-		ra = a
+		return false
 	}
-	rb, err := filepath.EvalSymlinks(b)
+	ib, err := os.Stat(b)
 	if err != nil {
-		rb = b
+		return false
 	}
-	return ra == rb
+	return os.SameFile(ia, ib)
 }
 
 // plistProgram returns the first ProgramArguments string.
@@ -112,10 +118,22 @@ func plistProgram(data []byte) string {
 // unitProgram returns the program of the first ExecStart line, undoing the
 // quoting systemdQuote applies.
 func unitProgram(text string) string {
+	// Any reset or continuation anywhere makes the effective command unclear.
 	for _, line := range strings.Split(text, "\n") {
-		v, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "ExecStart="); ok && (v == "" || strings.HasSuffix(line, `\`)) {
+			return ""
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		v, ok := strings.CutPrefix(line, "ExecStart=")
 		if !ok {
 			continue
+		}
+		if v == "" || strings.HasSuffix(line, `\`) {
+			// A reset, or a value that continues on the next line: not read.
+			return ""
 		}
 		v = strings.TrimLeft(v, "-@:+!")
 		if !strings.HasPrefix(v, `"`) {

@@ -537,13 +537,15 @@ case_rewrites_service_naming_another_binary() {
   tools default
   run_install TOGO_FAKE_SERVICE=installed TOGO_FAKE_SERVICE_BINARY=other TOGO_FAKE_LOG="$C/togo.log" -- --version v1.0.0 --dir "$C/dir"
   expect_code 0
-  grep -qx "service install" "$C/togo.log" || fail_msg "service file was not rewritten"
-  ! grep -q "daemon restart" "$C/togo.log" || fail_msg "restarted instead of rewriting"
+  # Rewrite first, without stopping the daemon, then restart when idle.
+  grep -n "^service install\|^daemon restart" "$C/togo.log" | sed 's/^[0-9]*://' >"$C/order"
+  printf 'service install --write-only\ndaemon restart --when-idle\n' >"$C/want"
+  cmp -s "$C/order" "$C/want" || fail_msg "wrong order or calls: $(tr '\n' '|' <"$C/order")"
   : >"$C/togo.log"
   run_install TOGO_FAKE_SERVICE=installed TOGO_FAKE_SERVICE_BINARY=other TOGO_FAKE_LOG="$C/togo.log" -- --version v1.0.0 --dir "$C/dir" --no-restart
   expect_code 0
-  ! grep -q "service install" "$C/togo.log" || fail_msg "--no-restart rewrote the service"
-  expect_out "togo service install"
+  ! grep -q "^service install\|^daemon restart" "$C/togo.log" || fail_msg "--no-restart changed the service or the daemon"
+  expect_out "togo service install --write-only"
 }
 
 case_installs_service_by_default() {

@@ -431,13 +431,20 @@ main() {
   case $service in
     *"Service file names another binary"*)
       # The service file runs a binary that is gone or is not the one just
-      # installed; a restart would run that one, or nothing. Rewrite it.
+      # installed; a plain restart would run that one, or nothing. Rewrite the
+      # file without stopping the daemon, then restart when idle so the new
+      # binary takes over under the service manager.
       if [ "$restart" = no ]; then
-        say "The service file names another binary; run: $dir/togo service install"
-      elif "$dir/togo" service install </dev/null >/dev/null; then
-        say "The service file now runs $dir/togo"
-      else
+        say "The service file names another binary; run: $dir/togo service install --write-only && $dir/togo daemon restart --when-idle"
+      elif ! "$dir/togo" service install --write-only </dev/null >/dev/null; then
         warn "could not rewrite the login service; run: $dir/togo service install"
+      else
+        say "The service file now runs $dir/togo"
+        if "$dir/togo" daemon restart --when-idle </dev/null >/dev/null 2>&1; then
+          say "The helper restarts on the new version once no request is pending"
+        else
+          warn "could not restart the helper; run: togo daemon restart --when-idle"
+        fi
       fi
       ;;
     Installed*)

@@ -47,6 +47,12 @@ var serviceRunner daemon.Runner = func(ctx context.Context, argv []string) error
 const serviceOtherBinary = "Service file names another binary"
 
 func runService(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	// install --write-only rewrites the service file without stopping a
+	// running daemon; scripts/install.sh follows it with a restart when idle.
+	writeOnly := len(args) == 2 && args[0] == "install" && args[1] == "--write-only"
+	if writeOnly {
+		args = args[:1]
+	}
 	if len(args) != 1 {
 		return usageError(stderr, fmt.Errorf("service needs one of install, uninstall, status"))
 	}
@@ -59,6 +65,13 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	}
 	switch args[0] {
 	case "install":
+		if writeOnly {
+			if err := svc.Rewrite(ctx); err != nil {
+				return fail(stderr, err)
+			}
+			fmt.Fprintf(stdout, "Updated %s\n", svc.Path())
+			return exitOK
+		}
 		if err := svc.Install(ctx); err != nil {
 			return fail(stderr, err)
 		}
