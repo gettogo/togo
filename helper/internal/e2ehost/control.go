@@ -151,8 +151,14 @@ func (c *control) session(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Dir   string `json:"dir"`
 		Muted bool   `json:"muted"`
+		// Version is the version the stand-in reports as omp or opencode.
+		Version string `json:"version"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := c.h.setReportedVersion(in.Agent, in.Version); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

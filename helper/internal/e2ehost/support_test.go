@@ -218,3 +218,14 @@ func (h *Host) newSession(t *testing.T) string {
 	}
 	return id
 }
+
+func (h *Host) newAgentSession(t *testing.T, agent string) string {
+	t.Helper()
+	out := h.api(t, "POST", "/session", `{"agent":"`+agent+`"}`)
+	var id string
+	json.Unmarshal(out["id"], &id)
+	if !strings.HasPrefix(id, "s_") {
+		t.Fatalf("session id = %q", id)
+	}
+	return id
+}

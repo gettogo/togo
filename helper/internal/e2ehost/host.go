@@ -74,6 +74,8 @@ type Host struct {
 	contract Contract
 	log      io.Writer
 
+	versionMu sync.Mutex // serialises setReportedVersion
+
 	stopReq  chan struct{}
 	stopOnce sync.Once
 	downOnce sync.Once

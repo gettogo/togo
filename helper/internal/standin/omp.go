@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
+	"github.com/gettogo/togo/helper/internal/standin/reported"
 )
 
 // OMPVersion is what the stand-in reports as omp: inside the adapter's range
@@ -64,7 +65,7 @@ func (a *OMP) record(t sessiongen.Turn) error {
 // sends then.
 func (a *OMP) Run(ctx context.Context) error {
 	t := &term{out: a.Out, size: a.Size, model: "stand-in", cwd: a.Cwd}
-	banner := []string{"", "  π  omp v" + OMPVersion + " (stand-in)", "", "  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n> and EXIT script the reply", ""}
+	banner := []string{"", "  π  omp v" + reported.Read(a.Home, "omp", OMPVersion) + " (stand-in)", "", "  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n> and EXIT script the reply", ""}
 	return runTUI(ctx, a.In, a.Out, t, banner, a.turn)
 }
 

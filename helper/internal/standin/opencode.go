@@ -14,6 +14,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/fakeapi"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/standin/answers"
+	"github.com/gettogo/togo/helper/internal/standin/reported"
 )
 
 // OpenCodeVersion is what the stand-in reports as opencode: inside the
@@ -78,7 +79,7 @@ func (a *OpenCode) open() error {
 // Run draws the screen and takes input until the input ends or ctx is done.
 func (a *OpenCode) Run(ctx context.Context) error {
 	t := &term{out: a.Out, size: a.Size, model: "stand-in standin", cwd: a.Cwd, footer: OpenCodeFooter}
-	banner := []string{"", "  opencode v" + OpenCodeVersion + " (stand-in)", "",
+	banner := []string{"", "  opencode v" + reported.Read(a.Home, "opencode", OpenCodeVersion) + " (stand-in)", "",
 		"  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n>, RUN: <command>, ASK <question> and EXIT script the reply", ""}
 	return runTUI(ctx, a.In, a.Out, t, banner, a.turn)
 }

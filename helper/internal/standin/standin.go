@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/gettogo/togo/helper/internal/standin/reported"
 )
 
 // Run is the program: name is the agent it runs as (argv[0]'s base name),
@@ -32,7 +34,7 @@ var Agents = []string{"omp", "opencode"}
 
 func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	if slices.Contains(args, "--version") || slices.Contains(args, "-v") {
-		fmt.Fprintln(stdout, "omp/"+OMPVersion)
+		fmt.Fprintln(stdout, "omp/"+reported.Read(os.Getenv("HOME"), "omp", OMPVersion))
 		return 0
 	}
 	if len(args) > 0 {
@@ -74,7 +76,7 @@ func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr i
 // after a resume).
 func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	if slices.Contains(args, "--version") || slices.Contains(args, "-v") {
-		fmt.Fprintln(stdout, OpenCodeVersion)
+		fmt.Fprintln(stdout, reported.Read(os.Getenv("HOME"), "opencode", OpenCodeVersion))
 		return 0
 	}
 	if len(args) > 0 && args[0] == "serve" {
