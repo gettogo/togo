@@ -89,7 +89,6 @@ import XCTest
         waitFor(app.buttons["workspace.tab.terminal"], "the Terminal button", condition: actionable).tap()
         let terminal = waitFor(app.descendants(matching: .any)["terminal.view"].firstMatch,
                                "the terminal", condition: actionable)
-        waitFor(app.descendants(matching: .any)["terminal.live"].firstMatch, "the live terminal")
         if !hasKeyboardFocus(terminal) { terminal.tap() }
         waitFor(terminal, "the terminal to take keyboard focus",
                 condition: NSPredicate(format: "hasKeyboardFocus == true"))

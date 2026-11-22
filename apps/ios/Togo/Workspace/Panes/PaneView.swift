@@ -115,7 +115,7 @@ struct PaneView: View {
             // The theme's own background, so a dimmed or not yet drawn terminal shows its
             // canvas rather than the app's (a dark theme dimmed over light ink read as grey).
             TerminalBackdrop.resolve(store.services.settings, system: colorScheme).background
-            TerminalSlot(tab: tab.id, live: tab.link.isLive, terminals: terminals)
+            TerminalSlot(tab: tab.id, terminals: terminals)
                 .id(tab.id)
                 .opacity(Self.terminalOpacity(for: tab.link))
                 // motion: continuity — a terminal has one place at a time, so it lands at once and never fades.
