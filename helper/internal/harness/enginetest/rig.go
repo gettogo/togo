@@ -249,6 +249,8 @@ func (r *Rig) start() harness.OpenResult {
 	// still has running (a hub event's goroutine, a timer) may serve the
 	// session again, as a process that is gone cannot.
 	gone := &atomic.Bool{}
+	// Counted before the engine exists: New already starts goroutines.
+	before := len(Goroutines())
 	eng := engine.New(engine.Config{
 		Redactor: red,
 		PanePIDs: panePIDs,
@@ -297,7 +299,7 @@ func (r *Rig) start() harness.OpenResult {
 		r.codexArgs(r.launchCodex(eng))
 	}
 	r.startPhone()
-	engineStarted()
+	engineStarted(before)
 	var once sync.Once
 	stop := func() {
 		once.Do(func() {
