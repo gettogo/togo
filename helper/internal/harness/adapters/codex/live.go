@@ -125,6 +125,7 @@ func (a *AppServer) plan(params json.RawMessage, at time.Time) ([]harness.Item, 
 		a.planned[id] = at
 	}
 	x := harness.Item{ID: id, TurnID: p.TurnID, Kind: harness.KindPlan, At: first, Plan: body}
+	a.keepPlan(p.ThreadID, keptPlan{Turn: p.TurnID, At: first, Body: *body, Rows: rows})
 	return []harness.Item{x}, []harness.Op{{Op: harness.OpReplace, Section: harness.SectionPlan, Rows: rows}}
 }
 
@@ -147,6 +148,7 @@ func (a *AppServer) diff(params json.RawMessage) ([]harness.Item, []harness.Op) 
 			ti.files[f.Path] = true
 		}
 	}
+	a.keepChanges(p.ThreadID, rows)
 	return nil, []harness.Op{{Op: harness.OpReplace, Section: harness.SectionChanges, Rows: rows}}
 }
 

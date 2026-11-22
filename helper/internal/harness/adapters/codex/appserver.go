@@ -42,6 +42,10 @@ type AppServer struct {
 	started map[string]time.Time
 	status  harness.StatusBlock
 	planned map[string]time.Time // plan item id -> first time, kept on updates
+	// kept is the last plan and changed files seen, saved across helper
+	// restarts (keep.go); keptRaw is what was last written.
+	kept    kept
+	keptRaw []byte
 }
 
 type threadInfo struct {
@@ -82,6 +86,7 @@ func NewAppServer(env harness.Env) *AppServer {
 		tools:   map[string]harness.Item{},
 		started: map[string]time.Time{},
 		planned: map[string]time.Time{},
+		kept:    loadKept(env),
 	}
 }
 
@@ -118,6 +123,7 @@ func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	switch m.Method {
 	case rpc.MethodClosed:
 		unmarkLive(a.env.SessionID)
+		a.forgetKept()
 		a.state["working"], a.state["idle"] = "false", "true"
 		return a.dropQuestions()
 	case "thread/resume":
@@ -254,6 +260,10 @@ func (a *AppServer) resumed(params json.RawMessage, at time.Time) ([]harness.Ite
 		items = append(items, history...)
 		ops = append(ops, historyOps...)
 	}
+	if id == a.main {
+		keptItems, keptOps := a.restoreKept(id)
+		items, ops = append(items, keptItems...), append(ops, keptOps...)
+	}
 	return items, ops
 }
 
@@ -371,6 +381,9 @@ func (a *AppServer) turnStarted(params json.RawMessage, at time.Time) ([]harness
 		// ran /new or /resume, so it is now the main thread.
 		a.setMain(p.ThreadID)
 		a.follow = ""
+		if a.kept.Thread != p.ThreadID {
+			a.forgetKept()
+		}
 		// Fresh as of this turn: an older thread the server loads again
 		// does not take the chat back.
 		a.mainFresh = orNow(secs(p.Turn.StartedAt), at)

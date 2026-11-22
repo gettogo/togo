@@ -80,20 +80,16 @@ func TestCodexLiveTurn(t *testing.T) {
 	support.NothingRuns(t, st)
 }
 
-// TestKnownFault_Codex_RestartLosesPlanAndChanges: after a helper
-// restart the plan and the changed files of the thread are gone. Both
-// reach the helper only as notifications, turn/plan/updated and
-// turn/diff/updated (adapters/codex/live.go:95, 131); the thread/resume a
-// restarted helper joins with carries turns and items, and the history
-// replay draws neither from them (appserver.go:259: file change items
-// become tool rows, not changes), and the helper keeps neither under
-// TOGO_HOME/run. A helper that joins a thread after its plan or diff was
-// sent (a reconnect, a Codex restart) shows neither, the same way.
-//
-// Correct: the plan and the changes shown before the restart are shown
-// after it.
-func TestKnownFault_Codex_RestartLosesPlanAndChanges(t *testing.T) {
+// The plan and the changed files of a thread reach the helper only as
+// notifications, turn/plan/updated and turn/diff/updated; the
+// thread/resume a restarted helper joins with carries turns and items,
+// and neither the plan nor the turn's diff is among what a recorded
+// resume holds. The helper keeps what it last saw under TOGO_HOME/run
+// and shows it again when it joins the same thread, so the plan and the
+// changes shown before a restart are shown after it (#159).
+func TestCodexRestartKeepsPlanAndChanges(t *testing.T) {
 	t.Parallel()
+	coverage.Covers(t, "generated", "codex/capability/plan", "codex/capability/changes", "codex/lifecycle/helper_restart")
 	c := codexStart(t, 73, nil)
 	c.joined(t)
 	c.p.Plan = true
@@ -106,8 +102,50 @@ func TestKnownFault_Codex_RestartLosesPlanAndChanges(t *testing.T) {
 	}
 	c.r.Restart()
 	after := support.SettleUntil(c.r, 1)
-	if p, ch := sectionRows(after, harness.SectionPlan), sectionRows(after, harness.SectionChanges); p != 0 || ch != 0 {
-		t.Fatalf("after the restart: %d plan rows, %d changed files: the fault changed or is fixed; check plans and changes across the restarts of TestCodexLongSession", p, ch)
+	if p, ch := sectionRows(after, harness.SectionPlan), sectionRows(after, harness.SectionChanges); p != 3 || ch != 1 {
+		t.Fatalf("after the restart: %d plan rows, %d changed files, want 3 and 1", p, ch)
+	}
+	// A later notice replaces the restored rows and does not add to them.
+	c.add(t, sessiongen.Turn{Say: 20, Tools: 1, Output: 20})
+	later := c.r.SettleUntil(support.Quick, func(st enginetest.State) bool {
+		return support.HasPrompt(2)(st) && !st.Mission.Summary.Working
+	})
+	if p, ch := sectionRows(later, harness.SectionPlan), sectionRows(later, harness.SectionChanges); p != 3 || ch != 1 {
+		t.Fatalf("after the next turn: %d plan rows, %d changed files, want 3 and 1", p, ch)
+	}
+}
+
+// After a restart, a conversation the desk starts with /new does not show
+// the plan or the changed files of the one it left.
+func TestCodexRestartThenNewConversationShowsNoOldPlan(t *testing.T) {
+	t.Parallel()
+	c := codexStart(t, 74, nil)
+	c.joined(t)
+	c.p.Plan = true
+	c.add(t, sessiongen.Turn{Say: 20, Tools: 1, Output: 20})
+	c.r.SettleUntil(support.Quick, func(st enginetest.State) bool {
+		return support.HasPrompt(1)(st) && !st.Mission.Summary.Working
+	})
+	c.r.Restart()
+	restored := support.SettleUntil(c.r, 1)
+	if sectionRows(restored, harness.SectionPlan) != 3 {
+		t.Fatalf("after the restart: %d plan rows, want 3", sectionRows(restored, harness.SectionPlan))
+	}
+	c.p.Plan = false
+	c.add(t, sessiongen.Turn{New: true, Say: 10})
+	fresh := c.r.SettleUntil(support.Quick, func(st enginetest.State) bool {
+		return st.Epoch != restored.Epoch && len(support.Items(st, isPrompt)) == 1 && !st.Mission.Summary.Working
+	})
+	if p, ch := sectionRows(fresh, harness.SectionPlan), sectionRows(fresh, harness.SectionChanges); p != 0 || ch != 0 {
+		t.Fatalf("the new conversation shows %d plan rows and %d changed files of the old one", p, ch)
+	}
+	// Another restart brings back nothing of the old conversation either.
+	c.r.Restart()
+	again := c.r.SettleUntil(support.Quick, func(st enginetest.State) bool {
+		return len(support.Items(st, isPrompt)) == 1 && !st.Mission.Summary.Working
+	})
+	if p, ch := sectionRows(again, harness.SectionPlan), sectionRows(again, harness.SectionChanges); p != 0 || ch != 0 {
+		t.Fatalf("after a second restart: %d plan rows, %d changed files of the old conversation", p, ch)
 	}
 }
 
