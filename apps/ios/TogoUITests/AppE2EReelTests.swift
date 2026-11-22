@@ -81,6 +81,20 @@ import XCTest
         }
     }
 
+    func testComposerShowsTheModelName() throws {
+        let app = try openSeededChat(named: "Composer model")
+        let model = ProcessInfo.processInfo.environment["TOGO_E2E_EXPECT_MODEL"] ?? "standin/standin-1"
+        let name = try XCTUnwrap(model.split(separator: "/").last.map(String.init))
+        let chip = app.buttons["composer.state"].firstMatch
+        waitFor(chip, "the name in the composer chip",
+                condition: NSPredicate(format: "value BEGINSWITH %@ AND NOT (value CONTAINS %@)", name, model))
+        captureStep("Complete model name and mode", in: app)
+        holdForRecording()
+        chip.tap()
+        captureStep("Model selection from the composer", in: app)
+        holdForRecording()
+    }
+
     func testReadWhileItStreams() throws {
         try recordReading(reduceMotion: false)
     }

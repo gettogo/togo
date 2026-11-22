@@ -54,6 +54,14 @@ import TogoKit
         #expect(title == "Sonnet · low · Plan")
     }
 
+    @Test func theChipShowsTheModelNameAndTheMenuKeepsItsProvider() throws {
+        let rows = StateChip.rows(screens: screens, commands: [], modes: modes, hasMode: true)
+        let model = try #require(rows.first { $0.id == "model" })
+        let status = status(model: "openrouter/anthropic/claude-haiku-4.5")
+        #expect(StateChip.title(rows: rows, status: status, modeLabel: "Plan", describing: false) == "claude-haiku-4.5 · Plan")
+        #expect(StateChip.value(model, status: status, modeLabel: nil) == "openrouter/anthropic/claude-haiku-4.5")
+    }
+
     @Test func withoutAStatusTheHelpersMarkedChoiceShows() {
         let rows = StateChip.rows(screens: screens, commands: commands, modes: modes, hasMode: true)
         #expect(StateChip.title(rows: rows, status: nil, modeLabel: "Manual", describing: false) == "Opus · high · Manual")

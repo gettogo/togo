@@ -69,24 +69,35 @@ enum StateChip {
 
     /// A row's current value in words: the reported one, matched to a choice's label when it
     /// is one, else the choice the helper marked.
-    static func value(_ row: Row, status: HarnessStatus?, modeLabel: String?) -> String? {
+    static func value(_ row: Row, status: HarnessStatus?, modeLabel: String?, compactModel: Bool = false) -> String? {
+        let value: String?
         switch row.control {
         case .mode:
             return modeLabel
         case .choices(let choices, _):
             let reported = self.reported(row, status: status)
-            if let match = CommandKind.current(choices, reported: reported) { return match.label }
-            return reported.flatMap { $0.isEmpty ? nil : $0 }
+            let match = CommandKind.current(choices, reported: reported)
+            if let match, match.label != match.id {
+                return match.label
+            }
+            value = match?.label ?? reported
         case .screen:
-            return reported(row, status: status).flatMap { $0.isEmpty ? nil : $0 }
+            value = reported(row, status: status)
         }
+        guard let value, !value.isEmpty else { return nil }
+        let key = "\(row.id) \(row.title)".lowercased()
+        guard compactModel, key.contains("model"), !key.contains("effort"),
+              !value.contains(where: \.isWhitespace), let slash = value.lastIndex(of: "/"),
+              value.first != "/" else { return value }
+        let name = value[value.index(after: slash)...]
+        return name.isEmpty ? value : String(name)
     }
 
     /// "Opus · high · Manual": the values the harness reports, in row order. nil while the
     /// session is still being described (a neutral placeholder shows) or when nothing is known.
     static func title(rows: [Row], status: HarnessStatus?, modeLabel: String?, describing: Bool) -> String? {
         guard !describing else { return nil }
-        let parts = rows.compactMap { value($0, status: status, modeLabel: modeLabel) }
+        let parts = rows.compactMap { value($0, status: status, modeLabel: modeLabel, compactModel: true) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -110,9 +121,8 @@ struct SessionStateChip: View {
             Label {
                 if let title {
                     Text(title)
-                        // One line (ComposerChipStyle's limit), cut in the middle: a long model id
-                        // keeps its start and the mode after it. trunc-ok: the menu rows show both in full.
-                        .truncationMode(.middle)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         // motion: state change — the words morph in place when the harness reports a new value.
                         .contentTransition(reduceMotion ? .opacity : .interpolate)
                         .animation(Motion.animation(.respond, reduce: reduceMotion), value: title)

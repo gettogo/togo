@@ -137,7 +137,7 @@ struct ComposerChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            // trunc-ok: chips are icons, or the state chip, which cuts a long title in the middle
+            // The state chip sets its own line limit for a long model name.
             .foregroundStyle(prominent ? Color.togoInk : Color.togoSnow)
             .lineLimit(1)
             .padding(.horizontal, 12)
