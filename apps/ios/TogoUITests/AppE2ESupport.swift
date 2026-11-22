@@ -62,6 +62,8 @@ struct AppE2EControl {
 
     struct Session: Decodable { let id: String }
 
+    private struct SessionList: Decodable { let sessions: [Session] }
+
     struct AgentAnswer: Decodable, Equatable {
         let kind: String
         let prompt: String
@@ -109,6 +111,11 @@ struct AppE2EControl {
 
     func restartHelper() throws {
         try checkAcknowledgement("helper/restart", body: Data("{}".utf8))
+    }
+
+    func sessions() throws -> [Session] {
+        let result: SessionList = try send("sessions")
+        return result.sessions
     }
 
     private func checkAcknowledgement(_ path: String, body: Data? = nil) throws {

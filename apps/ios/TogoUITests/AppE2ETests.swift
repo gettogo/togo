@@ -135,7 +135,12 @@ import XCTest
         waitFor(prompt, "the first prompt")
         waitForReply("Echo: " + first, in: app)
 
+        // The restart response follows a successful hello. Read the new daemon's
+        // session list because the app can still be showing its cached roster.
         try control.restartHelper()
+        let sessions = try control.sessions()
+        XCTAssertTrue(sessions.contains { $0.id == session.id },
+                      "The restarted helper did not list the original OMP session")
         waitFor(prompt, "the first prompt after restart")
         waitFor(chatRow("chat.assistant", containing: "Echo: " + first, in: app), "the first reply after restart")
         captureStep("The open chat kept the first turn", in: app)
