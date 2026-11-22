@@ -189,3 +189,26 @@ func TestPastMessagesOfAnotherConversationAreDropped(t *testing.T) {
 		t.Errorf("%d turns of the past are kept after the move", n)
 	}
 }
+
+// A prompt typed while the past is being read is in the past and also comes
+// live (the engine holds the live records and maps them after the past): its
+// message.updated still starts the turn, so the session shows as working.
+func TestAPromptInThePastAndLiveStartsItsTurn(t *testing.T) {
+	f := pastFixtures[0]
+	m := NewEvents(harness.Env{Cwd: "/home/user/proj"})
+	mapAll(m, messagesRecords(t, f.file, f.conv))
+	b, _ := json.Marshal(map[string]any{"type": "message.updated", "properties": map[string]any{"sessionID": f.conv,
+		"info": map[string]any{"id": "msg_201148262001OYWXI7wXTvTHHI", "role": "user", "sessionID": f.conv, "time": map[string]any{"created": 1795314451043}}}})
+	items, _ := m.Map(harness.Record{Source: "events", At: time.Now(), Data: b})
+	if len(items) != 1 || items[0].Turn == nil || items[0].Turn.State != harness.StateRunning || m.State()["working"] != "true" {
+		t.Errorf("the live prompt gave %+v, working=%s", items, m.State()["working"])
+	}
+	// A later update of a finished prompt (it carries a summary) starts nothing.
+	m2 := NewEvents(harness.Env{Cwd: "/home/user/proj"})
+	mapAll(m2, messagesRecords(t, f.file, f.conv))
+	b, _ = json.Marshal(map[string]any{"type": "message.updated", "properties": map[string]any{"sessionID": f.conv,
+		"info": map[string]any{"id": "msg_201148262001OYWXI7wXTvTHHI", "role": "user", "sessionID": f.conv, "summary": map[string]any{"diffs": []any{}}, "time": map[string]any{"created": 1795314451043}}}})
+	if items, _ := m2.Map(harness.Record{Source: "events", At: time.Now(), Data: b}); len(items) != 0 || m2.State()["working"] != "false" {
+		t.Errorf("a finished prompt's update gave %+v, working=%s", items, m2.State()["working"])
+	}
+}

@@ -95,8 +95,10 @@ func (e *Events) pastPrompt(id, agent string, at time.Time, parts []json.RawMess
 	if agent != "" {
 		e.state["mode"] = agent
 	}
-	// A later update of this prompt is not a new one.
-	e.closeTurn(id)
+	// The stream's own message.updated for this prompt may still come (a
+	// prompt typed while the past was being read) and starts the running
+	// turn: the past does not close it. The updates a finished prompt gets
+	// later carry a summary and start nothing while the agent is idle.
 	tu := e.newPast(id, at)
 	return append([]harness.Item{e.pastTurnItem(id, tu)}, e.pastParts(id, at, parts)...), nil
 }
