@@ -17,7 +17,7 @@
 #                    For a viewing copy, run scripts/e2e-app-viewing-clip.py
 #                    <results> 'AppE2ETests/testName()'.
 #   IOS_E2E_RECORD_IDLE  set to 1 to wait for the one-minute load to fall below 4
-#                        before starting the recorder
+#                        before starting the recorder with its native HEVC codec
 #   IOS_E2E_REAL_AGENT  set to opencode to run the real OpenCode (2.x, found on PATH)
 #                    instead of its stand-in, with a cheap OpenRouter model, for
 #                    recorded demonstration runs. OPENROUTER_API_KEY must be in the
@@ -65,6 +65,7 @@ command -v tmux >/dev/null || { echo "e2e-app: tmux is needed for the staged hel
 tmux_version=$(tmux -V)
 export TEST_RUNNER_TOGO_E2E_TMUX_VERSION="$tmux_version"
 export TEST_RUNNER_TOGO_E2E_RECORD="${IOS_E2E_RECORD:-0}"
+export TEST_RUNNER_TOGO_E2E_REAL_AGENT="${IOS_E2E_REAL_AGENT:-}"
 
 echo "e2e-app: building the helper, the test host and the stand-in agent"
 (cd "$root/helper" && go build -o "$work/togo" ./cmd/togo \
@@ -85,6 +86,7 @@ if [ -n "${IOS_E2E_REAL_AGENT:-}" ]; then
 fi
 "$work/togo-e2e-host" "${host_args[@]}" >"$work/host.out" 2>"$work/host.log" &
 host_pid=$!
+unset OPENROUTER_API_KEY
 for _ in $(seq 1 300); do
   [ -s "$work/ready.json" ] && break
   kill -0 "$host_pid" 2>/dev/null || { echo "e2e-app: the test host exited:" >&2; cat "$work/host.log" >&2; exit 1; }
@@ -139,7 +141,9 @@ for devices in json.load(sys.stdin)["devices"].values():
 sys.exit(1)' "$name")
     if [ -n "$udid" ]; then
       xcrun simctl bootstatus "$udid" -b >/dev/null
+      codec=h264
       if [ "${IOS_E2E_RECORD_IDLE:-}" = "1" ]; then
+        codec=hevc
         while :; do
           load=$(LC_ALL=C uptime)
           echo "e2e-app: $load"
@@ -149,7 +153,7 @@ sys.exit(1)' "$name")
           sleep 5
         done
       fi
-      xcrun simctl io "$udid" recordVideo --codec h264 --force "$results/recording.mp4" >/dev/null 2>&1 &
+      xcrun simctl io "$udid" recordVideo --codec "$codec" --force "$results/recording.mp4" >/dev/null 2>&1 &
       rec_pid=$!
     else
       echo "e2e-app: no simulator named \"$name\" to record" >&2

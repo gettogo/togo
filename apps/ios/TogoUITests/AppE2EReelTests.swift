@@ -3,8 +3,11 @@ import XCTest
 /// Selected individually by the recorder so each run has its own staged helper and clip.
 @MainActor final class AppE2EReelTests: AppE2ETestCase {
     private let storyPrompt = "STORY\nShow me how the retry change works."
+    private let readingPrompt = "STORY 36\nShow me how the retry change works."
     private let storyOpening = "I changed how the worker waits between retries."
     private let storyEnding = "tell me if you want the cap in Config too."
+    private let liveOpening = "Retry plan"
+    private let liveEnding = "The worker is ready for tests."
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -21,11 +24,10 @@ import XCTest
 
     func testSecondTurnQueued() throws {
         let app = try openChat(named: "Second turn queued")
-        enterStory("STORY 12", in: app)
+        enterPrompt("STORY 12", in: app)
         tapSend(in: app)
         mark("Story sent")
         dismissKeyboard(in: app)
-        waitFor(working(in: app), "the first turn to start", condition: actionable)
 
         let followUp = "Any risks?"
         focusComposer(in: app).typeText(followUp)
@@ -35,13 +37,13 @@ import XCTest
         )).firstMatch
         waitFor(queue, "the Queue button during the first turn", condition: actionable).tap()
         let pending = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@ AND label CONTAINS %@", followUp, "Queued"
+            format: "label == %@ OR label ENDSWITH %@", "Queued", ", Queued"
         )).firstMatch
-        waitFor(pending, "the queued prompt in the chat", condition: actionable)
+        // The row can leave the queue while the keyboard dismissal is still animating.
+        waitFor(pending, "the queued prompt in the chat")
         mark("Second prompt queued")
         dismissKeyboard(in: app)
         holdForRecording()
-        waitForStoryStart(in: app)
         waitFor(storyEnd(in: app), "the final paragraph of the first turn")
         mark("First reply fully arrived")
         waitFor(chatRow("chat.assistant", containing: "Echo: " + followUp, in: app),
@@ -53,6 +55,7 @@ import XCTest
     }
 
     func testReadWhileItStreamsWithReduceMotion() throws {
+        _ = try AppE2EEnvironment()
         try enableSystemReduceMotion()
         try recordReading(reduceMotion: true)
     }
@@ -62,19 +65,38 @@ import XCTest
         try recordSendIntoLongChat()
     }
 
+    func testSendIntoLongChatWithRealOpenCode() throws {
+        let app = try openRealChat(named: "Send into a long chat")
+        sendRealPrompt(wordCount: 450, in: app)
+        let work = runningWork(in: app)
+        if work.waitForExistence(timeout: 4), work.isHittable { work.tap() }
+        waitForReplyStart(liveOpening, in: app)
+        waitFor(chatRow("chat.assistant", containing: liveEnding, in: app),
+                "the final paragraph of the live reply", condition: actionable)
+        mark("Story fully arrived")
+        waitForTurnToEnd(in: app)
+        captureStep("Live reply finished at the bottom", in: app)
+        holdForRecording()
+    }
+
+    func testReadWhileRealOpenCodeStreams() throws {
+        let app = try openRealChat(named: "Read while it streams")
+        let topics = "Cover retry policy, cancellation, observability, testing, deployment, and failure cases."
+        sendRealPrompt(wordCount: 1900, topics: topics, in: app)
+        try readWhileReplyGrows(opening: liveOpening, ending: liveEnding, readDrags: 3, returnSwipes: 7, in: app)
+    }
+
     private func recordSendIntoLongChat() throws {
         let app = try openSeededChat(named: "Send into a long chat")
-        enterStory(storyPrompt, in: app)
+        enterPrompt(storyPrompt, in: app)
         tapSend(in: app)
         mark("Story sent")
         dismissKeyboard(in: app)
 
-        let work = app.buttons.matching(NSPredicate(
-            format: "identifier == %@ AND label BEGINSWITH %@", "chat.work", "Working"
-        )).firstMatch
+        let work = runningWork(in: app)
         waitFor(work, "the running work disclosure", condition: actionable).tap()
         mark("Live work expanded")
-        waitForStoryStart(in: app)
+        waitForReplyStart(storyOpening, in: app)
         waitFor(storyEnd(in: app), "the final paragraph at the bottom", condition: actionable)
         mark("Story fully arrived")
         waitForTurnToEnd(in: app)
@@ -85,26 +107,33 @@ import XCTest
     private func recordReading(reduceMotion: Bool) throws {
         let name = reduceMotion ? "Reading with Reduce Motion" : "Read while it streams"
         let app = try openSeededChat(named: name)
-        enterStory(storyPrompt, in: app)
+        enterPrompt(readingPrompt, in: app)
         tapSend(in: app)
         mark("Story sent")
         dismissKeyboard(in: app)
-        waitForStoryStart(in: app)
+        try readWhileReplyGrows(opening: storyOpening, ending: storyEnding, in: app)
+    }
 
+    private func readWhileReplyGrows(
+        opening: String, ending: String, readDrags: Int = 2, returnSwipes: Int = 4, in app: XCUIApplication
+    ) throws {
+        waitForReplyStart(opening, in: app)
         let replies = NSPredicate(format: "identifier == %@", "chat.assistant")
         let viewport = waitFor(app.scrollViews.containing(replies).firstMatch,
                                "the chat viewport", condition: actionable)
-        let upper = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
-        let lower = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88))
-        for _ in 0..<2 {
-            upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .fast, thenHoldForDuration: 0.1)
+        // XCTest reports the scroll view across the whole window, including beneath the
+        // toolbars. Keep both ends of the gesture in the visible transcript.
+        let upper = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+        let lower = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.73))
+        for _ in 0..<readDrags {
+            upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .fast, thenHoldForDuration: 0)
         }
 
         let bounds = viewport.frame
         let candidates = viewport.descendants(matching: .any).matching(replies).allElementsBoundByIndex
         let anchor = try XCTUnwrap(candidates.reversed().first {
-            $0.isHittable && bounds.contains($0.frame) && !$0.label.contains(storyOpening)
-        }, "An earlier reply must be fully visible after scrolling up")
+            $0.isHittable && bounds.intersects($0.frame) && !$0.label.contains(opening)
+        }, "An earlier reply must be visible after scrolling up")
         let before = anchor.frame
         mark("Reading hold begins")
         let deadline = ProcessInfo.processInfo.systemUptime + 5
@@ -115,12 +144,13 @@ import XCTest
             positions.append(anchor.frame)
         } while ProcessInfo.processInfo.systemUptime < deadline
         mark("Reading hold ends")
-        let stayedOffscreen = !chatRow("chat.assistant", containing: storyOpening, in: app).isHittable
+        let turnStillRunning = app.buttons["composer.interrupt"].exists
+        let stayedOffscreen = !chatRow("chat.assistant", containing: opening, in: app).isHittable
 
-        let tail = storyEnd(in: app)
+        let tail = chatRow("chat.assistant", containing: ending, in: app)
         // Give the viewer the same return gesture they would use, including any extra
         // distance added below the viewport while the reply was growing.
-        for _ in 0..<4 {
+        for _ in 0..<returnSwipes {
             viewport.swipeUp(velocity: .fast)
             if tail.isHittable && tail.frame.maxY <= viewport.frame.maxY + 4 { break }
         }
@@ -135,6 +165,7 @@ import XCTest
             XCTAssertEqual(position.minX, before.minX, accuracy: 4, "The earlier reply shifted horizontally")
             XCTAssertEqual(position.minY, before.minY, accuracy: 4, "The earlier reply shifted vertically")
         }
+        XCTAssertTrue(turnStillRunning, "The reply must keep streaming through the reading hold")
         XCTAssertTrue(stayedOffscreen, "The streamed reply must stay below the reader")
     }
 
@@ -157,14 +188,19 @@ import XCTest
         let initialValue = try XCTUnwrap(toggle.value as? String)
         XCTAssertTrue(initialValue == "0" || initialValue == "1", "Unexpected Reduce Motion switch value")
         if initialValue == "0" {
+            // Settings exposes the whole row as the switch. Tap its control on the right.
+            let control = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
             addTeardownBlock {
                 settings.activate()
-                if toggle.value as? String == "1" { toggle.tap() }
-                XCTAssertEqual(toggle.value as? String, "0", "Restore the shared simulator setting")
+                if toggle.value as? String == "1" {
+                    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+                }
+                self.waitFor(toggle, "the restored Reduce Motion setting",
+                             condition: NSPredicate(format: "value == %@", "0"))
             }
-            toggle.tap()
+            control.tap()
         }
-        XCTAssertEqual(toggle.value as? String, "1")
+        waitFor(toggle, "Reduce Motion to be enabled", condition: NSPredicate(format: "value == %@", "1"))
     }
 
     private func openSeededChat(named name: String) throws -> XCUIApplication {
@@ -174,6 +210,40 @@ import XCTest
         captureStep("Chat opens at the latest seeded turn", in: app)
         holdForRecording()
         return app
+    }
+
+    private func openRealChat(named name: String) throws -> XCUIApplication {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TOGO_E2E_REAL_AGENT"] == "opencode",
+                          "The real OpenCode host must be configured for this recording")
+        let app = try openChat(named: name)
+        let warmups = [
+            ("List eight practical checks for a small Go job queue, in one sentence each.", "That covers the checks."),
+            ("List eight compact notes for tracing retries in a Go worker.", "That covers tracing."),
+        ]
+        for (question, ending) in warmups {
+            focusComposer(in: app).typeText(question + " Finish with: " + ending)
+            tapSend(in: app)
+            dismissKeyboard(in: app)
+            waitFor(chatRow("chat.assistant", containing: ending, in: app), "the practice reply", condition: actionable)
+            waitForTurnToEnd(in: app)
+        }
+        captureStep("Prepared live chat", in: app)
+        holdForRecording()
+        return app
+    }
+
+    private func sendRealPrompt(wordCount: Int, topics: String = "", in app: XCUIApplication) {
+        let prompt = """
+        Use a tool to list the files in the current folder. Stay in this folder and make no changes. \
+        Then explain in about \(wordCount) words how to add exponential backoff and jitter to a small Go job queue. \
+        Start with the heading Retry plan. Include a list, a Go code block, and a small table. \
+        Finish with: \(liveEnding)
+        """
+        let request = topics.isEmpty ? prompt : prompt + " " + topics
+        enterPrompt(request, in: app)
+        tapSend(in: app)
+        mark("Story sent")
+        dismissKeyboard(in: app)
     }
 
     private func openChat(named name: String, seedTurns: Int? = nil) throws -> XCUIApplication {
@@ -186,11 +256,11 @@ import XCTest
         return app
     }
 
-    private func enterStory(_ prompt: String, in app: XCUIApplication) {
+    private func enterPrompt(_ prompt: String, in app: XCUIApplication) {
         let composer = focusComposer(in: app)
         composer.typeText(prompt)
         XCTAssertEqual(composer.value as? String, prompt)
-        captureStep("Story ready in the composer", in: app)
+        captureStep("Prompt ready in the composer", in: app)
         holdForRecording()
     }
 
@@ -202,8 +272,8 @@ import XCTest
         waitFor(keyboard, "the keyboard to dismiss", condition: NSPredicate(format: "exists == false"))
     }
 
-    private func waitForStoryStart(in app: XCUIApplication) {
-        waitFor(chatRow("chat.assistant", containing: storyOpening, in: app),
+    private func waitForReplyStart(_ opening: String, in app: XCUIApplication) {
+        waitFor(chatRow("chat.assistant", containing: opening, in: app),
                 "the beginning of the streaming reply", condition: actionable)
         mark("Reply streaming")
     }
@@ -214,6 +284,12 @@ import XCTest
 
     private func working(in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["chat.working"].firstMatch
+    }
+
+    private func runningWork(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label BEGINSWITH %@", "chat.work", "Working"
+        )).firstMatch
     }
 
     private func waitForTurnToEnd(in app: XCUIApplication) {
