@@ -1,0 +1,27 @@
+{
+  "data": {
+    "id": "ses_dfe75890affeSjUmKQbLI1s6E7",
+    "projectID": "global",
+    "cost": 0.00163832,
+    "tokens": {
+      "input": 13248,
+      "output": 198,
+      "reasoning": 588,
+      "cache": {
+        "read": 26368,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1795322181441,
+      "updated": 1795322218839,
+      "busy": 1795322218266,
+      "idle": 1795322207343
+    },
+    "title": "note.txt one-word report",
+    "location": {
+      "directory": "/home/user/proj"
+    }
+  }
+}

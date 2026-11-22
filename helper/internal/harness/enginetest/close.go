@@ -120,12 +120,17 @@ func ownChildren(dirs []string) []int {
 	return pids
 }
 
-// engineStarted records that an engine is running.
-func engineStarted() {
+// engineStarted records that an engine is running. before is the count of
+// engine goroutines taken before the engine was built: one taken after it
+// would include the goroutines the engine already started (engine.New's
+// sweep, a restored session's feeds), and the drain in engineStopped would
+// then stop waiting while that many were still on their way out, such as
+// a feed whose watcher is still being closed.
+func engineStarted(before int) {
 	baseMu.Lock()
 	defer baseMu.Unlock()
 	if openEngines.Add(1) == 1 {
-		baseline = len(Goroutines())
+		baseline = before
 	}
 }
 

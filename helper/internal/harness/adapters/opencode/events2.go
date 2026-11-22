@@ -41,17 +41,17 @@ type Events2 struct {
 	turnOf      map[string]string // session -> its running turn
 	inbox       map[string]string // undelivered user prompt per session
 	open        map[string]harness.Item
-	prompts     []prompt2       // the main session's prompts, in order (revert2.go)
-	undo        *undo2          // the staged undo the chat shows a notice for
-	redone      string          // id of the last revert.cleared event
-	shells      map[string]bool // background shells shown as rows (shells2.go)
-	shellsEnded []string        // shells that ended with no row, newest last
-	pastTurn    string          // turn of the past message being mapped (history2.go)
-	loc         located         // the followed conversation's folder (needs2.go)
-	flagMain    bool            // main comes from the launch flag alone (history2.go)
-	kids        childSet        // every session reported with a parent (children.go)
-	ctx         contextState    // how full the context window is (context2.go)
-	stepModel   stepModel2      // the main session's running step and its model (context2.go)
+	prompts     []prompt2         // the main session's prompts, in order (revert2.go)
+	undo        *undo2            // the staged undo the chat shows a notice for
+	redone      string            // id of the last revert.cleared event
+	shells      map[string]bool   // background shells shown as rows (shells2.go)
+	shellsEnded []string          // shells that ended with no row, newest last
+	pasts       map[string]*past2 // where the past of each session stands (history2.go)
+	loc         located           // the followed conversation's folder (needs2.go)
+	flagMain    bool              // main comes from the launch flag alone (history2.go)
+	kids        childSet          // every session reported with a parent (children.go)
+	ctx         contextState      // how full the context window is (context2.go)
+	stepModel   stepModel2        // the main session's running step and its model (context2.go)
 }
 
 // NewEvents2 returns a 2.x mapper for one session.
@@ -197,6 +197,16 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		defer e.locate("", ev.Location)
 		return e.pastMessage(ev.Conversation, ev.Data)
 	}
+	if ev.Type == historyInfo {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.pastSession(ev.Conversation, ev.Data)
+	}
+	if ev.Type == historyChild {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.pastChild(ev.Conversation, ev.Data)
+	}
 	var d ev2
 	if len(ev.Data) > 0 && json.Unmarshal(ev.Data, &d) != nil {
 		return nil, nil
@@ -335,6 +345,7 @@ func (e *Events2) setMain(id string) {
 			delete(e.state, "turn")
 			e.lost = false
 		}
+		e.pasts = nil
 		e.ctx.reset()
 		e.stepModel = stepModel2{}
 		e.forgetUndo()
@@ -414,30 +425,6 @@ func (e *Events2) enqueued(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 	}
 	x := textItem(d.InboxID, turn, e.parent(d.SessionID), harness.KindUser, at, d.Item.Payload.Text, false)
 	return append(e.prompted(d, at), x), nil
-}
-
-// started opens a turn, named after the prompt that started it (an item
-// id of its own: "turn-" and the prompt's).
-func (e *Events2) started(evID string, d ev2, at time.Time) ([]harness.Item, []harness.Op) {
-	if !e.follows(d.SessionID) {
-		if e.main != "" || d.SessionID == "" || e.kids.has(d.SessionID) {
-			return nil, nil
-		}
-		e.setMain(d.SessionID)
-	}
-	id := e.inbox[d.SessionID]
-	delete(e.inbox, d.SessionID)
-	if id == "" {
-		id = "turn-" + evID
-	}
-	tu := &turn{session: d.SessionID, started: at, state: harness.StateRunning, steps: map[string]bool{}, files: map[string]bool{}}
-	e.turns[id] = tu
-	e.turnOf[d.SessionID] = id
-	if d.SessionID == e.main {
-		e.state["turn"] = id
-		e.state["working"], e.state["idle"] = "true", "false"
-	}
-	return []harness.Item{e.turnItem(id, tu, nil)}, nil
 }
 
 func (e *Events2) turnFor(sess string) string {

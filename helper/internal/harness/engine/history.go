@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
-	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 	"github.com/gettogo/togo/helper/internal/session"
 )
@@ -162,6 +161,9 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	}
 	if err == nil && !moved {
 		e.refreshMissionSources(s)
+		if s.ad.Feeds[feed].History.Children != nil {
+			go e.hydrateChildren(s, mapper, feed, conv, gen)
+		}
 	}
 }
 
@@ -200,13 +202,6 @@ const (
 // after a read that failed outright.
 const historyRetries = 3
 
-// An unpaged route whose answer is too large is asked again with half the
-// limit, at most historyShrinks times and down to historyFloor.
-const (
-	historyShrinks = 6
-	historyFloor   = 5
-)
-
 // olderLoaded replaces the line below once a later read brought the past.
 const olderLoaded = "Earlier messages loaded."
 
@@ -221,26 +216,8 @@ const olderInTerminal = "Earlier messages are not shown here. Open the terminal 
 // records exist that were not read; what was read is still returned. Only
 // a first page that cannot be read is an error.
 func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv string) (events []json.RawMessage, partial bool, err error) {
-	r, ok := harness.LookupRunner(spec.KindHTTP)
-	if !ok {
-		return nil, false, errors.New("no http runner")
-	}
 	first := strings.ReplaceAll(h.Path, "{{.conversation}}", conv)
-	fetch := func(path string) (any, int, error) {
-		raw, err := json.Marshal(spec.HTTP{Method: "GET", Path: path})
-		if err != nil {
-			return nil, 0, err
-		}
-		out, err := r.Fetch(ctx, harness.SourceSpec{Name: "history", Kind: spec.KindHTTP, Raw: raw}, s.env)
-		if err != nil {
-			return nil, 0, err
-		}
-		v, err := decode(out)
-		if err != nil {
-			return nil, 0, errors.New("history is not JSON")
-		}
-		return v, len(out), nil
-	}
+	fetch := func(path string, limit int) (any, int, error) { return fetchHistory(ctx, s, path, limit) }
 	paged := h.Page != nil && h.Page.Cursor != "" && h.Page.Param != ""
 	listOf := func(v any) ([]any, error) {
 		if h.Items != "" {
@@ -257,25 +234,19 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		}
 		return list, nil
 	}
-	answer, size, err := fetch(first)
-	shrunk := false
-	// A route that cannot be paged is asked for its newest `limit`
-	// records, and its answer may pass what one read takes (long tool
-	// outputs). Ask again for half as many, a bounded number of times: the
-	// newest records that fit are shown and the chat says the rest is not.
-	if paged := h.Page != nil && h.Page.Cursor != "" && h.Page.Param != ""; err != nil && !paged && h.Full > 0 && errors.Is(err, httpsrc.ErrTooLarge) {
-		limit := h.Full
-		for try := 0; try < historyShrinks && err != nil && errors.Is(err, httpsrc.ErrTooLarge) && limit/2 >= historyFloor; try++ {
-			limit /= 2
-			if path, ok := withLimit(first, limit); ok {
-				answer, size, err = fetch(path)
-				shrunk = true
-			}
-		}
-		if err == nil {
-			e.cfg.Logf("harness: %s: the conversation's messages passed the read limit; the newest %d are shown", s.ad.Adapter.Adapter, limit)
-		}
+	// A route that is asked for its newest `limit` records may answer more
+	// than one read takes (long tool outputs). The request is repeated with
+	// half the limit, a bounded number of times: the newest records that
+	// fit are shown, older ones follow by the route's cursor where it has
+	// one, and the chat says when some are left out.
+	startLimit := h.Full
+	if paged {
+		startLimit = pathLimit(first)
 	}
+	shrinking := func(path string) (any, int, string, bool, error) {
+		return e.fetchShrinking(s, fetch, path, startLimit)
+	}
+	answer, size, first, shrunk, err := shrinking(first)
 	if err != nil {
 		return nil, false, err
 	}
@@ -317,9 +288,15 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 			if !ok {
 				break
 			}
-			older, n, err := fetch(next)
+			older, n, nextFirst, again, err := shrinking(next)
 			if err != nil || size+n > historyBytesMax {
 				break
+			}
+			if again {
+				// The pages after this one are asked for as small.
+				if p, ok := withLimit(first, pathLimit(nextFirst)); ok {
+					first = p
+				}
 			}
 			olderList, err := listOf(older)
 			if err != nil {
@@ -341,6 +318,7 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		list, partial = list[len(list)-maxHistory:], true
 	}
 	events = make([]json.RawMessage, 0, len(list))
+	dropped := 0
 	seenRecord := map[string]bool{}
 	for _, el := range list {
 		var rec any = el
@@ -351,6 +329,11 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		if err != nil {
 			continue
 		}
+		if len(b) > historyRecordMax {
+			// Too long to keep: left out, and the chat says the past is not whole.
+			dropped++
+			continue
+		}
 		// Pages that overlap list a record twice: it is replayed once.
 		if key := string(b); seenRecord[key] {
 			continue
@@ -358,6 +341,13 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 			seenRecord[key] = true
 		}
 		events = append(events, b)
+	}
+	if dropped > 0 {
+		partial = true
+		e.cfg.Logf("harness: %s: %d messages of the conversation were too long to show and are left out", s.ad.Adapter.Adapter, dropped)
+	}
+	if h.Settle != nil {
+		events = append(events, e.readSettle(ctx, s, h.Settle, conv)...)
 	}
 	return events, partial, nil
 }

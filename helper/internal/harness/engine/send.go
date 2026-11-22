@@ -96,7 +96,7 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	s.pendPhoneLocked(id, req.Text, images)
 	s.mu.Unlock()
 	if viaAPI {
-		err = e.sendAPI(ctx, s, api, req.Text, req.Images)
+		err = e.sendAPI(ctx, s, api, id, req.Text, req.Images)
 	} else {
 		err = e.typePrompt(ctx, s, req.Text, req.Images)
 	}
@@ -151,12 +151,47 @@ func (e *Engine) sendAction(s *sess) (spec.Action, bool) {
 	return act, ok && !e.sendNotYet(s, act)
 }
 
+// actionSubmit is the action that follows send when the adapter's send only
+// puts the prompt in the agent's input (OpenCode 1.x and Kilo Code, through
+// the terminal's own routes): it submits it.
+const actionSubmit = "send_submit"
+
+// recordWait is how long a prompt sent through the agent's input waits for
+// the agent's own record of it before the send is reported as failed.
+const recordWait = 5 * time.Second
+
+// recordPoll is how often that wait looks for the record.
+const recordPoll = 50 * time.Millisecond
+
+// errNotTaken is the answer to a prompt the agent's record never showed.
+var errNotTaken = &harness.FallbackError{Reason: "source", Detail: "The agent did not confirm the prompt. A dialog may be open in its terminal, or text typed there was sent along with it. Check the terminal before sending it again."}
+
 // sendAPI sends a prompt through the harness API: every path and the text
-// go in the one request.
-func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, text string, images []string) error {
+// go in the one request. Where the adapter has a submit action, the first
+// request only fills the agent's input; the prompt counts as sent when the
+// agent's record of it (note id) arrives, not before.
+func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, id, text string, images []string) error {
 	together := harness.Together(text, images)
 	raw, _ := json.Marshal(together)
-	res, err := e.run(ctx, s, "send", act, map[string]any{"text": together, "value": json.RawMessage(raw), "images": images})
+	if err := e.sendCall(ctx, s, "send", act, map[string]any{"text": together, "value": json.RawMessage(raw), "images": images}); err != nil {
+		return err
+	}
+	submit, ok := s.ad.Actions[actionSubmit]
+	if !ok {
+		return nil
+	}
+	if err := e.sendCall(ctx, s, actionSubmit, submit, nil); err != nil {
+		return err
+	}
+	if !e.awaitRecord(ctx, s, id) {
+		e.cfg.Logf("harness: %s: the agent's record of a sent prompt did not arrive in %v", s.ad.Adapter.Adapter, recordWait)
+		return errNotTaken
+	}
+	return nil
+}
+
+func (e *Engine) sendCall(ctx context.Context, s *sess, name string, act spec.Action, args map[string]any) error {
+	res, err := e.run(ctx, s, name, act, args)
 	if err != nil {
 		return err
 	}
@@ -164,6 +199,29 @@ func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, text str
 		return &harness.FallbackError{Reason: "source", Detail: res.Message}
 	}
 	return nil
+}
+
+// awaitRecord waits up to recordWait for the agent's record of the prompt
+// noted as id (a record with the prompt's own text, in whatever conversation
+// it lands in: the chat follows it there). It reports whether it came.
+func (e *Engine) awaitRecord(ctx context.Context, s *sess, id string) bool {
+	deadline := time.Now().Add(e.scaled(recordWait))
+	for {
+		s.mu.Lock()
+		got := s.matchedLocked(id)
+		s.mu.Unlock()
+		if got {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(e.scaled(recordPoll)):
+		}
+	}
 }
 
 // asking is what holds a prompt back besides a running turn: a question

@@ -103,6 +103,9 @@ func (r *Rig) setupAPI() {
 	// An abort ends the turn and what it waits on: the permission
 	// prompt leaves the screen with it.
 	s.OnAbort = func() { r.Term.CloseDialog(); r.Term.interrupted("api") }
+	if r.Opt.HoldHistory {
+		s.HoldHistory()
+	}
 	r.api = s
 	r.T.Cleanup(s.Stop)
 }

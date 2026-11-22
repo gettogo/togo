@@ -395,10 +395,11 @@ func TestContext2ModelSelectedMidStep(t *testing.T) {
 func TestContext2BadModelKeepsTheMessage(t *testing.T) {
 	env, _, _ := modelsServer(t)
 	m, _ := bareMapper2(env)
-	msg := `{"id":"msg_1","type":"assistant","model":7,"tokens":{"input":10,"output":5},"time":{"created":1794686485970},"content":[{"type":"text","text":"Still here"}]}`
+	msg := `{"id":"msg_1","type":"assistant","model":7,"tokens":{"input":10,"output":5},"time":{"created":1794686485970,"completed":1794686486970},"content":[{"type":"text","text":"Still here"}]}`
 	b, _ := json.Marshal(map[string]any{"type": historyMessage, "conversation": "ses_x", "data": json.RawMessage(msg)})
 	items, ops := m.Map(harness.Record{Source: "events", At: time.Now(), Data: b})
-	if len(items) != 1 || items[0].Assistant == nil || items[0].Assistant.Text != "Still here" || len(ops) != 0 {
+	// The message opens a turn of its own, which the text is in.
+	if len(items) != 2 || items[0].Turn == nil || items[1].Assistant == nil || items[1].Assistant.Text != "Still here" || len(ops) != 0 {
 		t.Fatalf("items %+v, ops %+v", items, ops)
 	}
 }

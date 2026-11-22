@@ -153,8 +153,23 @@ actions:
   show_session:
     http: { method: POST, path: /tui/select-session, body: '{"sessionID": {{.state.harness_session | json}}}' }
     stability: documented
+  # A prompt goes through the terminal's own routes: append-prompt fills the
+  # TUI's input and submit-prompt submits it, in the session the TUI shows
+  # (seen live on OpenCode 1.18.35: after /new at the desk the prompt made and
+  # used the new session). The session API's prompt_async needs a session id,
+  # and nothing reports which session the TUI shows: after /new or a pick at
+  # the desk it went to the session left behind. Both routes answer true even
+  # when a dialog is open and nothing is submitted, and append-prompt adds to
+  # what is typed at the desk, so the helper counts the prompt as sent only
+  # when the agent's record of it, with the prompt's own text, arrives
+  # (engine send.go); the chat follows that record to its conversation.
+  # send.api stays listed so apps do not mirror a typed / line into the
+  # terminal key by key, which skips the helper's send checks.
   send:
-    http: { method: POST, path: '/session/{{.state.harness_session}}/prompt_async', body: '{"parts": [{"type": "text", "text": {{.text | json}}}]}' }
+    http: { method: POST, path: /tui/append-prompt, body: '{"text": {{.text | json}}}' }
+    stability: documented
+  send_submit:
+    http: { method: POST, path: /tui/submit-prompt, body: '{}' }
     stability: documented
   resume:
     http: { method: POST, path: /tui/select-session, body: '{"sessionID": {{.id | json}}}' }

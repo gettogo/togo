@@ -6,8 +6,10 @@ import (
 )
 
 // A prompt on its way when the chat starts over is kept for the agent's
-// record of it in the new conversation, once; a prompt already recorded, a
-// settled one and one noted after the start-over are not.
+// record of it in the new conversation, once, and so is one sent a moment
+// ago whose record has not come (the agent's first event of a conversation
+// can arrive after typing returned); a prompt already recorded, one sent
+// long ago and one noted after the start-over are not.
 func TestStartOverCarriesOnlyPromptsStillOnTheirWay(t *testing.T) {
 	const id = "s_phonemoved1"
 	e, _ := newRecordEngine(t, id)
@@ -15,6 +17,7 @@ func TestStartOverCarriesOnlyPromptsStillOnTheirWay(t *testing.T) {
 	pending := s.pendPhone("on its way", nil)
 	recorded := s.pendPhone("recorded", nil)
 	settled := s.pendPhone("settled", nil)
+	old := s.pendPhone("settled long ago", nil)
 	s.mu.Lock()
 	for i := range s.phone {
 		if s.phone[i].id == recorded {
@@ -22,6 +25,12 @@ func TestStartOverCarriesOnlyPromptsStillOnTheirWay(t *testing.T) {
 		}
 	}
 	s.settlePhoneLocked(settled, true)
+	s.settlePhoneLocked(old, true)
+	for i := range s.phone {
+		if s.phone[i].id == old {
+			s.phone[i].at = s.phone[i].at.Add(-movedWait - time.Second)
+		}
+	}
 	s.startOverLocked("")
 	var kept []string
 	for _, p := range s.phone {
@@ -34,8 +43,8 @@ func TestStartOverCarriesOnlyPromptsStillOnTheirWay(t *testing.T) {
 	s.startOverLocked("")
 	left := len(s.phone)
 	s.mu.Unlock()
-	if len(kept) != 1 || kept[0] != pending {
-		t.Errorf("carried %v, want only %s", kept, pending)
+	if len(kept) != 2 || kept[0] != pending || kept[1] != settled {
+		t.Errorf("carried %v, want %s and %s", kept, pending, settled)
 	}
 	if left != 0 {
 		t.Errorf("%d notes survived a second start-over", left)

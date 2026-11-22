@@ -11,21 +11,6 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 )
 
-// pastOnly drops the violations TestKnownFault_OpenCode2_RestartDropsTurnsAndSubagents
-// stands for: a restarted 2.x chat has no turn or subagent items for what
-// happened before the restart, nor the steps inside the subagents.
-func pastOnly(vs []enginetest.Violation) []enginetest.Violation {
-	var out []enginetest.Violation
-	for _, v := range vs {
-		d := v.Detail
-		if v.Rule == "restart-lost-item" && (strings.HasPrefix(d, "turn-") || strings.HasPrefix(d, "agent-") || strings.Contains(d, "|agent-")) {
-			continue
-		}
-		out = append(out, v)
-	}
-	return out
-}
-
 // TestOpenCode2HelperRestart: the helper restarts at several points of a
 // 2.x session, as `togo update` does while the agent runs: between turns,
 // in the middle of a turn, and stopped for a while as the agent works on.
@@ -53,7 +38,7 @@ func TestOpenCode2HelperRestart(t *testing.T) {
 	s.r.Restart()
 	after := support.SettleUntil(s.r, n)
 	support.CheckEdge(t, "restart between turns", after, s.l)
-	support.Fail(t, "restart between turns", pastOnly(support.Restarted(live, after)))
+	support.Fail(t, "restart between turns", support.Restarted(live, after))
 	if s.r.ServerPort() != port || len(s.api.Posts()) != 0 {
 		t.Errorf("the restart did not find the server again: port %d then %d, calls %+v", port, s.r.ServerPort(), s.api.Posts())
 	}
@@ -79,15 +64,7 @@ func TestOpenCode2HelperRestart(t *testing.T) {
 		_, ok := latestByID(st)[s.l.Truth.Last]
 		return ok && !st.Mission.Summary.Working
 	})
-	// The held prompt is left with no reply in its turn: see
-	// TestKnownFault_OpenCode2_RestartMidTurnLosesTheTurn.
-	var vs []enginetest.Violation
-	for _, v := range enginetest.Without(enginetest.Check(st, enginetest.Facts{Truth: s.l.Truth, Over: true}), support.Known...) {
-		if v.Rule != "prompt-unanswered" {
-			vs = append(vs, v)
-		}
-	}
-	support.Fail(t, "restart mid-turn", vs)
+	support.Fail(t, "restart mid-turn", enginetest.Without(enginetest.Check(st, enginetest.Facts{Truth: s.l.Truth, Over: true}), support.Known...))
 
 	// Down while the agent works: three turns and a shell left running.
 	s.r.Stop()
@@ -107,73 +84,65 @@ func TestOpenCode2HelperRestart(t *testing.T) {
 	again := support.WaitFor(t, s.r, "the same chat after one more restart", func(st enginetest.State) bool {
 		return len(support.UserPrompts(st)) == len(support.UserPrompts(before)) && len(rows(st, harness.SectionBackground)) == 1
 	})
-	support.Fail(t, "restore twice", pastOnly(support.Restarted(before, again)))
+	support.Fail(t, "restore twice", support.Restarted(before, again))
 }
 
-// TestKnownFault_OpenCode2_RestartDropsTurnsAndSubagents: after a helper
-// restart, a 2.x chat shows the prompts, replies, reasoning and tool calls
-// of the past, but none of its turns (their state, time and step count)
-// and none of its subagents, nor what the subagents did.
-//
-// Cause: the past is read from the main conversation's messages route
-// alone, and each message maps to its text and tool items only
-// (adapters/opencode/history2.go:46-112: a user message sets pastTurn and
-// makes no turn item; child sessions' messages are not read). Turn items
-// come only from session.execution.* and agent items from
-// session.created on the live stream (events2.go:349-370, 392-458).
-//
-// Correct: the chat after a restart is the chat before it, turns and
-// subagents included (rule 2: the helper restarts, plan for it); the
-// turns could be rebuilt from the user and idle messages, the subagents
-// from the children route and their own messages.
-func TestKnownFault_OpenCode2_RestartDropsTurnsAndSubagents(t *testing.T) {
+// TestOpenCode2RestartKeepsTurnsAndSubagents: after a helper restart, a 2.x
+// chat shows the turns and the subagents of the past, and what the
+// subagents did, as it did before the restart (#160). The turns are
+// rebuilt from the messages route (a prompt opens one, the idle marker
+// ends it) and the subagents from the child sessions route and their own
+// messages.
+func TestOpenCode2RestartKeepsTurnsAndSubagents(t *testing.T) {
 	t.Parallel()
 	s := oc2Start(t, 62, nil, sessiongen.Turn{Say: 40, Tools: 1}, sessiongen.Turn{Say: 30, Agents: &sessiongen.Batch{Size: 2, Steps: 1}})
 	live := support.SettleUntil(s.r, 2)
-	count := func(st enginetest.State) (turns, agents, inChild int) {
+	count := func(st enginetest.State) (turns, agents, inChild, childTurns int, working bool) {
 		for _, it := range latestByID(st) {
 			switch {
 			case it.Turn != nil && it.Parent == "":
 				turns++
 			case it.Agent != nil:
 				agents++
+			case it.Turn != nil && strings.HasPrefix(it.Parent, "agent-"):
+				childTurns++
 			case strings.HasPrefix(it.Parent, "agent-"):
 				inChild++
 			}
 		}
-		return
+		return turns, agents, inChild, childTurns, st.Mission.Summary.Working
 	}
-	t1, a1, c1 := count(live)
-	if t1 != 2 || a1 != 2 || c1 == 0 {
+	t1, a1, c1, k1, _ := count(live)
+	if t1 != 2 || a1 != 2 || c1 == 0 || k1 != a1 {
 		t.Fatalf("before the restart: %d turns, %d subagents, %d subagent items", t1, a1, c1)
 	}
 	s.r.Restart()
-	after := support.SettleUntil(s.r, 2)
-	t2, a2, c2 := count(after)
-	if t2 != 0 || a2 != 0 || c2 != 0 {
-		t.Fatalf("after the restart: %d turns, %d subagents, %d subagent items: the fault changed or is fixed; claim the items in TestOpenCode2HelperRestart", t2, a2, c2)
+	support.SettleUntil(s.r, 2)
+	// The subagents are read after the conversation's own past is shown,
+	// so they come a little later.
+	after := support.WaitFor(t, s.r, "the subagents and what they did", func(st enginetest.State) bool {
+		_, agents, inChild, childTurns, _ := count(st)
+		return agents == a1 && inChild == c1 && childTurns == k1
+	})
+	t2, a2, c2, k2, working := count(after)
+	if t2 != t1 || a2 != a1 || c2 != c1 || k2 != k1 || working {
+		t.Fatalf("after the restart: %d turns, %d subagents, %d subagent items, %d subagent turns, working %v; before: %d, %d, %d", t2, a2, c2, k2, working, t1, a1, c1)
+	}
+	for _, it := range latestByID(after) {
+		if (it.Turn != nil && it.Turn.State == harness.StateRunning) || (it.Agent != nil && it.Agent.State == harness.StateRunning) {
+			t.Errorf("%s still runs after its end was in the past: %+v", it.ID, it)
+		}
 	}
 	if len(support.UserPrompts(after)) != 2 {
-		t.Fatalf("the prompts are gone too: %d", len(support.UserPrompts(after)))
+		t.Fatalf("the prompts are gone: %d", len(support.UserPrompts(after)))
 	}
 }
 
-// TestKnownFault_OpenCode2_RestartMidTurnLosesTheTurn: when the helper
-// restarts while a 2.x turn runs, what the agent does for the rest of the
-// turn is shown outside it: the reply has no turn, so the prompt reads as
-// unanswered and the turn never ends in the chat.
-//
-// Cause: the restarted mapper learns of the turn only from the past
-// (history2.go:62, pastTurn, which the replay mapper keeps), and the live
-// mapper's turn for the session (turnOf, state "turn") is set only by
-// session.execution.started (events2.go:392-412), which came before the
-// restart. Later text and tool events take turnFor(session), which is ""
-// (events2.go:414-422, parts2.go).
-//
-// Correct: a turn that runs across a restart keeps its items: the
-// mapper takes the newest user message without an idle marker after it as
-// the running turn.
-func TestKnownFault_OpenCode2_RestartMidTurnLosesTheTurn(t *testing.T) {
+// TestOpenCode2RestartMidTurnKeepsTheTurn: when the helper restarts while a
+// 2.x turn runs, what the agent does for the rest of the turn belongs to
+// it, and the turn ends (#160). The restarted mapper takes the prompt with
+// no idle marker after it as the running turn.
+func TestOpenCode2RestartMidTurnKeepsTheTurn(t *testing.T) {
 	t.Parallel()
 	s := oc2Start(t, 63, nil, sessiongen.Turn{Say: 40, Tools: 1})
 	support.SettleUntil(s.r, 1)
@@ -182,19 +151,24 @@ func TestKnownFault_OpenCode2_RestartMidTurnLosesTheTurn(t *testing.T) {
 	support.WaitFor(t, s.r, "the held turn", func(st enginetest.State) bool { return st.Mission.Summary.Working })
 	s.r.Restart()
 	support.WaitFor(t, s.r, "the held prompt after the restart", shown("Held over a restart"))
+	support.WaitFor(t, s.r, "the held turn still running after the restart", func(st enginetest.State) bool { return st.Mission.Summary.Working })
 	s.do(t, func() error { return s.p.Finish(s.l, msg) })
-	st := support.WaitFor(t, s.r, "the reply", func(st enginetest.State) bool {
-		_, ok := latestByID(st)[s.l.Truth.Last]
-		return ok
+	st := support.WaitFor(t, s.r, "the reply and the end of the turn", func(st enginetest.State) bool {
+		it, ok := latestByID(st)[s.l.Truth.Last]
+		return ok && it.TurnID != "" && !st.Mission.Summary.Working && turnState(st, it.TurnID) == harness.StateOK
 	})
 	reply := latestByID(st)[s.l.Truth.Last]
-	var prompt harness.Item
 	for _, it := range support.UserPrompts(st) {
-		if it.User.Text == "Held over a restart" {
-			prompt = it
+		if it.User.Text == "Held over a restart" && it.TurnID != reply.TurnID {
+			t.Errorf("the reply is in turn %q, the prompt in %q", reply.TurnID, it.TurnID)
 		}
 	}
-	if reply.TurnID != "" || prompt.TurnID == "" {
-		t.Fatalf("the reply is in turn %q, the prompt in %q: the fault changed or is fixed", reply.TurnID, prompt.TurnID)
+}
+
+// turnState is the state of a turn item in the chat, "" when it is not there.
+func turnState(st enginetest.State, id string) string {
+	if it, ok := latestByID(st)[id]; ok && it.Turn != nil {
+		return it.Turn.State
 	}
+	return ""
 }

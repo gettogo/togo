@@ -125,7 +125,7 @@ func promptsOn(st enginetest.State, text string) []harness.Item {
 }
 
 // (a) A long session: many turns with commands, file changes and
-// subagents (plans: TestKnownFault_Codex_RestartLosesPlan), written in pieces while the helper reads it, with (b) a
+// subagents (plan: TestCodexRestartKeepsThePlan), written in pieces while the helper reads it, with (b) a
 // helper restart after every piece but the last. Each restart finds the
 // same app-server, joins the thread again and shows what it showed; the
 // rules hold everywhere; the session crosses several history pages.

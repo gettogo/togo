@@ -1,0 +1,189 @@
+{
+  "data": [
+    {
+      "id": "msg_2018b0728001UXg01cFfrd326U",
+      "time": {
+        "created": 1795322218285
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "thinkingmachines/inkling-2-mini",
+        "providerID": "openrouter"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "",
+          "native": {
+            "reasoningField": "reasoning"
+          },
+          "time": {
+            "created": 1795322218840
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "640ba63b141ba35b527fee65e78140148c8d0a5b"
+      }
+    },
+    {
+      "id": "msg_2018b0717001a9E5732DHgCdVv",
+      "time": {
+        "created": 1795322218273
+      },
+      "text": "Write a 600 word story about a lighthouse, slowly, one paragraph at a time.",
+      "type": "user"
+    },
+    {
+      "id": "msg_2018adc6f001H2t1G6f8VavMYo",
+      "time": {
+        "created": 1795322207343
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    },
+    {
+      "id": "msg_2018ad3cd0015rCZueKRmJtsKp",
+      "time": {
+        "created": 1795322205136,
+        "streamed": 1795322207333,
+        "completed": 1795322207341
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "thinkingmachines/inkling-2-mini",
+        "providerID": "openrouter"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "The subagent reported \"hello\". Let me reply with that word. The user asked me to reply with that word. I shouldn't read the file myself to verify — the task was to use the subagent. The subagent returned \"hello\". I'll reply with that word.",
+          "native": {
+            "reasoningField": "reasoning",
+            "reasoningDetails": [
+              {
+                "type": "reasoning.text",
+                "text": "The subagent reported \"hello\". Let me reply with that word. The user asked me to reply with that word. I shouldn't read the file myself to verify — the task was to use the subagent. The subagent returned \"hello\". I'll reply with that word.",
+                "format": "unknown",
+                "index": 0
+              }
+            ]
+          },
+          "time": {
+            "created": 1795322207024,
+            "completed": 1795322207331
+          }
+        },
+        {
+          "type": "text",
+          "text": "hello"
+        }
+      ],
+      "snapshot": {
+        "start": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "end": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0.000225255,
+      "tokens": {
+        "input": 65,
+        "output": 5,
+        "reasoning": 64,
+        "cache": {
+          "read": 13312,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2018ab811001pqzOxC4ywpZTs0",
+      "time": {
+        "created": 1795322198036,
+        "streamed": 1795322199202,
+        "completed": 1795322205127
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "thinkingmachines/inkling-2-mini",
+        "providerID": "openrouter"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "The file exists. Now launch the subagent.",
+          "native": {
+            "reasoningField": "reasoning",
+            "reasoningDetails": [
+              {
+                "type": "reasoning.text",
+                "text": "The file exists. Now launch the subagent.",
+                "format": "unknown",
+                "index": 0
+              }
+            ]
+          },
+          "time": {
+            "created": 1795322198509,
+            "completed": 1795322199200
+          }
+        },
+        {
+          "type": "tool",
+          "id": "call_d55dc0f71dda4361997f6969",
+          "name": "subagent",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "agent": "general",
+              "description": "Read note.txt",
+              "prompt": "Read the file \"note.txt\" (located in the current working directory: /home/user/proj). Report back exactly the one word contained in that file — just that word, nothing else, no extra commentary."
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "<subagent sessionID=\"ses_dfe75435bffe3Zc5BPMhdowugD\" state=\"completed\">\nhello\n</subagent>"
+              }
+            ],
+            "metadata": {
+              "sessionID": "ses_dfe75435bffe3Zc5BPMhdowugD",
+              "status": "completed",
+              "truncated": false
+            }
+          },
+          "time": {
+            "created": 1795322199159,
+            "ran": 1795322199202,
+            "completed": 1795322205118
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "end": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0.00025164,
+      "tokens": {
+        "input": 124,
+        "output": 142,
+        "reasoning": 13,
+        "cache": {
+          "read": 13056,
+          "write": 0
+        }
+      }
+    }
+  ],
+  "cursor": {
+    "previous": "eyJpZCI6Im1zZ18yMDE4YjA3MjgwMDFVWGcwMWNGZnJkMzI2VSIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6InByZXZpb3VzIn0",
+    "next": "eyJpZCI6Im1zZ18yMDE4YWI4MTEwMDFwcXpPeEM0eXdwWlRzMCIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6Im5leHQifQ"
+  }
+}
