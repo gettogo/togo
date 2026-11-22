@@ -218,7 +218,7 @@ func (w *World) Start() {
 		}
 	}
 	w.Rig = enginetest.New(w.T, enginetest.Options{Agent: w.Agent, Home: w.Home, Cwd: w.Cwd, ID: SessionID(w.Scenario, w.Agent),
-		Created: Start.Add(-30 * time.Second), NoRedact: true})
+		Created: Start.Add(-30 * time.Second), NoRedact: true, HoldHistory: holdHistory})
 	if rel, ok := idleScreens[w.Agent]; ok {
 		w.Rig.Term.Show(w.Rig.Term.MustCapture(rel))
 	}

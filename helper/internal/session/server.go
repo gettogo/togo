@@ -9,6 +9,11 @@ import (
 )
 
 // tmuxConf is the config of the togo tmux server, written by NewService.
+//
+// Every line must parse on tmux 3.2: a config error makes tmux open the
+// first pane in view-mode showing the error, where typing does nothing.
+// allow-passthrough came with tmux 3.3, so it is set with -q, which keeps
+// an unknown option quiet.
 var tmuxConf = baseConf + mouseConf() + scrollExitConf()
 
 const baseConf = `set -g mouse on
@@ -20,7 +25,7 @@ set -g default-terminal "tmux-256color"
 set -g status off
 set-environment -g COLORTERM truecolor
 set -as terminal-features 'xterm*:RGB'
-set -g allow-passthrough on
+set -gq allow-passthrough on
 set -s extended-keys on
 set -as terminal-features 'xterm*:extkeys'
 `

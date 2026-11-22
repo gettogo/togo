@@ -24,7 +24,7 @@ func TestPastMessagesFollowTheirConversationOverTheLaunchFlag(t *testing.T) {
 	msg := json.RawMessage(`{"id":"msg_1","type":"user","text":"In the second","time":{"created":1795000000000}}`)
 	rec, _ := json.Marshal(map[string]any{"type": historyMessage, "conversation": "ses_second", "data": msg})
 	items, _ := m.Map(harness.Record{Source: "events", At: time.Now(), Data: rec})
-	if len(items) != 1 || items[0].User == nil || items[0].User.Text != "In the second" {
+	if len(items) != 2 || items[1].User == nil || items[1].User.Text != "In the second" {
 		t.Fatalf("the past of the conversation moved to drew %+v, want its prompt", items)
 	}
 	if got := m.State()["conversation"]; got != "ses_second" {
@@ -33,7 +33,7 @@ func TestPastMessagesFollowTheirConversationOverTheLaunchFlag(t *testing.T) {
 	// A later past message of the same conversation keeps to it.
 	msg = json.RawMessage(`{"id":"msg_2","type":"user","text":"Again","time":{"created":1795000001000}}`)
 	rec, _ = json.Marshal(map[string]any{"type": historyMessage, "conversation": "ses_second", "data": msg})
-	if items, _ := m.Map(harness.Record{Source: "events", At: time.Now(), Data: rec}); len(items) != 1 {
+	if items, _ := m.Map(harness.Record{Source: "events", At: time.Now(), Data: rec}); len(items) != 1 || items[0].User == nil {
 		t.Fatalf("a second past message drew %d items", len(items))
 	}
 }

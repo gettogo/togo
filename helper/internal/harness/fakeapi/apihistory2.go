@@ -14,7 +14,7 @@ import (
 // testdata/v2/messages.json records (2.2.5): a user prompt {id, time,
 // text, files, agents, type}, an assistant message per step {id, time,
 // type, agent, model, content} whose content holds reasoning, tool and
-// text parts, and an idle marker after a turn that succeeded. A page is
+// text parts, and an idle marker after a turn that succeeded or was interrupted. A page is
 // `limit` messages, newest first; `cursor.next` names the oldest one, and
 // a request with that cursor (and no order) gives the page before it. As
 // recorded, a page that holds messages always has a next cursor; the page
@@ -88,8 +88,13 @@ func (h *history2) add(ev event2) {
 			part["time"].(map[string]any)["completed"] = ev.Created
 			delete(h.tools, str(d, "id"))
 		}
-	case "session.execution.succeeded":
-		push(map[string]any{"id": "msg_" + strings.TrimPrefix(ev.ID, "evt_"), "time": map[string]any{"created": ev.Created}, "type": "idle", "outcome": "succeeded"})
+	case "session.execution.succeeded", "session.execution.interrupted":
+		// Recorded on 2.2.5 for both (testdata/v2/2.2.5-after-interrupt.json).
+		outcome := "succeeded"
+		if ev.Type == "session.execution.interrupted" {
+			outcome = "interrupted"
+		}
+		push(map[string]any{"id": "msg_" + strings.TrimPrefix(ev.ID, "evt_"), "time": map[string]any{"created": ev.Created}, "type": "idle", "outcome": outcome})
 	}
 	if m := h.last(sess, msg); m != nil && ev.Type != "session.step.started" {
 		m["time"].(map[string]any)["completed"] = ev.Created

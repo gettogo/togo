@@ -93,6 +93,12 @@ func (p *pagedRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func pagedEngine(t *testing.T, route *pagedRoute) (*Engine, *sess) {
 	t.Helper()
+	return engineServing(t, route)
+}
+
+// engineServing is an engine whose session's harness is the handler.
+func engineServing(t *testing.T, route http.Handler) (*Engine, *sess) {
+	t.Helper()
 	const id = "s_fakehistpg"
 	home, togo := t.TempDir(), t.TempDir()
 	srv := httptest.NewServer(route)

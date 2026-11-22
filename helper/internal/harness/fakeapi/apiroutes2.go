@@ -140,6 +140,21 @@ func (s *APIServer) route2(method string, u *url.URL, body []byte) (int, []byte)
 		return http.StatusOK, nil
 	case method == http.MethodGet && path == "/api/session":
 		return http.StatusOK, s.sessions2(j, q, lost)
+	case method == http.MethodGet && len(parts) == 3 && parts[1] == "session":
+		// One session, as 2.2.5-session-busy.json: busy after idle while it runs.
+		info := map[string]any{}
+		for k, v := range j.sessions[parts[2]] {
+			info[k] = v
+		}
+		tm := map[string]any{}
+		for k, v := range j.sessions[parts[2]]["time"].(map[string]any) {
+			tm[k] = v
+		}
+		if b := j.busy[parts[2]]; b > 0 {
+			tm["busy"] = b
+		}
+		info["time"] = tm
+		return http.StatusOK, jsonOf(map[string]any{"data": info})
 	case method == http.MethodGet && len(parts) == 4 && parts[3] == "message":
 		return s.messages2(j, parts[2], q)
 	case method == http.MethodGet && path == "/api/model" && fx["models-variants.json"] != nil:

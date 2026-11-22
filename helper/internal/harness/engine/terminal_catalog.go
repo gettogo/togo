@@ -281,9 +281,10 @@ func (e *Engine) walkCommandList(ctx context.Context, s *sess, conv uint64) (row
 		}
 		return false
 	}
-	// The "/" is taken back only from a line that is still as we left it.
+	// Keep the pane lease even if the walk timed out. Taking the lock again
+	// here would block until this cleanup returns.
 	defer func() {
-		back, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		back, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
 		ctx = back
 		if ours() {

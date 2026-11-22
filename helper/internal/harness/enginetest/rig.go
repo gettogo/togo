@@ -72,6 +72,9 @@ type Options struct {
 	// tests, and it is four fifths of the time a restore of a large file
 	// takes (eight times that under the race detector).
 	NoRedact bool
+	// HoldHistory holds the answer of an API agent's messages route from
+	// the start (APIServer.HoldHistory).
+	HoldHistory bool
 	// PanePIDs, when set, names the processes of the session's pane, so
 	// the engine attributes files to the session by who holds them open
 	// (the agents whose feed is exclusive: pi, kimi). Nil leaves the
@@ -246,6 +249,8 @@ func (r *Rig) start() harness.OpenResult {
 	// still has running (a hub event's goroutine, a timer) may serve the
 	// session again, as a process that is gone cannot.
 	gone := &atomic.Bool{}
+	// Counted before the engine exists: New already starts goroutines.
+	before := len(Goroutines())
 	eng := engine.New(engine.Config{
 		Redactor: red,
 		PanePIDs: panePIDs,
@@ -294,7 +299,7 @@ func (r *Rig) start() harness.OpenResult {
 		r.codexArgs(r.launchCodex(eng))
 	}
 	r.startPhone()
-	engineStarted()
+	engineStarted(before)
 	var once sync.Once
 	stop := func() {
 		once.Do(func() {

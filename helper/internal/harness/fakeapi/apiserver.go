@@ -58,9 +58,15 @@ type APIServer struct {
 	midRead, opened func()
 	streams         map[chan struct{}]bool
 	calls           []APICall
+	hist            historyGate // a held messages route (historygate.go)
 	fail            []failRule
 	delay           time.Duration
 	lost            map[string]bool
+	// prompt is the text in the TUI's prompt box (the TUI routes of
+	// OpenCode 1.x, seen on 1.18.35), and dialog says a dialog is open in
+	// the terminal: its submit is answered true and does nothing.
+	prompt string
+	dialog bool
 	// v2 is set for OpenCode 2.x, whose routes are under /api
 	// (apiroutes2.go).
 	v2 *v2State
@@ -438,4 +444,60 @@ func readLinesTo(path string, off, limit int64) ([][]byte, int64) {
 			out = append(out, l)
 		}
 	}
+}
+
+// TypeAtDesk puts text in the TUI's prompt box, as the user typing at the
+// desk: the next append-prompt adds to it.
+func (s *APIServer) TypeAtDesk(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prompt = text
+}
+
+// OpenDialog opens or closes a dialog in the terminal (an update notice, a
+// picker): the TUI routes answer true and the submit is dropped.
+func (s *APIServer) OpenDialog(open bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dialog = open
+}
+
+// tuiPrompt answers the TUI's prompt routes as OpenCode 1.18.35 did when
+// they were tried: each answers true; append-prompt adds to what is in the
+// box, submit-prompt takes the box to the session the terminal shows and
+// empties it, clear-prompt empties it. With a dialog open the append and
+// the submit are answered true and do nothing.
+func (s *APIServer) tuiPrompt(path string, body []byte) (int, []byte, bool) {
+	switch path {
+	case "/tui/append-prompt":
+		var req struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(body, &req) != nil {
+			return http.StatusBadRequest, nil, true
+		}
+		s.mu.Lock()
+		if !s.dialog {
+			s.prompt += req.Text
+		}
+		s.mu.Unlock()
+	case "/tui/submit-prompt":
+		s.mu.Lock()
+		text, dialog := s.prompt, s.dialog
+		if !dialog {
+			s.prompt = ""
+		}
+		on := s.OnPrompt
+		s.mu.Unlock()
+		if !dialog && strings.TrimSpace(text) != "" && on != nil {
+			go on(text)
+		}
+	case "/tui/clear-prompt":
+		s.mu.Lock()
+		s.prompt = ""
+		s.mu.Unlock()
+	default:
+		return 0, nil, false
+	}
+	return http.StatusOK, []byte("true"), true
 }
