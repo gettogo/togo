@@ -95,24 +95,23 @@ extension AppE2ETests {
         captureStep("Reading an earlier reply before sending", in: app)
         holdForRecording()
         tapSend(in: app)
-        try control.waitForPane(session: session.id, "the reply while reading") {
-            $0.text.contains("Echo: " + prompt)
-        }
+        let reply = chatRow("chat.assistant", containing: "Echo: " + prompt, in: app)
+        waitFor(reply, "the reply row in the app while reading")
 
         captureStep("Reply arrived while reading", in: app)
         let jump = app.buttons.matching(NSPredicate(
             format: "label MATCHES[c] %@", ".*(latest|newest|scroll to (bottom|end)|jump to (bottom|end)).*"
-        )).allElementsBoundByIndex.first { $0.isHittable }
-        captureStep(jump.map { "Jump control shown: " + $0.label } ?? "No jump-to-latest control shown", in: app)
-        let reply = chatRow("chat.assistant", containing: "Echo: " + prompt, in: app)
+        )).firstMatch
         holdForRecording()
         XCTAssertTrue(anchor.isHittable, "The earlier reply must stay visible")
         let after = anchor.frame
         XCTAssertEqual(after.minX, before.minX, accuracy: 4, "The earlier reply shifted horizontally")
         XCTAssertEqual(after.minY, before.minY, accuracy: 4, "The earlier reply shifted vertically")
         XCTAssertFalse(reply.isHittable, "Sending while reading must leave the new reply below the viewport")
+        XCTAssertFalse(jump.exists, "An ordinary reply must not show a jump-to-latest control")
+        captureStep("No jump-to-latest control shown", in: app)
 
-        if let jump { jump.tap() } else { viewport.swipeUp(velocity: .fast) }
+        viewport.swipeUp(velocity: .fast)
         waitFor(reply, "the new reply after returning to the bottom", condition: actionable)
         captureStep("New reply visible after returning to the bottom", in: app)
         holdForRecording()
