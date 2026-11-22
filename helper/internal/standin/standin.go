@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -88,10 +90,15 @@ func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, std
 		fmt.Fprintln(stderr, "togo-standin: HOME and a working directory are required")
 		return 1
 	}
-	session := ""
+	session, port := "", 0
 	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "--session" {
+		switch args[i] {
+		case "--session":
 			session = args[i+1]
+		case "--server":
+			if u, err := url.Parse(args[i+1]); err == nil {
+				port, _ = strconv.Atoi(u.Port())
+			}
 		}
 	}
 	_, restore, err := takeTerminal(stdin)
@@ -103,5 +110,6 @@ func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, std
 	a := &OpenCode{Home: home, Cwd: cwd, Session: session, TogoSession: os.Getenv("TOGO_SESSION"),
 		In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) }}
 	a.Run(ctx)
+	stopServer(port)
 	return 0
 }

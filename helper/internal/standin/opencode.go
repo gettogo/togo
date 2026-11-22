@@ -79,7 +79,7 @@ func (a *OpenCode) open() error {
 func (a *OpenCode) Run(ctx context.Context) error {
 	t := &term{out: a.Out, size: a.Size, model: "stand-in standin", cwd: a.Cwd, footer: OpenCodeFooter}
 	banner := []string{"", "  opencode v" + OpenCodeVersion + " (stand-in)", "",
-		"  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n>, RUN: <command> and ASK <question> script the reply", ""}
+		"  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n>, RUN: <command>, ASK <question> and EXIT script the reply", ""}
 	return runTUI(ctx, a.In, a.Out, t, banner, a.turn)
 }
 
@@ -87,11 +87,22 @@ func (a *OpenCode) Run(ctx context.Context) error {
 var colors = []string{"Red", "Blue"}
 
 // turn answers one prompt as its script says.
-func (a *OpenCode) turn(ctx context.Context, t *term, text string) {
+func (a *OpenCode) turn(ctx context.Context, t *term, text string) (exit bool) {
 	d := ParsePrompt(text)
+	if d.Kind == KindExit {
+		// The prompt is on record, as it is for the real terminal, then the
+		// process ends with the turn unfinished.
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if err := a.open(); err == nil {
+			_, err = a.prof.Hold(a.layout, text)
+		}
+		return true
+	}
 	if err := a.run(ctx, t, text, d); err != nil {
 		t.print("session journal: " + err.Error())
 	}
+	return false
 }
 
 func (a *OpenCode) run(ctx context.Context, t *term, text string, d Directive) error {

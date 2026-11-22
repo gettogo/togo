@@ -53,6 +53,7 @@ func listenControl(h *Host) (*control, error) {
 	mux.HandleFunc("GET /pane", c.pane)
 	mux.HandleFunc("POST /session", c.session)
 	mux.HandleFunc("POST /agent/type", c.agentType)
+	mux.HandleFunc("POST /agent/exit", c.agentExit)
 	mux.HandleFunc("GET /agent/answers", c.agentAnswers)
 	mux.HandleFunc("GET /sessions", c.sessions)
 	mux.HandleFunc("GET /approvals", c.approvals)
