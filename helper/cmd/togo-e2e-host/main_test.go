@@ -107,3 +107,25 @@ func TestReadyFileHoldsTheContractLine(t *testing.T) {
 		t.Errorf("stdout %q differs from the ready file %q", out.String(), data)
 	}
 }
+
+func TestRealAgentFlags(t *testing.T) {
+	t.Setenv("TOGO_TEST_NO_SWEEP", "1")
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"start", "--togo", "x", "--real-model", "openrouter/a/b"}, &out, &errOut); code != 2 {
+		t.Errorf("--real-model alone: code = %d, want 2", code)
+	}
+	// The key is unset: refuse, name the variable, print nothing on stdout.
+	t.Setenv("OPENROUTER_API_KEY", "")
+	bin := filepath.Join(t.TempDir(), "togo")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run(context.Background(), []string{"start", "--togo", bin, "--real-agent", "opencode"}, &out, &errOut); code != 1 {
+		t.Errorf("no key: code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "OPENROUTER_API_KEY") || out.Len() != 0 {
+		t.Errorf("stdout %q, stderr %q", out.String(), errOut.String())
+	}
+}
