@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStageLayoutAndEnv(t *testing.T) {
@@ -140,5 +141,18 @@ func TestRunnerRefusesUnstagedTmux(t *testing.T) {
 	bad := Exec{Name: "/usr/bin/tmux", Args: []string{"-L", st.Label, "ls"}, Env: []string{"HOME=/Users/real"}}
 	if err := Audit(st, bad); err == nil {
 		t.Error("audit accepted an environment without the staged home")
+	}
+}
+
+func TestStageEnvCarriesTheApprovalLifetimeOnlyWhenSet(t *testing.T) {
+	st := NewStage("/tmp", "abcd1234", "/usr/bin/tmux")
+	for _, kv := range st.Env() {
+		if strings.HasPrefix(kv, "TOGO_TEST_APPROVAL_TTL=") {
+			t.Errorf("env sets %q without a lifetime", kv)
+		}
+	}
+	st.ApprovalTTL = 1500 * time.Millisecond
+	if !slices.Contains(st.Env(), "TOGO_TEST_APPROVAL_TTL=1.5s") {
+		t.Errorf("env lacks the lifetime: %q", st.Env())
 	}
 }

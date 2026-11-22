@@ -13,7 +13,8 @@ import (
 )
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{nil, {"bogus"}, {"start"}, {"start", "--togo"}, {"start", "--togo", "x", "extra"}} {
+	for _, args := range [][]string{nil, {"bogus"}, {"start"}, {"start", "--togo"}, {"start", "--togo", "x", "extra"},
+		{"start", "--togo", "x", "--approval-ttl", "soon"}, {"start", "--togo", "x", "--approval-ttl", "0s"}, {"start", "--togo", "x", "--approval-ttl", "-3s"}} {
 		var out, errOut bytes.Buffer
 		if code := run(context.Background(), args, &out, &errOut); code != 2 {
 			t.Errorf("run(%q) = %d, want 2", args, code)

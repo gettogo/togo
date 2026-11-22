@@ -55,6 +55,7 @@ func listenControl(h *Host) (*control, error) {
 	mux.HandleFunc("POST /agent/type", c.agentType)
 	mux.HandleFunc("GET /agent/answers", c.agentAnswers)
 	mux.HandleFunc("GET /sessions", c.sessions)
+	mux.HandleFunc("GET /approvals", c.approvals)
 	mux.HandleFunc("POST /stop", c.stop)
 	c.srv = &http.Server{Handler: c.auth(mux), ReadHeaderTimeout: 10 * time.Second}
 	go c.srv.Serve(ln)
@@ -275,4 +276,30 @@ func (c *control) sessions(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]string{"id": s.ID, "name": s.Name, "agent": s.Agent})
 	}
 	reply(w, http.StatusOK, map[string]any{"sessions": out})
+}
+
+// approvals lists the staged helper's open approvals and questions: request
+// id, session id and expiry (RFC 3339), which moves when the helper renews
+// one that is still open.
+func (c *control) approvals(w http.ResponseWriter, r *http.Request) {
+	var listed struct {
+		Approvals []struct {
+			RequestID string     `json:"requestId"`
+			SessionID *string    `json:"sessionId"`
+			ExpiresAt *time.Time `json:"expiresAt"`
+		} `json:"approvals"`
+	}
+	if err := c.h.run.Call(r.Context(), "approval.list", map[string]any{}, &listed); err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(listed.Approvals))
+	for _, a := range listed.Approvals {
+		item := map[string]any{"id": a.RequestID, "session": nil, "expiresAt": a.ExpiresAt}
+		if a.SessionID != nil {
+			item["session"] = *a.SessionID
+		}
+		out = append(out, item)
+	}
+	reply(w, http.StatusOK, map[string]any{"approvals": out})
 }
