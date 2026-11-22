@@ -4,6 +4,33 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
+### 1.1.4
+
+**Added**
+
+- `togo doctor` reports a service file that names a helper that is missing or is not the one running, and says what to run.
+
+**Changed**
+
+- The chat follows what an agent writes to its session file as soon as it is written. Before, the helper looked twice a second.
+- In OMP, the helper remembers the list of commands for a day. Before, it read the list in every new conversation by typing "/" into OMP's terminal.
+
+**Fixed**
+
+- Since 1.1.2, reading an agent's command list could leave "/" in the agent's input with the list open, and the next prompt from the phone was sent with the "/" in front. The "/" is now taken back.
+- A question from an agent could no longer be answered from the phone after 10 minutes, although the agent was still waiting. It now stays open for as long as the agent waits.
+- A reminder set to 10 or 30 minutes never arrived for a request. It now arrives.
+- An answer sent at the moment a request reached 10 minutes could be refused as expired, and the request was then closed. The answer is now accepted.
+- After scrolling back in the terminal, the first keys typed went to tmux's scroll-back and not to the agent. With app 1.1.2 and tmux 3.4 or newer, every key reaches the agent.
+- After a helper restart, the chat of an OpenCode 1.x or Kilo Code session was empty until the agent's next message. It now shows the conversation's latest messages.
+- After a helper restart, an OpenCode 2.x chat showed its messages without turns or subagents, and a turn that was running never ended. Turns and subagents now show, and a running turn goes on to its end.
+- In OpenCode 2.x, a large conversation could show no history after a helper restart. It now shows its latest messages.
+- In OpenCode 1.x and Kilo Code, a prompt sent from the phone after starting a new conversation in the agent's terminal went to the previous conversation. It now goes to the conversation the terminal shows.
+- In Codex, the plan was empty after a helper restart until Codex sent it again. It now shows as it was.
+- Typing in a session for a few seconds made it read "working" and then sent a "done" notification, for agents that show no busy marker. Typing no longer counts as the agent working.
+- On macOS, a service file that named a removed helper left the phone without live updates, approvals and notifications, with nothing said. The helper now starts without the service in that case, and the installer rewrites the service file.
+- On tmux 3.2, a new session's terminal opened on a tmux configuration error and took no typing until the error was dismissed.
+
 ### 1.1.3 (2026-11-21)
 
 **Added**
@@ -200,6 +227,22 @@ The helper and the app are versioned separately. A newer helper always works wit
 First release.
 
 ## App
+
+### 1.1.2
+
+**Added**
+
+- Session details show the agent's version when it is newer than the helper was tested with.
+
+**Changed**
+
+- New messages, replies and steps ease into the chat. When you have scrolled up to read, the chat stays where you are.
+
+**Fixed**
+
+- After a session ended, the next session you opened was titled "ended".
+- After scrolling back in the terminal, the first keys typed did not reach the agent. With helper 1.1.4 and tmux 3.4 or newer, they do.
+- A request that the helper kept open past its first 10 minutes could not be answered from an older notification, the Live Activity or the Watch. It can now, and a request that is gone says so.
 
 ### 1.1.1 (2026-11-19)
 
