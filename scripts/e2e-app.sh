@@ -38,6 +38,7 @@ results="${IOS_E2E_RESULTS:-$derived/results}"
 dest="${IOS_E2E_DEST:-platform=iOS Simulator,name=iPhone 17}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/togo-e2e-app.XXXXXX")
 host_pid=""
+sim_udid=""
 rec_pid=""
 
 stop_recording() {
@@ -49,9 +50,21 @@ stop_recording() {
   rec_pid=""
 }
 
+# The Reduce Motion flow turns the simulator's own setting on and puts it back when it
+# ends. A test that is cut off cannot put it back, and the next run would then start
+# with motion reduced, so the setting is switched off here whenever it is found on.
+restore_motion() {
+  [ -n "$sim_udid" ] || return 0
+  if [ "$(xcrun simctl spawn "$sim_udid" defaults read com.apple.Accessibility ReduceMotionEnabled 2>/dev/null)" = "1" ]; then
+    xcrun simctl spawn "$sim_udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool NO 2>/dev/null \
+      && echo "e2e-app: Reduce Motion was left on in the simulator; switched it off" >&2
+  fi
+}
+
 cleanup() {
   status=$?
   stop_recording
+  restore_motion
   if [ -n "$host_pid" ] && kill -0 "$host_pid" 2>/dev/null; then
     kill -TERM "$host_pid" 2>/dev/null || true
     wait "$host_pid" 2>/dev/null || true
@@ -62,6 +75,26 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 command -v tmux >/dev/null || { echo "e2e-app: tmux is needed for the staged helper" >&2; exit 1; }
+
+sim_name=$(printf '%s' "$dest" | sed -n 's/.*name=\([^,]*\).*/\1/p')
+sim_udid=$(xcrun simctl list devices available -j 2>/dev/null | /usr/bin/python3 -I -c '
+import json, sys
+for devices in json.load(sys.stdin)["devices"].values():
+    for device in devices:
+        if device["name"] == sys.argv[1]:
+            print(device["udid"]); sys.exit(0)' "$sim_name" 2>/dev/null || true)
+
+# A real-agent run spends money on every prompt. The scripted flows send prompts written
+# for the stand-in agents, so with a real agent only the tests made for it may run.
+if [ -n "${IOS_E2E_REAL_AGENT:-}" ]; then
+  [ $# -gt 0 ] || { echo "e2e-app: with IOS_E2E_REAL_AGENT, name the tests to run with -only-testing:...WithRealOpenCode" >&2; exit 2; }
+  for arg in "$@"; do
+    case "$arg" in
+      -only-testing:*WithRealOpenCode) ;;
+      *) echo "e2e-app: with IOS_E2E_REAL_AGENT only -only-testing:...WithRealOpenCode tests may run, not: $arg" >&2; exit 2 ;;
+    esac
+  done
+fi
 tmux_version=$(tmux -V)
 export TEST_RUNNER_TOGO_E2E_TMUX_VERSION="$tmux_version"
 export TEST_RUNNER_TOGO_E2E_RECORD="${IOS_E2E_RECORD:-0}"
@@ -144,14 +177,17 @@ sys.exit(1)' "$name")
       codec=h264
       if [ "${IOS_E2E_RECORD_IDLE:-}" = "1" ]; then
         codec=hevc
-        while :; do
+        quiet=0
+        for _ in $(seq 1 120); do
           load=$(LC_ALL=C uptime)
           echo "e2e-app: $load"
           if echo "$load" | awk -F 'load averages?: ' '{exit !($2 != "" && $2+0 < 4)}'; then
+            quiet=1
             break
           fi
           sleep 5
         done
+        [ "$quiet" = 1 ] || echo "e2e-app: the machine did not go quiet in 10 minutes; recording anyway" >&2
       fi
       xcrun simctl io "$udid" recordVideo --codec "$codec" --force "$results/recording.mp4" >/dev/null 2>&1 &
       rec_pid=$!

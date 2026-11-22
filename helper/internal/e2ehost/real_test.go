@@ -150,7 +150,7 @@ func TestRealAgentStagesConfigAndKeepsTheKeyOut(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
 	h, err := Start(t.Context(), Options{Base: base, TogoBin: togoBinary(t), NoSweep: true, Log: &log,
-		RealAgent: "opencode", RealModel: "openrouter/example/cheap"})
+		RealAgent: "opencode", RealModel: "openrouter/deepseek/deepseek-v4-flash"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestRealAgentStagesConfigAndKeepsTheKeyOut(t *testing.T) {
 	if err := json.Unmarshal(line, &c); err != nil {
 		t.Fatal(err)
 	}
-	if c.RealAgent.Name != "opencode" || c.RealAgent.Version != "2.2.5" || c.RealAgent.Model != "openrouter/example/cheap" {
+	if c.RealAgent.Name != "opencode" || c.RealAgent.Version != "2.2.5" || c.RealAgent.Model != "openrouter/deepseek/deepseek-v4-flash" {
 		t.Errorf("realAgent = %+v", c.RealAgent)
 	}
 	if bytes.Contains(line, []byte(fakeKey)) || strings.Contains(log.String(), fakeKey) {
@@ -178,7 +178,7 @@ func TestRealAgentStagesConfigAndKeepsTheKeyOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"model": "openrouter/example/cheap"`, `"autoupdate": false`} {
+	for _, want := range []string{`"model": "openrouter/deepseek/deepseek-v4-flash"`, `"autoupdate": false`} {
 		if !strings.Contains(string(cfg), want) {
 			t.Errorf("config lacks %s:\n%s", want, cfg)
 		}
