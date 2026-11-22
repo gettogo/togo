@@ -9,7 +9,7 @@ import (
 )
 
 // tmuxConf is the config of the togo tmux server, written by NewService.
-var tmuxConf = baseConf + mouseConf()
+var tmuxConf = baseConf + mouseConf() + scrollExitConf()
 
 const baseConf = `set -g mouse on
 set -g set-clipboard on
@@ -92,12 +92,66 @@ func mouseConf() string {
 	return s
 }
 
+// ScrollbackExit is the byte sequence a terminal client writes right before
+// the user's input to leave tmux's scroll-back (copy mode) first. tmux's
+// copy mode takes typed keys as its own commands, so the first key typed
+// after scrolling back would otherwise be lost or, worse, run as a copy-mode
+// command. The sequence is a tmux user key: tmux consumes it in every key
+// table and never passes it to the pane's program.
+const ScrollbackExit = "\x1b[7767~"
+
+const scrollExitUserKey = 900
+
+var scrollExitTables = []string{"root", "copy-mode", "copy-mode-vi", "prefix"}
+
+// scrollExitBindings returns one binding per key table for the scroll-back
+// exit key. In both copy-mode tables it leaves the mode. In the root table
+// it does nothing, so the key is harmless when the pane is not scrolled
+// back. The prefix table needs it too: with the prefix key pending tmux
+// looks the key up there, finds nothing, and would then eat the next byte.
+//
+// Only if-shell -F and plain commands are used, so the text parses on tmux
+// 3.2.
+func scrollExitBindings() []tmux.KeyBinding {
+	key := fmt.Sprintf("User%d", scrollExitUserKey)
+	return []tmux.KeyBinding{
+		{Table: "root", Key: key, Cmd: `if-shell -F 0 "display-message unused"`},
+		{Table: "copy-mode", Key: key, Cmd: "send-keys -X cancel"},
+		{Table: "copy-mode-vi", Key: key, Cmd: "send-keys -X cancel"},
+		{Table: "prefix", Key: key, Cmd: `if-shell -F "#{pane_in_mode}" "send-keys -X cancel"`},
+	}
+}
+
+func scrollExitConf() string {
+	s := fmt.Sprintf("set -s user-keys[%d] '%s'\n", scrollExitUserKey, ScrollbackExit)
+	for _, b := range scrollExitBindings() {
+		s += "bind -T " + b.Table + " " + b.Key + " " + b.Cmd + "\n"
+	}
+	return s
+}
+
+// scrollbackExit returns ScrollbackExit when the running togo tmux server
+// has the key and all its bindings, and "" otherwise. A client that was
+// told the sequence writes it into the terminal, so it must never be told
+// while a binding is missing: the bytes would reach the agent as input.
+func (s *Service) scrollbackExit(ctx context.Context) string {
+	ok, err := s.Tmux.UserKeyBound(ctx, scrollExitUserKey, ScrollbackExit, scrollExitTables)
+	if err != nil {
+		s.logf("tmux scroll-back exit key: %v", err)
+		return ""
+	}
+	if !ok {
+		return ""
+	}
+	return ScrollbackExit
+}
+
 // KeepServer applies exit-empty off and the mouse bindings to a togo tmux
 // server that is already running. tmux reads tmuxConf only when it starts a
 // server, so a server started by an older helper would still exit with its
 // last session (the next start would offer that session as lost to a
-// restart) and would freeze full-screen apps on a swipe or tap. Rebinding is
-// idempotent.
+// restart), would freeze full-screen apps on a swipe or tap, and would lack
+// the scroll-back exit key. Rebinding is idempotent.
 func (s *Service) KeepServer(ctx context.Context) error {
 	if err := s.Tmux.SetServerOption(ctx, "exit-empty", "off"); err != nil {
 		return fmt.Errorf("tmux exit-empty: %w", err)
@@ -108,6 +162,12 @@ func (s *Service) KeepServer(ctx context.Context) error {
 	}
 	if err := s.Tmux.BindRoot(ctx, bind); err != nil {
 		return fmt.Errorf("tmux mouse bindings: %w", err)
+	}
+	if err := s.Tmux.SetServerOption(ctx, fmt.Sprintf("user-keys[%d]", scrollExitUserKey), ScrollbackExit); err != nil {
+		return fmt.Errorf("tmux scroll-back exit key: %w", err)
+	}
+	if err := s.Tmux.BindKeys(ctx, scrollExitBindings()); err != nil {
+		return fmt.Errorf("tmux scroll-back exit bindings: %w", err)
 	}
 	return nil
 }

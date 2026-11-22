@@ -73,3 +73,73 @@ func (c *Client) BindRoot(ctx context.Context, bindings []RootBinding) error {
 	}
 	return err
 }
+
+// KeyBinding is one key binding in a named key table.
+type KeyBinding struct {
+	Table string
+	Key   string
+	// Cmd is one tmux command in its text form.
+	Cmd string
+}
+
+// BindKeys sets bindings (bind-key -T) on the server already running on the
+// client's socket, in one tmux invocation. With no server running it does
+// nothing and returns nil.
+func (c *Client) BindKeys(ctx context.Context, bindings []KeyBinding) error {
+	var args []string
+	for _, b := range bindings {
+		if len(args) > 0 {
+			args = append(args, ";")
+		}
+		args = append(args, "bind-key", "-T", b.Table, escapeArg(b.Key), escapeArg(b.Cmd))
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	_, err := c.run(ctx, args...)
+	if errors.Is(err, errNoServer) {
+		return nil
+	}
+	return err
+}
+
+// UserKeyBound reports whether the running server has user key number n set
+// to seq and a binding for it in every one of tables. It is false, with a
+// nil error, when no server is running or when the server's tmux does not
+// know user keys. It never starts a server.
+func (c *Client) UserKeyBound(ctx context.Context, n int, seq string, tables []string) (bool, error) {
+	key := "User" + strconv.Itoa(n)
+	args := []string{"show-options", "-sv", "user-keys[" + strconv.Itoa(n) + "]"}
+	for _, t := range tables {
+		args = append(args, ";", "list-keys", "-T", t)
+	}
+	out, err := c.run(ctx, args...)
+	if errors.Is(err, errNoServer) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	lines := strings.Split(out, "\n")
+	if strings.TrimRight(lines[0], "\r") != seq {
+		return false, nil
+	}
+	bound := map[string]bool{}
+	for _, l := range lines[1:] {
+		f := strings.Fields(l)
+		for i := 0; i+2 < len(f); i++ {
+			if f[i] == "-T" {
+				if f[i+2] == key {
+					bound[f[i+1]] = true
+				}
+				break
+			}
+		}
+	}
+	for _, t := range tables {
+		if !bound[t] {
+			return false, nil
+		}
+	}
+	return true, nil
+}

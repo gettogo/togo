@@ -206,11 +206,17 @@ func TestServeOverPipe(t *testing.T) {
 	}
 
 	var attach struct {
-		Argv []string `json:"argv"`
+		Argv           []string `json:"argv"`
+		ScrollbackExit string   `json:"scrollbackExit"`
 	}
 	c.call("session.attachCommand", map[string]any{"id": created.ID}, &attach)
 	if n := len(attach.Argv); n == 0 || attach.Argv[n-1] != "="+created.ID {
 		t.Fatalf("attach argv = %q, want last element =%s", attach.Argv, created.ID)
+	}
+	// The helper started this tmux server with its own config, so the key
+	// that leaves scroll-back is bound and the phone is told its bytes.
+	if attach.ScrollbackExit != "\x1b[7767~" {
+		t.Errorf("attach scrollbackExit = %q, want the scroll-back exit key", attach.ScrollbackExit)
 	}
 	if !strings.Contains(strings.Join(attach.Argv, " "), label) {
 		t.Errorf("attach argv = %q, want socket label %s", attach.Argv, label)

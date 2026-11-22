@@ -18,3 +18,7 @@ const (
 	FishWrapper  = fishWrapper
 	OptionArgv   = optionArgv
 )
+
+var ScrollExitTables = scrollExitTables
+
+const ScrollExitKey = "User900"
