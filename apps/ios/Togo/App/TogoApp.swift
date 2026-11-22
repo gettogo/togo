@@ -27,6 +27,10 @@ struct TogoApp: App {
             if launch.skipIntro { LaunchGate.app.skip() } else { PerfSignposts.app.afterInteractive { TogoTips.configure() } }
             return AppComposition(uiTest: launch)
         }
+        if E2EHost.enabled {
+            LaunchGate.app.skip()
+            return AppComposition(isolated: true)
+        }
         #endif
         // TipKit opens its datastore as it is configured; the first screen does not wait for it.
         PerfSignposts.app.afterInteractive { TogoTips.configure() }
