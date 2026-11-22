@@ -188,14 +188,22 @@ import XCTest
     }
 
     private func sendPrompt(_ prompt: String, in app: XCUIApplication) {
+        focusComposer(in: app).typeText(prompt)
+        captureStep("Prompt entered", in: app)
+        tapSend(in: app)
+    }
+
+    func focusComposer(in app: XCUIApplication) -> XCUIElement {
         let composer = waitFor(app.textViews["composer.field"].firstMatch,
                                "the message composer", condition: actionable)
         composer.tap()
         if !hasKeyboardFocus(composer) { composer.tap() }
         waitFor(composer, "the composer to take keyboard focus",
                 condition: NSPredicate(format: "hasKeyboardFocus == true"))
-        composer.typeText(prompt)
-        captureStep("Prompt entered", in: app)
+        return composer
+    }
+
+    func tapSend(in app: XCUIApplication) {
         let send = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
                                                     "composer.send", "Send")).firstMatch
         waitFor(send, "the Send button", condition: actionable).tap()
@@ -206,15 +214,17 @@ import XCTest
         captureStep("Reply shown: " + reply, in: app)
     }
 
-    private func openSession(_ session: AppE2EControl.Session, named description: String, in app: XCUIApplication) {
+    func openSession(_ session: AppE2EControl.Session, named description: String, in app: XCUIApplication) {
         waitFor(sessionRow(session.id, in: app), description, condition: actionable).tap()
         captureStep("Session opened", in: app)
     }
 
-    private var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
+    var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
 
-    private func launchConnected(_ environment: AppE2EEnvironment, terminalPasteText: String? = nil) -> XCUIApplication {
-        let app = environment.launch(terminalPasteText: terminalPasteText)
+    func launchConnected(
+        _ environment: AppE2EEnvironment, terminalPasteText: String? = nil, reduceMotion: Bool = false
+    ) -> XCUIApplication {
+        let app = environment.launch(terminalPasteText: terminalPasteText, reduceMotion: reduceMotion)
         captureStep("App launched", in: app)
         waitForMachineConnected(in: app)
         captureStep("Machine connected", in: app)
@@ -234,7 +244,7 @@ import XCTest
         )).firstMatch
     }
 
-    private func chatRow(_ id: String, containing text: String, in app: XCUIApplication) -> XCUIElement {
+    func chatRow(_ id: String, containing text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == %@ AND label CONTAINS %@", id, text
         )).firstMatch

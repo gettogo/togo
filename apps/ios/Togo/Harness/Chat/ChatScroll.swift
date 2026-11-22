@@ -262,7 +262,7 @@ enum ChatScroll {
 /// requests (a send, "Go to request", a rebuilt chat returning to its row). The scroll view
 /// only reports back: the finger, the foot, the row at the bottom edge.
 struct NeedsScrolling: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.chatReduceMotion) private var reduceMotion
     let marks: [NeedsMark]
     /// Arrivals before the first load are not arrivals.
     let loaded: Bool
@@ -345,7 +345,7 @@ struct NeedsScrolling: ViewModifier {
 /// The main chat's scrolling: needs cards (`NeedsScrolling`), "Go to
 /// request", and the "Needs you" capsule while a card is off screen.
 struct ChatScrolling: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.chatReduceMotion) private var reduceMotion
     let store: HarnessSessionStore
     let marks: [NeedsMark]
     let scroll: ChatScrollModel

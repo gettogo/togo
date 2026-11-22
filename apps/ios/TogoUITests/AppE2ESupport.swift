@@ -44,9 +44,10 @@ struct AppE2EEnvironment {
         control = AppE2EControl(endpoint: endpoint, token: try value(Self.controlToken))
     }
 
-    @MainActor func launch(terminalPasteText: String? = nil) -> XCUIApplication {
+    @MainActor func launch(terminalPasteText: String? = nil, reduceMotion: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-e2e-host", "-ui-still-loops"]
+        if reduceMotion { app.launchArguments.append("-e2e-reduce-motion") }
         app.launchEnvironment = ssh
         if let terminalPasteText { app.launchEnvironment["TOGO_E2E_TERMINAL_PASTE"] = terminalPasteText }
         app.launch()
@@ -228,5 +229,10 @@ extension AppE2ETests {
             attachment.lifetime = .keepAlways
             activity.add(attachment)
         }
+    }
+
+    /// Hold the recorded screen long enough for the viewer to read it.
+    func holdForRecording(_ duration: TimeInterval = 1) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: duration))
     }
 }

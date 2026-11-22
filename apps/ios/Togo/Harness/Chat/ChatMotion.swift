@@ -1,6 +1,10 @@
 import SwiftUI
 import TogoKit
 
+extension EnvironmentValues {
+    var chatReduceMotion: Bool { Motion.chatReduceMotion(accessibilityReduceMotion) }
+}
+
 /// How the chat's live line follows the store (motion principles v2 §3, §4).
 enum LiveFollow {
     enum Change: Equatable {
@@ -27,6 +31,13 @@ enum LiveFollow {
 }
 
 extension Motion {
+    static func chatReduceMotion(_ systemSetting: Bool) -> Bool {
+        #if DEBUG
+        if E2EHost.reduceMotion { return true }
+        #endif
+        return systemSetting
+    }
+
     @MainActor static func placeChatArrival(following: Bool, reduce: Bool, _ updates: () -> Void) {
         guard following, !reduce else {
             withTransaction(Transaction(animation: nil), updates)

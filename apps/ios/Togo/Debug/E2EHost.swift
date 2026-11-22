@@ -21,6 +21,10 @@ enum E2EHost {
 
     static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("-e2e-host") }
 
+    static var reduceMotion: Bool {
+        enabled && ProcessInfo.processInfo.arguments.contains("-e2e-reduce-motion")
+    }
+
     private static var env: [String: String] { ProcessInfo.processInfo.environment }
 
     actor Pins: HostKeyStore {

@@ -35,7 +35,7 @@ func TestEditorKeys(t *testing.T) {
 		{"Enter submits", []string{"go", "\r"}, "go", 1},
 		{"bracketed paste", []string{"\x1b[200~pasted text\x1b[201~"}, "pasted text", 0},
 		{"paste split across reads", []string{"x\x1b[20", "0~par", "t one\x1b[2", "01~y"}, "xpart oney", 0},
-		{"Enter inside a paste is text", []string{"\x1b[200~a\rb\x1b[201~"}, "a b", 0},
+		{"Line breaks in a paste are text", []string{"\x1b[200~a\r\nb\rc\nd\x1b[201~"}, "a\nb\nc\nd", 0},
 		{"paste then Enter", []string{"\x1b[200~go\x1b[201~", "\r"}, "go", 1},
 	}
 	for _, c := range cases {
