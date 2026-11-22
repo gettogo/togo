@@ -156,6 +156,10 @@ func hasReply(items []harness.Item) bool {
 	return false
 }
 
+// holdHistory makes an API agent's messages route answer as late as it
+// can (enginetest.APIServer.HoldHistory). A test sets it.
+var holdHistory bool
+
 // longChatRestart: 35 turns, the app opens the session, the helper
 // restarts, and the app reopens: with its cursor, then from the start.
 func longChatRestart(t testing.TB, agent string) (*World, error) {
@@ -172,6 +176,16 @@ func longChatRestart(t testing.TB, agent string) (*World, error) {
 		return nil, err
 	}
 	w.Start()
+	if len(first) < len(all) {
+		// The helper reads the conversation's past as soon as the stream
+		// names it. The agent writes on once the chat shows that past:
+		// turns written while it is read would be in it or not depending
+		// on which came first, and two runs would number the chat apart.
+		if s := w.Rig.API(); s != nil {
+			s.ReleaseHistory()
+		}
+		w.SettleTurns(30*time.Second, len(first))
+	}
 	for done := len(first); done < len(all); {
 		next := min(done+5, len(all))
 		if err := w.Append(slices.Clone(all[done:next])...); err != nil {

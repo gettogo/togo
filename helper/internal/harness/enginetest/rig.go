@@ -72,6 +72,9 @@ type Options struct {
 	// tests, and it is four fifths of the time a restore of a large file
 	// takes (eight times that under the race detector).
 	NoRedact bool
+	// HoldHistory holds the answer of an API agent's messages route from
+	// the start (APIServer.HoldHistory).
+	HoldHistory bool
 	// PanePIDs, when set, names the processes of the session's pane, so
 	// the engine attributes files to the session by who holds them open
 	// (the agents whose feed is exclusive: pi, kimi). Nil leaves the
