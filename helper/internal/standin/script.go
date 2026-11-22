@@ -1,0 +1,80 @@
+package standin
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Kind is what a prompt makes the stand-in do.
+type Kind int
+
+const (
+	KindEcho  Kind = iota // reply at once
+	KindSlow              // reply after N seconds, working meanwhile
+	KindPrint             // print N numbered lines to the terminal, then reply
+)
+
+// Directive is a parsed prompt.
+type Directive struct {
+	Kind Kind
+	N    int // seconds (SLOW) or lines (PRINT)
+	// Reply is the text of the agent's answer.
+	Reply string
+}
+
+// Limits on a directive's count, so a typo cannot hang a test for hours.
+const (
+	maxSlowSeconds = 600
+	maxPrintLines  = 5000
+)
+
+// ParsePrompt reads the script a prompt carries:
+//
+//	ECHO <text>   or any other text: reply "Echo: <text>"
+//	SLOW <n> ...  work for n seconds, then reply "Echo: <the whole prompt>"
+//	PRINT <n>     print n numbered lines to the terminal, then reply
+//
+// A directive is upper case and its count a whole number in range; anything
+// else is plain text and is echoed. ASK and RUN: (a question, an approval)
+// are not directives yet: they are echoed until a later step adds them to
+// directives.
+func ParsePrompt(prompt string) Directive {
+	text := strings.TrimSpace(prompt)
+	word, rest, _ := strings.Cut(text, " ")
+	if d, ok := directives[word]; ok {
+		if dir, ok := d(text, strings.TrimSpace(rest)); ok {
+			return dir
+		}
+	}
+	return Directive{Kind: KindEcho, Reply: "Echo: " + text}
+}
+
+// A directive parser takes the whole prompt and what follows its word and
+// reports whether it applies.
+type directiveFunc func(text, rest string) (Directive, bool)
+
+// directives maps a prompt's first word to its parser.
+var directives = map[string]directiveFunc{
+	"ECHO": func(text, rest string) (Directive, bool) {
+		if rest == "" {
+			return Directive{}, false
+		}
+		return Directive{Kind: KindEcho, Reply: "Echo: " + rest}, true
+	},
+	"SLOW": func(text, rest string) (Directive, bool) {
+		n, ok := count(rest, maxSlowSeconds)
+		return Directive{Kind: KindSlow, N: n, Reply: "Echo: " + text}, ok
+	},
+	"PRINT": func(text, rest string) (Directive, bool) {
+		n, ok := count(rest, maxPrintLines)
+		return Directive{Kind: KindPrint, N: n, Reply: fmt.Sprintf("Printed %d lines", n)}, ok
+	},
+}
+
+// count reads the leading whole number of s, 0 to max.
+func count(s string, max int) (int, bool) {
+	field, _, _ := strings.Cut(s, " ")
+	n, err := strconv.Atoi(field)
+	return n, err == nil && n >= 0 && n <= max
+}
