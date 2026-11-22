@@ -86,6 +86,12 @@ func (p *recordPane) hasRenamed(id, rec string) bool {
 
 func newRecordEngine(t *testing.T, id string) (*Engine, *recordPane) {
 	t.Helper()
+	return newRecordEngineAt(t, id, nil)
+}
+
+// newRecordEngineAt is newRecordEngine with the engine's clock now.
+func newRecordEngineAt(t *testing.T, id string, now func() time.Time) (*Engine, *recordPane) {
+	t.Helper()
 	bin := fakeBin(t, "1.2.3")
 	home := t.TempDir()
 	pane := &recordPane{fakePane: fakePane{mode: "a"}, tb: t, done: make(chan struct{})}
@@ -94,7 +100,7 @@ func newRecordEngine(t *testing.T, id string) (*Engine, *recordPane) {
 		Typist:   pane, Marker: &fakeMarker{}, Screen: pane.Screen, Home: home,
 		LoginPath: func(context.Context) string { return bin + ":/bin:/usr/bin" },
 		Log:       &Log{NewEpoch: func() string { return "e1" }},
-		Scale:     0.2,
+		Scale:     0.2, Now: now,
 	})
 	pane.e = e
 	t.Cleanup(func() {

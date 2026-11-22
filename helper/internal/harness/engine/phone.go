@@ -27,7 +27,9 @@ type phoneText struct {
 	// raw is the prompt as sent, before clipping and redaction: what the
 	// screen echoes, so awaitText takes it. Kept in memory only; never
 	// published or logged.
-	raw     string
+	raw string
+	// key is the prompt as OMP and Pi would record it (agentText), clipped.
+	key     string
 	images  []harness.ImageRef
 	at      time.Time
 	pending bool
@@ -60,7 +62,9 @@ func (s *sess) addPhoneLocked(p phoneText) {
 	// a key in it, still matches its record.
 	p.raw = p.text
 	p.ends = s.turnEnds
-	p.text = strings.TrimSpace(clipItemText(s.e.red.String(p.text)))
+	red := s.e.red.String(p.text)
+	p.text = strings.TrimSpace(clipItemText(red))
+	p.key = agentKey(red)
 	now := s.e.cfg.Now()
 	keep := s.phone[:0]
 	for _, q := range s.phone {
@@ -114,9 +118,10 @@ var imagePlaceholder = regexp.MustCompile(`\[Image #?\d+\]`)
 // A prompt sent with pictures matches once the pasted paths and the
 // agent's [Image #n] placeholders are taken out. Notes are taken oldest
 // first, each once, so the same words sent twice are two prompts.
-func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, bool) {
+func (s *sess) matchPhoneLocked(self, text, full string, at time.Time) (phoneText, bool) {
 	text = strings.TrimSpace(text)
-	loose := ""
+	now := s.e.cfg.Now()
+	key := ""
 	// The note with the record's exact words wins over an earlier one that
 	// only matches once spacing is ignored: "a  b" and "a b" sent one after
 	// the other each take their own record, whatever order they arrive in.
@@ -126,6 +131,11 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 			return phoneText{}, false
 		}
 		if p.matched {
+			continue
+		}
+		// A note whose record never came is forgotten after phoneWindow: the
+		// same words typed at the desk later are not the phone's.
+		if !p.pending && now.Sub(p.at) >= phoneWindow {
 			continue
 		}
 		// A record replayed from the conversation's past, or one the chat
@@ -140,10 +150,10 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 			break
 		}
 		if near < 0 {
-			if loose == "" {
-				loose = looseText(text)
+			if key == "" {
+				key = agentKey(full)
 			}
-			if looseText(p.text) == loose {
+			if p.key == key {
 				near = j
 			}
 		}
@@ -172,30 +182,23 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 	return p, true
 }
 
-// looseText is a prompt as an agent may record it: OMP and Pi turn a tab
-// into four spaces, a carriage return into a line feed and drop control
-// characters, and the text is trimmed. Only compared, never shown. Runs of
-// spaces and tabs count as one, and a line's trailing ones as none.
-func looseText(text string) string {
+// agentKey is a prompt as OMP and Pi record what they are given (Pi's
+// pi-tui editor.js, normalizeText and the paste filter): a carriage return
+// or CRLF becomes a line feed, a tab four spaces, characters below 32 other
+// than the line feed are dropped, and the whole text is trimmed. Nothing
+// else changes: spaces inside the text, and around its lines, stay. It is
+// clipped as an item is, so a long prompt clips the same on both sides.
+func agentKey(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
+	text = strings.ReplaceAll(text, "\t", "    ")
 	text = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t':
-			return ' '
-		case r == '\n' || r >= ' ':
-			return r
+		if r < ' ' && r != '\n' {
+			return -1
 		}
-		return -1
+		return r
 	}, text)
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimRight(strings.Join(strings.FieldsFunc(l, func(r rune) bool { return r == ' ' }), " "), " ")
-		if strings.HasPrefix(l, " ") {
-			lines[i] = " " + lines[i]
-		}
-	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
+	return strings.TrimSpace(clipItemText(strings.TrimSpace(text)))
 }
 
 func withoutImages(text string, images []harness.ImageRef) string {

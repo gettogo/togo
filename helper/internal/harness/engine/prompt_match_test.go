@@ -1,26 +1,31 @@
 package engine
 
 import (
-	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 )
 
-// OMP and Pi change the text of a prompt before they record it: a tab
-// becomes four spaces, a carriage return a line feed, control characters
-// are dropped, and the text is trimmed. The record is still the phone's
-// prompt, and the chat keeps showing what the phone sent. The record
-// shapes are those of the recorded OMP session (a user message with one
-// text part); no recorded prompt holds a tab, so the changed text is built
-// from the normalisation in pi-tui's editor.
+// OMP and Pi change the text of a prompt before they record it: Pi's
+// pi-tui editor turns CRLF and CR into a line feed and a tab into four
+// spaces, drops characters below 32 other than the line feed (editor.js,
+// normalizeText and the paste filter), and trims the whole text. The record
+// is still the phone's prompt: the chat shows it once, with the phone item's
+// id and source, and the text the agent recorded.
+//
+// The record shapes are built, not recorded: the recorded OMP session holds
+// no prompt with a tab, CR or control character. They use the recorded
+// shape (a user item with one text part).
 var recordedAsChanged = []struct{ name, sent, recorded string }{
-	{"tab as four spaces", "all:\n\tgo build ./...", "all:\n    go build ./..."},
-	{"CRLF as LF", "first line\r\nsecond line", "first line\nsecond line"},
-	{"CR as LF", "first line\rsecond line", "first line\nsecond line"},
-	{"dropped control character", "run it\x1b now\x07", "run it now"},
-	{"trailing spaces", "fix the test   \nthen the docs  ", "fix the test\nthen the docs"},
-	{"tab inside a line", "a\tb\tc", "a    b    c"},
+	{"Makefile tab", "add a rule:\n\nbuild:\n\tgo build ./...\n\tgo vet ./...\n", "add a rule:\n\nbuild:\n    go build ./...\n    go vet ./..."},
+	{"Python with tabs", "fix this:\n\ndef total(xs):\n\tn = 0\n\tfor x in xs:\n\t\tn += x\n\treturn n", "fix this:\n\ndef total(xs):\n    n = 0\n    for x in xs:\n        n += x\n    return n"},
+	{"CRLF", "first line\r\nsecond line", "first line\nsecond line"},
+	{"CR", "first line\rsecond line", "first line\nsecond line"},
+	{"control character", "run it\x1b now\x07", "run it now"},
+	{"trailing whitespace", "check main.go  \n", "check main.go"},
 }
 
 func TestPromptRecordedWithChangedTextShowsOnce(t *testing.T) {
@@ -33,52 +38,27 @@ func TestPromptRecordedWithChangedTextShowsOnce(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				e, pane := newRecordEngine(t, id)
 				pane.early = early
-				var r harness.SendResult
-				if early {
-					r = sendNow(t, e, id, c.sent)
-				} else {
-					r = sendNow(t, e, id, c.sent)
+				r := sendNow(t, e, id, c.sent)
+				if !early {
 					pane.record(id, c.recorded)
 				}
 				waitUntil(t, func() bool { return pane.hasRenamed(id, "agent-1") })
-				var users []harness.Item
-				for _, it := range allItems(e, id) {
-					if it.Kind == harness.KindUser && it.User != nil {
-						users = append(users, it)
-					}
-				}
-				if len(users) != 1 || users[0].ID != r.Item.ID || users[0].User.Source != "phone" {
-					t.Fatalf("prompts = %+v, sent %+v", users, r.Item)
-				}
-				if users[0].User.Text != c.sent && users[0].User.Text != trimmedSent(c.sent) {
-					t.Fatalf("shown %q, phone sent %q", users[0].User.Text, c.sent)
-				}
-				// The record read again keeps the phone's text.
+				// The record read again stays that item.
 				deliver(id, map[string]any{"items": []harness.Item{{ID: "agent-1", TurnID: "agent-1", Kind: harness.KindUser, User: &harness.UserBody{Text: c.recorded}}}})
 				deliver(id, map[string]any{"items": []harness.Item{{ID: "a-reply", Kind: harness.KindAssistant, Assistant: &harness.TextBody{Text: "ok"}}}})
 				waitUntil(t, func() bool { _, ok := e.log.Get(id, "a-reply"); return ok })
-				n := 0
+				var users []harness.Item
 				for _, it := range allItems(e, id) {
 					if it.Kind == harness.KindUser {
-						n++
-						if it.User.Text != users[0].User.Text {
-							t.Fatalf("after replay shown %q, was %q", it.User.Text, users[0].User.Text)
-						}
+						users = append(users, it)
 					}
 				}
-				if n != 1 {
-					t.Fatalf("after replay %d prompts", n)
+				if len(users) != 1 || users[0].ID != r.Item.ID || users[0].User.Source != "phone" || users[0].User.Text != strings.TrimSpace(c.recorded) {
+					t.Fatalf("prompts = %+v, sent %+v", users, r.Item)
 				}
 			})
 		}
 	}
-}
-
-func trimmedSent(s string) string {
-	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\n') {
-		s = s[:len(s)-1]
-	}
-	return s
 }
 
 // The wait that confirms a send through the agent's input (OpenCode 1.x,
@@ -87,7 +67,7 @@ func trimmedSent(s string) string {
 func TestChangedRecordConfirmsPendingPrompt(t *testing.T) {
 	const id = "s_promptmatchconf"
 	e, pane := newRecordEngine(t, id)
-	s, err := e.session(context.Background(), id)
+	s, err := e.session(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,48 +82,113 @@ func TestChangedRecordConfirmsPendingPrompt(t *testing.T) {
 	})
 }
 
-// A prompt the agent records that is not the phone's stays the desk's.
-func TestDifferentRecordIsNotPaired(t *testing.T) {
-	const id = "s_promptmatchdiff"
-	e, pane := newRecordEngine(t, id)
-	sendNow(t, e, id, "all:\n\tgo build")
-	pane.record(id, "all:\n    go test")
-	waitUntil(t, func() bool {
-		return pane.hasRenamed(id, "agent-1") || func() bool { _, ok := e.log.Get(id, "agent-1"); return ok }()
-	})
-	var phone, desk int
-	for _, it := range allItems(e, id) {
-		if it.Kind == harness.KindUser {
-			if it.User.Source == "phone" {
-				phone++
-			} else {
-				desk++
+// Texts the agents would record differently are not the phone's prompt:
+// indentation depth, spacing inside a line, other words, a path.
+func TestRecordOfOtherTextIsNotPaired(t *testing.T) {
+	for i, c := range []struct{ name, sent, other string }{
+		{"python depth", "if a:\n    if b:\n        c()\n    d()", "if a:\n    if b:\n        c()\n        d()"},
+		{"yaml depth", "x:\n  - a\n  - b", "x:\n  - a\n    - b"},
+		{"quoted spacing", "echo 'a  b'", "echo 'a b'"},
+		{"line end spacing", "one  \ntwo", "one\ntwo"},
+		{"other words", "all:\n\tgo build", "all:\n    go test"},
+		{"file path", "open internal/harness/engine/phone.go", "open internal/harness/engine/phone_test.go"},
+		{"prose", "Please rename task-management-service to tasks.", "Please rename task-management-service to jobs."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			id := "s_promptmatchneg" + string(rune('a'+i))
+			e, pane := newRecordEngine(t, id)
+			sendNow(t, e, id, c.sent)
+			pane.record(id, c.other)
+			waitUntil(t, func() bool { _, ok := e.log.Get(id, "agent-1"); return ok })
+			phone, desk := 0, 0
+			for _, it := range allItems(e, id) {
+				if it.Kind == harness.KindUser {
+					if it.User.Source == "phone" {
+						phone++
+					} else {
+						desk++
+					}
+				}
 			}
-		}
-	}
-	if phone != 1 || desk != 1 {
-		t.Fatalf("phone %d, desk %d", phone, desk)
+			if phone != 1 || desk != 1 {
+				t.Fatalf("phone %d, desk %d", phone, desk)
+			}
+		})
 	}
 }
 
-// Two phone prompts that differ only in spacing are two prompts: each
-// record takes its own, the exact words first.
+// Two phone prompts that differ only in spacing stay two prompts: each
+// record takes the note with its own words first. Prompts that are the same
+// text for the agent (a tab and four spaces) cross, and both still show once.
 func TestPromptsDifferingInSpacingBothShow(t *testing.T) {
-	const id = "s_promptmatchspace"
+	for i, c := range []struct{ name, a, b string }{
+		{"inside a line", "echo 'a  b'", "echo 'a b'"},
+		{"tab and four spaces", "a\tb", "a    b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			id := "s_promptmatchspace" + string(rune('a'+i))
+			e, pane := newRecordEngine(t, id)
+			a := sendNow(t, e, id, c.a)
+			b := sendNow(t, e, id, c.b)
+			pane.record(id, c.b)
+			pane.record(id, c.a)
+			waitUntil(t, func() bool { return pane.hasRenamed(id, "agent-1") && pane.hasRenamed(id, "agent-2") })
+			n := 0
+			for _, it := range allItems(e, id) {
+				if it.Kind == harness.KindUser {
+					n++
+					if it.User.Source != "phone" || (it.ID != a.Item.ID && it.ID != b.Item.ID) {
+						t.Fatalf("item %+v", it)
+					}
+				}
+			}
+			if n != 2 {
+				t.Fatalf("%d prompts", n)
+			}
+			if i == 0 {
+				for _, it := range allItems(e, id) {
+					if it.Kind == harness.KindUser && (it.ID == a.Item.ID) != (it.User.Text == c.a) {
+						t.Fatalf("exact words not paired first: %+v", it.User)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A prompt of tabs near the item limit pairs: both sides are cut at the
+// limit after the agent's changes, not before.
+func TestLongPromptWithTabsPairs(t *testing.T) {
+	const id = "s_promptmatchlong"
 	e, pane := newRecordEngine(t, id)
-	a := sendNow(t, e, id, "a  b")
-	b := sendNow(t, e, id, "a b")
-	// The agent's records arrive in the other order.
-	pane.record(id, "a b")
-	pane.record(id, "a  b")
-	waitUntil(t, func() bool { return pane.hasRenamed(id, "agent-1") && pane.hasRenamed(id, "agent-2") })
-	got := map[string]string{}
+	sent := strings.Repeat("\tab\n", 20000)
+	recorded := strings.Repeat("    ab\n", 20000)
+	if len(sent) <= harness.MaxItemText {
+		t.Fatal("prompt too short")
+	}
+	r := sendNow(t, e, id, sent)
+	pane.record(id, recorded)
+	waitUntil(t, func() bool { return pane.hasRenamed(id, "agent-1") })
 	for _, it := range allItems(e, id) {
-		if it.Kind == harness.KindUser {
-			got[it.ID] = it.User.Text + "|" + it.User.Source
+		if it.Kind == harness.KindUser && it.ID != r.Item.ID {
+			t.Fatalf("a second prompt %q", it.ID)
 		}
 	}
-	if len(got) != 2 || got[a.Item.ID] != "a  b|phone" || got[b.Item.ID] != "a b|phone" {
-		t.Fatalf("prompts = %v (sent %s, %s)", got, a.Item.ID, b.Item.ID)
+}
+
+// A phone prompt whose record never came is forgotten after phoneWindow:
+// the same words typed at the desk much later are the desk's.
+func TestOldPhoneNoteDoesNotClaimDeskPrompt(t *testing.T) {
+	const id = "s_promptmatchold"
+	var skew atomic.Int64
+	e, pane := newRecordEngineAt(t, id, func() time.Time { return time.Now().Add(time.Duration(skew.Load())) })
+	sendNow(t, e, id, "run the tests")
+	skew.Store(int64(phoneWindow + time.Second))
+	pane.record(id, "run the tests")
+	waitUntil(t, func() bool { _, ok := e.log.Get(id, "agent-1"); return ok })
+	for _, it := range allItems(e, id) {
+		if it.ID == "agent-1" && it.User.Source == "phone" {
+			t.Fatalf("a desk prompt took an old note: %+v", it)
+		}
 	}
 }
