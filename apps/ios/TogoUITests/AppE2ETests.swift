@@ -1,4 +1,3 @@
-import UIKit
 import XCTest
 
 /// Drives the app against a helper started by the host-side test launcher.
@@ -84,7 +83,8 @@ import XCTest
             $0.text.contains("Printed 200 lines")
         }
 
-        let app = launchConnected(environment)
+        let paste = "pasted from Togo"
+        let app = launchConnected(environment, terminalPasteText: paste)
         openSession(session, named: "the OMP session", in: app)
         waitFor(app.buttons["workspace.tab.terminal"], "the Terminal button", condition: actionable).tap()
         let terminal = waitFor(app.descendants(matching: .any)["terminal.view"].firstMatch,
@@ -103,23 +103,20 @@ import XCTest
         }
         captureStep("Typing returned to the live prompt", in: app)
 
-        let stop = waitFor(app.buttons["Stop"].firstMatch, "the terminal's Stop key", condition: actionable)
+        let enter = waitFor(app.buttons["Enter"].firstMatch, "the terminal's Enter key", condition: actionable)
         try scrollBack(terminal, session: session.id, control: control)
-        captureStep("Scrolled back before pressing Stop", in: app)
-        // The stand-in clears its unsent input on Control-C.
-        stop.tap()
-        try control.waitForPane(session: session.id, "Stop to clear the live prompt") {
-            $0.inMode == 0 && $0.text.contains("╰─") && !$0.text.contains("╰─ qq")
+        captureStep("Enter key shown in scrollback", in: app)
+        enter.tap()
+        try control.waitForPane(session: session.id, "the stand-in to reply after Enter") {
+            $0.inMode == 0 && $0.text.contains("Echo: qq")
         }
         captureStep("Key bar returned to the live prompt", in: app)
 
-        let paste = "pasted from Togo"
-        UIPasteboard.general.setItems([["public.utf8-plain-text": paste]], options: [
-            .localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 60),
-        ])
+        let pasteButton = waitFor(app.buttons["Paste"].firstMatch, "the terminal's Paste button", condition: actionable)
         try scrollBack(terminal, session: session.id, control: control)
-        captureStep("Scrolled back before paste", in: app)
-        terminal.typeKey("v", modifierFlags: .command)
+        captureStep("Paste control shown in scrollback", in: app)
+
+        pasteButton.tap()
         try control.waitForPane(session: session.id, "the pasted text at the live prompt") {
             $0.inMode == 0 && $0.text.split(whereSeparator: \.isNewline).contains("╰─ " + paste)
         }
@@ -212,8 +209,8 @@ import XCTest
 
     private var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
 
-    private func launchConnected(_ environment: AppE2EEnvironment) -> XCUIApplication {
-        let app = environment.launch()
+    private func launchConnected(_ environment: AppE2EEnvironment, terminalPasteText: String? = nil) -> XCUIApplication {
+        let app = environment.launch(terminalPasteText: terminalPasteText)
         captureStep("App launched", in: app)
         waitForMachineConnected(in: app)
         captureStep("Machine connected", in: app)

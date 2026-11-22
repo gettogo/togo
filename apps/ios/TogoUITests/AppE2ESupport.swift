@@ -44,10 +44,11 @@ struct AppE2EEnvironment {
         control = AppE2EControl(endpoint: endpoint, token: try value(Self.controlToken))
     }
 
-    @MainActor func launch() -> XCUIApplication {
+    @MainActor func launch(terminalPasteText: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-e2e-host", "-ui-still-loops"]
         app.launchEnvironment = ssh
+        if let terminalPasteText { app.launchEnvironment["TOGO_E2E_TERMINAL_PASTE"] = terminalPasteText }
         app.launch()
         return app
     }

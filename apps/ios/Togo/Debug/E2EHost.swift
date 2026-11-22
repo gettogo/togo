@@ -3,6 +3,8 @@
 import Foundation
 @preconcurrency import LocalAuthentication
 import TogoKit
+import TogoTerminal
+import UIKit
 
 /// Lets the native end-to-end UI tests drive a real helper on the Mac running the simulator.
 /// Launch argument `-e2e-host`, with these environment variables:
@@ -35,12 +37,23 @@ enum E2EHost {
     }
 
     /// Imports the key, trusts the host keys and saves the machine, before the monitors start.
-    static func seed(services: LiveServices, keys: KeychainKeyStore, hostKeys: any HostKeyStore) async {
+    @MainActor static func seed(services: LiveServices, keys: KeychainKeyStore, hostKeys: any HostKeyStore) async {
         guard enabled, let encoded = env["TOGO_E2E_KEY"], let data = Data(base64Encoded: encoded),
               let user = env["TOGO_E2E_USER"] else { return }
         let address = env["TOGO_E2E_ADDRESS"] ?? "127.0.0.1"
         let port = Int(env["TOGO_E2E_PORT"] ?? "") ?? 22
         let endpoint = HostEndpoint(host: address, port: port, user: user)
+        if let pasteText = env["TOGO_E2E_TERMINAL_PASTE"] {
+            var settings = services.settings
+            settings.terminalKeys.shortcuts = [
+                KeyBarItem(title: "Enter", action: .steps([.stroke(KeyStroke(.enter))])),
+                KeyBarItem(title: "Paste", action: .paste),
+            ]
+            await services.settingsStore.save(settings)
+            UIPasteboard.general.setItems([["public.utf8-plain-text": pasteText]], options: [
+                .localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 120),
+            ])
+        }
         do {
             for fingerprint in (env["TOGO_E2E_HOSTKEYS"] ?? "").split(separator: ",") {
                 try await hostKeys.trust(String(fingerprint), for: HostKeyTrust.hostID(endpoint))
