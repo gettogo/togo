@@ -77,6 +77,9 @@ type Env struct {
 	Run func(ctx context.Context, bin string, args ...string) (string, error)
 	// Awake reports how the machine is kept awake; nil leaves the line out.
 	Awake func(ctx context.Context) Check
+	// Service reports on the login service file; nil, or a nil result, leaves
+	// the line out.
+	Service func(ctx context.Context) *Check
 	// TailscaleApp is the app bundle's tailscale binary, tried after Path and
 	// Fallbacks; empty skips it.
 	TailscaleApp string
@@ -173,6 +176,11 @@ func Run(ctx context.Context, e Env) []Check {
 	}
 	if e.Awake != nil {
 		checks = append(checks, e.Awake(ctx))
+	}
+	if e.Service != nil {
+		if c := e.Service(ctx); c != nil {
+			checks = append(checks, *c)
+		}
 	}
 	if e.GOOS == "linux" && e.Login != nil {
 		checks = append(checks, LingerCheck(e))

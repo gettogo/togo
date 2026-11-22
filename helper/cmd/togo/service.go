@@ -42,7 +42,17 @@ var serviceRunner daemon.Runner = func(ctx context.Context, argv []string) error
 	return nil
 }
 
+// serviceOtherBinary starts the status line printed when the service file
+// runs a program other than this binary. scripts/install.sh matches it.
+const serviceOtherBinary = "Service file names another binary"
+
 func runService(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	// install --write-only rewrites the service file without stopping a
+	// running daemon; scripts/install.sh follows it with a restart when idle.
+	writeOnly := len(args) == 2 && args[0] == "install" && args[1] == "--write-only"
+	if writeOnly {
+		args = args[:1]
+	}
 	if len(args) != 1 {
 		return usageError(stderr, fmt.Errorf("service needs one of install, uninstall, status"))
 	}
@@ -55,6 +65,13 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	}
 	switch args[0] {
 	case "install":
+		if writeOnly {
+			if err := svc.Rewrite(ctx); err != nil {
+				return fail(stderr, err)
+			}
+			fmt.Fprintf(stdout, "Updated %s\n", svc.Path())
+			return exitOK
+		}
 		if err := svc.Install(ctx); err != nil {
 			return fail(stderr, err)
 		}
@@ -76,6 +93,12 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			fmt.Fprintf(stdout, "Installed and running from %s\n", st.Path)
 		default:
 			fmt.Fprintf(stdout, "Installed but not running: %s\n", st.Path)
+		}
+		if st.Installed && !st.Legacy {
+			if f, err := svc.BinaryFinding(); err == nil && (f.Kind == daemon.BinaryMissing || f.Kind == daemon.BinaryOther) {
+				// scripts/install.sh looks for this line to rewrite the file.
+				fmt.Fprintf(stdout, "%s: %s; run togo service install to replace it.\n", serviceOtherBinary, f.Program)
+			}
 		}
 		if st.Legacy {
 			fmt.Fprintln(stdout, "This service uses an older name; run togo service install to replace it.")

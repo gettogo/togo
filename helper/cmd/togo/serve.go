@@ -33,7 +33,8 @@ var daemonCapabilities = daemon.Capabilities
 var startDaemon = func(home string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return startDaemonVia(ctx, home, managedService(ctx), detachDaemon)
+	return startDaemonVia(ctx, home, managedService(ctx), detachDaemon,
+		func(f string, a ...any) { logDaemonLine(home, f, a...) })
 }
 
 // detachDaemon launches a detached daemon, outside any service manager.
@@ -60,14 +61,37 @@ func managedService(ctx context.Context) *daemon.Service {
 // manager it asks the manager, so the daemon stays supervised: a detached
 // daemon would take the lock, the manager's own restart would lose the race
 // and exit 0, and the manager would then never restart the daemon again.
-// Without a service, or when the manager refuses, it falls back to detach.
-func startDaemonVia(ctx context.Context, home string, svc *daemon.Service, detach func(home string) error) error {
+// The daemon is started directly, with one log line, only when that is
+// certain to be needed: the service file names a binary that is not there
+// (launchd accepts the start and cannot run it), or the manager refuses the
+// start. A manager that is merely slow is not second-guessed.
+func startDaemonVia(ctx context.Context, home string, svc *daemon.Service, detach func(home string) error, logf func(string, ...any)) error {
 	if svc != nil {
+		if f, err := svc.BinaryFinding(); err == nil && f.Kind == daemon.BinaryMissing {
+			logf("service file %s runs %s, which is not there; the daemon runs outside the service. Run: togo service install", svc.Path(), f.Program)
+			return detach(home)
+		}
 		if err := svc.Start(ctx); err == nil {
 			return nil
 		}
+		logf("the service manager could not start the daemon; it runs outside the service. Run: togo service status")
 	}
 	return detach(home)
+}
+
+// logDaemonLine appends one line to $TOGO_HOME/log/daemon.log, where the
+// daemon's own output goes. Failing to write is ignored: the line is advice.
+func logDaemonLine(home, format string, args ...any) {
+	dir := filepath.Join(home, "log")
+	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	f, err := logfile.Open(filepath.Join(dir, "daemon.log"), logfile.MaxSize)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s togo: %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
 }
 
 // runServe answers protocol requests on stdin and stdout until stdin ends.

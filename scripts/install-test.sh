@@ -95,9 +95,14 @@ func main() {
 	case "service status":
 		if os.Getenv("TOGO_FAKE_SERVICE") == "installed" {
 			fmt.Println("Installed and running from /fake/togo.plist")
+			if os.Getenv("TOGO_FAKE_SERVICE_BINARY") == "other" {
+				fmt.Println("Service file names another binary: /gone/togo; run togo service install to replace it.")
+			}
 		} else {
 			fmt.Println("Not installed")
 		}
+	case "service install --write-only":
+		fmt.Println("Updated /fake/togo.plist")
 	case "service install":
 		fmt.Println("Installed /fake/togo.plist")
 	case "daemon restart --when-idle":

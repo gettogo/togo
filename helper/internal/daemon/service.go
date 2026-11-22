@@ -123,21 +123,22 @@ func (s Service) Install(ctx context.Context) error {
 	return nil
 }
 
-// Refresh rewrites an installed systemd unit whose text is no longer what
-// this helper writes, and has systemd read it again, without restarting
-// the service. A helper restart runs it first, so a unit written by an
-// older helper (which let systemd end the sessions with the daemon) is
-// replaced before the daemon stops. Nothing is done for launchd, for a
-// service that is not installed, or when the unit is already current.
-func (s Service) Refresh(ctx context.Context) error {
-	if s.Manager != Systemd {
-		return nil
-	}
+// ErrNotInstalled is returned by Rewrite when there is no service file.
+var ErrNotInstalled = errors.New("service is not installed")
+
+// Rewrite replaces an installed service file whose text is no longer what
+// this helper writes, without stopping a running daemon. systemd reads the
+// unit again (daemon-reload) and keeps the running service as it is. launchd
+// keeps its loaded job: it is reloaded only when the old file named a
+// program that is not there, because then the job owns no running daemon;
+// otherwise the new file takes effect the next time the job is loaded.
+// Nothing is done when the file is already current.
+func (s Service) Rewrite(ctx context.Context) error {
 	have, err := os.ReadFile(s.Path())
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrNotInstalled
+	}
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
 		return err
 	}
 	want, err := s.render()
@@ -147,11 +148,39 @@ func (s Service) Refresh(ctx context.Context) error {
 	if string(have) == string(want) {
 		return nil
 	}
+	prev, _ := s.BinaryFinding()
 	if err := writeFile0644(s.Path(), want); err != nil {
 		return err
 	}
-	if err := s.Run(ctx, []string{"systemctl", "--user", "daemon-reload"}); err != nil {
-		return fmt.Errorf("systemctl daemon-reload: %w", err)
+	if s.Manager == Systemd {
+		if err := s.Run(ctx, []string{"systemctl", "--user", "daemon-reload"}); err != nil {
+			return fmt.Errorf("systemctl daemon-reload: %w", err)
+		}
+		return nil
+	}
+	if prev.Kind == BinaryMissing && s.loaded(ctx) {
+		if err := s.Run(ctx, []string{"launchctl", "bootout", s.domain() + "/" + Label}); err != nil {
+			return fmt.Errorf("launchctl bootout: %w", err)
+		}
+		if err := s.Run(ctx, []string{"launchctl", "bootstrap", s.domain(), s.Path()}); err != nil {
+			return fmt.Errorf("launchctl bootstrap: %w", err)
+		}
+	}
+	return nil
+}
+
+// Refresh rewrites an installed systemd unit whose text is no longer what
+// this helper writes, and has systemd read it again, without restarting
+// the service. A helper restart runs it first, so a unit written by an older
+// helper (which let systemd end the sessions with the daemon) is
+// replaced before the daemon stops. Nothing is done for launchd, for a
+// service that is not installed, or when the unit is already current.
+func (s Service) Refresh(ctx context.Context) error {
+	if s.Manager != Systemd {
+		return nil
+	}
+	if err := s.Rewrite(ctx); err != nil && !errors.Is(err, ErrNotInstalled) {
+		return err
 	}
 	return nil
 }
