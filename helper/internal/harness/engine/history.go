@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 	"github.com/gettogo/togo/helper/internal/session"
 )
@@ -198,6 +200,13 @@ const (
 // after a read that failed outright.
 const historyRetries = 3
 
+// An unpaged route whose answer is too large is asked again with half the
+// limit, at most historyShrinks times and down to historyFloor.
+const (
+	historyShrinks = 6
+	historyFloor   = 5
+)
+
 // olderLoaded replaces the line below once a later read brought the past.
 const olderLoaded = "Earlier messages loaded."
 
@@ -249,8 +258,29 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		return list, nil
 	}
 	answer, size, err := fetch(first)
+	shrunk := false
+	// A route that cannot be paged is asked for its newest `limit`
+	// records, and its answer may pass what one read takes (long tool
+	// outputs). Ask again for half as many, a bounded number of times: the
+	// newest records that fit are shown and the chat says the rest is not.
+	if paged := h.Page != nil && h.Page.Cursor != "" && h.Page.Param != ""; err != nil && !paged && h.Full > 0 && errors.Is(err, httpsrc.ErrTooLarge) {
+		limit := h.Full
+		for try := 0; try < historyShrinks && err != nil && errors.Is(err, httpsrc.ErrTooLarge) && limit/2 >= historyFloor; try++ {
+			limit /= 2
+			if path, ok := withLimit(first, limit); ok {
+				answer, size, err = fetch(path)
+				shrunk = true
+			}
+		}
+		if err == nil {
+			e.cfg.Logf("harness: %s: the conversation's messages passed the read limit; the newest %d are shown", s.ad.Adapter.Adapter, limit)
+		}
+	}
 	if err != nil {
 		return nil, false, err
+	}
+	if shrunk {
+		partial = true
 	}
 	list, err := listOf(answer)
 	if err != nil {
@@ -330,6 +360,18 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 		events = append(events, b)
 	}
 	return events, partial, nil
+}
+
+// withLimit is path with its limit parameter set.
+func withLimit(path string, limit int) (string, bool) {
+	u, err := url.Parse(path)
+	if err != nil || !u.Query().Has("limit") {
+		return "", false
+	}
+	q := u.Query()
+	q.Set("limit", strconv.Itoa(limit))
+	u.RawQuery = q.Encode()
+	return u.String(), true
 }
 
 // cursorPath is the first request's path with the cursor added and the
