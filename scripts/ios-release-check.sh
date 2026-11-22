@@ -18,6 +18,10 @@ if [ -f "$app/Togo.debug.dylib" ]; then
   images+=("$app/Togo.debug.dylib")
 fi
 
+# Names that exist only in debug builds: the debug screens, and the hooks the UI
+# and end-to-end tests use to start the app on fake or staged services.
+debug_names='Debug(Entry|RootView)|E2EHost|UITestLaunch|TOGO_E2E_|-e2e-host|-ui-still-loops'
+
 failed=0
 symbols=0
 for image in "${images[@]}"; do
@@ -27,11 +31,11 @@ for image in "${images[@]}"; do
     echo "ios-release-check: nm printed no symbols for $image" >&2
     exit 1
   fi
-  found=$(printf '%s\n' "$table" | grep -cE 'Debug(Entry|RootView)' || true)
+  found=$(printf '%s\n' "$table" | grep -cE "$debug_names" || true)
   symbols=$((symbols + found))
   # A stripped binary keeps no local symbols, but Swift type names stay in
   # its metadata strings, so look there too.
-  found=$(strings -a "$image" | grep -cE 'Debug(Entry|RootView)' || true)
+  found=$(strings -a "$image" | grep -cE "$debug_names" || true)
   symbols=$((symbols + found))
 done
 echo "$symbols"
