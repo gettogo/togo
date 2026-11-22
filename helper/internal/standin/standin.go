@@ -66,7 +66,7 @@ func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr i
 		return 1
 	}
 	defer restore()
-	a := &OMP{Home: home, Cwd: cwd, TTY: tty, In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) }}
+	a := &OMP{Home: home, Cwd: cwd, TTY: tty, TogoSession: os.Getenv("TOGO_SESSION"), In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) }}
 	a.Run(ctx)
 	return 0
 }

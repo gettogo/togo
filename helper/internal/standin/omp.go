@@ -23,14 +23,17 @@ type OMP struct {
 	// pane runs in.
 	Home, Cwd string
 	// TTY is the terminal's device without /dev/, as omp names its record.
-	TTY  string
-	In   io.Reader
-	Out  io.Writer
-	Size func() (rows, cols int)
+	TTY string
+	// TogoSession is the Togo session the agent runs in ($TOGO_SESSION).
+	TogoSession string
+	In          io.Reader
+	Out         io.Writer
+	Size        func() (rows, cols int)
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
-	mu     sync.Mutex // guards layout
+	mu     sync.Mutex // guards prof and layout
+	prof   *sessiongen.OMP
 	layout *sessiongen.Layout
 }
 
@@ -47,12 +50,13 @@ func (a *OMP) now() time.Time {
 func (a *OMP) record(t sessiongen.Turn) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.recordLocked(t)
+}
+
+// recordLocked is record with mu held.
+func (a *OMP) recordLocked(t sessiongen.Turn) error {
 	if a.layout == nil {
-		l, err := sessiongen.Write(a.Home, &sessiongen.OMP{TTY: a.TTY}, sessiongen.Script{
-			Seed: rand.Int63(), Start: a.now(), Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true,
-			Turns: []sessiongen.Turn{t}})
-		a.layout = l
-		return err
+		return a.openAt(a.now(), t)
 	}
 	if d := a.now().Sub(a.layout.Now()); d > 0 {
 		a.layout.Skip(d)
@@ -60,13 +64,27 @@ func (a *OMP) record(t sessiongen.Turn) error {
 	return a.layout.Append(t)
 }
 
+// openAt makes the session file, dated start, with the turns given; the
+// caller holds mu.
+func (a *OMP) openAt(start time.Time, turns ...sessiongen.Turn) error {
+	a.prof = &sessiongen.OMP{TTY: a.TTY}
+	l, err := sessiongen.Write(a.Home, a.prof, sessiongen.Script{
+		Seed: rand.Int63(), Start: start, Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true,
+		Turns: turns})
+	a.layout = l
+	return err
+}
+
 // Run draws the screen and takes input until the input ends or ctx is done.
 // Turns run beside the input loop, so the line can be typed into while the
 // stand-in works; Enter while it works is ignored, as the helper never
 // sends then.
 func (a *OMP) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go watchSeed(ctx, a.Home, a.TogoSession, a.seed)
 	t := &term{out: a.Out, size: a.Size, model: "stand-in", cwd: a.Cwd}
-	banner := []string{"", "  π  omp v" + reported.Read(a.Home, "omp", OMPVersion) + " (stand-in)", "", "  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n> and EXIT script the reply", ""}
+	banner := []string{"", "  π  omp v" + reported.Read(a.Home, "omp", OMPVersion) + " (stand-in)", "", "  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n>, STORY [n] and EXIT script the reply", ""}
 	return runTUI(ctx, a.In, a.Out, t, banner, a.turn)
 }
 
@@ -80,6 +98,11 @@ func (a *OMP) turn(ctx context.Context, t *term, text string) (exit bool) {
 	switch d.Kind {
 	case KindExit:
 		return true
+	case KindStory:
+		if err := a.story(ctx, t, d); err != nil {
+			t.print("session file: " + err.Error())
+		}
+		return false
 	case KindSlow:
 		select {
 		case <-time.After(time.Duration(d.N) * time.Second):

@@ -37,6 +37,15 @@ type chatItem struct {
 		Text    string `json:"text"`
 		Partial bool   `json:"partial"`
 	} `json:"assistant"`
+	Thinking *struct {
+		Text string `json:"text"`
+	} `json:"thinking"`
+	Tool *struct {
+		Name   string `json:"name"`
+		State  string `json:"state"`
+		Output string `json:"output"`
+		Title  string `json:"title"`
+	} `json:"tool"`
 	Turn *struct {
 		State string `json:"state"`
 	} `json:"turn"`
