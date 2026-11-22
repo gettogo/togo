@@ -116,7 +116,12 @@ var imagePlaceholder = regexp.MustCompile(`\[Image #?\d+\]`)
 // first, each once, so the same words sent twice are two prompts.
 func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, bool) {
 	text = strings.TrimSpace(text)
-	for i, p := range s.phone {
+	loose := ""
+	// The note with the record's exact words wins over an earlier one that
+	// only matches once spacing is ignored: "a  b" and "a b" sent one after
+	// the other each take their own record, whatever order they arrive in.
+	i, near := -1, -1
+	for j, p := range s.phone {
 		if p.id == self {
 			return phoneText{}, false
 		}
@@ -131,24 +136,66 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 			continue
 		}
 		if p.text == text || (len(p.images) > 0 && strings.Join(strings.Fields(p.text), " ") == withoutImages(text, p.images)) {
-			// A known agent item is a replay or revision of an earlier
-			// prompt. It cannot claim a new send with the same text.
-			// prepareLocked has already applied any existing alias.
-			if _, seen := s.e.log.Get(s.id, self); seen {
-				return phoneText{}, false
+			i = j
+			break
+		}
+		if near < 0 {
+			if loose == "" {
+				loose = looseText(text)
 			}
-			if p.pending {
-				// Recorded while its sender still waits: the sender
-				// settles the note. The record is the proof it was sent.
-				s.phone[i].matched = true
-				s.awaitLocked(p.raw, p.ends)
-				return p, true
+			if looseText(p.text) == loose {
+				near = j
 			}
-			s.phone = append(s.phone[:i], s.phone[i+1:]...)
-			return p, true
 		}
 	}
-	return phoneText{}, false
+	if i < 0 {
+		i = near
+	}
+	if i < 0 {
+		return phoneText{}, false
+	}
+	p := s.phone[i]
+	// A known agent item is a replay or revision of an earlier
+	// prompt. It cannot claim a new send with the same text.
+	// prepareLocked has already applied any existing alias.
+	if _, seen := s.e.log.Get(s.id, self); seen {
+		return phoneText{}, false
+	}
+	if p.pending {
+		// Recorded while its sender still waits: the sender
+		// settles the note. The record is the proof it was sent.
+		s.phone[i].matched = true
+		s.awaitLocked(p.raw, p.ends)
+		return p, true
+	}
+	s.phone = append(s.phone[:i], s.phone[i+1:]...)
+	return p, true
+}
+
+// looseText is a prompt as an agent may record it: OMP and Pi turn a tab
+// into four spaces, a carriage return into a line feed and drop control
+// characters, and the text is trimmed. Only compared, never shown. Runs of
+// spaces and tabs count as one, and a line's trailing ones as none.
+func looseText(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case r == '\n' || r >= ' ':
+			return r
+		}
+		return -1
+	}, text)
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(strings.Join(strings.FieldsFunc(l, func(r rune) bool { return r == ' ' }), " "), " ")
+		if strings.HasPrefix(l, " ") {
+			lines[i] = " " + lines[i]
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 func withoutImages(text string, images []harness.ImageRef) string {
