@@ -16,8 +16,17 @@ feeds:
   events:
     # Picking another session in the TUI sends no event (tui.session.select comes
     # only from the API that tells the TUI to switch), so the chat moves at the next
-    # prompt there, and shows what happens from then on: the past is not read.
+    # prompt there, and shows that conversation's past from then on.
     sse: { path: /event }
+    # The stream tells only what happens from now on. The conversation's
+    # messages are read from the messages route (the newest 200, oldest first;
+    # the route has no cursor, so a longer conversation is cut at its start
+    # and the chat says so), so a chat opened after a helper restart, or
+    # moved to another conversation, shows what was said before.
+    history:
+      path: '/session/{{.conversation}}/message?limit=200'
+      as: session.message
+      full: 200
     mapper: opencode.events
     stability: documented
 sources:

@@ -90,17 +90,63 @@ func apiServerMoves(t *testing.T, agent string) {
 	support.NothingRuns(t, st)
 }
 
-// apiRestartLosesChat runs the helper restart of a session with history,
+// chatItems is the items of the conversation the agent keeps, by id: its
+// plan item is made from a todo.updated event, which the messages route
+// does not hold (the plan item is the one thing a restart still loses).
+func chatItems(st enginetest.State) map[string]harness.Item {
+	out := map[string]harness.Item{}
+	for id, it := range latestByID(st) {
+		if it.Kind != harness.KindPlan {
+			out[id] = it
+		}
+	}
+	return out
+}
+
+// sameChat checks that every item of the chat before the restart is in the
+// chat after it, under the same id, with the same words: what the user
+// said, what the agent said, the tool call and how it ended, and the turn.
+func sameChat(t *testing.T, before, after map[string]harness.Item) {
+	t.Helper()
+	if len(before) == 0 {
+		t.Fatal("the session showed nothing before the restart")
+	}
+	for id, b := range before {
+		a, ok := after[id]
+		if !ok {
+			t.Errorf("%s %s is not in the chat after the restart", b.Kind, id)
+			continue
+		}
+		switch {
+		case a.Kind != b.Kind || a.TurnID != b.TurnID:
+			t.Errorf("%s changed from %s in turn %q to %s in turn %q", id, b.Kind, b.TurnID, a.Kind, a.TurnID)
+		case b.User != nil && (a.User == nil || a.User.Text != b.User.Text):
+			t.Errorf("the prompt %s reads %+v after the restart, was %q", id, a.User, b.User.Text)
+		case b.Assistant != nil && (a.Assistant == nil || a.Assistant.Text != b.Assistant.Text):
+			t.Errorf("the answer %s reads %+v after the restart, was %q", id, a.Assistant, b.Assistant.Text)
+		case b.Tool != nil && (a.Tool == nil || a.Tool.Name != b.Tool.Name || a.Tool.State != b.Tool.State):
+			t.Errorf("the tool %s is %+v after the restart, was %+v", id, a.Tool, b.Tool)
+		case b.Turn != nil && (a.Turn == nil || a.Turn.State != b.Turn.State):
+			t.Errorf("the turn %s is %+v after the restart, was %+v", id, a.Turn, b.Turn)
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("the chat holds %d items after the restart, %d before", len(after), len(before))
+	}
+}
+
+// apiRestartKeepsChat runs the helper restart of a session with history,
 // at a seeded point between turns and in the middle of one. It returns
 // how many items the chat held before and after the first restart; the
 // rest of the session is checked to work on.
-func apiRestartLosesChat(t *testing.T, agent string) (before, after int) {
+func apiRestartKeepsChat(t *testing.T, agent string) (before, after map[string]harness.Item) {
+	t.Helper()
 	s := apiStart(t, agent, 69, nil, sessiongen.Turn{Say: 30, Tools: 1}, sessiongen.Turn{Say: 20, Tools: 1})
 	st := support.SettleUntil(s.r, 2)
-	before = len(latestByID(st))
+	before = chatItems(st)
 	s.r.Restart()
 	support.Eventually(t, 10*time.Second, "the stream to come back", func() bool { return s.api.Streams() == 1 })
-	after = len(latestByID(s.r.Settle(time.Second)))
+	after = chatItems(s.r.Settle(time.Second))
 	// Mid-turn: the helper restarts while the agent works, the turn ends
 	// while it is down, and the next turn is followed.
 	release := s.hold(t, 3, sessiongen.Turn{Say: 30, Tools: 1})

@@ -284,7 +284,7 @@ func (s *APIServer) answer(w http.ResponseWriter, r *http.Request, body []byte, 
 	if s.v2 != nil {
 		st, out = s.route2(r.Method, r.URL, body)
 	} else {
-		st, out = s.route(r.Method, r.URL.Path, body)
+		st, out = s.route(r.Method, r.URL.Path, r.URL.Query(), body)
 	}
 	if out == nil {
 		w.WriteHeader(st)

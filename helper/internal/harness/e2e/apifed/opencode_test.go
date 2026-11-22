@@ -81,29 +81,16 @@ func TestOpenCodeServerMoves(t *testing.T) {
 	apiServerMoves(t, "opencode")
 }
 
-// TestKnownFault_OpenCode_RestartLosesChat: after a helper restart the
-// chat of an OpenCode 1.x session is empty, and so are its plan, changes
-// and subagents, until the agent's next event; what the agent did while
-// the helper was down is never shown. The session goes on working: the
+// TestOpenCode_RestartKeepsChat: after a helper restart the chat of an
+// OpenCode 1.x session shows the conversation as it was before, read from
+// the agent (GET /session/{id}/message, opencode.yaml feeds.history), not
+// empty until the agent's next event. The session goes on working: the
 // next turn is shown and a prompt from the phone reaches the agent.
-//
-// Cause: the adapter reads only the event stream (opencode.yaml feeds:
-// /event, no history), and the stream has no history: it sends what
-// happens from the moment it is opened (source/httpsrc/sse.go Watch).
-// The engine keeps no items across a restart.
-//
-// Correct: after a restart the chat shows the conversation as before it,
-// read from the agent (OpenCode 1.x serves a session's messages, as the
-// 2.x adapter reads them through its history route, opencode2.yaml).
-func TestKnownFault_OpenCode_RestartLosesChat(t *testing.T) {
+func TestOpenCode_RestartKeepsChat(t *testing.T) {
 	t.Parallel()
-	before, after := apiRestartLosesChat(t, "opencode")
-	if before == 0 {
-		t.Fatal("the session showed nothing before the restart")
-	}
-	if after != 0 {
-		t.Fatalf("the chat holds %d of %d items after the restart: the fault is fixed, claim opencode/lifecycle/helper_restart", after, before)
-	}
+	coverage.Covers(t, "generated", "opencode/lifecycle/helper_restart")
+	before, after := apiRestartKeepsChat(t, "opencode")
+	sameChat(t, before, after)
 }
 
 // TestOpenCode_ContextPercent: the assistant message the agent streams
