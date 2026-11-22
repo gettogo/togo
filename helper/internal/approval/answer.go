@@ -51,14 +51,20 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	if !ok {
 		return ErrUnknown
 	}
-	// Asks never touch a pane, so s.mu alone orders their answers.
-	if e.a.SessionID != nil && e.a.Source != wire.SourceAsk {
-		mu := s.lockFor(*e.a.SessionID)
-		mu.Lock()
-		defer mu.Unlock()
+	unlockPane := s.lockAnswer(e)
+	// A request can be past its expiry before its timer has renewed it:
+	// the answer took s.mu first, or waited on the pane lock across the
+	// expiry, or came while the renewal checks the question or the screen.
+	// One the agent still waits on is renewed here, with both locks let go
+	// (extend takes them itself), once; one that is really gone closes as
+	// expired below.
+	if s.dueLocked(e) {
+		s.mu.Unlock()
+		unlockPane()
+		s.extend(requestID)
+		unlockPane = s.lockAnswer(e)
 	}
-
-	s.mu.Lock()
+	defer unlockPane()
 	if err := s.checkOpenLocked(e); err != nil {
 		s.mu.Unlock()
 		return err
@@ -98,10 +104,25 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	return nil
 }
 
+// lockAnswer takes the locks an answer to e holds: the pane's, which keeps
+// the screen check and the keys sent one step (asks never touch a pane, so
+// they take none), then s.mu. It returns with s.mu held and the function
+// that lets the pane lock go.
+func (s *Store) lockAnswer(e *entry) (unlockPane func()) {
+	unlockPane = func() {}
+	if e.a.SessionID != nil && e.a.Source != wire.SourceAsk {
+		mu := s.lockFor(*e.a.SessionID)
+		mu.Lock()
+		unlockPane = mu.Unlock
+	}
+	s.mu.Lock()
+	return unlockPane
+}
+
 // checkOpenLocked reports why e can no longer be answered, closing it as
 // expired when its time has passed. Callers hold s.mu.
 func (s *Store) checkOpenLocked(e *entry) error {
-	if e.state == statePending && e.a.ExpiresAt != nil && !s.cfg.Clock().Before(*e.a.ExpiresAt) {
+	if s.dueLocked(e) {
 		s.closeLocked(e, wire.ResolutionExpired)
 	}
 	if e.state == statePending {

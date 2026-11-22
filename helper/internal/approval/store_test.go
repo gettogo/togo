@@ -83,6 +83,9 @@ func TestExpiryClosesApproval(t *testing.T) {
 	wantConflict(t, st.Answer(context.Background(), a.RequestID, "option:1", wire.ByPhone), wire.ConflictExpired, "")
 }
 
+// Past its expiry, an approval whose prompt left the screen is expired and
+// types nothing. One whose prompt is still shown is renewed and answered
+// (TestScreenApprovalAnsweredPastItsExpiryBeforeItsRenewal).
 func TestAnswerPastExpiresAtIsExpired(t *testing.T) {
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
@@ -95,6 +98,9 @@ func TestAnswerPastExpiresAtIsExpired(t *testing.T) {
 	mu.Lock()
 	now = now.Add(time.Hour)
 	mu.Unlock()
+	f.mu.Lock()
+	f.screen = "the agent moved on\n"
+	f.mu.Unlock()
 	wantConflict(t, st.Answer(context.Background(), a.RequestID, "approve", wire.ByPhone), wire.ConflictExpired, "")
 	if len(f.sent) != 0 {
 		t.Fatalf("keys sent after expiry: %v", f.sent)
