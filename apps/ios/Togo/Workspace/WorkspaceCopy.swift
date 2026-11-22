@@ -1,4 +1,5 @@
 import Foundation
+import TogoKit
 
 /// Every sentence the workspace shows, keyed under `ws.` in the string catalog. Action names
 /// shared with the session menu in the control center come from `ControlCenterCopy`.
@@ -21,6 +22,17 @@ enum WorkspaceCopy {
 
     static func goTo(_ label: String) -> String {
         String(localized: "ws.goTo", defaultValue: "Go to \(label)")
+    }
+
+    static func agentDetails(_ adapter: HarnessDescriptor.Adapter?) -> String? {
+        guard let adapter, !adapter.harnessVersion.isEmpty else { return nil }
+        if adapter.untested {
+            return String(
+                localized: "ws.agent.untestedVersion",
+                defaultValue: "\(adapter.name) \(adapter.harnessVersion), newer than this helper was tested with"
+            )
+        }
+        return String(localized: "ws.agent.version", defaultValue: "\(adapter.name) \(adapter.harnessVersion)")
     }
 
     // MARK: Link

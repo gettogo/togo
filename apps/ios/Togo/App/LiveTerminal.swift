@@ -49,6 +49,11 @@ import UIKit
             send: { [weak controller] data in
                 if await !link.send(data) { await controller?.inputDropped() }
             },
+            sendAfterScrollback: { [weak controller] data in
+                let result = await link.sendAfterScrollback(data)
+                if result == .dropped { await controller?.inputDropped() }
+                return result == .sentWithMarker
+            },
             resize: { cols, rows in await link.resize(cols: cols, rows: rows) }
         )
         let (phases, sink) = AsyncStream.makeStream(of: LinkPhase.self)

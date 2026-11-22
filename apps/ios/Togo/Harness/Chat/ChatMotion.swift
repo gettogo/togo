@@ -26,6 +26,51 @@ enum LiveFollow {
     }
 }
 
+extension Motion {
+    @MainActor static func placeChatArrival(following: Bool, reduce: Bool, _ updates: () -> Void) {
+        guard following, !reduce else {
+            withTransaction(Transaction(animation: nil), updates)
+            return
+        }
+        // motion: preventing a jump — new rows make room in the same transaction.
+        withAnimation(Motion.animation(.respond, reduce: false), updates)
+    }
+
+    @MainActor static func promptArrival(from composerY: CGFloat?, reduce: Bool) -> AnyTransition {
+        guard let composerY, !reduce else { return arrive(reduce: reduce) }
+        return .asymmetric(insertion: AnyTransition(PromptTravel(composerY: composerY)), removal: conceal(reduce: false))
+    }
+}
+
+struct ReducedChatArrival: ViewModifier {
+    let fades: Bool
+    @State private var drawn = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(fades && !drawn ? 0 : 1)
+            .onAppear {
+                guard fades else { return }
+                // motion: state change — a short fade without moving the row or its neighbours.
+                withAnimation(Motion.animation(.respond, reduce: true)) { drawn = true }
+            }
+    }
+}
+
+private struct PromptTravel: Transition {
+    let composerY: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let arriving = !phase.isIdentity
+        // motion: origin — the bubble enters the chat from the composer without moving its layout.
+        content.visualEffect { content, geometry in
+            let distance = max(0, composerY - geometry.frame(in: .global).minY)
+            return content.transformEffect(CGAffineTransform(translationX: 0, y: arriving ? distance : 0))
+        }
+        .opacity(arriving ? 0 : 1)
+    }
+}
+
 extension LiveFollow.Change {
     /// Whether the change lands on `resize` (the rows make room); a cut has no animation.
     var animates: Bool { self != .cut }

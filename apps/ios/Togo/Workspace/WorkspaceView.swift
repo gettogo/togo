@@ -218,7 +218,8 @@ struct WorkspaceView: View {
             tab: tab, row: row, machine: store.machine(for: tab.hostID)?.name,
             message: status ?? store.workspace.ended ?? row.flatMap { LifecycleCopy.line(status: $0.status, exit: $0.exit) },
             glance: store.missionStore.map { MissionPlacement.glance($0.mission.summary) },
-            brief: layout.titleMenu
+            brief: layout.titleMenu,
+            adapter: store.harness(for: tab.id)?.descriptor?.adapter
         )
     }
 
@@ -344,6 +345,7 @@ struct WorkspaceView: View {
         if let title = title(layout) {
             Section {
                 Text(title.detail)
+                if let agent = title.agentDetails { Text(agent) }
                 if let fallback = title.fallback { Text(fallback) }
             } header: {
                 Text(title.title)

@@ -5,6 +5,7 @@ import UIKit
 /// places that touch SwiftTerm, so the 2.0 migration stays inside this folder.
 @MainActor public final class SwiftTermEngine: TerminalEngine {
     public var onInput: (Data) -> Void = { _ in }
+    public var onScrollbackInput: ((Data, UInt64) -> Void)?
     public var onResize: ((cols: Int, rows: Int)) -> Void = { _ in }
     public private(set) var size: (cols: Int, rows: Int)
     public var onTitle: (String) -> Void = { _ in }
@@ -38,7 +39,10 @@ import UIKit
     private var cursorLineCache: (value: String?, age: () -> Duration)?
     private let bridge = DelegateBridge()
     private(set) var settings: TerminalSettings
-    private var scrollRouter = ScrollRouter()
+    var scrollRouter = ScrollRouter()
+    var remoteScrollbackGeneration: UInt64 = 0
+    var remoteScrollbackPending: UInt64?
+    var sendingMouse = false
     private var modifyKeys = ModifyKeysScanner()
 
     public var view: UIView { terminalView }
@@ -93,6 +97,7 @@ import UIKit
         }
         terminalView.onFocusChange = { [weak self] in self?.outputFeed.refresh() }
         terminalView.onUserInput = { [weak self] in self?.outputFeed.noteInput() }
+        terminalView.onTerminalReply = { [weak self] bytes in self?.onInput(Data(bytes)) }
         outputFeed.observeAccessibilityChanges()
         apply(settings)
         apply(theme)
@@ -300,26 +305,6 @@ import UIKit
         return value
     }
 
-    var mouseReporting: Bool {
-        (terminalView.terminalInputStateSnapshot()?.mouseMode ?? .off) != .off
-    }
-
-    /// Vertical pan travel in points; positive reveals older output.
-    func pan(by distance: CGFloat, at point: CGPoint) {
-        let cell = cellSize
-        switch scrollRouter.pan(by: distance, lineHeight: cell.height, mouseReporting: mouseReporting) {
-        case .none:
-            break
-        case .wheel(let up, let count):
-            let target = self.cell(at: point)
-            for _ in 0..<count {
-                terminalView.sendMouseEvent(button: up ? 4 : 5, release: false, col: target.col, row: target.row)
-            }
-        case .local(let lines):
-            if lines > 0 { terminalView.scrollUp(lines: lines) } else { terminalView.scrollDown(lines: -lines) }
-        }
-    }
-
     /// The smallest grid SwiftTerm keeps. Its view reports the counts it measured from the
     /// frame, which are 0 for a frame narrower than a cell or shorter than a row, while the
     /// emulator itself never goes below these; the remote gets what the emulator holds.
@@ -471,7 +456,7 @@ private struct RowSource: @unchecked Sendable {
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        engine?.onInput(Data(data))
+        engine?.deliverInput(data)
     }
 
     func scrolled(source: TerminalView, position: Double) {}

@@ -174,14 +174,16 @@ public struct NotificationServiceCore: Sendable {
                 // A clear may precede its alert. Do not repeat the closed question.
                 return Result(content: Self.quiet(), pendingChanged: pruned, clearsOfflineOf: clearsOffline)
             }
-            // Only identifiers and option labels: the app answers from these, and the
+            // Only identifiers, option labels and the deadline: the app answers from these, and the
             // question and command stay out of anything the system keeps beside the text.
-            content.userInfo = [Self.infoKey: [
+            var info: [String: Any] = [
                 "requestId": requestId,
                 "hostId": opened.pairing.hostId,
                 "sessionId": p.sessionId ?? "",
                 "options": (p.options ?? []).map { ["n": $0.n, "label": $0.label, "role": $0.role] },
-            ] as [String: Any]]
+            ]
+            if let expires = p.expires { info["expires"] = expires }
+            content.userInfo = [Self.infoKey: info]
             pending.upsert(PendingRequest(
                 requestId: requestId, hostId: opened.pairing.hostId, sessionId: p.sessionId, bib: p.bib, agent: p.agent,
                 host: p.host ?? opened.pairing.machineName, title: PromptText.clean(p.title, maxLines: 1),

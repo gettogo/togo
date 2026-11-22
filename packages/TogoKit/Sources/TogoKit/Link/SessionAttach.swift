@@ -40,16 +40,17 @@ public enum SessionAttach {
     ) -> LinkConnect {
         let command = helperPath.map { shellQuote([$0, "serve", "--stdio"]) } ?? HelperCommand.serveStdio
         return connect(profile: profile, env: env) { connection in
-            try await attachArgv(sessionID: sessionID, command: command, over: connection)
+            try await helperAttach(sessionID: sessionID, command: command, over: connection)
         }
     }
 
     /// Attaches to a tmux session on a host without the helper, by the id `PlainTmuxSource` gave it.
     public static func connectPlainTmux(profile: HostProfile, sessionID: String, env: SessionEnvironment) -> LinkConnect {
         connect(profile: profile, env: env) { connection in
-            try await plainAttachArgv(sessionID: sessionID) { command in
+            let argv = try await plainAttachArgv(sessionID: sessionID) { command in
                 try await connection.run(command, timeout: .seconds(10)).status
             }
+            return AttachCommandResult(argv: argv)
         }
     }
 
@@ -69,7 +70,7 @@ public enum SessionAttach {
 
     private static func connect(
         profile: HostProfile, env: SessionEnvironment,
-        argv: @escaping @Sendable (SSHConnection) async throws -> [String]
+        command: @escaping @Sendable (SSHConnection) async throws -> AttachCommandResult
     ) -> LinkConnect {
         { cols, rows, onWaking in
             // Any route answering is enough: the connection races them all next.
@@ -83,10 +84,13 @@ public enum SessionAttach {
             let connection = env.connection(for: profile, purpose: .terminal)
             do {
                 try await connection.connect()
+                let attach = try await command(connection)
                 let request = AttachRequest(
-                    profile: profile, connection: connection, argv: try await argv(connection), cols: cols, rows: rows
+                    profile: profile, connection: connection, argv: attach.argv, cols: cols, rows: rows
                 )
-                return try await env.connector.attach(request)
+                var attachment = try await env.connector.attach(request)
+                attachment.scrollbackExit = attach.scrollbackExit
+                return attachment
             } catch {
                 await connection.close()
                 throw error
@@ -94,13 +98,15 @@ public enum SessionAttach {
         }
     }
 
-    private static func attachArgv(sessionID: String, command: String, over connection: SSHConnection) async throws -> [String] {
+    private static func helperAttach(
+        sessionID: String, command: String, over connection: SSHConnection
+    ) async throws -> AttachCommandResult {
         let helper = HelperClient(channel: try await connection.openExec(command))
         do {
             _ = try await helper.hello(client: client)
-            let argv = try await helper.attachCommand(id: sessionID)
+            let attach = try await helper.attachDetails(id: sessionID)
             await helper.close()
-            return argv
+            return attach
         } catch {
             await helper.close()
             throw error

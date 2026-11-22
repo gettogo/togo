@@ -135,13 +135,30 @@ public actor TerminalLink {
     /// refused it. It is never kept for the next attachment, whose screen may be another one
     /// (a different prompt, a confirmation) by then, so the caller says the input was dropped.
     @discardableResult
-    public func send(_ data: Data) async -> Bool {
-        guard isLive, let transport = current?.transport else { return false }
+    public func send(_ data: Data, exitingScrollback: Bool = false) async -> Bool {
+        await writeInput(data, exitingScrollback: exitingScrollback) != .dropped
+    }
+
+    public enum ScrollbackWrite: Sendable, Equatable {
+        case dropped, sent, sentWithMarker
+    }
+
+    /// Reports whether this attachment's exit sequence was included in the successful write.
+    public func sendAfterScrollback(_ data: Data) async -> ScrollbackWrite {
+        await writeInput(data, exitingScrollback: true)
+    }
+
+    private func writeInput(_ data: Data, exitingScrollback: Bool) async -> ScrollbackWrite {
+        guard isLive, let current else { return .dropped }
         do {
-            try await transport.send(data)
-            return true
+            if exitingScrollback, let marker = current.scrollbackMarker {
+                try await current.transport.send(marker + data)
+                return .sentWithMarker
+            }
+            try await current.transport.send(data)
+            return .sent
         } catch {
-            return false
+            return .dropped
         }
     }
 

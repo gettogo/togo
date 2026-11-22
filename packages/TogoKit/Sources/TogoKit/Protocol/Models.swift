@@ -347,9 +347,11 @@ public struct RenameParams: Codable, Hashable, Sendable {
 
 public struct AttachCommandResult: Codable, Hashable, Sendable {
     public var argv: [String]
+    public var scrollbackExit: String?
 
-    public init(argv: [String]) {
+    public init(argv: [String], scrollbackExit: String? = nil) {
         self.argv = argv
+        self.scrollbackExit = scrollbackExit
     }
 }
 

@@ -75,6 +75,14 @@ public struct Attachment: Sendable {
     public var kind: TransportKind
     public var notes: [FallbackNote]
     public var connection: SSHConnection
+    var scrollbackExit: String?
+
+    var scrollbackMarker: Data? {
+        guard let bytes = scrollbackExit?.utf8, (4...16).contains(bytes.count),
+              bytes.starts(with: [0x1b, 0x5b]), bytes.last == 0x7e,
+              bytes.dropFirst(2).dropLast().allSatisfy({ (0x30...0x39).contains($0) }) else { return nil }
+        return Data(bytes)
+    }
 
     public init(transport: any ByteTransport, kind: TransportKind, notes: [FallbackNote], connection: SSHConnection) {
         self.transport = transport

@@ -225,6 +225,35 @@ import UIKit
         #expect(services.stoppedTerminals.map(\.sessionID) == ["s-04"])
     }
 
+    @Test(arguments: ["s-01", "s-02"])
+    func openingAnotherSessionClearsTheEndedMessage(nextSession: String) throws {
+        let store = store()
+        store.open(hostID: Samples.studio, sessionID: "s-01")
+        store.open(hostID: Samples.studio, sessionID: "s-04")
+        let ended = try #require(store.selectedTab?.id)
+        store.closeEndedTab(ended)
+        #expect(store.workspace.ended != nil)
+
+        store.open(hostID: Samples.studio, sessionID: nextSession)
+
+        #expect(store.selectedTab?.sessionID == nextSession)
+        #expect(store.workspace.ended == nil)
+    }
+
+    @Test func openingAnExistingTabByShortcutClearsTheEndedMessage() throws {
+        let store = store()
+        store.open(hostID: Samples.studio, sessionID: "s-01")
+        store.open(hostID: Samples.studio, sessionID: "s-04")
+        let ended = try #require(store.selectedTab?.id)
+        store.closeEndedTab(ended)
+        #expect(store.workspace.ended != nil)
+
+        store.showTab(number: 1)
+
+        #expect(store.selectedTab?.sessionID == "s-01")
+        #expect(store.workspace.ended == nil)
+    }
+
     @Test func poolKeepsTheFourMostRecentTerminals() {
         let store = store()
         let terminals = TerminalPool()

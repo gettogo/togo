@@ -17,6 +17,7 @@ import TogoPush
     func end() async
     /// Draws the activity again with the content it has, after a setting it reads changed.
     func redraw() async
+    func refreshDeadline(requestId: String, to deadline: Date) async
 }
 
 /// The part of ActivityKit the controller uses, so tests can stand in for it.
@@ -108,7 +109,7 @@ import TogoPush
             do {
                 _ = try system.request(
                     hostId: request.hostId, state: state(oldest: request, waiting: waiting.count),
-                    staleDate: request.receivedAt.addingTimeInterval(WaitingSummary.openFor)
+                    staleDate: request.expiry
                 )
             } catch {
                 Self.log.error("Live Activity not started: \(error.localizedDescription, privacy: .public)")
@@ -120,7 +121,19 @@ import TogoPush
     /// are over end first, then machines still waiting get one if `startingActivities`.
     func appOpened(_ requests: [PendingRequest], startingActivities: Bool) async {
         await reconcile(requests)
+        await refreshDeadlines(requests)
         if startingActivities { startForPending(requests) }
+    }
+
+    func refreshDeadlines(_ requests: [PendingRequest]) async {
+        let now = clock()
+        for activity in system.running {
+            guard !isRetired(activity.hostId), let state = activity.state, state.status == "needs_you",
+                  let id = state.requestId,
+                  let request = requests.first(where: { $0.hostId == activity.hostId && $0.requestId == id }),
+                  request.isAnswerable(at: now), let deadline = request.expiresAt else { continue }
+            await activity.refreshDeadline(requestId: id, to: deadline)
+        }
     }
 
     /// Ends activities that ask for a request no longer open: one in `cleared`, one the store
@@ -306,6 +319,20 @@ import TogoPush
 
     func redraw() async {
         await Self.redraw(id: id)
+    }
+
+    func refreshDeadline(requestId: String, to deadline: Date) async {
+        guard let activity = Self.activity(id) else { return }
+        let content = activity.content
+        let state = content.state
+        guard state.status == "needs_you", state.requestId == requestId,
+              let stale = content.staleDate, stale < deadline else { return }
+        let sealed = state.ctx.flatMap { LiveContext.open($0, hostId: hostId, keys: KeychainDeviceKeys(accessGroup: nil)) }
+        let previousExpiry = sealed?.expires.map { Date(timeIntervalSince1970: Double($0)) }
+            ?? Date(timeIntervalSince1970: Double(state.since) + RequestLifetime.seconds)
+        // An earlier stale date is a connection freshness limit, independent of the request.
+        guard stale >= previousExpiry else { return }
+        await activity.update(ActivityContent(state: state, staleDate: deadline, relevanceScore: content.relevanceScore))
     }
 
     private nonisolated static func state(_ id: String) -> TogoActivityAttributes.ContentState? {

@@ -21,13 +21,19 @@ extension HarnessSessionStore {
             guard phase == .live else { throw HarnessUnavailable() }
             let item = try await services.send(subject, text: text, mode: .now, images: images)
             guard conversation == binding else { throw ConversationChanged() }
+            if feed.timeline.item(item.id) == nil { chatScroll.recordSentPrompt(id: item.id) }
             feed.insertSent(item)
             markSent()
             changed()
             return
         }
         var added: UUID?
-        changeQueue { added = $0.add(text, images: images) }
+        changeQueue {
+            added = $0.add(text, images: images)
+            guard let added else { return }
+            chatScroll.recordSentPrompt(id: added.uuidString)
+            if Self.reduceMotion { chatScroll.recordReducedArrivals([added.uuidString]) }
+        }
         guard added != nil else {
             if queue.isFull { throw QueueFull() }
             return
@@ -87,7 +93,7 @@ extension HarnessSessionStore {
             let item = try await services.send(subject, text: prompt.text, mode: .queue, images: prompt.images)
             guard conversation == binding else { return }
             // motion: continuity — one transaction: the held row leaves as the delivered prompt arrives in its place.
-            withAnimation(Motion.animation(.resize, reduce: Self.reduceMotion)) {
+            Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) {
                 queue.sent(prompt.id)
                 feed.insertSent(item)
                 setRows(SubagentThread.mainRows(feed.timeline, resolvedAt: resolvedAt), arrivals: false)
@@ -119,6 +125,6 @@ extension HarnessSessionStore {
     /// reveals and leaves like any other row.
     func changeQueue(_ change: (inout PromptQueue) -> Void) {
         // motion: preventing a jump — a held prompt's row comes and goes while the rows around it make room.
-        withAnimation(Motion.animation(.resize, reduce: Self.reduceMotion)) { change(&queue) }
+        Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) { change(&queue) }
     }
 }

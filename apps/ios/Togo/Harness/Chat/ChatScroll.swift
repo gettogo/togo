@@ -11,12 +11,9 @@ struct NeedsMark: Hashable, Sendable {
 
 /// When the chat scrolls on its own, worked out from plain values so it can be tested.
 ///
-/// One thing owns the scroll offset: the scroll view's own anchor (`foot`, for the first
-/// layout and for every size change). The composer growing a line, the keyboard coming or
-/// going, a fold, a streaming reply: the scroll view keeps its foot by itself, and nothing
-/// here scrolls for a size change. The chat scrolls only for an event: a needs card arriving
-/// or growing its answers, the user's own send from history, a field a
-/// card revealed, a "Go to request". Never while the user's finger is on the chat.
+/// The scroll view opens at the foot and keeps it through size changes while the reader follows
+/// the end. A reader who scrolls back keeps their own position. The chat scrolls explicitly for a needs card arriving or growing
+/// its answers, a field a card revealed, or a "Go to request". Never during a reader's scroll.
 enum ChatScroll {
     enum Target: Equatable {
         case row(String)
@@ -25,10 +22,6 @@ enum ChatScroll {
 
     /// What happens to a chat, as its scrolling sees it.
     enum Event: Equatable {
-        /// The user's own send: scroll only from history to its last real row.
-        case sent
-        /// The live line appeared. Its size change never requests a second scroll.
-        case liveAppeared(afterSend: Bool)
         /// The open needs cards changed.
         case needsChanged(old: [NeedsMark], new: [NeedsMark])
         /// A card revealed a field, or "Go to request" named a row.
@@ -54,16 +47,9 @@ enum ChatScroll {
 
     /// The one decision: given what happened and whether a finger is on the chat, where the
     /// chat scrolls, or nowhere. A size change is never a reason: the anchor keeps the foot.
-    static func decide(_ event: Event, dragging: Bool, pinned: Bool = false, lastRow: String? = nil) -> Target? {
+    static func decide(_ event: Event, dragging: Bool) -> Target? {
         guard !dragging else { return nil }
         switch event {
-        case .sent:
-            // At the foot the size-change anchor already follows both the appended row and
-            // the composer shrinking. A second animated offset change fights that anchor.
-            return pinned ? nil : lastRow.map(Target.row)
-        case .liveAppeared:
-            // The send made the one navigation request. The live line is a size change.
-            return nil
         case .needsChanged(let old, let new):
             return newest(old: old, new: new).map(Target.row)
         case .reveal(let id):
@@ -96,6 +82,11 @@ enum ChatScroll {
     /// chat's own top margin); the bottom margin is no more content than the top one is.
     static func isPinned(offset: CGFloat, topInset: CGFloat, container: CGFloat, content: CGFloat) -> Bool {
         offset + topInset + container >= content - 8
+    }
+
+    static func isPinned(_ geometry: ScrollGeometry) -> Bool {
+        isPinned(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
+                 container: geometry.containerSize.height, content: geometry.contentSize.height)
     }
 
     /// Where a rebuilt chat returns to: nothing at the foot (the default anchor gives it), the
@@ -143,6 +134,12 @@ enum ChatScroll {
     /// own reports never invalidate the views that drive it.
     @ObservationIgnored var dragging = false
     @ObservationIgnored var pinned = true
+    /// The reader decides whether size changes keep the end in view. Layout measurements
+    /// can fluctuate mid-render without changing that decision.
+    private(set) var followsEnd = true
+    @ObservationIgnored var composerY: CGFloat?
+    @ObservationIgnored private var sentPrompt: (id: String, origin: CGFloat, at: ContinuousClock.Instant)?
+    @ObservationIgnored private var reducedArrivals: [String: ContinuousClock.Instant] = [:]
     /// The row at the chat's bottom edge, so a rebuilt chat returns to it.
     @ObservationIgnored private(set) var settledRow: String?
     @ObservationIgnored private var conversation = UUID()
@@ -156,6 +153,9 @@ enum ChatScroll {
         capsule = nil
         dragging = false
         pinned = true
+        followsEnd = true
+        sentPrompt = nil
+        reducedArrivals.removeAll()
         settledRow = nil
     }
 
@@ -165,6 +165,8 @@ enum ChatScroll {
         conversation = UUID()
         request = nil
         beforeReload = ids
+        sentPrompt = nil
+        reducedArrivals.removeAll()
     }
 
     func finishReload(ids: Set<String>) {
@@ -191,7 +193,40 @@ enum ChatScroll {
     }
 
     private func ask(_ target: ChatScroll.Target, reduce: Bool, anchor: UnitPoint) {
+        followsEnd = target == .bottom
         request = Request(target: target, reduce: reduce, anchor: anchor, seed: (request?.seed ?? 0) &+ 1)
+    }
+
+    func observePhase(_ phase: ScrollPhase, atEnd: Bool) {
+        dragging = phase == .tracking || phase == .interacting || phase == .decelerating
+        if dragging {
+            followsEnd = false
+            sentPrompt = nil
+        } else if phase == .idle {
+            pinned = atEnd
+            followsEnd = atEnd
+        }
+    }
+
+    func recordSentPrompt(id: String, now: ContinuousClock.Instant = .now) {
+        guard followsEnd, pinned, let composerY else { return }
+        sentPrompt = (id, composerY, now)
+    }
+
+    func promptOrigin(id: String, now: ContinuousClock.Instant = .now) -> CGFloat? {
+        guard followsEnd, let sentPrompt, sentPrompt.id == id, now - sentPrompt.at < .seconds(1) else { return nil }
+        return sentPrompt.origin
+    }
+
+    func recordReducedArrivals(_ ids: [String], now: ContinuousClock.Instant = .now) {
+        guard followsEnd, !ids.isEmpty else { return }
+        reducedArrivals = reducedArrivals.filter { now - $0.value < .seconds(1) }
+        for id in ids { reducedArrivals[id] = now }
+    }
+
+    func fadesInPlace(_ id: String, now: ContinuousClock.Instant = .now) -> Bool {
+        guard let received = reducedArrivals[id] else { return false }
+        return followsEnd && now - received < .milliseconds(150)
     }
 
     /// The row at the chat's bottom edge is `row`. Writes only a change. Returns whether it changed.
@@ -240,20 +275,15 @@ struct NeedsScrolling: ViewModifier {
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content
-                // The chat opens at its foot, and keeps it through every size change: the row
-                // above the composer stays above the composer as the composer grows or the
-                // keyboard rises, and the latest line stays in view as a reply streams.
+                // The foot follows the composer, keyboard, and new content while the reader
+                // is at the end. Away from the end, retain their viewport.
                 .defaultScrollAnchor(ChatScroll.foot)
-                .defaultScrollAnchor(ChatScroll.foot, for: .sizeChanges)
-                .onScrollPhaseChange { _, phase in
-                    let dragging = phase == .interacting || phase == .tracking
-                    if scroll.dragging != dragging { scroll.dragging = dragging }
+                .defaultScrollAnchor(scroll.followsEnd ? ChatScroll.foot : nil, for: .sizeChanges)
+                .onScrollPhaseChange { _, phase, context in
+                    scroll.observePhase(phase, atEnd: ChatScroll.isPinned(context.geometry))
                 }
                 .onScrollGeometryChange(for: Bool.self) { geometry in
-                    ChatScroll.isPinned(
-                        offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
-                        container: geometry.containerSize.height, content: geometry.contentSize.height
-                    )
+                    ChatScroll.isPinned(geometry)
                 } action: { _, pinned in
                     // Only reported, never acted on: a size change is the anchor's to keep.
                     if scroll.pinned != pinned { scroll.pinned = pinned }
@@ -312,7 +342,7 @@ struct NeedsScrolling: ViewModifier {
     }
 }
 
-/// The main chat's scrolling: needs cards (`NeedsScrolling`), the user's own sends, "Go to
+/// The main chat's scrolling: needs cards (`NeedsScrolling`), "Go to
 /// request", and the "Needs you" capsule while a card is off screen.
 struct ChatScrolling: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -334,12 +364,6 @@ struct ChatScrolling: ViewModifier {
                         .padding(.bottom, 10)
                         .transition(.opacity)
                 }
-            }
-            .onChange(of: store.sends) {
-                guard let target = ChatScroll.decide(.sent, dragging: scroll.dragging, pinned: scroll.pinned, lastRow: store.rows.last?.id) else { return }
-                // A long lazy conversation has estimated heights: never animate a far jump.
-                // Resolve a real row once; the anchor owns all subsequent size changes.
-                scroll.go(target, reduce: true)
             }
             .onChange(of: store.scrollRequest) { _, request in
                 guard let request else { return }

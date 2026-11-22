@@ -14,6 +14,28 @@ struct HarnessContractCodingTests {
         try JSONDecoder().decode(ContractExchange<T>.self, from: HarnessFixtureTests.fixture(name)).response.result
     }
 
+    @Test func adapterPreservesAnUntestedVersion() throws {
+        let json = #"{"id":"omp","name":"OMP","harnessVersion":"20.0.1","revision":1,"untested":true}"#
+        let adapter = try JSONDecoder().decode(HarnessDescriptor.Adapter.self, from: Data(json.utf8))
+        #expect(adapter.untested)
+        let encoded = try JSONEncoder().encode(adapter)
+        let fields = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(fields["untested"] as? Bool == true)
+    }
+
+    @Test func olderAdapterIsNotMarkedUntested() throws {
+        let json = #"{"id":"omp","name":"OMP","harnessVersion":"19.0.1","revision":1}"#
+        let adapter = try JSONDecoder().decode(HarnessDescriptor.Adapter.self, from: Data(json.utf8))
+        #expect(!adapter.untested)
+    }
+
+    @Test func attachPreservesScrollbackExit() throws {
+        let json = #"{"argv":["tmux","attach"],"scrollbackExit":"\u001b[7767~"}"#
+        let command = try JSONDecoder().decode(AttachCommandResult.self, from: Data(json.utf8))
+        let fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+        #expect(fields["scrollbackExit"] as? String == "\u{1b}[7767~")
+    }
+
     @Test func unanswerableApprovalDecodesAndRoundTrips() throws {
         struct List: Codable { var approvals: [Approval] }
         let list = try Self.result(List.self, "approval.list-unanswerable.json")

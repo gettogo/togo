@@ -310,13 +310,19 @@ import WidgetKit
     /// after its ten minutes or never pushed here, is refused once its notice is that old.
     @discardableResult
     func answerFromNotification(
-        hostId: String, requestId: String, decision: String, deliveredAt: Date? = nil
+        hostId: String, requestId: String, decision: String, deliveredAt: Date? = nil, expiresAt: Date? = nil
     ) async -> String? {
-        if deps.pending.request(requestId) == nil, let deliveredAt,
-           deps.clock().timeIntervalSince(deliveredAt) >= RequestLifetime.seconds {
+        let known = deps.pending.request(requestId)
+        if let known {
+            guard known.hostId == hostId else { return WatchCopy.unavailable }
+            if let expiresAt { deps.pending.extendDeadlines([requestId: expiresAt], hostId: hostId) }
+        } else if deps.pending.isExpired(requestId, deliveredAt: deliveredAt, expiresAt: expiresAt) {
             return WatchCopy.expired
         }
-        await send(hostId: hostId, requestId: requestId, decision: decision)
+        await send(
+            hostId: hostId, requestId: requestId, decision: decision,
+            expiresAt: known == nil ? expiresAt : nil, deliveredAt: deliveredAt
+        )
         if let notice = failureNotice(requestId) { return notice }
         // Nothing went: the desk or the phone answered first, or the window closed. Say so
         // rather than leave the tap looking like it worked.
@@ -330,7 +336,9 @@ import WidgetKit
 
     /// Sends one answer through the relay. The shared store's claim makes it the only one,
     /// across the app and a notification action alike; a failed send gives the claim back.
-    private func send(hostId: String, requestId: String, decision: String) async {
+    private func send(
+        hostId: String, requestId: String, decision: String, expiresAt: Date? = nil, deliveredAt: Date? = nil
+    ) async {
         // A request this Watch knows is refused once it is past its ten minutes: the helper
         // would drop the answer, and the screen must not say it went through.
         if let known = deps.pending.request(requestId), known.answered == nil,
@@ -347,7 +355,7 @@ import WidgetKit
             revision += 1
             return
         }
-        guard deps.pending.claim(requestId, hostId: hostId) else { return }
+        guard deps.pending.claim(requestId, hostId: hostId, expiresAt: expiresAt, deliveredAt: deliveredAt) else { return }
         outcomes[requestId] = .sending
         do {
             try await deps.sender.send(requestId: requestId, decision: decision, pairing: pairing)

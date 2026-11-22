@@ -241,6 +241,7 @@ extension AppStore {
     /// pane trades places with the one there.
     func place(_ id: TabID, in pane: Pane) {
         guard hasTab(id) else { return }
+        workspace.ended = nil
         switch pane {
         case .primary:
             if id == workspace.secondary {

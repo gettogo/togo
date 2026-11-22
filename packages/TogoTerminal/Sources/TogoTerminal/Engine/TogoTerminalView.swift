@@ -35,6 +35,7 @@ final class TogoTerminalView: TerminalView {
     var onFocusChange: (() -> Void)?
     /// The user typed or pressed a key here; the terminal's own replies do not count.
     var onUserInput: (() -> Void)?
+    var onTerminalReply: (([UInt8]) -> Void)?
     /// VoiceOver's value for the view: the cursor line, or nil.
     var cursorLine: (() -> String?)?
     /// Kept from the parser thread: an app hid the cursor (DECTCEM), so its row means nothing.
@@ -85,7 +86,7 @@ final class TogoTerminalView: TerminalView {
         // after that hop: the user may have covered the terminal meanwhile.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.acceptsReplies.load(ordering: .relaxed) else { return }
-            self.terminalDelegate?.send(source: self, data: bytes[...])
+            self.onTerminalReply?(bytes)
         }
     }
 

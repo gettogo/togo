@@ -211,6 +211,7 @@ struct LiveSpinner: View {
 
 /// The steps under an open work line, hung from one hairline.
 private struct StepList: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     let steps: [HarnessItem]
     let onStep: (HarnessItem) -> Void
@@ -227,6 +228,8 @@ private struct StepList: View {
                         StepRow(step: step)
                     }
                     .buttonStyle(.plain)
+                    // motion: state change — a new step fades into place with the rest of the turn.
+                    .transition(Motion.arrive(reduce: reduceMotion))
                 }
             }
         }

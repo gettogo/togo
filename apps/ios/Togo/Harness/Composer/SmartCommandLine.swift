@@ -234,6 +234,10 @@ struct SmartCommandLine: View {
             // and quotes stay straight, as the terminal takes them.
             .straightPunctuation($model.draft)
             .accessibilityIdentifier("composer.field")
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                model.store.chatScroll.composerY = $0
+            }
+            .onDisappear { model.store.chatScroll.composerY = nil }
             .padding(.vertical, 12)
             sendButton
                 .padding(.bottom, 4)

@@ -47,6 +47,10 @@ private func needsYou(_ requestId: String?, since: Date) -> TogoActivityAttribut
 
     var redraws = 0
     func redraw() async { redraws += 1 }
+    var renewedDeadlines: [Date] = []
+    func refreshDeadline(requestId: String, to deadline: Date) async {
+        if requestId == content.requestId { renewedDeadlines.append(deadline) }
+    }
 
     /// The user swiped the activity away.
     func dismiss() {
@@ -264,6 +268,32 @@ struct LiveActivityControllerTests {
         controller.startForPending([request("r_1", host: studio, bib: "04", seconds: -600)])
 
         #expect(system.requested.isEmpty)
+    }
+
+    @Test func aLocalActivityStartsWithTheRenewedDeadline() throws {
+        let system = FakeActivitySystem()
+        let controller = make(system, log: TokenLog())
+        var renewed = request("r_renewed", host: studio, bib: "04", seconds: -900)
+        renewed.expiresAt = now + 300
+
+        controller.startForPending([renewed])
+
+        #expect(try #require(system.requested.first).staleDate == renewed.expiresAt)
+    }
+
+    @Test func anOpenActivityRefreshesOnlyForItsOwnRequestsRenewal() async {
+        let system = FakeActivitySystem()
+        let controller = make(system, log: TokenLog())
+        let matching = FakeActivity(id: "a", hostId: studio, state: needsYou("r_renewed", since: start))
+        let otherHost = FakeActivity(id: "b", hostId: buildBox, state: needsYou("r_renewed", since: start))
+        let otherRequest = FakeActivity(id: "c", hostId: studio, state: needsYou("r_other", since: start))
+        system.activities = [matching, otherHost, otherRequest]
+        var renewed = request("r_renewed", host: studio, bib: "04", seconds: 0)
+        renewed.expiresAt = now + 1000
+        await controller.refreshDeadlines([renewed])
+        #expect(matching.renewedDeadlines == [now + 1000])
+        #expect(otherHost.renewedDeadlines.isEmpty)
+        #expect(otherRequest.renewedDeadlines.isEmpty)
     }
 
     @Test func reconcileEndsActivitiesWhoseRequestIsOver() async {
