@@ -13,6 +13,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness/fakeapi"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
+	"github.com/gettogo/togo/helper/internal/standin/answers"
 )
 
 // OpenCodeVersion is what the stand-in reports as opencode: inside the
@@ -168,14 +169,14 @@ func (a *OpenCode) ask(ctx context.Context, t *term, kind string, spec sessionge
 		a.mu.Unlock()
 		return nil
 	}
-	ans := Answer{At: a.now().UTC(), Kind: kind, Request: id, Prompt: prompt, Answer: got}
+	ans := answers.Answer{At: a.now().UTC(), Kind: kind, Request: id, Prompt: prompt, Answer: got}
 	if kind == "permission" {
 		ans.Decision = "deny"
 		if got == "once" || got == "always" {
 			ans.Decision = "allow"
 		}
 	}
-	if err := recordAnswer(a.Home, cmpOr(a.TogoSession, "unknown"), ans); err != nil {
+	if err := answers.Record(a.Home, cmpOr(a.TogoSession, "unknown"), ans); err != nil {
 		t.print("answers: " + err.Error())
 	}
 	reply := "Answered: " + got

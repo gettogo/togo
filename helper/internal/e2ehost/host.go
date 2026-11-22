@@ -190,7 +190,7 @@ func (h *Host) create(opt Options) error {
 // link in the sandbox's bin folder, first on the staged PATH, so the helper
 // finds and starts it as that agent. It matches standin.Agents (a test keeps
 // them equal), repeated here so the host does not link the stand-in's code.
-var standinAgents = []string{"omp"}
+var standinAgents = []string{"omp", "opencode"}
 
 // linkStandin copies the stand-in into bin as togo-standin and links it under
 // each agent name.
@@ -287,6 +287,7 @@ func (h *Host) shutdown() {
 // that was only partly made.
 func teardown(r *Runner, st *Stage, logf func(string, ...any)) {
 	stopDaemon(st.TogoHome)
+	stopAgentProcesses(st)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd, err := r.Tmux(ctx, "kill-server")

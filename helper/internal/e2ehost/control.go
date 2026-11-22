@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/standin/answers"
 )
 
 // control is the HTTP endpoint tests use to act on the staged helper. It
@@ -51,6 +53,8 @@ func listenControl(h *Host) (*control, error) {
 	mux.HandleFunc("GET /pane", c.pane)
 	mux.HandleFunc("POST /session", c.session)
 	mux.HandleFunc("POST /agent/type", c.agentType)
+	mux.HandleFunc("GET /agent/answers", c.agentAnswers)
+	mux.HandleFunc("GET /sessions", c.sessions)
 	mux.HandleFunc("POST /stop", c.stop)
 	c.srv = &http.Server{Handler: c.auth(mux), ReadHeaderTimeout: 10 * time.Second}
 	go c.srv.Serve(ln)
@@ -235,4 +239,40 @@ func (c *control) agentType(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// agentAnswers lists what the session's stand-in agent was answered when it
+// raised an approval or a question, oldest first.
+func (c *control) agentAnswers(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("session")
+	if !sessionID.MatchString(id) {
+		fail(w, http.StatusBadRequest, errors.New("session must be a session id"))
+		return
+	}
+	list, err := answers.Read(c.h.stage.Home, id)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"answers": list})
+}
+
+// sessions lists the staged helper's sessions: id, name and agent of each.
+func (c *control) sessions(w http.ResponseWriter, r *http.Request) {
+	var listed struct {
+		Sessions []struct {
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Agent string `json:"agent"`
+		} `json:"sessions"`
+	}
+	if err := c.h.run.Call(r.Context(), "session.list", map[string]any{}, &listed); err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	out := make([]map[string]string, 0, len(listed.Sessions))
+	for _, s := range listed.Sessions {
+		out = append(out, map[string]string{"id": s.ID, "name": s.Name, "agent": s.Agent})
+	}
+	reply(w, http.StatusOK, map[string]any{"sessions": out})
 }

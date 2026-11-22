@@ -1,4 +1,7 @@
-package standin
+// Package answers is the record a stand-in agent keeps of the replies it took
+// to the approvals and questions it raised, so that a test can check what the
+// agent was given. The stand-in writes it and the end-to-end host reads it.
+package answers
 
 import (
 	"bufio"
@@ -27,15 +30,16 @@ type Answer struct {
 	Decision string `json:"decision,omitempty"`
 }
 
-// AnswersPath is the file a stand-in records its answers in, for the Togo
+// Path is the file a stand-in records its answers in, for the Togo
 // session it runs in: one JSON object per line. It lies under the HOME the
 // stand-in runs with.
-func AnswersPath(home, session string) string {
+func Path(home, session string) string {
 	return filepath.Join(home, ".togo-standin", "answers-"+session+".jsonl")
 }
 
-func recordAnswer(home, session string, a Answer) error {
-	path := AnswersPath(home, session)
+// Record appends a to the session's file.
+func Record(home, session string, a Answer) error {
+	path := Path(home, session)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -54,10 +58,10 @@ func recordAnswer(home, session string, a Answer) error {
 	return err
 }
 
-// ReadAnswers lists the answers the session's stand-in took, oldest first;
+// Read lists the answers the session's stand-in took, oldest first;
 // none when it took none.
-func ReadAnswers(home, session string) ([]Answer, error) {
-	f, err := os.Open(AnswersPath(home, session))
+func Read(home, session string) ([]Answer, error) {
+	f, err := os.Open(Path(home, session))
 	if errors.Is(err, os.ErrNotExist) {
 		return []Answer{}, nil
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/adapters/opencode"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
+	"github.com/gettogo/togo/helper/internal/standin/answers"
 )
 
 // The version is what opencode2.yaml reads, in the range it takes, and the
@@ -202,7 +203,7 @@ func TestOpenCodeRunAsksForPermission(t *testing.T) {
 			f.Close()
 			waitFor(t, "the reply", func() bool { return strings.Contains(journal(t, a), `"text":"Answered: `+tc.reply+`"`) })
 			waitFor(t, "the reply on screen", func() bool { return strings.Contains(screen.String(), "Answered: "+tc.reply) })
-			got, err := ReadAnswers(a.Home, "s_test")
+			got, err := answers.Read(a.Home, "s_test")
 			if err != nil || len(got) != 1 || got[0].Kind != "permission" || got[0].Answer != tc.reply || got[0].Decision != tc.decision || got[0].Prompt != "ls" {
 				t.Errorf("answers = %+v, %v", got, err)
 			}
@@ -225,7 +226,7 @@ func TestOpenCodeAskRaisesAQuestionWithOptions(t *testing.T) {
 	io.WriteString(f, `{"id":"evt_reply","created":1,"type":"form.replied","data":{"id":"`+frm+`","sessionID":"`+sess+`","answer":{"q0":"Blue"}}}`+"\n")
 	f.Close()
 	waitFor(t, "the reply", func() bool { return strings.Contains(journal(t, a), `"text":"Answered: Blue"`) })
-	got, _ := ReadAnswers(a.Home, "s_test")
+	got, _ := answers.Read(a.Home, "s_test")
 	if len(got) != 1 || got[0].Kind != "question" || got[0].Answer != "Blue" || got[0].Decision != "" {
 		t.Errorf("answers = %+v", got)
 	}
@@ -244,7 +245,7 @@ func TestOpenCodeInterruptEndsAWaitingTurn(t *testing.T) {
 		io.WriteString(keys, "again\r")
 		return strings.Contains(journal(t, a), `"text":"Echo: again"`)
 	})
-	if got, _ := ReadAnswers(a.Home, "s_test"); len(got) != 0 {
+	if got, _ := answers.Read(a.Home, "s_test"); len(got) != 0 {
 		t.Errorf("an interrupted request was recorded as answered: %+v", got)
 	}
 }
