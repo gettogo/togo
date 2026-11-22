@@ -126,6 +126,39 @@ import XCTest
         captureStep("Paste returned to the live prompt", in: app)
     }
 
+    func testChatSurvivesHelperRestart() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let session = try control.createSession(agent: "omp", name: "OMP restart")
+        let app = launchConnected(environment)
+        openSession(session, named: "the OMP session", in: app)
+
+        let first = "Before restart " + UUID().uuidString.lowercased()
+        sendPrompt(first, in: app)
+        let prompt = chatRow("chat.user", containing: first, in: app)
+        waitFor(prompt, "the first prompt")
+        waitForReply("Echo: " + first, in: app)
+
+        try control.restartHelper()
+        waitFor(prompt, "the first prompt after restart")
+        waitFor(chatRow("chat.assistant", containing: "Echo: " + first, in: app), "the first reply after restart")
+        captureStep("The open chat kept the first turn", in: app)
+
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        let returnedToRoster = back.exists && back.isHittable
+        if returnedToRoster { back.tap() }
+        waitForMachineConnected(in: app)
+        captureStep("Machine connected after restart", in: app)
+        if returnedToRoster {
+            openSession(session, named: "the same OMP session", in: app)
+        }
+
+        let second = "After restart " + UUID().uuidString.lowercased()
+        sendPrompt(second, in: app)
+        waitFor(chatRow("chat.user", containing: second, in: app), "the second prompt")
+        waitForReply("Echo: " + second, in: app)
+    }
+
     private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
         terminal.swipeDown()
         try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }
@@ -182,12 +215,16 @@ import XCTest
     private func launchConnected(_ environment: AppE2EEnvironment) -> XCUIApplication {
         let app = environment.launch()
         captureStep("App launched", in: app)
+        waitForMachineConnected(in: app)
+        captureStep("Machine connected", in: app)
+        return app
+    }
+
+    private func waitForMachineConnected(in app: XCUIApplication) {
         let status = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "roster.machine.status.", ".connected"
         )).firstMatch
         waitFor(status, "the staged machine to connect")
-        captureStep("Machine connected", in: app)
-        return app
     }
 
     private func sessionRow(_ id: String, in app: XCUIApplication) -> XCUIElement {

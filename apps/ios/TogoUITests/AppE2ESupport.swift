@@ -106,6 +106,10 @@ struct AppE2EControl {
         try checkAcknowledgement("agent/type", body: JSONEncoder().encode(request))
     }
 
+    func restartHelper() throws {
+        try checkAcknowledgement("helper/restart", body: Data("{}".utf8))
+    }
+
     private func checkAcknowledgement(_ path: String, body: Data? = nil) throws {
         let reply: Acknowledgement = try send(path, body: body)
         guard reply.ok else { throw AppE2EError.controlRejected(path) }
