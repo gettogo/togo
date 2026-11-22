@@ -61,6 +61,20 @@ struct AppE2EControl {
 
     struct Session: Decodable { let id: String }
 
+    struct AgentAnswer: Decodable, Equatable {
+        let kind: String
+        let prompt: String
+        let answer: String
+        let decision: String?
+    }
+
+    private struct AgentAnswers: Decodable { let answers: [AgentAnswer] }
+
+    struct Pane: Decodable {
+        let text: String
+        let inMode: Int
+    }
+
     private struct SessionRequest: Encodable {
         let agent: String
         let name: String
@@ -77,8 +91,33 @@ struct AppE2EControl {
         return try send("session", body: JSONEncoder().encode(request))
     }
 
-    private func send<Response: Decodable & Sendable>(_ path: String, body: Data? = nil) throws -> Response {
-        var request = URLRequest(url: endpoint.appending(path: path), timeoutInterval: 30)
+    func agentAnswers(session: String) throws -> [AgentAnswer] {
+        let result: AgentAnswers = try send("agent/answers", session: session)
+        return result.answers
+    }
+
+    func waitForPane(
+        session: String, _ description: String, until condition: (Pane) -> Bool
+    ) throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + 30
+        while true {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw AppE2EError.paneTimeout(description) }
+            let pane: Pane = try send("pane", session: session, timeout: remaining)
+            if condition(pane) { return }
+            // Poll the live pane at a bounded rate while waiting for the condition.
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: min(0.2, remaining)))
+        }
+    }
+
+    private func send<Response: Decodable & Sendable>(
+        _ path: String, session: String? = nil, body: Data? = nil, timeout: TimeInterval = 30
+    ) throws -> Response {
+        var url = endpoint.appending(path: path)
+        if let session {
+            url = url.appending(queryItems: [URLQueryItem(name: "session", value: session)])
+        }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         if let body {
             request.httpMethod = "POST"
@@ -100,7 +139,7 @@ struct AppE2EControl {
             completed.fulfill()
         }
         task.resume()
-        guard XCTWaiter.wait(for: [completed], timeout: 30) == .completed,
+        guard XCTWaiter.wait(for: [completed], timeout: timeout) == .completed,
               let result = reply.withLock({ $0 }) else {
             task.cancel()
             throw AppE2EError.controlTimeout(path)
@@ -116,6 +155,7 @@ private enum AppE2EError: LocalizedError {
     case unhealthyHost
     case controlResponse(String, Int?)
     case controlTimeout(String)
+    case paneTimeout(String)
 
     var errorDescription: String? {
         switch self {
@@ -125,6 +165,7 @@ private enum AppE2EError: LocalizedError {
         case .unhealthyHost: "The staged helper did not report healthy"
         case .controlResponse(let path, let status): "Staged helper /\(path) returned HTTP \(status ?? 0)"
         case .controlTimeout(let path): "Timed out waiting for staged helper /\(path)"
+        case .paneTimeout(let description): "Timed out waiting for \(description) in the staged pane"
         }
     }
 }
