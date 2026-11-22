@@ -14,6 +14,8 @@
 #                    (default: apps/ios/DerivedData-AppE2E/results)
 #   IOS_E2E_RECORD   set to 1 to record the simulator's screen for the whole
 #                    test run into <results>/recording.mp4, passing or not
+#                    For a viewing copy, run scripts/e2e-app-viewing-clip.py
+#                    <results> 'AppE2ETests/testName()'.
 #   IOS_E2E_APPROVAL_TTL  how long the staged helper keeps a request before it
 #                    renews or drops it, as a duration (default: the helper's normal 600s)
 set -euo pipefail
