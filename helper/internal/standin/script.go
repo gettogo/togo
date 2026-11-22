@@ -48,7 +48,7 @@ const (
 //	ASK <q>       ask the question q (options Red and Blue); the reply
 //	              names the answer
 //	EXIT          the agent process exits with status 0, as if quit
-//	STORY [n]     one long turn that takes about n seconds (5 to 120, 24 by
+//	STORY [n]     first line of a long turn that takes about n seconds (5 to 120, 24 by
 //	              default): reasoning, three tool steps and a long reply
 //	              (story.go)
 //
@@ -57,7 +57,13 @@ const (
 // raise an approval or a question (OpenCode); the others echo them.
 func ParsePrompt(prompt string) Directive {
 	text := strings.TrimSpace(prompt)
-	word, rest, _ := strings.Cut(text, " ")
+	directiveText := text
+	line, _, _ := strings.Cut(text, "\n")
+	line = strings.TrimSpace(line)
+	if line == "STORY" || strings.HasPrefix(line, "STORY ") {
+		directiveText = line
+	}
+	word, rest, _ := strings.Cut(directiveText, " ")
 	if d, ok := directives[word]; ok {
 		if dir, ok := d(text, strings.TrimSpace(rest)); ok {
 			return dir

@@ -44,9 +44,12 @@ struct AppE2EEnvironment {
         control = AppE2EControl(endpoint: endpoint, token: try value(Self.controlToken))
     }
 
-    @MainActor func launch(terminalPasteText: String? = nil, reduceMotion: Bool = false) -> XCUIApplication {
+    @MainActor func launch(
+        terminalPasteText: String? = nil, reduceMotion: Bool = false, animateLoops: Bool = false
+    ) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-e2e-host", "-ui-still-loops"]
+        app.launchArguments = ["-e2e-host"]
+        if !animateLoops { app.launchArguments.append("-ui-still-loops") }
         if reduceMotion { app.launchArguments.append("-e2e-reduce-motion") }
         app.launchEnvironment = ssh
         if let terminalPasteText { app.launchEnvironment["TOGO_E2E_TERMINAL_PASTE"] = terminalPasteText }
@@ -125,6 +128,11 @@ struct AppE2EControl {
         let enter: Bool
     }
 
+    private struct SeedRequest: Encodable {
+        let session: String
+        let turns: Int
+    }
+
     func checkHealth() throws {
         try checkAcknowledgement("health")
     }
@@ -142,6 +150,11 @@ struct AppE2EControl {
     func typeAtDesk(_ text: String, session: String, enter: Bool = true) throws {
         let request = TypeRequest(session: session, text: text, enter: enter)
         try checkAcknowledgement("agent/type", body: JSONEncoder().encode(request))
+    }
+
+    func seedHistory(session: String, turns: Int) throws {
+        let request = SeedRequest(session: session, turns: turns)
+        try checkAcknowledgement("agent/seed", body: JSONEncoder().encode(request))
     }
 
     func endAgent(session: String) throws {
@@ -244,7 +257,7 @@ private enum AppE2EError: LocalizedError {
     }
 }
 
-extension AppE2ETests {
+extension AppE2ETestCase {
     @discardableResult
     func waitFor(
         _ element: XCUIElement, _ description: String, condition: NSPredicate? = nil,

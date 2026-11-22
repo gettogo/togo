@@ -36,6 +36,8 @@ func TestParsePrompt(t *testing.T) {
 		// A long turn: STORY alone takes the default, a number sets the
 		// seconds (5 to 120).
 		{"STORY", Directive{Kind: KindStory, N: 24}},
+		{"STORY\nExplain the retry change.", Directive{Kind: KindStory, N: 24}},
+		{"STORY 12\r\nExplain the retry change.", Directive{Kind: KindStory, N: 12}},
 		{"STORY 40", Directive{Kind: KindStory, N: 40}},
 		{"STORY 5 for the demo", Directive{Kind: KindStory, N: 5}},
 		{"STORY 120", Directive{Kind: KindStory, N: 120}},

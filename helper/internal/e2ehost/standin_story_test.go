@@ -54,7 +54,8 @@ func TestStandinStoryPlaysALongTurn(t *testing.T) {
 			h, id := startStoryHost(t, agent, 4) // 24 s of story in 6 s
 			c := appConnection(t, h)
 			chat(t, c, id)
-			send(c, id, "STORY")
+			const prompt = "STORY\nExplain the retry change."
+			send(c, id, prompt)
 
 			var lens []int
 			sawRunning := false
@@ -73,7 +74,7 @@ func TestStandinStoryPlaysALongTurn(t *testing.T) {
 			})
 			items := chat(t, c, id)
 
-			if u := holds(items, "user", "STORY"); u == nil || u.User.Source != "phone" {
+			if u := holds(items, "user", prompt); u == nil || u.User.Source != "phone" {
 				t.Errorf("the prompt is not in the chat from the phone: %+v", u)
 			}
 			var think *chatItem

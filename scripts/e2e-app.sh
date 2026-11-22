@@ -16,6 +16,8 @@
 #                    test run into <results>/recording.mp4, passing or not
 #                    For a viewing copy, run scripts/e2e-app-viewing-clip.py
 #                    <results> 'AppE2ETests/testName()'.
+#   IOS_E2E_RECORD_IDLE  set to 1 to wait for the one-minute load to fall below 4
+#                        before starting the recorder
 #   IOS_E2E_APPROVAL_TTL  how long the staged helper keeps a request before it
 #                    renews or drops it, as a duration (default: the helper's normal 600s)
 set -euo pipefail
@@ -97,7 +99,7 @@ xcode() {
 run_tests() {
   xcode -parallel-testing-enabled NO \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-    -maximum-test-execution-time-allowance 180 \
+    -maximum-test-execution-time-allowance 300 \
     -resultBundlePath "$bundle" "$@"
 }
 if [ $# -eq 0 ]; then
@@ -121,6 +123,16 @@ for devices in json.load(sys.stdin)["devices"].values():
 sys.exit(1)' "$name")
     if [ -n "$udid" ]; then
       xcrun simctl bootstatus "$udid" -b >/dev/null
+      if [ "${IOS_E2E_RECORD_IDLE:-}" = "1" ]; then
+        while :; do
+          load=$(LC_ALL=C uptime)
+          echo "e2e-app: $load"
+          if echo "$load" | awk -F 'load averages?: ' '{exit !($2 != "" && $2+0 < 4)}'; then
+            break
+          fi
+          sleep 5
+        done
+      fi
       xcrun simctl io "$udid" recordVideo --codec h264 --force "$results/recording.mp4" >/dev/null 2>&1 &
       rec_pid=$!
     else
