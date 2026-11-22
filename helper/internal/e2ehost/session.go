@@ -120,7 +120,8 @@ func (s *SSHServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 // process is a running command of a session.
 type process struct {
 	cmd      *exec.Cmd
-	masterFD int // pty master, or -1
+	masterFD int      // pty master, or -1
+	closers  []func() // release the parent's ends of the command's I/O
 	done     chan struct{}
 	once     sync.Once
 }
@@ -132,10 +133,15 @@ func (p *process) resize(w windowChange) {
 }
 
 // kill hangs up the command's process group and, if it survives, kills it.
+// The parent's ends of the I/O are closed too, as a closing sshd does: a
+// command that is exiting can block flushing its tty to a master nobody reads.
 func (p *process) kill() {
 	p.once.Do(func() {
 		pid := p.cmd.Process.Pid
 		_ = syscall.Kill(-pid, syscall.SIGHUP)
+		for _, c := range p.closers {
+			c()
+		}
 		go func() {
 			select {
 			case <-p.done:
@@ -218,6 +224,7 @@ func (s *SSHServer) start(ch ssh.Channel, extra []string, pty *ptyRequest, args 
 		go func() { io.Copy(inW, ch); inW.Close() }()
 	}
 
+	p.closers = closers
 	go func() {
 		defer close(p.done)
 		err := cmd.Wait()
