@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -217,5 +218,33 @@ func TestWallTimesDoNotDependOnCoincidence(t *testing.T) {
 	item := again[0].(map[string]any)
 	if item["at"] != item["turn"].(map[string]any)["startedAt"] {
 		t.Errorf("one item's own times differ: %v", item)
+	}
+}
+
+// The port a test server listened on is replaced where it names the
+// server, and nowhere else: an id that happens to hold the same digits
+// (a tool call id the generator drew, e2a445bcee50314afd964ba88a14fcd7
+// on a run whose server had port 50314) is the same on every run.
+func TestPortIsReplacedOnlyAsAWord(t *testing.T) {
+	const port = 50314
+	c := Cleaner{Ports: []int{port}}
+	in := lines(
+		`{"jsonrpc":"2.0","id":1,"result":{"items":[{"id":"50314","title":":50314","url":"http://127.0.0.1:50314/event","cmd":"opencode --port 50314"}]}}`,
+		`{"jsonrpc":"2.0","id":2,"result":{"items":[{"id":"e2a445bcee50314afd964ba88a14fcd7","kind":"tool","tool":{"callId":"e2a445bcee50314afd964ba88a14fcd7"}},{"id":"50314afd964ba88a","text":"prt_50314 x50314 503140 150314"}]}}`,
+	)
+	out, used, err := c.Clean(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := string(join(out))
+	for _, want := range []string{`"id":"49152"`, `"title":":49152"`, `127.0.0.1:49152/event`, `--port 49152`,
+		`"id":"e2a445bcee50314afd964ba88a14fcd7"`, `"callId":"e2a445bcee50314afd964ba88a14fcd7"`,
+		`"id":"50314afd964ba88a"`, `"prt_50314 x50314 503140 150314"`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("%s missing:\n%s", want, all)
+		}
+	}
+	if !slices.Contains(used, NormPort) {
+		t.Errorf("normalisations %v do not list %s", used, NormPort)
 	}
 }

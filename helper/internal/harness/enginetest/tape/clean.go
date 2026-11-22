@@ -352,7 +352,10 @@ func (n *normaliser) text(s string) string {
 		return n.canon(n.times, "t:"+instant(s)+"|"+n.owner, n.synthetic)
 	}
 	for _, p := range n.ports {
-		re := regexp.MustCompile(`(^|[^0-9])` + strconv.Itoa(p) + `([^0-9]|$)`)
+		// The port is a word of its own (":50314", "--port 50314", an item
+		// whose id is the port). Digits inside an id are not the port: a
+		// generated hex id holds a run of five digits often enough.
+		re := regexp.MustCompile(`(^|\W)` + strconv.Itoa(p) + `(\W|$)`)
 		if re.MatchString(s) {
 			n.mark(NormPort, true)
 			s = re.ReplaceAllString(s, "${1}49152${2}")
