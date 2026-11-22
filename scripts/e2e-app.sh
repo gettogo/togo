@@ -49,8 +49,9 @@ done
 
 # The host's "env" object holds the values in the encodings the app reads. xcodebuild
 # hands variables named TEST_RUNNER_<NAME> to the test runner as <NAME>.
-while IFS='=' read -r name value; do
-  export "TEST_RUNNER_$name=$value"
+# Split at the first "=" only: a Base64 value may end in "=".
+while IFS= read -r entry; do
+  export "TEST_RUNNER_${entry%%=*}=${entry#*=}"
 done < <(/usr/bin/python3 -I -c '
 import json, sys
 for name, value in json.load(open(sys.argv[1]))["env"].items():
