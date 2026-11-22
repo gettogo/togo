@@ -21,9 +21,11 @@ func (s *APIServer) messages1(sess string, q url.Values) (int, []byte) {
 		parts []string
 		last  map[string]json.RawMessage
 	}
+	asked := s.waitHistory()
 	var order []string
 	byID := map[string]*message{}
-	lines, _ := s.read(0)
+	lines, read := s.read(0)
+	s.readHistory(asked, read)
 	for _, l := range lines {
 		typ, props, err := sessiongen.OpenCodeEvent(l)
 		if err != nil {

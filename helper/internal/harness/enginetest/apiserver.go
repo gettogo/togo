@@ -58,6 +58,7 @@ type APIServer struct {
 	midRead, opened func()
 	streams         map[chan struct{}]bool
 	calls           []APICall
+	hist            historyGate // a held messages route (historygate.go)
 	fail            []failRule
 	delay           time.Duration
 	lost            map[string]bool
