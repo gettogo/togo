@@ -72,21 +72,17 @@ func TestKiloServerMoves(t *testing.T) {
 	apiServerMoves(t, "kilo")
 }
 
-// TestKnownFault_Kilo_RestartLosesChat: the fault of
-// TestKnownFault_OpenCode_RestartLosesChat, for Kilo Code: after a helper
-// restart the chat is empty until the agent's next event. Same cause: the
-// adapter reads only the event stream (kilo.yaml feeds: /event, no
-// history), which has no history.
-//
-// Correct: the chat shows the conversation as before the restart, read
-// from the agent.
-func TestKnownFault_Kilo_RestartLosesChat(t *testing.T) {
+// TestKilo_RestartKeepsChat: the same for Kilo Code (kilo.yaml
+// feeds.history): after a helper restart the chat shows the conversation as
+// it was before.
+func TestKilo_RestartKeepsChat(t *testing.T) {
 	t.Parallel()
-	before, after := apiRestartLosesChat(t, "kilo")
+	coverage.Covers(t, "generated", "kilo/lifecycle/helper_restart")
+	before, after := apiRestartKeepsChat(t, "kilo")
 	if before == 0 {
 		t.Fatal("the session showed nothing before the restart")
 	}
-	if after != 0 {
-		t.Fatalf("the chat holds %d of %d items after the restart: the fault is fixed, claim kilo/lifecycle/helper_restart", after, before)
+	if after < before {
+		t.Fatalf("the chat holds %d of %d items after the restart", after, before)
 	}
 }

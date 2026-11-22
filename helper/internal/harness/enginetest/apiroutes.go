@@ -3,6 +3,7 @@ package enginetest
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -86,7 +87,7 @@ func jsonOf(v any) []byte {
 }
 
 // route answers one request other than the stream.
-func (s *APIServer) route(method, path string, body []byte) (int, []byte) {
+func (s *APIServer) route(method, path string, q url.Values, body []byte) (int, []byte) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	st := s.state()
 	s.mu.Lock()
@@ -128,6 +129,8 @@ func (s *APIServer) route(method, path string, body []byte) (int, []byte) {
 			return http.StatusOK, orEmpty(st.todos[parts[1]])
 		case "diff":
 			return http.StatusOK, orEmpty(st.diffs[parts[1]])
+		case "message":
+			return s.messages1(parts[1], q)
 		case "children":
 			out := []json.RawMessage{}
 			for _, id := range st.order {

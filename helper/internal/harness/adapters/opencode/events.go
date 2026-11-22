@@ -33,8 +33,9 @@ type Events struct {
 	closed    map[string]bool         // the last turns closed, so a late update of their prompt opens none
 	closedIDs []string
 	planFirst map[string]time.Time
-	kids      childSet     // every session reported with a parent (children.go)
-	ctx       contextState // how full the context window is (context.go)
+	kids      childSet             // every session reported with a parent (children.go)
+	ctx       contextState         // how full the context window is (context.go)
+	past      map[string]*pastTurn // turns of the conversation's past, by prompt id (history1.go)
 }
 
 type session struct {
@@ -71,7 +72,7 @@ func NewEvents(env harness.Env) *Events {
 	return &Events{env: env, state: map[string]string{"working": "false", "idle": "true"},
 		sessions: map[string]*session{}, messages: map[string]message{}, parts: map[string]*part{},
 		turns: map[string]*turn{}, open: map[string]harness.Item{}, tools: map[string]harness.Item{}, waits: map[string]string{}, retries: map[string]int{}, closed: map[string]bool{},
-		planFirst: map[string]time.Time{}}
+		planFirst: map[string]time.Time{}, past: map[string]*pastTurn{}}
 }
 
 func (e *Events) Name() string { return MapperEvents }
@@ -91,6 +92,10 @@ func (e *Events) State() map[string]string {
 type event struct {
 	Type       string          `json:"type"`
 	Properties json.RawMessage `json:"properties"`
+	// A past message, read from the conversation (history1.go): its type
+	// is historyMessage, and Data is {info, parts}.
+	Conversation string          `json:"conversation"`
+	Data         json.RawMessage `json:"data"`
 }
 
 func (e *Events) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
@@ -107,6 +112,8 @@ func (e *Events) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	defer e.mu.Unlock()
 	p := ev.Properties
 	switch ev.Type {
+	case historyMessage:
+		return e.pastMessage(ev.Conversation, ev.Data)
 	case "session.created", "session.updated":
 		return e.sessionInfo(p, at)
 	case "tui.session.select":
@@ -165,6 +172,7 @@ func (e *Events) setMain(id string) {
 		delete(e.state, "turn")
 		e.tools, e.waits, e.lost = map[string]harness.Item{}, map[string]string{}, false
 		e.resetContext()
+		e.past = map[string]*pastTurn{}
 	}
 	e.main = id
 	e.state["harness_session"] = id

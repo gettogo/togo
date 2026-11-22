@@ -26,7 +26,7 @@ func apiPortsAreTheListeners(t *testing.T, agent string) {
 		t.Fatal("the agent's server has no port")
 	}
 	// A restart shows no chat until the agent's next event
-	// (TestKnownFault_OpenCode_RestartLosesChat): the ports are what is asked.
+	// (TestOpenCode_RestartKeepsChat): the ports are what is asked.
 	support.PortsScenario(t, s.r, map[string]string{strconv.Itoa(port): agent}, nil)
 }
 

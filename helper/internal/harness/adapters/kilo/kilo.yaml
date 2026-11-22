@@ -18,6 +18,15 @@ capabilities: [chat, chat.stream, chat.anchors, send.api, send.queue, interrupt,
 feeds:
   events:
     sse: { path: /event }
+    # The stream tells only what happens from now on. The conversation's
+    # messages are read from the messages route (the newest 200, oldest first;
+    # the route has no cursor, so a longer conversation is cut at its start
+    # and the chat says so), so a chat opened after a helper restart, or
+    # moved to another conversation, shows what was said before.
+    history:
+      path: '/session/{{.conversation}}/message?limit=200'
+      as: session.message
+      full: 200
     mapper: opencode.events
     stability: documented
 sources:

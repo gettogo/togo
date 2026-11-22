@@ -90,17 +90,31 @@ func apiServerMoves(t *testing.T, agent string) {
 	support.NothingRuns(t, st)
 }
 
-// apiRestartLosesChat runs the helper restart of a session with history,
+// chatItems counts the items of the conversation the agent keeps: its
+// plan item is made from a todo.updated event, which the messages route
+// does not hold (the plan item is the one thing a restart still loses).
+func chatItems(st enginetest.State) int {
+	n := 0
+	for _, it := range latestByID(st) {
+		if it.Kind != harness.KindPlan {
+			n++
+		}
+	}
+	return n
+}
+
+// apiRestartKeepsChat runs the helper restart of a session with history,
 // at a seeded point between turns and in the middle of one. It returns
 // how many items the chat held before and after the first restart; the
 // rest of the session is checked to work on.
-func apiRestartLosesChat(t *testing.T, agent string) (before, after int) {
+func apiRestartKeepsChat(t *testing.T, agent string) (before, after int) {
+	t.Helper()
 	s := apiStart(t, agent, 69, nil, sessiongen.Turn{Say: 30, Tools: 1}, sessiongen.Turn{Say: 20, Tools: 1})
 	st := support.SettleUntil(s.r, 2)
-	before = len(latestByID(st))
+	before = chatItems(st)
 	s.r.Restart()
 	support.Eventually(t, 10*time.Second, "the stream to come back", func() bool { return s.api.Streams() == 1 })
-	after = len(latestByID(s.r.Settle(time.Second)))
+	after = chatItems(s.r.Settle(time.Second))
 	// Mid-turn: the helper restarts while the agent works, the turn ends
 	// while it is down, and the next turn is followed.
 	release := s.hold(t, 3, sessiongen.Turn{Say: 30, Tools: 1})

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -157,6 +158,26 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	for _, rec := range heldOf(held) {
 		s.recordLocked(mapper, rec)
 	}
+	if err == nil && !moved {
+		e.refreshMissionSources(s)
+	}
+}
+
+// refreshMissionSources reads the adapter's mission sources (the plan, the
+// subagents) now. A source whose route names the conversation could not be
+// read before the past told which one the chat shows, and the next regular
+// read is up to half a minute away.
+func (e *Engine) refreshMissionSources(s *sess) {
+	for _, section := range sortedIDs(s.ad.Mission) {
+		if s.ad.Mission[section].Source == "" || !slices.Contains(harness.SectionOrder, section) {
+			continue
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+			defer cancel()
+			e.refreshMission(ctx, s, section)
+		}()
+	}
 }
 
 // maxHistory bounds the source records one history read replays. A record
@@ -279,6 +300,11 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 			list = append(olderList, list...)
 			answer, size, partial = older, size+n, false
 		}
+	}
+	// A route that cannot be paged gives its newest records: a full answer
+	// may have left older ones out.
+	if !paged && h.Full > 0 && len(list) >= h.Full {
+		partial = true
 	}
 	// The newest records are the ones kept.
 	if len(list) > maxHistory {

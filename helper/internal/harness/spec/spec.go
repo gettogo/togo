@@ -210,6 +210,10 @@ type History struct {
 	// Page, when set, reads older pages after the first, until the past is
 	// all read or a bound is met.
 	Page *HistoryPage `yaml:"page"`
+	// Full, for a route that cannot be paged, is the most records one
+	// answer holds (the `limit` asked for). An answer that holds that many
+	// may have left older ones out, and the chat says so.
+	Full int `yaml:"full"`
 }
 
 // HistoryPage is how a history route is asked for the page before the one
