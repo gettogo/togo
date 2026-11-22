@@ -94,7 +94,14 @@ public struct MarkdownBlocks: Sendable, Equatable {
         var lineStart = from
         while true {
             let lineEnd = utf8[lineStart...].firstIndex(of: UInt8(ascii: "\n")) ?? utf8.endIndex
-            let line = text[lineStart..<lineEnd]
+            let contentEnd: String.UTF8View.Index
+            if lineEnd < utf8.endIndex, lineEnd > lineStart,
+               utf8[utf8.index(before: lineEnd)] == UInt8(ascii: "\r") {
+                contentEnd = utf8.index(before: lineEnd)
+            } else {
+                contentEnd = lineEnd
+            }
+            let line = text[lineStart..<contentEnd]
             let start = offset(lineStart)
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             let unfinished = streaming && lineEnd == utf8.endIndex

@@ -10,7 +10,8 @@ enum MarkdownStream {
     }
 
     static func isDelimiterPrefix(_ line: String) -> Bool {
-        line.allSatisfy { $0 == "|" || $0 == ":" || $0 == "-" || $0 == " " || $0 == "\t" }
+        line.contains { "|:-".contains($0) }
+            && line.allSatisfy { "|:- \t".contains($0) }
     }
 
     static func isBlockPrefix(_ line: String) -> Bool {
@@ -40,7 +41,7 @@ enum MarkdownStream {
 
     // The unfinished suffix cannot include a complete link, a nested bracket, or a line break.
     private static let pendingLink = try! NSRegularExpression(
-        pattern: #"(?<![\\\[\!])\[([^\[\]\r\n]*)(?:\]\([^\r\n)]*|\]?)$"#
+        pattern: #"(?<![\\\[\!])\[([^\[\]\r\n]*)\]\([^\r\n)]*$"#
     )
 
     private static let inlineOptions = AttributedString.MarkdownParsingOptions(
@@ -48,14 +49,24 @@ enum MarkdownStream {
     )
 
     private static let suffixes: [(Character, [String])] = [
-        ("*", ["*", "**", "***"]), ("_", ["_", "__", "___"]), ("`", ["`", "``"]),
+        ("*", ["*", "**", "***"]), ("_", ["_", "__", "___"]),
     ]
 
     private static func completingEmphasis(_ line: Substring) -> Substring {
         guard let firstMark = line.firstIndex(where: { "*_`".contains($0) }) else { return line }
         let trimmed = line.dropLast(line.reversed().prefix(while: \.isWhitespace).count)
         let trailing = line[trimmed.endIndex...]
-        if let last = trimmed.last, "*_`".contains(last) {
+        if let delimiter = openCodeDelimiter(in: trimmed) {
+            let code = trimmed[delimiter.endIndex...]
+            if code.isEmpty { return Substring(String(trimmed[..<delimiter.startIndex]) + trailing) }
+            // A different-length run at the end is literal code. Padding keeps the synthetic
+            // closing run separate. Markdown removes one paired space from a code span.
+            if code.last == "`" {
+                return Substring(String(trimmed[..<delimiter.endIndex]) + " " + code + " " + delimiter + trailing)
+            }
+            return Substring(String(trimmed) + delimiter + trailing)
+        }
+        if let last = trimmed.last, "*_".contains(last) {
             let beforeMarks = trimmed.dropLast(trimmed.reversed().prefix { $0 == last }.count)
             // A just-opened span has no words to present yet. Keep an escaped marker
             // or one that may close an earlier span.
@@ -77,5 +88,30 @@ enum MarkdownStream {
             }
         }
         return best == source ? line : Substring(best + trailing)
+    }
+
+    /// Code spans close with a run the same length as their opener. Escapes are interpreted
+    /// only outside a span. An unmatched opener takes precedence over any emphasis inside it.
+    private static func openCodeDelimiter(in line: Substring) -> Substring? {
+        var delimiter: Substring?
+        var index = line.startIndex
+        while index < line.endIndex {
+            let start = index
+            let mark = line[index]
+            line.formIndex(after: &index)
+            if mark == "\\" && delimiter == nil {
+                if index < line.endIndex { line.formIndex(after: &index) }
+                continue
+            }
+            guard mark == "`" else { continue }
+            while index < line.endIndex, line[index] == "`" { line.formIndex(after: &index) }
+            let run = line[start..<index]
+            if let open = delimiter {
+                if run == open { delimiter = nil }
+            } else {
+                delimiter = run
+            }
+        }
+        return delimiter
     }
 }

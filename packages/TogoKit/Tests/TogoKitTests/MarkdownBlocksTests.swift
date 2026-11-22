@@ -22,6 +22,8 @@ struct MarkdownBlocksTests {
         let columns = ["Retry", "Base delay", "Longest wait"]
         let alignments: [MarkdownTable.Alignment] = [.leading, .leading, .leading]
         var parsed = MarkdownBlocks.parse(intro + "\n\n" + header, streaming: true)
+        #expect(parsed.blocks == [.prose(intro + "\n\n" + header.dropLast())])
+        parsed = parsed.continued(to: parsed.text + "|")
         let headerOnly: [B] = [.prose(intro), .table(.init(header: columns, alignments: alignments, rows: []))]
         #expect(parsed.blocks == headerOnly)
         parsed = parsed.continued(to: parsed.text + "| ----- | --")
@@ -45,32 +47,45 @@ struct MarkdownBlocksTests {
     }
 
     @Test func provisionalTableCanReturnToProse() {
-        let prefix = "Intro\n\n| left | right |\n"
+        let prefix = "Intro\n\n| left | right |\n "
         let preview = MarkdownBlocks.parse(prefix, streaming: true)
-        let finished = prefix + "A literal pipe-delimited line."
-        #expect(preview.continued(to: finished).blocks == [.prose(finished)])
-        #expect(MarkdownBlocks.parse(prefix).blocks == [.prose("Intro\n\n| left | right |")])
+        let withDelimiter = preview.continued(to: prefix + "-")
+        #expect(withDelimiter.blocks.last == .table(.init(header: ["left", "right"], alignments: [.leading, .leading], rows: [])))
+        let finished = withDelimiter.text + " A literal pipe-delimited line."
+        #expect(withDelimiter.continued(to: finished).blocks == [.prose("Intro\n\n| left | right |\n • A literal pipe-delimited line.")])
         #expect(MarkdownBlocks.parse("a | b", streaming: true).blocks == [.prose("a | b")])
     }
 
+    @Test(arguments: [
+        ("Run ps aux | grep togo\n", "Run ps aux | grep togo"),
+        ("• fast | slow\n", "• fast | slow"),
+        ("- fast | slow\n", "• fast | slow"),
+        ("> fast | slow\n", "┃ fast | slow"),
+    ])
+    func streamingPipeWithNoDelimiterStaysProse(source: String, words: String) {
+        #expect(MarkdownBlocks.parse(source, streaming: true).blocks == [.prose(words)])
+    }
+
     @Test func liveAndFinalCachesKeepTheirOwnInterpretation() {
-        let source = "| left | right |\n"
+        let source = "| left | right |\n|"
         let live = MarkdownBlocksCache(streaming: true)
         let history = MarkdownBlocksCache()
         #expect(live.blocks(source).count == 1)
         #expect(live.blocks(source) != history.blocks(source))
-        #expect(history.blocks(source) == [.prose("| left | right |")])
+        #expect(history.blocks(source) == [.prose(source)])
     }
 
     @Test(arguments: [
         ("See [the guide](https://exa", "See the guide"),
-        ("See [the guide", "See the guide"),
+        ("See [the guide", "See [the guide"),
         ("See [the guide](https://example.com)", "See the guide"),
         ("Run **the test", "Run the test"),
         ("Check _these details  ", "Check these details  "),
         ("PROJ-1234 and primary_key=True", "PROJ-1234 and primary_key=True"),
         ("Use \\* for the literal", "Use * for the literal"),
         ("Type `[x`", "Type [x"),
+        ("items[0", "items[0"), ("items[0]", "items[0]"), ("a[i][j", "a[i][j"),
+        ("- [ ] task", "☐ task"), ("[link text", "[link text"), ("`items[0", "items[0"),
         ("3 * 4", "3 * 4"),
         ("<div> is ordinary text", "<div> is ordinary text"),
     ])
@@ -89,6 +104,22 @@ struct MarkdownBlocksTests {
         if source.hasSuffix("https://exa") {
             #expect(rendered.runs.allSatisfy { $0.link == nil })
         }
+    }
+
+    @Test(arguments: [
+        ("Search `*.swift", "Search *.swift", "*.swift"),
+        ("`*ptr", "*ptr", "*ptr"), ("`**/*.ts", "**/*.ts", "**/*.ts"),
+        ("`snake_case_name ", "snake_case_name ", "snake_case_name"), ("`__init__", "__init__", "__init__"),
+        ("``name`_*", "name`_*", "name`_*"), ("``name`", "name`", "name`"),
+    ])
+    func streamingCodeKeepsLiteralMarkers(source: String, words: String, code: String) throws {
+        let block = try #require(MarkdownBlocks.parse(source, streaming: true).blocks.first)
+        guard case let .prose(markdown) = block else { Issue.record("Expected prose"); return }
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let rendered = try AttributedString(markdown: markdown, options: options)
+        #expect(String(rendered.characters) == words)
+        #expect(rendered.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }
+            .map { String(rendered.characters[$0.range]) }.joined() == code)
     }
 
     @Test(arguments: [
@@ -160,5 +191,12 @@ struct MarkdownBlocksTests {
     @Test func codeIsKeptExactlyWithTabsTrailingSpacesAndCRLF() {
         let text = "```\r\n\tif x {  \r\n\t\treturn\u{00A0}1\r\n}\r\n```"
         #expect(MarkdownBlocks.parse(text).blocks == [.code(language: nil, text: "\tif x {  \n\t\treturn\u{00A0}1\n}")])
+    }
+
+    @Test func finishedCRLFRecognizesHeadingsRulesAndClosingFences() {
+        let text = "# First\r\nSecond\r\n===\r\n\r\n---\r\n```go\r\nx := 1\r\n```\r\nAfter\r\n"
+        let expected: [B] = [.heading("First"), .heading("Second"), .prose(String(MarkdownBlocks.rule)),
+                             .code(language: "go", text: "x := 1"), .prose("After")]
+        #expect(MarkdownBlocks.parse(text).blocks == expected)
     }
 }
