@@ -67,6 +67,7 @@ func init() {
 	register("doctor", func(ctx context.Context, args []string, _ map[string]string, _ io.Reader, stdout, _ io.Writer) int {
 		e := doctor.DefaultEnv(state.LoginPath(ctx))
 		e.Awake = awakeDoctorCheck
+		e.Service = serviceDoctorCheck
 		return runDoctorContext(ctx, args, e, stdout)
 	})
 	register("version", func(_ context.Context, _ []string, _ map[string]string, _ io.Reader, stdout, _ io.Writer) int {
