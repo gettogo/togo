@@ -41,17 +41,17 @@ type Events2 struct {
 	turnOf      map[string]string // session -> its running turn
 	inbox       map[string]string // undelivered user prompt per session
 	open        map[string]harness.Item
-	prompts     []prompt2       // the main session's prompts, in order (revert2.go)
-	undo        *undo2          // the staged undo the chat shows a notice for
-	redone      string          // id of the last revert.cleared event
-	shells      map[string]bool // background shells shown as rows (shells2.go)
-	shellsEnded []string        // shells that ended with no row, newest last
-	pastTurn    string          // turn of the past message being mapped (history2.go)
-	loc         located         // the followed conversation's folder (needs2.go)
-	flagMain    bool            // main comes from the launch flag alone (history2.go)
-	kids        childSet        // every session reported with a parent (children.go)
-	ctx         contextState    // how full the context window is (context2.go)
-	stepModel   stepModel2      // the main session's running step and its model (context2.go)
+	prompts     []prompt2         // the main session's prompts, in order (revert2.go)
+	undo        *undo2            // the staged undo the chat shows a notice for
+	redone      string            // id of the last revert.cleared event
+	shells      map[string]bool   // background shells shown as rows (shells2.go)
+	shellsEnded []string          // shells that ended with no row, newest last
+	pasts       map[string]*past2 // where the past of each session stands (history2.go)
+	loc         located           // the followed conversation's folder (needs2.go)
+	flagMain    bool              // main comes from the launch flag alone (history2.go)
+	kids        childSet          // every session reported with a parent (children.go)
+	ctx         contextState      // how full the context window is (context2.go)
+	stepModel   stepModel2        // the main session's running step and its model (context2.go)
 }
 
 // NewEvents2 returns a 2.x mapper for one session.
@@ -197,6 +197,11 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		defer e.locate("", ev.Location)
 		return e.pastMessage(ev.Conversation, ev.Data)
 	}
+	if ev.Type == historyChild {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.pastChild(ev.Conversation, ev.Data)
+	}
 	var d ev2
 	if len(ev.Data) > 0 && json.Unmarshal(ev.Data, &d) != nil {
 		return nil, nil
@@ -335,6 +340,7 @@ func (e *Events2) setMain(id string) {
 			delete(e.state, "turn")
 			e.lost = false
 		}
+		e.pasts = nil
 		e.ctx.reset()
 		e.stepModel = stepModel2{}
 		e.forgetUndo()

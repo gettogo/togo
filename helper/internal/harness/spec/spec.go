@@ -214,6 +214,28 @@ type History struct {
 	// answer holds (the `limit` asked for). An answer that holds that many
 	// may have left older ones out, and the chat says so.
 	Full int `yaml:"full"`
+	// Children, when set, also reads the past of the conversation's child
+	// conversations (a subagent's), so a mapper can show them.
+	Children *HistoryChildren `yaml:"children"`
+}
+
+// HistoryChildren is where a conversation's child conversations are listed.
+// Each child's own messages are read from the History route with the
+// child's id as the conversation.
+type HistoryChildren struct {
+	// Path is the request path of the list; {{.conversation}} is the
+	// parent's id.
+	Path string `yaml:"path"`
+	// Items is jq over the answer that lists the children, oldest first.
+	Items string `yaml:"items"`
+	// ID is jq over one listed child that gives its conversation id.
+	ID string `yaml:"id"`
+	// As is the record type each child is given to the mapper in:
+	// {"type": As, "conversation": parent's id, "data": the listed child}.
+	// Its messages follow, as records of the History's own type.
+	As string `yaml:"as"`
+	// Max bounds the children read, the newest first kept; zero means 20.
+	Max int `yaml:"max"`
 }
 
 // HistoryPage is how a history route is asked for the page before the one

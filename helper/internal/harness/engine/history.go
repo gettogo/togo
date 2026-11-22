@@ -213,26 +213,8 @@ const olderInTerminal = "Earlier messages are not shown here. Open the terminal 
 // records exist that were not read; what was read is still returned. Only
 // a first page that cannot be read is an error.
 func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv string) (events []json.RawMessage, partial bool, err error) {
-	r, ok := harness.LookupRunner(spec.KindHTTP)
-	if !ok {
-		return nil, false, errors.New("no http runner")
-	}
 	first := strings.ReplaceAll(h.Path, "{{.conversation}}", conv)
-	fetch := func(path string) (any, int, error) {
-		raw, err := json.Marshal(spec.HTTP{Method: "GET", Path: path})
-		if err != nil {
-			return nil, 0, err
-		}
-		out, err := r.Fetch(ctx, harness.SourceSpec{Name: "history", Kind: spec.KindHTTP, Raw: raw}, s.env)
-		if err != nil {
-			return nil, 0, err
-		}
-		v, err := decode(out)
-		if err != nil {
-			return nil, 0, errors.New("history is not JSON")
-		}
-		return v, len(out), nil
-	}
+	fetch := func(path string) (any, int, error) { return fetchHistory(ctx, s, path) }
 	paged := h.Page != nil && h.Page.Cursor != "" && h.Page.Param != ""
 	listOf := func(v any) ([]any, error) {
 		if h.Items != "" {
@@ -350,6 +332,11 @@ func (e *Engine) readHistory(ctx context.Context, s *sess, h *spec.History, conv
 			seenRecord[key] = true
 		}
 		events = append(events, b)
+	}
+	if h.Children != nil {
+		// The main conversation's records come first: a mapper learns
+		// which conversation it follows from them.
+		events = append(events, e.readChildren(ctx, s, h, conv)...)
 	}
 	return events, partial, nil
 }
