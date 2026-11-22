@@ -127,6 +127,27 @@ func Has(id string) func(State) bool {
 	}
 }
 
+// RepliedAfter holds once the chat is in an epoch other than old and holds
+// a reply after a prompt of the main conversation.
+func RepliedAfter(old string) func(State) bool {
+	return func(st State) bool {
+		if st.Epoch == old {
+			return false
+		}
+		asked := false
+		for _, it := range st.Items {
+			if it.Parent != "" {
+				continue
+			}
+			asked = asked || it.Kind == harness.KindUser
+			if asked && it.Kind == harness.KindAssistant {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 func fingerprint(st State) string {
 	var top int64
 	for _, it := range st.Items {
