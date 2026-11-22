@@ -229,6 +229,11 @@ func live(t testing.TB, scenario, agent string) (*World, error) {
 	return w, nil
 }
 
+// holdCloses makes approvalAnswered keep the approval's close from the
+// engine until the scenario waits for it, as a late goroutine would. A
+// test sets it.
+var holdCloses bool
+
 // approvalAnswered: the agent's permission prompt reaches the phone and
 // the phone approves it.
 func approvalAnswered(t testing.TB, agent string) (*World, error) {
@@ -238,6 +243,9 @@ func approvalAnswered(t testing.TB, agent string) (*World, error) {
 		return nil, err
 	}
 	r := w.Rig
+	if holdCloses {
+		r.HoldApprovalCloses()
+	}
 	r.Term.Open(&enginetest.Dialog{Screen: r.Term.MustCapture(dialogFor(agent))})
 	r.Look()
 	p := r.WaitPending(1, 5*time.Second)[0]
@@ -249,6 +257,10 @@ func approvalAnswered(t testing.TB, agent string) (*World, error) {
 	if got := r.Closed()[p.RequestID]; got != wire.ByPhone {
 		return nil, fmt.Errorf("the approval closed as %q, want %q", got, wire.ByPhone)
 	}
+	// The engine takes the close on a goroutine of its own: the agent
+	// writes on once the chat shows the approval resolved, so its next row
+	// never takes a Seq before the close and every run gives one tape.
+	r.WaitResolved(p.RequestID, 10*time.Second)
 	r.Look()
 	w.Idle()
 	w.Rec.Flush()
