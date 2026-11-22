@@ -353,6 +353,9 @@ func (a approvals) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval
 
 func (a approvals) CloseDesk(requestID string)  { a.store().CloseDesk(requestID) }
 func (a approvals) ClosePhone(requestID string) { a.store().ClosePhone(requestID) }
+func (a approvals) KeepOpen(requestID string, still func() bool) {
+	a.store().KeepOpen(requestID, still)
+}
 
 // The ways the store answers a question with the pane's keys or a waiting
 // hook (the engine finds them by interface).

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/api"
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/coverage"
 	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
@@ -14,55 +15,34 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// TestKnownFault_Codex_LongWaitApprovalRefused: an approval left
-// waiting past its lifetime on the phone (the store's TTL, 10 minutes by
-// default), while Codex still waits on the request: the phone still lists
-// one approval for it, and answering that approval is refused as a
-// conflict (-32006); nothing reaches Codex. The approval is an ask the
-// engine offers for the app-server's question (engine/feedapproval.go:
-// 49-74), and an ask is never extended at its lifetime as a screen
-// prompt is (approval/expiry.go:34-40). The question card in the chat
-// still answers (harness.action answer): only the approval, the one the
-// Lock Screen and the Watch answer, is dead.
-//
-// The engine offers the ask again under a new id after each lifetime; a
-// fresh offer answers, one listed past its lifetime is refused.
-//
-// Correct: while Codex waits, the approval the phone lists answers the
-// request.
-func TestKnownFault_Codex_LongWaitApprovalRefused(t *testing.T) {
+// An approval left waiting past its lifetime on the phone (the store's
+// TTL, 10 minutes by default), while Codex still waits on the request:
+// the approval the phone lists stays the same request, with a later
+// expiry, and answering it after more than one lifetime reaches Codex.
+// The approval is an ask the engine offers for the app-server's
+// question; it is kept for as long as the question is open (issues #147
+// and #166).
+func TestCodexApprovalAnsweredAfterLifetime(t *testing.T) {
 	t.Parallel()
-	const ttl = 300 * time.Millisecond
+	coverage.Covers(t, "generated", "codex/capability/needs.approvals")
+	const ttl = time.Second
 	c := codexStart(t, 87, func(o *enginetest.Options) { o.ApprovalTTL = ttl }, sessiongen.Turn{Say: 20})
 	support.SettleUntil(c.r, 1)
 	c.joined(t)
-	_, release := c.approvalTurn(t)
+	id, release := c.approvalTurn(t)
 	defer release()
-	c.r.WaitPending(1, support.Quick)
-	// Past its lifetime the ask is offered again under a new id, which
-	// answers until its own lifetime ends: wait until the one listed is
-	// older than its lifetime, whichever offer it is. (A fixed wait
-	// sampled either phase, and the test passed or failed by it.)
-	var ps []wire.Approval
-	stale := func() bool {
-		ps = c.r.Pending()
-		return len(ps) == 1 && time.Since(ps[0].CreatedAt) > 2*ttl
+	first := c.r.WaitPending(1, support.Quick)[0]
+	// Answered just after its lifetime was renewed, never at the instant
+	// it ends: the renewal and an answer then race.
+	support.Eventually(t, support.Quick, "the approval to outlive its first lifetime", func() bool {
+		ps := c.r.Pending()
+		return len(ps) == 1 && ps[0].RequestID == first.RequestID && ps[0].ExpiresAt.After(first.ExpiresAt.Add(ttl/2))
+	})
+	if err := c.r.Answer(first.RequestID, wire.DecisionApprove); err != nil {
+		t.Fatalf("the listed approval refused the answer after its lifetime: %v", err)
 	}
-	for deadline := time.Now().Add(30 * time.Second); !stale() && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-	}
-	if !stale() {
-		t.Fatalf("no approval listed past its lifetime: the fault changed: %+v", ps)
-	}
-	err := c.r.Answer(ps[0].RequestID, wire.DecisionApprove)
-	if err == nil {
-		t.Fatal("the listed approval took the answer: the fault is fixed; claim the long wait in TestCodexApprovals")
-	}
-	if !busy(err) {
-		t.Fatalf("the fault changed: the answer gave %v, the fault gives a conflict", err)
-	}
-	time.Sleep(200 * time.Millisecond)
-	if r := c.s.Replies(); len(r) != 0 {
-		t.Errorf("answers were sent: %+v", r)
+	if got := c.reply(t, id); got["decision"] != "accept" || len(got) != 1 {
+		t.Errorf("the answer sent %v, want {decision: accept}", got)
 	}
 }
 

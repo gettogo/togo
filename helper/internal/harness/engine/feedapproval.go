@@ -25,6 +25,12 @@ type phoneCloser interface {
 	ClosePhone(requestID string)
 }
 
+// askKeeper is an asker that can keep an ask open while its question is.
+// The approvals store implements it.
+type askKeeper interface {
+	KeepOpen(requestID string, still func() bool)
+}
+
 // closeOffer closes a question's offered ask: as the phone's answer when
 // the phone gave it, otherwise as the desk's.
 func closeOffer(ask asker, req string, byPhone bool) {
@@ -275,6 +281,15 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 		delete(s.needs.opening, o.item)
 	}
 	s.mu.Unlock()
+	if still {
+		if k, ok := ask.(askKeeper); ok {
+			// At its lifetime the ask lasts while the agent's question is
+			// open: the agent waits as long as that. The store calls this
+			// with none of its locks held, as the engine calls the store
+			// with none of its own held.
+			k.KeepOpen(a.RequestID, func() bool { return s.offerOpen(o.item, a.RequestID) })
+		}
+	}
 	if !still {
 		// Answered while the approval was opening. Its open event is not
 		// drawn while the offer is noted as opening (droppedOfferLocked),
@@ -310,6 +325,16 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 	if err != nil || res.Result == harness.ResultFailed {
 		e.cfg.Logf("harness: %s: a question answered from the phone was not applied: %v %s", id, err, res.Message)
 	}
+}
+
+// offerOpen reports whether req is still the ask offered for the open
+// question item: not answered, withdrawn, forgotten after the agent
+// exited, or left behind by a new conversation or a removed session.
+func (s *sess) offerOpen(item, req string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, open := s.needs.open[item]
+	return open && s.needs.asked[item] == req && s.ctx.Err() == nil
 }
 
 // reofferLocked offers a still-open question again after its offered ask
