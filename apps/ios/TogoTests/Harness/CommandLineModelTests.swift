@@ -123,11 +123,9 @@ import TogoKit
         model.draft = "fix @"
         await model.draftChanged()
         #expect(model.menu != .none)
-        #expect(model.store.composerMenuOpen)
         model.dismissMenu()
         #expect(model.menu == .none)
         #expect(model.draft == "fix ")
-        #expect(!model.store.composerMenuOpen)
 
         model.draft = "fix @pars"
         await model.draftChanged()

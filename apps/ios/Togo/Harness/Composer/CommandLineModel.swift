@@ -19,10 +19,7 @@ import TogoKit
     let peek = TerminalPeek()
     /// How long the TUI gets to draw after keys before the peek reads its screen again.
     @ObservationIgnored var peekSettle: Duration = .milliseconds(300)
-    private(set) var menu: Menu = .none {
-        // The chat reads it: a tap on the conversation puts the menu away while it is up.
-        didSet { if (menu != .none) != store.composerMenuOpen { store.composerMenuOpen = menu != .none } }
-    }
+    private(set) var menu: Menu = .none
     /// The menu row the keyboard is on.
     var highlight = 0
     /// A screen a completion opened, shown as a sheet.

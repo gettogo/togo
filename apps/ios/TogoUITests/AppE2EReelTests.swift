@@ -18,6 +18,35 @@ import XCTest
         try recordSendIntoLongChat()
     }
 
+    func testComposerKeyboardStaysAfterSendAndDismissesFromTheChat() throws {
+        let app = try openSeededChat(named: "Keyboard while reading")
+        enterPrompt("STORY 36", in: app)
+        tapSend(in: app)
+        let keyboard = app.keyboards.firstMatch
+        waitFor(keyboard, "the keyboard to stay open after Send", condition: actionable)
+        waitForReplyStart(storyOpening, in: app)
+        let viewport = waitFor(app.scrollViews.containing(NSPredicate(
+            format: "identifier == %@", "chat.assistant"
+        )).firstMatch, "the transcript", condition: actionable)
+        mark("Keyboard stays up after Send")
+        holdForRecording()
+
+        viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34)).tap()
+        let hidden = NSPredicate(format: "exists == false")
+        waitFor(keyboard, "a tap on the chat to dismiss the keyboard", condition: hidden)
+        captureStep("Chat after tap dismissal", in: app)
+        holdForRecording()
+
+        _ = focusComposer(in: app)
+        waitFor(keyboard, "the keyboard to reopen", condition: actionable)
+        let upper = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        let lower = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94))
+        upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .slow, thenHoldForDuration: 0.5)
+        waitFor(keyboard, "a downward drag on the chat to dismiss the keyboard", condition: hidden)
+        captureStep("Chat after interactive dismissal", in: app)
+        holdForRecording()
+    }
+
     func testReadWhileItStreams() throws {
         try recordReading(reduceMotion: false)
     }
