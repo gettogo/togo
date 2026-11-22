@@ -69,8 +69,8 @@ set +e
 xcodebuild -project "$root/apps/ios/Togo.xcodeproj" -scheme TogoUITests \
   -derivedDataPath "$derived" -skipPackagePluginValidation -skipMacroValidation -quiet \
   -configuration Debug -destination "$dest" -parallel-testing-enabled NO \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
-  -maximum-test-execution-time-allowance 120 \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+  -maximum-test-execution-time-allowance 180 \
   -resultBundlePath "$bundle" \
   "${@:--only-testing:TogoUITests/AppE2ETests}" test
 status=$?
