@@ -131,8 +131,8 @@ enum ChatScroll {
     /// The reader decides whether size changes keep the end in view. Layout measurements
     /// can fluctuate mid-render without changing that decision.
     private(set) var followsEnd = true
-    /// A reply arrived or grew while the reader was away from the foot.
-    private(set) var hasNewReply = false
+    /// New content below the reader. A reply takes precedence until the reader returns.
+    private(set) var unreadActivity: ChatActivity?
     @ObservationIgnored var composerY: CGFloat?
     @ObservationIgnored private var sentPrompt: (id: String, origin: CGFloat, at: ContinuousClock.Instant)?
     @ObservationIgnored private var reducedArrivals: [String: ContinuousClock.Instant] = [:]
@@ -150,7 +150,7 @@ enum ChatScroll {
         dragging = false
         pinned = true
         followsEnd = true
-        hasNewReply = false
+        unreadActivity = nil
         sentPrompt = nil
         reducedArrivals.removeAll()
         settledRow = nil
@@ -202,17 +202,20 @@ enum ChatScroll {
         } else if phase == .idle {
             pinned = atEnd
             followsEnd = atEnd
-            if atEnd { hasNewReply = false }
+            if atEnd, unreadActivity != nil { unreadActivity = nil }
         }
     }
 
-    func replyArrived() {
-        if !followsEnd, !pinned, !hasNewReply { hasNewReply = true }
+    func observeRows(from previous: [ChatRow], to current: [ChatRow]) {
+        guard !followsEnd, !pinned, unreadActivity != .reply,
+              let activity = ChatActivity.arrival(from: previous, to: current, visibleTail: settledRow),
+              activity != unreadActivity else { return }
+        unreadActivity = activity
     }
 
     func observePin(_ atEnd: Bool) {
         if pinned != atEnd { pinned = atEnd }
-        if atEnd, !dragging, hasNewReply { hasNewReply = false }
+        if atEnd, !dragging, unreadActivity != nil { unreadActivity = nil }
     }
 
     func recordSentPrompt(id: String, now: ContinuousClock.Instant = .now) {
@@ -354,79 +357,6 @@ struct NeedsScrolling: ViewModifier {
         // motion: preventing a jump — the chat glides to the card that needs you (or to your
         // own prompt) instead of teleporting; under Reduce Motion it lands at once.
         withAnimation(Motion.animation(.resize, reduce: false), apply)
-    }
-}
-
-/// The main chat's scrolling: needs cards (`NeedsScrolling`), "Go to
-/// request", and the "Needs you" capsule while a card is off screen.
-struct ChatScrolling: ViewModifier {
-    @Environment(\.chatReduceMotion) private var reduceMotion
-    let store: HarnessSessionStore
-    let marks: [NeedsMark]
-    let scroll: ChatScrollModel
-    /// Whether a row is in the chat, for returning to the reader's place (`NeedsScrolling`).
-    let has: (String) -> Bool
-
-    private var latestReply: ReplyText? {
-        guard case .reply(let item) = store.rows.last(where: \.isReply),
-              case .assistant(let text) = item.body, !text.text.isEmpty else { return nil }
-        return ReplyText(id: item.id, text: text.text)
-    }
-
-    private struct ReplyText: Equatable {
-        var id: String
-        var text: String
-    }
-
-    func body(content: Content) -> some View {
-        let candidate = scroll.visibleNeeds.isEmpty ? ChatScroll.capsule(open: marks, visible: scroll.visibleNeeds, loaded: store.hasLoaded) : nil
-        content
-            .modifier(NeedsScrolling(marks: marks, loaded: store.hasLoaded, scroll: scroll, has: has))
-            // The chat ends at the composer's top edge (`ChatPanes`); the capsule sits just above it.
-            .overlay(alignment: .bottom) {
-                if let target = scroll.capsule, scroll.visibleNeeds.isEmpty {
-                    // motion: attention — fades in place, never rises (timed by the task below).
-                    NeedsJumpPill { store.revealNeeds(id: target) }
-                        .padding(.bottom, 10)
-                        .transition(.opacity)
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if scroll.hasNewReply {
-                    LatestReplyPill {
-                        scroll.go(.bottom, reduce: reduceMotion)
-                    }
-                    .frame(maxWidth: ChatLayout.composerWidth, alignment: .trailing)
-                    .padding(.horizontal, ChatLayout.inset)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.togoInk)
-                    // motion: state change — reserve the space in one layout pass.
-                    .transition(.identity)
-                }
-            }
-            .onChange(of: latestReply) { _, reply in
-                if reply != nil, store.hasLoaded, store.phase == .live { scroll.replyArrived() }
-            }
-            .onChange(of: store.scrollRequest) { _, request in
-                guard let request else { return }
-                if let target = ChatScroll.decide(.reveal(request.row), dragging: scroll.dragging) {
-                    scroll.go(target, reduce: reduceMotion, settle: true, anchor: .top)
-                }
-                store.scrollRequest = nil
-            }
-            .task(id: candidate) {
-                guard let candidate else {
-                    // motion: state change — the card is in view, so the capsule fades where it was.
-                    withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { scroll.capsule = nil }
-                    return
-                }
-                // A card scrolled past for a moment is not news; one that stays off screen is.
-                try? await Task.sleep(for: .milliseconds(600))
-                guard !Task.isCancelled else { return }
-                // motion: attention — a card that needs you is off screen; the capsule
-                // fades in place above the composer and leaves once the card is in view.
-                withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { scroll.capsule = candidate }
-            }
     }
 }
 

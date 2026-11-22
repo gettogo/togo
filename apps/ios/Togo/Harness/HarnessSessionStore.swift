@@ -481,6 +481,7 @@ import UIKit
     static var reduceMotion: Bool { Motion.chatReduceMotion(UIAccessibility.isReduceMotionEnabled) }
 
     func setRows(_ fed: [ChatRow], arrivals: Bool) {
+        if arrivals, hasLoaded, phase == .live { chatScroll.observeRows(from: rows, to: fed) }
         let next = SessionNote.merge(notes, into: fed)
         guard arrivals, !rows.isEmpty, rows.map(\.id) != next.map(\.id) else {
             rows = next

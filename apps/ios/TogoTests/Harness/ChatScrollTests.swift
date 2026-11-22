@@ -80,34 +80,6 @@ struct ChatScrollTests {
         #expect(scroll.followsEnd)
     }
 
-    @Test func aNewReplyIsMarkedOnlyWhileReadingAwayFromTheEnd() {
-        let scroll = ChatScrollModel()
-        scroll.replyArrived()
-        #expect(!scroll.hasNewReply)
-        scroll.observePhase(.interacting, atEnd: true)
-        scroll.replyArrived()
-        #expect(!scroll.hasNewReply)
-        scroll.observePhase(.idle, atEnd: false)
-        scroll.replyArrived()
-        #expect(scroll.hasNewReply)
-        scroll.go(.bottom, reduce: true)
-        #expect(scroll.hasNewReply)
-        scroll.observePin(true)
-        #expect(!scroll.hasNewReply)
-    }
-
-    @Test func anUnreadReplyClearsAtTheFootOrWhenTheConversationChanges() {
-        let scroll = ChatScrollModel()
-        scroll.observePhase(.idle, atEnd: false)
-        scroll.replyArrived()
-        scroll.observePhase(.idle, atEnd: true)
-        #expect(!scroll.hasNewReply)
-        scroll.observePhase(.idle, atEnd: false)
-        scroll.replyArrived()
-        scroll.reset()
-        #expect(!scroll.hasNewReply)
-    }
-
     @Test func aSentPromptUsesThisComposersOriginOnlyWhileFollowing() {
         let scroll = ChatScrollModel()
         let now = ContinuousClock.now

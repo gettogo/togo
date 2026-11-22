@@ -1,6 +1,42 @@
 import XCTest
 
 extension AppE2ETests {
+    @objc func testChatOffersLatestDuringToolSteps() throws {
+        let environment = try AppE2EEnvironment()
+        let session = try environment.control.createSession(agent: "opencode", name: "Reading during tools")
+        try environment.control.seedHistory(session: session.id, turns: 30)
+        let app = launchConnected(environment)
+        openSession(session, named: "Reading during tools", in: app)
+        let replies = NSPredicate(format: "identifier == %@", "chat.assistant")
+        let viewport = waitFor(app.scrollViews.containing(replies).firstMatch, "the transcript", condition: actionable)
+        let upper = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.26))
+        let lower = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.73))
+        upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .slow, thenHoldForDuration: 0.2)
+        let bounds = viewport.frame
+        let anchor = try XCTUnwrap(viewport.descendants(matching: .any).matching(replies).allElementsBoundByIndex.first {
+            $0.isHittable && $0.frame.midY > bounds.minY + 140 && $0.frame.midY < bounds.midY
+        })
+        let start = anchor.frame.minY
+        let jump = app.buttons["chat.latestJump"].firstMatch
+        XCTAssertFalse(jump.exists)
+        try environment.control.typeAtDesk("STORY 38", session: session.id)
+        let toolWindowEnd = Date(timeIntervalSinceNow: 14)
+        let appeared = jump.waitForExistence(timeout: 14)
+        if ProcessInfo.processInfo.environment["TOGO_E2E_RECORD"] == "1" {
+            // Hold through the fixture's first tool, before the reply begins.
+            RunLoop.current.run(until: toolWindowEnd)
+        }
+        captureStep("Reading while tool steps arrive", in: app)
+        holdForRecording()
+        XCTAssertTrue(appeared, "Tool steps should offer a jump before the assistant replies")
+        XCTAssertEqual(jump.label, "New activity")
+        XCTAssertEqual(anchor.frame.minY, start, accuracy: 4)
+        jump.tap()
+        waitFor(jump, "the jump to disappear at the foot", condition: NSPredicate(format: "exists == false"))
+        waitFor(chatRow("chat.assistant", containing: "tell me if you want the cap in Config too.", in: app),
+                "the final reply at the foot", condition: actionable)
+    }
+
     @objc func testChatFollowsMultilinePromptAndSlowReply() throws {
         let environment = try AppE2EEnvironment()
         let session = try environment.control.createSession(agent: "omp", name: "Chat at the bottom")
