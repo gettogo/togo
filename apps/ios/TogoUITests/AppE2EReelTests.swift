@@ -274,11 +274,12 @@ import XCTest
         tapSend(in: app)
         mark("Story sent")
         dismissKeyboard(in: app)
-        try readWhileReplyGrows(opening: storyOpening, ending: storyEnding, in: app)
+        try readWhileReplyGrows(opening: storyOpening, ending: storyEnding, jumpToLatest: true, in: app)
     }
 
     private func readWhileReplyGrows(
-        opening: String, ending: String, readDrags: Int = 2, returnSwipes: Int = 4, in app: XCUIApplication
+        opening: String, ending: String, readDrags: Int = 2, returnSwipes: Int = 4,
+        jumpToLatest: Bool = false, in app: XCUIApplication
     ) throws {
         waitForReplyStart(opening, in: app)
         let replies = NSPredicate(format: "identifier == %@", "chat.assistant")
@@ -311,11 +312,19 @@ import XCTest
         let stayedOffscreen = !chatRow("chat.assistant", containing: opening, in: app).isHittable
 
         let tail = chatRow("chat.assistant", containing: ending, in: app)
-        // Give the viewer the same return gesture they would use, including any extra
-        // distance added below the viewport while the reply was growing.
-        for _ in 0..<returnSwipes {
-            viewport.swipeUp(velocity: .fast)
-            if tail.isHittable && tail.frame.maxY <= viewport.frame.maxY + 4 { break }
+        if jumpToLatest {
+            let jump = waitFor(app.buttons["chat.latestJump"].firstMatch, "the new reply button",
+                               condition: actionable)
+            captureStep("New reply button above the composer", in: app)
+            holdForRecording()
+            jump.tap()
+            waitFor(jump, "the new reply button to leave at the bottom", condition: NSPredicate(format: "exists == false"))
+        } else {
+            // The live take uses the manual return gesture.
+            for _ in 0..<returnSwipes {
+                viewport.swipeUp(velocity: .fast)
+                if tail.isHittable && tail.frame.maxY <= viewport.frame.maxY + 4 { break }
+            }
         }
         waitFor(tail, "the finished reply after scrolling back", condition: actionable)
         mark("Story fully arrived")

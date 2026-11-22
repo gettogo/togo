@@ -93,26 +93,26 @@ extension AppE2ETests {
                                    "An earlier reply must be fully visible in the chat")
         let before = anchor.frame
         captureStep("Reading an earlier reply before sending", in: app)
+        let jump = app.buttons["chat.latestJump"].firstMatch
+        XCTAssertFalse(jump.exists, "Reading older replies by itself must not show the button")
         holdForRecording()
         tapSend(in: app)
         let reply = chatRow("chat.assistant", containing: "Echo: " + prompt, in: app)
         waitFor(reply, "the reply row in the app while reading")
 
         captureStep("Reply arrived while reading", in: app)
-        let jump = app.buttons.matching(NSPredicate(
-            format: "label MATCHES[c] %@", ".*(latest|newest|scroll to (bottom|end)|jump to (bottom|end)).*"
-        )).firstMatch
+        waitFor(jump, "the latest reply button", condition: actionable)
         holdForRecording()
         XCTAssertTrue(anchor.isHittable, "The earlier reply must stay visible")
         let after = anchor.frame
         XCTAssertEqual(after.minX, before.minX, accuracy: 4, "The earlier reply shifted horizontally")
         XCTAssertEqual(after.minY, before.minY, accuracy: 4, "The earlier reply shifted vertically")
         XCTAssertFalse(reply.isHittable, "Sending while reading must leave the new reply below the viewport")
-        XCTAssertFalse(jump.exists, "An ordinary reply must not show a jump-to-latest control")
-        captureStep("No jump-to-latest control shown", in: app)
+        captureStep("Latest reply button while reading earlier messages", in: app)
 
-        viewport.swipeUp(velocity: .fast)
+        jump.tap()
         waitFor(reply, "the new reply after returning to the bottom", condition: actionable)
+        waitFor(jump, "the button to leave at the bottom", condition: NSPredicate(format: "exists == false"))
         captureStep("New reply visible after returning to the bottom", in: app)
         holdForRecording()
     }

@@ -131,6 +131,8 @@ enum ChatScroll {
     /// The reader decides whether size changes keep the end in view. Layout measurements
     /// can fluctuate mid-render without changing that decision.
     private(set) var followsEnd = true
+    /// A reply arrived or grew while the reader was away from the foot.
+    private(set) var hasNewReply = false
     @ObservationIgnored var composerY: CGFloat?
     @ObservationIgnored private var sentPrompt: (id: String, origin: CGFloat, at: ContinuousClock.Instant)?
     @ObservationIgnored private var reducedArrivals: [String: ContinuousClock.Instant] = [:]
@@ -148,6 +150,7 @@ enum ChatScroll {
         dragging = false
         pinned = true
         followsEnd = true
+        hasNewReply = false
         sentPrompt = nil
         reducedArrivals.removeAll()
         settledRow = nil
@@ -199,7 +202,17 @@ enum ChatScroll {
         } else if phase == .idle {
             pinned = atEnd
             followsEnd = atEnd
+            if atEnd { hasNewReply = false }
         }
+    }
+
+    func replyArrived() {
+        if !followsEnd, !pinned, !hasNewReply { hasNewReply = true }
+    }
+
+    func observePin(_ atEnd: Bool) {
+        if pinned != atEnd { pinned = atEnd }
+        if atEnd, !dragging, hasNewReply { hasNewReply = false }
     }
 
     func recordSentPrompt(id: String, now: ContinuousClock.Instant = .now) {
@@ -288,7 +301,7 @@ struct NeedsScrolling: ViewModifier {
                     ChatScroll.isPinned(geometry)
                 } action: { _, pinned in
                     // Only reported, never acted on: a size change is the anchor's to keep.
-                    if scroll.pinned != pinned { scroll.pinned = pinned }
+                    scroll.observePin(pinned)
                 }
                 // The row at the bottom edge, so a rebuilt chat can return to it; an
                 // unobserved write, only on a change.
@@ -354,6 +367,17 @@ struct ChatScrolling: ViewModifier {
     /// Whether a row is in the chat, for returning to the reader's place (`NeedsScrolling`).
     let has: (String) -> Bool
 
+    private var latestReply: ReplyText? {
+        guard case .reply(let item) = store.rows.last(where: \.isReply),
+              case .assistant(let text) = item.body, !text.text.isEmpty else { return nil }
+        return ReplyText(id: item.id, text: text.text)
+    }
+
+    private struct ReplyText: Equatable {
+        var id: String
+        var text: String
+    }
+
     func body(content: Content) -> some View {
         let candidate = scroll.visibleNeeds.isEmpty ? ChatScroll.capsule(open: marks, visible: scroll.visibleNeeds, loaded: store.hasLoaded) : nil
         content
@@ -366,6 +390,22 @@ struct ChatScrolling: ViewModifier {
                         .padding(.bottom, 10)
                         .transition(.opacity)
                 }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if scroll.hasNewReply {
+                    LatestReplyPill {
+                        scroll.go(.bottom, reduce: reduceMotion)
+                    }
+                    .frame(maxWidth: ChatLayout.composerWidth, alignment: .trailing)
+                    .padding(.horizontal, ChatLayout.inset)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.togoInk)
+                    // motion: state change — reserve the space in one layout pass.
+                    .transition(.identity)
+                }
+            }
+            .onChange(of: latestReply) { _, reply in
+                if reply != nil, store.hasLoaded, store.phase == .live { scroll.replyArrived() }
             }
             .onChange(of: store.scrollRequest) { _, request in
                 guard let request else { return }

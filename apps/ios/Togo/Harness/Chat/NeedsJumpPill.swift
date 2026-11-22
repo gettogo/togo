@@ -8,9 +8,40 @@ struct NeedsJumpPill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                StatusWord(status: .needsYou, font: .footnote)
-            }
+            StatusWord(status: .needsYou, font: .footnote)
+        }
+        .buttonStyle(ChatJumpPillStyle())
+        .accessibilityLabel(ChatCopy.jumpToNeeds)
+        .accessibilityHint(ChatCopy.jumpToNeedsHint)
+        .accessibilityIdentifier("chat.needsJump")
+    }
+}
+
+struct LatestReplyPill: View {
+    @Environment(\.chatReduceMotion) private var reduceMotion
+    @State private var appeared = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(ChatCopy.newReply, systemImage: "arrow.down")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.togoSnow)
+        }
+        .buttonStyle(ChatJumpPillStyle())
+        .accessibilityLabel(ChatCopy.jumpToLatest)
+        .accessibilityIdentifier("chat.latestJump")
+        .opacity(appeared ? 1 : 0)
+        .onAppear {
+            // motion: attention — fade in the space the transcript has already reserved.
+            withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { appeared = true }
+        }
+    }
+}
+
+private struct ChatJumpPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
             // Opaque, like the mission pill: the needs-you words sit over scrolling chat text and
@@ -20,11 +51,7 @@ struct NeedsJumpPill: View {
             // The capsule stays 36 pt tall; the target around it is 44.
             .frame(minHeight: 44)
             .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityLabel(ChatCopy.jumpToNeeds)
-        .accessibilityHint(ChatCopy.jumpToNeedsHint)
-        .accessibilityIdentifier("chat.needsJump")
+            .hoverEffect(.highlight)
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }

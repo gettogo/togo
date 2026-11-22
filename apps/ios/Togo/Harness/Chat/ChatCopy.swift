@@ -108,6 +108,8 @@ enum ChatCopy {
     )
     static let jumpToNeeds = String(localized: "chat.needs.jump", defaultValue: "Go to Request")
     static let jumpToNeedsHint = String(localized: "chat.needs.jump.hint", defaultValue: "Scrolls to the request")
+    static let newReply = String(localized: "chat.latest.newReply", defaultValue: "New reply")
+    static let jumpToLatest = String(localized: "chat.latest.jump", defaultValue: "Jump to latest reply")
 
     // MARK: Links and text
 
