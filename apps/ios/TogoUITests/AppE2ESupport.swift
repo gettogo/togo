@@ -82,6 +82,7 @@ struct AppE2EControl {
     private struct SessionRequest: Encodable {
         let agent: String
         let name: String
+        let version: String?
         let muted = true
     }
 
@@ -95,8 +96,8 @@ struct AppE2EControl {
         try checkAcknowledgement("health")
     }
 
-    func createSession(agent: String, name: String) throws -> Session {
-        let request = SessionRequest(agent: agent, name: name)
+    func createSession(agent: String, name: String, version: String? = nil) throws -> Session {
+        let request = SessionRequest(agent: agent, name: name, version: version)
         return try send("session", body: JSONEncoder().encode(request))
     }
 

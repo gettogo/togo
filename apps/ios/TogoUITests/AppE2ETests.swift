@@ -190,6 +190,27 @@ import XCTest
         holdForRecording()
     }
 
+    func testShowsUntestedAgentVersionInSessionDetails() throws {
+        let environment = try AppE2EEnvironment()
+        let version = "99.0.0"
+        let session = try environment.control.createSession(agent: "omp", name: "Agent version", version: version)
+        let app = launchConnected(environment)
+        holdForRecording()
+        openSession(session, named: "the OMP session", in: app)
+        holdForRecording()
+
+        waitFor(app.buttons["Session Actions"].firstMatch, "the session details menu", condition: actionable).tap()
+        // The system menu exposes its read-only text as a disabled menu item.
+        let versionLines = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "newer than this helper was tested with"
+        ))
+        let line = waitFor(versionLines.firstMatch, "the untested agent version line")
+        captureStep("Session details show the agent version", in: app)
+        XCTAssertEqual(line.label, "omp \(version), newer than this helper was tested with")
+        XCTAssertEqual(versionLines.count, 1)
+        holdForRecording()
+    }
+
     private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
         terminal.swipeDown()
         try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }
