@@ -149,10 +149,16 @@ import UIKit
     // MARK: Settings
 
     static func terminalSettings(_ settings: AppSettings) -> TerminalSettings {
-        TerminalSettings(
+        #if DEBUG
+        let cursorBlinks = !(E2EHost.enabled && AmbientLoops.heldAtLaunch)
+        #else
+        let cursorBlinks = true
+        #endif
+        return TerminalSettings(
             fontName: settings.fontName == SettingsValues.systemFonts[0] ? nil : settings.fontName,
             fontSize: CGFloat(settings.fontSize),
             cursor: CursorShape(rawValue: settings.cursor) ?? .block,
+            cursorBlinks: cursorBlinks,
             optionAsMeta: settings.optionAsMeta,
             themeID: settings.themeID,
             readNewOutput: settings.readNewOutput
