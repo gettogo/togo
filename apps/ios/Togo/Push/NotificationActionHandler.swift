@@ -132,13 +132,17 @@ struct DeliveredRequest: Hashable, Sendable {
         hostId: String, requestId: String, decision: String, threadID: String? = nil, deliveredAt: Date? = nil
     ) async -> Outcome {
         let thread = threadID ?? hostId
-        guard let wire = wireDecision(decision, requestId: requestId),
+        let known = deps.pending.request(requestId)
+        if known == nil, decision.hasPrefix("option:"), deps.pending.isExpired(requestId, deliveredAt: deliveredAt) {
+            return await expired(requestId, thread: thread)
+        }
+        guard let wire = wireDecision(decision, request: known),
               let pairing = deps.pairings.pairing(hostId: hostId)
         else {
             await deps.notifications.postSendFailure(threadID: thread)
             return .failed
         }
-        if let known = deps.pending.request(requestId), known.hostId != hostId { return .repeated }
+        if let known, known.hostId != hostId { return .repeated }
         var sentLive = false
         do {
             let pending = deps.pending
@@ -161,8 +165,7 @@ struct DeliveredRequest: Hashable, Sendable {
             return .repeated
         } catch HelperError.conflict {
             deps.pending.mark(requestId, .elsewhere)
-            await deps.notifications.removeDelivered(requestIds: [requestId])
-            return .stale
+            return await expired(requestId, thread: thread)
         } catch let error as HelperError where error.refusalReason == "unconfirmed" {
             deps.pending.release(requestId)
             await deps.notifications.postAnswerUnconfirmed(threadID: thread)
@@ -196,14 +199,14 @@ struct DeliveredRequest: Hashable, Sendable {
 
     /// `approve`, `deny`, or an option the pending request lists with a role other than
     /// `approve_always`.
-    private func wireDecision(_ decision: String, requestId: String) -> Decision? {
+    private func wireDecision(_ decision: String, request: PendingRequest?) -> Decision? {
         switch decision {
         case "approve": return .approve
         case "deny": return .deny
         default:
             guard decision.hasPrefix("option:"), let n = Int(decision.dropFirst("option:".count)), n > 0,
                   "option:\(n)" == decision,
-                  let option = deps.pending.request(requestId)?.options.first(where: { $0.n == n }),
+                  let option = request?.options.first(where: { $0.n == n }),
                   option.role != "approve_always"
             else { return nil }
             return .option(n)
