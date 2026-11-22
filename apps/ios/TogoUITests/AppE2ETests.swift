@@ -160,6 +160,36 @@ import XCTest
         waitForReply("Echo: " + second, in: app)
     }
 
+    func testShowsSecondSessionTitleAfterFirstEnds() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let firstName = "First session"
+        let secondName = "Second session"
+        let first = try control.createSession(agent: "omp", name: firstName)
+        let second = try control.createSession(agent: "omp", name: secondName)
+        try control.waitForPane(session: first.id, "the first agent's input footer") { $0.text.contains("╰─") }
+        let app = launchConnected(environment)
+        holdForRecording()
+        openSession(first, named: "the first session", in: app)
+        let firstBar = waitFor(app.navigationBars[firstName], "the first session title")
+        holdForRecording()
+
+        try control.endAgent(session: first.id)
+        let ended = NSPredicate(format: "label CONTAINS[c] %@", "ended")
+        waitFor(firstBar.staticTexts.matching(ended).firstMatch, "the first session's ended status")
+        captureStep("First session ended", in: app)
+        holdForRecording()
+
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        if back.exists && back.isHittable { back.tap() }
+        openSession(second, named: "the second session", in: app)
+        let secondBar = waitFor(app.navigationBars[secondName], "the second session title")
+        captureStep("Second session title shown", in: app)
+        XCTAssertFalse(secondBar.staticTexts.matching(ended).firstMatch.exists,
+                       "The second session inherited the first session's ended status")
+        holdForRecording()
+    }
+
     private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
         terminal.swipeDown()
         try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }

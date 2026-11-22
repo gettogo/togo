@@ -110,6 +110,11 @@ struct AppE2EControl {
         try checkAcknowledgement("agent/type", body: JSONEncoder().encode(request))
     }
 
+    func endAgent(session: String) throws {
+        let request = ["session": session]
+        try checkAcknowledgement("agent/exit", body: JSONEncoder().encode(request))
+    }
+
     func restartHelper() throws {
         try checkAcknowledgement("helper/restart", body: Data("{}".utf8))
     }
