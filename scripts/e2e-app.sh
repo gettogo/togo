@@ -9,6 +9,8 @@
 #   IOS_E2E_DEST     xcodebuild destination (default: the iPhone test simulator)
 #   IOS_E2E_RESULTS  folder for the result bundle, screenshots and video
 #                    (default: apps/ios/DerivedData-AppE2E/results)
+#   IOS_E2E_RECORD   set to 1 to record the simulator's screen for the whole
+#                    test run into <results>/recording.mp4, passing or not
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,9 +19,20 @@ results="${IOS_E2E_RESULTS:-$derived/results}"
 dest="${IOS_E2E_DEST:-platform=iOS Simulator,name=iPhone 17}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/togo-e2e-app.XXXXXX")
 host_pid=""
+rec_pid=""
+
+stop_recording() {
+  if [ -n "$rec_pid" ] && kill -0 "$rec_pid" 2>/dev/null; then
+    # simctl finishes the file when it is interrupted.
+    kill -INT "$rec_pid" 2>/dev/null || true
+    wait "$rec_pid" 2>/dev/null || true
+  fi
+  rec_pid=""
+}
 
 cleanup() {
   status=$?
+  stop_recording
   if [ -n "$host_pid" ] && kill -0 "$host_pid" 2>/dev/null; then
     kill -TERM "$host_pid" 2>/dev/null || true
     wait "$host_pid" 2>/dev/null || true
@@ -64,16 +77,51 @@ mkdir -p "$results"
 bundle="$results/AppE2E.xcresult"
 rm -rf "$bundle" "$results/attachments"
 
+xcode() {
+  xcodebuild -project "$root/apps/ios/Togo.xcodeproj" -scheme TogoUITests \
+    -derivedDataPath "$derived" -skipPackagePluginValidation -skipMacroValidation -quiet \
+    -configuration Debug -destination "$dest" "$@"
+}
+run_tests() {
+  xcode -parallel-testing-enabled NO \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+    -maximum-test-execution-time-allowance 180 \
+    -resultBundlePath "$bundle" "$@"
+}
+if [ $# -eq 0 ]; then
+  set -- -only-testing:TogoUITests/AppE2ETests
+fi
+
 echo "e2e-app: running the tests on $dest"
 set +e
-xcodebuild -project "$root/apps/ios/Togo.xcodeproj" -scheme TogoUITests \
-  -derivedDataPath "$derived" -skipPackagePluginValidation -skipMacroValidation -quiet \
-  -configuration Debug -destination "$dest" -parallel-testing-enabled NO \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-  -maximum-test-execution-time-allowance 180 \
-  -resultBundlePath "$bundle" \
-  "${@:--only-testing:TogoUITests/AppE2ETests}" test
-status=$?
+if [ "${IOS_E2E_RECORD:-}" = "1" ]; then
+  # Build first, so the recording holds the tests and not the compiler.
+  xcode build-for-testing
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    name=$(printf '%s' "$dest" | sed -n 's/.*name=\([^,]*\).*/\1/p')
+    udid=$(xcrun simctl list devices available -j | /usr/bin/python3 -I -c '
+import json, sys
+for devices in json.load(sys.stdin)["devices"].values():
+    for device in devices:
+        if device["name"] == sys.argv[1]:
+            print(device["udid"]); sys.exit(0)
+sys.exit(1)' "$name")
+    if [ -n "$udid" ]; then
+      xcrun simctl bootstatus "$udid" -b >/dev/null
+      xcrun simctl io "$udid" recordVideo --codec h264 --force "$results/recording.mp4" >/dev/null 2>&1 &
+      rec_pid=$!
+    else
+      echo "e2e-app: no simulator named \"$name\" to record" >&2
+    fi
+    run_tests "$@" test-without-building
+    status=$?
+    stop_recording
+  fi
+else
+  run_tests "$@" test
+  status=$?
+fi
 set -e
 
 # Screenshots of every step, and the screen recording of a failed test, come out of the
