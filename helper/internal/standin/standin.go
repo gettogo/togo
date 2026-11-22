@@ -4,10 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/gettogo/togo/helper/internal/standin/reported"
 )
 
 // Run is the program: name is the agent it runs as (argv[0]'s base name),
@@ -30,7 +34,7 @@ var Agents = []string{"omp", "opencode"}
 
 func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	if slices.Contains(args, "--version") || slices.Contains(args, "-v") {
-		fmt.Fprintln(stdout, "omp/"+OMPVersion)
+		fmt.Fprintln(stdout, "omp/"+reported.Read(os.Getenv("HOME"), "omp", OMPVersion))
 		return 0
 	}
 	if len(args) > 0 {
@@ -72,7 +76,7 @@ func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr i
 // after a resume).
 func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	if slices.Contains(args, "--version") || slices.Contains(args, "-v") {
-		fmt.Fprintln(stdout, OpenCodeVersion)
+		fmt.Fprintln(stdout, reported.Read(os.Getenv("HOME"), "opencode", OpenCodeVersion))
 		return 0
 	}
 	if len(args) > 0 && args[0] == "serve" {
@@ -88,10 +92,15 @@ func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, std
 		fmt.Fprintln(stderr, "togo-standin: HOME and a working directory are required")
 		return 1
 	}
-	session := ""
+	session, port := "", 0
 	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "--session" {
+		switch args[i] {
+		case "--session":
 			session = args[i+1]
+		case "--server":
+			if u, err := url.Parse(args[i+1]); err == nil {
+				port, _ = strconv.Atoi(u.Port())
+			}
 		}
 	}
 	_, restore, err := takeTerminal(stdin)
@@ -103,5 +112,6 @@ func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, std
 	a := &OpenCode{Home: home, Cwd: cwd, Session: session, TogoSession: os.Getenv("TOGO_SESSION"),
 		In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) }}
 	a.Run(ctx)
+	stopServer(port)
 	return 0
 }

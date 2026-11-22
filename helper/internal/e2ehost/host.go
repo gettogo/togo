@@ -29,6 +29,9 @@ type Options struct {
 	// RealHome is the user's real home, which the guard keeps the sandbox
 	// out of. It defaults to the process's home directory.
 	RealHome string
+	// ApprovalTTL, when positive, shortens the staged helper's approval
+	// lifetime (600 s normally). It is set for the whole daemon.
+	ApprovalTTL time.Duration
 	// NoSweep skips the sweep of earlier runs' leftovers.
 	NoSweep bool
 	// Log receives the tool's own messages; nil discards them.
@@ -70,6 +73,8 @@ type Host struct {
 	lock     *os.File
 	contract Contract
 	log      io.Writer
+
+	versionMu sync.Mutex // serialises setReportedVersion
 
 	stopReq  chan struct{}
 	stopOnce sync.Once
@@ -128,6 +133,7 @@ func Start(ctx context.Context, opt Options) (*Host, error) {
 		return nil, err
 	}
 	st := NewStage(opt.Base, id, tmuxBin)
+	st.ApprovalTTL = opt.ApprovalTTL
 	if err := Guard(st, opt.RealHome); err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // LabelPrefix starts every tmux label this tool uses.
@@ -27,6 +28,9 @@ type Stage struct {
 	WorkDir  string // working directory of everything the SSH server runs
 	Label    string // tmux -L label and TOGO_TMUX_LABEL
 	TmuxBin  string // absolute path of the real tmux
+	// ApprovalTTL, when positive, is how long the staged helper keeps an
+	// approval open (TOGO_TEST_APPROVAL_TTL); zero keeps the normal lifetime.
+	ApprovalTTL time.Duration
 }
 
 // NewStage lays out the paths for id under base. It creates nothing. base is
@@ -69,7 +73,7 @@ func (s *Stage) Env() []string {
 			path = append(path, dir)
 		}
 	}
-	return []string{
+	env := []string{
 		"HOME=" + s.Home,
 		"TOGO_HOME=" + s.TogoHome,
 		"TOGO_TMUX_LABEL=" + s.Label,
@@ -80,6 +84,10 @@ func (s *Stage) Env() []string {
 		// Never hold the real machine awake or read its power state.
 		"TOGO_TEST_AWAKE_OFF=1",
 	}
+	if s.ApprovalTTL > 0 {
+		env = append(env, "TOGO_TEST_APPROVAL_TTL="+s.ApprovalTTL.String())
+	}
+	return env
 }
 
 // Guard refuses a stage that could reach the user's real setup: a TOGO_HOME

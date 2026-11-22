@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
+	"github.com/gettogo/togo/helper/internal/standin/reported"
 )
 
 // OMPVersion is what the stand-in reports as omp: inside the adapter's range
@@ -64,23 +65,25 @@ func (a *OMP) record(t sessiongen.Turn) error {
 // sends then.
 func (a *OMP) Run(ctx context.Context) error {
 	t := &term{out: a.Out, size: a.Size, model: "stand-in", cwd: a.Cwd}
-	banner := []string{"", "  π  omp v" + OMPVersion + " (stand-in)", "", "  Tip: type a prompt; ECHO, SLOW <n> and PRINT <n> script the reply", ""}
+	banner := []string{"", "  π  omp v" + reported.Read(a.Home, "omp", OMPVersion) + " (stand-in)", "", "  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n> and EXIT script the reply", ""}
 	return runTUI(ctx, a.In, a.Out, t, banner, a.turn)
 }
 
 // turn answers one prompt as its script says.
-func (a *OMP) turn(ctx context.Context, t *term, text string) {
+func (a *OMP) turn(ctx context.Context, t *term, text string) (exit bool) {
 	d := ParsePrompt(text)
 	if err := a.record(sessiongen.Turn{Prompt: text, Hold: true}); err != nil {
 		t.print("session file: " + err.Error())
-		return
+		return false
 	}
 	switch d.Kind {
+	case KindExit:
+		return true
 	case KindSlow:
 		select {
 		case <-time.After(time.Duration(d.N) * time.Second):
 		case <-ctx.Done():
-			return
+			return false
 		}
 	case KindPrint:
 		lines := make([]string, d.N)
@@ -91,7 +94,8 @@ func (a *OMP) turn(ctx context.Context, t *term, text string) {
 	}
 	if err := a.record(sessiongen.Turn{Resume: true, Reply: d.Reply}); err != nil {
 		t.print("session file: " + err.Error())
-		return
+		return false
 	}
 	t.print(d.Reply, "")
+	return false
 }

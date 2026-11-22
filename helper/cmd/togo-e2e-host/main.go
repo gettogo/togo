@@ -4,6 +4,7 @@
 // It is developer and test tooling, never part of a release.
 //
 //	togo-e2e-host start --togo <togo binary> [--standin <binary>] [--ready-file <path>]
+//	                    [--approval-ttl <duration>]
 //	togo-e2e-host sweep
 //
 // start prints one JSON line on stdout once everything is ready (the
@@ -29,7 +30,7 @@ import (
 )
 
 const usage = `usage:
-  togo-e2e-host start --togo <togo binary> [--standin <binary>] [--ready-file <path>]
+  togo-e2e-host start --togo <togo binary> [--standin <binary>] [--ready-file <path>] [--approval-ttl <duration>]
   togo-e2e-host sweep
 `
 
@@ -68,7 +69,13 @@ func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	ready := fs.String("ready-file", "", "also write the contract line to this file, atomically, mode 0600")
 	togo := fs.String("togo", "", "path to a built togo binary")
 	standin := fs.String("standin", "", "path to a built stand-in agent binary")
+	ttl := fs.Duration("approval-ttl", 0, "how long the staged helper keeps an approval open, such as 10s (default: its normal 600s)")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if ttlSet(fs) && *ttl <= 0 {
+		fmt.Fprintln(stderr, "togo-e2e-host: --approval-ttl must be a positive duration such as 10s")
+		fmt.Fprint(stderr, usage)
 		return 2
 	}
 	if *togo == "" || fs.NArg() != 0 {
@@ -76,10 +83,11 @@ func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	h, err := e2ehost.Start(ctx, e2ehost.Options{
-		TogoBin:    *togo,
-		StandinBin: *standin,
-		NoSweep:    os.Getenv("TOGO_TEST_NO_SWEEP") != "",
-		Log:        stderr,
+		TogoBin:     *togo,
+		StandinBin:  *standin,
+		ApprovalTTL: *ttl,
+		NoSweep:     os.Getenv("TOGO_TEST_NO_SWEEP") != "",
+		Log:         stderr,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, "togo-e2e-host:", err)
@@ -105,6 +113,12 @@ func start(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	h.Stop()
 	return 0
+}
+
+func ttlSet(fs *flag.FlagSet) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "approval-ttl" })
+	return set
 }
 
 // writeAtomic writes data to path through a temporary file in the same

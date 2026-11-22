@@ -138,7 +138,7 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	c := &Components{API: base, logf: logf, followups: make(chan string, 64)}
 	c.Hub = hub.New(svc, nil)
 	pub := newDoneDedupe(c.Hub, time.Now)
-	ap := approval.Config{Tmux: svc.Tmux, Pub: c.Hub, Logf: logf}
+	ap := approval.Config{Tmux: svc.Tmux, Pub: c.Hub, Logf: logf, TTL: approvalTTLFromEnv(getenv, logf)}
 	if o.Home != "" {
 		// Open requests outlive a helper restart (`togo update`).
 		ap.Path = filepath.Join(o.Home, "run", "approvals.json")

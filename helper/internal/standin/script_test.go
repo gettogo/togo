@@ -13,6 +13,8 @@ func TestParsePrompt(t *testing.T) {
 		{"SLOW 3", Directive{Kind: KindSlow, N: 3, Reply: "Echo: SLOW 3"}},
 		{"SLOW 2 take your time", Directive{Kind: KindSlow, N: 2, Reply: "Echo: SLOW 2 take your time"}},
 		{"PRINT 40", Directive{Kind: KindPrint, N: 40, Reply: "Printed 40 lines"}},
+		{"EXIT", Directive{Kind: KindExit}},
+		{"  EXIT  ", Directive{Kind: KindExit}},
 		// Not a directive: no count, a count out of range, or lower case.
 		{"SLOW", Directive{Kind: KindEcho, Reply: "Echo: SLOW"}},
 		{"SLOW fast", Directive{Kind: KindEcho, Reply: "Echo: SLOW fast"}},
@@ -27,6 +29,8 @@ func TestParsePrompt(t *testing.T) {
 		{"ASK", Directive{Kind: KindEcho, Reply: "Echo: ASK"}},
 		{"RUN:", Directive{Kind: KindEcho, Reply: "Echo: RUN:"}},
 		{"RUN ls", Directive{Kind: KindEcho, Reply: "Echo: RUN ls"}},
+		{"EXIT now", Directive{Kind: KindEcho, Reply: "Echo: EXIT now"}},
+		{"exit", Directive{Kind: KindEcho, Reply: "Echo: exit"}},
 		{"ask later", Directive{Kind: KindEcho, Reply: "Echo: ask later"}},
 		{"  spaced  ", Directive{Kind: KindEcho, Reply: "Echo: spaced"}},
 	}

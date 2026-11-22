@@ -9,10 +9,11 @@ import (
 
 // runTUI is the screen and the input loop the stand-ins share: it prints the
 // banner, draws the footer, and runs turn for each line submitted, beside the
-// loop so the line can be typed into while a turn works. Enter while one
+// loop so the line can be typed into while a turn works. A turn that reports
+// exit ends the loop once it is done, which ends the agent. Enter while one
 // works is ignored, as the helper never sends then. It returns when the
 // input ends or ctx is done.
-func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []string, turn func(context.Context, *term, string)) error {
+func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []string, turn func(context.Context, *term, string) (exit bool)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	fmt.Fprint(out, "\x1b[?2004h")
@@ -45,6 +46,7 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []
 		busy   bool
 		turns  sync.WaitGroup
 		idle   = make(chan struct{}, 1)
+		quit   = make(chan struct{}, 1)
 	)
 	defer turns.Wait()
 	for {
@@ -52,6 +54,8 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []
 		case <-ctx.Done():
 			return nil
 		case <-readErr:
+			return nil
+		case <-quit:
 			return nil
 		case <-idle:
 			busy = false
@@ -72,7 +76,13 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []
 				turns.Add(1)
 				go func() {
 					defer turns.Done()
-					turn(ctx, t, text)
+					if turn(ctx, t, text) {
+						select {
+						case quit <- struct{}{}:
+						default:
+						}
+						return
+					}
 					select {
 					case idle <- struct{}{}:
 					default:
