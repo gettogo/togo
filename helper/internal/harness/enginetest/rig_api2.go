@@ -52,7 +52,7 @@ func secret() string {
 // listening on a free port with a password only they know.
 func (r *Rig) setupAPI2() {
 	s := newAPIServer("opencode", r.Opt.Home)
-	s.v2 = newV2State()
+	s.UseV2()
 	s.OnAbort = func() { r.Term.CloseDialog(); r.Term.interrupted("api") }
 	// The port is free when it is picked and can be taken by another
 	// test before the server binds it, so a failed start picks again.

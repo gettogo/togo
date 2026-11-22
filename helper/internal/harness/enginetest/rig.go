@@ -229,7 +229,7 @@ func (r *Rig) start() harness.OpenResult {
 		panePIDs = func(context.Context, string) ([]int, error) { return f(), nil }
 	}
 	var listeners func(context.Context, string) ([]ports.Listener, error)
-	if r.api != nil && r.api.v2 == nil {
+	if r.api != nil && !r.api.IsV2() {
 		listeners = r.apiPorts
 	} else if r.Opt.Ports {
 		listeners = r.scriptedPorts
@@ -279,11 +279,11 @@ func (r *Rig) start() harness.OpenResult {
 	r.mu.Lock()
 	r.Engine = eng
 	r.mu.Unlock()
-	if r.api != nil && !r.launched && (r.api.v2 != nil || r.api.Port() == 0) {
+	if r.api != nil && !r.launched && (r.api.IsV2() || r.api.Port() == 0) {
 		// The first start is the agent's launch; a restart finds the
 		// server it left running.
 		r.launched = true
-		if r.api.v2 != nil {
+		if r.api.IsV2() {
 			r.launchAPI2(eng)
 		} else {
 			r.launchAPI(eng, true)
