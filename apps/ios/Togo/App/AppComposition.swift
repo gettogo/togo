@@ -229,11 +229,9 @@ import TogoMosh
         }
         services.beforeDroppingHelpers = { [weak review] in await review?.settle() }
         #if DEBUG
-        let defaults = e2e ? UITestLaunch.current.defaults() : UserDefaults.standard
-        tutorial = TutorialModel(defaults: defaults)
-        #else
-        tutorial = TutorialModel()
+        if e2e { appStorage = UITestLaunch.current.defaults() }
         #endif
+        tutorial = TutorialModel(defaults: appStorage)
         onboarding = LiveOnboardingServices(keys: keys, secrets: secrets, biometrics: biometrics, hostKeys: hostKeys)
         LinkCenter.shared.codeSender = LiveSignInCodeSender(
             tools: machineTools,
@@ -267,8 +265,7 @@ import TogoMosh
         services.showLocalHosts()
         #if DEBUG
         if e2e {
-            appStorage = defaults
-            helperUpdates = HelperUpdates(defaults: defaults)
+            helperUpdates = HelperUpdates(defaults: appStorage)
             tutorial.skip()
             prepareE2EHost = { await E2EHost.seed(services: services, keys: keys, hostKeys: hostKeys) }
         }

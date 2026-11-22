@@ -16,7 +16,12 @@ struct TogoApp: App {
         let composition = Self.makeComposition()
         _composition = State(initialValue: composition)
         let services = composition.services
-        _resumeLock = State(initialValue: ResumeLockController(biometrics: .app) { services.settings.resumeLock })
+        _resumeLock = State(initialValue: ResumeLockController(biometrics: .app) {
+            #if DEBUG
+            if E2EHost.enabled { return false }
+            #endif
+            return services.settings.resumeLock
+        })
     }
 
     private static func makeComposition() -> AppComposition {
