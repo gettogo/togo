@@ -13,7 +13,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 )
 
-var vibeAgent = fileAgent{name: "vibe", profile: func() sessiongen.Profile { return &sessiongen.Vibe{} }, cont: sessiongen.Continue}
+var vibeAgent = fileAgent{name: "vibe", profile: func() sessiongen.Profile { return &sessiongen.Vibe{} }, cont: sessiongen.Continue, segmented: true}
 
 // A restart that falls between two turns shows nothing: see
 // TestKnownFault_Vibe_RestoreBetweenTurnsShowsNothing. Every scenario below

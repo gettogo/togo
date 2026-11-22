@@ -29,6 +29,24 @@ type fileAgent struct {
 	limit time.Duration
 	// opts adds to the rig's options.
 	opts func(o *enginetest.Options)
+	// segmented: the agent starts a new file after each turn and deletes
+	// the older ones (Vibe keeps its last two journal segments). A turn
+	// written and deleted between two of the helper's looks (about 20 ms
+	// apart) is never read, or is read only up to where the look found it,
+	// so a scenario that writes finished turns under a running engine waits
+	// for each to show before writing the next. A real turn is a model
+	// call, far longer than a look.
+	segmented bool
+}
+
+// addSeen writes finished turns under the running engine; for a segmented
+// agent it waits for each to show first.
+func (a fileAgent) addSeen(t *testing.T, r *enginetest.Rig, l *sessiongen.Layout, where string, turn sessiongen.Turn) {
+	t.Helper()
+	a.add(t, l, turn)
+	if a.segmented {
+		a.seen(t, r, where, l, false)
+	}
 }
 
 func (a fileAgent) start(t *testing.T, e support.Env, s sessiongen.Script) (*sessiongen.Layout, *enginetest.Rig) {
@@ -232,7 +250,7 @@ func (a fileAgent) reconnect(t *testing.T) {
 	l, r := a.start(t, e, sessiongen.Script{Seed: 61})
 	a.attach(t, r, l)
 	for i := 0; i < 3; i++ {
-		a.add(t, l, sessiongen.Turn{Say: 50, Tools: 2, Output: 100})
+		a.addSeen(t, r, l, "first half", sessiongen.Turn{Say: 50, Tools: 2, Output: 100})
 	}
 	a.seen(t, r, "first half", l, false)
 	ctx := context.Background()
@@ -244,7 +262,7 @@ func (a fileAgent) reconnect(t *testing.T) {
 	_ = r.Engine.Close(ctx, sub, r.ID)
 	close(sub.DoneCh) // the connection drops
 	for i := 0; i < 4; i++ {
-		a.add(t, l, sessiongen.Turn{Say: 50, Tools: 1, Output: 100})
+		a.addSeen(t, r, l, "second half", sessiongen.Turn{Say: 50, Tools: 1, Output: 100})
 	}
 	st := a.seen(t, r, "second half", l, false)
 	sub2 := &support.QuietSub{DoneCh: make(chan struct{})}
@@ -339,11 +357,19 @@ func (a fileAgent) hammer(t *testing.T) {
 		}(g)
 	}
 	for i := 0; i < 25; i++ {
+		if a.segmented {
+			a.addSeen(t, r, l, "in the storm", sessiongen.Turn{Say: 50, Tools: 2, Output: 200})
+			continue
+		}
 		a.add(t, l, sessiongen.Turn{Say: 50, Tools: 2, Output: 200})
 		time.Sleep(10 * time.Millisecond)
 	}
 	close(stop)
 	wg.Wait()
 	st := a.seen(t, r, "after the storm", l, false)
+	// Every prompt written shows: a turn dropped whole breaks no rule above.
+	if got := len(itemsOfKind(st, harness.KindUser)); got != l.Truth.Prompts {
+		t.Errorf("after the storm: %d prompts shown, %d written", got, l.Truth.Prompts)
+	}
 	enginetest.Fail(t, "paging", enginetest.SamePaging(st, r.ReadPages(7)))
 }
