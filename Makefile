@@ -1,7 +1,7 @@
 .PHONY: lint test build check-trailers relay-test lint-motion \
 	togokit-test ios-sims ios-bootstrap ios-gen ios-build ios-test ios-ui-test ios-launch-perf ios-scroll-perf ios-snapshots ios-snapshots-record \
 	ios-release-check release-build release-test install-test repo-docs-check tokens tokens-check togopush-test watch-test \
-	replay-check conformance ci-scripts-test coverage-matrix e2e-test
+	replay-check conformance ci-scripts-test coverage-matrix e2e-test ios-e2e
 
 IOS_DIR := apps/ios
 IOS_PROJECT := $(IOS_DIR)/Togo.xcodeproj
@@ -95,6 +95,11 @@ lint-motion:
 
 ios-test: ios-gen lint-motion
 	$(XCODEBUILD) -configuration Debug -destination '$(IOS_TEST_DEST)' -skip-testing:TogoSnapshotTests test
+
+# End-to-end tests driven through the app: the app on a simulator, connected over SSH
+# to a helper staged for the run with stand-in agents. IOS_E2E_DEST picks the simulator.
+ios-e2e: ios-gen
+	./scripts/e2e-app.sh
 
 # UI tests launch the app on fake services, on any iPhone or iPad simulator.
 ios-ui-test: ios-gen

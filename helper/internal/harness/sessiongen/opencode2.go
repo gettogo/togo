@@ -91,6 +91,10 @@ type OpenCode2 struct {
 	// Mode, Provider and Model, when set, are the agent and model the
 	// following turns run with, as after a switch.
 	Mode, Provider, Model string
+	// Resume makes the profile continue the session of that id, which the
+	// journal already holds, instead of creating one: a terminal started
+	// with --session.
+	Resume string
 
 	main    string
 	journal string
@@ -144,6 +148,10 @@ func (p *OpenCode2) emit(g *Gen, at time.Time, typ string, loc bool, data map[st
 func (p *OpenCode2) Open(g *Gen) error {
 	p.journal = OpenCodeJournal(g.Home)
 	g.L.Mains = []string{p.journal}
+	if p.Resume != "" {
+		p.main = p.Resume
+		return nil
+	}
 	_, err := p.NewSession(g, "", "")
 	return err
 }
@@ -237,7 +245,7 @@ func (p *OpenCode2) Turn(g *Gen, t Turn) error {
 	if err != nil {
 		return err
 	}
-	last, err := p.text(g, p.main, reply, max(t.Say, 1))
+	last, err := p.replyText(g, p.main, reply, max(t.Say, 1), t.Reply)
 	if err != nil {
 		return err
 	}
@@ -280,7 +288,16 @@ func (p *OpenCode2) thought(g *Gen, sess, msg string) error {
 
 // text writes a reply streamed in pieces and returns its item id.
 func (p *OpenCode2) text(g *Gen, sess, msg string, size int) (string, error) {
-	whole := g.Text(size)
+	return p.replyText(g, sess, msg, size, "")
+}
+
+// replyText is text with the reply's own words when it has some: given
+// empty, size bytes of generated prose.
+func (p *OpenCode2) replyText(g *Gen, sess, msg string, size int, given string) (string, error) {
+	whole := given
+	if whole == "" {
+		whole = g.Text(size)
+	}
 	base := map[string]any{"sessionID": sess, "assistantMessageID": msg, "ordinal": 0}
 	if err := p.emit(g, g.Tick(), "session.text.started", true, base); err != nil {
 		return "", err

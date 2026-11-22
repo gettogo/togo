@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Runs the app-driven end-to-end tests: the app on a simulator, connected over SSH to a
+# helper this script stages with stand-in agents. Nothing here touches an installed
+# helper: the staged one has its own home, its own tmux server and its own SSH server
+# on 127.0.0.1.
+#
+# Usage: scripts/e2e-app.sh [-only-testing:TogoUITests/AppE2ETests/<test> ...]
+# Environment:
+#   IOS_E2E_DEST     xcodebuild destination (default: the iPhone test simulator)
+#   IOS_E2E_RESULTS  folder for the result bundle, screenshots and video
+#                    (default: apps/ios/DerivedData-AppE2E/results)
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+derived="$root/apps/ios/DerivedData-AppE2E"
+results="${IOS_E2E_RESULTS:-$derived/results}"
+dest="${IOS_E2E_DEST:-platform=iOS Simulator,name=iPhone 17}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/togo-e2e-app.XXXXXX")
+host_pid=""
+
+cleanup() {
+  status=$?
+  if [ -n "$host_pid" ] && kill -0 "$host_pid" 2>/dev/null; then
+    kill -TERM "$host_pid" 2>/dev/null || true
+    wait "$host_pid" 2>/dev/null || true
+  fi
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup EXIT INT TERM
+
+command -v tmux >/dev/null || { echo "e2e-app: tmux is needed for the staged helper" >&2; exit 1; }
+tmux_version=$(tmux -V)
+export TEST_RUNNER_TOGO_E2E_TMUX_VERSION="$tmux_version"
+
+echo "e2e-app: building the helper, the test host and the stand-in agent"
+(cd "$root/helper" && go build -o "$work/togo" ./cmd/togo \
+  && go build -o "$work/togo-e2e-host" ./cmd/togo-e2e-host \
+  && go build -o "$work/togo-standin" ./cmd/togo-standin)
+
+echo "e2e-app: starting the staged helper"
+"$work/togo-e2e-host" start --togo "$work/togo" --standin "$work/togo-standin" \
+  --ready-file "$work/ready.json" >"$work/host.out" 2>"$work/host.log" &
+host_pid=$!
+for _ in $(seq 1 300); do
+  [ -s "$work/ready.json" ] && break
+  kill -0 "$host_pid" 2>/dev/null || { echo "e2e-app: the test host exited:" >&2; cat "$work/host.log" >&2; exit 1; }
+  sleep 0.1
+done
+[ -s "$work/ready.json" ] || { echo "e2e-app: the test host was not ready in 30 s" >&2; cat "$work/host.log" >&2; exit 1; }
+
+# The host's "env" object holds the values in the encodings the app reads. xcodebuild
+# hands variables named TEST_RUNNER_<NAME> to the test runner as <NAME>.
+# Split at the first "=" only: a Base64 value may end in "=".
+while IFS= read -r entry; do
+  export "TEST_RUNNER_${entry%%=*}=${entry#*=}"
+done < <(/usr/bin/python3 -I -c '
+import json, sys
+for name, value in json.load(open(sys.argv[1]))["env"].items():
+    print(name + "=" + str(value))
+' "$work/ready.json")
+
+mkdir -p "$results"
+bundle="$results/AppE2E.xcresult"
+rm -rf "$bundle" "$results/attachments"
+
+echo "e2e-app: running the tests on $dest"
+set +e
+xcodebuild -project "$root/apps/ios/Togo.xcodeproj" -scheme TogoUITests \
+  -derivedDataPath "$derived" -skipPackagePluginValidation -skipMacroValidation -quiet \
+  -configuration Debug -destination "$dest" -parallel-testing-enabled NO \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+  -maximum-test-execution-time-allowance 180 \
+  -resultBundlePath "$bundle" \
+  "${@:--only-testing:TogoUITests/AppE2ETests}" test
+status=$?
+set -e
+
+# Screenshots of every step, and the screen recording of a failed test, come out of the
+# result bundle for the report.
+if [ -d "$bundle" ]; then
+  xcrun xcresulttool export attachments --path "$bundle" --output-path "$results/attachments" >/dev/null 2>&1 \
+    || echo "e2e-app: could not export attachments from $bundle" >&2
+  echo "e2e-app: results in $results"
+fi
+if [ "$status" -ne 0 ]; then
+  echo "e2e-app: tests failed; the staged helper log follows" >&2
+  tail -n 40 "$work/host.log" >&2 || true
+fi
+exit "$status"

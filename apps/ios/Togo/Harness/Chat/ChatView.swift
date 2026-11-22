@@ -282,12 +282,14 @@ struct ChatView: View {
                         )
                     }
                     .modifier(RowActions(item: item, spoken: ChatCopy.spokenPrompt(user.text), host: self, selectable: true) { selecting = $0 })
+                    .accessibilityIdentifier("chat.user")
                 }
             }
         case .reply(let item):
             if case .assistant(let text) = item.body {
                 ReplyRow(text: text.text, partial: text.partial)
                     .modifier(RowActions(item: item, spoken: ChatCopy.spokenReply(RichMarkdown.spoken(text.text)), host: self, selectable: true) { selecting = $0 })
+                    .accessibilityIdentifier("chat.assistant")
             }
         case .work(let id, let summary, let steps):
             let disclosure = expanded[id] ?? Disclosure()
@@ -315,9 +317,11 @@ struct ChatView: View {
         case .notice(let item):
             if case .notice(let notice) = item.body, row.isContinued {
                 TurnMarkerRow(notice: notice, gap: gap)
+                    .accessibilityIdentifier("chat.notice")
             } else if case .notice(let notice) = item.body {
                 ChatNoticeRow(notice: notice)
                     .modifier(RowActions(item: item, spoken: notice.text, host: self) { selecting = $0 })
+                    .accessibilityIdentifier("chat.notice")
             }
         case .shell(let item):
             CommandBlockView(item: item, store: store)

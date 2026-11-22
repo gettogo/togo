@@ -1,4 +1,4 @@
-package enginetest
+package fakeapi
 
 import (
 	"bufio"
@@ -96,9 +96,9 @@ var apiUsers = map[string]string{"opencode": "opencode", "kilo": "kilo"}
 // IsAPIAgent reports an agent the rig serves through an APIServer.
 func IsAPIAgent(agent string) bool { _, ok := apiUsers[agent]; return ok }
 
-// newAPIServer makes a server for the agent whose journal is under home.
+// New makes a server for the agent whose journal is under home.
 // It serves nothing until Start.
-func newAPIServer(agent, home string) *APIServer {
+func New(agent, home string) *APIServer {
 	dir := "opencode"
 	if agent == "kilo" {
 		dir = "kilo"

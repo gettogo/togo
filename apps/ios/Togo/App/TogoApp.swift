@@ -16,7 +16,12 @@ struct TogoApp: App {
         let composition = Self.makeComposition()
         _composition = State(initialValue: composition)
         let services = composition.services
-        _resumeLock = State(initialValue: ResumeLockController(biometrics: .app) { services.settings.resumeLock })
+        _resumeLock = State(initialValue: ResumeLockController(biometrics: .app) {
+            #if DEBUG
+            if E2EHost.enabled { return false }
+            #endif
+            return services.settings.resumeLock
+        })
     }
 
     private static func makeComposition() -> AppComposition {
@@ -26,6 +31,10 @@ struct TogoApp: App {
             // Without configuring TipKit no tip shows, so no popover covers what a test taps.
             if launch.skipIntro { LaunchGate.app.skip() } else { PerfSignposts.app.afterInteractive { TogoTips.configure() } }
             return AppComposition(uiTest: launch)
+        }
+        if E2EHost.enabled {
+            LaunchGate.app.skip()
+            return AppComposition(isolated: true)
         }
         #endif
         // TipKit opens its datastore as it is configured; the first screen does not wait for it.

@@ -3,6 +3,8 @@
 import Foundation
 @preconcurrency import LocalAuthentication
 import TogoKit
+import TogoTerminal
+import UIKit
 
 /// Lets the native end-to-end UI tests drive a real helper on the Mac running the simulator.
 /// Launch argument `-e2e-host`, with these environment variables:
@@ -12,8 +14,8 @@ import TogoKit
 ///   trusted up front because nothing answers a trust prompt.
 /// - `TOGO_E2E_USER`, `TOGO_E2E_ADDRESS` (default 127.0.0.1), `TOGO_E2E_PORT` (default 22).
 ///
-/// The simulator has no passcode or enrolled face, so keys are stored without user presence and
-/// signing evaluates nothing. Every launch replaces the one machine it saves, under a fixed id.
+/// The simulator has no passcode or enrolled face, so the keys and machine exist only in memory
+/// and signing evaluates nothing. Each launch seeds the machine with the same id.
 enum E2EHost {
     static let machineID = UUID(uuidString: "E2E00000-0000-4000-8000-000000000001")!
 
@@ -21,14 +23,12 @@ enum E2EHost {
 
     private static var env: [String: String] { ProcessInfo.processInfo.environment }
 
-    /// Keychain storage that never asks for user presence.
-    struct PlainSecrets: SecretStore {
-        let base = KeychainSecretStore()
-        func set(_ data: Data, for account: String, requireUserPresence: Bool) throws {
-            try base.set(data, for: account, requireUserPresence: false)
-        }
-        func get(_ account: String, context: LAContext?) throws -> Data? { try base.get(account, context: nil) }
-        func delete(_ account: String) throws { try base.delete(account) }
+    actor Pins: HostKeyStore {
+        private var trusted: [String: Set<String>] = [:]
+
+        func fingerprints(for hostID: String) -> [String] { trusted[hostID]?.sorted() ?? [] }
+        func trust(_ fingerprint: String, for hostID: String) { trusted[hostID, default: []].insert(fingerprint) }
+        func forget(_ hostID: String) { trusted.removeValue(forKey: hostID) }
     }
 
     /// Passes every evaluation: nothing on the simulator could answer it.
@@ -37,17 +37,27 @@ enum E2EHost {
     }
 
     /// Imports the key, trusts the host keys and saves the machine, before the monitors start.
-    static func seed(services: LiveServices, keys: KeychainKeyStore, hostKeys: any HostKeyStore) async {
+    @MainActor static func seed(services: LiveServices, keys: KeychainKeyStore, hostKeys: any HostKeyStore) async {
         guard enabled, let encoded = env["TOGO_E2E_KEY"], let data = Data(base64Encoded: encoded),
               let user = env["TOGO_E2E_USER"] else { return }
-        UserDefaults.standard.set(true, forKey: TutorialModel.Keys.seen)
         let address = env["TOGO_E2E_ADDRESS"] ?? "127.0.0.1"
         let port = Int(env["TOGO_E2E_PORT"] ?? "") ?? 22
         let endpoint = HostEndpoint(host: address, port: port, user: user)
-        for print in (env["TOGO_E2E_HOSTKEYS"] ?? "").split(separator: ",") {
-            try? await hostKeys.trust(String(print), for: HostKeyTrust.hostID(endpoint))
+        if let pasteText = env["TOGO_E2E_TERMINAL_PASTE"] {
+            var settings = services.settings
+            settings.terminalKeys.shortcuts = [
+                KeyBarItem(title: "Enter", action: .steps([.stroke(KeyStroke(.enter))])),
+                KeyBarItem(title: "Paste", action: .paste),
+            ]
+            await services.settingsStore.save(settings)
+            UIPasteboard.general.setItems([["public.utf8-plain-text": pasteText]], options: [
+                .localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 120),
+            ])
         }
         do {
+            for fingerprint in (env["TOGO_E2E_HOSTKEYS"] ?? "").split(separator: ",") {
+                try await hostKeys.trust(String(fingerprint), for: HostKeyTrust.hostID(endpoint))
+            }
             let key = try await keys.importKey(
                 openSSH: String(decoding: data, as: UTF8.self), passphrase: nil, label: "E2E key"
             )

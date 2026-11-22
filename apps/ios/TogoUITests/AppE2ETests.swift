@@ -1,0 +1,246 @@
+import XCTest
+
+/// Drives the app against a helper started by the host-side test launcher.
+@MainActor final class AppE2ETests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func testConnectsAndShowsSessions() throws {
+        let environment = try AppE2EEnvironment()
+        try environment.control.checkHealth()
+        let omp = try environment.control.createSession(agent: "omp", name: "OMP session")
+        let openCode = try environment.control.createSession(agent: "opencode", name: "OpenCode session")
+
+        let app = launchConnected(environment)
+        waitFor(sessionRow(omp.id, in: app), "the OMP session")
+        waitFor(sessionRow(openCode.id, in: app), "the OpenCode session")
+        captureStep("Sessions listed", in: app)
+    }
+
+    func testSendsPromptAndShowsReply() throws {
+        let environment = try AppE2EEnvironment()
+        try environment.control.checkHealth()
+        let session = try environment.control.createSession(agent: "omp", name: "OMP prompt")
+        let app = launchConnected(environment)
+
+        openSession(session, named: "the OMP session", in: app)
+        let prompt = "e2e-" + UUID().uuidString.lowercased()
+        sendPrompt(prompt, in: app)
+        waitFor(chatRow("chat.user", containing: prompt, in: app), "the sent prompt")
+        captureStep("Prompt shown", in: app)
+        waitForReply("Echo: " + prompt, in: app)
+    }
+
+    func testAnswersApprovalAndQuestionFromChat() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let session = try control.createSession(agent: "opencode", name: "OpenCode requests")
+        let app = launchConnected(environment)
+        openSession(session, named: "the OpenCode session", in: app)
+        try control.waitForPane(session: session.id, "the OpenCode input footer") {
+            $0.text.contains("Build · stand-in")
+        }
+
+        let allowed = AppE2EControl.AgentAnswer(kind: "permission", prompt: "ls", answer: "once", decision: "allow")
+        sendPrompt("RUN: ls", in: app)
+        answerPermission(command: "ls", choice: "once", in: app)
+        XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed])
+
+        sendPrompt("ASK Which color?", in: app)
+        let question = chatRow("chat.needs.question", containing: "Which color?", in: app)
+        waitFor(question, "the color question")
+        let options = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "chat.needs.question.option."
+        ))
+        waitFor(options.matching(NSPredicate(format: "label BEGINSWITH %@", "Red")).firstMatch, "the Red option")
+        let blue = waitFor(options.matching(NSPredicate(format: "label BEGINSWITH %@", "Blue")).firstMatch,
+                           "the Blue option", condition: actionable)
+        captureStep("Color question shown", in: app)
+        blue.tap()
+        waitFor(question, "the question to settle", condition: NSPredicate(format: "exists == false"))
+        waitForReply("Answered: Blue", in: app)
+        let selected = AppE2EControl.AgentAnswer(kind: "question", prompt: "Which color?", answer: "Blue", decision: nil)
+        XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed, selected])
+
+        sendPrompt("RUN: pwd", in: app)
+        answerPermission(command: "pwd", choice: "reject", in: app)
+        let denied = AppE2EControl.AgentAnswer(kind: "permission", prompt: "pwd", answer: "reject", decision: "deny")
+        XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed, selected, denied])
+    }
+
+    func testTerminalInputReturnsToLiveAfterScrollingBack() throws {
+        let environment = try AppE2EEnvironment()
+        try requireScrollbackExitTmux()
+        let control = environment.control
+        let session = try control.createSession(agent: "omp", name: "OMP scrollback")
+        // Finish the desk-side fixture before the app attaches to this pane.
+        try control.waitForPane(session: session.id, "the OMP input footer") {
+            $0.text.contains("stand-in") && $0.text.contains("╰─")
+        }
+        try control.typeAtDesk("PRINT 200", session: session.id)
+        try control.waitForPane(session: session.id, "Printed 200 lines") {
+            $0.text.contains("Printed 200 lines")
+        }
+
+        let paste = "pasted from Togo"
+        let app = launchConnected(environment, terminalPasteText: paste)
+        openSession(session, named: "the OMP session", in: app)
+        waitFor(app.buttons["workspace.tab.terminal"], "the Terminal button", condition: actionable).tap()
+        let terminal = waitFor(app.descendants(matching: .any)["terminal.view"].firstMatch,
+                               "the terminal", condition: actionable)
+        if !hasKeyboardFocus(terminal) { terminal.tap() }
+        waitFor(terminal, "the terminal to take keyboard focus",
+                condition: NSPredicate(format: "hasKeyboardFocus == true"))
+        captureStep("Terminal open with scrollback", in: app)
+
+        try scrollBack(terminal, session: session.id, control: control)
+        captureStep("Scrolled back before typing", in: app)
+        terminal.typeText("qq")
+        try control.waitForPane(session: session.id, "both q characters at the live prompt") {
+            $0.inMode == 0 && $0.text.split(whereSeparator: \.isNewline).contains("╰─ qq")
+        }
+        captureStep("Typing returned to the live prompt", in: app)
+
+        let enter = waitFor(app.buttons["Enter"].firstMatch, "the terminal's Enter key", condition: actionable)
+        try scrollBack(terminal, session: session.id, control: control)
+        captureStep("Enter key shown in scrollback", in: app)
+        enter.tap()
+        try control.waitForPane(session: session.id, "the stand-in to reply after Enter") {
+            $0.inMode == 0 && $0.text.contains("Echo: qq")
+        }
+        captureStep("Key bar returned to the live prompt", in: app)
+
+        let pasteButton = waitFor(app.buttons["Paste"].firstMatch, "the terminal's Paste button", condition: actionable)
+        try scrollBack(terminal, session: session.id, control: control)
+        captureStep("Paste control shown in scrollback", in: app)
+
+        pasteButton.tap()
+        try control.waitForPane(session: session.id, "the pasted text at the live prompt") {
+            $0.inMode == 0 && $0.text.split(whereSeparator: \.isNewline).contains("╰─ " + paste)
+        }
+        captureStep("Paste returned to the live prompt", in: app)
+    }
+
+    func testChatSurvivesHelperRestart() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let session = try control.createSession(agent: "omp", name: "OMP restart")
+        let app = launchConnected(environment)
+        openSession(session, named: "the OMP session", in: app)
+
+        let first = "Before restart " + UUID().uuidString.lowercased()
+        sendPrompt(first, in: app)
+        let prompt = chatRow("chat.user", containing: first, in: app)
+        waitFor(prompt, "the first prompt")
+        waitForReply("Echo: " + first, in: app)
+
+        // The restart response follows a successful hello. Read the new daemon's
+        // session list because the app can still be showing its cached roster.
+        try control.restartHelper()
+        let sessions = try control.sessions()
+        XCTAssertTrue(sessions.contains { $0.id == session.id },
+                      "The restarted helper did not list the original OMP session")
+        waitFor(prompt, "the first prompt after restart")
+        waitFor(chatRow("chat.assistant", containing: "Echo: " + first, in: app), "the first reply after restart")
+        captureStep("The open chat kept the first turn", in: app)
+
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        let returnedToRoster = back.exists && back.isHittable
+        if returnedToRoster { back.tap() }
+        waitForMachineConnected(in: app)
+        captureStep("Machine connected after restart", in: app)
+        if returnedToRoster {
+            openSession(session, named: "the same OMP session", in: app)
+        }
+
+        let second = "After restart " + UUID().uuidString.lowercased()
+        sendPrompt(second, in: app)
+        waitFor(chatRow("chat.user", containing: second, in: app), "the second prompt")
+        waitForReply("Echo: " + second, in: app)
+    }
+
+    private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
+        terminal.swipeDown()
+        try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }
+    }
+
+    private func requireScrollbackExitTmux() throws {
+        let version = try XCTUnwrap(ProcessInfo.processInfo.environment["TOGO_E2E_TMUX_VERSION"],
+                                    "The launcher must provide the host's tmux version")
+        let numbers = version.split(whereSeparator: { !$0.isNumber }).prefix(2).compactMap { Int($0) }
+        let major = try XCTUnwrap(numbers.first, "Could not read the tmux major version: " + version)
+        let minor = try XCTUnwrap(numbers.dropFirst().first, "Could not read the tmux minor version: " + version)
+        try XCTSkipUnless((major, minor) >= (3, 4),
+                          "Terminal scrollback exit requires tmux 3.4 or newer (host reports \(version))")
+    }
+
+    private func answerPermission(command: String, choice: String, in app: XCUIApplication) {
+        // OpenCode's permission offers Allow once, Always allow, and Deny in an inline form.
+        let card = chatRow("chat.needs.question", containing: "Allow shell: " + command, in: app)
+        waitFor(card, "the approval for " + command)
+        let option = card.buttons.matching(NSPredicate(format: "identifier ENDSWITH %@", "." + choice)).firstMatch
+        waitFor(option, "the " + choice + " permission option", condition: actionable)
+        captureStep("Approval shown for " + command, in: app)
+        option.tap()
+        waitFor(card, "the approval to settle", condition: NSPredicate(format: "exists == false"))
+        waitForReply("Answered: " + choice, in: app)
+    }
+
+    private func sendPrompt(_ prompt: String, in app: XCUIApplication) {
+        let composer = waitFor(app.textViews["composer.field"].firstMatch,
+                               "the message composer", condition: actionable)
+        composer.tap()
+        if !hasKeyboardFocus(composer) { composer.tap() }
+        waitFor(composer, "the composer to take keyboard focus",
+                condition: NSPredicate(format: "hasKeyboardFocus == true"))
+        composer.typeText(prompt)
+        captureStep("Prompt entered", in: app)
+        let send = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                    "composer.send", "Send")).firstMatch
+        waitFor(send, "the Send button", condition: actionable).tap()
+    }
+
+    private func waitForReply(_ reply: String, in app: XCUIApplication) {
+        waitFor(chatRow("chat.assistant", containing: reply, in: app), "the agent reply " + reply)
+        captureStep("Reply shown: " + reply, in: app)
+    }
+
+    private func openSession(_ session: AppE2EControl.Session, named description: String, in app: XCUIApplication) {
+        waitFor(sessionRow(session.id, in: app), description, condition: actionable).tap()
+        captureStep("Session opened", in: app)
+    }
+
+    private var actionable: NSPredicate { NSPredicate(format: "exists == true AND hittable == true AND enabled == true") }
+
+    private func launchConnected(_ environment: AppE2EEnvironment, terminalPasteText: String? = nil) -> XCUIApplication {
+        let app = environment.launch(terminalPasteText: terminalPasteText)
+        captureStep("App launched", in: app)
+        waitForMachineConnected(in: app)
+        captureStep("Machine connected", in: app)
+        return app
+    }
+
+    private func waitForMachineConnected(in app: XCUIApplication) {
+        let status = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "roster.machine.status.", ".connected"
+        )).firstMatch
+        waitFor(status, "the staged machine to connect")
+    }
+
+    private func sessionRow(_ id: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "roster.session.", "." + id
+        )).firstMatch
+    }
+
+    private func chatRow(_ id: String, containing text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", id, text
+        )).firstMatch
+    }
+
+    private func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+        (element.value(forKey: "hasKeyboardFocus") as? Bool) == true
+    }
+}

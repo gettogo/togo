@@ -49,6 +49,7 @@ struct AnswerOptionList: View {
                     .modifier(OptionSource(source: source(option.id)))
                     .accessibilityLabel(option.title)
                     .accessibilityHint(option.explanation ?? "")
+                    .accessibilityIdentifier("chat.needs.approval.option.\(option.id)")
             }
         }
         // motion: cause → effect — the tapped option shows its spinner while the others dim.

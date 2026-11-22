@@ -26,8 +26,7 @@ import TogoMosh
     let agentLibrary: AgentLibrary
     /// Nil under unit and UI tests and in a process without the app group.
     let push: AppPush?
-    /// Where views keep `@AppStorage` settings: the UI tests' own suite under `-ui-fakes`, so
-    /// a choice one test makes never reaches the next.
+    /// Where views keep `@AppStorage` settings. UI test launches use their own defaults suite.
     @ObservationIgnored var appStorage: UserDefaults = .standard
     /// The store of the window that last became active. Links and notification taps open there.
     private(set) var activeStore: AppStore?
@@ -41,6 +40,7 @@ import TogoMosh
     #if DEBUG
     @ObservationIgnored private var uiTestMachines: UITestMachines?
     @ObservationIgnored private var liveDemo: LiveDemo?
+    @ObservationIgnored private var prepareE2EHost: (@MainActor () async -> Void)?
     #endif
 
     private static let deviceIDDefault = "sync.deviceID"
@@ -48,19 +48,24 @@ import TogoMosh
     /// Under unit tests the app host must not reach the keychain's machines or iCloud, so
     /// `isolated` keeps every record in memory.
     init(isolated: Bool) {
-        if !isolated { appUpdates = .live() }
         #if DEBUG
-        // The native end-to-end tests sign in on a simulator with no passcode or face.
-        let secrets: any SecretStore = E2EHost.enabled ? E2EHost.PlainSecrets() : KeychainSecretStore()
-        let biometrics = E2EHost.enabled ? BiometricSession(evaluator: E2EHost.Evaluator()) : BiometricSession.app
+        let e2e = E2EHost.enabled
+        let secrets: any SecretStore = e2e ? MemorySecretStore() : KeychainSecretStore()
+        let biometrics = e2e ? BiometricSession(evaluator: E2EHost.Evaluator()) : BiometricSession.app
         #else
         let secrets = KeychainSecretStore()
         let biometrics = BiometricSession.app
         #endif
+        if !isolated { appUpdates = .live() }
         let keys = KeychainKeyStore(secrets: secrets, biometrics: biometrics)
         let support = URL.applicationSupportDirectory
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        let hostKeys = FileHostKeyStore(url: support.appending(path: "known_hosts.json"))
+        let savedHostKeys = FileHostKeyStore(url: support.appending(path: "known_hosts.json"))
+        #if DEBUG
+        let hostKeys: any HostKeyStore = e2e ? E2EHost.Pins() : savedHostKeys
+        #else
+        let hostKeys = savedHostKeys
+        #endif
         let mosh = TransportFactory(kind: .mosh, unavailableReason: TransportFactory.moshUnavailableReason) { request in
             try await MoshFactory.make(
                 connection: request.connection, profile: request.profile, argv: request.argv,
@@ -73,7 +78,7 @@ import TogoMosh
         )
         connectionEnvironment.attemptObserver = ConnectionProgress.shared.report
         let env = connectionEnvironment
-        let deviceID = Self.deviceID()
+        let deviceID = isolated ? UUID().uuidString : Self.deviceID()
         let signedIn = SignedInConnections()
         let helpers = HelperChannels(env: env)
         // Each store listens to its own backend: a backend's change stream has one consumer.
@@ -196,15 +201,17 @@ import TogoMosh
             prompter: { [weak services] in services?.userPrompter($0) }
         )
         self.machineTools = machineTools
-        helperUpdates = HelperUpdates(
-            helperPath: { [weak services] in services?.hostRecord($0)?.helperPath },
-            run: { [weak services] id, command, timeout in
-                guard let record = await services?.hostRecord(id) else { throw LiveServiceError.unknownMachine }
-                let connection = try await helpers.connection(for: record)
-                do { return try await connection.run(command, timeout: timeout) }
-                catch { throw HelperUpdateCommandInterrupted(error) }
-            }
-        )
+        if !isolated {
+            helperUpdates = HelperUpdates(
+                helperPath: { [weak services] in services?.hostRecord($0)?.helperPath },
+                run: { [weak services] id, command, timeout in
+                    guard let record = await services?.hostRecord(id) else { throw LiveServiceError.unknownMachine }
+                    let connection = try await helpers.connection(for: record)
+                    do { return try await connection.run(command, timeout: timeout) }
+                    catch { throw HelperUpdateCommandInterrupted(error) }
+                }
+            )
+        }
         LinkCenter.shared.tunnel = LiveCallbackTunnel(
             helpers: helpers, records: { [weak services] in services?.hostRecord($0) }, review: review
         )
@@ -221,7 +228,10 @@ import TogoMosh
             try await machineTools?.call(hostID) { try await $0.openOnMac(url: link) }
         }
         services.beforeDroppingHelpers = { [weak review] in await review?.settle() }
-        tutorial = TutorialModel()
+        #if DEBUG
+        if e2e { appStorage = UITestLaunch.current.defaults() }
+        #endif
+        tutorial = TutorialModel(defaults: appStorage)
         onboarding = LiveOnboardingServices(keys: keys, secrets: secrets, biometrics: biometrics, hostKeys: hostKeys)
         LinkCenter.shared.codeSender = LiveSignInCodeSender(
             tools: machineTools,
@@ -254,7 +264,11 @@ import TogoMosh
         }
         services.showLocalHosts()
         #if DEBUG
-        if E2EHost.enabled { Task { await E2EHost.seed(services: services, keys: keys, hostKeys: hostKeys) } }
+        if e2e {
+            helperUpdates = HelperUpdates(defaults: appStorage)
+            tutorial.skip()
+            prepareE2EHost = { await E2EHost.seed(services: services, keys: keys, hostKeys: hostKeys) }
+        }
         #endif
     }
 
@@ -377,10 +391,20 @@ import TogoMosh
         guard !started else { return }
         started = true
         if let live {
+            func startLive() {
+                Task {
+                    #if DEBUG
+                    let prepare = prepareE2EHost
+                    prepareE2EHost = nil
+                    await prepare?()
+                    #endif
+                    await live.start()
+                }
+            }
             if live.hostsLoaded {
-                PerfSignposts.app.afterInteractive { Task { await live.start() } }
+                PerfSignposts.app.afterInteractive { startLive() }
             } else {
-                Task { await live.start() }
+                startLive()
             }
             let library = agentLibrary
             PerfSignposts.app.afterInteractive {
@@ -392,7 +416,12 @@ import TogoMosh
                     }
                 }
             }
-            if !Self.isRunningTests {
+            #if DEBUG
+            let startShortcuts = !Self.isRunningTests && !E2EHost.enabled
+            #else
+            let startShortcuts = !Self.isRunningTests
+            #endif
+            if startShortcuts {
                 PerfSignposts.app.afterInteractive { ShortcutsFeed.start(services: live) }
             }
         }

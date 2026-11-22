@@ -102,6 +102,15 @@ struct RosterSection: View {
             progress: machine.reachability == .online ? nil : ConnectionProgress.shared.summary(for: machine.id),
             onWake: WakeCopy.showsButton(for: machine, enabled: wakeEnabled) ? { perform(.wake(machine.id)) } : nil
         )
+        .accessibilityIdentifier("roster.machine.status.\(machine.id).\(connectionStatus)")
+    }
+
+    private var connectionStatus: String {
+        switch machine.reachability {
+        case .online: "connected"
+        case .connecting, .waking: "connecting"
+        default: "offline"
+        }
     }
 
     private var caption: String? {
@@ -229,6 +238,7 @@ struct RosterSection: View {
             RosterLine(line: line, stale: stale, connecting: connecting, selected: selected == id)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("roster.session.\(id.hostID).\(id.sessionID)")
         .hoverEffect(.highlight)
         .listRowBackground(lineBackground(id))
         .listRowSeparator(selected == id ? .hidden : .automatic)

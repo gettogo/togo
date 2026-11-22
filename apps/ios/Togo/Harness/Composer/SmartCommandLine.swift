@@ -276,6 +276,7 @@ struct SmartCommandLine: View {
         .disabled(!stops && !model.canSend)
         .opacity(stops || model.canSend ? 1 : 0.35)
         .accessibilityLabel(stops ? ComposerCopy.interrupt : (model.working ? ComposerCopy.queue : ComposerCopy.send))
+        .accessibilityIdentifier(stops ? "composer.interrupt" : "composer.send")
         // motion: state change — the button dims or lights as sending becomes possible.
         .motion(.respond, value: stops || model.canSend)
     }

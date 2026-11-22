@@ -52,7 +52,9 @@ struct WindowRoot: View {
             store: store, terminals: composition.terminals, onboarding: composition.onboarding,
             tutorial: composition.tutorial
         )
-        .onChange(of: WindowRestoration(store), initial: true) { _, value in saved = value.data }
+        .onChange(of: WindowRestoration(store), initial: true) { _, value in
+            if restoresWindow { saved = value.data }
+        }
         // Whichever window last put a tab on screen shows its terminal.
         .onChange(of: store.workspace.selected) { _, id in show(id) }
         .onChange(of: store.workspace.secondary) { _, id in show(id) }
@@ -63,7 +65,7 @@ struct WindowRoot: View {
 
     private func makeStore() {
         guard store == nil else { return }
-        let restoring = WindowRestoration(data: saved)
+        let restoring = restoresWindow ? WindowRestoration(data: saved) : nil
         let made = composition.makeStore(window: window, restoring: restoring)
         if restoring == nil, let opening {
             made.open(hostID: opening.hostID, sessionID: opening.sessionID)
@@ -73,6 +75,14 @@ struct WindowRoot: View {
         store = made
         // The phase may have turned active before the store existed.
         if scenePhase == .active { composition.activate(window) }
+    }
+
+    private var restoresWindow: Bool {
+        #if DEBUG
+        !E2EHost.enabled
+        #else
+        true
+        #endif
     }
 
     private func show(_ id: TabID?) {

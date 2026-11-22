@@ -50,6 +50,7 @@ import UIKit
         isMultipleTouchEnabled = false
         isAccessibilityElement = true
         accessibilityLabel = "Terminal keys"
+        accessibilityIdentifier = "terminal.keys"
         accessibilityHint = "Double tap for more keys. Swipe up or down to move the cursor."
         accessibilityTraits = [.button, .adjustable]
         accessibilityCustomActions = [

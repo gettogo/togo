@@ -52,6 +52,7 @@ struct WorkLine: View {
             .buttonStyle(.plain)
             .disabled(steps.isEmpty)
             .accessibilityLabel(spoken.map { Text(verbatim: $0) } ?? Text(verbatim: ChatCopy.workLine(summary, now: .now)))
+            .accessibilityIdentifier("chat.work")
             .accessibilityActions {
                 if let showInTerminal {
                     Button(ChatCopy.showInTerminal, action: showInTerminal)
@@ -228,11 +229,17 @@ private struct StepList: View {
                         StepRow(step: step)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(stepIdentifier(step))
                     // motion: state change — a new step fades into place with the rest of the turn.
                     .transition(Motion.arrive(reduce: reduceMotion))
                 }
             }
         }
+    }
+
+    private func stepIdentifier(_ step: HarnessItem) -> String {
+        if case .tool = step.body { return "chat.tool" }
+        return "chat.step"
     }
 }
 

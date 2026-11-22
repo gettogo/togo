@@ -113,7 +113,7 @@ func (r *Rig) setupAPI() {
 // stopAPI is the agent's process ending: its server goes with it. The
 // server of a 2.x session is the helper's to stop, and outlives it.
 func (r *Rig) stopAPI() {
-	if s := r.API(); s != nil && s.v2 == nil {
+	if s := r.API(); s != nil && !s.IsV2() {
 		s.Stop()
 	}
 	r.exitCodex()
@@ -122,7 +122,7 @@ func (r *Rig) stopAPI() {
 // relaunchAPI is the agent started again by the app: a new launch, so a
 // new port and password, and a server whose stream starts from now.
 func (r *Rig) relaunchAPI() {
-	if s := r.API(); s != nil && s.v2 != nil {
+	if s := r.API(); s != nil && s.IsV2() {
 		// The launch asks the engine again: it stops the old server and
 		// starts one on a new port and password.
 		r.launchAPI2(r.Engine)
