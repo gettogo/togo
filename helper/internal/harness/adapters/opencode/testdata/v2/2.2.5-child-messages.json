@@ -1,0 +1,158 @@
+{
+  "data": [
+    {
+      "id": "msg_2018ad3bb001230nf42Mx0JCpq",
+      "time": {
+        "created": 1795322205115
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    },
+    {
+      "id": "msg_2018ac6a8001UiH2X8aqENbCnE",
+      "time": {
+        "created": 1795322201770,
+        "streamed": 1795322205103,
+        "completed": 1795322205112
+      },
+      "type": "assistant",
+      "agent": "general",
+      "model": {
+        "id": "thinkingmachines/inkling-2-mini",
+        "providerID": "openrouter"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "The file contains \"hello\". The user wants just that word.",
+          "native": {
+            "reasoningField": "reasoning",
+            "reasoningDetails": [
+              {
+                "type": "reasoning.text",
+                "text": "The file contains \"hello\". The user wants just that word.",
+                "format": "unknown",
+                "index": 0
+              }
+            ]
+          },
+          "time": {
+            "created": 1795322205080,
+            "completed": 1795322205101
+          }
+        },
+        {
+          "type": "text",
+          "text": "hello"
+        }
+      ],
+      "snapshot": {
+        "start": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "end": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0.000181125,
+      "tokens": {
+        "input": 23,
+        "output": 5,
+        "reasoning": 17,
+        "cache": {
+          "read": 11520,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2018abcaf001t1TPpwFwftw38Y",
+      "time": {
+        "created": 1795322199217,
+        "streamed": 1795322201750,
+        "completed": 1795322201763
+      },
+      "type": "assistant",
+      "agent": "general",
+      "model": {
+        "id": "thinkingmachines/inkling-2-mini",
+        "providerID": "openrouter"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "The user asks me to read a file and report the one word in it. Let me read it.",
+          "native": {
+            "reasoningField": "reasoning",
+            "reasoningDetails": [
+              {
+                "type": "reasoning.text",
+                "text": "The user asks me to read a file and report the one word in it. Let me read it.",
+                "format": "unknown",
+                "index": 0
+              }
+            ]
+          },
+          "time": {
+            "created": 1795322201490,
+            "completed": 1795322201748
+          }
+        },
+        {
+          "type": "tool",
+          "id": "call_fed3d7f5ef7445c68bd06db2",
+          "name": "read",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "path": "note.txt"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Read file note.txt, lines 1-1\n1: hello"
+              }
+            ],
+            "metadata": {
+              "truncated": false
+            }
+          },
+          "time": {
+            "created": 1795322201681,
+            "ran": 1795322201749,
+            "completed": 1795322201755
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "end": "640ba63b141ba35b527fee65e78140148c8d0a5b",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0.00087645,
+      "tokens": {
+        "input": 11470,
+        "output": 30,
+        "reasoning": 24,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2018abca8002PtlQn710HH99Dt",
+      "time": {
+        "created": 1795322199213
+      },
+      "text": "You are a subagent spawned by another session.\nRead the file \"note.txt\" (located in the current working directory: /home/user/proj). Report back exactly the one word contained in that file — just that word, nothing else, no extra commentary.",
+      "type": "user"
+    }
+  ],
+  "cursor": {
+    "previous": "eyJpZCI6Im1zZ18yMDE4YWQzYmIwMDEyMzBuZjQyTXgwSkNwcSIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6InByZXZpb3VzIn0",
+    "next": "eyJpZCI6Im1zZ18yMDE4YWJjYTgwMDJQdGxRbjcxMEhIOTlEdCIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6Im5leHQifQ"
+  }
+}

@@ -97,10 +97,6 @@ func TestOpenCode2RestartKeepsTurnsAndSubagents(t *testing.T) {
 	t.Parallel()
 	s := oc2Start(t, 62, nil, sessiongen.Turn{Say: 40, Tools: 1}, sessiongen.Turn{Say: 30, Agents: &sessiongen.Batch{Size: 2, Steps: 1}})
 	live := support.SettleUntil(s.r, 2)
-	// The subagents' turns are counted apart: the recorded sessions of the
-	// generator give a subagent no prompt, so the stream names its turn
-	// after the execution and the past after its first message, and a
-	// chat that saw both holds both.
 	count := func(st enginetest.State) (turns, agents, inChild, childTurns int, working bool) {
 		for _, it := range latestByID(st) {
 			switch {
@@ -116,14 +112,14 @@ func TestOpenCode2RestartKeepsTurnsAndSubagents(t *testing.T) {
 		}
 		return turns, agents, inChild, childTurns, st.Mission.Summary.Working
 	}
-	t1, a1, c1, _, _ := count(live)
-	if t1 != 2 || a1 != 2 || c1 == 0 {
+	t1, a1, c1, k1, _ := count(live)
+	if t1 != 2 || a1 != 2 || c1 == 0 || k1 != a1 {
 		t.Fatalf("before the restart: %d turns, %d subagents, %d subagent items", t1, a1, c1)
 	}
 	s.r.Restart()
 	after := support.SettleUntil(s.r, 2)
 	t2, a2, c2, k2, working := count(after)
-	if t2 != t1 || a2 != a1 || c2 != c1 || k2 != a1 || working {
+	if t2 != t1 || a2 != a1 || c2 != c1 || k2 != k1 || working {
 		t.Fatalf("after the restart: %d turns, %d subagents, %d subagent items, %d subagent turns, working %v; before: %d, %d, %d", t2, a2, c2, k2, working, t1, a1, c1)
 	}
 	for _, it := range latestByID(after) {

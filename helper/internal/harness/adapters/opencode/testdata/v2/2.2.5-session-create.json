@@ -1,0 +1,23 @@
+{
+  "data": {
+    "id": "ses_dfe75890affeSjUmKQbLI1s6E7",
+    "projectID": "global",
+    "cost": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "time": {
+      "created": 1795322181441,
+      "updated": 1795322181441
+    },
+    "location": {
+      "directory": "/home/user/proj"
+    }
+  }
+}

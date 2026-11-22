@@ -102,15 +102,12 @@ func (e *Events2) pastBegin(sess, id string, at time.Time) (string, []harness.It
 	return id, []harness.Item{e.turnItem(id, tu, nil)}
 }
 
-// pastEnd closes the running turn of a session at an idle marker.
-func (e *Events2) pastEnd(sess, outcome string, at time.Time) []harness.Item {
+// pastEnd closes the running turn of a session at an idle marker, and the
+// session's agent when it is a subagent still shown as running. The marker
+// says how the execution ended (recorded: succeeded, interrupted). An
+// interrupted turn says so, as the stream's end of it does.
+func (e *Events2) pastEnd(sess, marker, outcome string, at time.Time) ([]harness.Item, []harness.Op) {
 	p := e.pastOf(sess)
-	tu := e.turns[p.turn]
-	if tu == nil {
-		return nil
-	}
-	id := p.turn
-	p.turn = ""
 	state := harness.StateOK
 	switch outcome {
 	case "failed":
@@ -118,13 +115,32 @@ func (e *Events2) pastEnd(sess, outcome string, at time.Time) []harness.Item {
 	case "interrupted":
 		state = harness.StateInterrupted
 	}
-	tu.state = state
-	delete(e.turns, id)
-	delete(e.turnOf, sess)
-	if sess == e.main {
-		e.state["working"], e.state["idle"] = "false", "true"
+	var items []harness.Item
+	var ops []harness.Op
+	if tu := e.turns[p.turn]; tu != nil {
+		id := p.turn
+		p.turn = ""
+		tu.state = state
+		delete(e.turns, id)
+		delete(e.turnOf, sess)
+		if sess == e.main {
+			e.state["working"], e.state["idle"] = "false", "true"
+		}
+		items = append(e.flushTexts(sess), e.turnItem(id, tu, ptr(at)))
+		if state == harness.StateInterrupted {
+			items = append(items, e.notice("interrupted-"+marker, id, sess, at, "info", harness.NoticeInterrupted, "Interrupted"))
+		}
 	}
-	return append(e.flushTexts(sess), e.turnItem(id, tu, ptr(at)))
+	if c := e.children[sess]; c != nil && c.agent.Agent != nil && c.agent.Agent.State == harness.StateRunning {
+		x := c.agent
+		body := *x.Agent
+		body.State, body.Ended = state, ptr(at)
+		x.Agent = &body
+		c.agent = x
+		items = append(items, x)
+		ops = append(ops, agentRow(x))
+	}
+	return items, ops
 }
 
 // pastMessage maps one message of the conversation's past, or of a child
@@ -152,7 +168,7 @@ func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item,
 	p.last = at
 	switch m.Type {
 	case "idle":
-		return e.pastEnd(conv, m.Outcome, at), nil
+		return e.pastEnd(conv, m.ID, m.Outcome, at)
 	case "user":
 		id, items := e.pastBegin(conv, "turn-"+m.ID, at)
 		if m.Text == "" {
@@ -176,12 +192,14 @@ func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item,
 				} else {
 					texts++
 				}
-				if c.Text == "" {
-					continue
-				}
 				partial := making && c.Time.Completed == 0
 				if partial {
+					// Kept even when empty (a part just opened): the stream's
+					// deltas of it apply to it.
 					e.texts[tid] = &part{kind: kind, turn: id, sess: conv, text: c.Text, start: at}
+				}
+				if c.Text == "" {
+					continue
 				}
 				items = append(items, textItem(tid, id, parent, kind, at, c.Text, partial))
 			case "tool":
