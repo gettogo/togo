@@ -118,7 +118,7 @@ func (f File) Watch(ctx context.Context, s harness.SourceSpec, env harness.Env, 
 			return err
 		}
 		t := &tail{path: p, name: s.Name, header: fs.Header, replay: true, lines: lines}
-		return pollLoop(ctx, func() error { return t.poll(emit) })
+		return pollWatch(ctx, pacedTargets(func() []string { return fileTargets(p) }, tuningOf(ctx).glob, tuningOf(ctx).scanned, nil), func(bool) error { return t.poll(emit) })
 	}
 	if fs.Exclusive {
 		return watchGlobExclusive(ctx, s.Name, fs.Glob, fs.Header, env, emit)
@@ -126,19 +126,10 @@ func (f File) Watch(ctx context.Context, s harness.SourceSpec, env harness.Env, 
 	return watchGlob(ctx, s.Name, fs.Glob, fs.Header, fs.Whole, env, emit)
 }
 
+// pollLoop runs step every PollEvery until ctx ends, with no change
+// notification (a source with nothing to watch).
 func pollLoop(ctx context.Context, step func() error) error {
-	tick := time.NewTicker(PollEvery)
-	defer tick.Stop()
-	for {
-		if err := step(); err != nil {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
-		}
-	}
+	return pollWatch(ctx, nil, func(bool) error { return step() })
 }
 
 // watchGlob tails the newest match from its start, then any match that
@@ -158,9 +149,17 @@ func watchGlob(ctx context.Context, name, pattern, header string, whole bool, en
 	}
 	tails := map[string]*tail{}
 	var lastGlob time.Time
-	every := globEvery
-	return pollLoop(ctx, func() error {
-		if time.Since(lastGlob) >= every || len(tails) == 0 {
+	every := tuningOf(ctx).glob
+	tu := tuningOf(ctx)
+	targets := pacedTargets(func() []string { return globTargets(pattern, env) }, every, tu.scanned, func() []string {
+		out := make([]string, 0, len(tails))
+		for p := range tails {
+			out = append(out, p)
+		}
+		return out
+	})
+	return pollWatch(ctx, targets, func(structural bool) error {
+		if structural || time.Since(lastGlob) >= every || len(tails) == 0 {
 			lastGlob = time.Now()
 			ms, err := globConfined(pattern, env)
 			if err != nil {
@@ -322,7 +321,17 @@ func lineRecord(b []byte) json.RawMessage {
 func watchWhole(ctx context.Context, name string, fs spec.File, format string, env harness.Env, emit func(harness.Record)) error {
 	var last time.Time
 	var lastSize int64 = -1
-	return pollLoop(ctx, func() error {
+	tu := tuningOf(ctx)
+	targets := pacedTargets(func() []string {
+		if fs.Glob != "" {
+			return globTargets(fs.Glob, env)
+		}
+		if p, err := Confine(fs.Path, env); err == nil {
+			return fileTargets(p)
+		}
+		return nil
+	}, tu.glob, tu.scanned, nil)
+	return pollWatch(ctx, targets, func(bool) error {
 		var p string
 		if fs.Glob != "" {
 			ms, err := globConfined(fs.Glob, env)

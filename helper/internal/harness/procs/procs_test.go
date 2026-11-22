@@ -28,28 +28,48 @@ func TestParseLsof(t *testing.T) {
 	}
 }
 
-// This test process holds a file open: Holders must name it, and name
-// nobody for a file nothing holds.
-func TestHoldersFindsThisProcess(t *testing.T) {
+// Another process holds a file open: Holders must name it, and name
+// nobody for a file nothing holds. This process holds both files too (the
+// helper's own file watch does the same on macOS): it is never a holder.
+func TestHoldersNamesOtherProcessesNotItself(t *testing.T) {
 	dir := t.TempDir()
-	held, idle := filepath.Join(dir, "held.jsonl"), filepath.Join(dir, "idle.jsonl")
-	f, err := os.OpenFile(held, os.O_CREATE|os.O_WRONLY, 0o600)
+	held, idle, own := filepath.Join(dir, "held.jsonl"), filepath.Join(dir, "idle.jsonl"), filepath.Join(dir, "own.jsonl")
+	f, err := os.OpenFile(held, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
+	mine, err := os.OpenFile(own, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mine.Close()
 	if err := os.WriteFile(idle, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Holders(context.Background(), []string{held, idle})
+	// held is also open in a child process, as an agent would have it.
+	child := exec.Command("sleep", "30")
+	child.Stdin = f
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = child.Process.Kill(); _, _ = child.Process.Wait() }()
+	got, err := Holders(context.Background(), []string{held, idle, own})
 	if err != nil {
 		t.Skipf("no way to list open files here: %v", err)
 	}
-	if !slices.Contains(got[held], os.Getpid()) {
-		t.Fatalf("held: %v", got)
+	if !slices.Contains(got[held], child.Process.Pid) || slices.Contains(got[held], os.Getpid()) {
+		t.Fatalf("held: %v (child %d, self %d)", got, child.Process.Pid, os.Getpid())
 	}
-	if len(got[idle]) != 0 {
-		t.Fatalf("idle: %v", got)
+	if len(got[idle]) != 0 || len(got[own]) != 0 {
+		t.Fatalf("idle or own: %v", got)
+	}
+}
+
+func TestWithoutPID(t *testing.T) {
+	got := withoutPID(map[string][]int{"/a": {1, 2}, "/b": {2}}, 2)
+	if !slices.Equal(got["/a"], []int{1}) || len(got["/b"]) != 0 {
+		t.Fatalf("got %v", got)
 	}
 }
 
