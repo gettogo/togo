@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/tmux"
@@ -70,7 +71,7 @@ func typedInto(t *testing.T, c *tmux.Client, name string) string {
 
 func inMode(t *testing.T, c *tmux.Client, name string) bool {
 	t.Helper()
-	return wheelTmux(t, c, "display-message", "-p", "-t", "="+name+":", "#{pane_in_mode}") == "1"
+	return wheelTmux(t, c, "display-message", "-p", "-t", "="+name+":", "#{pane_in_mode}") != "0"
 }
 
 // checkScrollExit types the exit sequence and text in one write, as the
@@ -110,6 +111,42 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 		typed(keys + " scrolled back")
 		typed(keys + " live")
 	}
+	// Copy mode entered over view-mode, which shows what run-shell printed:
+	// the pane is two modes deep and both must go.
+	wheelTmux(t, c, "run-shell", "-t", "="+name+":", "echo output")
+	wheelTmux(t, c, "copy-mode", "-t", "="+name+":")
+	if got := wheelTmux(t, c, "display-message", "-p", "-t", "="+name+":", "#{pane_in_mode}"); got != "2" {
+		t.Fatalf("pane is %s modes deep, want 2", got)
+	}
+	typed("two modes deep")
+
+	// The first byte of the key arrives alone, as a connection may deliver it.
+	if v := wheelTmux(t, c, "display-message", "-p", "#{version}"); session.TmuxAtLeast(v, 3, 4) {
+		for _, scrolled := range []bool{true, false} {
+			if scrolled {
+				wheelTmux(t, c, "copy-mode", "-t", "="+name+":")
+			}
+			before, _ := os.ReadFile(file)
+			all := append([]byte(session.ScrollbackExit), text...)
+			if _, err := term.Write(all[:1]); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(50 * time.Millisecond) // the gap is what is tested, not a wait
+			if _, err := term.Write(all[1:]); err != nil {
+				t.Fatal(err)
+			}
+			var got []byte
+			waitFor(t, func() bool {
+				now, _ := os.ReadFile(file)
+				got = now[len(before):]
+				return len(got) >= len(text)
+			}, "split key: text reached the program")
+			if !bytes.Equal(got, text) || inMode(t, c, name) {
+				t.Fatalf("split key (scrolled back %v): program received %q, in a mode %v", scrolled, got, inMode(t, c, name))
+			}
+		}
+	}
+
 	wheelTmux(t, c, "copy-mode", "-t", "="+name+":")
 	client := wheelTmux(t, c, "list-clients", "-F", "#{client_name}")
 	wheelTmux(t, c, "switch-client", "-c", client, "-T", "prefix")
@@ -162,6 +199,12 @@ func TestPhoneAttachOffersScrollbackExitOnlyWhenEveryBindingIsThere(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !session.TmuxAtLeast(wheelTmux(t, s.Tmux, "display-message", "-p", "#{version}"), 3, 4) {
+		if a.ScrollbackExit != "" {
+			t.Fatalf("offered %q on a tmux older than 3.4", a.ScrollbackExit)
+		}
+		return
+	}
 	if a.ScrollbackExit != session.ScrollbackExit {
 		t.Fatalf("ScrollbackExit = %q after KeepServer, want %q", a.ScrollbackExit, session.ScrollbackExit)
 	}
@@ -183,5 +226,16 @@ func TestPhoneAttachOffersScrollbackExitOnlyWhenEveryBindingIsThere(t *testing.T
 	wheelTmux(t, s.Tmux, "set-option", "-s", "user-keys[900]", "\x1b[7768~")
 	if a, _ = s.PhoneAttach(ctx, got.ID); a.ScrollbackExit != "" {
 		t.Error("offered while the key is set to another sequence")
+	}
+}
+
+func TestTmuxAtLeast(t *testing.T) {
+	for v, want := range map[string]bool{
+		"3.4": true, "3.6a": true, "next-3.7": true, "4.0": true,
+		"3.3a": false, "3.2": false, "2.9": false, "": false, "master": false,
+	} {
+		if got := session.TmuxAtLeast(v, 3, 4); got != want {
+			t.Errorf("TmuxAtLeast(%q, 3, 4) = %v, want %v", v, got, want)
+		}
 	}
 }

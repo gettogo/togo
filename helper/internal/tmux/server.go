@@ -103,43 +103,45 @@ func (c *Client) BindKeys(ctx context.Context, bindings []KeyBinding) error {
 	return err
 }
 
-// UserKeyBound reports whether the running server has user key number n set
-// to seq and a binding for it in every one of tables. It is false, with a
-// nil error, when no server is running or when the server's tmux does not
-// know user keys. It never starts a server.
-func (c *Client) UserKeyBound(ctx context.Context, n int, seq string, tables []string) (bool, error) {
+// UserKey reports the running server's tmux version and whether it has
+// user key number n set to seq with a binding for it in every one of
+// tables. With no server running the version is "" and bound is false,
+// with a nil error. It never starts a server.
+func (c *Client) UserKey(ctx context.Context, n int, seq string, tables []string) (version string, bound bool, err error) {
 	key := "User" + strconv.Itoa(n)
-	args := []string{"show-options", "-sv", "user-keys[" + strconv.Itoa(n) + "]"}
+	args := []string{"display-message", "-p", "#{version}", ";", "show-options", "-sv", "user-keys[" + strconv.Itoa(n) + "]"}
 	for _, t := range tables {
 		args = append(args, ";", "list-keys", "-T", t)
 	}
 	out, err := c.run(ctx, args...)
 	if errors.Is(err, errNoServer) {
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	lines := strings.Split(out, "\n")
-	if strings.TrimRight(lines[0], "\r") != seq {
-		return false, nil
+	version = strings.TrimSpace(lines[0])
+	// An unset key prints no line at all, so the next line is a binding.
+	if len(lines) < 2 || strings.TrimRight(lines[1], "\r") != seq {
+		return version, false, nil
 	}
-	bound := map[string]bool{}
-	for _, l := range lines[1:] {
+	has := map[string]bool{}
+	for _, l := range lines[2:] {
 		f := strings.Fields(l)
 		for i := 0; i+2 < len(f); i++ {
 			if f[i] == "-T" {
 				if f[i+2] == key {
-					bound[f[i+1]] = true
+					has[f[i+1]] = true
 				}
 				break
 			}
 		}
 	}
 	for _, t := range tables {
-		if !bound[t] {
-			return false, nil
+		if !has[t] {
+			return version, false, nil
 		}
 	}
-	return true, nil
+	return version, true, nil
 }

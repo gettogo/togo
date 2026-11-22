@@ -105,20 +105,24 @@ const scrollExitUserKey = 900
 var scrollExitTables = []string{"root", "copy-mode", "copy-mode-vi", "prefix"}
 
 // scrollExitBindings returns one binding per key table for the scroll-back
-// exit key. In both copy-mode tables it leaves the mode. In the root table
-// it does nothing, so the key is harmless when the pane is not scrolled
-// back. The prefix table needs it too: with the prefix key pending tmux
-// looks the key up there, finds nothing, and would then eat the next byte.
+// exit key. Everywhere it runs copy-mode -q, which leaves every mode the
+// pane is in: a pane can be several modes deep (copy mode entered over
+// view-mode, which shows the output of run-shell), and one cancel would
+// leave only the top one. The root table needs it for the modes that use
+// that table (the clock), and does nothing for a pane in no mode, so the
+// key is harmless when the pane is not scrolled back. The prefix table
+// needs it too: with the prefix key pending tmux looks the key up there,
+// finds nothing, and would then eat the next byte.
 //
 // Only if-shell -F and plain commands are used, so the text parses on tmux
 // 3.2.
 func scrollExitBindings() []tmux.KeyBinding {
 	key := fmt.Sprintf("User%d", scrollExitUserKey)
 	return []tmux.KeyBinding{
-		{Table: "root", Key: key, Cmd: `if-shell -F 0 "display-message unused"`},
-		{Table: "copy-mode", Key: key, Cmd: "send-keys -X cancel"},
-		{Table: "copy-mode-vi", Key: key, Cmd: "send-keys -X cancel"},
-		{Table: "prefix", Key: key, Cmd: `if-shell -F "#{pane_in_mode}" "send-keys -X cancel"`},
+		{Table: "root", Key: key, Cmd: `if-shell -F "#{pane_in_mode}" "copy-mode -q"`},
+		{Table: "copy-mode", Key: key, Cmd: "copy-mode -q"},
+		{Table: "copy-mode-vi", Key: key, Cmd: "copy-mode -q"},
+		{Table: "prefix", Key: key, Cmd: `if-shell -F "#{pane_in_mode}" "copy-mode -q"`},
 	}
 }
 
@@ -134,16 +138,31 @@ func scrollExitConf() string {
 // has the key and all its bindings, and "" otherwise. A client that was
 // told the sequence writes it into the terminal, so it must never be told
 // while a binding is missing: the bytes would reach the agent as input.
+//
+// It is also "" on tmux older than 3.4. tmux 3.2 does not put a key back
+// together when its first byte arrives alone, as a connection may deliver
+// it: the Escape and the rest then reach the program, and an Escape
+// interrupts an agent. 3.4 is the oldest version the tests run this on.
 func (s *Service) scrollbackExit(ctx context.Context) string {
-	ok, err := s.Tmux.UserKeyBound(ctx, scrollExitUserKey, ScrollbackExit, scrollExitTables)
+	version, ok, err := s.Tmux.UserKey(ctx, scrollExitUserKey, ScrollbackExit, scrollExitTables)
 	if err != nil {
 		s.logf("tmux scroll-back exit key: %v", err)
 		return ""
 	}
-	if !ok {
+	if !ok || !tmuxAtLeast(version, 3, 4) {
 		return ""
 	}
 	return ScrollbackExit
+}
+
+// tmuxAtLeast reports whether a tmux version string ("3.4", "3.6a",
+// "next-3.7") is major.minor or newer. A string it cannot read is not.
+func tmuxAtLeast(version string, major, minor int) bool {
+	var a, b int
+	if n, _ := fmt.Sscanf(strings.TrimPrefix(version, "next-"), "%d.%d", &a, &b); n != 2 {
+		return false
+	}
+	return a > major || (a == major && b >= minor)
 }
 
 // KeepServer applies exit-empty off and the mouse bindings to a togo tmux

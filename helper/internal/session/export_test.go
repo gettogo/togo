@@ -22,3 +22,5 @@ const (
 var ScrollExitTables = scrollExitTables
 
 const ScrollExitKey = "User900"
+
+var TmuxAtLeast = tmuxAtLeast
