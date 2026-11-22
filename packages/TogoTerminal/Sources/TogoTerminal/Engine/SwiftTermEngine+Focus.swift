@@ -10,7 +10,6 @@ extension SwiftTermEngine {
             guard newValue != terminalView.acceptsFocus else { return }
             terminalView.acceptsFocus = newValue
             if !newValue {
-                remoteScrollbackPending = false
                 _ = terminalView.resignFirstResponder()
             } else if terminalView.wantsFocus, !terminalView.covered, !terminalView.keyboardDismissed {
                 terminalView.wantsFocus = false

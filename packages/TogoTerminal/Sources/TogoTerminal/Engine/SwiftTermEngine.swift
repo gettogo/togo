@@ -5,7 +5,7 @@ import UIKit
 /// places that touch SwiftTerm, so the 2.0 migration stays inside this folder.
 @MainActor public final class SwiftTermEngine: TerminalEngine {
     public var onInput: (Data) -> Void = { _ in }
-    public var onScrollbackInput: ((Data) -> Void)?
+    public var onScrollbackInput: ((Data, UInt64) -> Void)?
     public var onResize: ((cols: Int, rows: Int)) -> Void = { _ in }
     public private(set) var size: (cols: Int, rows: Int)
     public var onTitle: (String) -> Void = { _ in }
@@ -40,7 +40,8 @@ import UIKit
     private let bridge = DelegateBridge()
     private(set) var settings: TerminalSettings
     var scrollRouter = ScrollRouter()
-    var remoteScrollbackPending = false
+    var remoteScrollbackGeneration: UInt64 = 0
+    var remoteScrollbackPending: UInt64?
     var sendingMouse = false
     private var modifyKeys = ModifyKeysScanner()
 

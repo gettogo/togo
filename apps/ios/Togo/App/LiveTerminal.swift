@@ -50,7 +50,9 @@ import UIKit
                 if await !link.send(data) { await controller?.inputDropped() }
             },
             sendAfterScrollback: { [weak controller] data in
-                if await !link.send(data, exitingScrollback: true) { await controller?.inputDropped() }
+                let result = await link.sendAfterScrollback(data)
+                if result == .dropped { await controller?.inputDropped() }
+                return result == .sentWithMarker
             },
             resize: { cols, rows in await link.resize(cols: cols, rows: rows) }
         )

@@ -25,7 +25,10 @@ extension SwiftTermEngine {
     func reportMouse(button: Int, release: Bool = false, motion: Bool = false, at cell: GridCell) {
         // A wheel up or a left drag can put tmux in copy mode. Only actual input
         // afterwards should leave it. SwiftTerm delivers this mouse packet synchronously.
-        if button == 4 || (button == 0 && motion) { remoteScrollbackPending = true }
+        if button == 4 || (button == 0 && motion) {
+            remoteScrollbackGeneration &+= 1
+            remoteScrollbackPending = remoteScrollbackGeneration
+        }
         sendingMouse = true
         defer { sendingMouse = false }
         terminalView.sendMouseEvent(button: button, release: release, motion: motion, col: cell.col, row: cell.row)
@@ -37,11 +40,15 @@ extension SwiftTermEngine {
         guard !bytes.isEmpty else { return }
         let data = Data(bytes)
         // SwiftTerm's asynchronous clipboard reply uses its normal send path.
-        guard remoteScrollbackPending, !sendingMouse, !bytes.starts(with: Self.clipboardReply) else {
+        guard let generation = remoteScrollbackPending, let onScrollbackInput,
+              !sendingMouse, !bytes.starts(with: Self.clipboardReply) else {
             onInput(data)
             return
         }
-        remoteScrollbackPending = false
-        (onScrollbackInput ?? onInput)(data)
+        onScrollbackInput(data, generation)
+    }
+
+    public func scrollbackMarkerSent(_ generation: UInt64) {
+        if remoteScrollbackPending == generation { remoteScrollbackPending = nil }
     }
 }
