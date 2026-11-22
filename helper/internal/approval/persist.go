@@ -166,15 +166,13 @@ func (s *Store) load() []persistOf {
 func (s *Store) restore() {
 	kept := s.load()
 	s.mu.Lock()
-	now := s.cfg.Clock()
 	for _, p := range kept {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
 		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true}
 		s.entries[e.a.RequestID] = e
-		id := e.a.RequestID
-		time.AfterFunc(e.a.ExpiresAt.Sub(now), func() { s.expire(id) })
+		s.expireAfterLocked(e.a.RequestID, e, 0)
 		// Announced to the hub (its list, and the engine's on the
 		// session's start) without a write each.
 		s.pub.Publish(wire.EventApprovalOpen, e.a.SessionID, openEvent(e))

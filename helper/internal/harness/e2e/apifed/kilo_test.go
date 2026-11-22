@@ -22,6 +22,30 @@ func TestKiloAtLimit(t *testing.T) {
 	apiAtLimit(t, "kilo")
 }
 
+func TestKiloSendRecordedLate(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "kilo/capability/send.api")
+	apiLateRecord(t, "kilo")
+}
+
+func TestKiloSendDuringHistoryRead(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "kilo/capability/send.api", "kilo/lifecycle/resume")
+	apiRecordDuringHistory(t, "kilo")
+}
+
+func TestKiloSendPastNotTaken(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "kilo/capability/send.api", "kilo/lifecycle/resume")
+	apiPastNotTaken(t, "kilo")
+}
+
+func TestKiloSendCapDuringRead(t *testing.T) {
+	t.Parallel()
+	coverage.Covers(t, "generated", "kilo/capability/send.api", "kilo/lifecycle/resume")
+	apiCapDuringRead(t, "kilo")
+}
+
 func TestKiloNewAndResume(t *testing.T) {
 	t.Parallel()
 	coverage.Covers(t, "generated", "kilo/lifecycle/new_conversation", "kilo/lifecycle/resume",

@@ -95,13 +95,15 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	id := e.newID()
 	s.pendPhoneLocked(id, req.Text, images)
 	s.mu.Unlock()
+	// One clock for both waits below: together they never pass its cap.
+	var clock confirmClock
 	if viaAPI {
-		err = e.sendAPI(ctx, s, api, id, req.Text, req.Images)
+		err = e.sendAPI(ctx, s, api, id, req.Text, req.Images, &clock)
 	} else {
 		err = e.typePrompt(ctx, s, req.Text, req.Images)
 	}
 	if err == nil {
-		e.awaitMovedRecord(ctx, s, gen, id)
+		e.awaitMovedRecord(ctx, s, gen, id, &clock)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -170,7 +172,7 @@ var errNotTaken = &harness.FallbackError{Reason: "source", Detail: "The agent di
 // go in the one request. Where the adapter has a submit action, the first
 // request only fills the agent's input; the prompt counts as sent when the
 // agent's record of it (note id) arrives, not before.
-func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, id, text string, images []string) error {
+func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, id, text string, images []string, clock *confirmClock) error {
 	together := harness.Together(text, images)
 	raw, _ := json.Marshal(together)
 	if err := e.sendCall(ctx, s, "send", act, map[string]any{"text": together, "value": json.RawMessage(raw), "images": images}); err != nil {
@@ -183,8 +185,8 @@ func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, id, text
 	if err := e.sendCall(ctx, s, actionSubmit, submit, nil); err != nil {
 		return err
 	}
-	if !e.awaitRecord(ctx, s, id) {
-		e.cfg.Logf("harness: %s: the agent's record of a sent prompt did not arrive in %v", s.ad.Adapter.Adapter, recordWait)
+	if ok, waited := e.awaitRecord(ctx, s, id, clock); !ok {
+		e.cfg.Logf("harness: %s: the agent's record of a sent prompt did not arrive in %v", s.ad.Adapter.Adapter, waited.Round(time.Millisecond))
 		return errNotTaken
 	}
 	return nil
@@ -199,29 +201,6 @@ func (e *Engine) sendCall(ctx context.Context, s *sess, name string, act spec.Ac
 		return &harness.FallbackError{Reason: "source", Detail: res.Message}
 	}
 	return nil
-}
-
-// awaitRecord waits up to recordWait for the agent's record of the prompt
-// noted as id (a record with the prompt's own text, in whatever conversation
-// it lands in: the chat follows it there). It reports whether it came.
-func (e *Engine) awaitRecord(ctx context.Context, s *sess, id string) bool {
-	deadline := time.Now().Add(e.scaled(recordWait))
-	for {
-		s.mu.Lock()
-		got := s.matchedLocked(id)
-		s.mu.Unlock()
-		if got {
-			return true
-		}
-		if !time.Now().Before(deadline) {
-			return false
-		}
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(e.scaled(recordPoll)):
-		}
-	}
 }
 
 // asking is what holds a prompt back besides a running turn: a question
