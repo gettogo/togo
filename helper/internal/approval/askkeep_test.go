@@ -200,3 +200,70 @@ func TestRenewedLifetimeIgnoresTheEarlierTimer(t *testing.T) {
 		t.Fatalf("the earlier timer acted: checked %d, opened %d, closed %v", asked.Load(), opensOf(pub, a.RequestID), pub.closed())
 	}
 }
+
+// An answer that arrives just before the expiry and waits on the pane lock
+// while the expiry passes (a prompt being read, another answer typing) is
+// taken while its prompt is still shown.
+func TestAnswerWaitingOnThePaneLockAcrossItsExpiry(t *testing.T) {
+	clock := &stepClock{t: fixedClock()}
+	pub := &fakePub{}
+	st := New(Config{Tmux: &fakeTmux{screen: menu}, Pub: pub, Clock: clock.now, TTL: time.Hour})
+	p, _ := detect.Detect(menu)
+	const id = "s_aaaaaaaaaa"
+	st.PromptSeen(context.Background(), id, p)
+	a := st.Pending(id)[0]
+	clock.add(time.Hour - time.Millisecond)
+	mu := st.lockFor(id)
+	mu.Lock()
+	done := make(chan error, 1)
+	go func() { done <- st.Answer(context.Background(), a.RequestID, "approve", wire.ByPhone) }()
+	time.Sleep(100 * time.Millisecond)
+	clock.add(2 * time.Millisecond)
+	mu.Unlock()
+	if err := <-done; err != nil {
+		t.Fatalf("the shown prompt refused the answer that waited across its expiry: %v", err)
+	}
+	if got := pub.closed(); len(got) != 1 || got[0] != wire.ResolutionPhone {
+		t.Fatalf("closed %v, want [phone]", got)
+	}
+}
+
+// The renewal timer runs to the stored expiry, a whole second, not a full
+// TTL from the exact time: at 0.9 s past a second with a 1 s TTL, the
+// expiry is 0.1 s away, and every renewal on this standing clock is too.
+func TestRenewalTimerRunsToTheStoredExpiry(t *testing.T) {
+	at := fixedClock().Add(900 * time.Millisecond)
+	pub := &fakePub{}
+	st := New(Config{Tmux: &fakeTmux{}, Pub: pub, Clock: func() time.Time { return at }, TTL: time.Second})
+	a, _ := st.OpenAsk(context.Background(), wire.AskParams{Title: "Ship it?", Options: []string{"Yes"}})
+	if want := fixedClock().Add(time.Second); !a.ExpiresAt.Equal(want) {
+		t.Fatalf("expires at %v, want %v", a.ExpiresAt, want)
+	}
+	st.KeepOpen(a.RequestID, func() bool { return true })
+	time.Sleep(700 * time.Millisecond)
+	if n := opensOf(pub, a.RequestID); n < 3 {
+		t.Fatalf("opened %d times in 0.7 s, want the timer at each stored expiry (0.1 s)", n)
+	}
+}
+
+// Two renewals of one lifetime at once, the timer's and an answer's, renew
+// it once: one new expiry, one announcement.
+func TestTwoRenewalsOfOneLifetimeRenewOnce(t *testing.T) {
+	pub := &fakePub{}
+	st := New(Config{Tmux: &fakeTmux{}, Pub: pub, Clock: fixedClock, TTL: time.Hour})
+	a, _ := st.OpenAsk(context.Background(), wire.AskParams{Title: "Ship it?", Options: []string{"Yes"}})
+	var waiting atomic.Int32
+	release := make(chan struct{})
+	st.KeepOpen(a.RequestID, func() bool { waiting.Add(1); <-release; return true })
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() { defer wg.Done(); st.extend(a.RequestID) }()
+	}
+	eventually(t, "both renewals checking the question", func() bool { return waiting.Load() == 2 })
+	close(release)
+	wg.Wait()
+	if n := opensOf(pub, a.RequestID); n != 2 {
+		t.Fatalf("announced %d times, want the open and one renewal", n)
+	}
+}

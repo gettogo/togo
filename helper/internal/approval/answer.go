@@ -47,27 +47,24 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	}
 	s.mu.Lock()
 	e, ok := s.entries[requestID]
-	due := ok && s.dueLocked(e)
 	s.mu.Unlock()
 	if !ok {
 		return ErrUnknown
 	}
-	// Stamps are whole seconds and the timer runs from the exact time, so
-	// a request is past its expiry for up to a second before its timer
-	// renews it, and for as long as the renewal check takes. One the agent
-	// still waits on is renewed here, before the pane lock, which extend
-	// takes itself; one that is really gone closes as expired below.
-	if due {
+	unlockPane := s.lockAnswer(e)
+	// A request can be past its expiry before its timer has renewed it:
+	// the answer took s.mu first, or waited on the pane lock across the
+	// expiry, or came while the renewal checks the question or the screen.
+	// One the agent still waits on is renewed here, with both locks let go
+	// (extend takes them itself), once; one that is really gone closes as
+	// expired below.
+	if s.dueLocked(e) {
+		s.mu.Unlock()
+		unlockPane()
 		s.extend(requestID)
+		unlockPane = s.lockAnswer(e)
 	}
-	// Asks never touch a pane, so s.mu alone orders their answers.
-	if e.a.SessionID != nil && e.a.Source != wire.SourceAsk {
-		mu := s.lockFor(*e.a.SessionID)
-		mu.Lock()
-		defer mu.Unlock()
-	}
-
-	s.mu.Lock()
+	defer unlockPane()
 	if err := s.checkOpenLocked(e); err != nil {
 		s.mu.Unlock()
 		return err
@@ -105,6 +102,21 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	}
 	s.closeIfPending(e, by)
 	return nil
+}
+
+// lockAnswer takes the locks an answer to e holds: the pane's, which keeps
+// the screen check and the keys sent one step (asks never touch a pane, so
+// they take none), then s.mu. It returns with s.mu held and the function
+// that lets the pane lock go.
+func (s *Store) lockAnswer(e *entry) (unlockPane func()) {
+	unlockPane = func() {}
+	if e.a.SessionID != nil && e.a.Source != wire.SourceAsk {
+		mu := s.lockFor(*e.a.SessionID)
+		mu.Lock()
+		unlockPane = mu.Unlock
+	}
+	s.mu.Lock()
+	return unlockPane
 }
 
 // checkOpenLocked reports why e can no longer be answered, closing it as
