@@ -107,6 +107,9 @@ type Watcher struct {
 	// geometry reports the pane size and attached clients; nil skips the
 	// redraw check.
 	geometry func(context.Context, string) (string, error)
+	// clientInput reports when a client attached to the session last sent
+	// input; nil skips the check (see typing in busy.go).
+	clientInput func(context.Context, string) (time.Time, bool, error)
 	// settledGone checks the pane for an agent gone without a report: gone,
 	// in a pane that did not just start.
 	settledGone func(context.Context, string) (bool, error)
@@ -158,6 +161,9 @@ func New(cfg Config) (*Watcher, error) {
 	w.armed = cfg.Tmux.TapCommands
 	w.geometry = func(ctx context.Context, id string) (string, error) {
 		return cfg.Tmux.PaneGeometry(ctx, "="+id+":")
+	}
+	w.clientInput = func(ctx context.Context, id string) (time.Time, bool, error) {
+		return cfg.Tmux.ClientInput(ctx, "="+id+":")
 	}
 	w.agentGone = w.paneGone
 	w.settledGone = w.paneSettledGone

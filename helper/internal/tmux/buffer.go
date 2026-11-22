@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // PasteText puts text into the pane at target as one bracketed paste. The
@@ -94,4 +96,25 @@ func (c *Client) PaneGeometry(ctx context.Context, target string) (string, error
 		}
 	}
 	return "", fmt.Errorf("tmux: no active pane in %s", target)
+}
+
+// ClientInput returns when any client attached to the session at target
+// last sent input (a key, a paste), to the second, and false when no client
+// is attached. Typing at the desk and in the phone's terminal both arrive
+// this way; output the program draws does not move it.
+func (c *Client) ClientInput(ctx context.Context, target string) (time.Time, bool, error) {
+	out, err := c.run(ctx, "list-clients", "-t", target, "-F", "#{client_activity}")
+	if err != nil {
+		return time.Time{}, false, noSession(err)
+	}
+	var last int64
+	for line := range strings.SplitSeq(out, "\n") {
+		if n, err := strconv.ParseInt(strings.TrimSpace(line), 10, 64); err == nil && n > last {
+			last = n
+		}
+	}
+	if last == 0 {
+		return time.Time{}, false, nil
+	}
+	return time.Unix(last, 0), true, nil
 }

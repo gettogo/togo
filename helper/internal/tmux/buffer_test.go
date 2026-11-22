@@ -146,3 +146,17 @@ func TestPaneGeometry(t *testing.T) {
 		t.Fatalf("PaneGeometry of a missing session = %v, want ErrNoSession", err)
 	}
 }
+
+func TestClientInputWithoutClient(t *testing.T) {
+	c := tmuxtest.New(t)
+	ctx := context.Background()
+	if err := c.NewSession(ctx, tmux.NewSessionOpts{Name: "s_abcdefghij", Command: []string{"/bin/cat"}}); err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	if _, ok, err := c.ClientInput(ctx, "=s_abcdefghij:"); err != nil || ok {
+		t.Fatalf("ClientInput with no client = %v, %v, want none", ok, err)
+	}
+	if _, _, err := c.ClientInput(ctx, "=s_zzzzzzzzzz:"); !errors.Is(err, tmux.ErrNoSession) {
+		t.Fatalf("ClientInput of a missing session = %v, want ErrNoSession", err)
+	}
+}

@@ -23,6 +23,9 @@ import (
 //     the indicator is gone, even if redraws continue;
 //   - any other program is working only after startupGrace has passed
 //     since the tap attached and output has run for sustainedOutput;
+//   - for a program without an indicator, output soon after a client sent
+//     input is the program echoing what the user types (the input box, a
+//     shell's command line), not work, until the session is working;
 //   - for a coding agent without an indicator, output that leaves the
 //     screen's text as it was is no output at all: Vibe draws its own
 //     blinking cursor at the idle input box, so its pane never falls
@@ -52,6 +55,12 @@ const (
 	// because a row can stay "running" for good (an agent file that stops
 	// without a last record).
 	maxAgentsVouched = 30 * time.Minute
+	// typingWindow is how long after a client's last input the output is
+	// taken for its echo. The tap reports output at most once a second and
+	// tmux stamps input to the second, so one second would miss the echo of
+	// the last key; it stays below sustainedOutput plus turnSettle so a turn
+	// started with Enter is read as work within a few seconds.
+	typingWindow = 2 * time.Second
 	// textIdlePoll spaces the screen reads of an agent whose output left
 	// its text unchanged last time (a blinking cursor at an idle prompt).
 	textIdlePoll = 8 * time.Second
@@ -70,6 +79,9 @@ func (w *Watcher) output(ctx context.Context, id string, e *entry) {
 			// the redraw as work.
 			e.promptCheck = true
 		}
+		return
+	}
+	if e.prompt == "" && !e.working && w.typing(ctx, id, e, now) {
 		return
 	}
 	if e.prompt == "" && w.textUnchanged(ctx, id, e) {
@@ -105,6 +117,23 @@ func (w *Watcher) output(ctx context.Context, id string, e *entry) {
 		return
 	}
 	w.plainOutput(id, e, now)
+}
+
+// typing reports whether output at now is the echo of keys a client just
+// sent: a program that draws no working indicator shows what the user types
+// in its input box or on its command line, and that is output, not work.
+// Only a session not yet working is asked: once the program works, its
+// output counts whatever the user types over it. A failed read counts as
+// no typing, which is how output was read before.
+func (w *Watcher) typing(ctx context.Context, id string, e *entry, now time.Time) bool {
+	if w.clientInput == nil || detect.KnowsBusy(e.agent) {
+		return false
+	}
+	at, ok, err := w.clientInput(ctx, id)
+	if err != nil || !ok {
+		return false
+	}
+	return now.Sub(at) <= typingWindow
 }
 
 // selfRedraw reports whether output at now falls in the redraw window
