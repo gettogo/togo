@@ -20,6 +20,10 @@ func TestApprovalTTLFromTestEnv(t *testing.T) {
 		{"bare number", "10", 0, true},
 		{"zero", "0s", 0, true},
 		{"negative", "-5s", 0, true},
+		{"one second", "1s", time.Second, false},
+		{"the normal lifetime", "10m", 10 * time.Minute, false},
+		{"under a second", "500ms", 0, true},
+		{"over the normal lifetime", "11m", 0, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
