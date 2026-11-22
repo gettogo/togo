@@ -115,10 +115,11 @@ struct ChatView: View {
         // overlays below remain fully legible, including the Needs you shortcut.
         .modifier(ChatScrollEdges())
         .scrollDismissesKeyboard(.interactively)
-        // A tap on the transcript ends composing. The composer closes its own menu when
-        // focus leaves. Fields inside approvals and questions keep their own focus.
+        // Tapping the transcript dismisses the software keyboard. Hardware typing keeps
+        // its focus, and fields inside approvals and questions handle their own taps.
         .simultaneousGesture(
             TapGesture().onEnded {
+                guard KeyboardWatch.shared.keyboardUp else { return }
                 (UIResponder.togoCurrent as? ComposerTextView)?.resignFirstResponder()
             }
         )
