@@ -152,7 +152,7 @@ func TestOpenCode2StoryAndSeedMatchRecordedEvents(t *testing.T) {
 	if err := p.Seed(l, []SeedTurn{
 		{Prompt: "a", Reply: "b\nc"},
 		{Prompt: "d", Reply: "e", Tool: &StoryTool{Kind: "shell", Command: "go build ./...", Output: "(no output)"}},
-	}); err != nil {
+	}, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.PlayStory(l, "STORY", testStory(), f.pace()); err != nil {
@@ -198,7 +198,7 @@ func TestOpenCode2SeedWritesFinishedTurnsInOrder(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		turns = append(turns, SeedTurn{Prompt: "question " + string(rune('A'+i)), Reply: "answer " + string(rune('A'+i))})
 	}
-	if err := p.Seed(l, turns); err != nil {
+	if err := p.Seed(l, turns, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	evs := journalEvents(t, home)

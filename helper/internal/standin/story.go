@@ -196,3 +196,13 @@ func seedContent(n int) []sessiongen.SeedTurn {
 	}
 	return out
 }
+
+// SeedPrompts are the prompts of the first n seeded turns, for a test that
+// checks the history the agent was given.
+func SeedPrompts(n int) []string {
+	var out []string
+	for _, t := range seedContent(n) {
+		out = append(out, t.Prompt)
+	}
+	return out
+}

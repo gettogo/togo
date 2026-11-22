@@ -87,12 +87,12 @@ func (o *OMP) PlayStory(l *Layout, st Story, pace Pace) error {
 }
 
 // Seed writes finished turns, one after the other and with no pauses, a
-// minute apart on the generator's clock.
-func (o *OMP) Seed(l *Layout, turns []SeedTurn) error {
+// gap apart on the generator's clock.
+func (o *OMP) Seed(l *Layout, turns []SeedTurn, gap time.Duration) error {
 	g := l.g
 	for i, t := range turns {
 		if i > 0 {
-			l.Skip(time.Minute)
+			l.Skip(gap)
 		}
 		g.L.Truth.Prompts++
 		if err := o.entry(g, message(map[string]any{"role": "user", "content": textBlock(t.Prompt)})); err != nil {

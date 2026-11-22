@@ -81,7 +81,7 @@ func TestOMPStoryAndSeedMatchRecordedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := p.Seed(l, []SeedTurn{{Prompt: "a", Reply: "b"},
-		{Prompt: "c", Reply: "d", Tool: &StoryTool{Kind: "read", Path: "x.go", Output: "package x"}}}); err != nil {
+		{Prompt: "c", Reply: "d", Tool: &StoryTool{Kind: "read", Path: "x.go", Output: "package x"}}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	real, _ := filepath.Glob("../adapters/omp/testdata/*.jsonl")
@@ -103,7 +103,7 @@ func TestOMPStoryStopsWhenToldTo(t *testing.T) {
 
 func TestOMPSeedWritesTurnsInOrder(t *testing.T) {
 	p, l, _ := ompStoryHome(t)
-	if err := p.Seed(l, []SeedTurn{{Prompt: "one", Reply: "r1"}, {Prompt: "two", Reply: "r2"}, {Prompt: "three", Reply: "r3"}}); err != nil {
+	if err := p.Seed(l, []SeedTurn{{Prompt: "one", Reply: "r1"}, {Prompt: "two", Reply: "r2"}, {Prompt: "three", Reply: "r3"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	var prompts []string

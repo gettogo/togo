@@ -167,16 +167,16 @@ func (p *OpenCode2) PlayStory(l *Layout, prompt string, st Story, pace Pace) err
 }
 
 // Seed writes finished turns, one after the other and with no pauses, a
-// minute apart on the generator's clock: a conversation the chat has a long
+// gap apart on the generator's clock: a conversation the chat has a long
 // history of. A turn with a tool step has two steps, as a played turn does.
-func (p *OpenCode2) Seed(l *Layout, turns []SeedTurn) error {
+func (p *OpenCode2) Seed(l *Layout, turns []SeedTurn, gap time.Duration) error {
 	g := l.g
 	if p.ask != nil {
 		return errors.New("sessiongen: a turn waits on a question")
 	}
 	for i, t := range turns {
 		if i > 0 {
-			l.Skip(time.Minute)
+			l.Skip(gap)
 		}
 		if _, err := p.Prompt(g, p.main, t.Prompt); err != nil {
 			return err

@@ -59,11 +59,15 @@ func (a *OpenCode) now() time.Time {
 // open makes the writer on first use: nothing is written before the first
 // prompt, as with the real terminal, which makes its session with it. The
 // caller holds mu.
-func (a *OpenCode) open() error {
+func (a *OpenCode) open() error { return a.openAt(a.now()) }
+
+// openAt is open with the time the conversation starts at, for one that
+// begins with earlier turns.
+func (a *OpenCode) openAt(start time.Time) error {
 	if a.layout == nil {
 		p := &sessiongen.OpenCode2{Resume: a.Session}
 		l, err := sessiongen.Write(a.Home, p, sessiongen.Script{
-			Seed: rand.Int63(), Start: a.now(), Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true})
+			Seed: rand.Int63(), Start: start, Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true})
 		if err != nil {
 			return err
 		}
@@ -78,9 +82,12 @@ func (a *OpenCode) open() error {
 
 // Run draws the screen and takes input until the input ends or ctx is done.
 func (a *OpenCode) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go watchSeed(ctx, a.Home, a.TogoSession, a.seed)
 	t := &term{out: a.Out, size: a.Size, model: "stand-in standin", cwd: a.Cwd, footer: OpenCodeFooter}
 	banner := []string{"", "  opencode v" + reported.Read(a.Home, "opencode", OpenCodeVersion) + " (stand-in)", "",
-		"  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n>, RUN: <command>, ASK <question> and EXIT script the reply", ""}
+		"  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n>, STORY [n], RUN: <command>, ASK <question> and EXIT script the reply", ""}
 	return runTUI(ctx, a.In, a.Out, t, banner, a.turn)
 }
 
@@ -108,6 +115,8 @@ func (a *OpenCode) turn(ctx context.Context, t *term, text string) (exit bool) {
 
 func (a *OpenCode) run(ctx context.Context, t *term, text string, d Directive) error {
 	switch d.Kind {
+	case KindStory:
+		return a.story(ctx, t, text, d)
 	case KindRun:
 		return a.ask(ctx, t, "permission", sessiongen.AskSpec{Kind: sessiongen.AskPermission, Prompt: text, Command: d.Arg}, d.Arg)
 	case KindAsk:

@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/standin/ctl"
 )
 
 // Options configure Start.
@@ -32,6 +34,10 @@ type Options struct {
 	// ApprovalTTL, when positive, shortens the staged helper's approval
 	// lifetime (600 s normally). It is set for the whole daemon.
 	ApprovalTTL time.Duration
+	// StandinTimeScale, when above 1, makes the stand-in agents' pauses that
+	// many times shorter (a turn of STORY 24 takes 24 s / scale), for tests
+	// that must not wait. Real runs leave it out.
+	StandinTimeScale float64
 	// NoSweep skips the sweep of earlier runs' leftovers.
 	NoSweep bool
 	// Log receives the tool's own messages; nil discards them.
@@ -185,6 +191,11 @@ func (h *Host) create(opt Options) error {
 	}
 	if err := copyExecutable(opt.TogoBin, st.HelperPath()); err != nil {
 		return err
+	}
+	if opt.StandinTimeScale > 1 {
+		if err := ctl.WriteTimeScale(st.Home, opt.StandinTimeScale); err != nil {
+			return err
+		}
 	}
 	if opt.StandinBin != "" {
 		return linkStandin(st, opt.StandinBin)
