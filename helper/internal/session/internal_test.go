@@ -235,7 +235,7 @@ func TestTmuxConfPhoneLines(t *testing.T) {
 		"set -g status off",
 		"set-environment -g COLORTERM truecolor",
 		"set -as terminal-features 'xterm*:RGB'",
-		"set -g allow-passthrough on",
+		"set -gq allow-passthrough on",
 		"set -s extended-keys on",
 		"set -as terminal-features 'xterm*:extkeys'",
 	} {
@@ -253,6 +253,12 @@ func TestTmuxConfPhoneLines(t *testing.T) {
 	if err := c.NewSession(context.Background(), tmux.NewSessionOpts{Name: "conf", Dir: t.TempDir()}); err != nil {
 		t.Fatalf("tmux rejected tmux.conf: %v", err)
 	}
+	// A line tmux cannot parse opens the first pane in view-mode with the
+	// error, and the pane takes no typing until that mode is left.
+	mode, err := exec.Command(c.Bin, append(append([]string{}, c.Socket...), "display-message", "-p", "-t", "=conf:", "#{pane_in_mode}")...).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(mode)) != "0" {
+		t.Fatalf("first pane of a server started with tmux.conf is in a mode (%q, %v): tmux reported a config error", mode, err)
+	}
 	for _, q := range []struct {
 		args []string
 		want string
@@ -265,6 +271,9 @@ func TestTmuxConfPhoneLines(t *testing.T) {
 		{[]string{"show", "-sv", "extended-keys"}, "on"},
 	} {
 		out, err := exec.Command(c.Bin, append(append([]string{}, c.Socket...), q.args...)...).CombinedOutput()
+		if err != nil && q.args[2] == "allow-passthrough" && strings.Contains(string(out), "invalid option") {
+			continue // tmux before 3.3 has no such option
+		}
 		if err != nil {
 			t.Fatalf("tmux %v: %v: %s", q.args, err, out)
 		}
