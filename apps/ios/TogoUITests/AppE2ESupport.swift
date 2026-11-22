@@ -271,7 +271,8 @@ extension AppE2ETests {
     }
 
     /// Hold the recorded screen long enough for the viewer to read it.
-    func holdForRecording(_ duration: TimeInterval = 1) {
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: duration))
+    func holdForRecording() {
+        guard ProcessInfo.processInfo.environment["TOGO_E2E_RECORD"] == "1" else { return }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
     }
 }

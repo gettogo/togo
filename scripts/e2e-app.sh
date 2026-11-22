@@ -50,6 +50,7 @@ trap cleanup EXIT INT TERM
 command -v tmux >/dev/null || { echo "e2e-app: tmux is needed for the staged helper" >&2; exit 1; }
 tmux_version=$(tmux -V)
 export TEST_RUNNER_TOGO_E2E_TMUX_VERSION="$tmux_version"
+export TEST_RUNNER_TOGO_E2E_RECORD="${IOS_E2E_RECORD:-0}"
 
 echo "e2e-app: building the helper, the test host and the stand-in agent"
 (cd "$root/helper" && go build -o "$work/togo" ./cmd/togo \
