@@ -153,6 +153,22 @@ struct ChatScrollTests {
         #expect(!ChatScroll.isPinned(geometry(offset: foot - 36)))
     }
 
+    /// The original #205 measurements, with a five-line draft and the keyboard down.
+    @Test func theLatestLinesUnderTheComposerAreNotTheFoot() {
+        let bar: CGFloat = 116
+        let composer: CGFloat = 272
+        let height: CGFloat = 874
+        func geometry(offset: CGFloat) -> ScrollGeometry {
+            ScrollGeometry(contentOffset: CGPoint(x: 0, y: offset),
+                           contentSize: CGSize(width: 400, height: 758),
+                           contentInsets: EdgeInsets(top: bar, leading: 0, bottom: 0, trailing: 0),
+                           containerSize: CGSize(width: 400, height: height - composer))
+        }
+        #expect(!ChatScroll.isPinned(geometry(offset: -116)))
+        #expect(!ChatScroll.isPinned(geometry(offset: 100)))
+        #expect(ChatScroll.isPinned(geometry(offset: 156)))
+    }
+
     /// A rebuilt chat returns to the reader's row while it is there, to the foot once it has
     /// gone, and does nothing at the foot (the default anchor gives it).
     @Test func aRebuiltChatReturnsToTheRowOrFallsBackToTheFoot() {
