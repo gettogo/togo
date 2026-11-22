@@ -73,3 +73,75 @@ func (c *Client) BindRoot(ctx context.Context, bindings []RootBinding) error {
 	}
 	return err
 }
+
+// KeyBinding is one key binding in a named key table.
+type KeyBinding struct {
+	Table string
+	Key   string
+	// Cmd is one tmux command in its text form.
+	Cmd string
+}
+
+// BindKeys sets bindings (bind-key -T) on the server already running on the
+// client's socket, in one tmux invocation. With no server running it does
+// nothing and returns nil.
+func (c *Client) BindKeys(ctx context.Context, bindings []KeyBinding) error {
+	var args []string
+	for _, b := range bindings {
+		if len(args) > 0 {
+			args = append(args, ";")
+		}
+		args = append(args, "bind-key", "-T", b.Table, escapeArg(b.Key), escapeArg(b.Cmd))
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	_, err := c.run(ctx, args...)
+	if errors.Is(err, errNoServer) {
+		return nil
+	}
+	return err
+}
+
+// UserKey reports the running server's tmux version and whether it has
+// user key number n set to seq with a binding for it in every one of
+// tables. With no server running the version is "" and bound is false,
+// with a nil error. It never starts a server.
+func (c *Client) UserKey(ctx context.Context, n int, seq string, tables []string) (version string, bound bool, err error) {
+	key := "User" + strconv.Itoa(n)
+	args := []string{"display-message", "-p", "#{version}", ";", "show-options", "-sv", "user-keys[" + strconv.Itoa(n) + "]"}
+	for _, t := range tables {
+		args = append(args, ";", "list-keys", "-T", t)
+	}
+	out, err := c.run(ctx, args...)
+	if errors.Is(err, errNoServer) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	lines := strings.Split(out, "\n")
+	version = strings.TrimSpace(lines[0])
+	// An unset key prints no line at all, so the next line is a binding.
+	if len(lines) < 2 || strings.TrimRight(lines[1], "\r") != seq {
+		return version, false, nil
+	}
+	has := map[string]bool{}
+	for _, l := range lines[2:] {
+		f := strings.Fields(l)
+		for i := 0; i+2 < len(f); i++ {
+			if f[i] == "-T" {
+				if f[i+2] == key {
+					has[f[i+1]] = true
+				}
+				break
+			}
+		}
+	}
+	for _, t := range tables {
+		if !has[t] {
+			return version, false, nil
+		}
+	}
+	return version, true, nil
+}

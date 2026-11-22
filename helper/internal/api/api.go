@@ -178,11 +178,15 @@ func (a *API) sessionAttachCommand(ctx context.Context, raw json.RawMessage) (an
 	if _, err := session.ValidateID(p.ID); err != nil {
 		return nil, err
 	}
-	argv, err := a.Sessions.PhoneAttachCommand(ctx, p.ID)
+	attach, err := a.Sessions.PhoneAttach(ctx, p.ID)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"argv": argv}, nil
+	result := map[string]any{"argv": attach.Argv}
+	if attach.ScrollbackExit != "" {
+		result["scrollbackExit"] = attach.ScrollbackExit
+	}
+	return result, nil
 }
 
 func (a *API) sessionCapture(ctx context.Context, raw json.RawMessage) (any, error) {

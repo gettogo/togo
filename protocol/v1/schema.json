@@ -661,7 +661,8 @@
       "description": "argv to run on the host: [tmux path, \"-u\", socket args..., \"attach-session\", \"-t\", \"=\" + tmux session name]. The tmux path is absolute whenever the helper found tmux, so it runs under the minimal PATH of an SSH exec channel. Managed: [tmux, \"-u\", \"-L\", label, \"attach-session\", \"-t\", \"=s_...\"]. Unmanaged: [tmux, \"-u\", \"attach-session\", \"-t\", \"=\" + name]. A name ending in \";\" has a backslash inserted before that \";\", because tmux reads a trailing \";\" as a command separator. An SSH exec request carries one command string that the host account's login shell parses, so clients executing argv over an SSH exec channel must POSIX single-quote every element, argv[0] included, and join the quoted elements with single spaces. The quoting rule: wrap the element in ' and replace each ' inside it with the four characters '\\'' (close the quote, a backslash-escaped quote, reopen). For example it's becomes 'it'\\''s'. The rule assumes a POSIX shell (sh, bash, zsh, dash, ksh).",
       "type": "object",
       "properties": {
-        "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+        "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "scrollbackExit": { "description": "Bytes that make tmux leave scroll-back (copy mode) and are never passed to the program in the pane. A client that scrolled the terminal back writes them immediately before the user's next input (typed text, paste, dictation), in the same write, so the first key is not taken by copy mode. Never sent with wheel or mouse events. Absent when the session is on the user's own tmux server or the helper's tmux server lacks the key: the client then writes input unchanged.", "type": "string", "minLength": 1 }
       },
       "required": ["argv"],
       "additionalProperties": false
