@@ -442,6 +442,10 @@ func subagents(t testing.TB, agent string) (*World, error) {
 	return w, nil
 }
 
+// beforeNewConversation, when a test sets it, runs before the agent moves
+// to the new conversation.
+var beforeNewConversation func(*World)
+
 // newConversation: the agent moves to a new conversation; the engine
 // resets the chat and the app opens it again.
 func newConversation(t testing.TB, agent string) (*World, error) {
@@ -455,6 +459,9 @@ func newConversation(t testing.TB, agent string) (*World, error) {
 	w.Quiet()
 	w.Rec.Describe()
 	first := w.Rec.Open(0)
+	if beforeNewConversation != nil {
+		beforeNewConversation(w)
+	}
 	if err := w.Append(sessiongen.Turn{New: true, Say: 40, Tools: 1, Output: 60}); err != nil {
 		return nil, err
 	}
@@ -462,11 +469,19 @@ func newConversation(t testing.TB, agent string) (*World, error) {
 	if !wait(20*time.Second, func() bool { w.Rec.Flush(); return w.Rec.Notes[harness.NoteReset] > 0 }) {
 		return nil, Skip("the engine sent no reset when the " + agent + " profile started a new conversation")
 	}
+	// When the agent's feed has a history, the engine reads the new
+	// conversation's past and holds the stream's records until it has
+	// (engine/history.go): the log is still while the read is out, so a
+	// quiet log does not mean the chat is whole. Wait for the turn's reply.
+	replied := wait(30*time.Second, func() bool { return enginetest.RepliedAfter(first.Epoch)(w.Rig.ReadPages(1 << 20)) })
 	w.Rig.SettleUntil(15*time.Second, nil)
 	w.Rec.Flush()
 	again := w.Rec.Open(0)
 	if again.Epoch == first.Epoch {
 		return nil, Skip("the engine keeps the old chat when the " + agent + " profile starts a new conversation (epoch unchanged)")
+	}
+	if !replied {
+		return nil, fmt.Errorf("the new conversation's reply never reached the chat")
 	}
 	return w, nil
 }

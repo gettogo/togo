@@ -69,6 +69,7 @@ type entry struct {
 	// keep is set on an ask the engine offered for an agent's question: at
 	// its lifetime the ask is kept while keep reports the question open.
 	keep func() bool
+	gen  uint64 // lifetime, counted up by each renewal (expiry.go)
 	// hookSubject is what the permission hook asked about; shown is what
 	// the prompt this approval answers asks about, as read off the screen
 	// (adopt.go).
@@ -380,35 +381,12 @@ func (s *Store) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval, <
 	return s.open(a, "", ch, full), ch
 }
 
-// KeepOpen marks an ask the engine offered for an agent's question: at its
-// lifetime the ask gets another one while still reports true, as a screen
-// prompt that is still shown does. still is called with no store lock held,
-// and may take the caller's own locks. A `togo ask` never gets one: its
-// caller's timeout decides.
-func (s *Store) KeepOpen(requestID string, still func() bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e, ok := s.entries[requestID]; ok && e.a.Source == wire.SourceAsk {
-		e.keep = still
-	}
-}
-
 // CloseDesk closes a pending approval as answered at the desk.
 func (s *Store) CloseDesk(requestID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.entries[requestID]; ok && e.state == statePending {
 		s.closeLocked(e, wire.ResolutionDesk)
-	}
-}
-
-// Expire closes a pending approval as expired before its TTL: an ask whose
-// caller stopped waiting can no longer act on an answer.
-func (s *Store) Expire(requestID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e, ok := s.entries[requestID]; ok && e.state == statePending {
-		s.closeLocked(e, wire.ResolutionExpired)
 	}
 }
 
@@ -449,7 +427,7 @@ func (s *Store) open(a wire.Approval, fingerprint string, ask chan string, label
 	e := &entry{a: a, fingerprint: fingerprint, ask: ask, labels: labels}
 	s.mu.Lock()
 	s.entries[a.RequestID] = e
-	time.AfterFunc(a.ExpiresAt.Sub(a.CreatedAt), func() { s.expire(a.RequestID) })
+	s.expireAfterLocked(a.RequestID, e, s.cfg.TTL)
 	s.cfg.Pub.Publish(wire.EventApprovalOpen, a.SessionID, wire.ApprovalOpenEvent{Approval: a})
 	s.mu.Unlock()
 	return a

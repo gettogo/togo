@@ -99,8 +99,23 @@ func relaunch(t *testing.T, lv *live) {
 	if _, err := r.Send("After the relaunch", harness.SendNow); err != nil {
 		t.Fatalf("send after the relaunch: %v", err)
 	}
-	if !slices.Contains(r.Term.Submitted(), "After the relaunch") {
+	// The send is done once the agent accepted the prompt; OpenCode 1.x and
+	// Kilo Code answer prompt_async before they take it up (the test server
+	// does the same), so the prompt reaches the agent a moment later.
+	if !reaches(r, "After the relaunch", 30*time.Second) {
 		t.Errorf("the relaunched agent was given %q", r.Term.Submitted())
+	}
+}
+
+// reaches waits up to limit for the agent to have been given text.
+func reaches(r *enginetest.Rig, text string, limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); ; time.Sleep(20 * time.Millisecond) {
+		if slices.Contains(r.Term.Submitted(), text) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
 	}
 }
 

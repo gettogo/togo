@@ -105,7 +105,7 @@ func (e *Engine) typeNext(s *sess) bool {
 	s.mu.Unlock()
 	var err error
 	if viaAPI {
-		err = e.sendAPI(s.ctx, s, api, next.item.ID, u.Text, harness.ImagePaths(u.Images))
+		err = e.sendAPI(s.ctx, s, api, next.item.ID, u.Text, harness.ImagePaths(u.Images), &confirmClock{})
 	} else {
 		err = e.typePrompt(s.ctx, s, u.Text, harness.ImagePaths(u.Images))
 	}
