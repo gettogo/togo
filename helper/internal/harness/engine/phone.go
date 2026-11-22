@@ -27,7 +27,9 @@ type phoneText struct {
 	// raw is the prompt as sent, before clipping and redaction: what the
 	// screen echoes, so awaitText takes it. Kept in memory only; never
 	// published or logged.
-	raw     string
+	raw string
+	// key is the prompt as OMP and Pi would record it (agentText), clipped.
+	key     string
 	images  []harness.ImageRef
 	at      time.Time
 	pending bool
@@ -60,7 +62,9 @@ func (s *sess) addPhoneLocked(p phoneText) {
 	// a key in it, still matches its record.
 	p.raw = p.text
 	p.ends = s.turnEnds
-	p.text = strings.TrimSpace(clipItemText(s.e.red.String(p.text)))
+	red := s.e.red.String(p.text)
+	p.text = strings.TrimSpace(clipItemText(red))
+	p.key = agentKey(red)
 	now := s.e.cfg.Now()
 	keep := s.phone[:0]
 	for _, q := range s.phone {
@@ -114,13 +118,24 @@ var imagePlaceholder = regexp.MustCompile(`\[Image #?\d+\]`)
 // A prompt sent with pictures matches once the pasted paths and the
 // agent's [Image #n] placeholders are taken out. Notes are taken oldest
 // first, each once, so the same words sent twice are two prompts.
-func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, bool) {
+func (s *sess) matchPhoneLocked(self, text, full string, at time.Time) (phoneText, bool) {
 	text = strings.TrimSpace(text)
-	for i, p := range s.phone {
+	now := s.e.cfg.Now()
+	key := ""
+	// The note with the record's exact words wins over an earlier one that
+	// only matches once spacing is ignored: "a  b" and "a b" sent one after
+	// the other each take their own record, whatever order they arrive in.
+	i, near := -1, -1
+	for j, p := range s.phone {
 		if p.id == self {
 			return phoneText{}, false
 		}
 		if p.matched {
+			continue
+		}
+		// A note whose record never came is forgotten after phoneWindow: the
+		// same words typed at the desk later are not the phone's.
+		if !p.pending && now.Sub(p.at) >= phoneWindow {
 			continue
 		}
 		// A record replayed from the conversation's past, or one the chat
@@ -131,24 +146,59 @@ func (s *sess) matchPhoneLocked(self, text string, at time.Time) (phoneText, boo
 			continue
 		}
 		if p.text == text || (len(p.images) > 0 && strings.Join(strings.Fields(p.text), " ") == withoutImages(text, p.images)) {
-			// A known agent item is a replay or revision of an earlier
-			// prompt. It cannot claim a new send with the same text.
-			// prepareLocked has already applied any existing alias.
-			if _, seen := s.e.log.Get(s.id, self); seen {
-				return phoneText{}, false
+			i = j
+			break
+		}
+		if near < 0 {
+			if key == "" {
+				key = agentKey(full)
 			}
-			if p.pending {
-				// Recorded while its sender still waits: the sender
-				// settles the note. The record is the proof it was sent.
-				s.phone[i].matched = true
-				s.awaitLocked(p.raw, p.ends)
-				return p, true
+			if p.key == key {
+				near = j
 			}
-			s.phone = append(s.phone[:i], s.phone[i+1:]...)
-			return p, true
 		}
 	}
-	return phoneText{}, false
+	if i < 0 {
+		i = near
+	}
+	if i < 0 {
+		return phoneText{}, false
+	}
+	p := s.phone[i]
+	// A known agent item is a replay or revision of an earlier
+	// prompt. It cannot claim a new send with the same text.
+	// prepareLocked has already applied any existing alias.
+	if _, seen := s.e.log.Get(s.id, self); seen {
+		return phoneText{}, false
+	}
+	if p.pending {
+		// Recorded while its sender still waits: the sender
+		// settles the note. The record is the proof it was sent.
+		s.phone[i].matched = true
+		s.awaitLocked(p.raw, p.ends)
+		return p, true
+	}
+	s.phone = append(s.phone[:i], s.phone[i+1:]...)
+	return p, true
+}
+
+// agentKey is a prompt as OMP and Pi record what they are given (Pi's
+// pi-tui editor.js, normalizeText and the paste filter): a carriage return
+// or CRLF becomes a line feed, a tab four spaces, characters below 32 other
+// than the line feed are dropped, and the whole text is trimmed. Nothing
+// else changes: spaces inside the text, and around its lines, stay. It is
+// clipped as an item is, so a long prompt clips the same on both sides.
+func agentKey(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = strings.ReplaceAll(text, "\t", "    ")
+	text = strings.Map(func(r rune) rune {
+		if r < ' ' && r != '\n' {
+			return -1
+		}
+		return r
+	}, text)
+	return strings.TrimSpace(clipItemText(strings.TrimSpace(text)))
 }
 
 func withoutImages(text string, images []harness.ImageRef) string {

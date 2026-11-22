@@ -63,21 +63,21 @@ func TestMovedPromptMatchesOnlyARecordMadeAfterTheSendBegan(t *testing.T) {
 	defer s.mu.Unlock()
 	s.startOverLocked("")
 	began := s.phone[0].began
-	if _, ok := s.matchPhoneLocked("deskrec", "carry on", began.Add(-time.Minute)); ok {
+	if _, ok := s.matchPhoneLocked("deskrec", "carry on", "carry on", began.Add(-time.Minute)); ok {
 		t.Error("a record from before the send began was taken for it")
 	}
-	if _, ok := s.matchPhoneLocked("deskrec", "carry on", time.Time{}); ok {
+	if _, ok := s.matchPhoneLocked("deskrec", "carry on", "carry on", time.Time{}); ok {
 		t.Error("a record with no time was taken for it")
 	}
-	if _, ok := s.matchPhoneLocked("deskrec", "carry on", began.Add(-2*time.Second)); ok {
+	if _, ok := s.matchPhoneLocked("deskrec", "carry on", "carry on", began.Add(-2*time.Second)); ok {
 		t.Error("a record from two seconds before the send began was taken for it")
 	}
-	if _, ok := s.matchPhoneLocked("deskrec", "something else", began.Add(time.Second)); ok {
+	if _, ok := s.matchPhoneLocked("deskrec", "something else", "something else", began.Add(time.Second)); ok {
 		t.Error("another prompt's record was taken for it")
 	}
 	// An agent that stamps to the whole second: the record's time can be
 	// just before the send began.
-	p, ok := s.matchPhoneLocked("agentrec", "carry on", began.Add(-500*time.Millisecond))
+	p, ok := s.matchPhoneLocked("agentrec", "carry on", "carry on", began.Add(-500*time.Millisecond))
 	if !ok || p.id != note {
 		t.Fatalf("the record made after the send began was not matched: %+v %v", p, ok)
 	}
@@ -89,7 +89,7 @@ func TestMovedPromptMatchesOnlyARecordMadeAfterTheSendBegan(t *testing.T) {
 	if recorded := s.settlePhoneLocked(note, true); !recorded {
 		t.Error("settling does not report the record")
 	}
-	if _, ok := s.matchPhoneLocked("later", "carry on", began.Add(2*time.Second)); ok {
+	if _, ok := s.matchPhoneLocked("later", "carry on", "carry on", began.Add(2*time.Second)); ok {
 		t.Error("a second record claimed the settled send")
 	}
 }
