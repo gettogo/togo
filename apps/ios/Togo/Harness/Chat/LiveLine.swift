@@ -14,7 +14,7 @@ import TogoKit
 /// - The step is status text that changes many times a minute: instant, in a one-line slot
 ///   that is there all turn, so the line's height never changes while it runs.
 struct LiveLine: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.chatReduceMotion) private var reduceMotion
     @Environment(\.loopsPaused) private var loopsPaused
     @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 20
     let state: WorkingState

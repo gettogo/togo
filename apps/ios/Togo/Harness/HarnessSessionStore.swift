@@ -480,7 +480,7 @@ import UIKit
         pump()
     }
 
-    static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+    static var reduceMotion: Bool { Motion.chatReduceMotion(UIAccessibility.isReduceMotionEnabled) }
 
     func setRows(_ fed: [ChatRow], arrivals: Bool) {
         let next = SessionNote.merge(notes, into: fed)

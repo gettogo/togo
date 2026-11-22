@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"slices"
 	"sync"
 	"time"
 
@@ -109,11 +110,9 @@ func (a *OMP) turn(ctx context.Context, t *term, text string) (exit bool) {
 			return false
 		}
 	case KindPrint:
-		lines := make([]string, d.N)
-		for i := range lines {
-			lines[i] = fmt.Sprintf("line %d", i+1)
+		if !printNumbered(ctx, t, d.N) {
+			return false
 		}
-		t.print(lines...)
 	}
 	if err := a.record(sessiongen.Turn{Resume: true, Reply: d.Reply}); err != nil {
 		t.print("session file: " + err.Error())
@@ -121,4 +120,30 @@ func (a *OMP) turn(ctx context.Context, t *term, text string) (exit bool) {
 	}
 	t.print(d.Reply, "")
 	return false
+}
+
+func printNumbered(ctx context.Context, t *term, count int) bool {
+	lines := make([]string, count)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("line %d", i+1)
+	}
+	if count < 400 {
+		t.print(lines...)
+		return true
+	}
+	// Long output arrives in batches so the roster can observe work before it ends.
+	const batches = 6
+	first := true
+	for batch := range slices.Chunk(lines, (count+batches-1)/batches) {
+		if !first {
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return false
+			}
+		}
+		t.print(batch...)
+		first = false
+	}
+	return true
 }

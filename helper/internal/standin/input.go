@@ -61,7 +61,7 @@ func (p *Parser) step(c byte, out []Event) []Event {
 		p.paste = append(p.paste, c)
 		if strings.HasSuffix(string(p.paste), pasteEnd) {
 			text := string(p.paste[:len(p.paste)-len(pasteEnd)])
-			text = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(text)
+			text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 			p.paste, p.state = nil, stGround
 			if text != "" {
 				out = append(out, Event{Kind: EvText, Text: text})

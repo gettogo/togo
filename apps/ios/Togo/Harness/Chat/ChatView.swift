@@ -5,7 +5,7 @@ import UIKit
 /// lines, replies, and inline approvals and questions. The composer sits at its foot, placed by
 /// the workspace; the chat keeps its height clear and starts at the top, with no band above it.
 struct ChatView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.chatReduceMotion) private var reduceMotion
     let store: HarnessSessionStore
     var actions: ChatActions = .inert
     /// The chat is on screen, so ⌘↩ and ⌘. answer from it; kept alive under the terminal it

@@ -285,7 +285,8 @@ func (s *sess) prepareLocked(it *harness.Item, mark func() (harness.Anchor, bool
 	switch it.Kind {
 	case harness.KindUser:
 		if u := it.User; u != nil {
-			u.Text = clipItemText(red.String(u.Text))
+			full := red.String(u.Text)
+			u.Text = clipItemText(full)
 			if u.Source == "" {
 				u.Source = "unknown"
 			}
@@ -298,7 +299,7 @@ func (s *sess) prepareLocked(it *harness.Item, mark func() (harness.Anchor, bool
 					// again (its conversation's past was loaded): the same
 					// item, not a second one.
 					it.ID, u.Source = id, "phone"
-				} else if p, ok := s.matchPhoneLocked(it.ID, u.Text, it.At); ok {
+				} else if p, ok := s.matchPhoneLocked(it.ID, u.Text, full, it.At); ok {
 					if s.phoneAlias == nil {
 						s.phoneAlias = map[string]string{}
 					}

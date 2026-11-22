@@ -68,7 +68,7 @@ func (t *term) print(lines ...string) {
 	}
 	var b strings.Builder
 	for _, l := range lines {
-		b.WriteString(l)
+		b.WriteString(strings.ReplaceAll(l, "\n", "\r\n"))
 		b.WriteString("\r\n")
 	}
 	fmt.Fprint(t.out, b.String())

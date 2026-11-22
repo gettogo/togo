@@ -5,12 +5,19 @@
 # on 127.0.0.1.
 #
 # Usage: scripts/e2e-app.sh [-only-testing:TogoUITests/AppE2ETests/<test> ...]
+# The default suite uses the helper's normal request lifetime. Run the expiry case separately:
+#   IOS_E2E_APPROVAL_TTL=10s scripts/e2e-app.sh \
+#     -only-testing:TogoUITests/AppE2ETests/testAnswersQuestionAndApprovalAfterTheirOriginalLifetime
 # Environment:
 #   IOS_E2E_DEST     xcodebuild destination (default: the iPhone test simulator)
 #   IOS_E2E_RESULTS  folder for the result bundle, screenshots and video
 #                    (default: apps/ios/DerivedData-AppE2E/results)
+#   IOS_E2E_RECORD   set to 1 to record the simulator's screen for the whole
+#                    test run into <results>/recording.mp4, passing or not
+#                    For a viewing copy, run scripts/e2e-app-viewing-clip.py
+#                    <results> 'AppE2ETests/testName()'.
 #   IOS_E2E_APPROVAL_TTL  how long the staged helper keeps a request before it
-#                    renews or drops it, as a duration such as 10s (default: 10 minutes)
+#                    renews or drops it, as a duration (default: the helper's normal 600s)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,9 +26,20 @@ results="${IOS_E2E_RESULTS:-$derived/results}"
 dest="${IOS_E2E_DEST:-platform=iOS Simulator,name=iPhone 17}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/togo-e2e-app.XXXXXX")
 host_pid=""
+rec_pid=""
+
+stop_recording() {
+  if [ -n "$rec_pid" ] && kill -0 "$rec_pid" 2>/dev/null; then
+    # simctl finishes the file when it is interrupted.
+    kill -INT "$rec_pid" 2>/dev/null || true
+    wait "$rec_pid" 2>/dev/null || true
+  fi
+  rec_pid=""
+}
 
 cleanup() {
   status=$?
+  stop_recording
   if [ -n "$host_pid" ] && kill -0 "$host_pid" 2>/dev/null; then
     kill -TERM "$host_pid" 2>/dev/null || true
     wait "$host_pid" 2>/dev/null || true
@@ -34,6 +52,7 @@ trap cleanup EXIT INT TERM
 command -v tmux >/dev/null || { echo "e2e-app: tmux is needed for the staged helper" >&2; exit 1; }
 tmux_version=$(tmux -V)
 export TEST_RUNNER_TOGO_E2E_TMUX_VERSION="$tmux_version"
+export TEST_RUNNER_TOGO_E2E_RECORD="${IOS_E2E_RECORD:-0}"
 
 echo "e2e-app: building the helper, the test host and the stand-in agent"
 (cd "$root/helper" && go build -o "$work/togo" ./cmd/togo \
@@ -42,8 +61,9 @@ echo "e2e-app: building the helper, the test host and the stand-in agent"
 
 echo "e2e-app: starting the staged helper"
 host_args=(start --togo "$work/togo" --standin "$work/togo-standin" --ready-file "$work/ready.json")
-if [ -n "${IOS_E2E_APPROVAL_TTL:-}" ]; then
-  host_args+=(--approval-ttl "$IOS_E2E_APPROVAL_TTL")
+export TEST_RUNNER_TOGO_E2E_APPROVAL_TTL="${IOS_E2E_APPROVAL_TTL:-}"
+if [ -n "$TEST_RUNNER_TOGO_E2E_APPROVAL_TTL" ]; then
+  host_args+=(--approval-ttl "$TEST_RUNNER_TOGO_E2E_APPROVAL_TTL")
 fi
 "$work/togo-e2e-host" "${host_args[@]}" >"$work/host.out" 2>"$work/host.log" &
 host_pid=$!
@@ -69,16 +89,51 @@ mkdir -p "$results"
 bundle="$results/AppE2E.xcresult"
 rm -rf "$bundle" "$results/attachments"
 
+xcode() {
+  xcodebuild -project "$root/apps/ios/Togo.xcodeproj" -scheme TogoUITests \
+    -derivedDataPath "$derived" -skipPackagePluginValidation -skipMacroValidation -quiet \
+    -configuration Debug -destination "$dest" "$@"
+}
+run_tests() {
+  xcode -parallel-testing-enabled NO \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+    -maximum-test-execution-time-allowance 180 \
+    -resultBundlePath "$bundle" "$@"
+}
+if [ $# -eq 0 ]; then
+  set -- -only-testing:TogoUITests/AppE2ETests
+fi
+
 echo "e2e-app: running the tests on $dest"
 set +e
-xcodebuild -project "$root/apps/ios/Togo.xcodeproj" -scheme TogoUITests \
-  -derivedDataPath "$derived" -skipPackagePluginValidation -skipMacroValidation -quiet \
-  -configuration Debug -destination "$dest" -parallel-testing-enabled NO \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-  -maximum-test-execution-time-allowance 180 \
-  -resultBundlePath "$bundle" \
-  "${@:--only-testing:TogoUITests/AppE2ETests}" test
-status=$?
+if [ "${IOS_E2E_RECORD:-}" = "1" ]; then
+  # Build first, so the recording holds the tests and not the compiler.
+  xcode build-for-testing
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    name=$(printf '%s' "$dest" | sed -n 's/.*name=\([^,]*\).*/\1/p')
+    udid=$(xcrun simctl list devices available -j | /usr/bin/python3 -I -c '
+import json, sys
+for devices in json.load(sys.stdin)["devices"].values():
+    for device in devices:
+        if device["name"] == sys.argv[1]:
+            print(device["udid"]); sys.exit(0)
+sys.exit(1)' "$name")
+    if [ -n "$udid" ]; then
+      xcrun simctl bootstatus "$udid" -b >/dev/null
+      xcrun simctl io "$udid" recordVideo --codec h264 --force "$results/recording.mp4" >/dev/null 2>&1 &
+      rec_pid=$!
+    else
+      echo "e2e-app: no simulator named \"$name\" to record" >&2
+    fi
+    run_tests "$@" test-without-building
+    status=$?
+    stop_recording
+  fi
+else
+  run_tests "$@" test
+  status=$?
+fi
 set -e
 
 # Screenshots of every step, and the screen recording of a failed test, come out of the

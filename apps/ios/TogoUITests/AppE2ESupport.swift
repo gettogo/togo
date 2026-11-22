@@ -44,9 +44,10 @@ struct AppE2EEnvironment {
         control = AppE2EControl(endpoint: endpoint, token: try value(Self.controlToken))
     }
 
-    @MainActor func launch(terminalPasteText: String? = nil) -> XCUIApplication {
+    @MainActor func launch(terminalPasteText: String? = nil, reduceMotion: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-e2e-host", "-ui-still-loops"]
+        if reduceMotion { app.launchArguments.append("-e2e-reduce-motion") }
         app.launchEnvironment = ssh
         if let terminalPasteText { app.launchEnvironment["TOGO_E2E_TERMINAL_PASTE"] = terminalPasteText }
         app.launch()
@@ -73,6 +74,39 @@ struct AppE2EControl {
 
     private struct AgentAnswers: Decodable { let answers: [AgentAnswer] }
 
+    struct Approval: Decodable {
+        let id: String
+        let session: String?
+        let expiresAt: String
+
+        func expiry() throws -> Date {
+            if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(expiresAt) {
+                return date
+            }
+            return try Date.ISO8601FormatStyle().parse(expiresAt)
+        }
+    }
+
+    private struct Approvals: Decodable { let approvals: [Approval] }
+
+    func approvals(timeout: TimeInterval = 30) throws -> [Approval] {
+        let result: Approvals = try send("approvals", timeout: timeout)
+        return result.approvals
+    }
+
+    func waitForApproval(session: String) throws -> Approval {
+        let deadline = ProcessInfo.processInfo.systemUptime + 30
+        while true {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw AppE2EError.controlTimeout("approvals for " + session) }
+            if let approval = try approvals(timeout: remaining).first(where: { $0.session == session }) {
+                return approval
+            }
+            let nextPoll = min(0.2, deadline - ProcessInfo.processInfo.systemUptime)
+            if nextPoll > 0 { RunLoop.current.run(until: Date(timeIntervalSinceNow: nextPoll)) }
+        }
+    }
+
     struct Pane: Decodable {
         let text: String
         let inMode: Int
@@ -81,21 +115,22 @@ struct AppE2EControl {
     private struct SessionRequest: Encodable {
         let agent: String
         let name: String
+        let version: String?
         let muted = true
     }
 
     private struct TypeRequest: Encodable {
         let session: String
         let text: String
-        let enter = true
+        let enter: Bool
     }
 
     func checkHealth() throws {
         try checkAcknowledgement("health")
     }
 
-    func createSession(agent: String, name: String) throws -> Session {
-        let request = SessionRequest(agent: agent, name: name)
+    func createSession(agent: String, name: String, version: String? = nil) throws -> Session {
+        let request = SessionRequest(agent: agent, name: name, version: version)
         return try send("session", body: JSONEncoder().encode(request))
     }
 
@@ -104,9 +139,14 @@ struct AppE2EControl {
         return result.answers
     }
 
-    func typeAtDesk(_ text: String, session: String) throws {
-        let request = TypeRequest(session: session, text: text)
+    func typeAtDesk(_ text: String, session: String, enter: Bool = true) throws {
+        let request = TypeRequest(session: session, text: text, enter: enter)
         try checkAcknowledgement("agent/type", body: JSONEncoder().encode(request))
+    }
+
+    func endAgent(session: String) throws {
+        let request = ["session": session]
+        try checkAcknowledgement("agent/exit", body: JSONEncoder().encode(request))
     }
 
     func restartHelper() throws {
@@ -228,5 +268,11 @@ extension AppE2ETests {
             attachment.lifetime = .keepAlways
             activity.add(attachment)
         }
+    }
+
+    /// Hold the recorded screen long enough for the viewer to read it.
+    func holdForRecording() {
+        guard ProcessInfo.processInfo.environment["TOGO_E2E_RECORD"] == "1" else { return }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
     }
 }
