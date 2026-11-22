@@ -111,8 +111,9 @@ func (s *apiSession) answerPrompts(t *testing.T) {
 	}
 }
 
-// prompts lists the prompt calls the agent was given: the session each
-// went to and its text.
+// prompts lists the prompts the agent was given: the session each went to
+// and its text. A prompt posted to the agent's API names its session; one
+// typed into the terminal lands in the session on screen, s.p.Session().
 func (s *apiSession) prompts() [][2]string {
 	var out [][2]string
 	for _, c := range s.api.Posts() {
@@ -128,6 +129,24 @@ func (s *apiSession) prompts() [][2]string {
 		sess := strings.TrimSuffix(strings.TrimPrefix(c.Path, "/session/"), "/prompt_async")
 		if len(body.Parts) > 0 {
 			out = append(out, [2]string{sess, body.Parts[0].Text})
+		}
+	}
+	s.mu.Lock()
+	on := s.p.Session()
+	s.mu.Unlock()
+	for _, text := range s.r.Term.Submitted() {
+		out = append(out, [2]string{on, text})
+	}
+	return out
+}
+
+// posted lists the prompts posted to the agent's API: none should be, as
+// the helper cannot know which session the terminal shows.
+func (s *apiSession) posted() []string {
+	var out []string
+	for _, c := range s.api.Posts() {
+		if strings.HasSuffix(c.Path, "/prompt_async") {
+			out = append(out, c.Path)
 		}
 	}
 	return out

@@ -153,9 +153,14 @@ actions:
   show_session:
     http: { method: POST, path: /tui/select-session, body: '{"sessionID": {{.state.harness_session | json}}}' }
     stability: documented
-  send:
-    http: { method: POST, path: '/session/{{.state.harness_session}}/prompt_async', body: '{"parts": [{"type": "text", "text": {{.text | json}}}]}' }
-    stability: documented
+  # Prompts are typed into the TUI, not posted to /session/{id}/prompt_async. The
+  # API needs a session id, and nothing reports which session the TUI shows: a
+  # /new or a conversation picked in the terminal sends no event until a prompt is
+  # recorded there, so a posted prompt went to the session left behind and the
+  # terminal stayed blank. A typed prompt lands in the session on screen; the
+  # mapper then follows it there (a user message in another session) and the chat
+  # starts over on it. send.api stays listed so apps do not mirror a typed / line
+  # into the terminal key by key, which skips the helper's send checks.
   resume:
     http: { method: POST, path: /tui/select-session, body: '{"sessionID": {{.id | json}}}' }
     stability: documented
