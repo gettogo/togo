@@ -50,6 +50,7 @@ func listenControl(h *Host) (*control, error) {
 	mux.HandleFunc("POST /helper/restart", c.restart)
 	mux.HandleFunc("GET /pane", c.pane)
 	mux.HandleFunc("POST /session", c.session)
+	mux.HandleFunc("POST /agent/type", c.agentType)
 	mux.HandleFunc("POST /stop", c.stop)
 	c.srv = &http.Server{Handler: c.auth(mux), ReadHeaderTimeout: 10 * time.Second}
 	go c.srv.Serve(ln)
@@ -180,4 +181,58 @@ func (c *control) session(w http.ResponseWriter, r *http.Request) {
 func (c *control) stop(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 	c.h.requestStop()
+}
+
+// maxTyped bounds the text one /agent/type call sends.
+const maxTyped = 1 << 16
+
+// agentType types text into a session's terminal as someone at the desk
+// would, with send-keys on the staged tmux server, and presses Enter after it
+// when asked. Enter goes in its own call: some agents take a key that
+// arrives with the text for part of it.
+func (c *control) agentType(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Session string `json:"session"`
+		Text    string `json:"text"`
+		Enter   bool   `json:"enter"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxTyped)).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if !sessionID.MatchString(in.Session) {
+		fail(w, http.StatusBadRequest, errors.New("session must be a session id"))
+		return
+	}
+	if len(in.Text) > maxTyped || strings.ContainsRune(in.Text, 0) {
+		fail(w, http.StatusBadRequest, errors.New("text is too long or holds a NUL"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	target := "=" + in.Session + ":"
+	send := func(args ...string) error {
+		cmd, err := c.h.run.Tmux(ctx, append([]string{"send-keys", "-t", target}, args...)...)
+		if err != nil {
+			return err
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return errors.New(strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	if in.Text != "" {
+		if err := send("-l", "--", in.Text); err != nil {
+			fail(w, http.StatusNotFound, err)
+			return
+		}
+	}
+	if in.Enter {
+		if err := send("Enter"); err != nil {
+			fail(w, http.StatusNotFound, err)
+			return
+		}
+	}
+	reply(w, http.StatusOK, map[string]any{"ok": true})
 }

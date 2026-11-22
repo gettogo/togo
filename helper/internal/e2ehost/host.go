@@ -181,7 +181,28 @@ func (h *Host) create(opt Options) error {
 		return err
 	}
 	if opt.StandinBin != "" {
-		return copyExecutable(opt.StandinBin, filepath.Join(st.BinDir, "togo-standin"))
+		return linkStandin(st, opt.StandinBin)
+	}
+	return nil
+}
+
+// standinAgents are the agent names the stand-in program runs as; each gets a
+// link in the sandbox's bin folder, first on the staged PATH, so the helper
+// finds and starts it as that agent. It matches standin.Agents (a test keeps
+// them equal), repeated here so the host does not link the stand-in's code.
+var standinAgents = []string{"omp"}
+
+// linkStandin copies the stand-in into bin as togo-standin and links it under
+// each agent name.
+func linkStandin(st *Stage, bin string) error {
+	dest := filepath.Join(st.BinDir, "togo-standin")
+	if err := copyExecutable(bin, dest); err != nil {
+		return err
+	}
+	for _, name := range standinAgents {
+		if err := os.Symlink("togo-standin", filepath.Join(st.BinDir, name)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

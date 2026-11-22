@@ -18,10 +18,9 @@ import (
 )
 
 var (
-	builtOnce sync.Once
-	builtDir  string
-	builtBin  string
-	builtErr  error
+	builtMu  sync.Mutex
+	builtDir string
+	builtBin = map[string]string{}
 )
 
 func TestMain(m *testing.M) {
@@ -32,34 +31,39 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// togoBinary builds the helper once for the package's tests.
-func togoBinary(t *testing.T) string {
+// buildCommand builds ../../cmd/<name> once for the package's tests.
+func buildCommand(t *testing.T, name string) string {
 	t.Helper()
-	builtOnce.Do(func() {
-		builtDir, builtErr = os.MkdirTemp("", "e2ehost-togo-")
-		if builtErr != nil {
-			return
-		}
-		builtBin = filepath.Join(builtDir, "togo")
-		if out, err := exec.Command("go", "build", "-o", builtBin, "../../cmd/togo").CombinedOutput(); err != nil {
-			builtErr = &buildError{err, string(out)}
-		}
-	})
-	if builtErr != nil {
-		t.Fatal(builtErr)
+	builtMu.Lock()
+	defer builtMu.Unlock()
+	if bin, ok := builtBin[name]; ok {
+		return bin
 	}
-	return builtBin
+	if builtDir == "" {
+		dir, err := os.MkdirTemp("", "e2ehost-bin-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		builtDir = dir
+	}
+	bin := filepath.Join(builtDir, name)
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/"+name).CombinedOutput(); err != nil {
+		t.Fatalf("go build %s: %v\n%s", name, err, out)
+	}
+	builtBin[name] = bin
+	return bin
 }
 
-type buildError struct {
-	err error
-	out string
-}
-
-func (e *buildError) Error() string { return "go build: " + e.err.Error() + "\n" + e.out }
+func togoBinary(t *testing.T) string { return buildCommand(t, "togo") }
 
 // startHost starts a real host in a short /tmp base of its own.
 func startHost(t *testing.T) (*Host, string) {
+	t.Helper()
+	return startHostWith(t, "")
+}
+
+// startHostWith is startHost with a stand-in binary (or none when empty).
+func startHostWith(t *testing.T, standin string) (*Host, string) {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not on PATH")
@@ -70,7 +74,7 @@ func startHost(t *testing.T) (*Host, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
-	h, err := Start(t.Context(), Options{Base: base, TogoBin: bin, NoSweep: true, Log: io.Discard})
+	h, err := Start(t.Context(), Options{Base: base, TogoBin: bin, StandinBin: standin, NoSweep: true, Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}

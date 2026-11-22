@@ -298,7 +298,8 @@ func TestSweepRemovesOnlyDeadSandboxes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(base)
+	// A cleanup, registered before the hosts' own, so it runs after they stop.
+	t.Cleanup(func() { os.RemoveAll(base) })
 	start := func() *Host {
 		h, err := Start(t.Context(), Options{Base: base, TogoBin: bin, NoSweep: true, Log: io.Discard})
 		if err != nil {
