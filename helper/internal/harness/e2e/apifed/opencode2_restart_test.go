@@ -117,7 +117,13 @@ func TestOpenCode2RestartKeepsTurnsAndSubagents(t *testing.T) {
 		t.Fatalf("before the restart: %d turns, %d subagents, %d subagent items", t1, a1, c1)
 	}
 	s.r.Restart()
-	after := support.SettleUntil(s.r, 2)
+	support.SettleUntil(s.r, 2)
+	// The subagents are read after the conversation's own past is shown,
+	// so they come a little later.
+	after := support.WaitFor(t, s.r, "the subagents and what they did", func(st enginetest.State) bool {
+		_, agents, inChild, childTurns, _ := count(st)
+		return agents == a1 && inChild == c1 && childTurns == k1
+	})
 	t2, a2, c2, k2, working := count(after)
 	if t2 != t1 || a2 != a1 || c2 != c1 || k2 != k1 || working {
 		t.Fatalf("after the restart: %d turns, %d subagents, %d subagent items, %d subagent turns, working %v; before: %d, %d, %d", t2, a2, c2, k2, working, t1, a1, c1)
