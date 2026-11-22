@@ -195,12 +195,13 @@ const movedWait = 5 * time.Second
 // awaitMovedRecord waits, after typing returned, for the agent's record of
 // prompt id in the conversation the chat moved to while it was typed. It
 // returns when the record matched the note, the note is gone, or the wait
-// is over.
+// is over. As in awaitRecord, the wait does not end while the past of the
+// conversation moved to is read and the stream's records are held.
 func (e *Engine) awaitMovedRecord(ctx context.Context, s *sess, gen uint64, id string) {
-	deadline := time.Now().Add(e.scaled(movedWait))
+	deadline := time.Now().Add(e.confirmWait(movedWait))
 	for {
 		s.mu.Lock()
-		done := s.convGen == gen
+		done, reading := s.convGen == gen, s.held != nil
 		if !done {
 			done = true
 			for _, p := range s.phone {
@@ -210,7 +211,7 @@ func (e *Engine) awaitMovedRecord(ctx context.Context, s *sess, gen uint64, id s
 			}
 		}
 		s.mu.Unlock()
-		if done || !time.Now().Before(deadline) {
+		if done || !reading && !time.Now().Before(deadline) {
 			return
 		}
 		select {
@@ -229,4 +230,15 @@ func (s *sess) matchedLocked(id string) bool {
 		}
 	}
 	return false
+}
+
+// confirmFloor is the least a wait for the agent to confirm something lasts
+// when tests scale the engine's waits down. Such a wait ends as soon as the
+// confirmation comes; scaled to a quarter second, a test machine under load
+// missed one the agent had made (a prompt reported not taken).
+const confirmFloor = 2 * time.Second
+
+// confirmWait is d scaled, but no shorter than confirmFloor or d itself.
+func (e *Engine) confirmWait(d time.Duration) time.Duration {
+	return max(e.scaled(d), min(d, confirmFloor))
 }

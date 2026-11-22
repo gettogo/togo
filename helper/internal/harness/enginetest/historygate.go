@@ -13,6 +13,9 @@ type historyGate struct {
 	held  chan struct{} // nil when not held; closed by ReleaseHistory
 	from  int64         // the journal's size when HoldHistory was called
 	reads []HistoryRead
+	// slow is how long the next answer takes whatever the agent writes
+	// meanwhile (SlowHistory): a long past read while the stream goes on.
+	slow time.Duration
 }
 
 // HistoryRead is one answer of the messages route: the journal's size
@@ -33,6 +36,14 @@ func (s *APIServer) HoldHistory() {
 	if s.hist.held == nil {
 		s.hist.held, s.hist.from = make(chan struct{}), from
 	}
+}
+
+// SlowHistory makes the next answer of the messages route take d, however
+// much the agent writes meanwhile: a large past that takes long to read.
+func (s *APIServer) SlowHistory(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hist.slow = min(d, historyHoldLimit)
 }
 
 // HeldFrom is the journal's size when HoldHistory was called: what the
@@ -65,8 +76,12 @@ func (s *APIServer) HistoryReads() []HistoryRead {
 func (s *APIServer) waitHistory() int64 {
 	asked := s.size()
 	s.mu.Lock()
-	held := s.hist.held
+	held, slow := s.hist.held, s.hist.slow
+	s.hist.slow = 0
 	s.mu.Unlock()
+	if slow > 0 {
+		time.Sleep(slow)
+	}
 	if held == nil {
 		return asked
 	}

@@ -184,7 +184,7 @@ func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, id, text
 		return err
 	}
 	if !e.awaitRecord(ctx, s, id) {
-		e.cfg.Logf("harness: %s: the agent's record of a sent prompt did not arrive in %v", s.ad.Adapter.Adapter, recordWait)
+		e.cfg.Logf("harness: %s: the agent's record of a sent prompt did not arrive in %v", s.ad.Adapter.Adapter, e.confirmWait(recordWait))
 		return errNotTaken
 	}
 	return nil
@@ -203,17 +203,20 @@ func (e *Engine) sendCall(ctx context.Context, s *sess, name string, act spec.Ac
 
 // awaitRecord waits up to recordWait for the agent's record of the prompt
 // noted as id (a record with the prompt's own text, in whatever conversation
-// it lands in: the chat follows it there). It reports whether it came.
+// it lands in: the chat follows it there). It reports whether it came. It
+// does not end while a conversation's past is read (history.go): the
+// stream's records are held until the read, bounded by historyTimeout, ends
+// and maps them under the lock it ends under.
 func (e *Engine) awaitRecord(ctx context.Context, s *sess, id string) bool {
-	deadline := time.Now().Add(e.scaled(recordWait))
+	deadline := time.Now().Add(e.confirmWait(recordWait))
 	for {
 		s.mu.Lock()
-		got := s.matchedLocked(id)
+		got, reading := s.matchedLocked(id), s.held != nil
 		s.mu.Unlock()
 		if got {
 			return true
 		}
-		if !time.Now().Before(deadline) {
+		if !reading && !time.Now().Before(deadline) {
 			return false
 		}
 		select {
