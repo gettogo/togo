@@ -90,12 +90,7 @@ func TestOpenCode_RestartKeepsChat(t *testing.T) {
 	t.Parallel()
 	coverage.Covers(t, "generated", "opencode/lifecycle/helper_restart")
 	before, after := apiRestartKeepsChat(t, "opencode")
-	if before == 0 {
-		t.Fatal("the session showed nothing before the restart")
-	}
-	if after < before {
-		t.Fatalf("the chat holds %d of %d items after the restart", after, before)
-	}
+	sameChat(t, before, after)
 }
 
 // TestOpenCode_ContextPercent: the assistant message the agent streams

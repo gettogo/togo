@@ -79,10 +79,5 @@ func TestKilo_RestartKeepsChat(t *testing.T) {
 	t.Parallel()
 	coverage.Covers(t, "generated", "kilo/lifecycle/helper_restart")
 	before, after := apiRestartKeepsChat(t, "kilo")
-	if before == 0 {
-		t.Fatal("the session showed nothing before the restart")
-	}
-	if after < before {
-		t.Fatalf("the chat holds %d of %d items after the restart", after, before)
-	}
+	sameChat(t, before, after)
 }

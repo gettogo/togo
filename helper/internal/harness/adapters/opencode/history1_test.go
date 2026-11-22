@@ -191,24 +191,101 @@ func TestPastMessagesOfAnotherConversationAreDropped(t *testing.T) {
 }
 
 // A prompt typed while the past is being read is in the past and also comes
-// live (the engine holds the live records and maps them after the past): its
-// message.updated still starts the turn, so the session shows as working.
+// live (the engine holds the live records and maps them after the past), with
+// no answer yet: its message.updated still starts the turn, so the session
+// shows as working.
 func TestAPromptInThePastAndLiveStartsItsTurn(t *testing.T) {
-	f := pastFixtures[0]
-	m := NewEvents(harness.Env{Cwd: "/home/user/proj"})
-	mapAll(m, messagesRecords(t, f.file, f.conv))
-	b, _ := json.Marshal(map[string]any{"type": "message.updated", "properties": map[string]any{"sessionID": f.conv,
-		"info": map[string]any{"id": "msg_201148262001OYWXI7wXTvTHHI", "role": "user", "sessionID": f.conv, "time": map[string]any{"created": 1795314451043}}}})
-	items, _ := m.Map(harness.Record{Source: "events", At: time.Now(), Data: b})
+	const conv = "ses_typed"
+	m := NewEvents(harness.Env{Cwd: "/w"})
+	m.Map(pastLine(t, conv, map[string]any{"info": map[string]any{"id": "msg_u", "sessionID": conv, "role": "user", "time": map[string]any{"created": 1795314451043}},
+		"parts": []any{map[string]any{"id": "prt_u", "sessionID": conv, "messageID": "msg_u", "type": "text", "text": "go"}}}))
+	items := liveLine(m, "message.updated", map[string]any{"sessionID": conv, "info": map[string]any{"id": "msg_u", "role": "user", "sessionID": conv, "time": map[string]any{"created": 1795314451043}}})
 	if len(items) != 1 || items[0].Turn == nil || items[0].Turn.State != harness.StateRunning || m.State()["working"] != "true" {
 		t.Errorf("the live prompt gave %+v, working=%s", items, m.State()["working"])
 	}
-	// A later update of a finished prompt (it carries a summary) starts nothing.
-	m2 := NewEvents(harness.Env{Cwd: "/home/user/proj"})
-	mapAll(m2, messagesRecords(t, f.file, f.conv))
-	b, _ = json.Marshal(map[string]any{"type": "message.updated", "properties": map[string]any{"sessionID": f.conv,
-		"info": map[string]any{"id": "msg_201148262001OYWXI7wXTvTHHI", "role": "user", "sessionID": f.conv, "summary": map[string]any{"diffs": []any{}}, "time": map[string]any{"created": 1795314451043}}}})
-	if items, _ := m2.Map(harness.Record{Source: "events", At: time.Now(), Data: b}); len(items) != 0 || m2.State()["working"] != "false" {
-		t.Errorf("a finished prompt's update gave %+v, working=%s", items, m2.State()["working"])
+}
+
+func pastLine(t *testing.T, conv string, msg map[string]any) harness.Record {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"type": historyMessage, "conversation": conv, "data": msg})
+	return harness.Record{Source: "events", At: time.Now(), Data: b}
+}
+
+func liveLine(m *Events, typ string, props map[string]any) []harness.Item {
+	b, _ := json.Marshal(map[string]any{"type": typ, "properties": props})
+	it, _ := m.Map(harness.Record{Source: "events", At: time.Now(), Data: b})
+	return it
+}
+
+// A turn still running when the past is read (a helper restart mid-turn, or
+// the terminal picking a conversation whose turn runs): its last answer has
+// no completed time. The turn is open and the session working; the answer's
+// text is partial and the live stream goes on with it; the tool the past
+// shows running ends with its live update; session.idle ends the turn.
+func TestAPastTurnStillRunningIsFollowedToItsEnd(t *testing.T) {
+	const conv = "ses_run"
+	m := NewEvents(harness.Env{Cwd: "/w"})
+	user := map[string]any{"info": map[string]any{"id": "msg_u", "sessionID": conv, "role": "user", "time": map[string]any{"created": 1795314451043}},
+		"parts": []any{map[string]any{"id": "prt_u", "sessionID": conv, "messageID": "msg_u", "type": "text", "text": "go"}}}
+	asst := map[string]any{"info": map[string]any{"id": "msg_a", "sessionID": conv, "role": "assistant", "parentID": "msg_u", "providerID": "p", "modelID": "m",
+		"time": map[string]any{"created": 1795314451563}},
+		"parts": []any{
+			map[string]any{"id": "prt_t", "sessionID": conv, "messageID": "msg_a", "type": "text", "text": "I'll", "time": map[string]any{"start": 1795314452000}},
+			map[string]any{"id": "prt_c", "sessionID": conv, "messageID": "msg_a", "type": "tool", "callID": "call_1", "tool": "bash",
+				"state": map[string]any{"status": "running", "input": map[string]any{"command": "ls"}, "time": map[string]any{"start": 1795314453000}}}}}
+	var items []harness.Item
+	for _, msg := range []map[string]any{user, asst} {
+		it, _ := m.Map(pastLine(t, conv, msg))
+		items = append(items, it...)
+	}
+	if st := m.State(); st["working"] != "true" || st["turn"] != "msg_u" {
+		t.Fatalf("a turn running in the past: state %v", st)
+	}
+	var turnItem, text *harness.Item
+	for i := range items {
+		switch {
+		case items[i].Turn != nil && items[i].ID == "msg_u":
+			turnItem = &items[i]
+		case items[i].Assistant != nil:
+			text = &items[i]
+		}
+	}
+	if turnItem == nil || turnItem.Turn.State != harness.StateRunning || turnItem.Turn.Ended != nil {
+		t.Fatalf("the turn item is %+v, want running", turnItem)
+	}
+	if text == nil || !text.Assistant.Partial {
+		t.Fatalf("the unfinished text is %+v, want partial", text)
+	}
+	// Live: the text grows, the tool completes, the turn goes idle.
+	if it := liveLine(m, "message.part.delta", map[string]any{"sessionID": conv, "partID": "prt_t", "field": "text", "delta": " list"}); len(it) != 1 || it[0].Assistant.Text != "I'll list" {
+		t.Errorf("a live delta of the past text gave %+v", it)
+	}
+	done := liveLine(m, "message.part.updated", map[string]any{"sessionID": conv, "part": map[string]any{"id": "prt_c", "sessionID": conv, "messageID": "msg_a", "type": "tool", "callID": "call_1", "tool": "bash",
+		"state": map[string]any{"status": "completed", "input": map[string]any{"command": "ls"}, "output": "a", "time": map[string]any{"start": 1795314453000, "end": 1795314454000}}}})
+	if len(done) != 1 || done[0].ID != "call_1" || done[0].Tool.State != harness.StateOK || done[0].TurnID != "msg_u" {
+		t.Errorf("the tool's live update gave %+v", done)
+	}
+	end := liveLine(m, "session.idle", map[string]any{"sessionID": conv})
+	var ended bool
+	for _, it := range end {
+		if it.ID == "msg_u" && it.Turn != nil && it.Turn.State == harness.StateOK && it.Turn.Ended != nil {
+			ended = true
+		}
+	}
+	if !ended || m.State()["working"] != "false" {
+		t.Errorf("session.idle gave %+v, working=%s", end, m.State()["working"])
+	}
+}
+
+// A prompt whose answer finished in the past is closed: a later update of it
+// without a summary (the first update's shape) opens no turn, so none is left
+// open for good.
+func TestAFinishedPastPromptOpensNoTurnWhenUpdatedLive(t *testing.T) {
+	f := pastFixtures[0]
+	m := NewEvents(harness.Env{Cwd: "/home/user/proj"})
+	mapAll(m, messagesRecords(t, f.file, f.conv))
+	items := liveLine(m, "message.updated", map[string]any{"sessionID": f.conv, "info": map[string]any{"id": "msg_201148262001OYWXI7wXTvTHHI", "role": "user", "sessionID": f.conv, "time": map[string]any{"created": 1795314451043}}})
+	if len(items) != 0 || m.State()["working"] != "false" {
+		t.Errorf("an update of a finished prompt gave %+v, working=%s", items, m.State()["working"])
 	}
 }

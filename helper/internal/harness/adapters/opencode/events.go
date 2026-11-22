@@ -36,6 +36,7 @@ type Events struct {
 	kids      childSet             // every session reported with a parent (children.go)
 	ctx       contextState         // how full the context window is (context.go)
 	past      map[string]*pastTurn // turns of the conversation's past, by prompt id (history1.go)
+	pastOpen  string               // the past's turn still running, if any (history1.go)
 }
 
 type session struct {
@@ -172,7 +173,7 @@ func (e *Events) setMain(id string) {
 		delete(e.state, "turn")
 		e.tools, e.waits, e.lost = map[string]harness.Item{}, map[string]string{}, false
 		e.resetContext()
-		e.past = map[string]*pastTurn{}
+		e.past, e.pastOpen = map[string]*pastTurn{}, ""
 	}
 	e.main = id
 	e.state["harness_session"] = id
