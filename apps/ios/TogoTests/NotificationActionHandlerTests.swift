@@ -27,8 +27,11 @@ final class FakeRelay: AnswerSending {
     var error: HelperError?
     var sent: [String] = []
 
-    func answerIfConnected(_ pairing: Pairing, requestId: String, decision: Decision) async throws -> Bool {
+    func answerIfConnected(
+        _ pairing: Pairing, requestId: String, decision: Decision, claim: @Sendable () throws -> Void
+    ) async throws -> Bool {
         guard live, ready else { return false }
+        try claim()
         if let error { throw error }
         sent.append("\(requestId) \(decision.wire)")
         return true
@@ -346,7 +349,8 @@ struct NotificationActionHandlerTests {
     }
 
     @Test(arguments: [true, false])
-    func expiredRequestNeverUsesLiveOrRelay(_ known: Bool) async {
+    func expiredRequestCannotFallBackToRelay(_ known: Bool) async {
+        live.ready = false
         let store = PendingStore(directory: directory, clock: { start.addingTimeInterval(3600) })
         if !known { store.remove(requestID) }
         let handler = NotificationActionHandler(dependencies: .init(
@@ -360,6 +364,20 @@ struct NotificationActionHandlerTests {
         #expect(notifications.expired == [hostID])
         #expect(store.request(requestID)?.answered == nil)
         #expect(notifications.shown.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func anOldNotificationCanBeAnsweredOnTheLiveChannel(_ known: Bool) async {
+        let store = PendingStore(directory: directory, clock: { start + 900 })
+        if !known { store.remove(requestID) }
+        let handler = NotificationActionHandler(dependencies: .init(
+            pairings: pairings, pending: store, relay: relay, live: live, notifications: notifications
+        ))
+        let result = await handler.answer(hostId: hostID, requestId: requestID, decision: "approve", deliveredAt: start)
+        #expect(result == .sent)
+        #expect(live.sent == ["\(requestID) approve"])
+        #expect(relay.sent.withLock { $0 }.isEmpty)
+        #expect(store.request(requestID)?.answered == .confirmed)
     }
 
     @Test func clearRemovesDelivered() async throws {

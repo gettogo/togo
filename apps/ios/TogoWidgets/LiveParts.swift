@@ -128,24 +128,22 @@ struct LiveTitle: View {
 /// every presentation from the same state.
 enum LiveContextSource {
     private struct Opened: Sendable {
+        var hostId: String
         var envelope: String
         var context: LiveContext
     }
 
     private static let last = Mutex<Opened?>(nil)
 
-    static func context(_ state: TogoActivityAttributes.ContentState, hostId: String) -> LiveContext? {
+    private static func sealedContext(_ state: TogoActivityAttributes.ContentState, hostId: String) -> LiveContext? {
         if let envelope = state.ctx {
-            if let hit = last.withLock({ $0?.envelope == envelope ? $0?.context : nil }) { return hit }
+            if let hit = last.withLock({ $0?.hostId == hostId && $0?.envelope == envelope ? $0?.context : nil }) { return hit }
             if let opened = LiveContext.open(envelope, hostId: hostId, keys: KeychainDeviceKeys(accessGroup: nil)) {
-                last.withLock { $0 = Opened(envelope: envelope, context: opened) }
+                last.withLock { $0 = Opened(hostId: hostId, envelope: envelope, context: opened) }
                 return opened
             }
         }
-        guard let requestId = state.requestId, let directory = SharedGroup.storeDirectory(SharedGroup.ios)
-        else { return nil }
-        let pending = PendingStore(directory: directory, clock: { Date() }).request(requestId)
-        return fallback(state, hostId: hostId, pending: pending)
+        return nil
     }
 
     static func fallback(
@@ -155,8 +153,23 @@ enum LiveContextSource {
         return LiveContext(pending: pending)
     }
 
+    static func requestTiming(
+        _ state: TogoActivityAttributes.ContentState, hostId: String, sealed: LiveContext?,
+        pending: PendingRequest?, stale: Bool, now: Date
+    ) -> (deadline: Date, stale: Bool) {
+        let stored = pending.flatMap { $0.hostId == hostId && $0.requestId == state.requestId ? $0 : nil }
+        let sealedExpiry = sealed?.expires.map { Date(timeIntervalSince1970: Double($0)) }
+        let original = sealedExpiry ?? Date(timeIntervalSince1970: Double(state.since) + RequestLifetime.seconds)
+        let deadline = [sealedExpiry, stored?.expiry].compactMap { $0 }.max() ?? original
+        // A later local renewal can arrive before ActivityKit's update. An activity that
+        // went stale earlier for connection freshness is still stale.
+        let renewed = state.status == "needs_you" && now >= original && stored?.isAnswerable(at: now) == true
+            && stored?.expiresAt.map { $0 > original } == true
+        return (deadline, stale && !renewed)
+    }
+
     /// The card for one render: the machine is named only when there is more than one.
-    static func card(_ state: TogoActivityAttributes.ContentState, hostId: String, stale: Bool) -> LiveCard {
+    static func card(_ state: TogoActivityAttributes.ContentState, hostId: String, stale: Bool) -> (card: LiveCard, stale: Bool) {
         let pairings = LiveCopy.sharedPairings()
         let several = (pairings?.all().count ?? 0) > 1
         let pending = state.requestId.flatMap { requestId in
@@ -164,16 +177,18 @@ enum LiveContextSource {
                 PendingStore(directory: $0, clock: { Date() }).request(requestId)
             }
         }.flatMap { $0.hostId == hostId ? $0 : nil }
-        let context = context(state, hostId: hostId)
-        let deadline = context?.expires.map { Date(timeIntervalSince1970: Double($0)) } ?? pending?.expiry
-            ?? Date(timeIntervalSince1970: Double(state.since) + RequestLifetime.seconds)
-        return LiveCard(
+        let sealed = sealedContext(state, hostId: hostId)
+        let context = sealed ?? fallback(state, hostId: hostId, pending: pending)
+        let now = Date()
+        let timing = requestTiming(state, hostId: hostId, sealed: sealed, pending: pending, stale: stale, now: now)
+        let card = LiveCard(
             agent: state.agent, status: state.status, waiting: state.waiting, requestId: state.requestId,
             command: state.command, context: context,
-            machine: several ? LiveCopy.machineName(hostId: hostId, pairings: pairings) : nil, stale: stale,
+            machine: several ? LiveCopy.machineName(hostId: hostId, pairings: pairings) : nil, stale: timing.stale,
             showsCommand: pairings?.pairing(hostId: hostId)?.appHostID
                 .map(SharedSettings.readLiveActivityCommandMachines().contains) ?? false,
-            feedback: LiveAnswerFeedback.resolve(pending, local: state.answerFeedback, now: Date()), expiresAt: deadline
+            feedback: LiveAnswerFeedback.resolve(pending, local: state.answerFeedback, now: now), expiresAt: timing.deadline, now: now
         )
+        return (card, timing.stale)
     }
 }

@@ -26,6 +26,8 @@ import UIKit
         /// A machine reported after the app came to the foreground: the requests it still has
         /// open, so notifications for the others can go.
         var reported: (HostID, Set<String>) -> Void = { _, _ in }
+        /// A live approval list or event changed the open requests on this machine.
+        var approvalsChanged: (HostID, [Approval]) -> Void = { _, _ in }
         var diagnostics: DiagnosticsRecorder = .shared
         /// Whether wake targets are learned from what machines report; off while the app
         /// cannot send wake packets.
@@ -415,7 +417,8 @@ import UIKit
 
     private func received(_ snapshot: HostSnapshot) {
         guard let record = records[snapshot.hostID] else { return }
-        let reconnected = snapshot.reach == .online && latest[snapshot.hostID]?.reach != .online
+        let previous = latest[snapshot.hostID]
+        let reconnected = snapshot.reach == .online && previous?.reach != .online
         if reconnected { agentsRequested.remove(record.id) }
         latest[snapshot.hostID] = snapshot
         if snapshot.reach == .online { deviceMachines.signedIn(to: record.id) }
@@ -426,6 +429,9 @@ import UIKit
         askToOpen(from: snapshot)
         if snapshot.reach == .online, !record.noHelper {
             pair(record, capabilities: snapshot.capabilities, reconnected: reconnected)
+            if !snapshot.approvals.isEmpty, reconnected || previous?.approvals != snapshot.approvals {
+                deps.approvalsChanged(record.id, snapshot.approvals)
+            }
             if foreground, unreported.remove(record.id) != nil {
                 deps.reported(record.id, Set(snapshot.approvals.map(\.requestId)))
             }

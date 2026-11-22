@@ -137,6 +137,9 @@ import WidgetKit
                 watch?.cleared(id)
             },
             received: { host, id in
+                if let request = pending.request(id), request.hostId == host {
+                    await live.refreshDeadlines([request])
+                }
                 do { try await receipts.send(hostID: host, requestID: id) }
                 catch { Logger(subsystem: "app.togo", category: "push").error("Request-data receipt failed; normal notification remains available") }
             },
@@ -301,6 +304,19 @@ import WidgetKit
         guard !hostIds.isEmpty, let clear else { return }
         Task { await clear.didEnterForeground(open: open, reported: hostIds) }
     }
+
+    func approvalsChanged(_ id: HostID, approvals: [Approval]) {
+        let hostIds = pairings.all().filter { $0.appHostID == id }.map(\.hostId)
+        let deadlines = Dictionary(approvals.compactMap { approval in
+            approval.expiresAt.map { (approval.requestId, $0) }
+        }, uniquingKeysWith: max)
+        var changed = false
+        for hostId in hostIds where pending.extendDeadlines(deadlines, hostId: hostId) { changed = true }
+        if changed {
+            let live = live, pending = pending
+            Task { await live.refreshDeadlines(pending.all()) }
+        }
+    }
 }
 
 private final class PathState: Sendable {
@@ -319,8 +335,10 @@ extension NotificationResponse {
 }
 
 extension LiveServices: LiveAnswering {
-    func answerIfConnected(_ pairing: Pairing, requestId: String, decision: Decision) async throws -> Bool {
+    func answerIfConnected(
+        _ pairing: Pairing, requestId: String, decision: Decision, claim: @Sendable () throws -> Void = {}
+    ) async throws -> Bool {
         guard let id = pairing.appHostID, let watch = watches[id] else { return false }
-        return try await watch.answerIfConnected(requestID: requestId, decision: decision)
+        return try await watch.answerIfConnected(requestID: requestId, decision: decision, claim: claim)
     }
 }

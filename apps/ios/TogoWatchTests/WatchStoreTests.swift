@@ -349,6 +349,25 @@ private final class Clock: Sendable {
         #expect(sender.decisions == ["approve"])
     }
 
+    @Test func mirroredReminderRefreshesOnlyItsOwnRequestBeforeAnswering() async {
+        let store = store()
+        let delivered = clock.date
+        store.ingest(push(.needsYou, "r_1"), hostId: "h_studio")
+        clock.advance(601)
+        let renewed = clock.date + 300
+        let other = await store.answerFromNotification(
+            hostId: "h_other", requestId: "r_1", decision: "approve", deliveredAt: delivered, expiresAt: renewed
+        )
+        #expect(other == WatchCopy.unavailable)
+        #expect(store.state(of: "r_1") == .expired)
+        let notice = await store.answerFromNotification(
+            hostId: "h_studio", requestId: "r_1", decision: "approve", deliveredAt: delivered, expiresAt: renewed
+        )
+        #expect(notice == nil)
+        #expect(pending.request("r_1")?.expiry == renewed)
+        #expect(sender.decisions == ["approve"])
+    }
+
     /// A send that failed earlier, then the request ran out: the notice says it expired, not
     /// that it could not send.
     @Test func expiredAfterAFailureSaysExpired() async {

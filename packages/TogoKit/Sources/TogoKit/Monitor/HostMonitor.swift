@@ -150,12 +150,12 @@ public actor HostMonitor {
 
     // MARK: - Connecting
 
-    /// Claims the current transport before attempting an answer. Cached reachability
-    /// may remain online after background retirement; it is never used here.
-    public func answerIfConnected(requestID: String, decision: Decision) async throws -> Bool {
+    /// Takes the local claim only after checking the current transport, before writing the answer.
+    public func answerIfConnected(requestID: String, decision: Decision, claim: @Sendable () throws -> Void = {}) async throws -> Bool {
         guard !isStopped, let source else { return false }
         let tag = generation
         guard await source.canAnswerRequests(), tag == generation, !isStopped else { return false }
+        try claim()
         let op = SessionOp.answer(requestID, decision)
         do {
             _ = try await source.call(op)

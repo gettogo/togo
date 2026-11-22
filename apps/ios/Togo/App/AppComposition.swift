@@ -167,6 +167,7 @@ import TogoMosh
                 pairing: push?.pairing,
                 shareSettings: { push?.share($0) },
                 reported: { id, open in push?.reported(id, open: open) },
+                approvalsChanged: { id, approvals in push?.approvalsChanged(id, approvals: approvals) },
                 trustedHostKeys: { (try? await hostKeys.fingerprints(for: HostKeyTrust.hostID($0))) ?? [] }
             )
         )

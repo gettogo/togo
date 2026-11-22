@@ -10,17 +10,17 @@ import WidgetKit
 struct TogoLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TogoActivityAttributes.self) { context in
-            let card = LiveContextSource.card(context.state, hostId: context.attributes.hostId, stale: context.isStale)
+            let (card, stale) = LiveContextSource.card(context.state, hostId: context.attributes.hostId, stale: context.isStale)
             let machine = LiveCopy.machineName(hostId: context.attributes.hostId, pairings: LiveCopy.sharedPairings())
             LiveActivityContent(
-                state: context.state, card: card, hostId: context.attributes.hostId, isStale: context.isStale
+                state: context.state, card: card, hostId: context.attributes.hostId, isStale: stale
             )
                 .activityBackgroundTint(Color.togoInk)
                 .activitySystemActionForegroundColor(Color.togoSnow)
                 .widgetURL(LiveCopy.link(bib: context.state.bib, machine: machine,
                     hostID: LiveCopy.machineID(hostId: context.attributes.hostId, pairings: LiveCopy.sharedPairings())))
         } dynamicIsland: { context in
-            let card = LiveContextSource.card(context.state, hostId: context.attributes.hostId, stale: context.isStale)
+            let (card, stale) = LiveContextSource.card(context.state, hostId: context.attributes.hostId, stale: context.isStale)
             let machine = LiveCopy.machineName(hostId: context.attributes.hostId, pairings: LiveCopy.sharedPairings())
             let link = LiveCopy.link(bib: context.state.bib, machine: machine,
                 hostID: LiveCopy.machineID(hostId: context.attributes.hostId, pairings: LiveCopy.sharedPairings()))
@@ -28,25 +28,25 @@ struct TogoLiveActivity: Widget {
                 // One header row: the mark, title and state lead, the clock trails. Both drop
                 // below the camera together when the title will not fit beside it.
                 DynamicIslandExpandedRegion(.leading, priority: 1) {
-                    IslandExpandedLeading(state: context.state, card: card, isStale: context.isStale)
+                    IslandExpandedLeading(state: context.state, card: card, isStale: stale)
                         .dynamicIsland(verticalPlacement: .belowIfTooWide)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    IslandExpandedTrailing(state: context.state, isStale: context.isStale, feedback: card.feedback)
+                    IslandExpandedTrailing(state: context.state, isStale: stale, feedback: card.feedback)
                         .dynamicIsland(verticalPlacement: .belowIfTooWide)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     IslandExpandedBottom(
                         state: context.state, card: card, hostId: context.attributes.hostId, link: link,
-                        isStale: context.isStale
+                        isStale: stale
                     )
                 }
             } compactLeading: {
                 IslandCompactLeading(card: card)
             } compactTrailing: {
-                IslandCompactTrailing(state: context.state, card: card, isStale: context.isStale)
+                IslandCompactTrailing(state: context.state, card: card, isStale: stale)
             } minimal: {
-                IslandMinimal(state: context.state, card: card, isStale: context.isStale)
+                IslandMinimal(state: context.state, card: card, isStale: stale)
             }
             .widgetURL(link)
         }

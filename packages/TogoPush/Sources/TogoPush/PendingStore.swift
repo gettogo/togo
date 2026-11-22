@@ -136,26 +136,50 @@ public final class PendingStore: Sendable {
     /// true, or returns false when it is already sending or answered, from any process. An id
     /// the store never saw is recorded so it too is answered once. A claim abandoned by a
     /// process stopped mid-send (`claimAbandoned`) is taken over.
-    public func claim(_ requestId: String, hostId: String, expiresAt: Date? = nil) -> Bool {
+    public func claim(
+        _ requestId: String, hostId: String, expiresAt: Date? = nil, deliveredAt: Date? = nil, allowExpired: Bool = false
+    ) -> Bool {
         var claimed = false
         let now = clock()
         update { values in
             if let index = values.firstIndex(where: { $0.requestId == requestId }) {
                 guard values[index].hostId == hostId else { return }
                 if let expiresAt, expiresAt > values[index].expiry { values[index].expiresAt = expiresAt }
-                guard values[index].isAnswerable(at: now) else { return }
+                guard values[index].isOpen(at: now), allowExpired || now < values[index].expiry else { return }
                 values[index].answered = .sending
                 values[index].claimedAt = now
             } else {
-                guard expiresAt.map({ now < $0 }) ?? true else { return }
+                let receivedAt = deliveredAt ?? now
+                guard allowExpired || now < (expiresAt ?? receivedAt.addingTimeInterval(RequestLifetime.seconds)) else { return }
                 values.append(PendingRequest(
                     requestId: requestId, hostId: hostId, sessionId: nil, bib: nil, agent: nil, host: nil, title: "",
-                    subject: nil, options: [], receivedAt: now, answered: .sending, claimedAt: now, expiresAt: expiresAt
+                    subject: nil, options: [], receivedAt: receivedAt, answered: .sending, claimedAt: now, expiresAt: expiresAt
                 ))
             }
             claimed = true
         }
         return claimed
+    }
+
+    /// Refreshes known open requests from a trusted source for this host. A close or answer
+    /// receipt that arrives first stays authoritative, and a shorter deadline is ignored.
+    @discardableResult
+    public func extendDeadlines(_ deadlines: [String: Date], hostId: String) -> Bool {
+        func extensionFor(_ request: PendingRequest) -> Date? {
+            guard request.hostId == hostId, request.answered == nil || request.answered == .sending,
+                  let deadline = deadlines[request.requestId], deadline > request.expiry else { return nil }
+            return deadline
+        }
+        guard !deadlines.isEmpty, blob.read().contains(where: { extensionFor($0) != nil }) else { return false }
+        var changed = false
+        update { values in
+            for index in values.indices {
+                guard let deadline = extensionFor(values[index]) else { continue }
+                values[index].expiresAt = deadline
+                changed = true
+            }
+        }
+        return changed
     }
 
     /// Undoes `claim` after a send that failed, so the user can answer again.

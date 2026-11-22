@@ -38,8 +38,9 @@ final class FakeWatch: HostWatch {
         return nil
     }
 
-    func answerIfConnected(requestID: String, decision: Decision) async throws -> Bool {
+    func answerIfConnected(requestID: String, decision: Decision, claim: @Sendable () throws -> Void) async throws -> Bool {
         guard controlReady.withLock({ $0 }), !stopped.withLock({ $0 }) else { return false }
+        try claim()
         _ = try await perform(.answer(requestID, decision))
         return true
     }

@@ -38,4 +38,20 @@ struct LiveContextSourceTests {
         #expect(LiveContextSource.fallback(state, hostId: host, pending: other) == nil)
         #expect(LiveContextSource.fallback(state, hostId: host, pending: nil) == nil)
     }
+
+    @Test func aRenewalOverridesAnOlderSealedDeadlineOnlyForTheMatchingActivity() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var current = request
+        current.expiresAt = now + 1200
+        let expired = LiveContext(expires: 1_799_999_999)
+        let activity = state
+        let timing = LiveContextSource.requestTiming(activity, hostId: host, sealed: expired, pending: current, stale: true, now: now)
+        #expect(timing.deadline == now + 1200)
+        #expect(!timing.stale)
+
+        current.hostId = "h_other"
+        let other = LiveContextSource.requestTiming(activity, hostId: host, sealed: expired, pending: current, stale: true, now: now)
+        #expect(other.deadline == now - 1)
+        #expect(other.stale)
+    }
 }

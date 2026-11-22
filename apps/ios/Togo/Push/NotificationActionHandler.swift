@@ -7,7 +7,9 @@ import UserNotifications
 @MainActor protocol LiveAnswering: AnyObject {
     /// False only when no send was attempted, so relay fallback is safe.
     /// A failure after attempting delivery throws instead.
-    func answerIfConnected(_ pairing: Pairing, requestId: String, decision: Decision) async throws -> Bool
+    func answerIfConnected(
+        _ pairing: Pairing, requestId: String, decision: Decision, claim: @Sendable () throws -> Void
+    ) async throws -> Bool
 }
 
 /// A delivered notification that belongs to a request.
@@ -36,6 +38,8 @@ struct DeliveredRequest: Hashable, Sendable {
 /// `PendingStore` claims it under its file lock before anything is sent, so a double tap, a
 /// relaunch or another process answering the same request sends nothing more.
 @MainActor final class NotificationActionHandler {
+    private struct AlreadyClaimed: Error {}
+
     enum Outcome: Equatable {
         case sent
         /// Already answered or being answered from this device; nothing was sent.
@@ -128,26 +132,33 @@ struct DeliveredRequest: Hashable, Sendable {
         hostId: String, requestId: String, decision: String, threadID: String? = nil, deliveredAt: Date? = nil
     ) async -> Outcome {
         let thread = threadID ?? hostId
-        guard !deps.pending.isExpired(requestId, deliveredAt: deliveredAt) else {
-            return await expired(requestId, thread: thread)
-        }
         guard let wire = wireDecision(decision, requestId: requestId),
               let pairing = deps.pairings.pairing(hostId: hostId)
         else {
             await deps.notifications.postSendFailure(threadID: thread)
             return .failed
         }
-        guard deps.pending.claim(requestId, hostId: hostId) else {
-            if deps.pending.isExpired(requestId) { return await expired(requestId, thread: thread) }
-            return .repeated
-        }
-
+        if let known = deps.pending.request(requestId), known.hostId != hostId { return .repeated }
         var sentLive = false
         do {
-            sentLive = try await deps.live?.answerIfConnected(pairing, requestId: requestId, decision: wire) ?? false
+            let pending = deps.pending
+            sentLive = try await deps.live?.answerIfConnected(pairing, requestId: requestId, decision: wire) {
+                guard pending.claim(requestId, hostId: hostId, deliveredAt: deliveredAt, allowExpired: true) else {
+                    throw AlreadyClaimed()
+                }
+            } ?? false
             if !sentLive {
+                if pending.isExpired(requestId, deliveredAt: deliveredAt) {
+                    return await expired(requestId, thread: thread)
+                }
+                guard pending.claim(requestId, hostId: hostId, deliveredAt: deliveredAt) else {
+                    if pending.isExpired(requestId) { return await expired(requestId, thread: thread) }
+                    return .repeated
+                }
                 try await deps.relay.send(requestId: requestId, decision: decision, pairing: pairing)
             }
+        } catch is AlreadyClaimed {
+            return .repeated
         } catch HelperError.conflict {
             deps.pending.mark(requestId, .elsewhere)
             await deps.notifications.removeDelivered(requestIds: [requestId])

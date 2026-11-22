@@ -125,8 +125,10 @@ import WatchKit
               let requestId = info?["requestId"] as? String, let hostId = info?["hostId"] as? String
         else { return }
         let decision = action == NotificationActionID.approve ? "approve" : "deny"
+        let expiresAt = (info?["expires"] as? Int64).map { Date(timeIntervalSince1970: Double($0)) }
         await answer(
-            hostId: hostId, requestId: requestId, decision: decision, deliveredAt: response.notification.date
+            hostId: hostId, requestId: requestId, decision: decision, deliveredAt: response.notification.date,
+            expiresAt: expiresAt
         )
     }
 
@@ -177,9 +179,9 @@ import WatchKit
         router.open(link)
     }
 
-    private func answer(hostId: String, requestId: String, decision: String, deliveredAt: Date) async {
+    private func answer(hostId: String, requestId: String, decision: String, deliveredAt: Date, expiresAt: Date?) async {
         if let notice = await store.answerFromNotification(
-            hostId: hostId, requestId: requestId, decision: decision, deliveredAt: deliveredAt
+            hostId: hostId, requestId: requestId, decision: decision, deliveredAt: deliveredAt, expiresAt: expiresAt
         ) {
             await post(notice: notice)
         }

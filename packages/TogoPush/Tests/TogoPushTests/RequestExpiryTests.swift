@@ -67,6 +67,23 @@ struct RequestExpiryTests {
         #expect(RequestLifetime.waiting(store.all(), now: now).count == 1)
         #expect(LiveContext(pending: r, now: now).expires == 1_800_000_060)
     }
+
+    @Test func trustedDeadlineUpdatesAreHostScopedAndCannotUndoAClosure() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "expiry-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let current = now
+        let store = PendingStore(directory: dir, clock: { current })
+        let original = try request(received: now - 900, deadline: now - 30)
+        store.upsert(original)
+        #expect(!store.extendDeadlines([original.id: now + 300], hostId: "h_other"))
+        #expect(store.extendDeadlines([original.id: now + 300, "r_unknown": now + 300], hostId: original.hostId))
+        #expect(store.request(original.id)?.expiry == now + 300)
+        #expect(store.request(original.id)?.receivedAt == original.receivedAt)
+        #expect(store.request("r_unknown") == nil)
+        store.close(original.id, hostId: original.hostId)
+        #expect(!store.extendDeadlines([original.id: now + 600], hostId: original.hostId))
+        #expect(!store.claim(original.id, hostId: original.hostId, allowExpired: true))
+    }
 }
 
 extension NotificationServiceCoreTests {
@@ -78,6 +95,8 @@ extension NotificationServiceCoreTests {
         #expect(result.pendingChanged)
         #expect(pending.request("r_aaaaaaaaaa")?.expiry == Self.now + 60)
         #expect(!pending.isExpired("r_aaaaaaaaaa"))
+        let info = result.content.userInfo[NotificationServiceCore.infoKey] as? [String: Any]
+        #expect(info?["expires"] as? Int64 == p.expires)
     }
 
     @Test func anExplicitlyExpiredPushHasNoActions() throws {
