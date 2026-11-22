@@ -17,9 +17,11 @@ type term struct {
 	size  func() (rows, cols int)
 	model string
 	cwd   string
-	typed string
-	busy  bool
-	drawn bool // a footer is on screen, with the cursor on its last row
+	// footer makes the rows under the output; nil is omp's (Footer).
+	footer func(cols int, model, cwd, typed string, busy bool) []string
+	typed  string
+	busy   bool
+	drawn  bool // a footer is on screen, with the cursor on its last row
 }
 
 // eraseFooter moves to the start of the status bar and clears from there to
@@ -36,7 +38,11 @@ func (t *term) cols() int {
 
 // draw writes the footer; the caller holds mu.
 func (t *term) draw() {
-	rows := Footer(t.cols(), t.model, t.cwd, t.typed, t.busy)
+	foot := t.footer
+	if foot == nil {
+		foot = Footer
+	}
+	rows := foot(t.cols(), t.model, t.cwd, t.typed, t.busy)
 	if t.drawn {
 		fmt.Fprint(t.out, eraseFooter)
 	}

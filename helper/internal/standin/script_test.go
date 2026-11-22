@@ -19,9 +19,15 @@ func TestParsePrompt(t *testing.T) {
 		{"SLOW 100000", Directive{Kind: KindEcho, Reply: "Echo: SLOW 100000"}},
 		{"print 3", Directive{Kind: KindEcho, Reply: "Echo: print 3"}},
 		{"PRINT -1", Directive{Kind: KindEcho, Reply: "Echo: PRINT -1"}},
-		// Directives of later steps are plain text until they exist.
-		{"ASK colour?", Directive{Kind: KindEcho, Reply: "Echo: ASK colour?"}},
-		{"RUN: touch x", Directive{Kind: KindEcho, Reply: "Echo: RUN: touch x"}},
+		// An approval and a question. The reply here is the agent's fallback
+		// when nothing answers (omp has neither): an echo.
+		{"ASK Which color?", Directive{Kind: KindAsk, Arg: "Which color?", Reply: "Echo: ASK Which color?"}},
+		{"RUN: ls -la", Directive{Kind: KindRun, Arg: "ls -la", Reply: "Echo: RUN: ls -la"}},
+		{"RUN:  ls  ", Directive{Kind: KindRun, Arg: "ls", Reply: "Echo: RUN:  ls"}},
+		{"ASK", Directive{Kind: KindEcho, Reply: "Echo: ASK"}},
+		{"RUN:", Directive{Kind: KindEcho, Reply: "Echo: RUN:"}},
+		{"RUN ls", Directive{Kind: KindEcho, Reply: "Echo: RUN ls"}},
+		{"ask later", Directive{Kind: KindEcho, Reply: "Echo: ask later"}},
 		{"  spaced  ", Directive{Kind: KindEcho, Reply: "Echo: spaced"}},
 	}
 	for _, c := range cases {

@@ -63,7 +63,7 @@ type Turn struct {
 	// Exit records the agent's own exit after the turn.
 	Exit bool
 	// Reply is the text of the reply that ends the turn; empty writes
-	// generated text of Say bytes. Only the omp profile reads it.
+	// generated text of Say bytes. Only the omp and opencode2 profiles read it.
 	Reply string
 	// Hold writes the prompt and stops: the turn is still open, as while the
 	// agent works. Resume then writes the rest of that turn (the reply or

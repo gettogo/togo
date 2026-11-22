@@ -18,13 +18,15 @@ func Run(ctx context.Context, name string, args []string, stdin *os.File, stdout
 	switch strings.TrimSuffix(filepath.Base(name), ".exe") {
 	case "omp":
 		return runOMP(ctx, args, stdin, stdout, stderr)
+	case "opencode":
+		return runOpenCode(ctx, args, stdin, stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "togo-standin: no stand-in for an agent called %q; link it as omp\n", filepath.Base(name))
+	fmt.Fprintf(stderr, "togo-standin: no stand-in for an agent called %q; link it as omp or opencode\n", filepath.Base(name))
 	return 2
 }
 
 // Agents are the names the stand-in can run as.
-var Agents = []string{"omp"}
+var Agents = []string{"omp", "opencode"}
 
 func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	if slices.Contains(args, "--version") || slices.Contains(args, "-v") {
@@ -61,6 +63,45 @@ func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr i
 	}
 	defer restore()
 	a := &OMP{Home: home, Cwd: cwd, TTY: tty, In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) }}
+	a.Run(ctx)
+	return 0
+}
+
+// runOpenCode is OpenCode 2.x: its version, its server (`serve`) and its
+// terminal, which the helper starts with `--server URL` (and `--session ID`
+// after a resume).
+func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) int {
+	if slices.Contains(args, "--version") || slices.Contains(args, "-v") {
+		fmt.Fprintln(stdout, OpenCodeVersion)
+		return 0
+	}
+	if len(args) > 0 && args[0] == "serve" {
+		return runOpenCodeServe(ctx, args[1:], stderr)
+	}
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		fmt.Fprintf(stderr, "togo-standin: opencode %s is not implemented\n", args[0])
+		return 1
+	}
+	home := os.Getenv("HOME")
+	cwd, err := os.Getwd()
+	if err != nil || home == "" {
+		fmt.Fprintln(stderr, "togo-standin: HOME and a working directory are required")
+		return 1
+	}
+	session := ""
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--session" {
+			session = args[i+1]
+		}
+	}
+	_, restore, err := takeTerminal(stdin)
+	if err != nil {
+		fmt.Fprintln(stderr, "togo-standin: opencode needs a terminal:", err)
+		return 1
+	}
+	defer restore()
+	a := &OpenCode{Home: home, Cwd: cwd, Session: session, TogoSession: os.Getenv("TOGO_SESSION"),
+		In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) }}
 	a.Run(ctx)
 	return 0
 }

@@ -13,12 +13,16 @@ const (
 	KindEcho  Kind = iota // reply at once
 	KindSlow              // reply after N seconds, working meanwhile
 	KindPrint             // print N numbered lines to the terminal, then reply
+	KindRun               // ask permission to run a command, then reply with the answer
+	KindAsk               // ask a question with options, then reply with the answer
 )
 
 // Directive is a parsed prompt.
 type Directive struct {
 	Kind Kind
 	N    int // seconds (SLOW) or lines (PRINT)
+	// Arg is the command (RUN:) or the question (ASK).
+	Arg string
 	// Reply is the text of the agent's answer.
 	Reply string
 }
@@ -34,11 +38,13 @@ const (
 //	ECHO <text>   or any other text: reply "Echo: <text>"
 //	SLOW <n> ...  work for n seconds, then reply "Echo: <the whole prompt>"
 //	PRINT <n>     print n numbered lines to the terminal, then reply
+//	RUN: <cmd>    ask permission to run cmd; the reply names the answer
+//	ASK <q>       ask the question q (options Red and Blue); the reply
+//	              names the answer
 //
 // A directive is upper case and its count a whole number in range; anything
-// else is plain text and is echoed. ASK and RUN: (a question, an approval)
-// are not directives yet: they are echoed until a later step adds them to
-// directives.
+// else is plain text and is echoed. RUN: and ASK need a stand-in that can
+// raise an approval or a question (OpenCode); the others echo them.
 func ParsePrompt(prompt string) Directive {
 	text := strings.TrimSpace(prompt)
 	word, rest, _ := strings.Cut(text, " ")
@@ -69,6 +75,12 @@ var directives = map[string]directiveFunc{
 	"PRINT": func(text, rest string) (Directive, bool) {
 		n, ok := count(rest, maxPrintLines)
 		return Directive{Kind: KindPrint, N: n, Reply: fmt.Sprintf("Printed %d lines", n)}, ok
+	},
+	"RUN:": func(text, rest string) (Directive, bool) {
+		return Directive{Kind: KindRun, Arg: rest, Reply: "Echo: " + text}, rest != ""
+	},
+	"ASK": func(text, rest string) (Directive, bool) {
+		return Directive{Kind: KindAsk, Arg: rest, Reply: "Echo: " + text}, rest != ""
 	},
 }
 
