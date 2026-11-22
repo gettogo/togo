@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Drives the app against a helper started by the host-side test launcher.
@@ -67,6 +68,77 @@ import XCTest
         answerPermission(command: "pwd", choice: "reject", in: app)
         let denied = AppE2EControl.AgentAnswer(kind: "permission", prompt: "pwd", answer: "reject", decision: "deny")
         XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed, selected, denied])
+    }
+
+    func testTerminalInputReturnsToLiveAfterScrollingBack() throws {
+        let environment = try AppE2EEnvironment()
+        try requireScrollbackExitTmux()
+        let control = environment.control
+        let session = try control.createSession(agent: "omp", name: "OMP scrollback")
+        // Finish the desk-side fixture before the app attaches to this pane.
+        try control.waitForPane(session: session.id, "the OMP input footer") {
+            $0.text.contains("stand-in") && $0.text.contains("╰─")
+        }
+        try control.typeAtDesk("PRINT 200", session: session.id)
+        try control.waitForPane(session: session.id, "Printed 200 lines") {
+            $0.text.contains("Printed 200 lines")
+        }
+
+        let app = launchConnected(environment)
+        openSession(session, named: "the OMP session", in: app)
+        waitFor(app.buttons["workspace.tab.terminal"], "the Terminal button", condition: actionable).tap()
+        let terminal = waitFor(app.descendants(matching: .any)["terminal.view"].firstMatch,
+                               "the terminal", condition: actionable)
+        waitFor(app.descendants(matching: .any)["terminal.live"].firstMatch, "the live terminal")
+        if !hasKeyboardFocus(terminal) { terminal.tap() }
+        waitFor(terminal, "the terminal to take keyboard focus",
+                condition: NSPredicate(format: "hasKeyboardFocus == true"))
+        captureStep("Terminal open with scrollback", in: app)
+
+        try scrollBack(terminal, session: session.id, control: control)
+        captureStep("Scrolled back before typing", in: app)
+        terminal.typeText("qq")
+        try control.waitForPane(session: session.id, "both q characters at the live prompt") {
+            $0.inMode == 0 && $0.text.split(whereSeparator: \.isNewline).contains("╰─ qq")
+        }
+        captureStep("Typing returned to the live prompt", in: app)
+
+        let stop = waitFor(app.buttons["Stop"].firstMatch, "the terminal's Stop key", condition: actionable)
+        try scrollBack(terminal, session: session.id, control: control)
+        captureStep("Scrolled back before pressing Stop", in: app)
+        // The stand-in clears its unsent input on Control-C.
+        stop.tap()
+        try control.waitForPane(session: session.id, "Stop to clear the live prompt") {
+            $0.inMode == 0 && $0.text.contains("╰─") && !$0.text.contains("╰─ qq")
+        }
+        captureStep("Key bar returned to the live prompt", in: app)
+
+        let paste = "pasted from Togo"
+        UIPasteboard.general.setItems([["public.utf8-plain-text": paste]], options: [
+            .localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 60),
+        ])
+        try scrollBack(terminal, session: session.id, control: control)
+        captureStep("Scrolled back before paste", in: app)
+        terminal.typeKey("v", modifierFlags: .command)
+        try control.waitForPane(session: session.id, "the pasted text at the live prompt") {
+            $0.inMode == 0 && $0.text.split(whereSeparator: \.isNewline).contains("╰─ " + paste)
+        }
+        captureStep("Paste returned to the live prompt", in: app)
+    }
+
+    private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
+        terminal.swipeDown()
+        try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }
+    }
+
+    private func requireScrollbackExitTmux() throws {
+        let version = try XCTUnwrap(ProcessInfo.processInfo.environment["TOGO_E2E_TMUX_VERSION"],
+                                    "The launcher must provide the host's tmux version")
+        let numbers = version.split(whereSeparator: { !$0.isNumber }).prefix(2).compactMap { Int($0) }
+        let major = try XCTUnwrap(numbers.first, "Could not read the tmux major version: " + version)
+        let minor = try XCTUnwrap(numbers.dropFirst().first, "Could not read the tmux minor version: " + version)
+        try XCTSkipUnless((major, minor) >= (3, 4),
+                          "Terminal scrollback exit requires tmux 3.4 or newer (host reports \(version))")
     }
 
     private func answerPermission(command: String, choice: String, in app: XCUIApplication) {

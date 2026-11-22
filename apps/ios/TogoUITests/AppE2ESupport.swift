@@ -57,7 +57,7 @@ struct AppE2EControl {
     let endpoint: URL
     let token: String
 
-    private struct Health: Decodable { let ok: Bool }
+    private struct Acknowledgement: Decodable { let ok: Bool }
 
     struct Session: Decodable { let id: String }
 
@@ -81,9 +81,14 @@ struct AppE2EControl {
         let muted = true
     }
 
+    private struct TypeRequest: Encodable {
+        let session: String
+        let text: String
+        let enter = true
+    }
+
     func checkHealth() throws {
-        let health: Health = try send("health")
-        guard health.ok else { throw AppE2EError.unhealthyHost }
+        try checkAcknowledgement("health")
     }
 
     func createSession(agent: String, name: String) throws -> Session {
@@ -96,17 +101,33 @@ struct AppE2EControl {
         return result.answers
     }
 
+    func typeAtDesk(_ text: String, session: String) throws {
+        let request = TypeRequest(session: session, text: text)
+        try checkAcknowledgement("agent/type", body: JSONEncoder().encode(request))
+    }
+
+    private func checkAcknowledgement(_ path: String, body: Data? = nil) throws {
+        let reply: Acknowledgement = try send(path, body: body)
+        guard reply.ok else { throw AppE2EError.controlRejected(path) }
+    }
+
     func waitForPane(
         session: String, _ description: String, until condition: (Pane) -> Bool
     ) throws {
         let deadline = ProcessInfo.processInfo.systemUptime + 30
+        var lastPane: Pane?
         while true {
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
-            guard remaining > 0 else { throw AppE2EError.paneTimeout(description) }
+            guard remaining > 0 else {
+                let lastLines = lastPane?.text.split(whereSeparator: \.isNewline).suffix(6).joined(separator: " | ")
+                throw AppE2EError.paneTimeout(description, lastPane?.inMode, lastLines)
+            }
             let pane: Pane = try send("pane", session: session, timeout: remaining)
             if condition(pane) { return }
+            lastPane = pane
             // Poll the live pane at a bounded rate while waiting for the condition.
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: min(0.2, remaining)))
+            let nextPoll = min(0.2, deadline - ProcessInfo.processInfo.systemUptime)
+            if nextPoll > 0 { RunLoop.current.run(until: Date(timeIntervalSinceNow: nextPoll)) }
         }
     }
 
@@ -152,20 +173,21 @@ private enum AppE2EError: LocalizedError {
     case missingVariable(String)
     case invalidSSHAddress
     case invalidControlURL
-    case unhealthyHost
+    case controlRejected(String)
     case controlResponse(String, Int?)
     case controlTimeout(String)
-    case paneTimeout(String)
+    case paneTimeout(String, Int?, String?)
 
     var errorDescription: String? {
         switch self {
         case .missingVariable(let name): "Missing staged helper environment variable: \(name)"
         case .invalidSSHAddress: "The staged SSH server must use an unprivileged loopback port"
         case .invalidControlURL: "The staged control server must use an unprivileged loopback port"
-        case .unhealthyHost: "The staged helper did not report healthy"
+        case .controlRejected(let path): "Staged helper /\(path) did not acknowledge the request"
         case .controlResponse(let path, let status): "Staged helper /\(path) returned HTTP \(status ?? 0)"
         case .controlTimeout(let path): "Timed out waiting for staged helper /\(path)"
-        case .paneTimeout(let description): "Timed out waiting for \(description) in the staged pane"
+        case .paneTimeout(let description, let mode, let lastLines):
+            "Timed out waiting for \(description) in the staged pane. Last mode \(mode ?? -1). \(lastLines ?? "")"
         }
     }
 }
