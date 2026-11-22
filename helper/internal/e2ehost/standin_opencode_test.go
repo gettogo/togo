@@ -229,3 +229,40 @@ func TestStopEndsTheAgentServer(t *testing.T) {
 	h.Stop()
 	waitUntil(t, "no process of the sandbox is left", func() bool { return len(processesStartedFrom(h.stage.BinDir)) == 0 })
 }
+
+// A stand-in session shows neutral model names in the model picker: the
+// stand-in's own model is the current one, and nothing of the recordings'
+// model (their provider and model names) reaches the app.
+func TestStandinSessionsShowNeutralModelNames(t *testing.T) {
+	for _, agent := range []string{"opencode", "omp"} {
+		t.Run(agent, func(t *testing.T) {
+			var h *Host
+			var id string
+			if agent == "opencode" {
+				h, id = startOpenCodeHost(t)
+			} else {
+				h, id = startOMPHost(t)
+			}
+			c := appConnection(t, h)
+			chat(t, c, id)
+			var sent json.RawMessage
+			c.call("harness.send", map[string]any{"id": id, "text": "hello standin"}, &sent)
+			waitUntil(t, "the chat holds the echo", func() bool {
+				return holds(chat(t, c, id), "assistant", "Echo: hello standin") != nil
+			})
+			var screen json.RawMessage
+			c.call("harness.screen", map[string]any{"id": id, "screen": "model"}, &screen)
+			got := string(screen)
+			for _, want := range []string{standin.ModelProvider, standin.ModelID, standin.ModelName} {
+				if !strings.Contains(got, want) {
+					t.Errorf("model screen lacks %q: %s", want, got)
+				}
+			}
+			for _, bad := range []string{"qwen", "local/", "llama"} {
+				if strings.Contains(strings.ToLower(got), bad) {
+					t.Errorf("model screen holds %q: %s", bad, got)
+				}
+			}
+		})
+	}
+}

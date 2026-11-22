@@ -21,6 +21,14 @@ import (
 // adapter's range (>=2 <3) and the version the recordings were made on.
 const OpenCodeVersion = "2.2.5"
 
+// The model the stand-ins report, in place of the recordings' model, so a
+// session of a stand-in shows neutral names.
+const (
+	ModelProvider = "standin"
+	ModelID       = "standin-1"
+	ModelName     = "Stand-in"
+)
+
 // OpenCode is the stand-in running as the OpenCode 2.x terminal. The real
 // one is a client of a server the helper starts for the session
 // (`opencode serve`, opencode_serve.go); the two share the journal the
@@ -65,7 +73,7 @@ func (a *OpenCode) open() error { return a.openAt(a.now()) }
 // begins with earlier turns.
 func (a *OpenCode) openAt(start time.Time) error {
 	if a.layout == nil {
-		p := &sessiongen.OpenCode2{Resume: a.Session}
+		p := &sessiongen.OpenCode2{Resume: a.Session, Provider: ModelProvider, Model: ModelID}
 		l, err := sessiongen.Write(a.Home, p, sessiongen.Script{
 			Seed: rand.Int63(), Start: start, Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true})
 		if err != nil {

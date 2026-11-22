@@ -1,6 +1,7 @@
 package fakeapi
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,6 +28,24 @@ func sourceDir() string {
 // UseV2 makes the server answer as OpenCode 2.x: its routes are under /api
 // (apiroutes2.go).
 func (s *APIServer) UseV2() { s.v2 = newV2State() }
+
+// SetModel makes the 2.x model list (GET /api/model) hold only this model,
+// with a window, in place of the recorded list, for a stand-in that must
+// not show the recordings' model names. Call it after UseV2 and before Start.
+func (s *APIServer) SetModel(provider, id, name string) {
+	if s.v2 == nil {
+		return
+	}
+	list := map[string]any{"data": []any{map[string]any{
+		"id": id, "providerID": provider, "type": "chat", "name": name, "variants": []any{},
+		"enabled": true, "limit": map[string]any{"context": 200000, "output": 32000}}}}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return
+	}
+	s.v2.fixtures["models-variants.json"] = b
+	delete(s.v2.fixtures, "models-limits.json")
+}
 
 // IsV2 reports a server that answers as OpenCode 2.x.
 func (s *APIServer) IsV2() bool { return s.v2 != nil }

@@ -40,7 +40,8 @@ func runOMP(ctx context.Context, args []string, stdin *os.File, stdout, stderr i
 	if len(args) > 0 {
 		switch args[0] {
 		case "models":
-			fmt.Fprintln(stdout, `{"models":[]}`)
+			fmt.Fprintf(stdout, `{"models":[{"provider":%q,"kind":"chat","id":%q,"selector":%q,"name":%q,"contextWindow":200000,"maxTokens":32000,"reasoning":false,"thinking":null,"input":["text"]}]}`+"\n",
+				ModelProvider, ModelID, ModelProvider+"/"+ModelID, ModelName)
 			return 0
 		case "config":
 			fmt.Fprintln(stdout, `{}`)

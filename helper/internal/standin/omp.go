@@ -67,7 +67,7 @@ func (a *OMP) recordLocked(t sessiongen.Turn) error {
 // openAt makes the session file, dated start, with the turns given; the
 // caller holds mu.
 func (a *OMP) openAt(start time.Time, turns ...sessiongen.Turn) error {
-	a.prof = &sessiongen.OMP{TTY: a.TTY}
+	a.prof = &sessiongen.OMP{TTY: a.TTY, Default: ModelProvider + "/" + ModelID}
 	l, err := sessiongen.Write(a.Home, a.prof, sessiongen.Script{
 		Seed: rand.Int63(), Start: start, Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true,
 		Turns: turns})
