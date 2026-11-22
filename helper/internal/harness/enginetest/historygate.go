@@ -17,6 +17,8 @@ type historyGate struct {
 	// agent writes meanwhile (HoldHistoryFirm): a long read while the
 	// stream goes on.
 	firm bool
+	// waiting counts the answers being held now.
+	waiting int
 }
 
 // HistoryRead is one answer of the messages route: the journal's size
@@ -73,6 +75,13 @@ func (s *APIServer) HistoryReads() []HistoryRead {
 	return append([]HistoryRead(nil), s.hist.reads...)
 }
 
+// HistoryWaiting reports an answer of the messages route held now.
+func (s *APIServer) HistoryWaiting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hist.waiting > 0
+}
+
 // waitHistory holds an answer of the messages route while HoldHistory
 // holds it. It returns the journal's size when the request came.
 func (s *APIServer) waitHistory() int64 {
@@ -80,10 +89,18 @@ func (s *APIServer) waitHistory() int64 {
 	s.mu.Lock()
 	held, firm := s.hist.held, s.hist.firm
 	s.hist.firm = false
+	if held != nil {
+		s.hist.waiting++
+	}
 	s.mu.Unlock()
 	if held == nil {
 		return asked
 	}
+	defer func() {
+		s.mu.Lock()
+		s.hist.waiting--
+		s.mu.Unlock()
+	}()
 	deadline := time.Now().Add(historyHoldLimit)
 wait:
 	for (firm || s.size() == asked) && time.Now().Before(deadline) {
