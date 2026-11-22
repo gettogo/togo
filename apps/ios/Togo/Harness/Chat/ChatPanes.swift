@@ -150,6 +150,7 @@ struct LayerToolbarItem: ToolbarContent {
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
             .accessibilityHint(layer == .chat ? ChatCopy.showTerminalHint : ChatCopy.showChatHint)
+            .accessibilityIdentifier(accessibilityID)
         }
     }
 
@@ -157,6 +158,8 @@ struct LayerToolbarItem: ToolbarContent {
     private var title: String { layer == .chat ? ChatCopy.terminal : ChatCopy.chat }
 
     private var symbol: String { layer == .chat ? "terminal" : "bubble.left.and.text.bubble.right" }
+
+    var accessibilityID: String { layer == .chat ? "workspace.tab.terminal" : "workspace.tab.chat" }
 
     static func resignKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

@@ -275,6 +275,7 @@ struct QuestionRow: View {
         .hoverEffect(.highlight)
         .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: source)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier("chat.needs.question.option.\(q.id).\(option.id)")
     }
 
     private func binding(for q: HarnessQuestion) -> Binding<String> {

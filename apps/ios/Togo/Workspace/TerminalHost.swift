@@ -317,6 +317,7 @@ struct TerminalSlot: View {
     @Environment(\.windowID) private var window
     @Environment(\.terminalBarVertical) private var barVertical
     let tab: TabID
+    let live: Bool
     let terminals: TerminalPool
     /// "Show in terminal" landed on a line the phone does not hold.
     @State private var capture: CaptureRequest?
@@ -359,6 +360,8 @@ struct TerminalSlot: View {
                 // sidebar or a fold, so its grid is resized once rather than on every frame.
                 .transaction { $0.animation = nil }
                 // Under the chat the terminal is out of reach: VoiceOver passes it by.
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(live ? "terminal.live" : "terminal.connecting")
                 .accessibilityHidden(covered)
                 .presentSheet("terminal.capture", item: $capture) { request in
                     if let services = store?.services {

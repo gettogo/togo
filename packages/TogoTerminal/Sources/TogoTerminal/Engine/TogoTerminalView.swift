@@ -55,6 +55,7 @@ final class TogoTerminalView: TerminalView {
     override init(frame: CGRect, font: UIFont?, options: TerminalOptions) {
         chordRepeater = ChordRepeater()
         super.init(frame: frame, font: font, options: options)
+        accessibilityIdentifier = "terminal.view"
         _ = Self.installFloatingCursor
         chordRepeater.send = { [weak self] bytes in self?.send(data: bytes[...]) }
         wheelPan.maximumNumberOfTouches = 1

@@ -365,6 +365,7 @@ struct WorkspaceView: View {
                         // motion: state change — fade between this session's chat and terminal.
                         withAnimation(Motion.animation(.fade, reduce: reduceMotion)) { layer.toggle() }
                     }
+                    .accessibilityIdentifier(layer.accessibilityID)
                 }
                 if store.workspaceInline {
                     Button(RosterCopy.settings, systemImage: "gearshape") { store.showSettings() }

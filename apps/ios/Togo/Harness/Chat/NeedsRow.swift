@@ -246,12 +246,14 @@ struct ApprovalRow: View {
     @ViewBuilder private func answerButtons(_ card: RequestCard, hasExtra: Bool) -> some View {
         let sending = sendingDecision(card)
         ApproveButton(approveLabel(card), busy: sending == approveDecision(card)) { approve(card) }
+            .accessibilityIdentifier("chat.needs.approval.allow")
             .opacity(Self.dims(sending, keeping: approveDecision(card)) ? 0.4 : 1)
             .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(approveDecision(card)))
         Button { deny(card) } label: {
             BusyLabel(title: ChatCopy.deny, busy: sending == denyDecision(card))
         }
         .buttonStyle(PlainAnswerStyle())
+        .accessibilityIdentifier("chat.needs.approval.deny")
         .opacity(Self.dims(sending, keeping: denyDecision(card)) ? 0.4 : 1)
         .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(denyDecision(card)))
         if hasExtra {
