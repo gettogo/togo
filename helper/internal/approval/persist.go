@@ -173,8 +173,7 @@ func (s *Store) restore() {
 		}
 		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true}
 		s.entries[e.a.RequestID] = e
-		id := e.a.RequestID
-		time.AfterFunc(e.a.ExpiresAt.Sub(now), func() { s.expire(id) })
+		s.expireAfterLocked(e.a.RequestID, e, e.a.ExpiresAt.Sub(now))
 		// Announced to the hub (its list, and the engine's on the
 		// session's start) without a write each.
 		s.pub.Publish(wire.EventApprovalOpen, e.a.SessionID, openEvent(e))

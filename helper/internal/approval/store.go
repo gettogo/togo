@@ -69,6 +69,7 @@ type entry struct {
 	// keep is set on an ask the engine offered for an agent's question: at
 	// its lifetime the ask is kept while keep reports the question open.
 	keep func() bool
+	gen  uint64 // lifetime, counted up by each renewal (expiry.go)
 	// hookSubject is what the permission hook asked about; shown is what
 	// the prompt this approval answers asks about, as read off the screen
 	// (adopt.go).
@@ -449,7 +450,7 @@ func (s *Store) open(a wire.Approval, fingerprint string, ask chan string, label
 	e := &entry{a: a, fingerprint: fingerprint, ask: ask, labels: labels}
 	s.mu.Lock()
 	s.entries[a.RequestID] = e
-	time.AfterFunc(a.ExpiresAt.Sub(a.CreatedAt), func() { s.expire(a.RequestID) })
+	s.expireAfterLocked(a.RequestID, e, a.ExpiresAt.Sub(a.CreatedAt))
 	s.cfg.Pub.Publish(wire.EventApprovalOpen, a.SessionID, wire.ApprovalOpenEvent{Approval: a})
 	s.mu.Unlock()
 	return a

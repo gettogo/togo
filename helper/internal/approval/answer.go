@@ -47,9 +47,18 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	}
 	s.mu.Lock()
 	e, ok := s.entries[requestID]
+	due := ok && s.dueLocked(e)
 	s.mu.Unlock()
 	if !ok {
 		return ErrUnknown
+	}
+	// Stamps are whole seconds and the timer runs from the exact time, so
+	// a request is past its expiry for up to a second before its timer
+	// renews it, and for as long as the renewal check takes. One the agent
+	// still waits on is renewed here, before the pane lock, which extend
+	// takes itself; one that is really gone closes as expired below.
+	if due {
+		s.extend(requestID)
 	}
 	// Asks never touch a pane, so s.mu alone orders their answers.
 	if e.a.SessionID != nil && e.a.Source != wire.SourceAsk {
@@ -101,7 +110,7 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 // checkOpenLocked reports why e can no longer be answered, closing it as
 // expired when its time has passed. Callers hold s.mu.
 func (s *Store) checkOpenLocked(e *entry) error {
-	if e.state == statePending && e.a.ExpiresAt != nil && !s.cfg.Clock().Before(*e.a.ExpiresAt) {
+	if s.dueLocked(e) {
 		s.closeLocked(e, wire.ResolutionExpired)
 	}
 	if e.state == statePending {
