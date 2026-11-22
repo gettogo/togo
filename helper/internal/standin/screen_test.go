@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness/adapters/omp"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 )
@@ -64,10 +65,10 @@ func TestFooterClipsLongTextToItsTail(t *testing.T) {
 }
 
 func TestFooterShowsWorking(t *testing.T) {
-	idle := Footer(100, "m", "/w", "", false)[0]
-	busy := Footer(100, "m", "/w", "", true)[0]
-	if strings.Contains(idle, "Working") || !strings.Contains(busy, "Working") {
-		t.Errorf("status rows: idle %q busy %q", idle, busy)
+	idle := strings.Join(Footer(100, "m", "/w", "", false), "\n")
+	busy := strings.Join(Footer(100, "m", "/w", "", true), "\n")
+	if detect.Busy("omp", idle) || !detect.Busy("omp", busy) {
+		t.Errorf("the helper misreads the fixture's busy marker: idle %q busy %q", idle, busy)
 	}
 }
 

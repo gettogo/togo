@@ -122,7 +122,7 @@ struct AppE2EControl {
     private struct TypeRequest: Encodable {
         let session: String
         let text: String
-        let enter = true
+        let enter: Bool
     }
 
     func checkHealth() throws {
@@ -139,8 +139,8 @@ struct AppE2EControl {
         return result.answers
     }
 
-    func typeAtDesk(_ text: String, session: String) throws {
-        let request = TypeRequest(session: session, text: text)
+    func typeAtDesk(_ text: String, session: String, enter: Bool = true) throws {
+        let request = TypeRequest(session: session, text: text, enter: enter)
         try checkAcknowledgement("agent/type", body: JSONEncoder().encode(request))
     }
 

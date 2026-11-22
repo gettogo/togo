@@ -15,7 +15,7 @@ const effortHint = "⇧⇥ to change thinking effort"
 func Footer(cols int, model, cwd, typed string, busy bool) []string {
 	status := " π > ◑ " + model + " > " + filepath.Base(cwd) + " ▶"
 	if busy {
-		status += " ⠋ Working…"
+		status += " ⎋ Working…"
 	}
 	status = clipHead(status, cols)
 	var input string

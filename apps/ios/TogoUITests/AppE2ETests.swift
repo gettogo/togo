@@ -276,6 +276,44 @@ import XCTest
         XCTAssertGreaterThan(try renewed.expiry(), expires, "The same request must have a renewed expiry")
     }
 
+    func testRosterShowsWorkingOnlyAfterTypingIsSubmitted() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let session = try control.createSession(agent: "omp", name: "Typing at the desk")
+        try control.waitForPane(session: session.id, "the OMP input footer") { $0.text.contains("╰─") }
+        let app = launchConnected(environment)
+        let row = waitFor(sessionRow(session.id, in: app), "the OMP roster row", condition: actionable)
+        let working = NSPredicate(format: "label MATCHES[c] %@", ".*, Working(,.*)?")
+        waitFor(row, "the idle roster row", condition: NSPredicate(format: "label CONTAINS %@", ", Idle"))
+        captureStep("Agent idle before typing", in: app)
+        holdForRecording()
+
+        // Space the unsubmitted draft across eight seconds, then submit the same exact command.
+        var draft = ""
+        for chunk in ["PR", "IN", "T ", "40", "0 ", "  ", "  ", "  "] {
+            try control.typeAtDesk(chunk, session: session.id, enter: false)
+            draft += chunk
+            let typed = draft.trimmingCharacters(in: .whitespaces)
+            try control.waitForPane(session: session.id, "the unsubmitted draft " + typed) {
+                $0.text.split(whereSeparator: \.isNewline).contains { $0.trimmingCharacters(in: .whitespaces) == "╰─ " + typed }
+            }
+            let until = ContinuousClock.now + .seconds(1)
+            repeat {
+                XCTAssertFalse(working.evaluate(with: row), "The roster showed Working for the unsubmitted draft")
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+            } while ContinuousClock.now < until
+        }
+        captureStep("Roster stayed idle while typing", in: app)
+
+        try control.typeAtDesk("", session: session.id)
+        waitFor(row, "the roster to show Working after submitting PRINT 400", condition: working)
+        captureStep("Roster shows Working after Enter", in: app)
+        holdForRecording()
+        openSession(session, named: "the OMP session", in: app)
+        waitForReply("Printed 400 lines", in: app)
+        holdForRecording()
+    }
+
     private func scrollBack(_ terminal: XCUIElement, session: String, control: AppE2EControl) throws {
         terminal.swipeDown()
         try control.waitForPane(session: session, "tmux copy mode after scrolling back") { $0.inMode == 1 }
