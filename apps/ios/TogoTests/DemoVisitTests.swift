@@ -28,6 +28,28 @@ struct DemoVisitTests {
         visit.services.snapshot().sessions.first { $0.id == DemoScript.sessionID }
     }
 
+    @Test func theRecordedRequestClockIsRelativeToTheVisit() async throws {
+        let openedAt = Date(timeIntervalSince1970: 2_000_000_000)
+        let visit = DemoVisit(now: openedAt, pace: 0.01)
+        defer { visit.end() }
+        let script = try #require(visit.script)
+        let harness = try #require(visit.harness)
+        var feed = harness.feed(subject, after: 0).makeAsyncIterator()
+        _ = try await feed.next()
+        _ = try await harness.send(subject, text: script.prompt, mode: .now, images: [])
+        try #require(await until { if case .waiting = script.phase { true } else { false } })
+
+        let live = try #require(WorkingLogic.state(items: script.items, working: true, awaitingSince: nil,
+                                                  localSince: nil, now: openedAt))
+        let wait = try #require(WorkingCopy.seconds(live, now: openedAt))
+        #expect((60..<600).contains(wait))
+        #expect(script.items.allSatisfy { (0..<86_400).contains(openedAt.timeIntervalSince($0.at.date)) })
+
+        struct Stamp: Decodable { let ts: WireDate }
+        let last = try #require(script.replay.script.chapters.last?.notes.last)
+        #expect(try JSONDecoder().decode(Stamp.self, from: last.params).ts.date == openedAt)
+    }
+
     @Test func theScriptWaitsThenPlaysTheTurnThroughItsThreeRequests() async throws {
         let visit = DemoVisit(pace: 0.01)
         let script = try #require(visit.script)
@@ -117,7 +139,7 @@ struct DemoVisitTests {
         let machine = DemoMachine.id
         let record = HostRecord(
             id: machine, profile: HostProfile(
-                id: machine, name: "Demo", endpoint: HostEndpoint(host: "demo", port: 22, user: "jamie"), auth: .password
+                id: machine, name: "Demo", endpoint: HostEndpoint(host: "demo", port: 22, user: "demo"), auth: .password
             ), symbol: "laptop", helperPath: nil, noHelper: true
         )
         await #expect(throws: DemoServices.ReadOnly.self) { try await services.saveHost(record) }
@@ -185,7 +207,7 @@ struct DemoVisitTests {
         let log = try await reviews.log(review, ref: nil, limit: 10)
         #expect(log.first?.subject == "Add incidents")
         #expect(log.count == project.commits.count + 1)
-        #expect(log.allSatisfy { $0.author == "Jamie" })
+        #expect(log.allSatisfy { $0.author == project.author })
         #expect(try await reviews.status(review).files.count == 5)
         await #expect(throws: DemoServices.ReadOnly.self) {
             try await reviews.commit(review, message: "again", amend: true, head: made.hash)
@@ -203,14 +225,21 @@ struct DemoVisitTests {
     @Test func theFixturesNameNoOneReal() throws {
         let project = try #require(DemoProject.load())
         let texts = Array(project.head.values) + Array(project.work.values) + project.commits.flatMap { $0.diffs.values }
-        #expect(project.root == "/Users/jamie/status")
+        #expect(project.root == "/home/demo/status")
+        #expect(project.author == "Demo")
         for text in texts {
-            #expect(!text.contains("/Users/") || text.contains("/Users/jamie"))
+            #expect(!text.contains("/Users/"))
         }
-        let url = try #require(Bundle.main.url(forResource: DemoScript.resource, withExtension: "jsonl"))
-        let session = try String(contentsOf: url, encoding: .utf8)
-        #expect(!session.contains("/Users/"))
-        #expect(!session.lowercased().contains("caveman"))
+        let recordings = try [DemoScript.resource, "replay-demo"].map { name in
+            let url = try #require(Bundle.main.url(forResource: name, withExtension: "jsonl"))
+            return try String(contentsOf: url, encoding: .utf8)
+        }
+        #expect(recordings[0].contains("GPT-5.2"))
+        for recording in recordings {
+            #expect(!recording.contains("/Users/"))
+            #expect(!recording.contains("local/"))
+            #expect(!recording.lowercased().contains("caveman"))
+        }
     }
 
     /// The website's captures (`-ui-replay replay-status`, `-ui-demo-api`) play and review the

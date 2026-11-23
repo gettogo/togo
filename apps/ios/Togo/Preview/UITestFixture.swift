@@ -27,6 +27,8 @@ struct UITestLaunch {
     /// The busy demo roster (`Samples.demoHosts`, `Samples.demoControlCenter`): two machines and
     /// nine sessions across eight agents, for the website's reference captures.
     var demoRoster: Bool
+    /// A request with approve, always approve, and deny options for compact-height tests.
+    var threePromptChoices: Bool
     /// Acts as a plain iPhone with no hardware keyboard, so no shortcut hint shows. The
     /// Simulator otherwise reports the Mac's keyboard as attached.
     var noKeyboard: Bool
@@ -53,6 +55,7 @@ struct UITestLaunch {
         probes = arguments.contains("-ui-probes") || replay != nil
         authNeeded = arguments.contains("-ui-auth-needed")
         demoRoster = arguments.contains("-ui-demo-roster")
+        threePromptChoices = arguments.contains("-ui-three-prompt-choices")
         noKeyboard = arguments.contains("-ui-no-keyboard")
         demoAPI = arguments.contains("-ui-demo-api")
         helperUpdate = arguments.contains("-ui-helper-update")
@@ -89,6 +92,8 @@ struct UITestLaunch {
         // The demo roster brings its own two machines; `oneMachine` narrows the usual samples.
         let hosts = demoRoster ? Samples.demoHosts : oneMachine ? Array(Samples.hosts.prefix(1)) : Samples.hosts
         services = FakeAppServices(hosts: firstRun ? [] : hosts)
+        // Scripted data stays in memory, so these tests need no simulator passcode or Face ID.
+        services.settings.resumeLock = false
         self.replay = replay
         if !firstRun {
             let state = demoRoster ? Samples.demoControlCenter : Samples.controlCenter
@@ -99,13 +104,20 @@ struct UITestLaunch {
                 if replay != nil, index == 0 { capabilities.insert(Capability.harness) }
                 // A current helper takes an agent's flags.
                 if DemoAPIFixture.enabled { capabilities.insert(Capability.launch) }
+                var requests = replay == nil ? state.requests.filter { $0.hostID == machine.id } : []
+                if UITestLaunch.current.threePromptChoices, !requests.isEmpty {
+                    requests[0].title = "Run the checks before opening the release?"
+                    requests[0].detail = "npm run typecheck && npm test && npm run build"
+                    requests[0].options.append(ApprovalOption(n: 3, label: "Always allow", role: .approveAlways))
+                    requests[0].allowText = true
+                }
                 snapshots[machine.id] = HostViewSnapshot(
                     hostID: machine.id,
                     reachability: authNeeded && index == 1 ? .authNeeded : machine.reachability,
                     helper: old ? Self.oldHelper : machine.helper,
                     sessions: machine.sessions,
                     // A replay brings its own requests.
-                    requests: replay == nil ? state.requests.filter { $0.hostID == machine.id } : [],
+                    requests: requests,
                     at: Samples.now, capabilities: capabilities
                 )
             }
