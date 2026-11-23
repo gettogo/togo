@@ -71,11 +71,16 @@ import UIKit
     }
 
     @Test func theWaitingLineReadsWhole() {
+        let rowWidth: CGFloat = 200
         let summary = WorkSummary(running: true, startedAt: .now, endedAt: nil, steps: 0, filesChanged: 0, failed: false)
         let line = WorkLine(summary: summary, steps: [], disclosure: Disclosure(), onToggle: {}, onStep: { _ in }, waiting: true)
-        let size = fitted(line, width: 200)
-        let words = needed(WorkingCopy.waiting, .footnote, weight: .semibold, mono: true, width: 200 - 60)
-        #expect(size.height >= words)
+        // With no steps, only the scaled glyph slot and its gap take space from the text.
+        let glyphWidth = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 20, compatibleWith: ax5)
+        let words = Text(verbatim: WorkingCopy.waiting)
+            .font(.system(.footnote, design: .monospaced).weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+        let requiredHeight = fitted(words, width: rowWidth - glyphWidth - 8).height
+        #expect(fitted(line, width: rowWidth).height >= requiredHeight)
     }
 
     @Test func thePillsCountsWrapRatherThanDrop() {
