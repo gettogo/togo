@@ -23,6 +23,22 @@ import UIKit
 
     // MARK: Header
 
+    @Test func missionUsesTheToolbarFileCountAndComposerModeName() async {
+        let model = ReviewHeaderModel(services: FakeReviewServices(status: status(9)))
+        let session = HarnessSubject(hostID: Samples.studio, sessionID: "s-01", capabilities: [])
+        let other = HarnessSubject(hostID: Samples.studio, sessionID: "other", capabilities: [])
+        let section = HarnessSection(kind: .changes, rows: [.init(id: "edit", title: "One tool edit", state: .done)])
+        await model.select(subject())
+        #expect(MissionLayout.headerCount(section, summary: .init(), changedFiles: model.changes(for: session)) == model.changes)
+        #expect(model.changes == 9)
+        #expect(model.changes(for: other) == nil)
+        #expect(MissionLayout.headerCount(section, summary: .init(), changedFiles: model.changes(for: other)) == 1)
+
+        let reported = HarnessStatus(model: "Opus", mode: "default")
+        let mode = ModeMemory.label(for: "default", in: [.init(id: "default", label: "Manual")])
+        #expect(MissionLayout.status(reported, modeLabel: mode) == HarnessStatus(model: "Opus", mode: "Manual"))
+    }
+
     @Test func headerCountHiddenAtZero() async {
         let model = ReviewHeaderModel(services: FakeReviewServices(status: status(0)))
         await model.select(subject())

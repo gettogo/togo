@@ -63,7 +63,8 @@ enum ReviewEntryCopy {
 /// whether anything is listening. It reads both when the tab is selected and again whenever the
 /// agent stops: idle, done, or waiting for the user.
 @MainActor @Observable final class ReviewHeaderModel {
-    private(set) var changes = 0
+    private var changedFileCount: Int?
+    var changes: Int { changedFileCount ?? 0 }
     /// The list was cut short, so there are more changes than `changes`.
     private(set) var moreChanges = false
     private(set) var hasPorts = false
@@ -82,10 +83,16 @@ enum ReviewEntryCopy {
     /// "3 changes", or nil when there is nothing to show.
     var changesLabel: String? { changes > 0 ? ReviewEntryCopy.changes(changes, more: moreChanges) : nil }
 
+    /// A Mission Control section may outlive its tab or be opened from the roster.
+    func changes(for session: HarnessSubject) -> Int? {
+        guard subject?.hostID == session.hostID, subject?.sessionID == session.sessionID else { return nil }
+        return changedFileCount
+    }
+
     /// Another session's counts are cleared at once, so they never show under this one.
     func select(_ subject: ReviewSubject) async {
         if subject != self.subject {
-            changes = 0
+            changedFileCount = nil
             moreChanges = false
             hasPorts = false
             notRepository = false
@@ -119,7 +126,8 @@ enum ReviewEntryCopy {
         guard let subject else { return }
         generation += 1
         let generation = generation
-        var changes = 0, more = false
+        var changes: Int?
+        var more = false
         var notRepository = self.notRepository
         if subject.canRead, let status = try? await services.status(subject) {
             notRepository = !status.repo
@@ -135,12 +143,12 @@ enum ReviewEntryCopy {
         guard generation == self.generation else { return }
         // The bar's items come and go, and the count changes, in a `respond` transaction, so
         // the system bar crossfades them rather than snapping.
-        let changed = changes != self.changes || more != moreChanges || hasPorts != self.hasPorts
+        let changed = changes != changedFileCount || more != moreChanges || hasPorts != self.hasPorts
             || notRepository != self.notRepository
         guard changed else { return }
         // motion: state change — the bar's items come and go by a crossfade rather than snapping.
         withAnimation(Motion.animation(.respond, reduce: UIAccessibility.isReduceMotionEnabled)) {
-            self.changes = changes
+            self.changedFileCount = changes
             moreChanges = more
             self.hasPorts = hasPorts
             self.notRepository = notRepository

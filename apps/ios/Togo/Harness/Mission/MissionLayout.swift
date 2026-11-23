@@ -40,13 +40,20 @@ enum MissionLayout {
         }
     }
 
-    static func headerCount(_ section: HarnessSection, summary: MissionSummary) -> Int {
+    static func headerCount(_ section: HarnessSection, summary: MissionSummary, changedFiles: Int? = nil) -> Int {
         switch section.kind {
         case .agents, .background: section.rows.filter { MissionActivity.isRunning($0.state) }.count
         case .needs: max(section.rows.count, summary.needsYou)
         case .plan: 0
+        case .changes: changedFiles ?? section.rows.count
         default: section.rows.count
         }
+    }
+
+    static func status(_ status: HarnessStatus, modeLabel: String?) -> HarnessStatus {
+        var displayed = status
+        displayed.mode = modeLabel
+        return displayed
     }
 
     static func supports(_ kind: MissionSectionKind, _ capabilities: Set<String>) -> Bool {

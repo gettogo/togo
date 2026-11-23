@@ -40,7 +40,7 @@ struct WorkspaceView: View {
     @State private var zenLayout = false
     /// The session menu is open, so zen keeps the bar up under it.
     @State private var menuOpen = false
-    @State private var review: ReviewHeaderModel
+    private var review: ReviewHeaderModel { store.reviewHeader }
     /// Mission control's bar item, its long-press Compact and the session menu's screens.
     @State private var mission = MissionWorkspaceModel()
     /// The root moved the sidebar toggle into this bar (`SidebarTogglePlace.dock`).
@@ -50,7 +50,6 @@ struct WorkspaceView: View {
         self.store = store
         self.terminals = terminals
         _zen = State(initialValue: zen ?? ZenChrome())
-        _review = State(initialValue: ReviewHeaderModel(services: store.reviewServices))
     }
 
     var body: some View {
