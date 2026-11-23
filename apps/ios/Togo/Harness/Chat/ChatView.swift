@@ -115,11 +115,13 @@ struct ChatView: View {
         // overlays below remain fully legible, including the Needs you shortcut.
         .modifier(ChatScrollEdges())
         .scrollDismissesKeyboard(.interactively)
-        // While the composer's / or @ menu is up, a tap on the conversation puts the keyboard
-        // away, and the menu goes with it: a way out that needs no aim.
+        // Tapping the transcript dismisses the software keyboard. Hardware typing keeps
+        // its focus, and fields inside approvals and questions handle their own taps.
         .simultaneousGesture(
-            TapGesture().onEnded { LayerToolbarItem.resignKeyboard() },
-            including: store.composerMenuOpen ? .all : .subviews
+            TapGesture().onEnded {
+                guard KeyboardWatch.shared.keyboardUp else { return }
+                (UIResponder.togoCurrent as? ComposerTextView)?.resignFirstResponder()
+            }
         )
         .overlay {
             if !ChatLoadingState.hasContent(store) {

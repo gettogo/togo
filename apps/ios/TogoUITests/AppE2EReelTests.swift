@@ -18,16 +18,189 @@ import XCTest
         try recordSendIntoLongChat()
     }
 
+    func testComposerKeyboardDismissesAfterSendAndQueue() throws {
+        let app = try openSeededChat(named: "Keyboard on Send")
+        let keyboard = app.keyboards.firstMatch
+        let hidden = NSPredicate(format: "exists == false")
+        enterPrompt("STORY 36", in: app)
+        waitFor(keyboard, "the software keyboard before Send", condition: actionable)
+        tapSend(in: app)
+        waitFor(keyboard, "the keyboard to dismiss after Send", condition: hidden)
+        captureStep("Keyboard dismissed after Send", in: app)
+        holdForRecording()
+
+        enterPrompt("Any risks?", in: app)
+        waitFor(keyboard, "the software keyboard before Queue", condition: actionable)
+        let queue = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "composer.send", "Queue"
+        )).firstMatch
+        waitFor(queue, "the Queue button during the first turn", condition: actionable).tap()
+        waitFor(keyboard, "the keyboard to dismiss after Queue", condition: hidden)
+        captureStep("Keyboard dismissed after Queue", in: app)
+        holdForRecording()
+
+        waitForReplyStart(storyOpening, in: app)
+        let viewport = waitFor(app.scrollViews.containing(NSPredicate(
+            format: "identifier == %@", "chat.assistant"
+        )).firstMatch, "the transcript", condition: actionable)
+        _ = focusComposer(in: app)
+        waitFor(keyboard, "the keyboard to reopen before tapping the chat", condition: actionable)
+        viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34)).tap()
+        waitFor(keyboard, "a tap on the chat to dismiss the keyboard", condition: hidden)
+        captureStep("Chat after tap dismissal", in: app)
+        holdForRecording()
+
+        _ = focusComposer(in: app)
+        waitFor(keyboard, "the keyboard to reopen", condition: actionable)
+        let upper = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        let lower = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94))
+        upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .slow, thenHoldForDuration: 0.5)
+        waitFor(keyboard, "a downward drag on the chat to dismiss the keyboard", condition: hidden)
+        captureStep("Chat after interactive dismissal", in: app)
+        holdForRecording()
+    }
+
+    func testMultilineDraftWithTheSoftwareReturnKey() throws {
+        let app = try openSeededChat(named: "Multiline draft")
+        let composer = focusComposer(in: app)
+        let keyboard = waitFor(app.keyboards.firstMatch, "the software keyboard", condition: actionable)
+        holdForRecording()
+        tapSoftwareKeys("story", on: keyboard)
+        XCTAssertEqual((composer.value as? String)?.lowercased(), "story")
+        XCTAssertTrue(keyboard.isHittable)
+        holdForRecording()
+
+        let returnKey = keyboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label ==[c] %@", "Return")).firstMatch
+        waitFor(returnKey, "the keyboard's Return key", condition: actionable).tap()
+        XCTAssertEqual((composer.value as? String)?.lowercased(), "story\n")
+        XCTAssertTrue(keyboard.isHittable)
+        captureStep("Return inserted a line break with the keyboard visible", in: app)
+        holdForRecording()
+
+        tapSoftwareKeys("retry", on: keyboard)
+        XCTAssertEqual((composer.value as? String)?.lowercased(), "story\nretry")
+        XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(hasKeyboardFocus(composer))
+        captureStep("Multiline draft stays focused", in: app)
+        holdForRecording()
+    }
+
+    private func tapSoftwareKeys(_ text: String, on keyboard: XCUIElement) {
+        for character in text {
+            let key = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", String(character))).firstMatch
+            waitFor(key, "the \(character) key", condition: actionable).tap()
+            XCTAssertTrue(keyboard.isHittable)
+        }
+    }
+
+    func testComposerShowsTheModelName() throws {
+        let app = try openSeededChat(named: "Composer model")
+        let model = ProcessInfo.processInfo.environment["TOGO_E2E_EXPECT_MODEL"] ?? "standin/standin-1"
+        let name = try XCTUnwrap(model.split(separator: "/").last.map(String.init))
+        let chip = app.buttons["composer.state"].firstMatch
+        waitFor(chip, "the name in the composer chip",
+                condition: NSPredicate(format: "value BEGINSWITH %@ AND NOT (value CONTAINS %@)", name, model))
+        captureStep("Complete model name and mode", in: app)
+        holdForRecording()
+        chip.tap()
+        captureStep("Model selection from the composer", in: app)
+        holdForRecording()
+    }
+
+    func testLongCodeLinesScrollSideways() throws {
+        let app = try openChat(named: "Long code lines")
+        let repeated = String(repeating: " 0123456789", count: 12)
+        // Put the well at the end of a short reply so the visible row has a stable
+        // swipe location on both sizes. VoiceOver groups the nested well with the reply.
+        enterPrompt("Scroll this line.\n```text\nstart\(repeated) right edge\n```", in: app)
+        tapSend(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
+        let reply = waitFor(chatRow("chat.assistant", containing: "right edge", in: app),
+                            "the reply with a long code line", condition: actionable)
+        waitForTurnToEnd(in: app)
+        let leading = reply.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.74))
+        let trailing = reply.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.74))
+        captureStep("Code shows where it extends past the edge", in: app)
+        holdForRecording()
+        for _ in 0..<2 {
+            trailing.press(forDuration: 0.05, thenDragTo: leading, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        captureStep("Right end of the code line", in: app)
+        holdForRecording()
+        for _ in 0..<2 {
+            leading.press(forDuration: 0.05, thenDragTo: trailing, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        captureStep("Leading edge after scrolling back", in: app)
+        holdForRecording()
+    }
+
     func testReadWhileItStreams() throws {
         try recordReading(reduceMotion: false)
     }
 
+    func testReplyClearsComposerAfterReturningToTheBottom() throws {
+        let app = try openSeededChat(named: "Return to the latest reply")
+        enterPrompt("STORY 48", in: app)
+        tapSend(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
+        waitForReplyStart(storyOpening, in: app)
+
+        let reply = chatRow("chat.assistant", containing: storyOpening, in: app)
+        let viewport = waitFor(app.scrollViews.containing(NSPredicate(
+            format: "identifier == %@", "chat.assistant"
+        )).firstMatch, "the transcript", condition: actionable)
+        let upper = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+        let lower = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        for _ in 0..<3 where reply.isHittable {
+            upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        XCTAssertFalse(reply.isHittable, "The reader must leave the end of the transcript")
+        mark("Reading earlier replies")
+        holdForRecording()
+
+        for _ in 0..<5 {
+            viewport.swipeUp(velocity: .fast)
+            if reply.isHittable && working(in: app).isHittable { break }
+        }
+        waitFor(working(in: app), "the Working line after returning", condition: actionable)
+        let composer = app.textViews["composer.field"].firstMatch
+        assertTailClearsComposer(reply, working: working(in: app), composer: composer)
+        mark("Streaming reply clears the composer with the keyboard down")
+
+        _ = focusComposer(in: app)
+        waitFor(app.keyboards.firstMatch, "the software keyboard", condition: actionable)
+        assertTailClearsComposer(reply, working: working(in: app), composer: composer)
+        mark("Streaming reply clears the composer with the keyboard up")
+
+        let finished = waitFor(storyEnd(in: app), "the closing paragraph")
+        waitForTurnToEnd(in: app)
+        assertTailClearsComposer(finished, working: nil, composer: composer)
+        mark("Finished reply clears the composer with the keyboard up")
+        dismissKeyboard(in: app)
+        assertTailClearsComposer(finished, working: nil, composer: composer)
+        captureStep("Finished reply above the composer", in: app)
+        holdForRecording()
+    }
+
+    private func assertTailClearsComposer(_ reply: XCUIElement, working: XCUIElement?, composer: XCUIElement) {
+        XCTAssertTrue(reply.exists, "The latest reply should be present")
+        XCTAssertLessThan(reply.frame.maxY, composer.frame.minY, "The composer covers the end of the latest reply")
+        if let working {
+            XCTAssertTrue(working.isHittable, "The Working line should be visible at the bottom")
+            XCTAssertLessThanOrEqual(reply.frame.maxY, working.frame.minY)
+            XCTAssertLessThan(working.frame.maxY, composer.frame.minY)
+        }
+    }
+
     func testSecondTurnQueued() throws {
         let app = try openChat(named: "Second turn queued")
+        let keyboard = app.keyboards.firstMatch
+        let hidden = NSPredicate(format: "exists == false")
         enterPrompt("STORY 12", in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
 
         let followUp = "Any risks?"
         focusComposer(in: app).typeText(followUp)
@@ -42,13 +215,18 @@ import XCTest
         // The row can leave the queue while the keyboard dismissal is still animating.
         waitFor(pending, "the queued prompt in the chat")
         mark("Second prompt queued")
-        dismissKeyboard(in: app)
+        waitFor(keyboard, "the keyboard to dismiss after Queue", condition: hidden)
         holdForRecording()
         waitFor(storyEnd(in: app), "the final paragraph of the first turn")
         mark("First reply fully arrived")
+        waitFor(pending, "the pending row to clear", condition: NSPredicate(format: "exists == false"))
+        let firstReply = storyEnd(in: app)
+        let composer = app.textViews["composer.field"].firstMatch
+        XCTAssertTrue(firstReply.isHittable, "The first reply should stay visible through queue delivery")
+        XCTAssertLessThanOrEqual(firstReply.frame.maxY, composer.frame.minY,
+                                 "The first reply should clear the composer through queue delivery")
         waitFor(chatRow("chat.assistant", containing: "Echo: " + followUp, in: app),
                 "the reply to the queued prompt at the bottom", condition: actionable)
-        waitFor(pending, "the pending row to clear", condition: NSPredicate(format: "exists == false"))
         waitForTurnToEnd(in: app)
         captureStep("Second prompt answered", in: app)
         holdForRecording()
@@ -91,7 +269,7 @@ import XCTest
         enterPrompt(storyPrompt, in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
 
         let work = runningWork(in: app)
         waitFor(work, "the running work disclosure", condition: actionable).tap()
@@ -110,12 +288,13 @@ import XCTest
         enterPrompt(readingPrompt, in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
-        try readWhileReplyGrows(opening: storyOpening, ending: storyEnding, in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
+        try readWhileReplyGrows(opening: storyOpening, ending: storyEnding, jumpToLatest: true, in: app)
     }
 
     private func readWhileReplyGrows(
-        opening: String, ending: String, readDrags: Int = 2, returnSwipes: Int = 4, in app: XCUIApplication
+        opening: String, ending: String, readDrags: Int = 2, returnSwipes: Int = 4,
+        jumpToLatest: Bool = false, in app: XCUIApplication
     ) throws {
         waitForReplyStart(opening, in: app)
         let replies = NSPredicate(format: "identifier == %@", "chat.assistant")
@@ -148,11 +327,19 @@ import XCTest
         let stayedOffscreen = !chatRow("chat.assistant", containing: opening, in: app).isHittable
 
         let tail = chatRow("chat.assistant", containing: ending, in: app)
-        // Give the viewer the same return gesture they would use, including any extra
-        // distance added below the viewport while the reply was growing.
-        for _ in 0..<returnSwipes {
-            viewport.swipeUp(velocity: .fast)
-            if tail.isHittable && tail.frame.maxY <= viewport.frame.maxY + 4 { break }
+        if jumpToLatest {
+            let jump = waitFor(app.buttons["chat.latestJump"].firstMatch, "the new reply button",
+                               condition: actionable)
+            captureStep("New reply button above the composer", in: app)
+            holdForRecording()
+            jump.tap()
+            waitFor(jump, "the new reply button to leave at the bottom", condition: NSPredicate(format: "exists == false"))
+        } else {
+            // The live take uses the manual return gesture.
+            for _ in 0..<returnSwipes {
+                viewport.swipeUp(velocity: .fast)
+                if tail.isHittable && tail.frame.maxY <= viewport.frame.maxY + 4 { break }
+            }
         }
         waitFor(tail, "the finished reply after scrolling back", condition: actionable)
         mark("Story fully arrived")
@@ -223,7 +410,7 @@ import XCTest
         for (question, ending) in warmups {
             focusComposer(in: app).typeText(question + " Finish with: " + ending)
             tapSend(in: app)
-            dismissKeyboard(in: app)
+            waitForKeyboardToDismissAfterSend(in: app)
             waitFor(chatRow("chat.assistant", containing: ending, in: app), "the practice reply", condition: actionable)
             waitForTurnToEnd(in: app)
         }
@@ -243,7 +430,7 @@ import XCTest
         enterPrompt(request, in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
     }
 
     private func openChat(named name: String, seedTurns: Int? = nil) throws -> XCUIApplication {
@@ -262,6 +449,11 @@ import XCTest
         XCTAssertEqual(composer.value as? String, prompt)
         captureStep("Prompt ready in the composer", in: app)
         holdForRecording()
+    }
+
+    private func waitForKeyboardToDismissAfterSend(in app: XCUIApplication) {
+        waitFor(app.keyboards.firstMatch, "the keyboard to dismiss after Send",
+                condition: NSPredicate(format: "exists == false"))
     }
 
     private func dismissKeyboard(in app: XCUIApplication) {

@@ -54,6 +54,36 @@ import TogoKit
         #expect(title == "Sonnet · low · Plan")
     }
 
+    @Test func theChipShowsTheModelNameAndTheMenuKeepsItsProvider() throws {
+        let rows = StateChip.rows(screens: screens, commands: [], modes: modes, hasMode: true)
+        let model = try #require(rows.first { $0.id == "model" })
+        let status = status(model: "openrouter/anthropic/claude-haiku-4.5")
+        #expect(StateChip.title(rows: rows, status: status, modeLabel: "Plan", describing: false) == "claude-haiku-4.5 · Plan")
+        #expect(StateChip.value(model, status: status, modeLabel: nil) == "openrouter/anthropic/claude-haiku-4.5")
+    }
+
+    @Test(arguments: [
+        ("model", "model" as String?), ("provider/", "provider/"),
+        ("provider/model:free", "model:free"), ("", nil), ("provider/model name", "provider/model name"),
+    ])
+    func modelChipCompactsOnlyQualifiedIDs(id: String, expected: String?) {
+        let rows = StateChip.rows(screens: screens, commands: [], modes: [], hasMode: false)
+        #expect(StateChip.title(rows: rows, status: status(model: id), modeLabel: nil, describing: false) == expected)
+    }
+
+    @Test func theChipKeepsTheHelpersFriendlyModelLabel() {
+        let id = "provider/model:free"
+        let row = StateChip.Row(id: "model", title: "Model",
+                                control: .choices([.init(id: id, label: "Model/Free")], action: "set_model"))
+        #expect(StateChip.title(rows: [row], status: status(model: id), modeLabel: nil, describing: false) == "Model/Free")
+    }
+
+    @Test func effortRowsKeepTheirFullValueEvenWhenNamedForTheModel() {
+        let row = StateChip.Row(id: "model-effort", title: "Model Effort", control: .screen("model-effort"))
+        let status = status(model: "provider/model", effort: "budget/high")
+        #expect(StateChip.title(rows: [row], status: status, modeLabel: nil, describing: false) == "budget/high")
+    }
+
     @Test func withoutAStatusTheHelpersMarkedChoiceShows() {
         let rows = StateChip.rows(screens: screens, commands: commands, modes: modes, hasMode: true)
         #expect(StateChip.title(rows: rows, status: nil, modeLabel: "Manual", describing: false) == "Opus · high · Manual")

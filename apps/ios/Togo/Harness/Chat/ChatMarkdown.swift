@@ -10,9 +10,10 @@ enum ChatMarkdown {
     /// Shared by every reply on screen. A streamed update extends the text it saw last, so only
     /// the last block is read again; earlier blocks and their attributed text come from caches.
     static let cache = MarkdownBlocksCache(limit: 64)
+    private static let streamingCache = MarkdownBlocksCache(limit: 12, streaming: true)
 
-    static func blocks(_ text: String) -> [Block] {
-        cache.blocks(text)
+    static func blocks(_ text: String, streaming: Bool = false) -> [Block] {
+        (streaming ? streamingCache : cache).blocks(text)
     }
 }
 
@@ -25,7 +26,7 @@ struct MarkdownText: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatSelectable.blockSpacing) {
-            ForEach(Array(ChatSelectable.segments(ChatMarkdown.blocks(text)).enumerated()), id: \.offset) { _, segment in
+            ForEach(Array(ChatSelectable.segments(ChatMarkdown.blocks(text, streaming: isStreaming)).enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case .text(let blocks):
                     // A streamed reply changes only its last blocks; the text before keeps its
@@ -69,6 +70,7 @@ struct CodeWell: View {
             }
             .fixedSize(horizontal: true, vertical: true)
         }
+        .modifier(HorizontalScrollFade())
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.togoDeepest, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay(alignment: .topTrailing) { copyButton }

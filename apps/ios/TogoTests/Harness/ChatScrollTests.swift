@@ -109,36 +109,36 @@ struct ChatScrollTests {
         #expect(ChatScroll.decide(.contentChanged, dragging: dragging) == nil)
     }
 
-    @Test func theFootIsTheLastLineAboveTheComposer() {
-        #expect(ChatScroll.isPinned(offset: 300, topInset: 116, container: 580, content: 1_000))
-        #expect(!ChatScroll.isPinned(offset: 0, topInset: 116, container: 580, content: 1_000))
-    }
-
-    /// Measured on an iPhone 18 Pro with a five-line draft and the keyboard down: 758 pt of
-    /// conversation, 116 pt of bar above, 272 pt of composer and home indicator below. Scrolled
-    /// to the top, the frame's edge is past the content's end, yet its last 272 pt sit under the
-    /// composer: that is not the foot. Only at the furthest offset (156) is the last line above it.
-    @Test func theLatestLinesUnderTheComposerAreNotTheFoot() {
-        let container: CGFloat = 874 - 116 - 272
-        #expect(!ChatScroll.isPinned(offset: -116, topInset: 116, container: container, content: 758))
-        #expect(!ChatScroll.isPinned(offset: 100, topInset: 116, container: container, content: 758))
-        #expect(ChatScroll.isPinned(offset: 156, topInset: 116, container: container, content: 758))
-    }
-
-    /// The chat's top and bottom space is a content margin (`chatScrollMargins()`), not padding
-    /// in the content, so a scroll to a needs card leaves the same gap above the composer as the
-    /// foot does. The margin counts among the insets, not the content: the same chat as above,
-    /// its 758 pt now 726 of rows and 16 each end, is at the foot at its furthest offset, and
-    /// a margin and more above it is not.
-    @Test func theComposerGapIsAMarginNotContent() {
+    @Test(arguments: [CGFloat(350), 580])
+    func theFootUsesTheVisibleViewport(container: CGFloat) {
         #expect(ChatLayout.endMargin == ChatLayout.inset)
-        let margin = ChatLayout.endMargin
-        let top = 116 + margin
-        let container = 874 - 116 - 272 - 2 * margin
-        let rows = 758 - 2 * margin
-        let foot = rows - container - top
-        #expect(ChatScroll.isPinned(offset: foot, topInset: top, container: container, content: rows))
-        #expect(!ChatScroll.isPinned(offset: foot - margin - 9, topInset: top, container: container, content: rows))
+        let rows: CGFloat = 1_000
+        let insets = EdgeInsets(top: 116, leading: 0, bottom: ChatLayout.endMargin, trailing: 0)
+        let foot = rows - container + insets.bottom
+        func geometry(offset: CGFloat) -> ScrollGeometry {
+            ScrollGeometry(contentOffset: CGPoint(x: 0, y: offset),
+                           contentSize: CGSize(width: 400, height: rows),
+                           contentInsets: insets,
+                           containerSize: CGSize(width: 400, height: container))
+        }
+        #expect(ChatScroll.isPinned(geometry(offset: foot)))
+        #expect(!ChatScroll.isPinned(geometry(offset: foot - 36)))
+    }
+
+    /// The original #205 measurements, with a five-line draft and the keyboard down.
+    @Test func theLatestLinesUnderTheComposerAreNotTheFoot() {
+        let bar: CGFloat = 116
+        let composer: CGFloat = 272
+        let height: CGFloat = 874
+        func geometry(offset: CGFloat) -> ScrollGeometry {
+            ScrollGeometry(contentOffset: CGPoint(x: 0, y: offset),
+                           contentSize: CGSize(width: 400, height: 758),
+                           contentInsets: EdgeInsets(top: bar, leading: 0, bottom: 0, trailing: 0),
+                           containerSize: CGSize(width: 400, height: height - composer))
+        }
+        #expect(!ChatScroll.isPinned(geometry(offset: -116)))
+        #expect(!ChatScroll.isPinned(geometry(offset: 100)))
+        #expect(ChatScroll.isPinned(geometry(offset: 156)))
     }
 
     /// A rebuilt chat returns to the reader's row while it is there, to the foot once it has

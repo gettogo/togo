@@ -18,13 +18,16 @@ public struct MarkdownBlocks: Sendable, Equatable {
 
     public private(set) var text: String
     public private(set) var blocks: [Block]
+    private let streaming: Bool
     /// UTF-8 offset in `text` of the line each block started at.
     private var starts: [Int]
+    /// A provisional table can become prose with the block before it.
+    private var provisionalStart: Int?
     /// How many leading blocks the last `continued(to:)` kept; 0 after a whole parse.
     public private(set) var reparsedFrom: Int
 
-    public static func parse(_ text: String) -> MarkdownBlocks {
-        var out = MarkdownBlocks(text: text, blocks: [], starts: [], reparsedFrom: 0)
+    public static func parse(_ text: String, streaming: Bool = false) -> MarkdownBlocks {
+        var out = MarkdownBlocks(text: text, blocks: [], starts: [], reparsedFrom: 0, streaming: streaming)
         out.read(text.utf8.startIndex, in: text)
         return out
     }
@@ -32,21 +35,25 @@ public struct MarkdownBlocks: Sendable, Equatable {
     /// The blocks of `next`. When `next` extends `text`, the finished blocks are kept and
     /// only the last one onward is read again.
     public func continued(to next: String) -> MarkdownBlocks {
-        guard let lastStart = starts.last, next.utf8.count >= text.utf8.count, next.utf8.starts(with: text.utf8) else {
-            return Self.parse(next)
+        guard let lastBlock = starts.indices.last,
+              next.utf8.count >= text.utf8.count, next.utf8.starts(with: text.utf8) else {
+            return Self.parse(next, streaming: streaming)
         }
+        let restart = provisionalStart ?? lastBlock
         var out = MarkdownBlocks(
-            text: next, blocks: Array(blocks.dropLast()), starts: Array(starts.dropLast()), reparsedFrom: blocks.count - 1
+            text: next, blocks: Array(blocks.prefix(restart)), starts: Array(starts.prefix(restart)),
+            reparsedFrom: restart, streaming: streaming
         )
-        out.read(next.utf8.index(next.utf8.startIndex, offsetBy: lastStart), in: next)
+        out.read(next.utf8.index(next.utf8.startIndex, offsetBy: starts[restart]), in: next)
         return out
     }
 
-    private init(text: String, blocks: [Block], starts: [Int], reparsedFrom: Int) {
+    private init(text: String, blocks: [Block], starts: [Int], reparsedFrom: Int, streaming: Bool) {
         self.text = text
         self.blocks = blocks
         self.starts = starts
         self.reparsedFrom = reparsedFrom
+        self.streaming = streaming
     }
 
     /// Reads lines from `from`, which is the start of a line where no block is open.
@@ -87,10 +94,21 @@ public struct MarkdownBlocks: Sendable, Equatable {
         var lineStart = from
         while true {
             let lineEnd = utf8[lineStart...].firstIndex(of: UInt8(ascii: "\n")) ?? utf8.endIndex
-            let line = text[lineStart..<lineEnd]
+            let contentEnd: String.UTF8View.Index
+            if lineEnd < utf8.endIndex, lineEnd > lineStart,
+               utf8[utf8.index(before: lineEnd)] == UInt8(ascii: "\r") {
+                contentEnd = utf8.index(before: lineEnd)
+            } else {
+                contentEnd = lineEnd
+            }
+            let line = text[lineStart..<contentEnd]
             let start = offset(lineStart)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            let unfinished = streaming && lineEnd == utf8.endIndex
             if table != nil, !inCode {
+                // Wait for the row boundary. A partly written cell (or a bare-pipe row
+                // whose first pipe hasn't arrived yet) must not resize previous rows.
+                if unfinished { break }
                 // A table runs until a blank line or a line with no pipe.
                 if !trimmed.isEmpty, let cells = MarkdownTable.cells(trimmed) {
                     table?.rows.append(cells)
@@ -99,6 +117,21 @@ public struct MarkdownBlocks: Sendable, Equatable {
                     continue
                 }
                 flushTable()
+            }
+            if unfinished, !inCode,
+               MarkdownStream.isDelimiterPrefix(trimmed),
+               let previous = prose.last, let header = MarkdownStream.tableHeader(previous) {
+                prose.removeLast()
+                let headerStart = proseStarts.removeLast()
+                provisionalStart = blocks.count
+                flushProse()
+                table = (header, Array(repeating: .leading, count: header.count), [], headerStart)
+                break
+            }
+            if unfinished {
+                if inCode, let fence = openFence, !trimmed.isEmpty,
+                   trimmed.allSatisfy({ $0 == fence.marker }) { break }
+                if !inCode, MarkdownStream.isBlockPrefix(trimmed) { break }
             }
             if (!inCode && MarkdownFenceMarker.opening(trimmed) != nil) || (inCode && openFence?.closes(trimmed) == true) {
                 if inCode {
@@ -117,7 +150,7 @@ public struct MarkdownBlocks: Sendable, Equatable {
                 code.append(Self.codeLine(line, dropping: fenceIndent))
             } else if let heading = Self.heading(trimmed) {
                 flushProse()
-                emit(.heading(heading), at: start)
+                emit(.heading(unfinished ? String(MarkdownStream.inline(Substring(heading))) : heading), at: start)
             } else if let alignments = MarkdownTable.alignments(trimmed), let headerLine = prose.last,
                       let header = MarkdownTable.cells(headerLine), header.count == alignments.count {
                 // The line before a delimiter row was the table's header, not prose.
@@ -134,7 +167,8 @@ public struct MarkdownBlocks: Sendable, Equatable {
                 emit(.heading(title.trimmingCharacters(in: .whitespaces)), at: titleStart)
             } else {
                 if prose.isEmpty { proseStart = start }
-                prose.append(Self.isRule(trimmed) ? Self.rule : Self.inline(Self.bullet(Self.quote(line))))
+                let content = Self.isRule(trimmed) ? Self.rule : Self.inline(Self.bullet(Self.quote(line)))
+                prose.append(unfinished ? MarkdownStream.inline(content) : content)
                 proseStarts.append(start)
             }
             guard lineEnd < utf8.endIndex else { break }
@@ -261,12 +295,14 @@ public final class MarkdownBlocksCache: Sendable {
     }
 
     private let limit: Int
+    private let streaming: Bool
     /// Only the newest few are tried as prefixes; the rest answer exact repeats.
     private let prefixProbe = 6
     private let state = Mutex(State())
 
-    public init(limit: Int = 64) {
+    public init(limit: Int = 64, streaming: Bool = false) {
         self.limit = max(1, limit)
+        self.streaming = streaming
     }
 
     public func blocks(_ text: String) -> [MarkdownBlocks.Block] {
@@ -281,7 +317,7 @@ public final class MarkdownBlocksCache: Sendable {
         let base = state.withLock { s in
             s.entries.suffix(prefixProbe).last { text.utf8.count > $0.text.utf8.count && text.hasPrefix($0.text) && !$0.text.isEmpty }
         }
-        let parsed = base?.continued(to: text) ?? MarkdownBlocks.parse(text)
+        let parsed = base?.continued(to: text) ?? MarkdownBlocks.parse(text, streaming: streaming)
         state.withLock { s in
             s.lastReparsedFrom = parsed.reparsedFrom
             // The prefix it grew from is replaced: only the newest text of a stream is shown again.

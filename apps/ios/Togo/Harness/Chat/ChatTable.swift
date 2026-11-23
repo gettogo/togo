@@ -18,7 +18,6 @@ struct MarkdownTableView: View {
     let table: MarkdownTable
 
     @State private var copied = false
-    @State private var edges = HiddenEdges()
 
     /// The widest a column grows before its cells wrap: a readable line at phone width.
     static let columnWidth: CGFloat = 240
@@ -48,15 +47,7 @@ struct MarkdownTableView: View {
             // The corner's copy button keeps clear of the header's last cell.
             .padding(.trailing, 36)
         }
-        .onScrollGeometryChange(for: HiddenEdges.self) { geometry in
-            HiddenEdges(
-                leading: geometry.contentOffset.x > 1,
-                trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1
-            )
-        } action: { _, hidden in
-            edges = hidden
-        }
-        .mask { fade }
+        .modifier(HorizontalScrollFade())
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.togoDeepest, in: .rect(cornerRadius: 12, style: .continuous))
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
@@ -87,17 +78,6 @@ struct MarkdownTableView: View {
         .padding(.vertical, 8)
     }
 
-    /// The side still hidden fades out, so the table reads as going on.
-    private var fade: some View {
-        HStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: edges.leading ? 24 : 0)
-            Rectangle().fill(.black)
-            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: edges.trailing ? 24 : 0)
-        }
-    }
-
     private var copyButton: some View {
         Button(action: copy) {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
@@ -123,10 +103,36 @@ struct MarkdownTableView: View {
         Haptic.done.play()
         copied = true
     }
+}
 
-    struct HiddenEdges: Equatable {
+/// A stable hint that code or a table continues past its horizontal viewport.
+struct HorizontalScrollFade: ViewModifier {
+    @State private var edges = HiddenEdges()
+
+    private struct HiddenEdges: Equatable {
         var leading = false
         var trailing = false
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: HiddenEdges.self) { geometry in
+                HiddenEdges(
+                    leading: geometry.visibleRect.minX > 1,
+                    trailing: geometry.visibleRect.maxX < geometry.contentSize.width - 1
+                )
+            } action: { _, hidden in
+                edges = hidden
+            }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: edges.leading ? 24 : 0)
+                    Rectangle().fill(.black)
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: edges.trailing ? 24 : 0)
+                }
+            }
     }
 }
 

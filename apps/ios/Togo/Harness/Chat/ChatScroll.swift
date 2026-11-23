@@ -77,16 +77,10 @@ enum ChatScroll {
         }?.id
     }
 
-    /// At the foot, within a few points: the last line shows above the composer. The visible
-    /// region starts below the top inset (the tab strip's bar the chat scrolls under, and the
-    /// chat's own top margin); the bottom margin is no more content than the top one is.
-    static func isPinned(offset: CGFloat, topInset: CGFloat, container: CGFloat, content: CGFloat) -> Bool {
-        offset + topInset + container >= content - 8
-    }
-
+    /// At the foot, within a few points. Use the actual visible rectangle so the top bar never
+    /// counts as extra room below the last reply when the composer or keyboard takes space.
     static func isPinned(_ geometry: ScrollGeometry) -> Bool {
-        isPinned(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
-                 container: geometry.containerSize.height, content: geometry.contentSize.height)
+        geometry.visibleRect.maxY >= geometry.contentSize.height - 8
     }
 
     /// Where a rebuilt chat returns to: nothing at the foot (the default anchor gives it), the
@@ -137,6 +131,8 @@ enum ChatScroll {
     /// The reader decides whether size changes keep the end in view. Layout measurements
     /// can fluctuate mid-render without changing that decision.
     private(set) var followsEnd = true
+    /// New content below the reader. A reply takes precedence until the reader returns.
+    private(set) var unreadActivity: ChatActivity?
     @ObservationIgnored var composerY: CGFloat?
     @ObservationIgnored private var sentPrompt: (id: String, origin: CGFloat, at: ContinuousClock.Instant)?
     @ObservationIgnored private var reducedArrivals: [String: ContinuousClock.Instant] = [:]
@@ -154,6 +150,7 @@ enum ChatScroll {
         dragging = false
         pinned = true
         followsEnd = true
+        unreadActivity = nil
         sentPrompt = nil
         reducedArrivals.removeAll()
         settledRow = nil
@@ -205,7 +202,20 @@ enum ChatScroll {
         } else if phase == .idle {
             pinned = atEnd
             followsEnd = atEnd
+            if atEnd, unreadActivity != nil { unreadActivity = nil }
         }
+    }
+
+    func observeRows(from previous: [ChatRow], to current: [ChatRow]) {
+        guard !followsEnd, !pinned, unreadActivity != .reply,
+              let activity = ChatActivity.arrival(from: previous, to: current, visibleTail: settledRow),
+              activity != unreadActivity else { return }
+        unreadActivity = activity
+    }
+
+    func observePin(_ atEnd: Bool) {
+        if pinned != atEnd { pinned = atEnd }
+        if atEnd, !dragging, unreadActivity != nil { unreadActivity = nil }
     }
 
     func recordSentPrompt(id: String, now: ContinuousClock.Instant = .now) {
@@ -279,14 +289,22 @@ struct NeedsScrolling: ViewModifier {
                 // is at the end. Away from the end, retain their viewport.
                 .defaultScrollAnchor(ChatScroll.foot)
                 .defaultScrollAnchor(scroll.followsEnd ? ChatScroll.foot : nil, for: .sizeChanges)
-                .onScrollPhaseChange { _, phase, context in
-                    scroll.observePhase(phase, atEnd: ChatScroll.isPinned(context.geometry))
+                .onScrollPhaseChange { previous, phase, context in
+                    let geometry = context.geometry
+                    let atEnd = ChatScroll.isPinned(geometry)
+                    scroll.observePhase(phase, atEnd: atEnd)
+                    // A manual return can settle just short of the foot. Finish that scroll
+                    // once so the tolerance for following never hides part of a line.
+                    if phase == .idle, previous == .interacting || previous == .decelerating,
+                       atEnd, geometry.visibleRect.maxY < geometry.contentSize.height {
+                        move(.bottom, reduce: reduceMotion, proxy: proxy)
+                    }
                 }
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     ChatScroll.isPinned(geometry)
                 } action: { _, pinned in
                     // Only reported, never acted on: a size change is the anchor's to keep.
-                    if scroll.pinned != pinned { scroll.pinned = pinned }
+                    scroll.observePin(pinned)
                 }
                 // The row at the bottom edge, so a rebuilt chat can return to it; an
                 // unobserved write, only on a change.
@@ -339,52 +357,6 @@ struct NeedsScrolling: ViewModifier {
         // motion: preventing a jump — the chat glides to the card that needs you (or to your
         // own prompt) instead of teleporting; under Reduce Motion it lands at once.
         withAnimation(Motion.animation(.resize, reduce: false), apply)
-    }
-}
-
-/// The main chat's scrolling: needs cards (`NeedsScrolling`), "Go to
-/// request", and the "Needs you" capsule while a card is off screen.
-struct ChatScrolling: ViewModifier {
-    @Environment(\.chatReduceMotion) private var reduceMotion
-    let store: HarnessSessionStore
-    let marks: [NeedsMark]
-    let scroll: ChatScrollModel
-    /// Whether a row is in the chat, for returning to the reader's place (`NeedsScrolling`).
-    let has: (String) -> Bool
-
-    func body(content: Content) -> some View {
-        let candidate = scroll.visibleNeeds.isEmpty ? ChatScroll.capsule(open: marks, visible: scroll.visibleNeeds, loaded: store.hasLoaded) : nil
-        content
-            .modifier(NeedsScrolling(marks: marks, loaded: store.hasLoaded, scroll: scroll, has: has))
-            // The chat ends at the composer's top edge (`ChatPanes`); the capsule sits just above it.
-            .overlay(alignment: .bottom) {
-                if let target = scroll.capsule, scroll.visibleNeeds.isEmpty {
-                    // motion: attention — fades in place, never rises (timed by the task below).
-                    NeedsJumpPill { store.revealNeeds(id: target) }
-                        .padding(.bottom, 10)
-                        .transition(.opacity)
-                }
-            }
-            .onChange(of: store.scrollRequest) { _, request in
-                guard let request else { return }
-                if let target = ChatScroll.decide(.reveal(request.row), dragging: scroll.dragging) {
-                    scroll.go(target, reduce: reduceMotion, settle: true, anchor: .top)
-                }
-                store.scrollRequest = nil
-            }
-            .task(id: candidate) {
-                guard let candidate else {
-                    // motion: state change — the card is in view, so the capsule fades where it was.
-                    withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { scroll.capsule = nil }
-                    return
-                }
-                // A card scrolled past for a moment is not news; one that stays off screen is.
-                try? await Task.sleep(for: .milliseconds(600))
-                guard !Task.isCancelled else { return }
-                // motion: attention — a card that needs you is off screen; the capsule
-                // fades in place above the composer and leaves once the card is in view.
-                withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { scroll.capsule = candidate }
-            }
     }
 }
 
