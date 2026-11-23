@@ -46,7 +46,7 @@ enum ChatCopy {
     static let details = String(localized: "chat.details", defaultValue: "Details")
 
     static let rotorPrompts = String(localized: "chat.rotor.prompts", defaultValue: "Prompts")
-    static let rotorNeeds = String(localized: "chat.rotor.needs", defaultValue: "Needs You")
+    static let rotorNeeds = String(localized: "chat.rotor.needs", defaultValue: "Needs you")
     static let rotorReplies = String(localized: "chat.rotor.replies", defaultValue: "Replies")
 
     // MARK: Prompts

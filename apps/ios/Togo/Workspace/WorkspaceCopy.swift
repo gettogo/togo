@@ -94,7 +94,7 @@ enum WorkspaceCopy {
     static let machineGone = String(
         localized: "ws.overlay.machineGone", defaultValue: "This machine is no longer in Togo. Add it again to open its sessions."
     )
-    static let addMachine = String(localized: "ws.overlay.addMachine", defaultValue: "Add Machine")
+    static let addMachine = String(localized: "ws.overlay.addMachine", defaultValue: "Add a Machine")
 
     static func signInUnfinished(_ machine: String) -> String {
         String(localized: "ws.overlay.signInUnfinished", defaultValue: "\(machine) asked a question to finish signing in.")

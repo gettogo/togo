@@ -167,7 +167,7 @@ enum RosterCopy {
     static let searchPrompt = String(localized: "roster.search", defaultValue: "Search")
     static let clearSearch = String(localized: "roster.search.clear", defaultValue: "Clear Search")
     static let settings = String(localized: "roster.settings", defaultValue: "Settings")
-    static let addMachine = String(localized: "roster.addMachine", defaultValue: "Add Machine")
+    static let addMachine = String(localized: "roster.addMachine", defaultValue: "Add a Machine")
     static let archive = String(localized: "roster.archive", defaultValue: "Archive")
     static let noSessions = String(localized: "roster.noSessions", defaultValue: "No sessions")
 

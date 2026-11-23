@@ -195,14 +195,14 @@ extension XCTestCase {
 
     func testAddedMachineJoinsTheList() {
         let app = launchTogo(firstRun: true)
-        let add = app.buttons["Add a machine"]
+        let add = app.buttons["Add a Machine"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), "First run offers no Add a machine")
         audit(app)
         add.tap()
 
         let discovered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sam's MacBook Pro")).firstMatch
         XCTAssertTrue(discovered.waitForExistence(timeout: 5), "Discovery lists no machine")
-        XCTAssertTrue(app.navigationBars["Add a machine"].waitForExistence(timeout: 5), "The sheet has no title bar")
+        XCTAssertTrue(app.navigationBars["Add a Machine"].waitForExistence(timeout: 5), "The sheet has no title bar")
         audit(app, glass: ["Cancel"])
         discovered.tap()
 

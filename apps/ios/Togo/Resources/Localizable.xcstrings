@@ -2443,7 +2443,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs You"
+            "value" : "Needs you"
           }
         }
       }
@@ -2498,7 +2498,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Machine"
+            "value" : "Add a Machine"
           }
         }
       }
@@ -5930,7 +5930,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add a machine"
+            "value" : "Add a Machine"
           }
         }
       }
@@ -6865,7 +6865,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add a machine"
+            "value" : "Add a Machine"
           }
         }
       }
@@ -6953,7 +6953,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs You"
+            "value" : "Needs you"
           }
         }
       }
@@ -7206,7 +7206,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explore with a demo machine"
+            "value" : "Explore with a Demo Machine"
           }
         }
       }
