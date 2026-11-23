@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -75,6 +76,10 @@ type Options struct {
 	// HoldHistory holds the answer of an API agent's messages route from
 	// the start (APIServer.HoldHistory).
 	HoldHistory bool
+	// LaunchDelay is how long a relaunched API agent takes to listen on
+	// the port the engine gave it: the endpoint is published, the session's
+	// history read and stream dial, and only then does the server start.
+	LaunchDelay time.Duration
 	// PanePIDs, when set, names the processes of the session's pane, so
 	// the engine attributes files to the session by who holds them open
 	// (the agents whose feed is exclusive: pi, kimi). Nil leaves the
@@ -120,6 +125,7 @@ type Rig struct {
 	Opt      Options
 	ID       string
 	TogoHome string
+	logs     []string // the engine's log, under mu (Logs)
 	Engine   *engine.Engine
 	Sub      *Sub
 	// Term is the session's pane.
@@ -279,7 +285,12 @@ func (r *Rig) start() harness.OpenResult {
 		},
 		Scale: cmp.Or(r.Opt.Scale, 0.05),
 		// The engine's log goes to the test's, shown when a test fails.
-		Logf: func(format string, args ...any) { r.T.Logf("engine: "+format, args...) },
+		Logf: func(format string, args ...any) {
+			r.mu.Lock()
+			r.logs = append(r.logs, fmt.Sprintf(format, args...))
+			r.mu.Unlock()
+			r.T.Logf("engine: "+format, args...)
+		},
 	})
 	r.mu.Lock()
 	r.Engine = eng
@@ -445,31 +456,6 @@ func (s sessions) Resolve(_ context.Context, id string) (session.Session, error)
 	o := s.r.Opt
 	return session.Session{ID: id, Name: "test", Agent: o.Agent, Cwd: o.Cwd, CreatedAt: o.Created, Status: "running",
 		Managed: true, Command: []string{o.Agent}}, nil
-}
-
-// Sub collects the notifications the engine sends.
-type Sub struct {
-	mu    sync.Mutex
-	notes []harness.Notification
-	done  chan struct{}
-}
-
-func newSub() *Sub { return &Sub{done: make(chan struct{})} }
-
-func (s *Sub) Notify(n harness.Notification) error {
-	s.mu.Lock()
-	s.notes = append(s.notes, n)
-	s.mu.Unlock()
-	return nil
-}
-
-func (s *Sub) Done() <-chan struct{} { return s.done }
-
-// Notes returns the notifications so far.
-func (s *Sub) Notes() []harness.Notification {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]harness.Notification(nil), s.notes...)
 }
 
 // SetConfig changes a value in the omp config list the fake omp prints

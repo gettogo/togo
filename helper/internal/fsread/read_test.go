@@ -159,6 +159,40 @@ func TestReadTruncatesAtCap(t *testing.T) {
 	}
 }
 
+// A file smaller than the read cap, made of characters JSON escapes to six
+// bytes each, is cut so the encoded reply fits one 1 MiB frame, and says so.
+// Text with nothing to escape is returned whole.
+func TestReadClipsTextThatEncodesTooLarge(t *testing.T) {
+	dir := tempDir(t)
+	const frame = 1 << 20
+	raw := strings.Repeat("<a>&", 100<<10) // 400 KiB on disk, 2.4 MB as JSON
+	write(t, dir, "escapes.html", []byte(raw))
+	r, err := read(t, dir, "escapes.html", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) >= frame {
+		t.Errorf("the reply is %d bytes encoded, over the %d of a frame", len(out), frame)
+	}
+	if !r.Truncated || r.Size != int64(len(raw)) || r.Encoding != "utf8" || !strings.HasPrefix(raw, r.Content) || len(r.Content) < 100<<10 {
+		t.Errorf("truncated %v size %d enc %s len %d", r.Truncated, r.Size, r.Encoding, len(r.Content))
+	}
+
+	plain := strings.Repeat("plain text\n", 30<<10)
+	write(t, dir, "plain.txt", []byte(plain))
+	r, err = read(t, dir, "plain.txt", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Truncated || r.Content != plain {
+		t.Errorf("plain text of %d bytes: truncated %v, %d bytes returned", len(plain), r.Truncated, len(r.Content))
+	}
+}
+
 func commitFile(t *testing.T, dir, name string, content []byte) {
 	write(t, dir, name, content)
 	git(t, dir, "add", "-A")

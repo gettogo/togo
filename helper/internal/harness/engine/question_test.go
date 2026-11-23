@@ -30,12 +30,14 @@ func (f *fakeApprovals) Answer(_ context.Context, id, raw, _ string) error {
 	return nil
 }
 
-func questionEngine(t *testing.T, id string, ap *fakeApprovals) (*Engine, *sess) {
+// Offers open at once; the watcher's take-over is tested on its own. Set
+// before any test runs, so tests that run in parallel only read it.
+func init() { offerGrace = 0 }
+
+func questionEngine(t *testing.T, id string, ap Approvals, opts ...func(*Config)) (*Engine, *sess) {
 	t.Helper()
-	offerGrace = 0 // offers open at once; the watcher's take-over is tested on its own
 	pane := &seqPane{mode: "a"}
-	e := newSeq(t, id, pane, nil)
-	e.cfg.Approvals = ap
+	e := newSeq(t, id, pane, nil, append([]func(*Config){func(c *Config) { c.Approvals = ap }}, opts...)...)
 	s, err := e.served(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -43,10 +45,14 @@ func questionEngine(t *testing.T, id string, ap *fakeApprovals) (*Engine, *sess)
 	return e, s
 }
 
-var pickColor = harness.Item{ID: "q1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{{
-	ID: "color", Prompt: "Which color?",
-	Options: []harness.Choice{{ID: "c1", Label: "Red"}, {ID: "c2", Label: "Blue"}},
-}}}}
+// pickColor is built anew for each use: publishing writes into the item's
+// question, so one shared value would race between parallel tests.
+func pickColor() harness.Item {
+	return harness.Item{ID: "q1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{{
+		ID: "color", Prompt: "Which color?",
+		Options: []harness.Choice{{ID: "c1", Label: "Red"}, {ID: "c2", Label: "Blue"}},
+	}}}}
+}
 
 var bashAsk = wire.Approval{RequestID: "rq_bash", Title: "Bash", Snippet: "rm -rf build", CreatedAt: time.Unix(2, 0),
 	Options: []wire.Option{{N: 1, Label: "Yes"}, {N: 2, Label: "No"}}}
@@ -57,10 +63,11 @@ var colorAsk = wire.Approval{RequestID: "rq_color", Title: "Which color?", Creat
 // A question answer reaches the question's own request even when a newer
 // approval is pending in the same session.
 func TestQuestionAnswerGoesToItsOwnRequest(t *testing.T) {
+	t.Parallel()
 	const id = "s_question01"
 	ap := &fakeApprovals{pending: []wire.Approval{colorAsk, bashAsk}}
 	e, s := questionEngine(t, id, ap)
-	e.log.Append(id, []harness.Item{pickColor})
+	e.log.Append(id, []harness.Item{pickColor()})
 	res, err := e.answerQuestion(context.Background(), s, "q1", map[string][]string{"color": {"c2"}})
 	if err != nil || res.Result != harness.ResultApplied {
 		t.Fatalf("res %+v %v", res, err)
@@ -73,10 +80,11 @@ func TestQuestionAnswerGoesToItsOwnRequest(t *testing.T) {
 // With no request of its own pending, a question is never answered
 // through another approval, by label or by position.
 func TestQuestionAnswerNeverFallsBack(t *testing.T) {
+	t.Parallel()
 	const id = "s_question02"
 	ap := &fakeApprovals{pending: []wire.Approval{bashAsk}}
 	e, s := questionEngine(t, id, ap)
-	e.log.Append(id, []harness.Item{pickColor})
+	e.log.Append(id, []harness.Item{pickColor()})
 	for _, c := range []struct {
 		target  string
 		answers map[string][]string
@@ -98,12 +106,13 @@ func TestQuestionAnswerNeverFallsBack(t *testing.T) {
 // Two pending requests that both fit the question are ambiguous: nothing
 // is answered.
 func TestQuestionAnswerRefusesAmbiguity(t *testing.T) {
+	t.Parallel()
 	const id = "s_question03"
 	other := colorAsk
 	other.RequestID = "rq_color2"
 	ap := &fakeApprovals{pending: []wire.Approval{colorAsk, other}}
 	e, s := questionEngine(t, id, ap)
-	e.log.Append(id, []harness.Item{pickColor})
+	e.log.Append(id, []harness.Item{pickColor()})
 	if res, _ := e.answerQuestion(context.Background(), s, "q1", map[string][]string{"color": {"c1"}}); res.Result == harness.ResultApplied {
 		t.Fatalf("ambiguous answer applied: %+v", res)
 	}
@@ -115,6 +124,7 @@ func TestQuestionAnswerRefusesAmbiguity(t *testing.T) {
 // An approval whose close was handled before its open adds no item and no
 // Needs row; one still pending does, and its close resolves it.
 func TestApprovalOpenAfterCloseLeavesNothing(t *testing.T) {
+	t.Parallel()
 	const id = "s_apporder01"
 	ap := &fakeApprovals{}
 	e, s := questionEngine(t, id, ap)
@@ -139,6 +149,7 @@ func TestApprovalOpenAfterCloseLeavesNothing(t *testing.T) {
 // Phone args and query keys cannot replace the helper's own template
 // values: the session folder, its key, the endpoint or state.
 func TestPhoneInputCannotOverrideSessionValues(t *testing.T) {
+	t.Parallel()
 	for _, k := range []string{"cwd_key", "cwd", "state", "port", "home", "session"} {
 		if _, err := checkArgs(map[string]json.RawMessage{k: json.RawMessage(`"x"`)}); err == nil {
 			t.Errorf("arg %s accepted", k)
@@ -161,6 +172,7 @@ func TestPhoneInputCannotOverrideSessionValues(t *testing.T) {
 }
 
 func TestFlagFromInput(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		tmpl, out string
 		want      bool

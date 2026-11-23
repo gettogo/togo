@@ -28,6 +28,7 @@ actions:
 // The first prompt is typed into the TUI instead, and a session-scoped
 // action reports that nothing is there yet rather than "applied".
 func TestSendBeforeHarnessSessionTypes(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakesend01"
 	bin, home := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "rec"), []byte("#!/bin/sh\necho \"$@\" >> rec.log\n"), 0o755); err != nil {

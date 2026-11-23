@@ -12,6 +12,7 @@ import (
 // options are carried; a prompt, a conversation pick and one-off flags of
 // the old command line never are.
 func TestRelaunchCarriesListedOptionsOnly(t *testing.T) {
+	t.Parallel()
 	c := &spec.Carry{Values: []string{"--profile", "--tools", "--add-dir", "--model", "-e"}, Flags: []string{"--no-skills", "--yolo"}}
 	next := []string{"omp", "--resume", "abc"}
 	cases := []struct {

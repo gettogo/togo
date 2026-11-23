@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -18,7 +19,18 @@ import (
 // changes.
 func TestFilesInAdditionalWorkspaceFoldersCompleteByAbsolutePath(t *testing.T) {
 	const id = "s_fakefake41"
-	e, _ := newFake(t, id, "1.2.3")
+	// The additional folders are what the test says they are; the function is
+	// installed before the engine is built, as its session reads it.
+	var roots atomic.Pointer[[]string]
+	var incomplete atomic.Bool
+	e, _ := newFake(t, id, "1.2.3", func(c *Config) {
+		c.ExtraRoots = func(_ context.Context, session string) ([]string, bool) {
+			if r := roots.Load(); r != nil && session == id {
+				return *r, incomplete.Load()
+			}
+			return nil, false
+		}
+	})
 	ctx := context.Background()
 	s, err := e.served(ctx, id)
 	if err != nil {
@@ -51,13 +63,7 @@ func TestFilesInAdditionalWorkspaceFoldersCompleteByAbsolutePath(t *testing.T) {
 	if len(before) != 2 {
 		t.Fatalf("without additional folders: %+v", before)
 	}
-	incomplete := false
-	e.cfg.ExtraRoots = func(_ context.Context, session string) ([]string, bool) {
-		if session != id {
-			return nil, false
-		}
-		return []string{extra, inside}, incomplete
-	}
+	roots.Store(&[]string{extra, inside})
 	got := complete()
 	if len(got) != 4 {
 		t.Fatalf("with additional folders: %+v", got)
@@ -80,7 +86,7 @@ func TestFilesInAdditionalWorkspaceFoldersCompleteByAbsolutePath(t *testing.T) {
 	// When the folders are not all known, files are not offered as if they
 	// were: the completion is refused with a fixed text that names no path.
 	// Commands are unaffected.
-	incomplete = true
+	incomplete.Store(true)
 	_, err = e.Complete(ctx, harness.CompleteRequest{Session: id, Kind: harness.CompleteFile, Query: "neutral"})
 	var refused *harness.FallbackError
 	if !errors.As(err, &refused) || refused.Reason != "roots" || refused.Detail != rootsIncompleteText || strings.Contains(refused.Detail, extra) {
@@ -97,6 +103,7 @@ func TestFilesInAdditionalWorkspaceFoldersCompleteByAbsolutePath(t *testing.T) {
 // no escapes. A path no form can hold is not offered. A harness that
 // declares nothing gets bare paths as before.
 func TestAMentionIsWrittenSoTheHarnessReadsThatPath(t *testing.T) {
+	t.Parallel()
 	omp := &spec.Mentions{Quotes: []string{`"`, "'"}, BareStops: "@", BareLeading: "`\"'([{<", BareTrailing: ")]}>.,;:!?\"'`"}
 	for path, want := range map[string]string{
 		"docs/plain.txt":        "docs/plain.txt",
@@ -134,6 +141,7 @@ func TestAMentionIsWrittenSoTheHarnessReadsThatPath(t *testing.T) {
 // own folder and an added folder's files never appeared. Each folder keeps
 // a share, and room a small folder leaves goes to the others.
 func TestALargeFolderDoesNotPushAnotherFoldersFilesOut(t *testing.T) {
+	t.Parallel()
 	list := func(prefix string, n int) []harness.Completion {
 		out := make([]harness.Completion, n)
 		for i := range out {

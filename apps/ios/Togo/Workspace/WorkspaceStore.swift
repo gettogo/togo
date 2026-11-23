@@ -173,6 +173,9 @@ extension AppStore {
             try await services.kill(hostID: tab.hostID, sessionID: tab.sessionID)
             close(tab.id)
             return nil
+        } catch let error as HelperError where error.isSessionGone {
+            close(tab.id)
+            return nil
         } catch {
             let label = session(for: tab).map(SessionActions.label) ?? tab.title
             return WorkspaceCopy.killFailed(label, ServiceErrors.message(error))

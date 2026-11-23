@@ -72,15 +72,17 @@ import TogoKit
         #expect(model.failures["droid"] == "a Togo hook entry was changed by hand")
     }
 
-    @Test func aFailedCallSaysSoOnTheRow() async {
+    @Test func aFailedCallReloadsTheRowAndKeepsItsError() async {
         let tools = tools()
         let model = IntegrationsModel(host: host, tools: tools, reports: [
             IntegrationReport(id: "droid", name: "Droid", installed: true, setup: .hooks, state: .needsSetup),
         ])
         tools.fail("integrations.install", code: -32603)
+        tools.answer("integrations.status", status([row("droid", "ready")]))
         await model.setUp("droid")
         #expect(model.failures["droid"] == "Couldn't set up Droid. Try again.")
-        #expect(model.setupRows.first?.state == .needsSetup)
+        #expect(model.setupRows.first?.state == .ready)
+        #expect(model.busy.isEmpty)
     }
 
     @Test func uninstallSendsTheOneHarness() async {

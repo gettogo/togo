@@ -49,6 +49,7 @@ func TestTemplateFilters(t *testing.T) {
 }
 
 func TestJQSelectWithState(t *testing.T) {
+	t.Parallel()
 	input := []any{map[string]any{"id": "a", "hidden": true}, map[string]any{"id": "b", "hidden": false}}
 	out, err := JQ(`[.[] | select(.hidden | not) | .id + $state.suffix]`, input, map[string]string{"suffix": "!"})
 	if err != nil || len(out) != 1 {
@@ -74,6 +75,7 @@ func TestJQSelectWithState(t *testing.T) {
 func item(id string) harness.Item { return harness.Item{ID: id, Kind: harness.KindUser} }
 
 func TestLogReplaceSeqRingAndPaging(t *testing.T) {
+	t.Parallel()
 	l := &Log{NewEpoch: func() string { return "e1" }, Max: 4}
 	got := l.Append("s", []harness.Item{item("a"), item("b"), item("c")})
 	if got[2].Seq != 3 || l.Epoch("s") != "e1" {
@@ -111,6 +113,7 @@ func TestLogReplaceSeqRingAndPaging(t *testing.T) {
 }
 
 func TestMissionRevOpsAndSummary(t *testing.T) {
+	t.Parallel()
 	m := newMission([]string{harness.CapChat, harness.CapPlan, harness.CapAgents, harness.CapStatus, harness.CapNeedsApprovals})
 	if len(m.sections) != 4 || m.sections[0].Kind != harness.SectionNeeds || m.sections[3].Kind != harness.SectionStatus {
 		t.Fatalf("sections = %+v", m.sections)
@@ -187,6 +190,7 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 func TestSubscriberHeldThenOverflowReset(t *testing.T) {
+	t.Parallel()
 	sub := &fakeSub{done: make(chan struct{}), block: make(chan struct{})}
 	dropped := make(chan struct{})
 	q := newSubQueue(sub, "s", func() string { return "e1" }, time.Now, func() { close(dropped) })
@@ -213,6 +217,7 @@ func TestSubscriberHeldThenOverflowReset(t *testing.T) {
 }
 
 func TestSubscriberDoneDrops(t *testing.T) {
+	t.Parallel()
 	sub := &fakeSub{done: make(chan struct{})}
 	dropped := make(chan struct{})
 	q := newSubQueue(sub, "s", func() string { return "e" }, time.Now, func() { close(dropped) })
@@ -224,6 +229,7 @@ func TestSubscriberDoneDrops(t *testing.T) {
 }
 
 func TestVersionGate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		out, pattern, rng string
 		ok                bool
@@ -269,6 +275,7 @@ func TestVersionGate(t *testing.T) {
 }
 
 func TestCheckArgs(t *testing.T) {
+	t.Parallel()
 	ok := map[string]json.RawMessage{"id": json.RawMessage(`"opus"`), "text": json.RawMessage(`"a\nb"`)}
 	if _, err := checkArgs(ok); err != nil {
 		t.Fatal(err)

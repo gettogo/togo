@@ -53,17 +53,23 @@ func (p *seqPane) snapshot() (keys, typed []string) {
 	return append([]string(nil), p.keys...), append([]string(nil), p.typed...)
 }
 
-func newSeq(t *testing.T, id string, pane *seqPane, relaunch func(context.Context, string, []string) error) *Engine {
+func newSeq(t *testing.T, id string, pane *seqPane, relaunch func(context.Context, string, []string) error, opts ...func(*Config)) *Engine {
 	t.Helper()
 	bin := fakeBin(t, "1.2.3")
 	home := t.TempDir()
-	e := New(Config{
+	cfg := Config{
 		Sessions: fakeSessions{id: {ID: id, Agent: "fake", Managed: true, Cwd: home, Command: []string{"fake"}}},
 		Typist:   pane, Marker: &fakeMarker{}, Screen: pane.Screen, Home: home, Relaunch: relaunch,
 		LoginPath: func(context.Context) string { return bin + ":/bin:/usr/bin" },
 		Log:       &Log{NewEpoch: func() string { return "e1" }},
 		Scale:     0.1,
-	})
+	}
+	// Settings are made before New: Describe begins the session, whose
+	// goroutines read the configuration.
+	for _, o := range opts {
+		o(&cfg)
+	}
+	e := New(cfg)
 	t.Cleanup(func() { e.Forget(id) })
 	if _, err := e.Describe(context.Background(), id); err != nil {
 		t.Fatal(err)
@@ -78,6 +84,7 @@ func setMode(e *Engine, id, mode string) (harness.ActionResult, error) {
 
 // A caller that names the chosen item only as the target still fills .id.
 func TestTargetStandsInForID(t *testing.T) {
+	t.Parallel()
 	const id = "s_typetgt01"
 	pane := &seqPane{mode: "a"}
 	e := newSeq(t, id, pane, nil)
@@ -93,6 +100,7 @@ func TestTargetStandsInForID(t *testing.T) {
 // too, and the reverse, so "/effort {{.value}}" never types a bare
 // "/effort " (seen live: Claude then opens its own effort dialog).
 func TestValueAndIDStandInForEachOther(t *testing.T) {
+	t.Parallel()
 	const id = "s_typevalu01"
 	pane := &seqPane{mode: "a"}
 	e := newSeq(t, id, pane, nil)
@@ -108,6 +116,7 @@ func TestValueAndIDStandInForEachOther(t *testing.T) {
 // A picker's choice comes back with the picker read again, so the phone
 // shows the new selection or role holder without reopening it.
 func TestPickerActionsReturnThePicker(t *testing.T) {
+	t.Parallel()
 	const id = "s_typescr01"
 	e := newSeq(t, id, &seqPane{mode: "a"}, nil)
 	s, err := e.served(context.Background(), id)
@@ -123,6 +132,7 @@ func TestPickerActionsReturnThePicker(t *testing.T) {
 }
 
 func TestCycleStopsOnUnknownMode(t *testing.T) {
+	t.Parallel()
 	const id = "s_cycleunkn1"
 	pane := &seqPane{mode: "a", next: map[string]string{"a": "z"}}
 	e := newSeq(t, id, pane, nil)
@@ -134,6 +144,7 @@ func TestCycleStopsOnUnknownMode(t *testing.T) {
 }
 
 func TestCycleStopsWhenModesComeRound(t *testing.T) {
+	t.Parallel()
 	const id = "s_cycleloop1"
 	pane := &seqPane{mode: "a", next: map[string]string{"a": "b", "b": "a"}}
 	e := newSeq(t, id, pane, nil)
@@ -146,6 +157,7 @@ func TestCycleStopsWhenModesComeRound(t *testing.T) {
 }
 
 func TestCycleReachesTargetAndNeverPressesWhenThere(t *testing.T) {
+	t.Parallel()
 	const id = "s_cycleok001"
 	pane := &seqPane{mode: "a", next: map[string]string{"a": "b", "b": "c", "c": "a"}}
 	e := newSeq(t, id, pane, nil)
@@ -161,6 +173,7 @@ func TestCycleReachesTargetAndNeverPressesWhenThere(t *testing.T) {
 }
 
 func TestKeysRefuseMenuDriving(t *testing.T) {
+	t.Parallel()
 	const id = "s_keysrefus1"
 	pane := &seqPane{mode: "a"}
 	e := newSeq(t, id, pane, nil)
@@ -189,6 +202,7 @@ func TestKeysRefuseMenuDriving(t *testing.T) {
 }
 
 func TestTypedCommandWaitsForIdle(t *testing.T) {
+	t.Parallel()
 	const id = "s_typeidle01"
 	pane := &seqPane{mode: "a"}
 	e := newSeq(t, id, pane, nil)
@@ -209,6 +223,7 @@ func TestTypedCommandWaitsForIdle(t *testing.T) {
 }
 
 func TestQueueDrainsInOrderOnePerTurn(t *testing.T) {
+	t.Parallel()
 	const id = "s_queueord01"
 	pane := &seqPane{mode: "a"}
 	e := newSeq(t, id, pane, nil)
@@ -238,6 +253,7 @@ func TestQueueDrainsInOrderOnePerTurn(t *testing.T) {
 }
 
 func TestRelaunchKeepsTheProgram(t *testing.T) {
+	t.Parallel()
 	const id = "s_relaunch01"
 	var got []string
 	e := newSeq(t, id, &seqPane{mode: "a"}, func(_ context.Context, _ string, argv []string) error { got = argv; return nil })
@@ -261,6 +277,7 @@ func TestRelaunchKeepsTheProgram(t *testing.T) {
 }
 
 func TestWriteIsAtomicWithBackup(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "settings.json")
 	_ = os.WriteFile(p, []byte(`{"model":{"name":"a"},"keep":1}`), 0o640)
@@ -306,6 +323,7 @@ func TestWriteIsAtomicWithBackup(t *testing.T) {
 }
 
 func TestWriteConfinedOutsideHome(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	outside := t.TempDir()
 	_ = os.Symlink(filepath.Join(outside, "x.json"), filepath.Join(home, "link.json"))
@@ -333,6 +351,7 @@ func (f *flagMapper) Relaunched(argv []string, _ time.Time) []harness.Op {
 // A mapper that reads state from the relaunch flags gets the argv the
 // agent was restarted with (Pi records no --thinking given on a resume).
 func TestRelaunchTellsMappersTheFlags(t *testing.T) {
+	t.Parallel()
 	const id = "s_relaunch02"
 	e := newSeq(t, id, &seqPane{mode: "a"}, func(context.Context, string, []string) error { return nil })
 	s, _ := e.served(context.Background(), id)

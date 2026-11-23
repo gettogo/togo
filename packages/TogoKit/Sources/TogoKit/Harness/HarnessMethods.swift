@@ -62,6 +62,17 @@ public struct HarnessDescriptor: Codable, Hashable, Sendable {
             revision = try container.decode(Int.self, forKey: .revision)
             untested = try container.decodeIfPresent(Bool.self, forKey: .untested) ?? false
         }
+
+        /// Writes `untested` only when it is true, as the helper does, so a descriptor that is
+        /// read and written again is the same JSON.
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(name, forKey: .name)
+            try container.encode(harnessVersion, forKey: .harnessVersion)
+            try container.encode(revision, forKey: .revision)
+            if untested { try container.encode(true, forKey: .untested) }
+        }
     }
 
     /// `section` places the screen: a mission control section kind, `composer` (the mode chip

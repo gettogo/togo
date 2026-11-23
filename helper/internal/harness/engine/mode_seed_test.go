@@ -27,6 +27,7 @@ func statusOf(e *Engine, id string) *harness.StatusBlock {
 // a hook's newer value wins, and the screen is read again when a turn
 // ends (a Shift+Tab at the desk leaves no record).
 func TestModeSeededFromScreenAndPublished(t *testing.T) {
+	t.Parallel()
 	const id = "s_modeseed01"
 	pane := &seqPane{mode: "b"}
 	e := newSeq(t, id, pane, nil)
@@ -44,6 +45,7 @@ func TestModeSeededFromScreenAndPublished(t *testing.T) {
 }
 
 func TestPartialStatusKeepsMetersAndCost(t *testing.T) {
+	t.Parallel()
 	const id = "s_modeseed02"
 	e := newSeq(t, id, &seqPane{mode: "a"}, nil)
 	cost, ctx1, ctx2 := 0.5, 10.0, 20.0
@@ -61,6 +63,7 @@ func TestPartialStatusKeepsMetersAndCost(t *testing.T) {
 // A status that says the context is not known (another model with no
 // known window) clears the percent shown, and keeps the rest.
 func TestStatusContextUnknownClearsPercent(t *testing.T) {
+	t.Parallel()
 	const id = "s_modeseed04"
 	e := newSeq(t, id, &seqPane{mode: "a"}, nil)
 	cost, ctx, unknown := 0.5, 40.0, harness.ContextUnknown
@@ -76,6 +79,7 @@ func TestStatusContextUnknownClearsPercent(t *testing.T) {
 // A cycle that misses its target never leaves the session in a mode
 // nobody picked: it presses on back to where it began.
 func TestFailedCycleReturnsToTheOriginalMode(t *testing.T) {
+	t.Parallel()
 	const id = "s_modeseed03"
 	pane := &seqPane{mode: "a", next: map[string]string{"a": "b", "b": "a"}}
 	e := newSeq(t, id, pane, nil)

@@ -43,6 +43,7 @@ func newGenericEngine(t *testing.T, id string, p *inputPane) *Engine {
 // With no input pattern, the row the typed command shows on is read back
 // after Enter: still holding it means the TUI did not take the Enter.
 func TestGenericTypedCommandNotTakenFails(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakegen001"
 	p := &inputPane{}
 	e := newGenericEngine(t, id, p)
@@ -58,6 +59,7 @@ func TestGenericTypedCommandNotTakenFails(t *testing.T) {
 // A completion popup that took the Enter and put another command in the
 // row is never called sent, and the row is emptied.
 func TestGenericCompletionIsNotCalledSent(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakegen002"
 	p := &inputPane{popupOnType: true, enterSubmits: true, completion: "/login amazon-bedrock"}
 	e := newGenericEngine(t, id, p)
@@ -72,6 +74,7 @@ func TestGenericCompletionIsNotCalledSent(t *testing.T) {
 
 // A command the TUI takes is sent once.
 func TestGenericTypedCommandTaken(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakegen003"
 	p := &inputPane{enterSubmits: true}
 	e := newGenericEngine(t, id, p)
@@ -88,6 +91,7 @@ func TestGenericTypedCommandTaken(t *testing.T) {
 // "· / commands   Claude Haiku 5.5" under a /model it had taken, and the
 // switch was reported as changed to another command.
 func TestRowCommandSkipsKeyHints(t *testing.T) {
+	t.Parallel()
 	for row, want := range map[string]string{
 		" ← open sidebar · Interactive · Manual Approval · / commands   Claude Haiku 5.5": "",
 		"❯ /model claude-haiku-4.5": "/model claude-haiku-4.5",
@@ -104,6 +108,7 @@ func TestRowCommandSkipsKeyHints(t *testing.T) {
 // "> " input line under its reply: the command was taken, and no second
 // Enter goes in. A line still at the bottom with nothing under it is not.
 func TestNewPromptBelowTheEcho(t *testing.T) {
+	t.Parallel()
 	taken := []string{"> Reply with only the word ok.", "ok", "> /mode chat", "", "mode: Goose mode set to 'chat'",
 		"  ━━━━╌╌╌╌ 21% 14k/66k", "> Enter to send · Ctrl+J newline"}
 	if !newPromptBelow(taken, 2, "/mode chat") {

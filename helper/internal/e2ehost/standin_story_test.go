@@ -181,6 +181,38 @@ func TestAgentSeedWritesEarlierTurns(t *testing.T) {
 	}
 }
 
+func TestOpenCodeSeedKeepsEarlierSessionsSeparate(t *testing.T) {
+	h, first := startStoryHost(t, "opencode", 1)
+	c := appConnection(t, h)
+	chat(t, c, first)
+	send(c, first, "RUN: pwd")
+	approval := waitPending(t, c, first)
+
+	var second string
+	created := h.api(t, "POST", "/session", `{"agent":"opencode","name":"next seeded chat"}`)
+	if err := json.Unmarshal(created["id"], &second); err != nil || second == "" {
+		t.Fatalf("second session ID = %q, error %v", second, err)
+	}
+	h.api(t, "POST", "/agent/seed", `{"session":"`+second+`","turns":30}`)
+
+	want := standin.SeedPrompts(30)
+	waitUntil(t, "the second session's complete seed", func() bool {
+		var prompts []string
+		for _, item := range chat(t, c, second) {
+			if item.User != nil {
+				prompts = append(prompts, item.User.Text)
+			}
+		}
+		return slices.Equal(prompts, want)
+	})
+	if p := pending(c, second); len(p) != 0 {
+		t.Fatalf("the seeded chat inherited another session's approval: %+v", p)
+	}
+	if p := pending(c, first); len(p) != 1 || p[0].RequestID != approval.RequestID {
+		t.Fatalf("the first session lost its own approval: %+v", p)
+	}
+}
+
 func TestAgentSeedRefusesBadInput(t *testing.T) {
 	h, id := startStoryHost(t, "omp", 1)
 	for body, want := range map[string]int{

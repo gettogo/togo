@@ -34,6 +34,7 @@ mission:
 // mapper keeps stands for the source's row of the same id, whichever of
 // the two came first.
 func TestOneAgentRowWhenMapperAndSourceNameTheSameChild(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakechild01"
 	const child = "ses_e28d51c92ffeuZKPOJEAMrXUPw"
 	bin, home := t.TempDir(), t.TempDir()

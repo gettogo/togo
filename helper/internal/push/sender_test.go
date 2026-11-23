@@ -326,8 +326,15 @@ func TestLiveActivityUpdateCarriesMetadataOnly(t *testing.T) {
 	if la.LiveActivity.Event != liveUpdate || cs.Waiting != 1 || cs.Status != wire.LevelNeedsYou || cs.Agent != "claude" || *cs.Bib != "01" {
 		t.Fatalf("content state %+v", cs)
 	}
-	if bytes.Contains(e.relay.raw()[0], []byte("npm")) || got[1].Token == la.Token {
-		t.Fatal("live activity push carries approval text")
+	// Whole phrases of the approval, each with a space: the request also
+	// carries random base64, which holds any three letters now and then.
+	for _, text := range []string{"npm test", "Run npm", "Bash: "} {
+		if bytes.Contains(e.relay.raw()[0], []byte(text)) {
+			t.Fatalf("live activity push carries approval text %q", text)
+		}
+	}
+	if got[1].Token == la.Token {
+		t.Fatal("the silent copy went to the live activity's token")
 	}
 	e.handle(wire.Event{Kind: wire.EventApprovalClosed, SessionID: sid("s_abcdefghij"),
 		Payload: wire.ApprovalClosedEvent{RequestID: "r_abcdefghij", Resolution: wire.ResolutionPhone}})

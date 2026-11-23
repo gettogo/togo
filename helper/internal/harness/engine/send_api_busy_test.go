@@ -32,6 +32,7 @@ actions:
 // "now" is refused while the agent works, "queue" waits in the helper and
 // goes out, in order, once the turn ends.
 func TestAPISendFollowsBusyAndQueueRules(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakebusy01"
 	bin, home := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "rec"), []byte("#!/bin/sh\necho \"$@\" >> rec.log\n"), 0o755); err != nil {
@@ -93,6 +94,7 @@ func TestAPISendFollowsBusyAndQueueRules(t *testing.T) {
 // harness, so it is tried once: it leaves the queue and a notice carries
 // its text.
 func TestQueuedAPISendIsNotRepeatedAfterAFailure(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakebusy02"
 	bin, home := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "rec"), []byte("#!/bin/sh\necho \"$@\" >> rec.log\nexit 1\n"), 0o755); err != nil {

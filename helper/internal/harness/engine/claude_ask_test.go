@@ -34,25 +34,29 @@ func (a *askApprovals) AnswerAsk(_ context.Context, _ string, answers []approval
 	return a.keyErr
 }
 
-var twoQuestions = harness.Item{ID: "toolu_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
-	{ID: "q1", Prompt: "Which color?", AllowText: true, Options: []harness.Choice{{ID: "opt1", Label: "Red"}, {ID: "opt2", Label: "Blue"}}},
-	{ID: "q2", Prompt: "Which fruits (pick any)", Multi: true, AllowText: true,
-		Options: []harness.Choice{{ID: "opt1", Label: "Apple"}, {ID: "opt2", Label: "Pear"}, {ID: "opt3", Label: "Plum"}}},
-}}}
+// twoQuestions() is built anew for each use: publishing writes into the item's
+// question, so one shared value would race between parallel tests.
+func twoQuestions() harness.Item {
+	return harness.Item{ID: "toolu_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
+		{ID: "q1", Prompt: "Which color?", AllowText: true, Options: []harness.Choice{{ID: "opt1", Label: "Red"}, {ID: "opt2", Label: "Blue"}}},
+		{ID: "q2", Prompt: "Which fruits (pick any)", Multi: true, AllowText: true,
+			Options: []harness.Choice{{ID: "opt1", Label: "Apple"}, {ID: "opt2", Label: "Pear"}, {ID: "opt3", Label: "Plum"}}},
+	}}}
+}
 
 func askEngine(t *testing.T, id string, ap *askApprovals) (*Engine, *sess) {
 	t.Helper()
-	e := newSeq(t, id, &seqPane{mode: "a"}, nil)
-	e.cfg.Approvals = ap
+	e := newSeq(t, id, &seqPane{mode: "a"}, nil, func(c *Config) { c.Approvals = ap })
 	s, err := e.served(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.log.Append(id, []harness.Item{twoQuestions})
+	e.log.Append(id, []harness.Item{twoQuestions()})
 	return e, s
 }
 
 func TestClaudeQuestionHookGetsEveryAnswer(t *testing.T) {
+	t.Parallel()
 	ap := &askApprovals{hookWaits: true}
 	e, s := askEngine(t, "s_claudeask1", ap)
 	res, err := e.answerClaudeQuestion(context.Background(), s, "toolu_1",
@@ -67,6 +71,7 @@ func TestClaudeQuestionHookGetsEveryAnswer(t *testing.T) {
 }
 
 func TestClaudeQuestionFallsBackToKeys(t *testing.T) {
+	t.Parallel()
 	ap := &askApprovals{}
 	e, s := askEngine(t, "s_claudeask2", ap)
 	res, err := e.answerClaudeQuestion(context.Background(), s, "toolu_1",
@@ -87,6 +92,7 @@ func TestClaudeQuestionFallsBackToKeys(t *testing.T) {
 }
 
 func TestClaudeQuestionNeedsEveryQuestionAndOneSingleAnswer(t *testing.T) {
+	t.Parallel()
 	e, s := askEngine(t, "s_claudeask3", &askApprovals{hookWaits: true})
 	for _, a := range []map[string][]string{
 		{"q1": {"opt1"}},
@@ -99,6 +105,7 @@ func TestClaudeQuestionNeedsEveryQuestionAndOneSingleAnswer(t *testing.T) {
 }
 
 func TestAnswersMayHoldNewlines(t *testing.T) {
+	t.Parallel()
 	raw := map[string]json.RawMessage{"answers": json.RawMessage(`{"q1":["two\nlines\tok"]}`)}
 	if _, err := checkArgs(raw); err != nil {
 		t.Fatalf("answers with a newline refused: %v", err)
@@ -112,6 +119,7 @@ func TestAnswersMayHoldNewlines(t *testing.T) {
 // its question item takes no typed words, so the answer goes to the prompt
 // the watcher found on screen, by its keys.
 func TestPlanQuestionAnswersThroughTheScreenPrompt(t *testing.T) {
+	t.Parallel()
 	const id = "s_plan01"
 	plan := wire.Approval{RequestID: "rq_plan", Title: "Would you like to proceed?", CreatedAt: time.Unix(4, 0),
 		Options: []wire.Option{{N: 1, Label: "Yes, and auto-accept edits"}, {N: 2, Label: "Yes, and manually approve edits"}, {N: 3, Label: "No, keep planning"}}}

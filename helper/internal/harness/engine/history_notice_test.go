@@ -38,6 +38,7 @@ feeds:
 // first, and then one fixed line saying earlier messages are in the
 // terminal. The line names no error and no cursor.
 func TestAChatWithOlderUnreadMessagesSaysSoAfterThem(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakehistpn"
 	home, togo := t.TempDir(), t.TempDir()
 	var records []string
@@ -136,6 +137,7 @@ func TestAnAnswerThatIsNotAPageIsNotTheStart(t *testing.T) {
 // receives it. A replay that alone overflows what is kept gets the line
 // too, though the route was read to its start.
 func TestTheOlderMessagesLineSurvivesAFullChatAndAReconnect(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		pages int
 		keep  int
@@ -240,6 +242,7 @@ feeds:
 // number of times; when one succeeds the past appears and the same line
 // says it has been loaded.
 func TestAPastThatCannotBeReadIsSaidAndTriedAgain(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakehistpx"
 	home, togo := t.TempDir(), t.TempDir()
 	var records []string
@@ -306,6 +309,7 @@ func TestAPastThatCannotBeReadIsSaidAndTriedAgain(t *testing.T) {
 // When a read that failed is followed by one that succeeds, the past
 // appears and the line is replaced by one saying so.
 func TestAPastReadOnALaterTryReplacesTheLine(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakehistpy"
 	home, togo := t.TempDir(), t.TempDir()
 	var records []string

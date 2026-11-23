@@ -25,6 +25,7 @@ func noticesIn(e *Engine, id string) []harness.Item {
 // nor an error reached the chat. The user is told the turn ended without
 // one instead of looking at their prompt and nothing else.
 func TestTurnWithoutReplySaysSo(t *testing.T) {
+	t.Parallel()
 	const id = "s_noreply001"
 	var status atomic.Value
 	status.Store("idle")
@@ -117,6 +118,7 @@ func doneEngine(t *testing.T, id string, pane harnessTypist) (*Engine, *sess, fu
 // once its own turn ended. Found by the end-to-end suite on omp, where the
 // queued prompt got "ended the turn without a reply" before its turn ran.
 func TestQueuedPromptJudgedAfterItsOwnTurn(t *testing.T) {
+	t.Parallel()
 	const id = "s_noreply003"
 	pane := &seqPane{mode: "a"}
 	e, s, settled := doneEngine(t, id, pane)
@@ -149,6 +151,7 @@ func TestQueuedPromptJudgedAfterItsOwnTurn(t *testing.T) {
 // end before sending the prompt returned. That turn was the prompt's own:
 // it is judged, though the prompt was marked sent after the turn ended.
 func TestPromptWhoseTurnEndedWhileSendingIsJudged(t *testing.T) {
+	t.Parallel()
 	const id = "s_noreply004"
 	pane := &blockPane{seqPane: seqPane{mode: "a"}, started: make(chan string, 4), release: make(chan struct{})}
 	e, s, settled := doneEngine(t, id, pane)

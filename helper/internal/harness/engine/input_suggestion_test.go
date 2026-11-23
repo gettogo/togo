@@ -37,6 +37,7 @@ actions:
 const ghostLine = "\x1b[38;2;212;168;83m╰─ \x1b[38;2;106;103;96mread README.txt\x1b[39m"
 
 func TestGhostPaneDrawsTheRecordedLine(t *testing.T) {
+	t.Parallel()
 	p := &ghostPane{ghost: "read README.txt"}
 	if got, _ := p.Styled(context.Background(), ""); !strings.Contains(got, "\x1b[38;2;212;168;83m╰─ \x1b[38;2;229;229;231m\x1b[38;2;106;103;96mread README.txt") {
 		t.Fatalf("fake line %q drifted from the recorded %q", got, ghostLine)
@@ -188,6 +189,7 @@ func effort(e *Engine, id, level string) (harness.ActionResult, error) {
 // Seen live on omp 19.0.1: every prompt from the phone after a turn failed
 // with "omp's input line already holds text (read README.txt)".
 func TestPromptGoesInOverOmpsPrediction(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost1"
 	p := &ghostPane{ghost: "read README.txt"}
 	e := newGhostEngine(t, id, p)
@@ -202,6 +204,7 @@ func TestPromptGoesInOverOmpsPrediction(t *testing.T) {
 // A draft is removed by End and C-u wherever its cursor is, so it is never
 // taken for a prediction.
 func TestDraftIsClearedNotTakenForAPrediction(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost2"
 	p := &ghostPane{ghost: "read README.txt", text: "half a thought"} // cursor at its start
 	e := newGhostEngine(t, id, p)
@@ -219,6 +222,7 @@ func TestDraftIsClearedNotTakenForAPrediction(t *testing.T) {
 // Text that stays through every clear but stands before the cursor is not
 // a suggestion: nothing is typed after it.
 func TestTextBeforeTheCursorThatStaysIsRefused(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost3"
 	p := &ghostPane{ghost: "read README.txt", cursorAtEnd: true}
 	e := newGhostEngine(t, id, p)
@@ -235,6 +239,7 @@ func TestTextBeforeTheCursorThatStaysIsRefused(t *testing.T) {
 // an empty line, so the command counts as sent and Enter is not pressed
 // again.
 func TestPredictionAfterACommandCountsAsEmpty(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost4"
 	p := &ghostPane{ghost: "read README.txt", ghostAfterEnter: true}
 	e := newGhostEngine(t, id, p)
@@ -273,6 +278,7 @@ func remembered(t *testing.T, e *Engine, id string) string {
 // same words at the desk, presses Home and leaves. The draft must be
 // cleared, not read as the prediction, and the prompt sent alone.
 func TestDeskDraftReadingLikeTheRememberedPredictionIsCleared(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost5"
 	p := &ghostPane{ghost: "read README.txt"}
 	e := newGhostEngine(t, id, p)
@@ -294,6 +300,7 @@ func TestDeskDraftReadingLikeTheRememberedPredictionIsCleared(t *testing.T) {
 // omp predicts afresh after each turn: the new prediction is learned, the
 // old one forgotten.
 func TestPredictionChangesBetweenTurns(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost6"
 	p := &ghostPane{ghost: "read README.txt", ghostAfterEnter: true}
 	e := newGhostEngine(t, id, p)
@@ -317,6 +324,7 @@ func TestPredictionChangesBetweenTurns(t *testing.T) {
 
 // A relaunch starts a new program: what the old one drew is forgotten.
 func TestRelaunchForgetsThePrediction(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost7"
 	p := &ghostPane{ghost: "read README.txt"}
 	e := newGhostEngine(t, id, p)
@@ -341,6 +349,7 @@ func TestRelaunchForgetsThePrediction(t *testing.T) {
 // the rest drawn after it, and Enter sends only what was typed. The prompt
 // goes in, Enter follows, and only the prompt is sent.
 func TestPromptThatBeginsThePredictionIsSentAsTyped(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeghost8"
 	p := &ghostPane{ghost: "now let me show you"}
 	e := newGhostEngine(t, id, p)

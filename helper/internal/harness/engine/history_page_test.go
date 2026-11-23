@@ -99,7 +99,8 @@ func pagedEngine(t *testing.T, route *pagedRoute) (*Engine, *sess) {
 // engineServing is an engine whose session's harness is the handler.
 func engineServing(t *testing.T, route http.Handler) (*Engine, *sess) {
 	t.Helper()
-	const id = "s_fakehistpg"
+	// The id is per test: the hook bus and the typing locks are keyed by it.
+	id := "s_fakehistpg" + strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
 	home, togo := t.TempDir(), t.TempDir()
 	srv := httptest.NewServer(route)
 	t.Cleanup(srv.Close)

@@ -12,6 +12,7 @@ import (
 // it gets. One cut short, or one that failed, is tried again after
 // catalogRetry, and never while a reading runs.
 func TestCommandListIsReadOncePerConversation(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	rows := []harness.Completion{{Title: "/model"}}
 	for _, tc := range []struct {
@@ -38,6 +39,7 @@ func TestCommandListIsReadOncePerConversation(t *testing.T) {
 // each time. A second reading that gets no further than the first ends the
 // tries: the terminal is not typed into again for it.
 func TestACommandListThatNeverFinishesIsNotReadForever(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	two := []harness.Completion{{Title: "/model"}, {Title: "/help"}}
 	three := append(append([]harness.Completion{}, two...), harness.Completion{Title: "/new"})

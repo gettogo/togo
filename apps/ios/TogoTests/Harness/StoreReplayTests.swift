@@ -10,11 +10,15 @@ import TogoKit
 @MainActor
 struct StoreReplayTests {
     struct Recording {
+        struct Feed {
+            var open: HarnessOpenResult
+            var notes: [HarnessNotification] = []
+        }
+
         var name: String
         var complete: Bool
         var descriptor: HarnessDescriptor
-        var open: HarnessOpenResult
-        var notes: [HarnessNotification]
+        var feeds: [Feed]
     }
 
     nonisolated static let directory: URL = {
@@ -23,7 +27,7 @@ struct StoreReplayTests {
         return url.appending(path: "protocol/v1/replays", directoryHint: .isDirectory)
     }()
 
-    /// Recorded fixtures with one open: the hand-written ones reopen and are covered in TogoKit.
+    /// The synthetic fixtures are covered by the TogoKit replay tests.
     nonisolated static var names: [String] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return files.map { $0.deletingPathExtension().lastPathComponent }
@@ -36,8 +40,7 @@ struct StoreReplayTests {
         guard let first = lines.first,
               let header = try JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any] else { return nil }
         var descriptor: HarnessDescriptor?
-        var open: HarnessOpenResult?
-        var notes: [HarnessNotification] = []
+        var feeds: [Recording.Feed] = []
         let decoder = JSONDecoder()
         for line in lines.dropFirst() {
             guard let record = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
@@ -49,13 +52,15 @@ struct StoreReplayTests {
             }
             switch method {
             case "harness.describe": descriptor = try decode("result", HarnessDescriptor.self) ?? descriptor
-            case "harness.open" where open == nil: open = try decode("result", HarnessOpenResult.self)
-            case "harness" where open != nil: if let note = try decode("params", HarnessNotification.self) { notes.append(note) }
+            case "harness.open":
+                if let open = try decode("result", HarnessOpenResult.self) { feeds.append(.init(open: open)) }
+            case "harness" where !feeds.isEmpty:
+                if let note = try decode("params", HarnessNotification.self) { feeds[feeds.count - 1].notes.append(note) }
             default: break
             }
         }
-        guard let descriptor, let open else { return nil }
-        return Recording(name: name, complete: header["complete"] as? Bool ?? false, descriptor: descriptor, open: open, notes: notes)
+        guard let descriptor, !feeds.isEmpty else { return nil }
+        return Recording(name: name, complete: header["complete"] as? Bool ?? false, descriptor: descriptor, feeds: feeds)
     }
 
     @Test("Store ends settled", arguments: names)
@@ -63,13 +68,19 @@ struct StoreReplayTests {
         // Without the chat capability the app never opens the feed: nothing to replay here.
         guard let recording = try? Self.load(name), recording.descriptor.has(HarnessCapability.chat) else { return }
         let services = FakeHarnessServices(descriptor: recording.descriptor)
-        services.feeds = [.init(elements: [.opened(recording.open)] + recording.notes.map(HarnessFeed.note), end: .hold)]
+        services.feeds = recording.feeds.map {
+            .init(elements: [.opened($0.open)] + $0.notes.map(HarnessFeed.note), end: .hold)
+        }
         let chat = HarnessSessionStore(subject: ChatTests.subject, services: services, retry: (.milliseconds(5), .milliseconds(20)))
         chat.launch()
         defer { chat.stop() }
-        let lastSeq = ([recording.open.cursor] + recording.notes.flatMap { ($0.items ?? []).map(\.seq) }).max() ?? 0
-        let lastRev = ([recording.open.mission.rev] + recording.notes.compactMap { $0.mission?.rev }).max() ?? 0
-        try await until { chat.timeline.cursor >= lastSeq && (chat.feed.mission.mission?.rev ?? -1) >= lastRev }
+        let finalFeed = try #require(recording.feeds.last)
+        let lastSeq = ([finalFeed.open.cursor] + finalFeed.notes.flatMap { ($0.items ?? []).map(\.seq) }).max() ?? 0
+        let lastRev = ([finalFeed.open.mission.rev] + finalFeed.notes.compactMap { $0.mission?.rev }).max() ?? 0
+        try await until {
+            services.opens.count >= recording.feeds.count && chat.phase == .live &&
+                chat.timeline.cursor >= lastSeq && (chat.feed.mission.mission?.rev ?? -1) >= lastRev
+        }
 
         let ids = chat.rows.map(\.id)
         #expect(Set(ids).count == ids.count, "\(name): duplicate rows \(ids)")

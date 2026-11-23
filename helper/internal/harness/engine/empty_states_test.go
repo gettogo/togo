@@ -36,6 +36,7 @@ status:
 // glob, a missing file, a session id not known yet and a status block not
 // reported yet all read as empty screens.
 func TestEmptyStatesAreScreens(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeempty1"
 	home := t.TempDir()
 	e := New(Config{
@@ -75,6 +76,7 @@ func TestEmptyStatesAreScreens(t *testing.T) {
 }
 
 func TestNotYet(t *testing.T) {
+	t.Parallel()
 	raw := []byte(`{"http":{"path":"/session/{{.state.harness_session}}/todo"}}`)
 	if !notYet(raw, map[string]string{}) || notYet(raw, map[string]string{"harness_session": "ses_1"}) || notYet([]byte(`{"http":{"path":"/session"}}`), nil) {
 		t.Fatal("notYet")
@@ -82,6 +84,7 @@ func TestNotYet(t *testing.T) {
 }
 
 func TestSlotsAndPart(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   map[string]any
 		want string

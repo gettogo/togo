@@ -35,6 +35,7 @@ commands:
 // name a state value its mapper changes when the harness says the data
 // changed; a copy cached under another value is read again, once.
 func TestCachedSourceIsReadAgainWhenItsRevChanges(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakereload1"
 	bin, home := t.TempDir(), t.TempDir()
 	runs := filepath.Join(home, "runs.log")

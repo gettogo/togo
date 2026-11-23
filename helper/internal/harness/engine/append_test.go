@@ -26,6 +26,7 @@ func textNotes(sub *fakeSub, id string) []harness.TextBody {
 // now carry only the new tail and where it continues; the final text and
 // anything that does not continue what was sent go whole.
 func TestStreamedTextSendsTails(t *testing.T) {
+	t.Parallel()
 	const id = "s_appendtxt1"
 	var status atomic.Value
 	status.Store("idle")

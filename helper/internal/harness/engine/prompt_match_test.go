@@ -29,6 +29,7 @@ var recordedAsChanged = []struct{ name, sent, recorded string }{
 }
 
 func TestPromptRecordedWithChangedTextShowsOnce(t *testing.T) {
+	t.Parallel()
 	for _, early := range []bool{false, true} {
 		for i, c := range recordedAsChanged {
 			id := "s_promptmatch" + string(rune('a'+i))
@@ -36,6 +37,7 @@ func TestPromptRecordedWithChangedTextShowsOnce(t *testing.T) {
 				id += "e"
 			}
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				e, pane := newRecordEngine(t, id)
 				pane.early = early
 				r := sendNow(t, e, id, c.sent)
@@ -65,6 +67,7 @@ func TestPromptRecordedWithChangedTextShowsOnce(t *testing.T) {
 // Kilo Code) ends on the same match, so a prompt the agent changed is
 // confirmed, not reported as not taken.
 func TestChangedRecordConfirmsPendingPrompt(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptmatchconf"
 	e, pane := newRecordEngine(t, id)
 	s, err := e.session(t.Context(), id)
@@ -85,6 +88,7 @@ func TestChangedRecordConfirmsPendingPrompt(t *testing.T) {
 // Texts the agents would record differently are not the phone's prompt:
 // indentation depth, spacing inside a line, other words, a path.
 func TestRecordOfOtherTextIsNotPaired(t *testing.T) {
+	t.Parallel()
 	for i, c := range []struct{ name, sent, other string }{
 		{"python depth", "if a:\n    if b:\n        c()\n    d()", "if a:\n    if b:\n        c()\n        d()"},
 		{"yaml depth", "x:\n  - a\n  - b", "x:\n  - a\n    - b"},
@@ -95,6 +99,7 @@ func TestRecordOfOtherTextIsNotPaired(t *testing.T) {
 		{"prose", "Please rename task-management-service to tasks.", "Please rename task-management-service to jobs."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			id := "s_promptmatchneg" + string(rune('a'+i))
 			e, pane := newRecordEngine(t, id)
 			sendNow(t, e, id, c.sent)
@@ -121,11 +126,13 @@ func TestRecordOfOtherTextIsNotPaired(t *testing.T) {
 // record takes the note with its own words first. Prompts that are the same
 // text for the agent (a tab and four spaces) cross, and both still show once.
 func TestPromptsDifferingInSpacingBothShow(t *testing.T) {
+	t.Parallel()
 	for i, c := range []struct{ name, a, b string }{
 		{"inside a line", "echo 'a  b'", "echo 'a b'"},
 		{"tab and four spaces", "a\tb", "a    b"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			id := "s_promptmatchspace" + string(rune('a'+i))
 			e, pane := newRecordEngine(t, id)
 			a := sendNow(t, e, id, c.a)
@@ -159,10 +166,12 @@ func TestPromptsDifferingInSpacingBothShow(t *testing.T) {
 // A prompt of tabs near the item limit pairs: both sides are cut at the
 // limit after the agent's changes, not before.
 func TestLongPromptWithTabsPairs(t *testing.T) {
+	// Serial: it is the package's heaviest CPU user (redaction of a prompt at the
+	// item limit), and its 30 s waits must not compete with parallel tests.
 	const id = "s_promptmatchlong"
 	e, pane := newRecordEngine(t, id)
-	sent := strings.Repeat("\tab\n", 20000)
-	recorded := strings.Repeat("    ab\n", 20000)
+	sent := strings.Repeat("\tab\n", 17000)
+	recorded := strings.Repeat("    ab\n", 17000)
 	if len(sent) <= harness.MaxItemText {
 		t.Fatal("prompt too short")
 	}
@@ -179,6 +188,7 @@ func TestLongPromptWithTabsPairs(t *testing.T) {
 // A phone prompt whose record never came is forgotten after phoneWindow:
 // the same words typed at the desk much later are the desk's.
 func TestOldPhoneNoteDoesNotClaimDeskPrompt(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptmatchold"
 	var skew atomic.Int64
 	e, pane := newRecordEngineAt(t, id, func() time.Time { return time.Now().Add(time.Duration(skew.Load())) })

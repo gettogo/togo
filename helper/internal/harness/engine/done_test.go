@@ -14,6 +14,7 @@ import (
 // Stop hook. Hooks that never arrive (Codex 0.167 runs them only once the
 // user trusts them, or none are installed) leave it to the feed.
 func TestTurnEndSendsDoneWithTheReply(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		adapter string
 		hooked  bool // a hook feed has delivered

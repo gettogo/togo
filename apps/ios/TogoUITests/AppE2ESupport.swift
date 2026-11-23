@@ -260,15 +260,15 @@ private enum AppE2EError: LocalizedError {
 extension AppE2ETestCase {
     @discardableResult
     func waitFor(
-        _ element: XCUIElement, _ description: String, condition: NSPredicate? = nil,
+        _ element: XCUIElement, _ description: String, timeout: TimeInterval = 30, condition: NSPredicate? = nil,
         file: StaticString = #filePath, line: UInt = #line
     ) -> XCUIElement {
         let ready: Bool
         if let condition {
             let expectation = XCTNSPredicateExpectation(predicate: condition, object: element)
-            ready = XCTWaiter.wait(for: [expectation], timeout: 30) == .completed
+            ready = XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
         } else {
-            ready = element.waitForExistence(timeout: 30)
+            ready = element.waitForExistence(timeout: timeout)
         }
         XCTAssertTrue(ready, "Timed out waiting for \(description)", file: file, line: line)
         return element

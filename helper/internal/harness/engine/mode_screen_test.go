@@ -10,6 +10,7 @@ import (
 )
 
 func TestModeScreenRules(t *testing.T) {
+	t.Parallel()
 	aider := newModeScreen(&spec.Modes{Screen: []spec.ScreenMode{
 		{Line: `^architect( multi)?>( |$)`, ID: "architect"}, {Line: `^ask( multi)?>( |$)`, ID: "ask"},
 		{Line: `^help( multi)?>( |$)`, ID: "help"}, {Line: `^([a-z-]+)?( multi)?>( |$)`, ID: "code"}}})
@@ -37,6 +38,7 @@ func TestModeScreenRules(t *testing.T) {
 // A harness that never reports its mode (Goose) shows the one picked from
 // Togo once it took the typed command.
 func TestTypedModeIsKept(t *testing.T) {
+	t.Parallel()
 	const id = "s_keepmode01"
 	pane := &seqPane{}
 	e := newSeq(t, id, pane, nil)

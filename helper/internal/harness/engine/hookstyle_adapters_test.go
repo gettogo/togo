@@ -20,6 +20,7 @@ import (
 // Every built-in adapter file compiles: mappers and runners exist, jq and
 // map expressions parse, the version range reads.
 func TestMoreAdapterFilesCompile(t *testing.T) {
+	t.Parallel()
 	files := harness.AdapterFiles()
 	for _, id := range []string{"droid", "vibe", "copilot", "goose", "aider", "cline", "amp", "cursor", "kiro", "openhands"} {
 		b, ok := files[id]

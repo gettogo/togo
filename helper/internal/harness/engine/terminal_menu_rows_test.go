@@ -14,6 +14,7 @@ import (
 // other rows in the same places; an id from before the search must choose
 // its own row or nothing, and never the row now in its place.
 func TestARowIDNamesTheRowNotItsPlace(t *testing.T) {
+	t.Parallel()
 	all := []termmenu.Item{{Label: "Big Pickle"}, {Label: "DeepSeek"}, {Label: "GLM"}, {Label: "GLM", Group: "Other"}, {Label: "GLM"}}
 	ids := rowIDs(all)
 	seen := map[string]bool{}
@@ -225,6 +226,7 @@ func TestAListIsLetGoWhenItsConnectionEnds(t *testing.T) {
 // it then read with no group. They are still the rows that were offered;
 // a name two groups share is not guessed at.
 func TestARowWhoseHeadingScrolledOffIsStillKnown(t *testing.T) {
+	t.Parallel()
 	rows := []termmenu.Item{
 		{Label: "OpenCode Go", Group: "Popular"}, {Label: "GitHub Copilot", Group: "Popular"},
 		{Label: "Sonnet", Group: "Anthropic"}, {Label: "Sonnet", Group: "Bedrock"},

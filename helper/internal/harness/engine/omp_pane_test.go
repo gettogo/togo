@@ -15,6 +15,7 @@ import (
 // already names A), so its time is older than the pane's process. The chat
 // still moves to A: the pane's command resumes A.
 func TestOmpResumeBackOntoAReusedDeviceWithAnUnchangedRecord(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_omppane01")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.next = []string{"/dev/ttys012", "/dev/ttys011"}
@@ -40,6 +41,7 @@ func TestOmpResumeBackOntoAReusedDeviceWithAnUnchangedRecord(t *testing.T) {
 // The pane respawned by hand (tmux respawn-pane -k) with no exit the hub
 // saw: the periodic pane check finds the new device and process.
 func TestOmpPaneRespawnedByHandIsFollowed(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_omppane02")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.next = []string{"/dev/ttys012"}
@@ -54,6 +56,7 @@ func TestOmpPaneRespawnedByHandIsFollowed(t *testing.T) {
 // process again: its device, start and command come back without anything
 // kept from before.
 func TestRebuiltSessionReadsThePaneAgain(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_omppane03")
 	r.respawn([]string{"omp", "--resume", ompConvB})
 	r.mu.Lock()

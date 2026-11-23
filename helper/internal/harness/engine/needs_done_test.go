@@ -38,11 +38,11 @@ func sseData(t *testing.T, path string) [][]byte {
 // before any reply. While the permission waits, no done goes out and the
 // session needs the user; once it is answered, the turn's end is a done.
 func TestOpenPermissionHoldsTheDone(t *testing.T) {
+	t.Parallel()
 	const id = "s_permdone1"
 	ap := &fakeApprovals{}
-	e, s := questionEngine(t, id, ap)
 	done := make(chan string, 4)
-	e.cfg.Done = func(_, title, _ string) { done <- title }
+	e, s := questionEngine(t, id, ap, func(c *Config) { c.Done = func(_, title, _ string) { done <- title } })
 	m := opencode.NewEvents2(harness.Env{Cwd: "/w"})
 	feed := func(raw []byte) {
 		items, ops := m.Map(harness.Record{Source: "events", At: time.Now(), Data: raw})
@@ -109,6 +109,7 @@ func TestOpenPermissionHoldsTheDone(t *testing.T) {
 // A pending approval (a prompt on screen, a hook's request) needs the user
 // too, and holds the done the same way.
 func TestPendingApprovalNeedsTheUser(t *testing.T) {
+	t.Parallel()
 	const id = "s_permdone2"
 	ap := &fakeApprovals{pending: []wire.Approval{{RequestID: "rq_1", Title: "Bash"}}}
 	e, _ := questionEngine(t, id, ap)

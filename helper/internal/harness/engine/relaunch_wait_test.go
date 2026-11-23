@@ -10,6 +10,7 @@ import (
 // Right after a relaunch the agent is still drawing: typing waits for its
 // input line instead of pasting into a screen that loses the Enter.
 func TestTypingAfterRelaunchWaitsForTheInputLine(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeinput9"
 	p := &inputPane{enterSubmits: true}
 	e := newInputEngine(t, id, p)

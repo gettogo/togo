@@ -37,6 +37,7 @@ capabilities: [chat]
 // WebSocket JSON-RPC server on the unix socket named by its last argument
 // that answers initialize. It does nothing in a normal test run.
 func TestFakeAppServerProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TOGO_FAKE_APPSERVER") == "" {
 		return
 	}
@@ -141,6 +142,7 @@ func TestEndpointServerFailureFallsBack(t *testing.T) {
 }
 
 func TestHealthCheckHTTP(t *testing.T) {
+	t.Parallel()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

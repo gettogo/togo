@@ -75,7 +75,7 @@ func (s *sess) movedLocked() bool {
 		if left != "" && left != id {
 			return true
 		}
-		s.conv = id
+		s.conv, s.resume = id, ""
 		return false
 	}
 	return true
@@ -173,7 +173,7 @@ func (s *sess) startOverLocked(mapper string) harness.Mapper {
 		}
 		s.mappers[mapper] = fresh
 	}
-	s.conv = ""
+	s.conv, s.resume = "", ""
 	s.queue, s.sent, s.phone = nil, map[string]bool{}, s.carryInFlightLocked()
 	s.phoneAlias = nil
 	s.anchors = map[string]*harness.Anchor{}

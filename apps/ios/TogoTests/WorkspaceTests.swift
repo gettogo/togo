@@ -201,6 +201,17 @@ import UIKit
         #expect(!store.workspace.tabs.map(\.sessionID).contains("s-01"))
     }
 
+    @Test func endingAnOpenTabClosesItWhenTheSessionAlreadyEnded() async throws {
+        let store = store()
+        store.open(hostID: Samples.studio, sessionID: "s-01")
+        let tab = try #require(store.focusedTab)
+        services.failure = HelperError.rpc(RPCErrorObject(code: RPCErrorCode.notFound, message: "not_found"))
+
+        #expect(await store.end(tab) == nil)
+        #expect(store.workspace.tabs.isEmpty)
+        #expect(services.calls == [.kill(Samples.studio, "s-01")])
+    }
+
     @Test func sessionGoneFromItsMachineClosesTheTab() {
         let store = store()
         let terminals = TerminalPool()

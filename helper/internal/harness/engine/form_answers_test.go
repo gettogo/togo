@@ -12,6 +12,7 @@ import (
 // unanswered keeps what the dialog holds, while a required one, or one
 // from a source that does not say, still needs an answer.
 func TestKeyedAnswersKeepOptionalQuestions(t *testing.T) {
+	t.Parallel()
 	yes, no := true, false
 	q := &harness.QuestionBody{Questions: []harness.Question{
 		{ID: "color", Prompt: "Which color?", Options: []harness.Choice{{ID: "Red", Label: "Red"}, {ID: "Green", Label: "Green"}}, Required: &yes},

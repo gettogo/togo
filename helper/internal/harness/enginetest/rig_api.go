@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	_ "github.com/gettogo/togo/helper/internal/harness/adapters/kilo"
 	_ "github.com/gettogo/togo/helper/internal/harness/adapters/opencode"
@@ -66,6 +67,12 @@ func (r *Rig) launchAPI(eng interface {
 	r.mu.Lock()
 	s := r.api
 	r.mu.Unlock()
+	// A real agent binds its port some time after it starts, when the
+	// helper already knows the port: the session's reads dial at once and
+	// find nothing (Options.LaunchDelay). Only a relaunch is delayed.
+	if !fromStart && r.Opt.LaunchDelay > 0 {
+		time.Sleep(r.Opt.LaunchDelay)
+	}
 	if err := s.Start(port, password, fromStart); err != nil {
 		r.T.Fatalf("the agent's server: %v", err)
 	}

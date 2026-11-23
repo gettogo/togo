@@ -19,7 +19,7 @@ import UIKit
         store.launch()
         defer { store.stop(); first.continuation.finish() }
         try await until { store.phase == .live }
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try #require(LayoutTestHost.foregroundWindow().windowScene)
         let previous = scene.keyWindow
         let host = UIHostingController(rootView: ChatView(store: store))
         let window = UIWindow(windowScene: scene)
@@ -31,9 +31,15 @@ import UIKit
         host.view.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
         let before = try mainScroll(host.view)
-        if !atFoot {
-            store.chatScroll.go(.row("reply-5-14"), reduce: true)
-            try await Task.sleep(for: .milliseconds(500))
+        // Materialize the tail's mixed-height rows before trusting the lazy stack's content size.
+        let lastReply = "Response 5.15, paragraph 0."
+        store.chatScroll.go(.row("reply-5-14"), reduce: true)
+        try await Task.sleep(for: .milliseconds(500))
+        if atFoot {
+            store.chatScroll.go(.bottom, reduce: true)
+            try await until("The latest reply must be visible at the foot before restarting the helper") {
+                atBottom(before) && readerOffset(lastReply, in: before) != nil
+            }
         }
         host.view.layoutIfNeeded()
         let viewport = visible(before)
@@ -52,6 +58,10 @@ import UIKit
         let finalViewport = visible(after)
         #expect(frame.intersects(finalViewport), "Previously read response must remain on screen after reconnect; atFoot=\(atFoot)")
         #expect(abs(frame.minY - finalViewport.minY - offset) < 8, "Keep the position within a tall reply, not merely its row")
+        if atFoot {
+            #expect(atBottom(after) && readerOffset(lastReply, in: after) != nil,
+                    "The latest reply must stay visible at the foot after restarting the helper")
+        }
     }
 
     @Test(arguments: [false, true])
@@ -163,10 +173,10 @@ import UIKit
     private func atBottom(_ scroll: UIScrollView) -> Bool {
         scroll.contentSize.height > scroll.bounds.height && visible(scroll).maxY >= scroll.contentSize.height - 8
     }
-    private func until(_ condition: () -> Bool) async throws {
+    private func until(_ message: Comment? = nil, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(condition())
+        try #require(condition(), message)
     }
 }
 

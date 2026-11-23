@@ -55,6 +55,7 @@ func (w *wakeMapper) State() map[string]string {
 // engine, which publishes what Woken returns and reads its state again
 // without waiting for a record.
 func TestWakeReadsTheMapperStateAgain(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakewake01"
 	e := New(Config{Sessions: fakeSessions{id: {ID: id, Agent: "fakewake", Managed: true, Cwd: t.TempDir()}}, Home: t.TempDir(), Log: &Log{}})
 	t.Cleanup(func() { e.Forget(id) })

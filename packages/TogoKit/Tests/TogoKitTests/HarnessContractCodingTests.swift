@@ -27,6 +27,11 @@ struct HarnessContractCodingTests {
         let json = #"{"id":"omp","name":"OMP","harnessVersion":"19.0.1","revision":1}"#
         let adapter = try JSONDecoder().decode(HarnessDescriptor.Adapter.self, from: Data(json.utf8))
         #expect(!adapter.untested)
+        // Written again it has no `untested` key, as the helper sends it.
+        let encoded = try JSONEncoder().encode(adapter)
+        let fields = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(fields["untested"] == nil)
+        #expect(fields.count == 4)
     }
 
     @Test func attachPreservesScrollbackExit() throws {

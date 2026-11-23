@@ -10,6 +10,7 @@ import (
 // plan of 7 phases and 20 tasks reads 20, and a phase row never counts
 // as a task of its own.
 func TestPlanSummaryCountsLeafTasks(t *testing.T) {
+	t.Parallel()
 	m := newMission([]string{harness.CapChat, harness.CapPlan})
 	leaf := func(id, state string) harness.Row { return harness.Row{ID: id, Title: id, State: state} }
 	phase := func(id string, kids ...harness.Row) harness.Row {

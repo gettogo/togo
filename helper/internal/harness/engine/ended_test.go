@@ -12,6 +12,7 @@ import (
 )
 
 func TestScreenError(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		screen, want string
 	}{
@@ -29,6 +30,7 @@ func TestScreenError(t *testing.T) {
 }
 
 func TestExitNotice(t *testing.T) {
+	t.Parallel()
 	one, zero, intr := 1, 0, 130
 	cases := []struct {
 		status string
@@ -81,6 +83,7 @@ func TestExitedAgentNoticeOnce(t *testing.T) {
 // error: Auggie wrapped "…Answer 413 with a JSON error instead, add a test"
 // onto a line that began "error instead", and the notice quoted it.
 func TestScreenErrorSkipsThePrompt(t *testing.T) {
+	t.Parallel()
 	prompt := "A JSON body over 1 kb gets Express's HTML error page. Answer 413 with a JSON error instead, add a test, then run npm test."
 	screen := "› A JSON body over 1 kb gets Express's HTML error page. Answer 413 with a JSON\n  error instead, add a test, then run npm test.\n● You have run out of usage.\n›\n"
 	if got, ok := screenError(screen, prompt); ok {
@@ -92,6 +95,7 @@ func TestScreenErrorSkipsThePrompt(t *testing.T) {
 }
 
 func TestTurnWithoutReplyNamesTheScreenError(t *testing.T) {
+	t.Parallel()
 	const id = "s_noreplyscr"
 	var status atomic.Value
 	status.Store("idle")

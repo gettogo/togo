@@ -202,19 +202,23 @@ func fakeBin(t *testing.T, version string) string {
 	return dir
 }
 
-func newFake(t *testing.T, id, version string) (*Engine, *fakePane) {
+func newFake(t *testing.T, id, version string, opts ...func(*Config)) (*Engine, *fakePane) {
 	t.Helper()
 	bin := fakeBin(t, version)
 	home := t.TempDir()
 	pane := &fakePane{mode: "a"}
-	e := New(Config{
+	cfg := Config{
 		Sessions: fakeSessions{id: {ID: id, Agent: "fake", Managed: true, Cwd: home},
 			"s_shellshell": {ID: "s_shellshell", Agent: "shell", Managed: true, Cwd: home}},
 		Typist: pane, Marker: &fakeMarker{}, Screen: pane.Screen, Home: home,
 		LoginPath: func(context.Context) string { return bin + ":/bin:/usr/bin" },
 		Log:       &Log{NewEpoch: func() string { return "e1" }},
 		Scale:     0.2,
-	})
+	}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	e := New(cfg)
 	t.Cleanup(func() { e.Forget(id) })
 	return e, pane
 }
@@ -353,6 +357,7 @@ func TestVersionGateDegradesToTerminal(t *testing.T) {
 }
 
 func TestOverridesAndBadAdapters(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	override := strings.Replace(fakeAdapter, "name: Fake", "name: Fake Override", 1)
 	_ = os.WriteFile(filepath.Join(dir, "fake.yaml"), []byte(override), 0o600)

@@ -29,16 +29,26 @@ func sourceDir() string {
 // (apiroutes2.go).
 func (s *APIServer) UseV2() { s.v2 = newV2State() }
 
-// SetModel makes the 2.x model list (GET /api/model) hold only this model,
-// with a window, in place of the recorded list, for a stand-in that must
-// not show the recordings' model names. Call it after UseV2 and before Start.
-func (s *APIServer) SetModel(provider, id, name string) {
+// AvailableModel describes a model exposed by the test server.
+type AvailableModel struct {
+	ID   string
+	Name string
+}
+
+// SetModels replaces the 2.x model list with the stand-in's neutral names.
+// Call it after UseV2 and before Start.
+func (s *APIServer) SetModels(provider string, models ...AvailableModel) {
 	if s.v2 == nil {
 		return
 	}
-	list := map[string]any{"data": []any{map[string]any{
-		"id": id, "providerID": provider, "type": "chat", "name": name, "variants": []any{},
-		"enabled": true, "limit": map[string]any{"context": 200000, "output": 32000}}}}
+	data := make([]map[string]any, 0, len(models))
+	for _, model := range models {
+		data = append(data, map[string]any{
+			"id": model.ID, "providerID": provider, "type": "chat", "name": model.Name,
+			"variants": []any{}, "enabled": true, "limit": map[string]any{"context": 200000, "output": 32000},
+		})
+	}
+	list := map[string]any{"data": data}
 	b, err := json.Marshal(list)
 	if err != nil {
 		return

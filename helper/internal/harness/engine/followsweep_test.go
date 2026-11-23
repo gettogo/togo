@@ -16,6 +16,7 @@ import (
 // the next start removes them. A live session's are kept, and so are
 // ones written just now for a session the list does not name yet.
 func TestSweepFollowsRemovesUnknownSessions(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	save := func(id string, age time.Duration) {
 		env := harness.Env{SessionID: id, Vars: map[string]string{source.VarTogoHome: home}}

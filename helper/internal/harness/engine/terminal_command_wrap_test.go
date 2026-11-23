@@ -9,6 +9,7 @@ import "testing"
 // so is not run. A command changed at the desk is never taken for the one
 // that was typed.
 func TestACommandWiderThanTheTerminalIsFoundOnlyWhereItsBreaksAreCertain(t *testing.T) {
+	t.Parallel()
 	const typed = "╰─ /add-dir"
 	for _, c := range []struct {
 		name, screen, whole string

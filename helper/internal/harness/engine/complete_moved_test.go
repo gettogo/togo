@@ -17,6 +17,7 @@ import (
 // confined as every path a harness names is: a folder outside the home and
 // the session folder is not listed, nor is a path that is no folder.
 func TestFileCompletionFollowsTheConversationFolder(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakemoved01"
 	home, outside := t.TempDir(), t.TempDir()
 	project, alternate := filepath.Join(home, "project"), filepath.Join(home, "alternate-project")
@@ -88,6 +89,7 @@ func TestFileCompletionFollowsTheConversationFolder(t *testing.T) {
 // the session started in. With no folder named by a mapper, the menu lists
 // the folder the session's agent is in now.
 func TestFileCompletionFollowsTheSessionsCurrentFolder(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakemoved02"
 	home := t.TempDir()
 	project, alternate := filepath.Join(home, "project"), filepath.Join(home, "alternate")
