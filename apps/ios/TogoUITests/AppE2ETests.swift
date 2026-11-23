@@ -9,8 +9,8 @@ import XCTest
         let openCode = try environment.control.createSession(agent: "opencode", name: "OpenCode session")
 
         let app = launchConnected(environment)
-        waitFor(sessionRow(omp.id, in: app), "the OMP session")
-        waitFor(sessionRow(openCode.id, in: app), "the OpenCode session")
+        _ = revealSessionRow(omp, named: "the OMP session", in: app)
+        _ = revealSessionRow(openCode, named: "the OpenCode session", in: app)
         captureStep("Sessions listed", in: app)
     }
 
@@ -157,7 +157,7 @@ import XCTest
         waitFor(chatRow("chat.assistant", containing: "Echo: " + first, in: app), "the first reply after restart")
         captureStep("The open chat kept the first turn", in: app)
 
-        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        let back = app.buttons["BackButton"].firstMatch
         let returnedToRoster = back.exists && back.isHittable
         if returnedToRoster { back.tap() }
         waitForMachineConnected(in: app)
