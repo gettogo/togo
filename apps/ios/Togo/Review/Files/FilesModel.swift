@@ -19,7 +19,7 @@ enum FilesCopy {
     static let failedFile = String(localized: "review.files.failedFile", defaultValue: "Couldn't open this file")
     static let emptyFile = String(localized: "review.files.emptyFile", defaultValue: "This file is empty")
     static let emptyFileMessage = String(localized: "review.files.emptyFileMessage", defaultValue: "There is nothing in it to show.")
-    static let truncated = String(localized: "review.files.truncated", defaultValue: "Showing the first 512 KB.")
+    static let truncated = String(localized: "review.files.truncated", defaultValue: "Showing the first part of this file.")
     static let wrap = String(localized: "review.files.wrap", defaultValue: "Wrap Lines")
     static let options = String(localized: "review.files.options", defaultValue: "Options")
     static let findPrompt = String(localized: "review.files.findPrompt", defaultValue: "Find in file")

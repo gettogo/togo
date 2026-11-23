@@ -327,7 +327,7 @@ import UIKit
     @Test func truncatedFileSaysSo() async {
         let reply = FsReadResult(path: "big.log", size: 900_000, encoding: .utf8, content: "one\ntwo\n", truncated: true)
         let model = await viewer("big.log", reply)
-        #expect(model.truncatedNotice == "Showing the first 512 KB.")
+        #expect(model.truncatedNotice == "Showing the first part of this file.")
         let whole = await viewer("src/router.ts")
         #expect(whole.truncatedNotice == nil)
     }
