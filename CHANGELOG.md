@@ -236,16 +236,23 @@ First release.
 **Added**
 
 - Session details show the agent's version when it is newer than the helper was tested with.
+- When you have scrolled up in a chat and the agent writes more, a "New reply" button takes you to the latest.
 
 **Changed**
 
 - New messages, replies and steps ease into the chat. When you have scrolled up to read, the chat stays where you are.
+- The keyboard closes when you send a prompt, and when you tap or drag the chat.
+- The model name in the composer shows the model without its provider, and wraps when long.
 
 **Fixed**
 
 - After a session ended, the next session you opened was titled "ended".
 - After scrolling back in the terminal, the first keys typed did not reach the agent. With helper 1.1.4 and tmux 3.4 or newer, they do.
 - A request that the helper kept open past its first 10 minutes could not be answered from an older notification, the Live Activity or the Watch. It can now, and a request that is gone says so.
+- While a reply was arriving, tables, lists and code could show as raw Markdown or change shape until the reply ended. They now show formatted as they arrive.
+- A prompt sent while the agent was working could show in the wrong place in the chat until its turn began.
+- The composer could cover the last lines of the chat when it grew to several lines or the keyboard opened.
+- A wide code block gave no sign that it scrolls sideways. Its edge now fades.
 
 ### 1.1.1 (2026-11-19)
 
