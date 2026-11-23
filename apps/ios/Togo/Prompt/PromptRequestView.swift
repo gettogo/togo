@@ -130,16 +130,21 @@ struct PromptRequestView: View {
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
-                if maxHeight != nil, case .failed(let message) = shownState.value {
-                    stateLine(message, failure: true).settling(shownState)
-                }
             }
         }
     }
 
     @ViewBuilder private var footer: some View {
         if replying { replyLine }
-        else { Group { outcome }.settling(shownState) }
+        else {
+            Group {
+                outcome
+                if maxHeight != nil, case .failed(let message) = shownState.value {
+                    stateLine(message, failure: true)
+                }
+            }
+            .settling(shownState)
+        }
     }
 
     private var questionPresentation: PromptQuestionPresentation {
