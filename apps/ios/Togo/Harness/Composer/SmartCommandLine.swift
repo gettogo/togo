@@ -234,6 +234,7 @@ struct SmartCommandLine: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+            .clipped()
             .font(.mono(.body))
             .foregroundStyle(Color.togoSnow)
             // Prompts hold commands, flags and paths an agent may run: `--` stays two hyphens

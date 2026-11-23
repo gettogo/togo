@@ -62,21 +62,33 @@ struct ComposerTextInput: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: ComposerTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }
         let font = uiView.font ?? Self.font(for: context.environment.dynamicTypeSize)
-        let line = font.lineHeight
-        if text.isEmpty {
+        let height = Self.fittingHeight(
+            placeholder: text.isEmpty ? placeholder : nil, font: font, width: width, availableHeight: proposal.height
+        ) {
+            uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    static func fittingHeight(
+        placeholder: String?, font: UIFont, width: CGFloat, availableHeight: CGFloat?, textHeight: () -> CGFloat
+    ) -> CGFloat {
+        let measured: CGFloat
+        if let placeholder {
             let bounds = (placeholder as NSString).boundingRect(
                 with: CGSize(width: width, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
                 attributes: [.font: font],
                 context: nil
             )
-            return CGSize(width: width, height: max(line, ceil(bounds.height)))
+            measured = ceil(bounds.height)
+        } else {
+            measured = textHeight()
         }
-        let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        // This text view scrolls. Respect the room left by the keyboard and the
-        // other composer rows so the field cannot spill into their space.
-        let limit = min(line * 6, proposal.height ?? .infinity)
-        return CGSize(width: width, height: max(line, min(fitting.height, limit)))
+        // Text scrolls within the space left by the keyboard and the other composer rows.
+        let line = font.lineHeight
+        let limit = min(line * 6, availableHeight ?? .infinity)
+        return max(0, min(max(line, measured), limit))
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
