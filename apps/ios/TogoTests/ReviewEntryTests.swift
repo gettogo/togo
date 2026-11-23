@@ -39,6 +39,33 @@ import UIKit
         #expect(MissionLayout.status(reported, modeLabel: mode) == HarnessStatus(model: "Opus", mode: "Manual"))
     }
 
+    @Test func eachWindowClearsReviewCountsForItsOwnSignOutAndRemovedSessions() async {
+        let services = FakeAppServices()
+        let review = FakeReviewServices(status: status(9))
+        let first = AppStore(services: services, controlCenter: Samples.controlCenter, reviewServices: review)
+        let second = AppStore(services: services, controlCenter: Samples.controlCenter, reviewServices: review)
+        let id = TabID(hostID: Samples.studio, sessionID: "s-01")
+        first.open(hostID: id.hostID, sessionID: id.sessionID)
+        await first.reviewHeader.select(subject())
+        await second.reviewHeader.select(subject())
+
+        first.setLink(.signedOut, for: id)
+        #expect(first.reviewHeader.changesLabel == nil)
+        #expect(second.reviewHeader.changes == 9)
+        let callsAfterSignOut = review.calls.count
+        await first.reviewHeader.refresh()
+        #expect(review.calls.count == callsAfterSignOut)
+
+        first.setLink(.live(transport: "SSH", note: nil), for: id)
+        await first.reviewHeader.select(subject())
+        first.close(id)
+        #expect(first.reviewHeader.changesLabel == nil)
+        #expect(second.reviewHeader.changes == 9)
+        second.forgetMachine(id.hostID)
+        #expect(second.reviewHeader.changesLabel == nil)
+        #expect(!second.reviewHeader.hasPorts)
+    }
+
     @Test func headerCountHiddenAtZero() async {
         let model = ReviewHeaderModel(services: FakeReviewServices(status: status(0)))
         await model.select(subject())

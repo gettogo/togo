@@ -90,15 +90,25 @@ enum ReviewEntryCopy {
     }
 
     /// Another session's counts are cleared at once, so they never show under this one.
-    func select(_ subject: ReviewSubject) async {
+    func select(_ subject: ReviewSubject?) async {
+        guard !Task.isCancelled else { return }
         if subject != self.subject {
-            changedFileCount = nil
-            moreChanges = false
-            hasPorts = false
-            notRepository = false
+            clear()
+            self.subject = subject
         }
-        self.subject = subject
         await refresh()
+    }
+
+    /// Forget the current subject and prevent a status or ports read already in flight from publishing.
+    func clear(hostID: HostID? = nil, sessionID: String? = nil) {
+        if let hostID, subject?.hostID != hostID { return }
+        if let sessionID, subject?.sessionID != sessionID { return }
+        generation += 1
+        subject = nil
+        changedFileCount = nil
+        moreChanges = false
+        hasPorts = false
+        notRepository = false
     }
 
     func statusChanged(to status: SessionStatus) async {
@@ -123,7 +133,7 @@ enum ReviewEntryCopy {
     /// A failed read drops the badge rather than showing a count that may be wrong; the
     /// Changes item stays, since the review says what went wrong.
     func refresh() async {
-        guard let subject else { return }
+        guard let subject, !Task.isCancelled else { return }
         generation += 1
         let generation = generation
         var changes: Int?
@@ -140,7 +150,7 @@ enum ReviewEntryCopy {
         if subject.canPorts, let ports = try? await services.ports(subject) {
             hasPorts = !ports.isEmpty
         }
-        guard generation == self.generation else { return }
+        guard generation == self.generation, !Task.isCancelled else { return }
         // The bar's items come and go, and the count changes, in a `respond` transaction, so
         // the system bar crossfades them rather than snapping.
         let changed = changes != changedFileCount || more != moreChanges || hasPorts != self.hasPorts

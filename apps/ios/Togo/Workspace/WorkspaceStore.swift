@@ -93,6 +93,7 @@ extension AppStore {
 
     /// Everything shown for a machine that is gone: its section, cards, archive rows and tabs.
     func forgetMachine(_ hostID: HostID) {
+        reviewHeader.clear(hostID: hostID)
         endReview(hostID: hostID, sessionID: nil, why: ReviewEntryCopy.machineRemoved(machineName(for: hostID)))
         removedMachines.insert(hostID)
         restoreLoaded.remove(hostID)
@@ -131,6 +132,7 @@ extension AppStore {
         guard let index = workspace.tabs.firstIndex(where: { $0.id == id }),
               workspace.tabs[index].link != link else { return }
         workspace.tabs[index].link = link
+        if link == .signedOut { reviewHeader.clear(hostID: id.hostID, sessionID: id.sessionID) }
     }
 
     func session(for tab: WorkspaceTab) -> SessionRow? {
