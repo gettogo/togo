@@ -136,6 +136,10 @@ func (b *Bus) done(s *busSub) {
 	b.mu.Unlock()
 }
 
+// Subscribed reports whether a feed reads the session's payloads. Tests
+// use it to wait until a payload they deliver is read, not only kept.
+func (b *Bus) Subscribed(session string) bool { return b.subscribed(session) }
+
 // subscribed reports whether a feed reads the session's payloads.
 func (b *Bus) subscribed(session string) bool {
 	b.mu.Lock()
