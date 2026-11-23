@@ -29,6 +29,7 @@ import UIKit
     @Test(arguments: [1, 3], [DynamicTypeSize.large, .accessibility3])
     func picturesDraftAndStateChipNeverOverlap(count: Int, type: DynamicTypeSize) async throws {
         let pictures = await attachments(count)
+        try #require(pictures.isReady && pictures.items.count == count, "The fixture must supply ready attachments")
         let services = PreviewHarnessServices()
         var routes = CommandLineModel.Routes.preview(services)
         routes.screens = { HarnessSamples.descriptor.screens }
@@ -42,12 +43,16 @@ import UIKit
         .environment(\.loopsPaused, true)
         let host = try LayoutTestHost(root, width: 340, height: 440)
         defer { host.close() }
+        // Measure the whole attachment strip, whose SwiftUI scroll content is absent from the hosted AX walk.
+        let strip = try #require(host.native(UIScrollView.self, matching: { !($0 is UITextView) }),
+                                 "The composer must render an attachment strip")
         let field = try #require(host.native(ComposerTextView.self))
+        let stripFrame = strip.convert(strip.bounds, to: nil)
         let fieldFrame = field.convert(field.bounds, to: nil)
-        let elements = host.elements()
-        let picture = try #require(elements.first { $0.label == ComposerCopy.attachment(1, of: count, state: nil) })
+        let elements = try host.elements()
         let chip = try #require(elements.first { $0.label == ComposerCopy.sessionState || $0.id == "composer.state" })
-        #expect(picture.frame.maxY <= fieldFrame.minY + 1, "The picture must finish before the draft begins")
+        #expect(!stripFrame.isEmpty && strip.contentSize.width > 0)
+        #expect(stripFrame.maxY <= fieldFrame.minY + 1, "The attachment strip must finish before the draft begins")
         #expect(fieldFrame.maxY <= chip.frame.minY + 1, "The field must finish before the model chip")
         #expect(field.isScrollEnabled, "A capped long draft must remain scrollable")
         #expect(field.clipsToBounds)

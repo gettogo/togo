@@ -206,8 +206,7 @@ import UIKit
     }
 
     @Test func displayReceiptRequiresAnAttachedVisibleDraw() async throws {
-        let window = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive }.flatMap(\.windows).first { !$0.isHidden })
+        let window = try LayoutTestHost.foregroundWindow()
         let probe = SurfaceDisplayProbe.Probe()
         let stamp = SurfaceDisplayStamp(generation: "runtime", revision: 7)
         probe.stamp = stamp

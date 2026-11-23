@@ -24,7 +24,7 @@ import UIKit
         .environment(\.loopsPaused, true)
         let host = try LayoutTestHost(root, width: width, height: 420)
         defer { host.close() }
-        let elements = host.elements()
+        let elements = try host.elements()
         var previous = try #require(elements.first { $0.label == questions[0].prompt }).frame
         for index in 0..<4 {
             let row = try #require(elements.first { $0.label.hasPrefix("Choice \(index):") }).frame

@@ -406,6 +406,9 @@ schemes:
         TogoUITests: [test]
     test:
       config: Debug
+      shouldUseLaunchSchemeArgsEnv: false
+      commandLineArguments:
+        "-ui-fakes": true
       targets:
         - TogoTests
         - TogoSnapshotTests
