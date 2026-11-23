@@ -156,7 +156,7 @@ extension XCTestCase {
             format: "label BEGINSWITH %@ AND label CONTAINS %@", "04, ", "Studio"
         )).firstMatch
         XCTAssertTrue(context.exists, "The bar does not say whose request it is")
-        audit(app, glass: ["Yes", "No", "Reply", "More", "roster.settings"])
+        audit(app, glass: ["Yes", "Deny", "Reply", "More", "roster.settings"])
     }
 
     func testRequestAnswersMeetTheMinimumSize() {
@@ -164,7 +164,7 @@ extension XCTestCase {
         let yes = app.buttons["Yes"]
         XCTAssertTrue(yes.waitForExistence(timeout: 10))
         assertTappable(yes)
-        assertTappable(app.buttons["No"])
+        assertTappable(app.buttons["Deny"])
     }
 
     func testAnsweringARequestClearsItsCard() {

@@ -267,11 +267,11 @@ struct PromptRequestView: View {
                 .accessibilityHint(ChatCopy.waitingInTerminal)
         }
         if request.asksYesOrNo {
-            Button(PromptCopy.yes) { answer(.yes) }
+            Button(request.approveTitle ?? PromptCopy.yes) { answer(.yes) }
                 .buttonStyle(.promptCapsule(.beacon))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.yes))
-            Button(PromptCopy.no) { answer(.no) }
+            Button(request.denyTitle ?? ChatCopy.deny) { answer(.no) }
                 .buttonStyle(.promptCapsule(.plain))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.no))

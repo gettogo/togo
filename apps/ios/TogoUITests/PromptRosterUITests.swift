@@ -7,7 +7,7 @@ import XCTest
         XCUIDevice.shared.orientation = .portrait
         let app = launchTogo(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let yes = app.buttons["Yes"].firstMatch
-        let no = app.buttons["No"].firstMatch
+        let no = app.buttons["Deny"].firstMatch
         XCTAssertTrue(yes.waitForExistence(timeout: 10))
         XCTAssertTrue(no.waitForExistence(timeout: 10))
         XCTAssertTrue(yes.isHittable && no.isHittable)
@@ -40,7 +40,7 @@ import XCTest
         XCTAssertTrue(app.row("04", "app").waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Yes"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.row("04", "app").isHittable)
-        XCTAssertTrue(app.buttons["Yes"].firstMatch.isHittable && app.buttons["No"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["Yes"].firstMatch.isHittable && app.buttons["Deny"].firstMatch.isHittable)
         screenshot("Default roster and request", app: app)
     }
 
@@ -52,7 +52,7 @@ import XCTest
             "-ui-three-prompt-choices", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
         let yes = app.buttons["Yes"].firstMatch
-        let no = app.buttons["No"].firstMatch
+        let no = app.buttons["Deny"].firstMatch
         let more = app.buttons["More Options"].firstMatch
         XCTAssertTrue(yes.waitForExistence(timeout: 10))
         screenshot("Landscape request on arrival", app: app)

@@ -112,6 +112,13 @@ import TogoKit
         #expect(!approval.allowsReply)
         #expect(approval.asksYesOrNo)
         #expect(approval.more == [PromptOption(id: 2, label: "Yes, and don't ask again")])
+        #expect(approval.approveTitle == "Yes")
+        #expect(approval.denyTitle == "Deny")
+        card.options[0].label = "Allow once · This command only"
+        card.options[2].label = "Skip running the test"
+        let custom = PromptFeed.request(card, row: nil, machineName: "Studio")
+        #expect(custom.approveTitle == "Allow once")
+        #expect(custom.denyTitle == "Skip running the test")
         card.options = []
         card.allowText = true
         let question = PromptFeed.request(card, row: nil, machineName: "Studio")
