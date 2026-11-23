@@ -97,6 +97,7 @@ struct ChangeRow: Identifiable, Hashable {
     /// A write or commit is in flight. Counted, so one that ends does not clear another's.
     var isWorking: Bool { working > 0 }
     private var working = 0
+    private var writingPaths: Set<String> = []
     /// Bumped on a stage, unstage or commit that went through, for the success haptic.
     private(set) var successes = 0
     /// Bumped when the user confirms a discard, for the warning haptic.
@@ -279,8 +280,14 @@ struct ChangeRow: Identifiable, Hashable {
         _ body: (ReviewSubject, ReviewSelection) async throws -> GitStatus
     ) async {
         guard canWrite, let status else { return }
+        let writing = Set(paths)
+        guard writingPaths.isDisjoint(with: writing) else { return }
+        writingPaths.formUnion(writing)
         working += 1
-        defer { working -= 1 }
+        defer {
+            working -= 1
+            writingPaths.subtract(writing)
+        }
         do {
             let selection = try ReviewSelection(status, paths: paths)
             show(try await body(subject, selection))
