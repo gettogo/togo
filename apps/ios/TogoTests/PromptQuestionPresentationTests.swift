@@ -45,4 +45,18 @@ struct PromptQuestionPresentationTests {
         #expect(heights.footer == 66)
         #expect(heights.details + heights.footer + spacing == limit)
     }
+
+    @Test func theShortestCardGrowsToShowTheRequestAndAnAnswerTogether() {
+        let summary: CGFloat = 82
+        let firstAnswer: CGFloat = 56
+        let spacing: CGFloat = 10
+        let viewport = ShortPromptRequestLayout.answerViewportHeight(
+            limit: 44, summary: summary, spacing: spacing, firstAnswer: firstAnswer
+        )
+        #expect(viewport == firstAnswer)
+        #expect(summary + spacing + viewport == 148)
+        #expect(ShortPromptRequestLayout.answerViewportHeight(
+            limit: 180, summary: summary, spacing: spacing, firstAnswer: firstAnswer
+        ) == 88)
+    }
 }

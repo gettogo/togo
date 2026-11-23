@@ -67,14 +67,19 @@ struct PromptRequestView: View {
         if let maxHeight {
             let limit = maxHeight - 2 * verticalPadding
             if let height = PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: spacing) {
-                        footer
-                        details
+                ShortPromptRequestLayout(maximumHeight: height, spacing: spacing) {
+                    PromptRequestSummary(question: request.question, command: request.command)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: spacing) {
+                            footer
+                            details
+                        }
                     }
+                    .accessibilityIdentifier("prompt.answers")
+                    Text(PromptCopy.yes).font(.subheadline.weight(.semibold))
+                        .frame(minHeight: PromptRequestLayout.minimumViewport)
+                        .hidden()
                 }
-                .frame(height: height)
-                .accessibilityIdentifier("prompt.answers")
             } else {
                 PromptRequestLayout(maximumHeight: limit, spacing: spacing) {
                     fitting(details, id: "prompt.details")
