@@ -75,6 +75,10 @@ type Options struct {
 	// HoldHistory holds the answer of an API agent's messages route from
 	// the start (APIServer.HoldHistory).
 	HoldHistory bool
+	// LaunchDelay is how long a relaunched API agent takes to listen on
+	// the port the engine gave it: the endpoint is published, the session's
+	// history read and stream dial, and only then does the server start.
+	LaunchDelay time.Duration
 	// PanePIDs, when set, names the processes of the session's pane, so
 	// the engine attributes files to the session by who holds them open
 	// (the agents whose feed is exclusive: pi, kimi). Nil leaves the
