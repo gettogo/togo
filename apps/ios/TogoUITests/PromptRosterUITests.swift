@@ -43,6 +43,48 @@ import XCTest
         screenshot("Default roster and request", app: app)
     }
 
+    func testLandscapeAX5KeepsTheRosterAndThreeChoicesReachable() {
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        device.orientation = .landscapeLeft
+        defer { device.orientation = original == .unknown ? .portrait : original }
+        let app = launchTogo(arguments: [
+            "-ui-three-prompt-choices", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        let yes = app.buttons["Yes"].firstMatch
+        let no = app.buttons["No"].firstMatch
+        let more = app.buttons["More Options"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 10))
+        screenshot("Landscape request on arrival", app: app)
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height)
+        XCTAssertTrue(yes.isHittable && window.contains(yes.frame))
+
+        let list = app.collectionViews.firstMatch
+        let details = app.scrollViews["prompt.details"].firstMatch
+        let answers = app.scrollViews["prompt.answers"].firstMatch
+        XCTAssertTrue(list.exists)
+        let row = app.row("01", "api")
+        let top = list.frame.minY
+        let cardTop = details.exists ? details.frame.minY : answers.exists ? answers.frame.minY : yes.frame.minY
+        let room = cardTop - top
+        XCTAssertGreaterThan(room, 44, "The roster retains its own viewport")
+        func rowIsReachable() -> Bool { row.isHittable && row.frame.midY > top && row.frame.midY < cardTop - 22 }
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<5 where !rowIsReachable() {
+            let x = list.frame.midX - window.minX
+            let start = origin.withOffset(CGVector(dx: x, dy: top - window.minY + room * 0.82))
+            let end = origin.withOffset(CGVector(dx: x, dy: top - window.minY + room * 0.28))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(rowIsReachable(), "A session can be reached above the request")
+        screenshot("Landscape roster and three choices", app: app)
+        if !(no.isHittable && more.isHittable), answers.exists { answers.swipeUp() }
+        XCTAssertTrue(no.isHittable && more.isHittable)
+        more.tap()
+        XCTAssertTrue(app.buttons["Always allow"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     private func screenshot(_ name: String, app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

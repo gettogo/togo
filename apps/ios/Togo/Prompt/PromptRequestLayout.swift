@@ -1,38 +1,45 @@
 import SwiftUI
 
-/// Fits the full request when possible and gives any overflow to the details, above the answers.
+/// Shares the available height between the details and the answers without growing the card.
 struct PromptRequestLayout: SwiftUI.Layout {
     let maximumHeight: CGFloat
     let spacing: CGFloat
+    static let minimumViewport: CGFloat = 44
 
     static func rosterLimit(availableHeight: CGFloat, bottomPadding: CGFloat) -> CGFloat {
         max(0, availableHeight * 0.4 - bottomPadding)
     }
 
-    static func detailsHeight(ideal: CGFloat, footer: CGFloat, spacing: CGFloat, limit: CGFloat) -> CGFloat {
-        // Even when the footer uses the budget, leave a viewport for the request text.
-        min(ideal, max(44, limit - footer - spacing))
+    /// In very little height, one scroll region keeps both the controls and the details reachable.
+    static func sharedViewportHeight(limit: CGFloat, spacing: CGFloat) -> CGFloat? {
+        limit < 2 * minimumViewport + spacing ? max(0, limit) : nil
+    }
+
+    static func heights(details: CGFloat, footer: CGFloat, spacing: CGFloat, limit: CGFloat) -> (details: CGFloat, footer: CGFloat) {
+        let available = max(0, limit - spacing)
+        let footerHeight = min(footer, max(0, available - min(details, minimumViewport)))
+        return (min(details, available - footerHeight), footerHeight)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sizes = measures(proposal.width, subviews)
         return CGSize(width: proposal.width ?? max(sizes.details.width, sizes.footer.width),
-                      height: sizes.height + spacing + sizes.footer.height)
+                      height: sizes.heights.details + spacing + sizes.heights.footer)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let sizes = measures(bounds.width, subviews)
         subviews[0].place(at: bounds.origin, anchor: .topLeading,
-                          proposal: ProposedViewSize(width: bounds.width, height: sizes.height))
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + sizes.height + spacing), anchor: .topLeading,
-                          proposal: ProposedViewSize(width: bounds.width, height: sizes.footer.height))
+                          proposal: ProposedViewSize(width: bounds.width, height: sizes.heights.details))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + sizes.heights.details + spacing), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: sizes.heights.footer))
     }
 
-    private func measures(_ width: CGFloat?, _ subviews: Subviews) -> (details: CGSize, footer: CGSize, height: CGFloat) {
+    private func measures(_ width: CGFloat?, _ subviews: Subviews)
+        -> (details: CGSize, footer: CGSize, heights: (details: CGFloat, footer: CGFloat)) {
         let proposal = ProposedViewSize(width: width, height: nil)
         let details = subviews[0].sizeThatFits(proposal)
         let footer = subviews[1].sizeThatFits(proposal)
-        let height = Self.detailsHeight(ideal: details.height, footer: footer.height, spacing: spacing, limit: maximumHeight)
-        return (details, footer, height)
+        return (details, footer, Self.heights(details: details.height, footer: footer.height, spacing: spacing, limit: maximumHeight))
     }
 }

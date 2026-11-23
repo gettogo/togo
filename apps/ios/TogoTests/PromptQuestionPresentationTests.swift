@@ -27,10 +27,22 @@ struct PromptQuestionPresentationTests {
         let limit: CGFloat = 120
         let footer: CGFloat = 54
         let spacing: CGFloat = 10
-        let details = PromptRequestLayout.detailsHeight(ideal: 620, footer: footer, spacing: spacing, limit: limit)
-        #expect(details == 56)
-        #expect(details + footer + spacing == limit)
-        #expect(PromptRequestLayout.detailsHeight(ideal: 30, footer: footer, spacing: spacing, limit: limit) == 30)
-        #expect(PromptRequestLayout.detailsHeight(ideal: 620, footer: footer, spacing: spacing, limit: 44) == 44)
+        let heights = PromptRequestLayout.heights(details: 620, footer: footer, spacing: spacing, limit: limit)
+        #expect(heights.details == 56)
+        #expect(heights.footer == footer)
+        #expect(heights.details + heights.footer + spacing == limit)
+        #expect(PromptRequestLayout.heights(details: 30, footer: footer, spacing: spacing, limit: limit).details == 30)
+    }
+
+    @Test func fiveStackedAccessibilityAnswersStayInsideTheCardBudget() {
+        let spacing: CGFloat = 10
+        let fiveAnswers: CGFloat = 5 * 56 + 4 * 8
+        #expect(PromptRequestLayout.sharedViewportHeight(limit: 44, spacing: spacing) == 44)
+        let limit: CGFloat = 120
+        #expect(PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) == nil)
+        let heights = PromptRequestLayout.heights(details: 620, footer: fiveAnswers, spacing: spacing, limit: limit)
+        #expect(heights.details == 44)
+        #expect(heights.footer == 66)
+        #expect(heights.details + heights.footer + spacing == limit)
     }
 }

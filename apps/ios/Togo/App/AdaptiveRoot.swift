@@ -247,9 +247,13 @@ struct AdaptiveRoot<Destination: View>: View {
     /// rows. Stacked, the terminal ends where the bar begins and its grid counts only the rows
     /// that show.
     private var workspaceOverBar: some View {
-        VStack(spacing: 0) {
-            WorkspaceView(store: store, terminals: terminals)
-            promptBar()
+        GeometryReader { viewport in
+            VStack(spacing: 0) {
+                WorkspaceView(store: store, terminals: terminals)
+                promptBar(maxHeight: inline ? nil : PromptRequestLayout.rosterLimit(
+                    availableHeight: viewport.size.height, bottomPadding: 14
+                ))
+            }
         }
         .background(Color.togoInk)
         // The session's items are the detail column's own bar: across the top on iPad and

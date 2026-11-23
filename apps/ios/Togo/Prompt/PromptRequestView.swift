@@ -57,23 +57,43 @@ struct PromptRequestView: View {
     }
 
     private var spacing: CGFloat { model.compact ? 6 : 10 }
-    private var verticalPadding: CGFloat { model.compact ? 10 : 14 }
+    private var verticalPadding: CGFloat {
+        let standard: CGFloat = model.compact ? 10 : 14
+        guard let maxHeight else { return standard }
+        return min(standard, max(0, (maxHeight - PromptRequestLayout.minimumViewport) / 2))
+    }
 
     @ViewBuilder private var content: some View {
         if let maxHeight {
-            PromptRequestLayout(maximumHeight: maxHeight - 2 * verticalPadding, spacing: spacing) {
-                ViewThatFits(in: .vertical) {
-                    details.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { details }
-                        .accessibilityIdentifier("prompt.details")
+            let limit = maxHeight - 2 * verticalPadding
+            if let height = PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: spacing) {
+                        footer
+                        details
+                    }
                 }
-                VStack(alignment: .leading, spacing: spacing) { footer }
+                .frame(height: height)
+                .accessibilityIdentifier("prompt.answers")
+            } else {
+                PromptRequestLayout(maximumHeight: limit, spacing: spacing) {
+                    fitting(details, id: "prompt.details")
+                    fitting(VStack(alignment: .leading, spacing: spacing) { footer }, id: "prompt.answers")
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: spacing) {
                 details
                 footer
             }
+        }
+    }
+
+    private func fitting<Content: View>(_ content: Content, id: String) -> some View {
+        ViewThatFits(in: .vertical) {
+            content.fixedSize(horizontal: false, vertical: true)
+            ScrollView { content }
+                .accessibilityIdentifier(id)
         }
     }
 
