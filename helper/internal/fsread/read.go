@@ -164,7 +164,8 @@ func (s *Service) readAtRef(ctx context.Context, dir, rel, ref string) (Result, 
 }
 
 // encode builds the result for data, the first bytes of a file of the given
-// size. Text is returned as is; anything else as base64url without padding.
+// size. Text is returned as text, cut when its JSON encoding would be too
+// large; anything else as base64url without padding.
 func encode(rel string, size int64, data []byte) Result {
 	r := Result{Path: filepath.ToSlash(rel), Size: size, Truncated: size > int64(len(data))}
 	if r.Truncated {
@@ -177,7 +178,11 @@ func encode(rel string, size int64, data []byte) Result {
 		return r
 	}
 	r.Encoding = "utf8"
-	r.Content = string(data)
+	// Text that JSON escapes heavily is cut by its encoded size, so the reply
+	// still fits one frame.
+	text, cut := gitx.ClipEncoded(string(data), gitx.MaxEncoded)
+	r.Content = text
+	r.Truncated = r.Truncated || cut
 	return r
 }
 

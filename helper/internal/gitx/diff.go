@@ -78,7 +78,7 @@ func (g *Git) Diff(ctx context.Context, dir string, o DiffOptions) (Diff, error)
 		return res, err
 	}
 	res.Diff, res.Truncated = strings.ToValidUTF8(string(out), "�"), truncated
-	if clipped, cut := clipEncoded(res.Diff, maxDiffEncoded); cut {
+	if clipped, cut := ClipEncoded(res.Diff, MaxEncoded); cut {
 		res.Diff, res.Truncated = clipped, true
 	}
 	// numstat repeats the whole diff, so it runs only when binary files can exist.
@@ -94,13 +94,14 @@ func (g *Git) Diff(ctx context.Context, dir string, o DiffOptions) (Diff, error)
 	return res, nil
 }
 
-// maxDiffEncoded caps the JSON-encoded size of the diff text, so a diff full
-// of characters that JSON escapes still fits the transport's 1 MiB frame.
-const maxDiffEncoded = 900 << 10
+// MaxEncoded caps the JSON-encoded size of one text in a reply (a diff, a
+// file), so text full of characters that JSON escapes still fits the
+// transport's 1 MiB frame.
+const MaxEncoded = 900 << 10
 
-// clipEncoded cuts s, at a character boundary, so its JSON encoding takes at
+// ClipEncoded cuts s, at a character boundary, so its JSON encoding takes at
 // most limit bytes. It reports whether it cut.
-func clipEncoded(s string, limit int) (string, bool) {
+func ClipEncoded(s string, limit int) (string, bool) {
 	size := 0
 	for i, r := range s {
 		var n int
