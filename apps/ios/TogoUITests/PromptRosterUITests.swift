@@ -92,6 +92,27 @@ import XCTest
         XCTAssertTrue(app.buttons["Always allow"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testLastRosterRowClearsTheRequest() {
+        let app = launchTogo(arguments: ["-ui-still-loops"])
+        let yes = app.buttons["Yes"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 10))
+        let request = app.descendants(matching: .any)["prompt.context"].firstMatch
+        XCTAssertTrue(request.exists)
+        let list = app.collectionViews.firstMatch
+        let add = app.buttons["Add a Machine"].firstMatch
+        let window = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<5 {
+            if add.exists && add.frame.maxY < request.frame.minY { break }
+            let height = request.frame.minY - list.frame.minY
+            let start = window.withOffset(CGVector(dx: list.frame.midX, dy: list.frame.minY + height * 0.8))
+            let end = window.withOffset(CGVector(dx: list.frame.midX, dy: list.frame.minY + height * 0.25))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        screenshot("Last roster row above the request", app: app)
+        XCTAssertTrue(yes.isHittable && add.isHittable)
+        XCTAssertLessThan(add.frame.maxY, request.frame.minY)
+    }
+
     private func screenshot(_ name: String, app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
