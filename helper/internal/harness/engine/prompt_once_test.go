@@ -213,7 +213,6 @@ func TestTwoIdenticalPromptsShowTwice(t *testing.T) {
 	t.Parallel()
 	for _, early := range []bool{false, true} {
 		t.Run(fmt.Sprintf("early=%v", early), func(t *testing.T) {
-			t.Parallel()
 			id := "s_promptsame0"
 			if early {
 				id = "s_promptsame1"
@@ -266,10 +265,10 @@ func TestQueuedPromptRecordedBeforeTypingReturnsShowsOnce(t *testing.T) {
 // A multi-line prompt over MaxItemText matches the agent's record, which
 // the chat clips, in either order.
 func TestLongPromptShowsOnce(t *testing.T) {
-	t.Parallel()
+	// Serial: it is the package's heaviest CPU user (redaction of a prompt at the
+	// item limit), and its 30 s waits must not compete with parallel tests.
 	for _, early := range []bool{false, true} {
 		t.Run(fmt.Sprintf("early=%v", early), func(t *testing.T) {
-			t.Parallel()
 			id := "s_promptlong0"
 			if early {
 				id = "s_promptlong1"

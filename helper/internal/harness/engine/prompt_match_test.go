@@ -166,7 +166,8 @@ func TestPromptsDifferingInSpacingBothShow(t *testing.T) {
 // A prompt of tabs near the item limit pairs: both sides are cut at the
 // limit after the agent's changes, not before.
 func TestLongPromptWithTabsPairs(t *testing.T) {
-	t.Parallel()
+	// Serial: it is the package's heaviest CPU user (redaction of a prompt at the
+	// item limit), and its 30 s waits must not compete with parallel tests.
 	const id = "s_promptmatchlong"
 	e, pane := newRecordEngine(t, id)
 	sent := strings.Repeat("\tab\n", 17000)
