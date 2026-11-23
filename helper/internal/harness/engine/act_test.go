@@ -53,17 +53,23 @@ func (p *seqPane) snapshot() (keys, typed []string) {
 	return append([]string(nil), p.keys...), append([]string(nil), p.typed...)
 }
 
-func newSeq(t *testing.T, id string, pane *seqPane, relaunch func(context.Context, string, []string) error) *Engine {
+func newSeq(t *testing.T, id string, pane *seqPane, relaunch func(context.Context, string, []string) error, opts ...func(*Config)) *Engine {
 	t.Helper()
 	bin := fakeBin(t, "1.2.3")
 	home := t.TempDir()
-	e := New(Config{
+	cfg := Config{
 		Sessions: fakeSessions{id: {ID: id, Agent: "fake", Managed: true, Cwd: home, Command: []string{"fake"}}},
 		Typist:   pane, Marker: &fakeMarker{}, Screen: pane.Screen, Home: home, Relaunch: relaunch,
 		LoginPath: func(context.Context) string { return bin + ":/bin:/usr/bin" },
 		Log:       &Log{NewEpoch: func() string { return "e1" }},
 		Scale:     0.1,
-	})
+	}
+	// Settings are made before New: Describe begins the session, whose
+	// goroutines read the configuration.
+	for _, o := range opts {
+		o(&cfg)
+	}
+	e := New(cfg)
 	t.Cleanup(func() { e.Forget(id) })
 	if _, err := e.Describe(context.Background(), id); err != nil {
 		t.Fatal(err)

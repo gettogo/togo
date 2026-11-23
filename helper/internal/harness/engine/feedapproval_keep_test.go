@@ -62,8 +62,7 @@ func TestOfferedAskIsKeptOnlyWhileItsQuestionIsOpen(t *testing.T) {
 	for name, end := range ends {
 		t.Run(name, func(t *testing.T) {
 			ap := &keepingApprovals{}
-			e, s := questionEngine(t, "s_keep01", &ap.fakeApprovals)
-			e.cfg.Approvals = ap
+			e, s := questionEngine(t, "s_keep01", ap)
 			answering(s)
 			s.mu.Lock()
 			s.publishLocked([]harness.Item{permission("Allow shell: npm test", nil)}, nil)
