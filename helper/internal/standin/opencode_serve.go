@@ -2,6 +2,7 @@ package standin
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -18,7 +19,7 @@ import (
 // runOpenCodeServe is `opencode serve --hostname 127.0.0.1 --port N`, which
 // the helper starts for each session (opencode2.yaml endpoint): the v2 API
 // of the fake server (fakeapi), with Basic auth (user opencode, the password
-// from OPENCODE_PASSWORD), answered from the journal under HOME that the
+// from OPENCODE_PASSWORD), answered from the endpoint's journal that the
 // terminal stand-in writes. It runs until it is told to stop.
 func runOpenCodeServe(ctx context.Context, args []string, stderr io.Writer) int {
 	port, password, home := 0, os.Getenv("OPENCODE_PASSWORD"), os.Getenv("HOME")
@@ -31,6 +32,7 @@ func runOpenCodeServe(ctx context.Context, args []string, stderr io.Writer) int 
 		fmt.Fprintln(stderr, "togo-standin: opencode serve needs --port, OPENCODE_PASSWORD and HOME")
 		return 2
 	}
+	home = openCodeEndpointHome(home, port, password)
 	s := fakeapi.New("opencode", home)
 	s.UseV2()
 	s.SetModels(ModelProvider,
@@ -48,6 +50,16 @@ func runOpenCodeServe(ctx context.Context, args []string, stderr io.Writer) int 
 	<-ctx.Done()
 	s.Stop()
 	return 0
+}
+
+// A staged host can run several OpenCode sessions under one HOME. Match the
+// terminal to its private server, including when a later server reuses a port.
+func openCodeEndpointHome(home string, port int, password string) string {
+	if port <= 0 {
+		return home
+	}
+	identity := sha256.Sum256([]byte(password))
+	return filepath.Join(home, ".togo-test", "endpoints", fmt.Sprintf("%d-%x", port, identity))
 }
 
 // stopServer ends the `serve` process listening on port, the server a
