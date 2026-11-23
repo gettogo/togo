@@ -32,17 +32,18 @@ import TogoKit
     /// Called after every change, on the main actor.
     var onChange: [() -> Void] = []
 
-    init(jsonl: String, longestGap: Double = 0.5) throws {
-        replay = ReplayHarnessServices(script: try ReplayScript(jsonl: jsonl, longestGap: longestGap))
+    init(jsonl: String, longestGap: Double = 0.5, openedAt: Date = .now) throws {
+        let recording = try DemoRecordingClock.rebased(jsonl, openedAt: openedAt)
+        replay = ReplayHarnessServices(script: try ReplayScript(jsonl: recording, longestGap: longestGap))
         prompt = Self.firstPrompt(jsonl) ?? ""
         replay.onPlayback = { [weak self] in self?.played($0) }
     }
 
     /// `longestGap` caps the wait between recorded steps, seconds.
-    static func load(bundle: Bundle = .main, longestGap: Double = 0.5) -> DemoScript? {
+    static func load(bundle: Bundle = .main, longestGap: Double = 0.5, openedAt: Date = .now) -> DemoScript? {
         guard let url = bundle.url(forResource: resource, withExtension: "jsonl"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return try? DemoScript(jsonl: text, longestGap: longestGap)
+        return try? DemoScript(jsonl: text, longestGap: longestGap, openedAt: openedAt)
     }
 
     /// The session's row in the demo machine's list, as the script has it now.

@@ -169,17 +169,10 @@ enum DiffMode: String, CaseIterable, Sendable {
     /// Where "Open file" goes for a binary image; nil when there is nothing to open.
     var openRoute: ReviewRoute? {
         guard state == .binary, let file = current?.file, file.change != .deleted else { return nil }
-        let name = fileName.lowercased()
-        guard let dot = name.lastIndex(of: "."), Self.imageExtensions.contains(String(name[name.index(after: dot)...])) else {
-            return nil
-        }
+        guard FileImage.supports(fileName) else { return nil }
         if case .commit(let hash, _) = source { return .file(path: path, ref: hash, base: .repository) }
         return .file(path: path, ref: nil, base: .repository)
     }
-
-    private static let imageExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "gif", "heic", "heif", "webp", "bmp", "tif", "tiff", "ico",
-    ]
 
     // MARK: Loading
 

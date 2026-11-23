@@ -1885,7 +1885,7 @@
       "additionalProperties": false
     },
     "FsReadResult": {
-      "description": "path echoes the cleaned relative path. size is the full file size in bytes; content holds at most 512 KiB, base64url without padding (the protocol-wide rule) when the bytes are not valid UTF-8.",
+      "description": "path echoes the cleaned relative path. size is the full file size in bytes; content holds at most 512 KiB, base64url without padding (the protocol-wide rule) when the bytes are not valid UTF-8. Text is cut shorter when its JSON encoding would not fit one frame. truncated is true whenever content is not the whole file.",
       "type": "object",
       "properties": {
         "path": {

@@ -40,6 +40,8 @@ extension HelperError {
     var failures: [Call: any Error] = [:]
     /// A call that waits this long before answering, for loading states.
     var delays: [Call: Duration] = [:]
+    /// Lets a test hold a specific write while another UI action runs.
+    var beforeWrite: ((Call, [String]) async throws -> Void)?
     private(set) var calls: [Call] = []
     private(set) var writes: [Write] = []
     private(set) var stoppedForwards: [Int] = []
@@ -89,6 +91,7 @@ extension HelperError {
     /// Writes need a session Togo started, then every path must still look as the user saw it.
     private func enterWrite(_ call: Call, _ s: ReviewSubject, paths: [String], seen: [String: GitSeen]) async throws {
         try await enter(call)
+        try await beforeWrite?(call, paths)
         guard s.canWrite else { throw HelperError.unmanaged }
         for path in paths {
             guard let file = current.files.first(where: { $0.path == path }),

@@ -260,6 +260,43 @@ import TogoKit
         #expect(services.writes == [.stage(["src/handlers/items.ts", "assets/logo.png", "generated/table.json"])])
     }
 
+    enum WriteEnd: CaseIterable, Sendable { case success, failure, cancellation }
+
+    @Test(arguments: [true, false], WriteEnd.allCases)
+    func inFlightWriteOnlyBlocksItsOwnPaths(staging: Bool, end: WriteEnd) async {
+        let (model, services) = await loaded()
+        let call: FakeReviewServices.Call = staging ? .stage : .unstage
+        let firstPath = staging ? "src/handlers/items.ts" : "src/router.ts"
+        let secondPath = staging ? "assets/logo.png" : "src/handlers/health.ts"
+        let write: @MainActor ([String]) async -> Void = staging ? model.stage : model.unstage
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (release, resume) = AsyncStream<Void>.makeStream()
+        services.beforeWrite = { [weak services] _, _ in
+            services?.beforeWrite = nil
+            signal.yield(())
+            signal.finish()
+            for await _ in release { break }
+            try Task.checkCancellation()
+            if end == .failure { throw HelperError.closed }
+        }
+
+        let first = Task { await write([firstPath]) }
+        var start = started.makeAsyncIterator()
+        _ = await start.next()
+        await write([firstPath])
+        #expect(services.calls.filter { $0 == call }.count == 1)
+        await write([secondPath])
+        #expect(services.writes == [staging ? .stage([secondPath]) : .unstage([secondPath])])
+
+        if end == .cancellation { first.cancel() }
+        resume.finish()
+        await first.value
+        #expect(!model.isWorking)
+        await write([firstPath])
+        #expect(services.calls.filter { $0 == call }.count == 3)
+        #expect(model.notice == nil)
+    }
+
     @Test func amendOffEachTimeSheetOpens() async {
         let (model, _) = await loaded()
         model.openCommitSheet()
