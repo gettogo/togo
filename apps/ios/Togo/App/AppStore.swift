@@ -139,13 +139,15 @@ import TogoKit
     var visibleMachines: [MachineSection] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let narrowed = !needle.isEmpty || filter != .all
+        let activity = filter == .all ? nil : rosterActivity
         return controlCenter.machines.compactMap { machine in
             var machine = machine
             // A search for the machine's name keeps all of its sessions.
             let name = services.hosts.first { $0.id == machine.id }?.name ?? machine.name
             let machineMatches = !needle.isEmpty && name.localizedStandardContains(needle)
             machine.sessions = machine.sessions.filter { row in
-                filter.admits(row.status) && (needle.isEmpty || machineMatches || Self.matches(row, needle))
+                (activity.map { filter.admits($0.line(row).status) } ?? true)
+                    && (needle.isEmpty || machineMatches || Self.matches(row, needle))
             }
             return narrowed && machine.sessions.isEmpty ? nil : machine
         }

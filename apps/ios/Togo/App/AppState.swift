@@ -136,18 +136,17 @@ struct MachineSection: Identifiable, Equatable, Sendable {
 enum SessionFilter: String, CaseIterable, Sendable {
     case all, needsYou, working, idle, done
 
-    func admits(_ status: SessionStatus) -> Bool {
-        switch self {
-        case .all: true
-        case .needsYou: status == .needsYou
-        case .working: status == .working
-        case .idle:
-            switch status {
-            case .idle, .unknown: true
-            default: false
-            }
-        case .done: status.isFinished
+    init(status: SessionStatus) {
+        switch status {
+        case .needsYou: self = .needsYou
+        case .working: self = .working
+        case .idle, .unknown: self = .idle
+        case .done, .exited, .ended, .failed: self = .done
         }
+    }
+
+    func admits(_ status: SessionStatus) -> Bool {
+        self == .all || self == Self(status: status)
     }
 }
 
