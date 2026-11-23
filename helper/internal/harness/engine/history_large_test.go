@@ -57,14 +57,18 @@ func (b *bigMessages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `{"data":[%s],"cursor":{"next":%s}}`, strings.Join(page, ","), cursor)
 }
 
-// 200 messages with 24 KB tool outputs are 4.8 MB: the first page of the
-// route alone passes the 2 MiB a read may take. The read must not fail
-// whole: it asks again for a smaller page, keeps reading older ones within
+// Messages 201 to 250 of 400 have 48 KB tool outputs, the rest are short.
+// The newest page of 200 is 2.4 MB, passing the 2 MiB a read may take. The
+// read must not fail whole: it asks again for a smaller page, reads an
+// older page (which also passes the cap, and is asked for smaller) within
 // its bounds, and says that earlier messages are not shown.
 func TestAPagedAnswerOverTheReadCapIsAskedAgainForASmallerPage(t *testing.T) {
-	route := &bigMessages{total: 400, size: 24 << 10}
+	route := &bigMessages{total: 400, size: 10, huge: map[int]int{}}
+	for n := 201; n <= 250; n++ {
+		route.huge[n] = 48 << 10
+	}
 	e, s := engineServing(t, route)
-	h := pagedHistory(0)
+	h := pagedHistory(2)
 	h.Path = "/log/{{.conversation}}?limit=200&order=desc"
 	events, partial, err := e.readHistory(context.Background(), s, h, "A")
 	if err != nil {
@@ -89,12 +93,12 @@ func TestAPagedAnswerOverTheReadCapIsAskedAgainForASmallerPage(t *testing.T) {
 	}
 }
 
-// One message over what a read takes (3 MiB) among the newest does not
+// One message over what a read takes (2.1 MiB) among the newest does not
 // fail the read, nor leave the chat empty: the page cannot be made smaller
 // than that message, so the message is left out and the rest is shown, with
 // the notice that earlier messages are not shown.
 func TestOneMessageOverTheReadCapIsLeftOutAndTheRestShown(t *testing.T) {
-	route := &bigMessages{total: 400, size: 10, huge: map[int]int{400: 3 << 20}}
+	route := &bigMessages{total: 400, size: 10, huge: map[int]int{400: 2150 << 10}}
 	e, s := engineServing(t, route)
 	h := pagedHistory(0)
 	h.Path = "/log/{{.conversation}}?limit=200&order=desc"

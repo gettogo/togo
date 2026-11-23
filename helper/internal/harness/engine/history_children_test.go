@@ -103,7 +103,7 @@ func TestChildConversationsAreReadWithinABudget(t *testing.T) {
 		mu.Unlock()
 		var ms []string
 		for i := 0; i < 50; i++ {
-			ms = append(ms, fmt.Sprintf(`{"n":"%s-%d","x":%q}`, parts[1], i, strings.Repeat("y", 8<<10)))
+			ms = append(ms, fmt.Sprintf(`{"n":"%s-%d","x":%q}`, parts[1], i, strings.Repeat("y", 2<<10)))
 		}
 		fmt.Fprintf(w, `{"data":[%s],"cursor":{"next":null}}`, strings.Join(ms, ","))
 	})

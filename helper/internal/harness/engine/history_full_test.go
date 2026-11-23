@@ -104,24 +104,30 @@ capabilities: [chat, chat.history]
 feeds:
   events:
     hook: { events: [Event] }
-    history: { path: '/log/{{.conversation}}?limit=200', full: 200 }
+    history: { path: '/log/{{.conversation}}?limit=60', full: 60 }
     mapper: fake.events
     stability: documented
 `))
 }
 
-// A conversation of 200 messages with long tool outputs is an answer over
-// the 2 MiB a read may take (source/httpsrc MaxBody). The read must not
-// fail whole: it asks again for fewer messages, shows the newest that fit
-// and says that earlier ones are not shown.
+// A conversation of 60 messages whose older half has long tool outputs
+// (30 messages of 75 KB, 2.25 MB) is an answer over the 2 MiB a read may
+// take (source/httpsrc MaxBody). The read must not fail whole: it asks
+// again for fewer messages, shows the newest that fit and says that
+// earlier ones are not shown. The newest half is short, so the slice that
+// fits is cheap to restore; the size of the first answer is the point.
 func TestAnAnswerOverTheReadCapIsAskedAgainForFewerMessages(t *testing.T) {
 	const id = "s_fakehistbg"
 	home, togo := t.TempDir(), t.TempDir()
-	const total, size = 200, 30 << 10 // 6 MB in all, 1.5 MB for the newest 50
+	const total, size = 60, 75 << 10 // the oldest 30 are 75 KB each, 2.25 MB; the newest 30 are short
 	big := strings.Repeat("x", size)
 	var records []string
 	for i := 1; i <= total; i++ {
-		records = append(records, histEvent(fmt.Sprintf("e%d", i), "A", fmt.Sprintf("a%d", i), fmt.Sprintf("said %d %s", i, big)))
+		filler := ""
+		if i <= total/2 {
+			filler = big
+		}
+		records = append(records, histEvent(fmt.Sprintf("e%d", i), "A", fmt.Sprintf("a%d", i), fmt.Sprintf("said %d %s", i, filler)))
 	}
 	var mu sync.Mutex
 	var limits []string
@@ -178,10 +184,10 @@ func TestAnAnswerOverTheReadCapIsAskedAgainForFewerMessages(t *testing.T) {
 		}
 		return
 	}
-	deliver(id, json.RawMessage(histEvent("e200", "A", "a200", "said 200 "+big)))
+	deliver(id, json.RawMessage(histEvent("e60", "A", "a60", "said 60 ")))
 	waitFor(t, func() bool { n, _, _, notice := chat(); return n > 1 && notice })
 	n, newest, oldest, _ := chat()
-	if newest != "200" || n < 10 || n >= total {
+	if newest != "60" || n < 10 || n >= total {
 		t.Errorf("the chat shows %d messages from %s to %s, want the newest ones only", n, oldest, newest)
 	}
 	mu.Lock()
