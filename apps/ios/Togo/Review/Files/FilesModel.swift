@@ -208,7 +208,6 @@ enum FilesCopy {
     }
 
     nonisolated static let imageLimit = 512 * 1024
-    nonisolated static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "webp"]
     nonisolated static let matchLimit = 5_000
 
     let subject: ReviewSubject
@@ -359,8 +358,7 @@ enum FilesCopy {
     // MARK: Decoding
 
     nonisolated private static func prepare(_ result: FsReadResult, path: String) -> Content {
-        let ext = (path as NSString).pathExtension.lowercased()
-        if imageExtensions.contains(ext) {
+        if FileImage.supports(path) {
             if result.encoding == .base64, !result.truncated, result.size < imageLimit,
                let data = result.data, let picture = ImageShrinker.preview(data, maxSide: FileImage.maxSide) {
                 return .image(FileImage(data: data, picture: picture))
@@ -378,6 +376,14 @@ enum FilesCopy {
 /// An image file's bytes and the picture decoded from them while the file loads, off the main
 /// thread and no larger than a 5× zoom can use, so the viewer draws it at once.
 struct FileImage: Equatable, @unchecked Sendable {
+    nonisolated private static let extensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "heic", "heif", "webp", "bmp", "tif", "tiff", "ico",
+    ]
+
+    nonisolated static func supports(_ path: String) -> Bool {
+        extensions.contains((path as NSString).pathExtension.lowercased())
+    }
+
     /// Long side in pixels: enough for the deepest zoom on the largest screen.
     nonisolated static let maxSide = 4096
 

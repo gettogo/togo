@@ -298,6 +298,19 @@ import UIKit
         #expect(model.content == .binary(size: 2_000_000))
     }
 
+    @Test func bmpOpensAsAnImageAndInvalidImageBytesStayBinary() async throws {
+        let path = "assets/swatch.BMP"
+        // A one-pixel, 24-bit BMP with one padded row.
+        let bmp = "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAATCwAAEwsAAAAAAAAAAAAAHmSgAA=="
+        let size = try #require(Data(base64Encoded: bmp)).count
+        let reply = FsReadResult(path: path, size: size, encoding: .base64, content: bmp, truncated: false)
+        let model = await viewer(path, reply)
+        #expect(model.isImage)
+
+        let broken = FsReadResult(path: path, size: 3, encoding: .base64, content: "AAAA", truncated: false)
+        #expect((await viewer(path, broken)).content == .binary(size: 3))
+    }
+
     @Test func binaryNonImageShowsSize() async {
         let reply = FsReadResult(path: "bin/tool", size: 1_200_000, encoding: .base64, content: "AAAA", truncated: true)
         let model = await viewer("bin/tool", reply)
