@@ -39,4 +39,11 @@ import UIKit
         #expect(stack.hitTest(CGPoint(x: 25, y: 22), with: nil) === right)
         #expect(stack.hitTest(CGPoint(x: -5, y: 22), with: nil) === left)
     }
+
+    @Test func legacyComposeNamesThePhotoPickerAndHasADistinctLabel() {
+        let compose = KeyBarItem(title: "Compose", symbol: "photo", action: .compose)
+        let attach = KeyBarItem(title: "", symbol: "photo", action: .attach)
+        #expect(KeyBarButton.shortcutTitle(compose) == "Choose Photo")
+        #expect(KeyBarButton.shortcutTitle(attach) == "Attach Image")
+    }
 }

@@ -60,17 +60,19 @@ import UIKit
 
     static func shortcutTitle(_ item: KeyBarItem) -> String {
         let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty { return spokenTitle(title) }
+        if item.action != .compose, !title.isEmpty { return spokenTitle(title) }
         return switch item.action {
-        case .ctrlLatch: String(localized: "Control")
-        case .altLatch: String(localized: "Option")
-        case .shiftLatch: String(localized: "Shift")
-        case .paste: String(localized: "Paste")
-        case .hideKeyboard: String(localized: "Hide Keyboard")
-        case .dpad: String(localized: "Terminal Keys")
-        case .compose, .attach: String(localized: "Attach Image")
-        case .dictate: String(localized: "Dictate")
-        case .steps: String(localized: "Run Shortcut")
+        case .ctrlLatch: String(localized: "terminal.keys.accessibility.control", defaultValue: "Control")
+        case .altLatch: String(localized: "terminal.keys.accessibility.option", defaultValue: "Option")
+        case .shiftLatch: String(localized: "terminal.keys.accessibility.shift", defaultValue: "Shift")
+        case .paste: String(localized: "terminal.keys.accessibility.paste", defaultValue: "Paste")
+        case .hideKeyboard: String(localized: "terminal.keys.accessibility.hideKeyboard", defaultValue: "Hide Keyboard")
+        case .dpad: String(localized: "terminal.keys.accessibility.controller", defaultValue: "Terminal Keys")
+        // The legacy compose action now opens the photo picker.
+        case .compose: String(localized: "terminal.keys.accessibility.choosePhoto", defaultValue: "Choose Photo")
+        case .attach: String(localized: "terminal.keys.accessibility.attachImage", defaultValue: "Attach Image")
+        case .dictate: String(localized: "terminal.keys.accessibility.dictate", defaultValue: "Dictate")
+        case .steps: String(localized: "terminal.keys.accessibility.runShortcut", defaultValue: "Run Shortcut")
         }
     }
 
