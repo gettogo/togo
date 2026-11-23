@@ -44,6 +44,54 @@ import XCTest
         screenshot("Default roster and request", app: app)
     }
 
+    func testLongAgentAnswersWrapAtDefaultTextSize() {
+        assertLongAgentAnswersWrap(accessibilitySize: false)
+    }
+
+    func testLongAgentAnswersWrapAtLargestTextSize() {
+        assertLongAgentAnswersWrap(accessibilitySize: true)
+    }
+
+    private func assertLongAgentAnswersWrap(accessibilitySize: Bool) {
+        XCUIDevice.shared.orientation = .portrait
+        let size = accessibilitySize ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+        let app = launchTogo(arguments: ["-ui-still-loops", "-ui-long-prompt-labels"] + size)
+        let approve = app.buttons["Run the test from the current working directory once"].firstMatch
+        let deny = app.buttons["Skip running the test"].firstMatch
+        let answers = app.scrollViews["prompt.answers"].firstMatch
+        XCTAssertTrue(approve.waitForExistence(timeout: 10))
+        XCTAssertTrue(approve.isHittable)
+        if answers.exists { XCTAssertTrue(answers.frame.insetBy(dx: -1, dy: -1).contains(approve.frame)) }
+        XCTAssertGreaterThan(approve.frame.height, 44, "The full approval label needs multiple lines")
+        screenshot(accessibilitySize ? "AX5 wrapped approval" : "Default wrapped approval", app: app)
+
+        if answers.exists {
+            for _ in 0..<6 {
+                let viewport = answers.frame.insetBy(dx: -1, dy: -1)
+                if deny.exists && viewport.contains(deny.frame) { break }
+                let step = viewport.height / 3
+                let change: CGFloat
+                if !deny.exists {
+                    change = step
+                } else if deny.frame.minY < viewport.minY {
+                    change = -max(32, viewport.minY - deny.frame.minY + 6)
+                } else {
+                    change = max(32, deny.frame.maxY - viewport.maxY + 6)
+                }
+                let start = answers.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                let end = start.withOffset(CGVector(dx: 0, dy: -min(step, max(-step, change))))
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+        }
+        XCTAssertTrue(deny.exists && deny.isHittable)
+        XCTAssertTrue(app.frame.contains(deny.frame))
+        if answers.exists { XCTAssertTrue(answers.frame.insetBy(dx: -1, dy: -1).contains(deny.frame)) }
+        if accessibilitySize {
+            XCTAssertGreaterThan(deny.frame.height, 44, "The full denial label needs multiple lines")
+        }
+        screenshot(accessibilitySize ? "AX5 wrapped denial" : "Default wrapped denial", app: app)
+    }
+
     func testLandscapeAX5KeepsTheRosterAndThreeChoicesReachable() {
         let device = XCUIDevice.shared
         device.orientation = .landscapeLeft
@@ -60,7 +108,10 @@ import XCTest
         XCTAssertGreaterThan(window.width, window.height)
         let question = app.staticTexts["prompt.questionSummary"].firstMatch
         XCTAssertEqual(question.label, "Run the checks before opening the release?")
-        XCTAssertTrue(question.isHittable && yes.isHittable && window.contains(yes.frame))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: yes)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+        XCTAssertTrue(question.isHittable && yes.isHittable && window.contains(yes.frame),
+                      "Question \(question.frame) and Yes \(yes.frame) must be in view together in \(window)")
         XCTAssertTrue(app.staticTexts["prompt.commandSummary"].firstMatch.isHittable)
 
         let list = app.collectionViews.firstMatch

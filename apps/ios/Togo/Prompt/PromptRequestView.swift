@@ -66,8 +66,8 @@ struct PromptRequestView: View {
     @ViewBuilder private var content: some View {
         if let maxHeight {
             let limit = maxHeight - 2 * verticalPadding
-            if let height = PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) {
-                ShortPromptRequestLayout(maximumHeight: height, spacing: spacing) {
+            if hasCustomAnswers || PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) != nil {
+                ShortPromptRequestLayout(maximumHeight: max(0, limit), spacing: spacing) {
                     PromptRequestSummary(question: request.question, command: request.command)
                     ScrollView {
                         VStack(alignment: .leading, spacing: spacing) {
@@ -76,9 +76,7 @@ struct PromptRequestView: View {
                         }
                     }
                     .accessibilityIdentifier("prompt.answers")
-                    Text(PromptCopy.yes).font(.subheadline.weight(.semibold))
-                        .frame(minHeight: PromptRequestLayout.minimumViewport)
-                        .hidden()
+                    answerMeasure.hidden()
                 }
             } else {
                 PromptRequestLayout(maximumHeight: limit, spacing: spacing) {
@@ -250,11 +248,34 @@ struct PromptRequestView: View {
         .accessibilityIdentifier("prompt.context")
     }
 
-    /// Yes, No and Reply in a row, or stacked when the text is too large for one.
+    /// Keep one row only when every label fits at its natural width. The stack lets long
+    /// agent-supplied labels wrap across the available width.
     private var answers: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { answerButtons }
+            HStack(spacing: 8) { answerButtons }.fixedSize(horizontal: hasCustomAnswers, vertical: false)
             VStack(alignment: .leading, spacing: 8) { answerButtons }
+        }
+    }
+
+    private var approveTitle: String { request.approveTitle ?? PromptCopy.yes }
+    private var denyTitle: String { request.denyTitle ?? ChatCopy.deny }
+    private var hasCustomAnswers: Bool {
+        !replying && request.asksYesOrNo && (approveTitle != PromptCopy.yes || denyTitle != ChatCopy.deny)
+    }
+
+    private var replyTitle: String {
+        SignInOffer(request.signIn)?.secret == true ? SignInCopy.pasteKey : PromptCopy.reply
+    }
+
+    @ViewBuilder private var answerMeasure: some View {
+        if hasCustomAnswers {
+            ZStack(alignment: .topLeading) {
+                Button(approveTitle) {}.buttonStyle(.promptCapsule(.beacon, wraps: true))
+                Button(denyTitle) {}.buttonStyle(.promptCapsule(.plain, wraps: true))
+            }
+        } else {
+            Text(PromptCopy.yes).font(.subheadline.weight(.semibold))
+                .frame(minHeight: PromptRequestLayout.minimumViewport)
         }
     }
 
@@ -267,12 +288,12 @@ struct PromptRequestView: View {
                 .accessibilityHint(ChatCopy.waitingInTerminal)
         }
         if request.asksYesOrNo {
-            Button(request.approveTitle ?? PromptCopy.yes) { answer(.yes) }
-                .buttonStyle(.promptCapsule(.beacon))
+            Button(approveTitle) { answer(.yes) }
+                .buttonStyle(.promptCapsule(.beacon, wraps: hasCustomAnswers))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.yes))
-            Button(request.denyTitle ?? ChatCopy.deny) { answer(.no) }
-                .buttonStyle(.promptCapsule(.plain))
+            Button(denyTitle) { answer(.no) }
+                .buttonStyle(.promptCapsule(.plain, wraps: hasCustomAnswers))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.no))
         }
@@ -284,7 +305,7 @@ struct PromptRequestView: View {
                 .accessibilityLabel(PromptCopy.moreOptions)
         }
         if request.allowsReply {
-            Button(SignInOffer(request.signIn)?.secret == true ? SignInCopy.pasteKey : PromptCopy.reply) { model.beginReply() }
+            Button(replyTitle) { model.beginReply() }
                 .buttonStyle(.promptCapsule(.plain))
                 .accessibilityHint(PromptCopy.replyHint)
         }
@@ -342,26 +363,6 @@ struct PromptRequestView: View {
 }
 
 /// Which outcome changes are a swap in place rather than a resize: an answer on its way only
-/// dims the answers, so open ↔ sending is one `respond` transaction (spec §2.3, rule 3).
-enum PromptOutcomeMotion {
-    static func isSmall(from old: PromptRequestState, to new: PromptRequestState) -> Bool {
-        switch (old, new) {
-        case (.open, .sending), (.sending, .open): true
-        default: false
-        }
-    }
-}
-
-/// The `>` that leads every line the user types into.
-struct PromptChevron: View {
-    var body: some View {
-        Text(verbatim: ">")
-            .font(.system(.body, design: .monospaced).weight(.semibold))
-            .foregroundStyle(Color.togoMute)
-            .accessibilityHidden(true)
-    }
-}
-
 /// The command as it would follow a shell prompt: mono in a deepest well, with a muted `$`.
 /// It types itself out the first time its request shows. Past four lines it stops and offers
 /// the whole command in a sheet.

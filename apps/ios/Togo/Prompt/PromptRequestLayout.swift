@@ -64,12 +64,13 @@ struct ShortPromptRequestLayout: SwiftUI.Layout {
         let start = CGPoint(x: bounds.minX, y: bounds.minY + summary.height + spacing)
         subviews[1].place(at: start, anchor: .topLeading,
                           proposal: ProposedViewSize(width: bounds.width, height: viewport))
-        subviews[2].place(at: bounds.origin, anchor: .topLeading, proposal: .unspecified)
+        subviews[2].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 
     private func measures(width: CGFloat?, subviews: Subviews) -> (summary: CGSize, viewport: CGFloat) {
-        let summary = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
-        let firstAnswer = subviews[2].sizeThatFits(.unspecified).height
+        let proposal = ProposedViewSize(width: width, height: nil)
+        let summary = subviews[0].sizeThatFits(proposal)
+        let firstAnswer = subviews[2].sizeThatFits(proposal).height
         return (summary, Self.answerViewportHeight(limit: maximumHeight, summary: summary.height, spacing: spacing, firstAnswer: firstAnswer))
     }
 }
