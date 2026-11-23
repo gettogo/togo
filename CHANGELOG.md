@@ -4,6 +4,12 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
+### 1.1.5
+
+**Fixed**
+
+- In Review, a text file made mostly of characters such as `<`, `>` and `&` could fail to open when it was larger than about 170 KB. It now opens, and says when it is cut short.
+
 ### 1.1.4 (2026-11-22)
 
 **Added**
