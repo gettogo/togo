@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/gettogo/togo/helper/internal/wire"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,7 +14,10 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
+	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
+	"github.com/gettogo/togo/helper/internal/harness/spec"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // sess is one served session.
@@ -48,6 +51,12 @@ type sess struct {
 	// history.go).
 	hydrated string
 	held     *heldRecords
+	// resume is the conversation the session showed before the helper
+	// (or the agent's endpoint) restarted, kept while the chat does not
+	// yet know its own: a read of its past that failed is tried again on
+	// the feed's next record (history.go). Cleared once a mapper names the
+	// conversation, when the chat starts over, and when a read succeeds.
+	resume string
 	// histFailed and histFails count the outright failures of reading one
 	// conversation's past; histNoticed is the conversation whose chat was
 	// told its earlier messages are not shown.
@@ -178,6 +187,15 @@ type feedRun struct {
 	// down are the capabilities this feed's failures took away, given
 	// back when it delivers a record again.
 	down []string
+	// live: the feed delivered a record since this run started, so its
+	// stream is connected. A run belongs to one endpoint: the session is
+	// built again (and the run with it) when the agent is relaunched.
+	live bool
+	// stream: the feed is an SSE stream the agent serves, which can be
+	// refused (dial) while the agent is not listening yet. refused: its
+	// route answered with a status other than 200, so waiting for the
+	// agent to listen will not help. Both die with the run.
+	stream, refused bool
 }
 
 func newSess(e *Engine, info session.Session) *sess {
@@ -568,7 +586,15 @@ func (s *sess) syncFeedsLocked() {
 			s.e.cfg.Logf("harness: %s feed %s restarts: its source changed", s.id, name)
 		}
 		ctx, cancel := context.WithCancel(s.ctx)
-		run = &feedRun{name: name, rendered: string(rendered), cancel: cancel}
+		run = &feedRun{name: name, rendered: string(rendered), cancel: cancel, stream: kindOf(f.Kinds) == spec.KindSSE}
+		if run.stream {
+			r := run
+			ctx = httpsrc.WithAnswered(ctx, func(status int) {
+				s.mu.Lock()
+				r.refused = status != http.StatusOK
+				s.mu.Unlock()
+			})
+		}
 		s.feeds[name] = run
 		if f.Hook != nil {
 			s.replayHooksLocked(name, f.Mapper)
@@ -678,6 +704,9 @@ func (s *sess) record(ctx context.Context, mapper string, rec harness.Record) {
 	}
 	if s.formatRefusesLocked(rec.Data) {
 		return
+	}
+	if run := s.feeds[rec.Source]; run != nil {
+		run.live = true
 	}
 	if s.heldForHistoryLocked(rec) {
 		return

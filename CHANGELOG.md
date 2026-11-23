@@ -9,6 +9,7 @@ The helper and the app are versioned separately. A newer helper always works wit
 **Fixed**
 
 - In Review, a text file made mostly of characters such as `<`, `>` and `&` could fail to open when it was larger than about 170 KB. It now opens, and says when it is cut short.
+- In OpenCode 1.x and Kilo Code, a prompt sent just after the agent was relaunched could be reported as not confirmed although the agent took it, and the chat showed no earlier messages until the agent's next message. The prompt is now reported as sent, and the earlier messages show as soon as the agent is reachable.
 
 ### 1.1.4 (2026-11-22)
 
