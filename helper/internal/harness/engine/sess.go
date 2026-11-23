@@ -48,6 +48,12 @@ type sess struct {
 	// history.go).
 	hydrated string
 	held     *heldRecords
+	// resume is the conversation the session showed before the helper
+	// (or the agent's endpoint) restarted, kept while the chat does not
+	// yet know its own: a read of its past that failed is tried again on
+	// the feed's next record (history.go). Cleared once a mapper names the
+	// conversation, when the chat starts over, and when a read succeeds.
+	resume string
 	// histFailed and histFails count the outright failures of reading one
 	// conversation's past; histNoticed is the conversation whose chat was
 	// told its earlier messages are not shown.
@@ -178,6 +184,10 @@ type feedRun struct {
 	// down are the capabilities this feed's failures took away, given
 	// back when it delivers a record again.
 	down []string
+	// live: the feed delivered a record since this run started, so its
+	// stream is connected. A run belongs to one endpoint: the session is
+	// built again (and the run with it) when the agent is relaunched.
+	live bool
 }
 
 func newSess(e *Engine, info session.Session) *sess {
@@ -678,6 +688,9 @@ func (s *sess) record(ctx context.Context, mapper string, rec harness.Record) {
 	}
 	if s.formatRefusesLocked(rec.Data) {
 		return
+	}
+	if run := s.feeds[rec.Source]; run != nil {
+		run.live = true
 	}
 	if s.heldForHistoryLocked(rec) {
 		return

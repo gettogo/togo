@@ -60,12 +60,35 @@ func (s *sess) heldForHistoryLocked(rec harness.Record) bool {
 // shows, once per conversation.
 func (s *sess) wantHistoryLocked(mapper, feed string) {
 	f, ok := s.ad.Feeds[feed]
-	if !ok || f.History == nil || s.conv == "" || s.hydrated == s.conv || s.held != nil {
+	// A chat that does not know its conversation yet reads the one it
+	// showed before: the agent that was relaunched may be silent until it
+	// is given a prompt, and the first read may have found it not
+	// listening yet.
+	conv := s.conv
+	if conv == "" {
+		conv = s.resume
+	}
+	if !ok || f.History == nil || conv == "" || s.hydrated == conv || s.held != nil {
 		return
 	}
-	s.hydrated = s.conv
-	go s.e.saveConversation(s.id, s.conv)
-	s.loadHistoryLocked(mapper, feed, s.conv)
+	s.hydrated = conv
+	if s.conv != "" {
+		go s.e.saveConversation(s.id, conv)
+	}
+	s.loadHistoryLocked(mapper, feed, conv)
+}
+
+// feedPendingLocked reports that a feed that reads a conversation's past
+// has delivered nothing since it started: its stream is not connected, so
+// the agent's record of a prompt just sent may not reach it, and the past
+// is not read yet.
+func (s *sess) feedPendingLocked() bool {
+	for name, run := range s.feeds {
+		if f, ok := s.ad.Feeds[name]; ok && f.History != nil && !run.live {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *sess) loadHistoryLocked(mapper, feed, conv string) {
@@ -90,7 +113,7 @@ func (s *sess) resumeHistory() {
 	}
 	for _, name := range s.ad.feedOrder {
 		if f := s.ad.Feeds[name]; f.History != nil {
-			s.hydrated = conv
+			s.hydrated, s.resume = conv, conv
 			s.loadHistoryLocked(f.Mapper, name, conv)
 			return
 		}
@@ -127,6 +150,7 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 		}
 	}
 	if err == nil && !moved {
+		s.resume = ""
 		if len(events) > 0 {
 			floor := e.log.RetentionFloor(s.id)
 			s.mappers[mapper] = e.mapperFor(mapper, s.mapperEnvLocked())

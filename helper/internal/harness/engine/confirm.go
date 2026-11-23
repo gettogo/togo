@@ -62,6 +62,12 @@ func (c *confirmClock) overLocked(s *sess, end time.Time) bool {
 		c.read = h
 		return false
 	}
+	// A feed that has not connected since the agent was started has not
+	// had the chance to show the prompt, and its first record reads the
+	// past: wait for it, to the cap.
+	if s.feedPendingLocked() {
+		return false
+	}
 	return !now.Before(end)
 }
 
