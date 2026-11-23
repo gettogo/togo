@@ -45,8 +45,7 @@ import TogoMosh
 
     private static let deviceIDDefault = "sync.deviceID"
 
-    /// Under unit tests the app host must not reach the keychain's machines or iCloud, so
-    /// `isolated` keeps every record in memory.
+    /// The `isolated` test host keeps records in memory to avoid loading keychain machines or iCloud.
     init(isolated: Bool) {
         #if DEBUG
         let e2e = E2EHost.enabled
