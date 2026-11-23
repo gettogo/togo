@@ -160,7 +160,7 @@ import XCTest
         let back = app.buttons["BackButton"].firstMatch
         let returnedToRoster = back.exists && back.isHittable
         if returnedToRoster { back.tap() }
-        waitForMachineConnected(in: app)
+        waitForMachineConnected(in: app, revealHeader: returnedToRoster)
         captureStep("Machine connected after restart", in: app)
         if returnedToRoster {
             openSession(session, named: "the same OMP session", in: app)
@@ -403,9 +403,7 @@ import XCTest
             search.exists && search.isHittable && row.frame.intersects(search.frame)
         }
         if !row.isHittable || searchCoversRow() {
-            let roster = app.collectionViews.containing(NSPredicate(
-                format: "identifier BEGINSWITH %@", "roster.session."
-            )).firstMatch
+            let roster = sessionList(in: app)
             if roster.exists {
                 for _ in 0..<3 {
                     roster.swipeUp(velocity: .slow)
@@ -432,11 +430,23 @@ import XCTest
         return app
     }
 
-    func waitForMachineConnected(in app: XCUIApplication) {
-        let status = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "roster.machine.status.", ".connected"
-        )).firstMatch
-        waitFor(status, "the staged machine to connect")
+    func waitForMachineConnected(in app: XCUIApplication, revealHeader: Bool = false) {
+        let statuses = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "roster.machine.status."
+        ))
+        if revealHeader {
+            let roster = waitFor(sessionList(in: app), "the session list after Back", condition: actionable)
+            // Back restores the previous scroll position. Reveal the machine even if it is still reconnecting.
+            for _ in 0..<3 where !statuses.firstMatch.isHittable {
+                roster.swipeDown(velocity: .fast)
+            }
+        }
+        let connected = statuses.matching(NSPredicate(format: "identifier ENDSWITH %@", ".connected")).firstMatch
+        waitFor(connected, "the staged machine to connect", condition: revealHeader ? actionable : nil)
+    }
+
+    private func sessionList(in app: XCUIApplication) -> XCUIElement {
+        app.collectionViews.containing(NSPredicate(format: "identifier BEGINSWITH %@", "roster.session.")).firstMatch
     }
 
     func sessionRow(_ id: String, in app: XCUIApplication) -> XCUIElement {
