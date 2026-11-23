@@ -220,6 +220,23 @@ import TogoKit
 
     // MARK: Sending
 
+    @Test(arguments: [(true, false, true), (false, false, false), (false, true, false), (true, true, false)])
+    func aSendTapDismissesOnlyTheSoftwareKeyboard(softwareUp: Bool, hardwareAttached: Bool, dismisses: Bool) {
+        #expect(CommandLineLogic.dismissesKeyboardOnSendTap(softwareKeyboardUp: softwareUp,
+                                                           hardwareKeyboardAttached: hardwareAttached) == dismisses)
+    }
+
+    @Test func closingCompletionsForSendPreservesALiteralAtSign() async {
+        let session = Session()
+        let model = make(session)
+        model.draft = "Check @"
+        await model.draftChanged()
+        #expect(model.menu != .none)
+        model.closeMenu()
+        await model.submit()
+        #expect(session.sends.map(\.0) == ["Check @"])
+    }
+
     @Test func idleSendsNowAndWorkingQueues() async {
         let session = Session()
         let model = make(session)

@@ -1,5 +1,6 @@
 import SwiftUI
 import TogoKit
+import TogoTerminal
 
 /// The composer: a text field that types into the session (or the harness API), with the
 /// / and @ menus, the state chip (model · effort · mode), Stop in the send button's place while
@@ -20,6 +21,7 @@ struct SmartCommandLine: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.loopsPaused) private var loopsPaused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.hardwareKeyboard) private var hardwareKeyboard
     @ScaledMetric(relativeTo: .body) private var sendDiameter: CGFloat = 34
     @Bindable var model: CommandLineModel
     /// Where a screen's non-screen open targets go, such as a diff or a URL.
@@ -84,7 +86,7 @@ struct SmartCommandLine: View {
                 .layoutPriority(1)
         }
         .onChange(of: ComposerParts(model)) { _, parts in follow(parts) }
-        // The keyboard going (a swipe, a tap on the chat, Hide Keyboard) takes the menu with it.
+        // When the keyboard leaves, dismiss any completion menu that is still open.
         .onChange(of: focused) { _, isFocused in
             if !isFocused, model.menu != .none { model.dismissMenu() }
             guard isFocused else { return }
@@ -259,6 +261,14 @@ struct SmartCommandLine: View {
             } else {
                 // The keyboard's dictation stops with the Send, not after it.
                 KeyboardDictation.end()
+                if focused, CommandLineLogic.dismissesKeyboardOnSendTap(
+                    softwareKeyboardUp: KeyboardWatch.shared.keyboardUp,
+                    hardwareKeyboardAttached: hardwareKeyboard.hardwareKeyboardConnected
+                ) {
+                    // Preserve the outgoing draft if losing focus would dismiss a bare @.
+                    model.closeMenu()
+                    focused = false
+                }
                 Task { await model.submit() }
             }
         } label: {

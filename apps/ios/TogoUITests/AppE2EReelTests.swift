@@ -18,21 +18,34 @@ import XCTest
         try recordSendIntoLongChat()
     }
 
-    func testComposerKeyboardStaysAfterSendAndDismissesFromTheChat() throws {
-        let app = try openSeededChat(named: "Keyboard while reading")
-        enterPrompt("STORY 36", in: app)
-        tapSend(in: app)
+    func testComposerKeyboardDismissesAfterSendAndQueue() throws {
+        let app = try openSeededChat(named: "Keyboard on Send")
         let keyboard = app.keyboards.firstMatch
-        waitFor(keyboard, "the keyboard to stay open after Send", condition: actionable)
+        let hidden = NSPredicate(format: "exists == false")
+        enterPrompt("STORY 36", in: app)
+        waitFor(keyboard, "the software keyboard before Send", condition: actionable)
+        tapSend(in: app)
+        waitFor(keyboard, "the keyboard to dismiss after Send", condition: hidden)
+        captureStep("Keyboard dismissed after Send", in: app)
+        holdForRecording()
+
+        enterPrompt("Any risks?", in: app)
+        waitFor(keyboard, "the software keyboard before Queue", condition: actionable)
+        let queue = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "composer.send", "Queue"
+        )).firstMatch
+        waitFor(queue, "the Queue button during the first turn", condition: actionable).tap()
+        waitFor(keyboard, "the keyboard to dismiss after Queue", condition: hidden)
+        captureStep("Keyboard dismissed after Queue", in: app)
+        holdForRecording()
+
         waitForReplyStart(storyOpening, in: app)
         let viewport = waitFor(app.scrollViews.containing(NSPredicate(
             format: "identifier == %@", "chat.assistant"
         )).firstMatch, "the transcript", condition: actionable)
-        mark("Keyboard stays up after Send")
-        holdForRecording()
-
+        _ = focusComposer(in: app)
+        waitFor(keyboard, "the keyboard to reopen before tapping the chat", condition: actionable)
         viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34)).tap()
-        let hidden = NSPredicate(format: "exists == false")
         waitFor(keyboard, "a tap on the chat to dismiss the keyboard", condition: hidden)
         captureStep("Chat after tap dismissal", in: app)
         holdForRecording()
@@ -102,7 +115,7 @@ import XCTest
         // swipe location on both sizes. VoiceOver groups the nested well with the reply.
         enterPrompt("Scroll this line.\n```text\nstart\(repeated) right edge\n```", in: app)
         tapSend(in: app)
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
         let reply = waitFor(chatRow("chat.assistant", containing: "right edge", in: app),
                             "the reply with a long code line", condition: actionable)
         waitForTurnToEnd(in: app)
@@ -130,7 +143,7 @@ import XCTest
         let app = try openSeededChat(named: "Return to the latest reply")
         enterPrompt("STORY 48", in: app)
         tapSend(in: app)
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
         waitForReplyStart(storyOpening, in: app)
 
         let reply = chatRow("chat.assistant", containing: storyOpening, in: app)
@@ -182,10 +195,12 @@ import XCTest
 
     func testSecondTurnQueued() throws {
         let app = try openChat(named: "Second turn queued")
+        let keyboard = app.keyboards.firstMatch
+        let hidden = NSPredicate(format: "exists == false")
         enterPrompt("STORY 12", in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
 
         let followUp = "Any risks?"
         focusComposer(in: app).typeText(followUp)
@@ -200,7 +215,7 @@ import XCTest
         // The row can leave the queue while the keyboard dismissal is still animating.
         waitFor(pending, "the queued prompt in the chat")
         mark("Second prompt queued")
-        dismissKeyboard(in: app)
+        waitFor(keyboard, "the keyboard to dismiss after Queue", condition: hidden)
         holdForRecording()
         waitFor(storyEnd(in: app), "the final paragraph of the first turn")
         mark("First reply fully arrived")
@@ -254,7 +269,7 @@ import XCTest
         enterPrompt(storyPrompt, in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
 
         let work = runningWork(in: app)
         waitFor(work, "the running work disclosure", condition: actionable).tap()
@@ -273,7 +288,7 @@ import XCTest
         enterPrompt(readingPrompt, in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
         try readWhileReplyGrows(opening: storyOpening, ending: storyEnding, jumpToLatest: true, in: app)
     }
 
@@ -395,7 +410,7 @@ import XCTest
         for (question, ending) in warmups {
             focusComposer(in: app).typeText(question + " Finish with: " + ending)
             tapSend(in: app)
-            dismissKeyboard(in: app)
+            waitForKeyboardToDismissAfterSend(in: app)
             waitFor(chatRow("chat.assistant", containing: ending, in: app), "the practice reply", condition: actionable)
             waitForTurnToEnd(in: app)
         }
@@ -415,7 +430,7 @@ import XCTest
         enterPrompt(request, in: app)
         tapSend(in: app)
         mark("Story sent")
-        dismissKeyboard(in: app)
+        waitForKeyboardToDismissAfterSend(in: app)
     }
 
     private func openChat(named name: String, seedTurns: Int? = nil) throws -> XCUIApplication {
@@ -434,6 +449,11 @@ import XCTest
         XCTAssertEqual(composer.value as? String, prompt)
         captureStep("Prompt ready in the composer", in: app)
         holdForRecording()
+    }
+
+    private func waitForKeyboardToDismissAfterSend(in app: XCUIApplication) {
+        waitFor(app.keyboards.firstMatch, "the keyboard to dismiss after Send",
+                condition: NSPredicate(format: "exists == false"))
     }
 
     private func dismissKeyboard(in app: XCUIApplication) {
