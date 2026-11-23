@@ -66,6 +66,7 @@ func claudeHook(id string, v map[string]any) {
 // folder; after the restart the chat shows that conversation again, the
 // same items, without starting over and without a prompt twice.
 func TestClaudeChatSurvivesRestartAfterClear(t *testing.T) {
+	t.Parallel()
 	const id = "s_claudefol1"
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

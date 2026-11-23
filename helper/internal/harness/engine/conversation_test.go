@@ -173,6 +173,7 @@ actions:
 // over: the prompt is not shown as sent there and is not sent again, for a
 // direct send and for a queued one.
 func TestSendInFlightAcrossAConversationMove(t *testing.T) {
+	t.Parallel()
 	const id = "s_convgate01"
 	bin, home := t.TempDir(), t.TempDir()
 	// The request waits until its release file exists.

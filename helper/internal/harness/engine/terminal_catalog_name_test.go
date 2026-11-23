@@ -6,6 +6,7 @@ import "testing"
 // a row that was only the panel's border, and "/┃" was offered as a
 // command. A row names a command only by a plain word.
 func TestOnlyAPlainWordNamesACommand(t *testing.T) {
+	t.Parallel()
 	for label, want := range map[string]string{
 		"/models": "models", "/native-late  Open a list": "native-late", "source:skill": "source:skill",
 		"/mcp__server.tool": "mcp__server.tool", "/q": "q", "/9lives": "9lives",

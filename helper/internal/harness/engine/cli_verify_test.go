@@ -35,6 +35,7 @@ actions:
 // came back applied while the setting in effect never changed. A command
 // that ran is applied only when what it was for can be read back.
 func TestCLIActionIsAppliedOnlyWhenItTookEffect(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakecfg001"
 	bin, home := t.TempDir(), t.TempDir()
 	// "set" writes the user's value; "list" reports the value in effect,

@@ -25,6 +25,7 @@ func upsert(section, id, state string) harness.Op {
 // stopped stays until the user's next prompt, and a state from a harness's
 // own vocabulary is never taken for finished.
 func TestAgentsAndShellsLeaveWhenTheyEndWell(t *testing.T) {
+	t.Parallel()
 	for _, section := range []string{harness.SectionAgents, harness.SectionBackground} {
 		m := newMission([]string{harness.CapAgents, harness.CapBackground, harness.CapPlan})
 		m.apply([]harness.Op{upsert(section, "a", harness.StateRunning), upsert(section, "b", harness.StateRunning),
@@ -64,6 +65,7 @@ func TestAgentsAndShellsLeaveWhenTheyEndWell(t *testing.T) {
 // A list sent whole (a source-driven section) follows the same rule, and
 // the plan, which is not a list of live things, keeps its finished rows.
 func TestReplacedListsAndOtherSectionsKeepTheirRules(t *testing.T) {
+	t.Parallel()
 	m := newMission([]string{harness.CapAgents, harness.CapBackground, harness.CapPlan})
 	m.apply([]harness.Op{{Op: harness.OpReplace, Section: harness.SectionBackground, Rows: []harness.Row{
 		{ID: "s1", State: "exited"}, {ID: "s2", State: "ready"}, {ID: "s3", State: harness.StateRunning}, {ID: "s4", State: harness.StateFailed}}}})

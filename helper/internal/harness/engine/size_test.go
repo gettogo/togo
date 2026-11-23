@@ -21,6 +21,7 @@ func bigItems(n, size int) []harness.Item {
 }
 
 func TestChunkItemsBySize(t *testing.T) {
+	t.Parallel()
 	items := bigItems(40, 50<<10)
 	chunks := chunkItems(items, batchBytes)
 	n := 0
@@ -45,6 +46,7 @@ func TestChunkItemsBySize(t *testing.T) {
 }
 
 func TestNewestFittingKeepsTail(t *testing.T) {
+	t.Parallel()
 	items := bigItems(30, 50<<10)
 	fit, cut := newestFitting(items, pageBytes)
 	if !cut || len(fit) == 0 || fit[len(fit)-1].Seq != 30 || len(fit) >= 30 {
@@ -89,6 +91,7 @@ func TestFailedNotifySendsReset(t *testing.T) {
 // A batch reads the pane once for all its new items, and replayed items
 // (old timestamps) get no anchor at all.
 func TestAnchorsOncePerBatchAndNotForReplay(t *testing.T) {
+	t.Parallel()
 	const id = "s_anchorb01"
 	e := newSeq(t, id, &seqPane{mode: "a"}, nil)
 	m := &fakeMarker{}

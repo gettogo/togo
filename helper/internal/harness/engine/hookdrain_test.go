@@ -18,6 +18,7 @@ import (
 // signal reaches (newSess): every queued hook is in the store once Drain
 // returns.
 func TestDrainedHooksAreStored(t *testing.T) {
+	t.Parallel()
 	const id = "s_hookdrain1"
 	home, togoHome := t.TempDir(), t.TempDir()
 	var notes atomic.Int32

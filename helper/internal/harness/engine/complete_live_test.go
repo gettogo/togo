@@ -11,6 +11,7 @@ import (
 // command API leaves out, in the program's order, with what the API and the
 // adapter's intents add. Static commands keep their native routes.
 func TestTheProgramsOwnListIsTheCommandCatalog(t *testing.T) {
+	t.Parallel()
 	c := &spec.Commands{
 		Static: []spec.StaticCommand{{Name: "model", Screen: "model"}},
 		Intents: map[string]spec.Intent{

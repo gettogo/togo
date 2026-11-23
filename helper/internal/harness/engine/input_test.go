@@ -149,6 +149,7 @@ func login(e *Engine, id string) (harness.ActionResult, error) {
 }
 
 func TestReadInputOnRecordedScreens(t *testing.T) {
+	t.Parallel()
 	a, err := compileAdapter(harness.AdapterFiles()["fakeinput"], "test")
 	if err != nil {
 		t.Fatal(err)
@@ -164,6 +165,7 @@ func TestReadInputOnRecordedScreens(t *testing.T) {
 // Seen live on omp: the completion popup took the Enter of a typed
 // /login. The popup is closed with Escape and Enter pressed again.
 func TestTypedCommandPopupTookEnter(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeinput1"
 	p := &inputPane{popupOnType: true, enterSubmits: true}
 	e := newInputEngine(t, id, p)
@@ -183,6 +185,7 @@ func TestTypedCommandPopupTookEnter(t *testing.T) {
 // highlighted entry and keeps it in the line. The popup is closed before
 // Enter, so the command typed is the one that runs.
 func TestTypedCommandNeverEntersOnPopup(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeinput5"
 	p := &inputPane{popupOnType: true, enterSubmits: true, completion: "/login amazon-bedrock"}
 	e := newInputEngine(t, id, p)
@@ -199,6 +202,7 @@ func TestTypedCommandNeverEntersOnPopup(t *testing.T) {
 // line, the send fails and the line is cleared: never "sent", and never a
 // second Enter that would run the completion.
 func TestCompletionInLineIsNotCalledSent(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeinput6"
 	p := &inputPane{popupOnType: true, enterSubmits: true, cuClears: true, escapeStuck: true, completion: "/login amazon-bedrock"}
 	e := newInputEngine(t, id, p)
@@ -214,6 +218,7 @@ func TestCompletionInLineIsNotCalledSent(t *testing.T) {
 // A line that never takes Enter is reported, with the text left in place,
 // instead of being called sent.
 func TestTypedCommandNotSubmittedFails(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeinput2"
 	p := &inputPane{}
 	e := newInputEngine(t, id, p)
@@ -229,6 +234,7 @@ func TestTypedCommandNotSubmittedFails(t *testing.T) {
 // Leftover text is cleared before typing; C-u does nothing here, so
 // backspaces do it. The owner saw "/login anthropic/model" otherwise.
 func TestLeftoverInputIsCleared(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeinput3"
 	p := &inputPane{enterSubmits: true}
 	e := newInputEngine(t, id, p)
@@ -246,6 +252,7 @@ func TestLeftoverInputIsCleared(t *testing.T) {
 
 // A send that is not confirmed fails and publishes no prompt.
 func TestUnconfirmedSendPublishesNothing(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeinput4"
 	p := &inputPane{}
 	e := newInputEngine(t, id, p)

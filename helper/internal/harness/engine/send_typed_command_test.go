@@ -34,6 +34,7 @@ commands:
 // command the adapter lists as the terminal's own (kind terminal) is typed;
 // any other / line still runs as the harness's command.
 func TestSendTypesTheTerminalsOwnCommand(t *testing.T) {
+	t.Parallel()
 	const id = "s_faketui001"
 	bin, home := t.TempDir(), t.TempDir()
 	rec := "#!/bin/sh\necho \"$@\" >> rec.log\n"
@@ -77,6 +78,7 @@ func TestSendTypesTheTerminalsOwnCommand(t *testing.T) {
 // with a slash word, or a command sent before anything started, is typed
 // into the terminal as written.
 func TestSendTypesASlashLineTheAPIRefuses(t *testing.T) {
+	t.Parallel()
 	const id = "s_faketui002"
 	bin, home := t.TempDir(), t.TempDir()
 	rec := "#!/bin/sh\n[ \"$2\" = tmp ] && exit 1\necho \"$@\" >> rec.log\n"

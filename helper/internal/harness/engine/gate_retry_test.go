@@ -54,6 +54,7 @@ func TestGateRetriesAFailedVersionCommand(t *testing.T) {
 
 // A failure to run is not cached: the next session asks again.
 func TestGateDoesNotCacheARunFailure(t *testing.T) {
+	t.Parallel()
 	bin, home := t.TempDir(), t.TempDir()
 	mark := filepath.Join(home, "ran")
 	script := "#!/bin/sh\nif [ ! -e " + mark + " ]; then : > " + mark + "; exit 1; fi\necho 1.2.3\n"

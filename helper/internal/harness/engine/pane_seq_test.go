@@ -19,6 +19,7 @@ func noServer() SessionTypist {
 // A stop goes through at once while another write (a form answer, a
 // prompt) holds the pane, and that write sends nothing after it.
 func TestStopKeysDoNotWaitForThePane(t *testing.T) {
+	t.Parallel()
 	const id = "s_stopnowabc"
 	writing, release, err := panelock.Acquire(context.Background(), id)
 	if err != nil {
@@ -47,6 +48,7 @@ func TestStopKeysDoNotWaitForThePane(t *testing.T) {
 // form answer waiting for the pane comes after the Enter, not between the
 // paste and the Enter. Its own typist calls do not wait for it.
 func TestEngineSequenceHoldsThePaneThroughEnter(t *testing.T) {
+	t.Parallel()
 	e := &Engine{}
 	s := &sess{id: "s_seqholdabc"}
 	ctx, release, err := e.paneSeq(context.Background(), s)

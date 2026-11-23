@@ -97,6 +97,7 @@ func TestFilesInAdditionalWorkspaceFoldersCompleteByAbsolutePath(t *testing.T) {
 // no escapes. A path no form can hold is not offered. A harness that
 // declares nothing gets bare paths as before.
 func TestAMentionIsWrittenSoTheHarnessReadsThatPath(t *testing.T) {
+	t.Parallel()
 	omp := &spec.Mentions{Quotes: []string{`"`, "'"}, BareStops: "@", BareLeading: "`\"'([{<", BareTrailing: ")]}>.,;:!?\"'`"}
 	for path, want := range map[string]string{
 		"docs/plain.txt":        "docs/plain.txt",
@@ -134,6 +135,7 @@ func TestAMentionIsWrittenSoTheHarnessReadsThatPath(t *testing.T) {
 // own folder and an added folder's files never appeared. Each folder keeps
 // a share, and room a small folder leaves goes to the others.
 func TestALargeFolderDoesNotPushAnotherFoldersFilesOut(t *testing.T) {
+	t.Parallel()
 	list := func(prefix string, n int) []harness.Completion {
 		out := make([]harness.Completion, n)
 		for i := range out {

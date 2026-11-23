@@ -12,6 +12,7 @@ import (
 // Changes and Ports refresh on their period only while a chat has the
 // session open; otherwise rarely.
 func TestBuiltinsBackOffWhileUnwatched(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := &sess{ctx: ctx, subs: map[harness.Subscriber]*subQueue{}}

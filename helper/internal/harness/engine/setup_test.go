@@ -37,6 +37,7 @@ actions:
 // The "Not set up" section lists the providers without models, once each,
 // with the action that signs in.
 func TestPickerSetupSection(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakesetup01"
 	e := New(Config{
 		Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakesetup", Managed: true, Cwd: t.TempDir(), Command: []string{"fakesetup"}}},
@@ -62,6 +63,7 @@ func TestPickerSetupSection(t *testing.T) {
 
 // Only a picker's setup action drops the session's cached sources.
 func TestSetsUp(t *testing.T) {
+	t.Parallel()
 	screens := map[string]spec.Screen{"model": {Setup: &spec.PickerSetup{Action: "login"}}, "other": {}}
 	if !setsUp(screens, "login") || setsUp(screens, "use") {
 		t.Fatal("setsUp")

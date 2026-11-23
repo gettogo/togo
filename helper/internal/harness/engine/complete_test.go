@@ -73,6 +73,7 @@ func cmdEngine(t *testing.T, id string) (*Engine, string) {
 
 // The / menu says how each command runs, with a choice's values in place.
 func TestCompleteCommandKinds(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakecmd001"
 	e, _ := cmdEngine(t, id)
 	res, err := e.Complete(context.Background(), harness.CompleteRequest{Session: id, Kind: harness.CompleteCommand})
@@ -109,6 +110,7 @@ func TestCompleteCommandKinds(t *testing.T) {
 // A picker whose pick restarts the agent says so; a settings field whose
 // action asks first carries the question.
 func TestScreenSelectConfirm(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakecmd002"
 	e, _ := cmdEngine(t, id)
 	ctx := context.Background()
@@ -134,6 +136,7 @@ func TestScreenSelectConfirm(t *testing.T) {
 // (OpenCode's POST /session/{id}/command), not a prompt; other text is a
 // prompt.
 func TestSendSlashLineRunsTheCommand(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakecmd003"
 	e, home := cmdEngine(t, id)
 	ctx := context.Background()
@@ -157,6 +160,7 @@ func TestSendSlashLineRunsTheCommand(t *testing.T) {
 }
 
 func TestSlashCommand(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"/init": "init|", " /review  pr 12 ": "review|pr 12", "/": "", "hello": "", "/a/b": "", "/x\ny": ""} {
 		name, args, ok := slashCommand(in)
 		got := ""

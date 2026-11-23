@@ -53,6 +53,7 @@ func askEngine(t *testing.T, id string, ap *askApprovals) (*Engine, *sess) {
 }
 
 func TestClaudeQuestionHookGetsEveryAnswer(t *testing.T) {
+	t.Parallel()
 	ap := &askApprovals{hookWaits: true}
 	e, s := askEngine(t, "s_claudeask1", ap)
 	res, err := e.answerClaudeQuestion(context.Background(), s, "toolu_1",
@@ -67,6 +68,7 @@ func TestClaudeQuestionHookGetsEveryAnswer(t *testing.T) {
 }
 
 func TestClaudeQuestionFallsBackToKeys(t *testing.T) {
+	t.Parallel()
 	ap := &askApprovals{}
 	e, s := askEngine(t, "s_claudeask2", ap)
 	res, err := e.answerClaudeQuestion(context.Background(), s, "toolu_1",
@@ -87,6 +89,7 @@ func TestClaudeQuestionFallsBackToKeys(t *testing.T) {
 }
 
 func TestClaudeQuestionNeedsEveryQuestionAndOneSingleAnswer(t *testing.T) {
+	t.Parallel()
 	e, s := askEngine(t, "s_claudeask3", &askApprovals{hookWaits: true})
 	for _, a := range []map[string][]string{
 		{"q1": {"opt1"}},
@@ -99,6 +102,7 @@ func TestClaudeQuestionNeedsEveryQuestionAndOneSingleAnswer(t *testing.T) {
 }
 
 func TestAnswersMayHoldNewlines(t *testing.T) {
+	t.Parallel()
 	raw := map[string]json.RawMessage{"answers": json.RawMessage(`{"q1":["two\nlines\tok"]}`)}
 	if _, err := checkArgs(raw); err != nil {
 		t.Fatalf("answers with a newline refused: %v", err)
@@ -112,6 +116,7 @@ func TestAnswersMayHoldNewlines(t *testing.T) {
 // its question item takes no typed words, so the answer goes to the prompt
 // the watcher found on screen, by its keys.
 func TestPlanQuestionAnswersThroughTheScreenPrompt(t *testing.T) {
+	t.Parallel()
 	const id = "s_plan01"
 	plan := wire.Approval{RequestID: "rq_plan", Title: "Would you like to proceed?", CreatedAt: time.Unix(4, 0),
 		Options: []wire.Option{{N: 1, Label: "Yes, and auto-accept edits"}, {N: 2, Label: "Yes, and manually approve edits"}, {N: 3, Label: "No, keep planning"}}}

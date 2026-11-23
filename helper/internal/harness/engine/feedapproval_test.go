@@ -92,6 +92,7 @@ func (a *actCalls) list() []harness.ActionRequest {
 // approval once, Approve and Deny only, titled with its prompt; Approve from
 // the phone answers the question "once" through the adapter.
 func TestPermissionIsOfferedAsAnApprovalAndApproveAnswersOnce(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm01"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -131,6 +132,7 @@ func TestPermissionIsOfferedAsAnApprovalAndApproveAnswersOnce(t *testing.T) {
 
 // Deny from the phone rejects the permission.
 func TestPermissionDenyFromThePhoneRejects(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm02"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -157,6 +159,7 @@ func TestPermissionDenyFromThePhoneRejects(t *testing.T) {
 // Answered in the app or at the terminal, the offered approval closes, so the
 // Lock Screen and the Watch let go of it; nothing is answered twice.
 func TestPermissionAnsweredElsewhereClosesItsApproval(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm03"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -187,6 +190,7 @@ func TestPermissionAnsweredElsewhereClosesItsApproval(t *testing.T) {
 // phone cannot answer with nothing to pick (the push still says the agent
 // waits), an answered one never, and nothing without ask approvals.
 func TestEveryOpenQuestionIsOffered(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm04"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -234,6 +238,7 @@ func TestEveryOpenQuestionIsOffered(t *testing.T) {
 // A batch, a multi-select and a long list are offered with nothing to pick:
 // the Lock Screen says to open Togo, where the card answers them.
 func TestBatchesAndMultiSelectsAreOfferedWithoutChoices(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm08"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -298,6 +303,7 @@ func TestOpenQuestionIsANeedsRowUntilAnswered(t *testing.T) {
 // over: the offered ask closes, the question links to the screen request,
 // and the question's row stays the only one.
 func TestScreenPromptTakesOverAnOfferedQuestion(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm10"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -340,6 +346,7 @@ func TestScreenPromptTakesOverAnOfferedQuestion(t *testing.T) {
 // An offered ask that expires while the agent still waits is offered
 // again, so the session never drops out of needs-you.
 func TestExpiredOfferIsRenewed(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm11"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -375,6 +382,7 @@ func ptrStr(s string) *string { return &s }
 // The offered approval belongs to its question, even with a prompt longer
 // than an approval title, and adds no second Needs row.
 func TestOfferedApprovalIsItsQuestionsNotASecondNeed(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm06"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -411,6 +419,7 @@ func TestOfferedApprovalIsItsQuestionsNotASecondNeed(t *testing.T) {
 // request, so the empty offer closes when one opens, is not opened while
 // one is pending, and comes back once the screen prompt is gone.
 func TestEmptyOfferYieldsToAScreenPrompt(t *testing.T) {
+	t.Parallel()
 	const id = "s_perm12"
 	ap := &askingApprovals{}
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
@@ -454,6 +463,7 @@ func TestEmptyOfferYieldsToAScreenPrompt(t *testing.T) {
 // that are not a yes and a no, is offered plain: its words, no roles, so
 // no surface draws a Yes that would pick one of them.
 func TestOnlyBinaryQuestionsAreOfferedAsApproveDeny(t *testing.T) {
+	t.Parallel()
 	q := func(labels ...string) harness.Item {
 		var opts []harness.Choice
 		for _, l := range labels {

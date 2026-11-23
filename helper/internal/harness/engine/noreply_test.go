@@ -25,6 +25,7 @@ func noticesIn(e *Engine, id string) []harness.Item {
 // nor an error reached the chat. The user is told the turn ended without
 // one instead of looking at their prompt and nothing else.
 func TestTurnWithoutReplySaysSo(t *testing.T) {
+	t.Parallel()
 	const id = "s_noreply001"
 	var status atomic.Value
 	status.Store("idle")

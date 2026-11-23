@@ -10,6 +10,7 @@ import (
 // prompts in the scrollback as "❯ text". The empty row must win, or every
 // later send finds "uncleared text" and types nothing.
 func TestInputLineToleratesUnicodeSpaces(t *testing.T) {
+	t.Parallel()
 	a, err := compileAdapter(harness.AdapterFiles()["claude"], "2.1.319")
 	if err != nil {
 		t.Fatal(err)

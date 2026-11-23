@@ -38,6 +38,7 @@ func shown(items []harness.Item) int {
 // Earlier had to be tapped again and again. A page is a page of what the
 // chat shows; the steps between come with it.
 func TestAHistoryPageCountsWhatTheChatShows(t *testing.T) {
+	t.Parallel()
 	l := busyLog(30, 19) // 600 items, 30 of them shown
 	page, more := l.Before("s", 1<<40, 10)
 	if got := shown(page); got != 10 || !more {
@@ -69,6 +70,7 @@ func TestAHistoryPageCountsWhatTheChatShows(t *testing.T) {
 // Steps that come after the last message (a subagent still working) belong
 // to the newest page; they do not use up its count.
 func TestTrailingSubagentStepsDoNotEmptyThePage(t *testing.T) {
+	t.Parallel()
 	l := busyLog(5, 0)
 	var steps []harness.Item
 	for c := 0; c < 400; c++ {
@@ -82,6 +84,7 @@ func TestTrailingSubagentStepsDoNotEmptyThePage(t *testing.T) {
 }
 
 func TestOpenCountsWhatTheChatShows(t *testing.T) {
+	t.Parallel()
 	if got := pageStart(busyLog(30, 19).get("s").items, 10); got != 400 {
 		t.Fatalf("pageStart = %d, want 400", got)
 	}
@@ -93,6 +96,7 @@ func TestOpenCountsWhatTheChatShows(t *testing.T) {
 // dropped the whole conversation. What the chat shows is kept first; the
 // newest subagent steps fill what room is left.
 func TestThePageSizeLimitKeepsTheConversationFirst(t *testing.T) {
+	t.Parallel()
 	var items []harness.Item
 	for m := 0; m < 40; m++ {
 		items = append(items, harness.Item{ID: fmt.Sprintf("m%d", m), Seq: int64(m + 1), Kind: harness.KindAssistant,

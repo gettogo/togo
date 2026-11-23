@@ -89,6 +89,7 @@ func TestSubagentsAndJobsEndWhenTheAgentExits(t *testing.T) {
 // job alone (a dev server lasts as long as the session), no once the agent
 // has finished or the session's own agent is gone.
 func TestAgentsRunningCountsAgentsNotJobs(t *testing.T) {
+	t.Parallel()
 	id := "s_agentsrun1"
 	var status atomic.Value
 	status.Store("working")

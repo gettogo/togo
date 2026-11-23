@@ -10,6 +10,7 @@ import (
 // The @ menu never offers the litter an OS leaves in a folder, and lists the
 // rest shortest path first, alphabetically within a length.
 func TestCompleteFilesHidesJunkAndOrdersStably(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{".DS_Store", "._Makefile", "Thumbs.db", "desktop.ini", "Makefile", "LICENSE", "README", "NOTICE", "web/.DS_Store", "web/LICENSE"} {
 		p := filepath.Join(dir, name)
@@ -37,6 +38,7 @@ func TestCompleteFilesHidesJunkAndOrdersStably(t *testing.T) {
 }
 
 func TestIsJunk(t *testing.T) {
+	t.Parallel()
 	for name, junk := range map[string]bool{".DS_Store": true, "._x.go": true, "Thumbs.db": true, ".gitignore": false, "Makefile": false} {
 		if isJunk(name) != junk {
 			t.Errorf("isJunk(%q) = %v", name, !junk)

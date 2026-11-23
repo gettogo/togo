@@ -19,6 +19,7 @@ import (
 // the replay starts the chat over where the store moves, keeps only the
 // conversation it moved to, and a later move still starts over.
 func TestHookStoreSpanningAMoveRestoresOnlyTheLastConversation(t *testing.T) {
+	t.Parallel()
 	const id = "s_hookmove01"
 	home, togoHome := t.TempDir(), t.TempDir()
 	ctx := context.Background()

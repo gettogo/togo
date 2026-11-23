@@ -13,6 +13,7 @@ import (
 // would take it, but nothing is typed. Read as typed text it could not be
 // cleared, and every send was refused with "input line already holds text".
 func TestADimSuggestionIsNotTypedText(t *testing.T) {
+	t.Parallel()
 	a, err := compileAdapter(harness.AdapterFiles()["claude"], "test")
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +35,7 @@ func TestADimSuggestionIsNotTypedText(t *testing.T) {
 }
 
 func TestDimTextRules(t *testing.T) {
+	t.Parallel()
 	a, err := compileAdapter(harness.AdapterFiles()["claude"], "test")
 	if err != nil {
 		t.Fatal(err)

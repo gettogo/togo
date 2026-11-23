@@ -53,6 +53,7 @@ func (p *readyPane) Screen(context.Context, string) (string, error) {
 // restarted the terminal, the prompt was typed while it started, and
 // nothing arrived. A prompt is typed once the composer shows.
 func TestPromptWaitsForTheComposer(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakereadyy"
 	home := t.TempDir()
 	pane := &readyPane{}

@@ -29,6 +29,7 @@ func replayOf(recs []harness.Record) harness.Record {
 // update) has its turn ended once the files are read, and comes back
 // idle when relaunched.
 func TestExitBeforeTheSessionIsServed(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"omp", "copilot"} {
 		t.Run(name, func(t *testing.T) {
 			c := caseNamed(t, name)
@@ -56,6 +57,7 @@ func TestExitBeforeTheSessionIsServed(t *testing.T) {
 // exit: the turn its files show running began before the agent's process
 // did, so it cannot run in it, and it ends.
 func TestTurnOlderThanTheAgentProcessEnds(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "omp")
 	id := "s_exitprocom"
 	var status atomic.Value
@@ -74,6 +76,7 @@ func TestTurnOlderThanTheAgentProcessEnds(t *testing.T) {
 // The check stands aside once a live record came after the process
 // started: the turn may be the new run's own.
 func TestProcessCheckTrustsLiveRecords(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "omp")
 	id := "s_exitprocli"
 	var status atomic.Value
@@ -95,6 +98,7 @@ func TestProcessCheckTrustsLiveRecords(t *testing.T) {
 // turn, tool calls with no new prompt) reads working, with its tools
 // running.
 func TestSameTurnGoesOnAfterTheRelaunch(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "copilot")
 	id := "s_exitsameco"
 	var status atomic.Value
@@ -135,6 +139,7 @@ func TestSameTurnGoesOnAfterTheRelaunch(t *testing.T) {
 // turn-1, turn-2) reuses an id the exit ended: the relaunched agent's live
 // item of that id runs.
 func TestReusedIDRunsAfterTheRelaunch(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "copilot")
 	id := "s_exitreuseo"
 	var status atomic.Value
@@ -161,6 +166,7 @@ func TestReusedIDRunsAfterTheRelaunch(t *testing.T) {
 // The fence stands aside while the chat shows another conversation: ids
 // there are the other conversation's.
 func TestFenceIsTheConversations(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "copilot")
 	var status atomic.Value
 	status.Store("idle")
@@ -183,6 +189,7 @@ func TestFenceIsTheConversations(t *testing.T) {
 
 // An end the agent wrote without a time of its own still ends the turn.
 func TestUndatedTurnEndStands(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "copilot")
 	var status atomic.Value
 	status.Store(wire.StatusEnded)
@@ -201,6 +208,7 @@ func TestUndatedTurnEndStands(t *testing.T) {
 // the reply's records reach the helper after the exit. The turn ends ok
 // and gets one "finished" push.
 func TestLateTurnEndGetsOneFinishedPush(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "kimi")
 	var status atomic.Value
 	status.Store("working")
@@ -221,6 +229,7 @@ func TestLateTurnEndGetsOneFinishedPush(t *testing.T) {
 
 // A kept fence too large to be one is not read.
 func TestOversizedFenceIsDropped(t *testing.T) {
+	t.Parallel()
 	togo := t.TempDir()
 	var logged atomic.Int32
 	e := New(Config{TogoHome: togo, Log: &Log{}, Logf: func(string, ...any) { logged.Add(1) }})

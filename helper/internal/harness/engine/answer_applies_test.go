@@ -81,6 +81,7 @@ func answerForm(t *testing.T, e *Engine, id, target, answers string) harness.Act
 // empty answer, so those answers are left out, a list's included, and a
 // question that depends on one left out goes with it.
 func TestAnswersOfQuestionsThatDoNotApplyAreNotSent(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeform01"
 	e, sent := formEngine(t, id, conditional)
 	res := answerForm(t, e, id, conditional.ID, `{"notify!":["false"],"channel":["mail"],"targets[]":["ios"],"mac_note":["signed"],
@@ -95,6 +96,7 @@ func TestAnswersOfQuestionsThatDoNotApplyAreNotSent(t *testing.T) {
 
 // The other way round every dependent question applies and is sent.
 func TestAnswersOfQuestionsThatApplyAreSent(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeform02"
 	e, sent := formEngine(t, id, conditional)
 	answerForm(t, e, id, conditional.ID, `{"notify!":["true"],"channel":["chat"],"targets[]":["ios","mac"],"mac_note":["signed"],
@@ -106,6 +108,7 @@ func TestAnswersOfQuestionsThatApplyAreSent(t *testing.T) {
 
 // A question item without conditions is answered exactly as it was.
 func TestAnswersWithoutConditionsAreUntouched(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeform03"
 	plain := harness.Item{ID: "frm_2~ses_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
 		{ID: "a", Prompt: "A", AllowText: true}, {ID: "b[]", Prompt: "B", Multi: true}}}}
@@ -119,6 +122,7 @@ func TestAnswersWithoutConditionsAreUntouched(t *testing.T) {
 // An optional number or yes/no left empty is not an answer: it is neither
 // sent as false nor a reason to refuse the whole reply.
 func TestFormFilterLeavesEmptyAnswersOut(t *testing.T) {
+	t.Parallel()
 	got, err := formFilter(map[string]any{"n#": []any{""}, "m#": []any{" "}, "ok!": []any{""}, "yes!": []any{"true"}, "no!": []any{"false"},
 		"text": []any{""}, "list[]": []any{}, "k#": []any{"3"}})
 	if err != nil {
@@ -136,6 +140,7 @@ func TestFormFilterLeavesEmptyAnswersOut(t *testing.T) {
 // that long); one more answer than the app can show is refused, and no
 // other arg may grow past the usual bound.
 func TestAnswerActionTakesSixtyFourAnswers(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeform04"
 	item := harness.Item{ID: "frm_3~ses_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{}}
 	answers, want := map[string][]string{}, map[string]string{}

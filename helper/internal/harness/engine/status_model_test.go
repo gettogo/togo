@@ -14,6 +14,7 @@ import (
 // chip still read glm-5.3-flash, because the old model was taken for one a
 // status line had named.
 func TestStatusModelFollowsAStateSwitch(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakestat01"
 	home := t.TempDir()
 	pane := &seqPane{}

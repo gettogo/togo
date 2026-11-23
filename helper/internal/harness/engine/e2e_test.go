@@ -353,6 +353,7 @@ func TestVersionGateDegradesToTerminal(t *testing.T) {
 }
 
 func TestOverridesAndBadAdapters(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	override := strings.Replace(fakeAdapter, "name: Fake", "name: Fake Override", 1)
 	_ = os.WriteFile(filepath.Join(dir, "fake.yaml"), []byte(override), 0o600)

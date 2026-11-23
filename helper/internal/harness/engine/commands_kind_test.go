@@ -102,6 +102,7 @@ var commandTable = map[string]map[string]cmdWant{
 // Every command of every non-Claude adapter runs the way A3 §1.4 says,
 // and every adapter file still compiles as the engine loads it.
 func TestCommandKindsPerAdapter(t *testing.T) {
+	t.Parallel()
 	files := harness.AdapterFiles()
 	for name, want := range commandTable {
 		b, ok := files[name]
@@ -139,6 +140,7 @@ func TestCommandKindsPerAdapter(t *testing.T) {
 // action, a command's action, or both; and every screen a command or the
 // status block names still exists.
 func TestCompactIsInline(t *testing.T) {
+	t.Parallel()
 	files := harness.AdapterFiles()
 	names := make([]string, 0, len(files))
 	for n := range files {

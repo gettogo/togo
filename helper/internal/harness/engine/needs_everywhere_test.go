@@ -64,6 +64,7 @@ func logItem(e *Engine, id, item string) (harness.Item, bool) { return e.log.Get
 // C3: approvals the screen detector raises show in the chat of an adapter
 // that declares no needs capability, and describe says the chat shows them.
 func TestApprovalsShowForEveryAdapter(t *testing.T) {
+	t.Parallel()
 	const id = "s_needsall01"
 	ap := &fakeApprovals{pending: []wire.Approval{bashAsk}}
 	e, _ := plainEngine(t, id, ap)
@@ -75,6 +76,7 @@ func TestApprovalsShowForEveryAdapter(t *testing.T) {
 }
 
 func TestQuestionWithoutAnswerActionIsReadOnly(t *testing.T) {
+	t.Parallel()
 	const id = "s_needsall02"
 	e, _ := plainEngine(t, id, nil)
 	deliver(id, map[string]any{"items": []harness.Item{pickColor}})
@@ -88,6 +90,7 @@ func TestQuestionWithoutAnswerActionIsReadOnly(t *testing.T) {
 // H7: the approval that is a question's prompt belongs to the question,
 // whichever arrives first.
 func TestQuestionOwnsItsApproval(t *testing.T) {
+	t.Parallel()
 	const id = "s_needsall03"
 	ap := &fakeApprovals{}
 	e, s := plainEngine(t, id, ap)
@@ -121,6 +124,7 @@ func TestQuestionOwnsItsApproval(t *testing.T) {
 }
 
 func TestStatusScreenListedOnlyWithAStatusBlock(t *testing.T) {
+	t.Parallel()
 	const id = "s_needsall05"
 	e, _ := plainEngine(t, id, nil)
 	listed := func() bool {
@@ -135,6 +139,7 @@ func TestStatusScreenListedOnlyWithAStatusBlock(t *testing.T) {
 }
 
 func TestStopNeverRunsForAnUnknownTarget(t *testing.T) {
+	t.Parallel()
 	const id = "s_needsall06"
 	e, _ := plainEngine(t, id, nil)
 	res, err := e.Act(context.Background(), harness.ActionRequest{Session: id, Action: harness.ActionStop, Target: "msg_123"})

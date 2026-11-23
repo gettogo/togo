@@ -37,6 +37,7 @@ modes:
 // written in the adapter. Modes come from the source when it answers, and
 // from the written choices when it does not.
 func TestModeChoicesComeFromTheSource(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakemodes01"
 	bin, home := t.TempDir(), t.TempDir()
 	script := "#!/bin/sh\ncat agents.json\n"

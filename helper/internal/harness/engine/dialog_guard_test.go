@@ -39,6 +39,7 @@ const updateDialog = `
 // confirmed the update. Nothing is typed while a dialog shows; the chat
 // says why, and the phone is told once.
 func TestTypingWaitsOutDialogs(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakesend02"
 	pane := &dialogPane{}
 	pane.set(updateDialog)

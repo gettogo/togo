@@ -158,6 +158,7 @@ func TestDeadTurnStaysEndedOverAHelperRestart(t *testing.T) {
 // mapper closes the open turn when the pane goes idle. An exit at work
 // must end that turn interrupted, not as a turn that finished.
 func TestAiderKilledTurnEndsInterrupted(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("../adapters/aider/testdata/chat.history.md")
 	if err != nil {
 		t.Fatal(err)
@@ -213,6 +214,7 @@ func (a *approvalsSpy) AgentExited(context.Context, string, time.Time) { a.exite
 // withdraws them from the phone; the store is called away from the
 // session's lock.
 func TestExitClosesTheAgentsApprovals(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "copilot")
 	id := "s_exitappr01"
 	var status atomic.Value
@@ -237,6 +239,7 @@ func TestExitClosesTheAgentsApprovals(t *testing.T) {
 // job died. A helper restart reading that log again must not show the job
 // running.
 func TestKilledJobStaysEndedOverAHelperRestart(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "kimi")
 	id := "s_exitjobkim"
 	togo := t.TempDir()
