@@ -65,6 +65,7 @@ func queue(t *testing.T, e *Engine, id, text string) string {
 // A cancel that arrives while its prompt is being typed is told the prompt
 // was sent; one that arrives first keeps it from being typed.
 func TestCancelDuringDrainIsNotApplied(t *testing.T) {
+	t.Parallel()
 	const id = "s_queuecan01"
 	var status atomic.Value
 	status.Store("working")
@@ -94,6 +95,7 @@ func TestCancelDuringDrainIsNotApplied(t *testing.T) {
 // mapper record flips working), and a prompt sent while others wait goes
 // behind them.
 func TestQueueDrainsOnHubIdleAndKeepsOrder(t *testing.T) {
+	t.Parallel()
 	const id = "s_queuehub01"
 	var status atomic.Value
 	status.Store("working")
@@ -114,6 +116,7 @@ func TestQueueDrainsOnHubIdleAndKeepsOrder(t *testing.T) {
 // An interrupt is sent at once even while another write holds the typing
 // lock.
 func TestInterruptSkipsTheTypingLock(t *testing.T) {
+	t.Parallel()
 	const id = "s_queueint01"
 	var status atomic.Value
 	status.Store("idle")
@@ -164,6 +167,7 @@ func TestWorkingClearsWhenTheHubGoesIdle(t *testing.T) {
 // A prompt taken back is resent withdrawn, so open chats drop it and a
 // reopened chat never shows it as still queued.
 func TestTakenBackPromptIsWithdrawn(t *testing.T) {
+	t.Parallel()
 	const id = "s_queuewdr01"
 	var status atomic.Value
 	status.Store("working")

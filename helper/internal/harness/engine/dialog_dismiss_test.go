@@ -31,6 +31,7 @@ const clineSplash = `
 `
 
 func TestTypingDismissesLinkSplashWithoutEnter(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakesend03"
 	pane := &splashPane{}
 	pane.set(clineSplash)
@@ -64,6 +65,7 @@ func TestTypingDismissesLinkSplashWithoutEnter(t *testing.T) {
 }
 
 func TestSafeDismissRefusesEnter(t *testing.T) {
+	t.Parallel()
 	if safeDismiss([]string{"Enter"}) || safeDismiss(nil) || safeDismiss([]string{"Escape", "Enter"}) || !safeDismiss([]string{"Escape"}) {
 		t.Fatal("safeDismiss wrong")
 	}

@@ -11,6 +11,7 @@ import (
 // sorted order. A write changes one value and keeps the user's layout:
 // key order, numbers as written, "<" and "&" unescaped.
 func TestSetJSONKeyKeepsTheFilesLayout(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "settings.json")
 	orig := `{
   "security": {

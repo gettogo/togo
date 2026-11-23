@@ -16,6 +16,7 @@ import (
 // question on screen a send that must go now is refused with the reason,
 // a queued send waits, and nothing is typed until the question is gone.
 func TestSendNeverTypesIntoAQuestion(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakeblock1"
 	b, err := os.ReadFile("../../detect/testdata/aider/real-openrouter-reask-47col.txt")
 	if err != nil {

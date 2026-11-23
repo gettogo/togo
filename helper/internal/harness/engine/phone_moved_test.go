@@ -11,6 +11,7 @@ import (
 // can arrive after typing returned); a prompt already recorded, one sent
 // long ago and one noted after the start-over are not.
 func TestStartOverCarriesOnlyPromptsStillOnTheirWay(t *testing.T) {
+	t.Parallel()
 	const id = "s_phonemoved1"
 	e, _ := newRecordEngine(t, id)
 	s := sessOf(e, id)
@@ -55,6 +56,7 @@ func TestStartOverCarriesOnlyPromptsStillOnTheirWay(t *testing.T) {
 // made after the send began; the same words typed earlier at the desk are
 // the desk's, and a record with no time is not taken.
 func TestMovedPromptMatchesOnlyARecordMadeAfterTheSendBegan(t *testing.T) {
+	t.Parallel()
 	const id = "s_phonemoved2"
 	e, _ := newRecordEngine(t, id)
 	s := sessOf(e, id)

@@ -164,7 +164,8 @@ func deadTurnEngine(t *testing.T, c deadTurnCase, id string, status *atomic.Valu
 func deadTurnEngineWith(t *testing.T, c deadTurnCase, id string, status *atomic.Value, opts ...func(*Config)) (*Engine, *sess) {
 	t.Helper()
 	agent := "exit" + c.name
-	if _, done := deadTurnAdapters.LoadOrStore(agent, true); !done {
+	once, _ := deadTurnAdapters.LoadOrStore(agent, new(sync.Once))
+	once.(*sync.Once).Do(func() {
 		harness.RegisterAdapterFile(agent, []byte(`
 adapter: `+agent+`
 name: Exit `+c.name+`
@@ -174,7 +175,7 @@ capabilities: [chat, agents, background]
 feeds:
   events: { hook: { events: [Event] }, mapper: `+c.mapper+`, stability: documented }
 `))
-	}
+	})
 	e := statusEngine(t, id, &seqPane{mode: "a"}, status, func(cfg *Config) {
 		cwd := cfg.Home
 		if c.cwd != "" {
@@ -193,7 +194,8 @@ feeds:
 	return e, s
 }
 
-// deadTurnAdapters are the test adapters registered so far.
+// deadTurnAdapters holds one sync.Once per test adapter, so tests that run in
+// parallel register an adapter once and none starts before it is registered.
 var deadTurnAdapters sync.Map
 
 func feedRecords(s *sess, mapper string, recs []harness.Record) {
@@ -268,8 +270,10 @@ func sessWorking(s *sess) string {
 // runs. Every adapter family is checked with a recorded session of its
 // real agent.
 func TestRelaunchEndsTheDeadTurn(t *testing.T) {
+	t.Parallel()
 	for i, c := range deadTurnCases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			id := "s_deadturn" + string(rune('a'+i)) + "1"
 			var status atomic.Value
 			status.Store("working")

@@ -39,6 +39,7 @@ func TestSendPastesEachImagePathThenTheText(t *testing.T) {
 // The agent's record of a prompt sent with pictures takes the phone item's
 // place even though it holds placeholders and paths.
 func TestAgentRecordOfAnImagePromptMatchesThePhoneItem(t *testing.T) {
+	t.Parallel()
 	images := []harness.ImageRef{{Path: "/u/one.png", MediaType: "image/png"}}
 	got := withoutImages("[Image #1] /u/one.png  what changed?", images)
 	if got != "what changed?" {

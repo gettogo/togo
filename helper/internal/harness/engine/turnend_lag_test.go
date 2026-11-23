@@ -13,6 +13,7 @@ import (
 // When the feed itself said the turn ended, working clears at once instead
 // of waiting 6-10 s for the hub (Stop, the queue and the pill act on it).
 func TestWorkingClearsWhenTheFeedEndsTheTurn(t *testing.T) {
+	t.Parallel()
 	const id = "s_turnlag001"
 	var status atomic.Value
 	status.Store("working")

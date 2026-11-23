@@ -11,6 +11,7 @@ import (
 // A feed that failed three times took the chat away; when it delivers a
 // record again the chat comes back, without waiting for a new session.
 func TestCapabilitiesReturnWhenTheFeedDeliversAgain(t *testing.T) {
+	t.Parallel()
 	id := "s_recover0001"
 	var status atomic.Value
 	status.Store("working")

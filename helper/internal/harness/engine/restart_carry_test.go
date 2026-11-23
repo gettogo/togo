@@ -15,6 +15,7 @@ import (
 // (and the suite) saw no more items. Its subscribers now carry over: they
 // get a reset (reopen for a fresh mission) and the items that follow.
 func TestOpenChatSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakecarry1"
 	home := t.TempDir()
 	pane := &seqPane{}

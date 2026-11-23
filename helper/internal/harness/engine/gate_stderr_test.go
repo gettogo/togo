@@ -26,6 +26,7 @@ actions:
 // A harness that prints its version on stderr (pi without a terminal)
 // passes the gate when its file says stderr: merge.
 func TestGateReadsStderrWhenAsked(t *testing.T) {
+	t.Parallel()
 	const id = "s_errver0001"
 	bin, home := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "errver"), []byte("#!/bin/sh\necho 0.73.1 >&2\n"), 0o755); err != nil {

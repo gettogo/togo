@@ -34,6 +34,7 @@ func turnEngine(id string, hook bool, working string, status string) *Engine {
 // agent's own event stream reports running is vouched for, whatever the
 // pane says; a hook-fed turn, an ended one, or a gone agent is not.
 func TestTurnRunningVouchesOnlyForStreamFedTurns(t *testing.T) {
+	t.Parallel()
 	const id = "s_turnrun001"
 	for _, c := range []struct {
 		name            string

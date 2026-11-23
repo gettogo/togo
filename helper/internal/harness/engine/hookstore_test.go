@@ -58,6 +58,7 @@ func itemView(items []harness.Item) []string {
 // written at once, each restored from its own file, nothing announced
 // again, and the file gone with its session.
 func TestHookChatSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	ids := []string{"s_hookkeep01", "s_hookkeep02"}
 	home, togoHome := t.TempDir(), t.TempDir()
 	ctx := context.Background()
@@ -149,6 +150,7 @@ func indexOf(t *testing.T, l hookLine) int {
 }
 
 func TestHookStoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := hookStorePath(t.TempDir(), "s_store01")
 	h := &hookStore{path: path}
 	for i := range 5 {
@@ -171,6 +173,7 @@ func TestHookStoreRoundTrip(t *testing.T) {
 
 // A line torn by a crash is cut; what follows it is read.
 func TestHookStoreTornLine(t *testing.T) {
+	t.Parallel()
 	path := hookStorePath(t.TempDir(), "s_store02")
 	h := &hookStore{path: path}
 	for i := range 3 {
@@ -200,6 +203,7 @@ func TestHookStoreTornLine(t *testing.T) {
 
 // A file of a newer format, or not one of ours, is ignored and replaced.
 func TestHookStoreOtherFormats(t *testing.T) {
+	t.Parallel()
 	for name, head := range map[string]string{"newer": `{"togo_hooks":2}`, "garbage": `not json`, "empty": ``} {
 		path := hookStorePath(t.TempDir(), "s_store03")
 		_ = os.MkdirAll(filepath.Dir(path), 0o700)
@@ -219,6 +223,7 @@ func TestHookStoreOtherFormats(t *testing.T) {
 
 // Past either bound the oldest are cut, by count and by size.
 func TestHookStoreBounds(t *testing.T) {
+	t.Parallel()
 	path := hookStorePath(t.TempDir(), "s_store04")
 	h := &hookStore{path: path}
 	for i := range hookKeep + 1 {
@@ -256,6 +261,7 @@ func TestHookStoreBounds(t *testing.T) {
 // A file not written for longer than the age bound is dropped, at load
 // and by the sweep a new engine runs.
 func TestHookStoreAge(t *testing.T) {
+	t.Parallel()
 	togoHome := t.TempDir()
 	path := hookStorePath(togoHome, "s_store06")
 	h := &hookStore{path: path}
@@ -300,6 +306,7 @@ func TestHookStorePath(t *testing.T) {
 
 // The file is never read or written through a symbolic link.
 func TestHookStoreRefusesALink(t *testing.T) {
+	t.Parallel()
 	togoHome := t.TempDir()
 	path := hookStorePath(togoHome, "s_store09")
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)

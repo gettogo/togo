@@ -34,6 +34,7 @@ func claudeAnswering(s *sess, builtin string) {
 // watcher opens no approval of its own for it. Before the item and after
 // its answer, and for any other prompt, the watcher reports as before.
 func TestClaudeQuestionDialogIsTheQuestionItem(t *testing.T) {
+	t.Parallel()
 	const id = "s_dialog01"
 	e, s := questionEngine(t, id, &fakeApprovals{})
 	claudeAnswering(s, "claude_ask")
@@ -65,6 +66,7 @@ func TestClaudeQuestionDialogIsTheQuestionItem(t *testing.T) {
 // Only Claude Code's question tool is paired this way: an agent whose
 // dialogs are answered as screen prompts keeps them.
 func TestOtherAgentsDialogsStayScreenPrompts(t *testing.T) {
+	t.Parallel()
 	const id = "s_dialog02"
 	e, s := questionEngine(t, id, &fakeApprovals{})
 	claudeAnswering(s, "screen_answer")
@@ -80,6 +82,7 @@ func TestOtherAgentsDialogsStayScreenPrompts(t *testing.T) {
 // the item was linked to that screen request. A later step unlinks it:
 // the caller closes the request, and the item is offered on its own.
 func TestPairedStepUnlinksAnEarlierScreenRequest(t *testing.T) {
+	t.Parallel()
 	const id = "s_dialog03"
 	ap := &fakeApprovals{pending: []wire.Approval{{RequestID: "rq_step1", Source: wire.SourceScreen,
 		Title: "Which colour do you prefer?", Options: []wire.Option{{N: 1, Label: "Red"}, {N: 2, Label: "Blue"}}}}}

@@ -60,6 +60,7 @@ func histEvent(id, conv, item, text string) string {
 // conversation's past: when the chat learns which conversation it shows,
 // when it moves to another one, and after a restart.
 func TestConversationPastIsLoaded(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakehistaa"
 	home, togo := t.TempDir(), t.TempDir()
 	var hits atomic.Int64
@@ -138,6 +139,7 @@ func TestConversationPastIsLoaded(t *testing.T) {
 // After a helper restart nothing has happened yet on the stream: the
 // conversation the session showed before is loaded from what was saved.
 func TestConversationPastIsLoadedAfterAHelperRestart(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakehistbb"
 	home, togo := t.TempDir(), t.TempDir()
 	var hits atomic.Int64

@@ -40,6 +40,7 @@ actions:
 // applies to it, shows it (show_session, last: it may restart the agent), and the first prompt is sent to
 // it rather than typed into the agent's own choice.
 func TestSettingBeforeFirstPromptStartsTheSession(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakestart1"
 	bin, home := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "rec"), []byte("#!/bin/sh\necho \"$@\" >> rec.log\n"), 0o755); err != nil {

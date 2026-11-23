@@ -11,6 +11,7 @@ import (
 // adjustable thinking, and picking one was reported as sent while the
 // terminal refused it. The choices now come from the active model.
 func TestSettingChoicesFollowTheSource(t *testing.T) {
+	t.Parallel()
 	sc := spec.Screen{Fields: []spec.SettingField{{ID: "effort", Kind: "choice", Options: []string{"off", "low", "high"},
 		OptionsFrom: `first(.[] | select(.selector == $state.model)) | if .thinking == null then [] else ["off"] + .thinking + ["auto"] end`,
 		None:        "This model has no adjustable thinking level."}}}

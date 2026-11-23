@@ -20,6 +20,7 @@ func (*planMapper) State() map[string]string                          { return n
 // A todo call no mapper could read is logged once per session with the
 // adapter and the agent's version, and nothing the agent wrote.
 func TestUnrecognisedPlanLoggedOnce(t *testing.T) {
+	t.Parallel()
 	var logs []string
 	e := &Engine{cfg: Config{Logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }}}
 	s := &sess{e: e, ad: &adapter{Adapter: &spec.Adapter{Adapter: "omp"}}, version: "18.19.0"}

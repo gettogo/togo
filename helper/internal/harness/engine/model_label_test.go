@@ -76,6 +76,7 @@ func modelNotice(id, text string) harness.Item {
 // anthropic/claude-sonnet-5". Once the picker has listed the models, both
 // say the name it showed.
 func TestModelNamedAsThePickerShowsIt(t *testing.T) {
+	t.Parallel()
 	const id = "s_modellabel1"
 	e := labelEngine(t, id)
 	publish(t, e, id, nil, []harness.Op{{Op: harness.OpStatus, Status: &harness.StatusBlock{Model: "anthropic/claude-sonnet-5"}}})

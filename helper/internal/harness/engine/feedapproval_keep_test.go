@@ -34,6 +34,7 @@ func (k *keepingApprovals) keep(id string) func() bool {
 // the question is open, and not once it was answered anywhere, the agent
 // exited, the conversation moved, or the session was removed.
 func TestOfferedAskIsKeptOnlyWhileItsQuestionIsOpen(t *testing.T) {
+	t.Parallel()
 	ends := map[string]func(e *Engine, s *sess){
 		"answered at the desk": func(_ *Engine, s *sess) {
 			s.mu.Lock()

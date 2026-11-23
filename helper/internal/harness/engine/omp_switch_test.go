@@ -113,6 +113,7 @@ func switchTo(e *Engine, id, model string) (harness.ActionResult, error) {
 // Before omp's first turn there is no session record: the switch is
 // confirmed from the pane, and the model chip shows what omp now uses.
 func TestOmpSwitchConfirmedFromPaneBeforeFirstTurn(t *testing.T) {
+	t.Parallel()
 	const id = "s_ompswitch01"
 	p := &switchPane{known: map[string]bool{"anthropic/claude-haiku-4-5": true}}
 	e := newSwitchEngine(t, id, p)
@@ -128,6 +129,7 @@ func TestOmpSwitchConfirmedFromPaneBeforeFirstTurn(t *testing.T) {
 // A switch omp does not show fails and says so: never "sent", never
 // "waiting for omp".
 func TestOmpSwitchNotTakenFails(t *testing.T) {
+	t.Parallel()
 	const id = "s_ompswitch02"
 	p := &switchPane{known: map[string]bool{"anthropic/claude-haiku-4-5": true}}
 	e := newSwitchEngine(t, id, p)

@@ -10,6 +10,7 @@ import (
 // Every subject that leaves the helper passes the rules the app decodes
 // with, whatever the agent ran.
 func TestSendableSubjectAlwaysValidates(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"tab in a heredoc":  "cat > Makefile <<EOF\nall:\n\tgo build ./...\nEOF",
 		"carriage return":   "printf 'a\r\nb'",

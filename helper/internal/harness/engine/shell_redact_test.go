@@ -11,6 +11,7 @@ import (
 // Shell items carry the raw command and its output; both go through the
 // redactor like tool items do.
 func TestShellItemsAreRedacted(t *testing.T) {
+	t.Parallel()
 	s := &sess{e: &Engine{red: redact.Redactor{}}, anchors: map[string]*harness.Anchor{"sh1": nil}}
 	it := harness.Item{ID: "sh1", Kind: harness.KindShell, Shell: &harness.ShellBody{
 		Command: "export ANTHROPIC_AUTH_TOKEN=plainsecret1",

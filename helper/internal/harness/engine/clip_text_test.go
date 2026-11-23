@@ -10,6 +10,7 @@ import (
 // Text over the limit ends with a line saying it was cut; text under it is
 // left alone.
 func TestClipItemTextMarksTheCut(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("é", harness.MaxItemText)
 	got := clipItemText(long)
 	if len(got) > harness.MaxItemText || !strings.HasSuffix(got, textCutMarker) {

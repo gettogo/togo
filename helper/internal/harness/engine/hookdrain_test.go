@@ -18,6 +18,7 @@ import (
 // signal reaches (newSess): every queued hook is in the store once Drain
 // returns.
 func TestDrainedHooksAreStored(t *testing.T) {
+	t.Parallel()
 	const id = "s_hookdrain1"
 	home, togoHome := t.TempDir(), t.TempDir()
 	var notes atomic.Int32
@@ -27,6 +28,9 @@ func TestDrainedHooksAreStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A payload delivered before the feed subscribes is only kept, and the
+	// drain would find nothing queued.
+	waitFor(t, func() bool { return source.Hooks.Subscribed(id) })
 	s.mu.Lock() // the feed is busy: what is delivered now waits in its queue
 	for i := range 5 {
 		deliver(id, turnRecord(i, harness.StateOK))

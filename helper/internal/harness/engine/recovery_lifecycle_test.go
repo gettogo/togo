@@ -194,6 +194,7 @@ func TestRecoveredEndpointRelaunchReplacesOnlyItsServer(t *testing.T) {
 }
 
 func TestEndpointOperationsReleaseIdleLocks(t *testing.T) {
+	t.Parallel()
 	var ops endpointOperations
 	var wg sync.WaitGroup
 	for range 20 {

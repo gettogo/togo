@@ -16,6 +16,7 @@ import (
 // A new conversation started from the phone (/new): omp writes a new file
 // and names it in the same device's record.
 func TestOmpNewConversationFromPhoneMovesTheChat(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_ompneigh01")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.start()
@@ -29,6 +30,7 @@ func TestOmpNewConversationFromPhoneMovesTheChat(t *testing.T) {
 // header names the one it came from (seen on 18.20). The chat shows the
 // fork as the conversation, not as a subagent of the old one.
 func TestOmpForkFromPhoneMovesTheChat(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_ompneigh02")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.start()
@@ -51,6 +53,7 @@ func TestOmpForkFromPhoneMovesTheChat(t *testing.T) {
 
 // A conversation picked in omp's own /resume chooser at the desk.
 func TestOmpResumePickedInOmpsChooserMovesTheChat(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_ompneigh03")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.start()
@@ -63,6 +66,7 @@ func TestOmpResumePickedInOmpsChooserMovesTheChat(t *testing.T) {
 // respawned on a new device, where the new omp names its conversation.
 // The old device's record is still on disk.
 func TestOmpRelaunchAfterExitFollowsTheNewRun(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_ompneigh04")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.next = []string{"/dev/ttys012"}

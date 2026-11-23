@@ -99,6 +99,7 @@ var claudeStop = &spec.Keys{Keys: []string{"Escape"}, Until: spec.UntilIdle, Max
 // idle prompt, where Escape does nothing. Stop sends the chord that stops
 // background agents after the first Escape, and presses Escape only once.
 func TestStopEndsBackgroundAgents(t *testing.T) {
+	t.Parallel()
 	const id = "s_stopbgag01"
 	pane := &stopPane{}
 	e, s := stopEngine(t, id, pane, idleStatus(), nil)
@@ -120,6 +121,7 @@ func TestStopEndsBackgroundAgents(t *testing.T) {
 // A press that does not end the turn is followed by another, verified
 // after each, up to max.
 func TestStopPressesUntilIdle(t *testing.T) {
+	t.Parallel()
 	const id = "s_stopagain1"
 	pane := &stopPane{}
 	e, s := stopEngine(t, id, pane, idleStatus(), nil)
@@ -139,6 +141,7 @@ func TestStopPressesUntilIdle(t *testing.T) {
 // Stop is bounded: a turn that never ends is reported, not pressed at
 // forever, and Then goes once.
 func TestStopGivesUpAfterMax(t *testing.T) {
+	t.Parallel()
 	const id = "s_stopmax001"
 	pane := &stopPane{}
 	e, s := stopEngine(t, id, pane, idleStatus(), nil)
@@ -155,6 +158,7 @@ func TestStopGivesUpAfterMax(t *testing.T) {
 // Stop with an approval waiting: Escape denies it and ends the turn, and
 // the stop is done only once the approval is gone.
 func TestStopDeniesWaitingApproval(t *testing.T) {
+	t.Parallel()
 	const id = "s_stopappr01"
 	pane := &stopPane{}
 	approvals := &switchApprovals{}
@@ -180,6 +184,7 @@ func TestStopDeniesWaitingApproval(t *testing.T) {
 // With nothing running, Stop presses once, as the plain interrupt did,
 // and sends no chord.
 func TestStopWhenIdlePressesOnce(t *testing.T) {
+	t.Parallel()
 	const id = "s_stopidle01"
 	pane := &stopPane{}
 	e, s := stopEngine(t, id, pane, idleStatus(), nil)
@@ -194,6 +199,7 @@ func TestStopWhenIdlePressesOnce(t *testing.T) {
 // show the stop took, Working ends at once (the composer's Stop goes), and
 // a new turn still shows.
 func TestStopEndsWorkingBeforeTheHubSettles(t *testing.T) {
+	t.Parallel()
 	const id = "s_stophub001"
 	pane := &stopPane{}
 	status := idleStatus()
@@ -216,6 +222,7 @@ func TestStopEndsWorkingBeforeTheHubSettles(t *testing.T) {
 
 // Then sends only the stop chords.
 func TestStopRefusesOtherThenKeys(t *testing.T) {
+	t.Parallel()
 	const id = "s_stopthen01"
 	pane := &stopPane{}
 	e, s := stopEngine(t, id, pane, idleStatus(), nil)

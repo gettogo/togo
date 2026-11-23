@@ -233,6 +233,7 @@ func (r *ompRig) resume(conv string) harness.ActionResult {
 // record, which still named the conversation before the resume, so the
 // chat stayed there and the next reply never reached it.
 func TestOmpResumeFromPhoneFollowsTheResumedConversation(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_ompresume01")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.next = []string{"/dev/ttys012"}
@@ -250,6 +251,7 @@ func TestOmpResumeFromPhoneFollowsTheResumedConversation(t *testing.T) {
 // A resume of the conversation the chat already shows does not start the
 // chat over.
 func TestOmpResumeOfTheShownConversationKeepsTheChat(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_ompresume02")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.next = []string{"/dev/ttys012"}
@@ -275,6 +277,7 @@ func TestOmpResumeOfTheShownConversationKeepsTheChat(t *testing.T) {
 // moved by the old device's record, and moves once a conversation is
 // picked in the chooser.
 func TestOmpResumeNotCompletedThenPickedAtTheDesk(t *testing.T) {
+	t.Parallel()
 	r := newOmpRig(t, "s_ompresume03")
 	r.record("/dev/ttys011", ompConvAFile)
 	r.next = []string{"/dev/ttys012"}

@@ -6,6 +6,7 @@ import "testing"
 // character. It is the proof the screen is still as the reading left it;
 // without it no further key is pressed and the "/" is not taken back.
 func TestTheLineTheSlashWentOnIsFound(t *testing.T) {
+	t.Parallel()
 	before := "reply text\n┃  \n┃  Build · model\nstatus"
 	after := "reply text\n┃  /\n┃  Build · model\nstatus"
 	if i, line, ok := ownLine(before, after); !ok || i != 1 || line != "┃  /" {
@@ -54,6 +55,7 @@ func TestTheLineTheSlashWentOnIsFound(t *testing.T) {
 // harness may have moved it (a list opened above it), and a draft may
 // stand after the text.
 func TestTheLineACommandWasTypedOnIsFound(t *testing.T) {
+	t.Parallel()
 	// A scrolling terminal: the list pushed the input line to another row.
 	before := "reply\n╰─\nstatus"
 	after := "reply\n╰─ /login\n❯ login   Sign in\n  logout  Sign out\nstatus"
@@ -87,6 +89,7 @@ func TestTheLineACommandWasTypedOnIsFound(t *testing.T) {
 // the input line, where a draft starting with the same command stands in
 // front of the typed text, is not that.
 func TestTheInputLineIsNotTheHarnessShowingACommandBack(t *testing.T) {
+	t.Parallel()
 	before := "status\n/model neutral\nfooter"
 	echo := "status\n/model neutral/model\nfooter"
 	if shownBack(before, echo, "/model", "/model neutral/model") {
@@ -106,6 +109,7 @@ func TestTheInputLineIsNotTheHarnessShowingACommandBack(t *testing.T) {
 // list closed. A dialog the command opened draws lines that were not there:
 // then nothing more is pressed, whatever text the dialog holds.
 func TestNothingMoreIsPressedOnceTheScreenShowsSomethingNew(t *testing.T) {
+	t.Parallel()
 	before := "status\n> \nfooter"
 	typed := "status\n> /edit\n  /edit   Open the editor\nfooter"
 	if !nothingNew("status\n> /edit\nfooter", before, typed) {

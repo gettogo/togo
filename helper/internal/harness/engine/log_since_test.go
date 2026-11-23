@@ -10,6 +10,7 @@ import (
 // a seq this log never reached. That cursor belongs to the previous epoch,
 // so the whole log comes back instead of an empty page with "more".
 func TestSinceBeyondTheLogStartsOver(t *testing.T) {
+	t.Parallel()
 	l := &Log{NewEpoch: func() string { return "e2" }}
 	l.Append("s", []harness.Item{{ID: "a", Kind: harness.KindUser}, {ID: "b", Kind: harness.KindAssistant}})
 	items, cursor, more := l.Since("s", 900, 0)

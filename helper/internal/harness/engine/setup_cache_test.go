@@ -45,6 +45,7 @@ actions:
 // sign-in page's checks were answered from the one-minute cache. While a
 // sign-in can still finish, screens read the sources again.
 func TestScreensReadAfreshWhileSigningIn(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakesignin1"
 	bin, home := t.TempDir(), t.TempDir()
 	runs := filepath.Join(home, "runs.log")

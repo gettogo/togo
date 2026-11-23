@@ -37,6 +37,7 @@ actions:
 // with it). A screen's item.actions names, per item, the actions its row
 // offers, so a row offers only what fits its state.
 func TestLiveListRowsOfferTheActionsTheirItemNames(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakerows001"
 	home := t.TempDir()
 	e := New(Config{
