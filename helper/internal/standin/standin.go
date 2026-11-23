@@ -111,7 +111,8 @@ func runOpenCode(ctx context.Context, args []string, stdin *os.File, stdout, std
 	}
 	defer restore()
 	a := &OpenCode{Home: home, Cwd: cwd, Session: session, TogoSession: os.Getenv("TOGO_SESSION"),
-		In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) }}
+		In: stdin, Out: stdout, Size: func() (int, int) { return windowSize(stdin) },
+		journalHome: openCodeEndpointHome(home, port, os.Getenv("OPENCODE_PASSWORD"))}
 	a.Run(ctx)
 	stopServer(port)
 	return 0

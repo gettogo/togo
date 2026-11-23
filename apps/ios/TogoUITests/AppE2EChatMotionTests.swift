@@ -19,7 +19,8 @@ extension AppE2ETests {
         let start = anchor.frame.minY
         let jump = app.buttons["chat.latestJump"].firstMatch
         XCTAssertFalse(jump.exists)
-        try environment.control.typeAtDesk("STORY 38", session: session.id)
+        let storySeconds = 38
+        try environment.control.typeAtDesk("STORY \(storySeconds)", session: session.id)
         let toolWindowEnd = Date(timeIntervalSinceNow: 14)
         let appeared = jump.waitForExistence(timeout: 14)
         if ProcessInfo.processInfo.environment["TOGO_E2E_RECORD"] == "1" {
@@ -34,7 +35,7 @@ extension AppE2ETests {
         jump.tap()
         waitFor(jump, "the jump to disappear at the foot", condition: NSPredicate(format: "exists == false"))
         waitFor(chatRow("chat.assistant", containing: "tell me if you want the cap in Config too.", in: app),
-                "the final reply at the foot", condition: actionable)
+                "the final reply at the foot", timeout: TimeInterval(storySeconds) + 12, condition: actionable)
     }
 
     @objc func testChatFollowsMultilinePromptAndSlowReply() throws {

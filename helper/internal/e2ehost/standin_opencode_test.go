@@ -253,7 +253,11 @@ func TestStandinSessionsShowNeutralModelNames(t *testing.T) {
 			var screen json.RawMessage
 			c.call("harness.screen", map[string]any{"id": id, "screen": "model"}, &screen)
 			got := string(screen)
-			for _, want := range []string{standin.ModelProvider, standin.ModelID, standin.ModelName} {
+			expected := []string{standin.ModelProvider, standin.ModelID, standin.ModelName}
+			if agent == "opencode" {
+				expected = append(expected, "standin-2", "Stand-in Alternate")
+			}
+			for _, want := range expected {
 				if !strings.Contains(got, want) {
 					t.Errorf("model screen lacks %q: %s", want, got)
 				}

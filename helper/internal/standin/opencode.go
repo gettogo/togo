@@ -51,10 +51,11 @@ type OpenCode struct {
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
-	mu      sync.Mutex // guards prof and layout
-	prof    *sessiongen.OpenCode2
-	layout  *sessiongen.Layout
-	journal string
+	journalHome string     // Scoped to this terminal's private server.
+	mu          sync.Mutex // guards prof and layout
+	prof        *sessiongen.OpenCode2
+	layout      *sessiongen.Layout
+	journal     string
 }
 
 func (a *OpenCode) now() time.Time {
@@ -73,13 +74,14 @@ func (a *OpenCode) open() error { return a.openAt(a.now()) }
 // begins with earlier turns.
 func (a *OpenCode) openAt(start time.Time) error {
 	if a.layout == nil {
+		home := cmpOr(a.journalHome, a.Home)
 		p := &sessiongen.OpenCode2{Resume: a.Session, Provider: ModelProvider, Model: ModelID}
-		l, err := sessiongen.Write(a.Home, p, sessiongen.Script{
+		l, err := sessiongen.Write(home, p, sessiongen.Script{
 			Seed: rand.Int63(), Start: start, Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true})
 		if err != nil {
 			return err
 		}
-		a.prof, a.layout, a.journal = p, l, sessiongen.OpenCodeJournal(a.Home)
+		a.prof, a.layout, a.journal = p, l, sessiongen.OpenCodeJournal(home)
 		return nil
 	}
 	if d := a.now().Sub(a.layout.Now()); d > 0 {

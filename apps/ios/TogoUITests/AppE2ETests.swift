@@ -9,8 +9,8 @@ import XCTest
         let openCode = try environment.control.createSession(agent: "opencode", name: "OpenCode session")
 
         let app = launchConnected(environment)
-        waitFor(sessionRow(omp.id, in: app), "the OMP session")
-        waitFor(sessionRow(openCode.id, in: app), "the OpenCode session")
+        _ = revealSessionRow(omp, named: "the OMP session", in: app)
+        _ = revealSessionRow(openCode, named: "the OpenCode session", in: app)
         captureStep("Sessions listed", in: app)
     }
 
@@ -28,7 +28,7 @@ import XCTest
         waitForReply("Echo: " + prompt, in: app)
     }
 
-    func testAnswersApprovalAndQuestionFromChat() throws {
+    func testAnswersApprovalFromChat() throws {
         let environment = try AppE2EEnvironment()
         let control = environment.control
         let session = try control.createSession(agent: "opencode", name: "OpenCode requests")
@@ -42,6 +42,22 @@ import XCTest
         sendPrompt("RUN: ls", in: app)
         answerPermission(command: "ls", choice: "once", in: app)
         XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed])
+
+        sendPrompt("RUN: pwd", in: app)
+        answerPermission(command: "pwd", choice: "reject", in: app)
+        let denied = AppE2EControl.AgentAnswer(kind: "permission", prompt: "pwd", answer: "reject", decision: "deny")
+        XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed, denied])
+    }
+
+    func testAnswersQuestionWithChoicesFromChat() throws {
+        let environment = try AppE2EEnvironment()
+        let control = environment.control
+        let session = try control.createSession(agent: "opencode", name: "Question with choices")
+        let app = launchConnected(environment)
+        openSession(session, named: "the OpenCode session", in: app)
+        try control.waitForPane(session: session.id, "the OpenCode input footer") {
+            $0.text.contains("Build · stand-in")
+        }
 
         sendPrompt("ASK Which color?", in: app)
         let question = chatRow("chat.needs.question", containing: "Which color?", in: app)
@@ -57,12 +73,7 @@ import XCTest
         waitFor(question, "the question to settle", condition: NSPredicate(format: "exists == false"))
         waitForReply("Answered: Blue", in: app)
         let selected = AppE2EControl.AgentAnswer(kind: "question", prompt: "Which color?", answer: "Blue", decision: nil)
-        XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed, selected])
-
-        sendPrompt("RUN: pwd", in: app)
-        answerPermission(command: "pwd", choice: "reject", in: app)
-        let denied = AppE2EControl.AgentAnswer(kind: "permission", prompt: "pwd", answer: "reject", decision: "deny")
-        XCTAssertEqual(try control.agentAnswers(session: session.id), [allowed, selected, denied])
+        XCTAssertEqual(try control.agentAnswers(session: session.id), [selected])
     }
 
     func testTerminalInputReturnsToLiveAfterScrollingBack() throws {
@@ -92,7 +103,12 @@ import XCTest
 
         try scrollBack(terminal, session: session.id, control: control)
         captureStep("Scrolled back before typing", in: app)
-        terminal.typeText("qq")
+        terminal.typeText("q")
+        try control.waitForPane(session: session.id, "the first q at the live prompt") {
+            $0.inMode == 0 && $0.text.split(whereSeparator: \.isNewline).contains("╰─ q")
+        }
+        captureStep("First key reached the live prompt", in: app)
+        terminal.typeText("q")
         try control.waitForPane(session: session.id, "both q characters at the live prompt") {
             $0.inMode == 0 && $0.text.split(whereSeparator: \.isNewline).contains("╰─ qq")
         }
@@ -141,7 +157,7 @@ import XCTest
         waitFor(chatRow("chat.assistant", containing: "Echo: " + first, in: app), "the first reply after restart")
         captureStep("The open chat kept the first turn", in: app)
 
-        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        let back = app.buttons["BackButton"].firstMatch
         let returnedToRoster = back.exists && back.isHittable
         if returnedToRoster { back.tap() }
         waitForMachineConnected(in: app)
