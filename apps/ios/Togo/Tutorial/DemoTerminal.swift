@@ -133,7 +133,7 @@ enum DemoScreen {
 
     /// A plain shell in the same folder.
     static func shell(written: Set<String>, project: DemoProject?) -> String {
-        let prompt = "\(green)jamie@demo\(reset) \(bold)status\(reset) % "
+        let prompt = "\(green)demo@workspace\(reset) \(bold)status\(reset) % "
         var lines = [prompt + "git status --short"]
         for file in project?.status ?? [] where written.contains(file.path) {
             let letters = file.index == "?" ? "??" : " " + file.worktree

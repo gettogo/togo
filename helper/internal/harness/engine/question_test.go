@@ -34,11 +34,10 @@ func (f *fakeApprovals) Answer(_ context.Context, id, raw, _ string) error {
 // before any test runs, so tests that run in parallel only read it.
 func init() { offerGrace = 0 }
 
-func questionEngine(t *testing.T, id string, ap *fakeApprovals) (*Engine, *sess) {
+func questionEngine(t *testing.T, id string, ap Approvals, opts ...func(*Config)) (*Engine, *sess) {
 	t.Helper()
 	pane := &seqPane{mode: "a"}
-	e := newSeq(t, id, pane, nil)
-	e.cfg.Approvals = ap
+	e := newSeq(t, id, pane, nil, append([]func(*Config){func(c *Config) { c.Approvals = ap }}, opts...)...)
 	s, err := e.served(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

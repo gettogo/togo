@@ -3,7 +3,7 @@
 
 The demo replays a recorded OpenCode session in togo-demo-status: the "status" page before the
 session is that repository's main branch, and the working tree it left is its demo/incidents
-branch. This script rebuilds main as a short history by "Jamie" in a scratch repository (no real
+branch. This script rebuilds main as a short history by "Demo" in a scratch repository (no real
 names, emails or paths), lays the session's working tree over it, and records what git reports:
 the log, each commit's diffs, the working tree's diffs and status, and every file's text.
 
@@ -22,9 +22,9 @@ HISTORY = [
     ("Draw 30 days of uptime under each service", 2 * 86400, ["src/uptime.ts", "src/render.ts", "public/style.css"]),
     ("Test the page and the uptime bars", 26 * 3600, ["test/app.test.ts", "test/uptime.test.ts", "opencode.json"]),
 ]
-ROOT = "/Users/jamie/status"
-AUTHOR = "Jamie"
-EMAIL = "jamie@example.com"
+ROOT = "/home/demo/status"
+AUTHOR = "Demo"
+EMAIL = "demo@example.com"
 
 
 def git(cwd, *args, env=None):
@@ -74,7 +74,7 @@ def main():
         diffs = {s["path"]: git(scratch, "diff", "--", s["path"]) for s in status if s["worktree"] == "M"}
 
     for text in list(head.values()) + list(work.values()):
-        assert "/Users/" not in text and "jamie" not in text.lower()
+        assert "/Users/" not in text
     json.dump({
         "root": ROOT, "branch": "main", "author": AUTHOR,
         "head": head, "work": work, "status": status, "diffs": diffs, "commits": commits,

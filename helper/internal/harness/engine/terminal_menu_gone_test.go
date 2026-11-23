@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 )
 
@@ -11,7 +12,10 @@ import (
 // included, and the list counts as one the phone let go of.
 func TestNoKeyIsPressedInAListForAPhoneThatHasGone(t *testing.T) {
 	const id = "s_fakefake03"
-	e, pane := newFake(t, id, "1.2.3")
+	var gone atomic.Bool
+	e, pane := newFake(t, id, "1.2.3", func(c *Config) {
+		c.ClientGone = func(context.Context) bool { return gone.Load() }
+	})
 	ctx := context.Background()
 	s, err := e.served(ctx, id)
 	if err != nil {
@@ -24,12 +28,10 @@ func TestNoKeyIsPressedInAListForAPhoneThatHasGone(t *testing.T) {
 	}
 	before := pressed()
 	e.setMenu(id, &terminalMenu{token: "t", panel: "Select model"})
-	gone := false
-	e.cfg.ClientGone = func(context.Context) bool { return gone }
 	if err := e.menuKeys(ctx, s, "Down"); err != nil || pressed() != before+1 {
 		t.Fatalf("with the phone there: err %v, keys %d", err, pressed()-before)
 	}
-	gone = true
+	gone.Store(true)
 	if err := e.menuKeys(ctx, s, "Enter"); !errors.Is(err, errMenuAbandoned) {
 		t.Fatalf("with the phone gone: %v", err)
 	}
@@ -46,7 +48,7 @@ func TestNoKeyIsPressedInAListForAPhoneThatHasGone(t *testing.T) {
 		t.Errorf("the abandoned list is not remembered as left open: %q", left)
 	}
 	// A cancelled call stops it too.
-	gone = false
+	gone.Store(false)
 	e.setMenu(id, &terminalMenu{token: "u", panel: "Select model"})
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()

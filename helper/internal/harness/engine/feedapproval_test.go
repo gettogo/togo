@@ -95,8 +95,7 @@ func TestPermissionIsOfferedAsAnApprovalAndApproveAnswersOnce(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm01"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	calls := &actCalls{}
 	e.act = calls.act
@@ -135,8 +134,7 @@ func TestPermissionDenyFromThePhoneRejects(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm02"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	calls := &actCalls{}
 	e.act = calls.act
@@ -162,8 +160,7 @@ func TestPermissionAnsweredElsewhereClosesItsApproval(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm03"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	calls := &actCalls{}
 	e.act = calls.act
@@ -193,8 +190,7 @@ func TestEveryOpenQuestionIsOffered(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm04"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	calls := &actCalls{}
 	e.act = calls.act
@@ -213,9 +209,8 @@ func TestEveryOpenQuestionIsOffered(t *testing.T) {
 		t.Fatalf("answered %+v %s", req, req.Args["answers"])
 	}
 
-	e3, s3 := questionEngine(t, "s_perm07", &fakeApprovals{})
 	asking := &askingApprovals{}
-	e3.cfg.Approvals = asking
+	_, s3 := questionEngine(t, "s_perm07", asking)
 	s3.mu.Lock()
 	delete(s3.ad.Actions, harness.ActionAnswer)
 	s3.publishLocked([]harness.Item{permission("Allow shell: ls", nil)}, nil)
@@ -241,8 +236,7 @@ func TestBatchesAndMultiSelectsAreOfferedWithoutChoices(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm08"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	_, s := questionEngine(t, id, ap)
 	answering(s)
 	multi := pickColor()
 	multi.ID, multi.Question = "q-multi", &harness.QuestionBody{Questions: []harness.Question{{ID: "0", Prompt: "Which colors?", Multi: true,
@@ -306,8 +300,7 @@ func TestScreenPromptTakesOverAnOfferedQuestion(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm10"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	s.mu.Lock()
 	s.publishLocked([]harness.Item{pickColor()}, nil)
@@ -349,8 +342,7 @@ func TestExpiredOfferIsRenewed(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm11"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	s.mu.Lock()
 	s.publishLocked([]harness.Item{pickColor()}, nil)
@@ -385,8 +377,7 @@ func TestOfferedApprovalIsItsQuestionsNotASecondNeed(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm06"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	long := "Allow shell: " + strings.Repeat("npm run test:unit -- --reporter dot ", 12)
 	s.mu.Lock()
@@ -422,8 +413,7 @@ func TestEmptyOfferYieldsToAScreenPrompt(t *testing.T) {
 	t.Parallel()
 	const id = "s_perm12"
 	ap := &askingApprovals{}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	s.mu.Lock()
 	delete(s.ad.Actions, harness.ActionAnswer)
 	s.publishLocked([]harness.Item{pickColor()}, nil)

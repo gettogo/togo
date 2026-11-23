@@ -41,9 +41,8 @@ func TestOpenPermissionHoldsTheDone(t *testing.T) {
 	t.Parallel()
 	const id = "s_permdone1"
 	ap := &fakeApprovals{}
-	e, s := questionEngine(t, id, ap)
 	done := make(chan string, 4)
-	e.cfg.Done = func(_, title, _ string) { done <- title }
+	e, s := questionEngine(t, id, ap, func(c *Config) { c.Done = func(_, title, _ string) { done <- title } })
 	m := opencode.NewEvents2(harness.Env{Cwd: "/w"})
 	feed := func(raw []byte) {
 		items, ops := m.Map(harness.Record{Source: "events", At: time.Now(), Data: raw})

@@ -26,6 +26,27 @@ import XCTest
         XCTFail("No enabled \(label) on screen")
     }
 
+    func testDemoRequestShowsRecentTimeAndPublicModel() {
+        let app = launchTogo(firstRun: true)
+        tapVisible("Explore with a demo machine", in: app)
+        let row = app.row("01", "status")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        tapVisible("Send", in: app)
+
+        let card = app.descendants(matching: .any)["chat.needs.question"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 45))
+        let model = app.buttons["composer.state"].firstMatch
+        wait(model, until: "value CONTAINS 'GPT-5.2'", timeout: 10, "The demo model should be recognizable")
+        let working = app.descendants(matching: .any)["chat.working"].firstMatch
+        wait(working, until: "label BEGINSWITH 'Waiting for you' && NOT (label CONTAINS 'hours')",
+             timeout: 10, "The demo request should have a recent wait")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Demo request with recent time"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testAppReviewDemoPath() {
         let app = launchTogo(firstRun: true)
         let explore = app.buttons["Explore with a demo machine"]
