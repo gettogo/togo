@@ -39,7 +39,7 @@ struct FirstRunView: View {
                             .foregroundStyle(Color.togoSnow)
                         Text(String(
                             localized: "onboard.firstRun.detail",
-                            defaultValue: "Chat with Claude Code, Codex, OpenCode and more on your Mac or Linux machine, and answer their requests from the Lock Screen."
+                            defaultValue: "Chat with OpenCode, OMP, Pi and other agents on your Mac or Linux machine, and answer their requests from the Lock Screen."
                         ))
                         .font(.body)
                         .foregroundStyle(Color.togoMute)
