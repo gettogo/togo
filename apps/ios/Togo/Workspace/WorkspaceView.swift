@@ -61,9 +61,9 @@ struct WorkspaceView: View {
     }
 
     private func workspace(_ layout: WorkspaceBarLayout, verticalBar: Bool) -> some View {
-        let keepsVerticalTitle = verticalBar && sizeClass != .regular && store.focusedTab.map {
-            store.layer(for: $0.id) == .chat
-        } == true
+        let keepsVerticalTitle = WorkspaceBarLayout.keepsVerticalTitle(
+            horizontal: sizeClass, verticalBar: verticalBar, layer: store.focusedTab.map { store.layer(for: $0.id) }
+        )
         return WorkspacePanes(store: store, terminals: terminals, window: window) { geometry, insets in
             ChatPanes(store: store, geometry: geometry, insets: insets)
         }
@@ -93,6 +93,8 @@ struct WorkspaceView: View {
                 toolbar(layout, verticalBar: verticalBar, keepsVerticalTitle: keepsVerticalTitle)
             })
             .modifier(TitleOffBesideVerticalBar(keep: keepsVerticalTitle))
+            // motion: preventing a jump — the native title row changes the chat or terminal's top inset.
+            .animation(Motion.animation(reduceMotion ? .fade : .resize, reduce: reduceMotion), value: keepsVerticalTitle)
             .modifier(TaskBarCompression())
             .onChange(of: store.zen, initial: true) { _, on in
                 if !on { zen.hide() }

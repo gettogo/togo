@@ -29,6 +29,11 @@ enum WorkspaceBarLayout: Equatable {
     var titleMenu: Bool { self == .compact }
     /// Mission control and Preview as bar items; else in the session menu.
     var sessionItemsInBar: Bool { self == .full }
+
+    /// Put the native title row back for a compact chat with a system side bar.
+    static func keepsVerticalTitle(horizontal: UserInterfaceSizeClass?, verticalBar: Bool, layer: SessionLayer?) -> Bool {
+        horizontal == .compact && verticalBar && layer == .chat
+    }
 }
 
 extension EnvironmentValues {
