@@ -200,7 +200,7 @@ func TestEveryOpenQuestionIsOffered(t *testing.T) {
 	e.act = calls.act
 	answered := permission("Allow shell: ls", map[string][]string{"0": {"once"}})
 	s.mu.Lock()
-	s.publishLocked([]harness.Item{pickColor, answered}, nil)
+	s.publishLocked([]harness.Item{pickColor(), answered}, nil)
 	s.mu.Unlock()
 	waitFor(t, func() bool { _, ids, _, _ := ap.snapshot(); return len(ids) == 1 })
 	asked, _, _, chans := ap.snapshot()
@@ -244,10 +244,10 @@ func TestBatchesAndMultiSelectsAreOfferedWithoutChoices(t *testing.T) {
 	e, s := questionEngine(t, id, &ap.fakeApprovals)
 	e.cfg.Approvals = ap
 	answering(s)
-	multi := pickColor
+	multi := pickColor()
 	multi.ID, multi.Question = "q-multi", &harness.QuestionBody{Questions: []harness.Question{{ID: "0", Prompt: "Which colors?", Multi: true,
 		Options: []harness.Choice{{ID: "a", Label: "Red"}, {ID: "b", Label: "Blue"}}}}}
-	batch := pickColor
+	batch := pickColor()
 	batch.ID, batch.Question = "q-batch", &harness.QuestionBody{Questions: []harness.Question{
 		{ID: "0", Prompt: "Which color?", Options: []harness.Choice{{ID: "a", Label: "Red"}}},
 		{ID: "1", Header: "Size", Prompt: "Which size?", Options: []harness.Choice{{ID: "s", Label: "Small"}}},
@@ -283,14 +283,14 @@ func TestOpenQuestionIsANeedsRowUntilAnswered(t *testing.T) {
 	e, s := questionEngine(t, id, &fakeApprovals{})
 	_ = e
 	s.mu.Lock()
-	s.publishLocked([]harness.Item{pickColor}, nil)
+	s.publishLocked([]harness.Item{pickColor()}, nil)
 	needs := s.mission.section(harness.SectionNeeds)
 	if needs == nil || len(needs.Rows) != 1 || needs.Rows[0].ID != "q1" || needs.Rows[0].Title != "Which color?" ||
 		needs.Rows[0].State != harness.StateWaiting || s.mission.summary.NeedsYou != 1 {
 		t.Fatalf("needs %+v summary %+v", needs, s.mission.summary)
 	}
-	done := pickColor
-	done.Question = &harness.QuestionBody{Questions: pickColor.Question.Questions, Answered: map[string][]string{"color": {"c1"}}}
+	done := pickColor()
+	done.Question = &harness.QuestionBody{Questions: pickColor().Question.Questions, Answered: map[string][]string{"color": {"c1"}}}
 	s.publishLocked([]harness.Item{done}, nil)
 	needs = s.mission.section(harness.SectionNeeds)
 	s.mu.Unlock()
@@ -310,7 +310,7 @@ func TestScreenPromptTakesOverAnOfferedQuestion(t *testing.T) {
 	e.cfg.Approvals = ap
 	answering(s)
 	s.mu.Lock()
-	s.publishLocked([]harness.Item{pickColor}, nil)
+	s.publishLocked([]harness.Item{pickColor()}, nil)
 	s.mu.Unlock()
 	waitFor(t, func() bool {
 		s.mu.Lock()
@@ -353,7 +353,7 @@ func TestExpiredOfferIsRenewed(t *testing.T) {
 	e.cfg.Approvals = ap
 	answering(s)
 	s.mu.Lock()
-	s.publishLocked([]harness.Item{pickColor}, nil)
+	s.publishLocked([]harness.Item{pickColor()}, nil)
 	s.mu.Unlock()
 	waitFor(t, func() bool {
 		s.mu.Lock()
@@ -426,7 +426,7 @@ func TestEmptyOfferYieldsToAScreenPrompt(t *testing.T) {
 	e.cfg.Approvals = ap
 	s.mu.Lock()
 	delete(s.ad.Actions, harness.ActionAnswer)
-	s.publishLocked([]harness.Item{pickColor}, nil)
+	s.publishLocked([]harness.Item{pickColor()}, nil)
 	s.mu.Unlock()
 	waitFor(t, func() bool {
 		s.mu.Lock()

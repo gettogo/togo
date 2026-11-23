@@ -79,7 +79,7 @@ func TestQuestionWithoutAnswerActionIsReadOnly(t *testing.T) {
 	t.Parallel()
 	const id = "s_needsall02"
 	e, _ := plainEngine(t, id, nil)
-	deliver(id, map[string]any{"items": []harness.Item{pickColor}})
+	deliver(id, map[string]any{"items": []harness.Item{pickColor()}})
 	waitFor(t, func() bool { _, ok := logItem(e, id, "q1"); return ok })
 	it, _ := logItem(e, id, "q1")
 	if it.Question.Answerable == nil || *it.Question.Answerable {
@@ -94,7 +94,7 @@ func TestQuestionOwnsItsApproval(t *testing.T) {
 	const id = "s_needsall03"
 	ap := &fakeApprovals{}
 	e, s := plainEngine(t, id, ap)
-	deliver(id, map[string]any{"items": []harness.Item{pickColor}})
+	deliver(id, map[string]any{"items": []harness.Item{pickColor()}})
 	waitFor(t, func() bool { _, ok := logItem(e, id, "q1"); return ok })
 	ap.mu.Lock()
 	ap.pending = []wire.Approval{colorAsk, bashAsk}
@@ -113,7 +113,7 @@ func TestQuestionOwnsItsApproval(t *testing.T) {
 	ap2 := &fakeApprovals{pending: []wire.Approval{colorAsk}}
 	e2, _ := plainEngine(t, id2, ap2)
 	waitFor(t, func() bool { _, ok := logItem(e2, id2, "approval-rq_color"); return ok })
-	deliver(id2, map[string]any{"items": []harness.Item{pickColor}})
+	deliver(id2, map[string]any{"items": []harness.Item{pickColor()}})
 	waitFor(t, func() bool {
 		a, _ := logItem(e2, id2, "approval-rq_color")
 		return a.Approval != nil && a.Approval.Owner == "q1"

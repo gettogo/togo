@@ -34,11 +34,15 @@ func (a *askApprovals) AnswerAsk(_ context.Context, _ string, answers []approval
 	return a.keyErr
 }
 
-var twoQuestions = harness.Item{ID: "toolu_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
-	{ID: "q1", Prompt: "Which color?", AllowText: true, Options: []harness.Choice{{ID: "opt1", Label: "Red"}, {ID: "opt2", Label: "Blue"}}},
-	{ID: "q2", Prompt: "Which fruits (pick any)", Multi: true, AllowText: true,
-		Options: []harness.Choice{{ID: "opt1", Label: "Apple"}, {ID: "opt2", Label: "Pear"}, {ID: "opt3", Label: "Plum"}}},
-}}}
+// twoQuestions() is built anew for each use: publishing writes into the item's
+// question, so one shared value would race between parallel tests.
+func twoQuestions() harness.Item {
+	return harness.Item{ID: "toolu_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
+		{ID: "q1", Prompt: "Which color?", AllowText: true, Options: []harness.Choice{{ID: "opt1", Label: "Red"}, {ID: "opt2", Label: "Blue"}}},
+		{ID: "q2", Prompt: "Which fruits (pick any)", Multi: true, AllowText: true,
+			Options: []harness.Choice{{ID: "opt1", Label: "Apple"}, {ID: "opt2", Label: "Pear"}, {ID: "opt3", Label: "Plum"}}},
+	}}}
+}
 
 func askEngine(t *testing.T, id string, ap *askApprovals) (*Engine, *sess) {
 	t.Helper()
@@ -48,7 +52,7 @@ func askEngine(t *testing.T, id string, ap *askApprovals) (*Engine, *sess) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.log.Append(id, []harness.Item{twoQuestions})
+	e.log.Append(id, []harness.Item{twoQuestions()})
 	return e, s
 }
 

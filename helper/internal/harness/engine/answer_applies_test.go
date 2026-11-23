@@ -27,16 +27,20 @@ actions:
 // ("Release settings", recorded from OpenCode 2.2.5) as its mapper gives
 // it: channel applies while notify is true, mac_note while targets
 // includes mac, quiet_reason while notify is false.
-var conditional = harness.Item{ID: "frm_1~ses_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
-	{ID: "notify!", Prompt: "Send a notice", Required: boolPtr(true), Default: []string{"false"}, Options: []harness.Choice{{ID: "true", Label: "Yes"}, {ID: "false", Label: "No"}}},
-	{ID: "channel", Prompt: "Channel", Required: boolPtr(true), Default: []string{"mail"}, Options: []harness.Choice{{ID: "mail", Label: "Mail"}, {ID: "chat", Label: "Chat"}},
-		When: &harness.QuestionWhen{Question: "notify!", Equals: []string{"true"}}},
-	{ID: "targets[]", Prompt: "Targets", Multi: true, Default: []string{"ios"}, Options: []harness.Choice{{ID: "ios", Label: "iOS"}, {ID: "mac", Label: "Mac"}}},
-	{ID: "mac_note", Prompt: "Mac note", AllowText: true, When: &harness.QuestionWhen{Question: "targets[]", Equals: []string{"mac"}}},
-	{ID: "retries#", Prompt: "Retries", AllowText: true, Default: []string{"2"}},
-	{ID: "quiet_reason", Prompt: "Why no notice", AllowText: true, When: &harness.QuestionWhen{Question: "notify!", Equals: []string{"false"}}},
-	{ID: "mac_team", Prompt: "Mac team", AllowText: true, When: &harness.QuestionWhen{Question: "mac_note", Equals: []string{"signed"}}},
-}}}
+// conditional is built anew for each use: publishing writes into the item's
+// question, so one shared value would race between parallel tests.
+func conditional() harness.Item {
+	return harness.Item{ID: "frm_1~ses_1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
+		{ID: "notify!", Prompt: "Send a notice", Required: boolPtr(true), Default: []string{"false"}, Options: []harness.Choice{{ID: "true", Label: "Yes"}, {ID: "false", Label: "No"}}},
+		{ID: "channel", Prompt: "Channel", Required: boolPtr(true), Default: []string{"mail"}, Options: []harness.Choice{{ID: "mail", Label: "Mail"}, {ID: "chat", Label: "Chat"}},
+			When: &harness.QuestionWhen{Question: "notify!", Equals: []string{"true"}}},
+		{ID: "targets[]", Prompt: "Targets", Multi: true, Default: []string{"ios"}, Options: []harness.Choice{{ID: "ios", Label: "iOS"}, {ID: "mac", Label: "Mac"}}},
+		{ID: "mac_note", Prompt: "Mac note", AllowText: true, When: &harness.QuestionWhen{Question: "targets[]", Equals: []string{"mac"}}},
+		{ID: "retries#", Prompt: "Retries", AllowText: true, Default: []string{"2"}},
+		{ID: "quiet_reason", Prompt: "Why no notice", AllowText: true, When: &harness.QuestionWhen{Question: "notify!", Equals: []string{"false"}}},
+		{ID: "mac_team", Prompt: "Mac team", AllowText: true, When: &harness.QuestionWhen{Question: "mac_note", Equals: []string{"signed"}}},
+	}}}
+}
 
 func formEngine(t *testing.T, id string, item harness.Item) (*Engine, func() string) {
 	t.Helper()
@@ -83,8 +87,8 @@ func answerForm(t *testing.T, e *Engine, id, target, answers string) harness.Act
 func TestAnswersOfQuestionsThatDoNotApplyAreNotSent(t *testing.T) {
 	t.Parallel()
 	const id = "s_fakeform01"
-	e, sent := formEngine(t, id, conditional)
-	res := answerForm(t, e, id, conditional.ID, `{"notify!":["false"],"channel":["mail"],"targets[]":["ios"],"mac_note":["signed"],
+	e, sent := formEngine(t, id, conditional())
+	res := answerForm(t, e, id, conditional().ID, `{"notify!":["false"],"channel":["mail"],"targets[]":["ios"],"mac_note":["signed"],
 		"retries#":["2"],"quiet_reason":["a holiday"],"mac_team":["core"]}`)
 	if res.Result != harness.ResultApplied {
 		t.Fatalf("result %+v", res)
@@ -98,8 +102,8 @@ func TestAnswersOfQuestionsThatDoNotApplyAreNotSent(t *testing.T) {
 func TestAnswersOfQuestionsThatApplyAreSent(t *testing.T) {
 	t.Parallel()
 	const id = "s_fakeform02"
-	e, sent := formEngine(t, id, conditional)
-	answerForm(t, e, id, conditional.ID, `{"notify!":["true"],"channel":["chat"],"targets[]":["ios","mac"],"mac_note":["signed"],
+	e, sent := formEngine(t, id, conditional())
+	answerForm(t, e, id, conditional().ID, `{"notify!":["true"],"channel":["chat"],"targets[]":["ios","mac"],"mac_note":["signed"],
 		"retries#":[""],"quiet_reason":[""],"mac_team":["core"]}`)
 	if got, want := sent(), `{"channel":"chat","mac_note":"signed","mac_team":"core","notify":true,"targets":["ios","mac"]}`+"\n"; got != want {
 		t.Fatalf("sent %s want %s", got, want)

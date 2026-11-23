@@ -46,10 +46,14 @@ func questionEngine(t *testing.T, id string, ap *fakeApprovals) (*Engine, *sess)
 	return e, s
 }
 
-var pickColor = harness.Item{ID: "q1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{{
-	ID: "color", Prompt: "Which color?",
-	Options: []harness.Choice{{ID: "c1", Label: "Red"}, {ID: "c2", Label: "Blue"}},
-}}}}
+// pickColor is built anew for each use: publishing writes into the item's
+// question, so one shared value would race between parallel tests.
+func pickColor() harness.Item {
+	return harness.Item{ID: "q1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{{
+		ID: "color", Prompt: "Which color?",
+		Options: []harness.Choice{{ID: "c1", Label: "Red"}, {ID: "c2", Label: "Blue"}},
+	}}}}
+}
 
 var bashAsk = wire.Approval{RequestID: "rq_bash", Title: "Bash", Snippet: "rm -rf build", CreatedAt: time.Unix(2, 0),
 	Options: []wire.Option{{N: 1, Label: "Yes"}, {N: 2, Label: "No"}}}
@@ -64,7 +68,7 @@ func TestQuestionAnswerGoesToItsOwnRequest(t *testing.T) {
 	const id = "s_question01"
 	ap := &fakeApprovals{pending: []wire.Approval{colorAsk, bashAsk}}
 	e, s := questionEngine(t, id, ap)
-	e.log.Append(id, []harness.Item{pickColor})
+	e.log.Append(id, []harness.Item{pickColor()})
 	res, err := e.answerQuestion(context.Background(), s, "q1", map[string][]string{"color": {"c2"}})
 	if err != nil || res.Result != harness.ResultApplied {
 		t.Fatalf("res %+v %v", res, err)
@@ -81,7 +85,7 @@ func TestQuestionAnswerNeverFallsBack(t *testing.T) {
 	const id = "s_question02"
 	ap := &fakeApprovals{pending: []wire.Approval{bashAsk}}
 	e, s := questionEngine(t, id, ap)
-	e.log.Append(id, []harness.Item{pickColor})
+	e.log.Append(id, []harness.Item{pickColor()})
 	for _, c := range []struct {
 		target  string
 		answers map[string][]string
@@ -109,7 +113,7 @@ func TestQuestionAnswerRefusesAmbiguity(t *testing.T) {
 	other.RequestID = "rq_color2"
 	ap := &fakeApprovals{pending: []wire.Approval{colorAsk, other}}
 	e, s := questionEngine(t, id, ap)
-	e.log.Append(id, []harness.Item{pickColor})
+	e.log.Append(id, []harness.Item{pickColor()})
 	if res, _ := e.answerQuestion(context.Background(), s, "q1", map[string][]string{"color": {"c1"}}); res.Result == harness.ResultApplied {
 		t.Fatalf("ambiguous answer applied: %+v", res)
 	}
