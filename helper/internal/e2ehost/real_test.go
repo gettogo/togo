@@ -199,13 +199,16 @@ func TestRealAgentStagesConfigAndKeepsTheKeyOut(t *testing.T) {
 	// No file the host wrote holds the key. The one exception is the
 	// helper's own cache of its login shell's environment, which keeps what
 	// agents run with: it must be private to its owner, and the sandbox
-	// removal at Stop deletes it.
+	// removal at Stop deletes it. The helper writes the cache to a temporary
+	// file beside it and renames that, so the walk can meet the temporary
+	// file too; it is held to the same rule.
 	cache := filepath.Join(st.TogoHome, "login-shell.json")
+	cacheTmp := filepath.Join(st.TogoHome, ".login-shell.json.tmp")
 	_ = filepath.WalkDir(st.Root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return nil
 		}
-		if p == cache {
+		if p == cache || strings.HasPrefix(p, cacheTmp) {
 			if fi, err := d.Info(); err == nil && fi.Mode().Perm() != 0o600 {
 				t.Errorf("%s is %v, want 0600", p, fi.Mode().Perm())
 			}
