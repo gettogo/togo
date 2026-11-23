@@ -236,7 +236,7 @@ struct AdaptiveRoot<Destination: View>: View {
     private func promptBar(maxHeight: CGFloat? = nil) -> some View {
         let shown = promptModel.stage != .hidden
         let windowLimit = windowSize.height > 0 ? windowSize.height * 0.5 : nil
-        return PromptBar(model: promptModel, maxHeight: maxHeight ?? windowLimit)
+        return PromptBar(model: promptModel, maxHeight: maxHeight ?? windowLimit, compactWidth: !inline)
             .padding(.horizontal, shown ? 12 : 0)
             .padding(.bottom, shown ? 14 : 0)
             .modifier(OffTheFold())

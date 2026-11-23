@@ -14,6 +14,8 @@ struct PromptBar: View {
     let model: PromptBarModel
     /// The most the bar may take, about half its window; past it the content scrolls.
     var maxHeight: CGFloat?
+    let compactWidth: Bool
+    private var compactRequestHeight: CGFloat? { compactWidth ? maxHeight : nil }
     @State private var contentHeight: CGFloat = 0
     /// The stage on screen, which trails `model.stage` while a change plays.
     @State private var shown: PromptBarModel.Stage?
@@ -27,9 +29,10 @@ struct PromptBar: View {
     static let settleDistance: CGFloat = 14
     static let riseDistance: CGFloat = 26
 
-    init(model: PromptBarModel, maxHeight: CGFloat? = nil) {
+    init(model: PromptBarModel, maxHeight: CGFloat? = nil, compactWidth: Bool = false) {
         self.model = model
         self.maxHeight = maxHeight
+        self.compactWidth = compactWidth
     }
 
     var body: some View {
@@ -53,7 +56,7 @@ struct PromptBar: View {
     }
 
     private func bar(_ stage: PromptBarModel.Stage) -> some View {
-        content(stage)
+        fitted(stage)
             // The outgoing content's settle. Inside the identity, so new content starts in place
             // and only its own insertion moves it.
             .offset(y: contentOffset)
@@ -69,14 +72,22 @@ struct PromptBar: View {
             .glassEffect(glass, in: .rect(cornerRadius: Self.radius, style: .continuous))
     }
 
+    @ViewBuilder private func fitted(_ stage: PromptBarModel.Stage) -> some View {
+        if stage.request != nil, compactRequestHeight != nil {
+            content(stage)
+        } else {
+            capped(content(stage))
+        }
+    }
+
     @ViewBuilder private func content(_ stage: PromptBarModel.Stage) -> some View {
         switch stage {
         case let .request(request, position, count):
-            PromptRequestView(model: model, request: request, position: position, count: count, replying: false, maxHeight: maxHeight)
+            PromptRequestView(model: model, request: request, position: position, count: count, replying: false, maxHeight: compactRequestHeight)
         case let .replying(request, position, count):
-            PromptRequestView(model: model, request: request, position: position, count: count, replying: true, maxHeight: maxHeight)
+            PromptRequestView(model: model, request: request, position: position, count: count, replying: true, maxHeight: compactRequestHeight)
         case let .start(expanded):
-            capped(PromptStartView(model: model, expanded: expanded))
+            PromptStartView(model: model, expanded: expanded)
         case .hidden:
             EmptyView()
         }
