@@ -212,7 +212,7 @@ import UIKit
     static let id = HostID(uuidString: "D3E30000-0000-4000-8000-00000000DE30")!
     static let name = String(localized: "tutorial.demo.machine", defaultValue: "Demo")
     static let host = HostRecordView(id: id, name: name, symbol: .laptop, address: "")
-    static let home = "/Users/jamie"
+    static let home = "/home/demo"
     static let notice = String(
         localized: "tutorial.demo.notice",
         defaultValue: "This is a demo machine. It never connects anywhere, and nothing you do here is saved."
@@ -252,7 +252,7 @@ import UIKit
         let defaults = UserDefaults(suiteName: Self.defaultsSuite) ?? UserDefaults()
         defaults.removePersistentDomain(forName: Self.defaultsSuite)
         self.defaults = defaults
-        let script = DemoScript.load(bundle: bundle, longestGap: pace)
+        let script = DemoScript.load(bundle: bundle, longestGap: pace, openedAt: now)
         let project = DemoProject.load(bundle: bundle)
         self.script = script
         services = DemoServices(script: script, project: project, now: { .now })

@@ -1,5 +1,5 @@
 {
- "author": "Jamie",
+ "author": "Demo",
  "branch": "main",
  "commits": [
   {
@@ -103,7 +103,7 @@
   "test/uptime.test.ts": "import { describe, expect, it } from \"vitest\";\nimport { averageUptime, dayLevel } from \"../src/uptime.ts\";\n\ndescribe(\"dayLevel\", () => {\n  it(\"reads 99.5% and up as up\", () => {\n    expect(dayLevel(100)).toBe(\"up\");\n    expect(dayLevel(99.5)).toBe(\"up\");\n  });\n\n  it(\"reads 97% to 99.5% as degraded, and less as down\", () => {\n    expect(dayLevel(99.2)).toBe(\"degraded\");\n    expect(dayLevel(97)).toBe(\"degraded\");\n    expect(dayLevel(94.1)).toBe(\"down\");\n  });\n});\n\ndescribe(\"averageUptime\", () => {\n  it(\"averages to two decimals\", () => {\n    expect(averageUptime([100, 99, 98.5])).toBe(99.17);\n  });\n\n  it(\"treats no data as fully up\", () => {\n    expect(averageUptime([])).toBe(100);\n  });\n});\n",
   "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2022\",\n    \"module\": \"NodeNext\",\n    \"moduleResolution\": \"NodeNext\",\n    \"strict\": true,\n    \"esModuleInterop\": true,\n    \"skipLibCheck\": true,\n    \"noEmit\": true,\n    \"allowImportingTsExtensions\": true,\n    \"erasableSyntaxOnly\": true,\n    \"resolveJsonModule\": true\n  },\n  \"include\": [\"src\", \"test\"]\n}\n"
  },
- "root": "/Users/jamie/status",
+ "root": "/home/demo/status",
  "status": [
   {
    "index": "?",
