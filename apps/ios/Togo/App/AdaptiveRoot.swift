@@ -233,9 +233,10 @@ struct AdaptiveRoot<Destination: View>: View {
 
     /// The bar floats at the foot of whatever it sits under, which keeps its last line clear.
     /// Hidden, it takes no room at all.
-    private var promptBar: some View {
+    private func promptBar(maxHeight: CGFloat? = nil) -> some View {
         let shown = promptModel.stage != .hidden
-        return PromptBar(model: promptModel, maxHeight: windowSize.height > 0 ? windowSize.height * 0.5 : nil)
+        let windowLimit = windowSize.height > 0 ? windowSize.height * 0.5 : nil
+        return PromptBar(model: promptModel, maxHeight: maxHeight ?? windowLimit)
             .padding(.horizontal, shown ? 12 : 0)
             .padding(.bottom, shown ? 14 : 0)
             .modifier(OffTheFold())
@@ -248,7 +249,7 @@ struct AdaptiveRoot<Destination: View>: View {
     private var workspaceOverBar: some View {
         VStack(spacing: 0) {
             WorkspaceView(store: store, terminals: terminals)
-            promptBar
+            promptBar()
         }
         .background(Color.togoInk)
         // The session's items are the detail column's own bar: across the top on iPad and
@@ -259,16 +260,17 @@ struct AdaptiveRoot<Destination: View>: View {
     /// The sidebar column, and the whole compact window. The same `RosterView` at every width,
     /// so a fold keeps its scroll, search and cursor.
     private var rosterLayer: some View {
-        RosterView(store: store, terminals: terminals, zoom: zoom, wide: inline, now: now, launchTarget: true)
-            // One live bar at a time: in regular it is the detail's; in compact, while the
-            // terminal covers the roster, it is the cover's.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !inline, rosterBarShown ?? !store.workspaceOpen {
-                    // motion: continuity — the same bar the user left, simply there (a cut)
-                    promptBar
-                        .transition(.identity)
+        GeometryReader { viewport in
+            RosterView(store: store, terminals: terminals, zoom: zoom, wide: inline, now: now, launchTarget: true)
+                // Read the usable height before reserving the inset so the bar cannot shrink its own budget.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !inline, rosterBarShown ?? !store.workspaceOpen {
+                        // motion: continuity — the same bar the user left, simply there (a cut)
+                        promptBar(maxHeight: PromptRequestLayout.rosterLimit(availableHeight: viewport.size.height, bottomPadding: 14))
+                            .transition(.identity)
+                    }
                 }
-            }
+        }
     }
 
     @ViewBuilder private func detailRoot(_ layout: ShellLayout) -> some View {
@@ -293,7 +295,7 @@ struct AdaptiveRoot<Destination: View>: View {
             Color.togoInk.ignoresSafeArea()
         case .split(.empty), .split(.workspace):
             RosterEmptyDetail(waiting: store.roster.waiting > 0)
-                .safeAreaInset(edge: .bottom, spacing: 0) { promptBar }
+                .safeAreaInset(edge: .bottom, spacing: 0) { promptBar() }
                 // The detail keeps its native bar: hiding it here hid it for the workspace too,
                 // which shares this stack's root, and left an iPhone Duo's vertical bar with the
                 // status only. Settings is always here, as it is in the workspace's bar, so the

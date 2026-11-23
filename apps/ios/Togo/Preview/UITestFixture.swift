@@ -89,6 +89,8 @@ struct UITestLaunch {
         // The demo roster brings its own two machines; `oneMachine` narrows the usual samples.
         let hosts = demoRoster ? Samples.demoHosts : oneMachine ? Array(Samples.hosts.prefix(1)) : Samples.hosts
         services = FakeAppServices(hosts: firstRun ? [] : hosts)
+        // Scripted data stays in memory, so these tests need no simulator passcode or Face ID.
+        services.settings.resumeLock = false
         self.replay = replay
         if !firstRun {
             let state = demoRoster ? Samples.demoControlCenter : Samples.controlCenter

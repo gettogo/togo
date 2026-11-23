@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 @testable import Togo
 
@@ -13,5 +14,23 @@ struct PromptQuestionPresentationTests {
         #expect(routes == (presentation.lineLimit == nil ? 0 : 1))
         if command?.isEmpty == false { #expect(!presentation.questionDisclosure) }
         else { #expect(!presentation.commandDisclosure) }
+    }
+
+    @Test(arguments: [CGFloat(290), 600, 750])
+    func compactRosterReservesMostOfItsUsableHeight(height: CGFloat) {
+        let padding: CGFloat = 14
+        let limit = PromptRequestLayout.rosterLimit(availableHeight: height, bottomPadding: padding)
+        #expect(limit + padding == height * 0.4)
+    }
+
+    @Test func oversizedDetailsLeaveRoomForTheWholeFooter() {
+        let limit: CGFloat = 120
+        let footer: CGFloat = 54
+        let spacing: CGFloat = 10
+        let details = PromptRequestLayout.detailsHeight(ideal: 620, footer: footer, spacing: spacing, limit: limit)
+        #expect(details == 56)
+        #expect(details + footer + spacing == limit)
+        #expect(PromptRequestLayout.detailsHeight(ideal: 30, footer: footer, spacing: spacing, limit: limit) == 30)
+        #expect(PromptRequestLayout.detailsHeight(ideal: 620, footer: footer, spacing: spacing, limit: 44) == 44)
     }
 }

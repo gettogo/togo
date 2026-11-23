@@ -11,6 +11,7 @@ struct PromptRequestView: View {
     let position: Int
     let count: Int
     let replying: Bool
+    let maxHeight: CGFloat?
     @FocusState private var replyFocused: Bool
     @State private var showingAll = false
     @State private var showingMore = false
@@ -23,57 +24,20 @@ struct PromptRequestView: View {
     @State private var tapped = AnswerTap<PromptAnswer>()
     @State private var settle: AnswerSettle = .collapse
 
-    init(model: PromptBarModel, request: PromptRequest, position: Int, count: Int, replying: Bool) {
+    init(model: PromptBarModel, request: PromptRequest, position: Int, count: Int, replying: Bool, maxHeight: CGFloat? = nil) {
         self.model = model
         self.request = request
         self.position = position
         self.count = count
         self.replying = replying
+        self.maxHeight = maxHeight
         _shownState = State(initialValue: Mirrored(request.state))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: model.compact ? 6 : 10) {
-            contextLine
-            Text(request.question)
-                .font(.headline)
-                .foregroundStyle(Color.togoSnow)
-                // trunc-ok: at accessibility sizes the question keeps to three lines; Show all opens the rest in a sheet.
-                // Over a terminal that has the keyboard it keeps to two, so the terminal keeps the height.
-                .lineLimit(questionPresentation.lineLimit)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            if replying {
-                if shownState.value == .withdrawn {
-                    stateLine(PromptCopy.withdrawn, failure: false)
-                        .settling(shownState)
-                }
-                replyLine
-            } else {
-                if let offer = SignInOffer(request.signIn) {
-                    PromptSignInPanel(offer: offer, hostID: request.hostID, sessionID: request.sessionID)
-                        .disabled(!request.answerable)
-                }
-                if let command = request.command, !command.isEmpty {
-                    PromptCommandWell(
-                        command: command, types: model.introPending(.command, for: request.id),
-                        lineLimit: large || model.compact ? min(2, PromptCommandWell.lineLimit) : PromptCommandWell.lineLimit,
-                        onType: { _ = model.takeIntro(.command, for: request.id) },
-                        onShowAll: { showingAll = true }, alwaysShowAll: questionPresentation.commandDisclosure
-                    )
-                } else if questionPresentation.questionDisclosure {
-                    Button(PromptCopy.showAll) { showingAll = true }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.togoSnow)
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                }
-                Group { outcome }
-                    .settling(shownState)
-            }
-        }
+        content
         .padding(.horizontal, 16)
-        .padding(.vertical, model.compact ? 10 : 14)
+        .padding(.vertical, verticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .presentSheet("prompt.all", isPresented: $showingAll) {
             PromptCommandSheet(question: request.question, command: request.command ?? "")
@@ -90,6 +54,72 @@ struct PromptRequestView: View {
         .haptic(.approve, trigger: request.state) { _, new in new == .done(.approved) }
         .haptic(.deny, trigger: request.state) { _, new in new == .done(.denied) }
         .haptic(.error, trigger: request.state) { _, new in if case .failed = new { true } else { false } }
+    }
+
+    private var spacing: CGFloat { model.compact ? 6 : 10 }
+    private var verticalPadding: CGFloat { model.compact ? 10 : 14 }
+
+    @ViewBuilder private var content: some View {
+        if let maxHeight {
+            PromptRequestLayout(maximumHeight: maxHeight - 2 * verticalPadding, spacing: spacing) {
+                ViewThatFits(in: .vertical) {
+                    details.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { details }
+                        .accessibilityIdentifier("prompt.details")
+                }
+                VStack(alignment: .leading, spacing: spacing) { footer }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: spacing) {
+                details
+                footer
+            }
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            contextLine
+            Text(request.question)
+                .font(.headline)
+                .foregroundStyle(Color.togoSnow)
+                // trunc-ok: presentations without a scrolling body offer the full question in a sheet.
+                .lineLimit(maxHeight == nil ? questionPresentation.lineLimit : nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if replying {
+                if shownState.value == .withdrawn {
+                    stateLine(PromptCopy.withdrawn, failure: false).settling(shownState)
+                }
+            } else {
+                if let offer = SignInOffer(request.signIn) {
+                    PromptSignInPanel(offer: offer, hostID: request.hostID, sessionID: request.sessionID)
+                        .disabled(!request.answerable)
+                }
+                if let command = request.command, !command.isEmpty {
+                    PromptCommandWell(
+                        command: command, types: model.introPending(.command, for: request.id),
+                        lineLimit: maxHeight == nil ? (large || model.compact ? 2 : PromptCommandWell.lineLimit) : nil,
+                        onType: { _ = model.takeIntro(.command, for: request.id) },
+                        onShowAll: { showingAll = true }, alwaysShowAll: maxHeight == nil && questionPresentation.commandDisclosure
+                    )
+                } else if maxHeight == nil, questionPresentation.questionDisclosure {
+                    Button(PromptCopy.showAll) { showingAll = true }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.togoSnow)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                if maxHeight != nil, case .failed(let message) = shownState.value {
+                    stateLine(message, failure: true).settling(shownState)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        if replying { replyLine }
+        else { Group { outcome }.settling(shownState) }
     }
 
     private var questionPresentation: PromptQuestionPresentation {
@@ -127,7 +157,7 @@ struct PromptRequestView: View {
         case .open:
             answers
         case .failed(let message):
-            stateLine(message, failure: true)
+            if maxHeight == nil { stateLine(message, failure: true) }
             answers
         case .sending:
             answers.disabled(true)
@@ -311,7 +341,7 @@ struct PromptCommandWell: View {
     let command: String
     /// Whether this is the request's first showing, when the command types itself out.
     let types: Bool
-    var lineLimit = PromptCommandWell.lineLimit
+    var lineLimit: Int? = PromptCommandWell.lineLimit
     var onType: () -> Void = {}
     var onShowAll: () -> Void = {}
     var alwaysShowAll = false

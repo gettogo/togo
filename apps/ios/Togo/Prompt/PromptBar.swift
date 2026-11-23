@@ -53,7 +53,7 @@ struct PromptBar: View {
     }
 
     private func bar(_ stage: PromptBarModel.Stage) -> some View {
-        capped(content(stage))
+        content(stage)
             // The outgoing content's settle. Inside the identity, so new content starts in place
             // and only its own insertion moves it.
             .offset(y: contentOffset)
@@ -72,11 +72,11 @@ struct PromptBar: View {
     @ViewBuilder private func content(_ stage: PromptBarModel.Stage) -> some View {
         switch stage {
         case let .request(request, position, count):
-            PromptRequestView(model: model, request: request, position: position, count: count, replying: false)
+            PromptRequestView(model: model, request: request, position: position, count: count, replying: false, maxHeight: maxHeight)
         case let .replying(request, position, count):
-            PromptRequestView(model: model, request: request, position: position, count: count, replying: true)
+            PromptRequestView(model: model, request: request, position: position, count: count, replying: true, maxHeight: maxHeight)
         case let .start(expanded):
-            PromptStartView(model: model, expanded: expanded)
+            capped(PromptStartView(model: model, expanded: expanded))
         case .hidden:
             EmptyView()
         }
