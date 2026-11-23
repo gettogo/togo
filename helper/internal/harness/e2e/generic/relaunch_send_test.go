@@ -21,38 +21,66 @@ func TestRelaunchSlowListen(t *testing.T) {
 	for _, agent := range []string{"opencode", "kilo"} {
 		t.Run(agent, func(t *testing.T) {
 			t.Parallel()
-			lv := start(t, agent, func(o *enginetest.Options) { o.LaunchDelay = 1700 * time.Millisecond })
+			// The stream feed dials about 0, 0.5, 1.5 and 3.5 s after the
+			// port is published (httpsrc BackoffMin, doubling): listening at
+			// 2.2 s falls between the third and the fourth, with room for a
+			// loaded machine to be late either way.
+			lv := start(t, agent, func(o *enginetest.Options) { o.LaunchDelay = 2200 * time.Millisecond })
 			r := lv.r
 			lv.idle()
-			before := len(r.Read().Items)
 			r.Exit()
+			readsBefore := historyReads(r)
 			r.Relaunch()
 			r.SetHubStatus("idle")
+			// The window was exercised: the helper dialled the port before
+			// the agent listened and was refused.
+			refused := false
+			for _, l := range r.Logs() {
+				refused = refused || strings.Contains(l, "connection refused")
+			}
+			if !refused {
+				t.Fatal("no dial was refused before the agent listened: the test did not exercise the window")
+			}
 			const text = "After the slow relaunch"
 			if _, err := r.Send(text, harness.SendNow); err != nil {
 				t.Fatalf("send after the relaunch: %v", err)
 			}
 			eventually(t, 30*time.Second, "the agent to be given the prompt", func() bool { return reaches(r, text, time.Millisecond) })
-			var st enginetest.State
-			st = r.SettleUntil(30*time.Second, func(st enginetest.State) bool { return sentFromPhone(st, text) == 1 })
+			st := r.SettleUntil(30*time.Second, func(st enginetest.State) bool { return sentFromPhone(st, text) == 1 })
 			if n := sentFromPhone(st, text); n != 1 {
 				t.Errorf("the prompt is shown %d times as sent from the phone", n)
 			}
 			if n := countSubmitted(r, text); n != 1 {
 				t.Errorf("the agent was given the prompt %d times", n)
 			}
-			for _, it := range st.Items {
-				if it.Notice != nil && strings.HasPrefix(it.Notice.Text, "Earlier messages are not shown") {
-					if latest, _ := item(st, it.ID); latest.Notice != nil && strings.HasPrefix(latest.Notice.Text, "Earlier messages are not shown") {
-						t.Errorf("the conversation's earlier messages were not read: %q", latest.Notice.Text)
-					}
-				}
+			// The conversation's past was asked of the agent once it
+			// listened (calls reach only a listening server), and the chat
+			// does not end up saying its earlier messages are not shown.
+			if got := historyReads(r); got <= readsBefore {
+				t.Errorf("the history route was asked %d times after the agent listened, want at least one", got-readsBefore)
 			}
-			if len(st.Items) < before {
-				t.Errorf("the chat holds %d items after the relaunch, %d before", len(st.Items), before)
+			for _, it := range st.Items {
+				if it.Notice == nil || !strings.HasPrefix(it.ID, "history-partial-") {
+					continue
+				}
+				if latest, _ := item(st, it.ID); latest.Notice != nil && strings.HasPrefix(latest.Notice.Text, "Earlier messages are not shown") {
+					t.Errorf("the conversation's earlier messages were not read: %q", latest.Notice.Text)
+				}
 			}
 		})
 	}
+}
+
+// historyReads counts the reads of the conversation's messages the agent's
+// server has answered.
+func historyReads(r *enginetest.Rig) int {
+	n := 0
+	for _, c := range r.API().Calls() {
+		if c.Method == "GET" && strings.Contains(c.Path, "/session/") && strings.Contains(c.Path, "/message") {
+			n++
+		}
+	}
+	return n
 }
 
 // sentFromPhone counts the newest copies of the phone's prompts with text

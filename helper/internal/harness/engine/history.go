@@ -78,13 +78,15 @@ func (s *sess) wantHistoryLocked(mapper, feed string) {
 	s.loadHistoryLocked(mapper, feed, conv)
 }
 
-// feedPendingLocked reports that a feed that reads a conversation's past
-// has delivered nothing since it started: its stream is not connected, so
-// the agent's record of a prompt just sent may not reach it, and the past
-// is not read yet.
+// feedPendingLocked reports that a stream feed that reads a conversation's
+// past has delivered nothing since it started and is not refused: the agent
+// has not been reached yet (its dial fails while it does not listen), so
+// the record of a prompt just sent may not reach it, and the past is not
+// read yet. A feed that is not a stream (files, hooks), or whose route
+// answered with a status other than 200, is not waited for.
 func (s *sess) feedPendingLocked() bool {
 	for name, run := range s.feeds {
-		if f, ok := s.ad.Feeds[name]; ok && f.History != nil && !run.live {
+		if f, ok := s.ad.Feeds[name]; ok && f.History != nil && run.stream && !run.live && !run.refused {
 			return true
 		}
 	}
@@ -147,6 +149,8 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 		s.histFails++
 		if s.hydrated == conv && s.histFails < historyRetries {
 			s.hydrated = ""
+		} else if s.resume == conv {
+			s.resume = "" // no more reads: nothing to resume from
 		}
 	}
 	if err == nil && !moved {

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -118,12 +119,20 @@ type asIs struct{}
 func (asIs) JSON(raw json.RawMessage) json.RawMessage { return raw }
 func (asIs) String(s string) string                   { return s }
 
+// Logs are the lines the engine has logged so far.
+func (r *Rig) Logs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.logs...)
+}
+
 // Rig is a running engine over one session.
 type Rig struct {
 	T        testing.TB
 	Opt      Options
 	ID       string
 	TogoHome string
+	logs     []string // the engine's log, under mu (Logs)
 	Engine   *engine.Engine
 	Sub      *Sub
 	// Term is the session's pane.
@@ -283,7 +292,12 @@ func (r *Rig) start() harness.OpenResult {
 		},
 		Scale: cmp.Or(r.Opt.Scale, 0.05),
 		// The engine's log goes to the test's, shown when a test fails.
-		Logf: func(format string, args ...any) { r.T.Logf("engine: "+format, args...) },
+		Logf: func(format string, args ...any) {
+			r.mu.Lock()
+			r.logs = append(r.logs, fmt.Sprintf(format, args...))
+			r.mu.Unlock()
+			r.T.Logf("engine: "+format, args...)
+		},
 	})
 	r.mu.Lock()
 	r.Engine = eng

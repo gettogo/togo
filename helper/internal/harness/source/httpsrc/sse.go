@@ -186,6 +186,17 @@ func (SSE) Fetch(context.Context, harness.SourceSpec, harness.Env) (json.RawMess
 
 var streamClient = Client(0)
 
+type answeredKey struct{}
+
+// WithAnswered returns a context whose stream feeds call fn with the status
+// of every answer the endpoint gives to a connect, before its body is read.
+// A dial that is refused or fails calls nothing: the agent may not listen
+// yet. The engine tells a feed whose route was refused (a 404) from one
+// that is still waiting for its agent.
+func WithAnswered(ctx context.Context, fn func(status int)) context.Context {
+	return context.WithValue(ctx, answeredKey{}, fn)
+}
+
 // Watch emits one record per event until ctx ends. A record's Data is the
 // event's data when it is JSON (scrubbed), else a JSON object {"event",
 // "data"} with the scrubbed text.
@@ -249,6 +260,9 @@ func stream(ctx context.Context, url, auth string, lastID *string, name string, 
 		return 0, err
 	}
 	defer resp.Body.Close()
+	if fn, ok := ctx.Value(answeredKey{}).(func(int)); ok {
+		fn(resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, &StatusError{Code: resp.StatusCode}
 	}

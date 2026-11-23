@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/gettogo/togo/helper/internal/wire"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,7 +14,10 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
+	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
+	"github.com/gettogo/togo/helper/internal/harness/spec"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // sess is one served session.
@@ -188,6 +191,11 @@ type feedRun struct {
 	// stream is connected. A run belongs to one endpoint: the session is
 	// built again (and the run with it) when the agent is relaunched.
 	live bool
+	// stream: the feed is an SSE stream the agent serves, which can be
+	// refused (dial) while the agent is not listening yet. refused: its
+	// route answered with a status other than 200, so waiting for the
+	// agent to listen will not help. Both die with the run.
+	stream, refused bool
 }
 
 func newSess(e *Engine, info session.Session) *sess {
@@ -578,7 +586,15 @@ func (s *sess) syncFeedsLocked() {
 			s.e.cfg.Logf("harness: %s feed %s restarts: its source changed", s.id, name)
 		}
 		ctx, cancel := context.WithCancel(s.ctx)
-		run = &feedRun{name: name, rendered: string(rendered), cancel: cancel}
+		run = &feedRun{name: name, rendered: string(rendered), cancel: cancel, stream: kindOf(f.Kinds) == spec.KindSSE}
+		if run.stream {
+			r := run
+			ctx = httpsrc.WithAnswered(ctx, func(status int) {
+				s.mu.Lock()
+				r.refused = status != http.StatusOK
+				s.mu.Unlock()
+			})
+		}
 		s.feeds[name] = run
 		if f.Hook != nil {
 			s.replayHooksLocked(name, f.Mapper)

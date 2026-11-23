@@ -62,9 +62,11 @@ func (c *confirmClock) overLocked(s *sess, end time.Time) bool {
 		c.read = h
 		return false
 	}
-	// A feed that has not connected since the agent was started has not
-	// had the chance to show the prompt, and its first record reads the
-	// past: wait for it, to the cap.
+	// A stream feed whose dial has been refused since the agent was
+	// started (it does not listen yet) has not had the chance to show the
+	// prompt, and its first record reads the past: wait for it, to the
+	// cap. A feed that is not a stream, or whose route was refused, is not
+	// waited for (feedPendingLocked).
 	if s.feedPendingLocked() {
 		return false
 	}
