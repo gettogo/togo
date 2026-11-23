@@ -173,6 +173,7 @@ import UIKit
             return button
         case .shortcut(let shortcut):
             let button = Self.face(title: shortcut.title, symbol: shortcut.symbol)
+            button.accessibilityLabel = KeyBarButton.shortcutTitle(shortcut)
             button.addAction(UIAction { [weak self] _ in self?.onShortcut(shortcut) }, for: .touchUpInside)
             return button
         }

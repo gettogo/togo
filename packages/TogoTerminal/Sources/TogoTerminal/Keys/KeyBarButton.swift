@@ -50,7 +50,27 @@ import UIKit
         case "^C": "Control C, interrupt"
         case "Back Tab": "Shift Tab"
         case "Ctrl O": "Control O"
+        case "/": "Slash"
+        case "@": "At Sign"
+        case "PgUp": "Page Up"
+        case "PgDn": "Page Down"
         default: title
+        }
+    }
+
+    static func shortcutTitle(_ item: KeyBarItem) -> String {
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return spokenTitle(title) }
+        return switch item.action {
+        case .ctrlLatch: String(localized: "Control")
+        case .altLatch: String(localized: "Option")
+        case .shiftLatch: String(localized: "Shift")
+        case .paste: String(localized: "Paste")
+        case .hideKeyboard: String(localized: "Hide Keyboard")
+        case .dpad: String(localized: "Terminal Keys")
+        case .compose, .attach: String(localized: "Attach Image")
+        case .dictate: String(localized: "Dictate")
+        case .steps: String(localized: "Run Shortcut")
         }
     }
 
