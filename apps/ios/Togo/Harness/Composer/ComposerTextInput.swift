@@ -61,7 +61,17 @@ struct ComposerTextInput: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: ComposerTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }
-        let line = uiView.font?.lineHeight ?? 21
+        let font = uiView.font ?? Self.font(for: context.environment.dynamicTypeSize)
+        let line = font.lineHeight
+        if text.isEmpty {
+            let bounds = (placeholder as NSString).boundingRect(
+                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font],
+                context: nil
+            )
+            return CGSize(width: width, height: max(line, ceil(bounds.height)))
+        }
         let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         // This text view scrolls. Respect the room left by the keyboard and the
         // other composer rows so the field cannot spill into their space.
