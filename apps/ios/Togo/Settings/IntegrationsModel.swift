@@ -164,6 +164,7 @@ enum IntegrationsCopy {
             }
         } catch {
             for id in ids { failures[id] = IntegrationsCopy.failed(name(id)) }
+            await load()
         }
     }
 
