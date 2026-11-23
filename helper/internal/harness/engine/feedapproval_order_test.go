@@ -35,8 +35,7 @@ func TestOfferAnsweredWhileOpeningIsNotDrawn(t *testing.T) {
 	t.Parallel()
 	const id = "s_permord1"
 	ap := &gatedAsks{opened: make(chan wire.Approval, 1), release: make(chan struct{})}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	defer func() {
 		select {
@@ -82,8 +81,7 @@ func TestOfferOpeningForAnOpenQuestionIsDrawn(t *testing.T) {
 	t.Parallel()
 	const id = "s_permord2"
 	ap := &gatedAsks{opened: make(chan wire.Approval, 1), release: make(chan struct{})}
-	e, s := questionEngine(t, id, &ap.fakeApprovals)
-	e.cfg.Approvals = ap
+	e, s := questionEngine(t, id, ap)
 	answering(s)
 	defer close(ap.release)
 

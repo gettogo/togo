@@ -46,8 +46,7 @@ func twoQuestions() harness.Item {
 
 func askEngine(t *testing.T, id string, ap *askApprovals) (*Engine, *sess) {
 	t.Helper()
-	e := newSeq(t, id, &seqPane{mode: "a"}, nil)
-	e.cfg.Approvals = ap
+	e := newSeq(t, id, &seqPane{mode: "a"}, nil, func(c *Config) { c.Approvals = ap })
 	s, err := e.served(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

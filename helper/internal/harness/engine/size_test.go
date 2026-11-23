@@ -93,9 +93,8 @@ func TestFailedNotifySendsReset(t *testing.T) {
 func TestAnchorsOncePerBatchAndNotForReplay(t *testing.T) {
 	t.Parallel()
 	const id = "s_anchorb01"
-	e := newSeq(t, id, &seqPane{mode: "a"}, nil)
 	m := &fakeMarker{}
-	e.cfg.Marker = m
+	e := newSeq(t, id, &seqPane{mode: "a"}, nil, func(c *Config) { c.Marker = m })
 	s, _ := e.served(context.Background(), id)
 	now := e.cfg.Now()
 	s.mu.Lock()
