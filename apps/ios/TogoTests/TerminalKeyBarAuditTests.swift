@@ -24,4 +24,19 @@ import UIKit
         #expect(labels.contains("Slash"))
         #expect(ControllerFace().accessibilityLabel?.isEmpty == false)
     }
+
+    @Test func narrowFacesKeepTheirWidthAndResolveOverlappingTouchTargets() throws {
+        let stack = KeyTargetsStack(frame: CGRect(x: 0, y: 0, width: 48, height: InputsRowView.height))
+        let left = try #require(InputsRowView.face(title: "Left", symbol: "arrow.left") as? KeyTargetButton)
+        let right = try #require(InputsRowView.face(title: "Right", symbol: "arrow.right") as? KeyTargetButton)
+        stack.addArrangedSubview(left)
+        stack.addArrangedSubview(right)
+        left.frame = CGRect(x: 0, y: 0, width: 22, height: 44)
+        right.frame = CGRect(x: 26, y: 0, width: 22, height: 44)
+        #expect(left.touchTarget.size == CGSize(width: 44, height: 44))
+        #expect(right.touchTarget.size == CGSize(width: 44, height: 44))
+        #expect(stack.hitTest(CGPoint(x: 23, y: 22), with: nil) === left)
+        #expect(stack.hitTest(CGPoint(x: 25, y: 22), with: nil) === right)
+        #expect(stack.hitTest(CGPoint(x: -5, y: 22), with: nil) === left)
+    }
 }

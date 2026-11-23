@@ -146,17 +146,34 @@ enum KeyRowLayout {
     }
 }
 
-/// A key whose touch target reaches past its frame into half the gap beside it, so a slim key
-/// still takes a 44 point wide touch and a touch between two keys goes to the nearer one.
+/// A key can take touches outside its drawn face.
 final class KeyTargetButton: UIButton {
     var horizontalHitOutset: CGFloat = 0
+    var minimumHitWidth: CGFloat = 0
 
     /// The area that takes a touch, in the button's own coordinates.
     var touchTarget: CGRect {
-        bounds.insetBy(dx: -horizontalHitOutset, dy: 0)
+        bounds.insetBy(dx: -max(horizontalHitOutset, (minimumHitWidth - bounds.width) / 2), dy: 0)
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         touchTarget.contains(point)
+    }
+}
+
+/// Slim keys keep their widths and spacing. Overlapping hit areas go to the drawn key first,
+/// then to the nearest center when the touch falls between keys.
+final class KeyTargetsStack: UIStackView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 else { return nil }
+        let buttons = arrangedSubviews.compactMap { $0 as? KeyTargetButton }.filter {
+            !$0.isHidden && $0.isEnabled && $0.isUserInteractionEnabled && $0.alpha >= 0.01
+                && $0.point(inside: convert(point, to: $0), with: event)
+        }
+        let key = buttons.first { $0.frame.contains(point) } ?? buttons.min {
+            abs($0.center.x - point.x) < abs($1.center.x - point.x)
+        }
+        if let key { return key }
+        return super.hitTest(point, with: event)
     }
 }

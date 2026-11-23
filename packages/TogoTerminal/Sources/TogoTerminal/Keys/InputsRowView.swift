@@ -7,8 +7,8 @@ import UIKit
 /// and a swipe down on the row hides the keyboard too. Drawn only while it has something: an
 /// empty row is removed, not left blank.
 @MainActor public final class InputsRowView: UIView {
-    public static let height: CGFloat = 40
-    static let faceInset: CGFloat = 5
+    public static let height: CGFloat = 44
+    static let faceInset: CGFloat = 7
     static let spacing: CGFloat = 4
     static let edgeInset: CGFloat = 8
 
@@ -23,7 +23,7 @@ import UIKit
     public private(set) var items: [TerminalKeysPlan.RowItem] = []
     private let glass = GlassBacking(cornerRadius: 14)
     fileprivate let scroll = UIScrollView()
-    private let stack = UIStackView()
+    private let stack = KeyTargetsStack()
     private let fade = CAGradientLayer()
     private var latchButtons: [KeyModifiers: UIButton] = [:]
     /// Hide keyboard, past the scrolling keys.
@@ -51,6 +51,7 @@ import UIKit
         hide.addAction(UIAction { [weak self] _ in self?.onKey(.hideKeyboard) }, for: .touchUpInside)
         addSubview(hide)
         hairline.translatesAutoresizingMaskIntoConstraints = false
+        hairline.isUserInteractionEnabled = false
         hairline.backgroundColor = .separator
         addSubview(hairline)
         let scrollToEdge = scroll.trailingAnchor.constraint(equalTo: trailingAnchor)
@@ -179,10 +180,13 @@ import UIKit
         }
     }
 
-    /// A 30 point face inside the row's 40, a 44 point target including the gap beside it.
+    /// A 30-point face in a 44-point row. The hit width expands independently of the face.
     static func face(title: String, symbol: String?, filled: Bool = false) -> UIButton {
         let button = KeyBarButton.make(title: title, symbol: symbol, slim: true)
-        (button as? KeyTargetButton)?.horizontalHitOutset = spacing / 2
+        if let target = button as? KeyTargetButton {
+            target.horizontalHitOutset = spacing / 2
+            target.minimumHitWidth = height
+        }
         if filled, var configuration = button.configuration {
             var filledConfiguration = UIButton.Configuration.filled()
             filledConfiguration.cornerStyle = .medium
