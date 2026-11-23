@@ -4,7 +4,7 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
-### 1.1.4
+### 1.1.4 (2026-11-22)
 
 **Added**
 
@@ -30,6 +30,9 @@ The helper and the app are versioned separately. A newer helper always works wit
 - Typing in a session for a few seconds made it read "working" and then sent a "done" notification, for agents that show no busy marker. Typing no longer counts as the agent working.
 - On macOS, a service file that named a removed helper left the phone without live updates, approvals and notifications, with nothing said. The helper now starts without the service in that case, and the installer rewrites the service file.
 - On tmux 3.2, a new session's terminal opened on a tmux configuration error and took no typing until the error was dismissed.
+- A prompt with a tab in it, sent from the phone, showed twice in OMP and Pi. It now shows once.
+- In OpenCode and Kilo Code, a prompt sent from the phone while the helper was reading a long conversation could be reported as not sent, and then showed as typed at the desk. It now shows as sent from the phone.
+- In OpenCode and Kilo Code, a prompt the agent did not take could be reported as sent when the conversation held an older message with the same text. It is now reported as not taken.
 
 ### 1.1.3 (2026-11-21)
 
