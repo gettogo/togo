@@ -18,27 +18,26 @@ struct RosterLine: View {
     private var row: SessionRow { line.row }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(verbatim: row.bib ?? "")
-                .font(.system(.footnote, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(Color.togoMute)
-                // trunc-ok: a bib is two or three digits
-                .lineLimit(1)
-                .frame(width: bibWidth, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                if dynamicTypeSize.isAccessibilitySize {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    if row.bib != nil { bib }
                     title
                     status
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        title
-                        Spacer(minLength: 8)
-                        status
+                    metadata
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    bib.frame(width: bibWidth, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            title
+                            Spacer(minLength: 8)
+                            status.fixedSize()
+                        }
+                        metadata
                     }
                 }
-                RosterMissionLine(meta: row.meta, mission: line.mission, stale: stale)
-                lastAction
             }
         }
         .padding(.vertical, 9)
@@ -54,6 +53,19 @@ struct RosterLine: View {
         .voiceControlNames(VoiceControlNames.session(name: displayName, bib: row.bib, agent: showsAgent ? row.agentName : nil))
         .accessibilityValue(row.activity ?? "")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var bib: some View {
+        Text(verbatim: row.bib ?? "")
+            .font(.system(.footnote, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(Color.togoMute)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var metadata: some View {
+        RosterMissionLine(meta: row.meta, mission: line.mission, stale: stale)
+        lastAction
     }
 
     private var title: some View {
@@ -80,10 +92,8 @@ struct RosterLine: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else if connecting && !line.needsYou {
             RosterStatus(connecting: ControlCenterCopy.connecting)
-                .fixedSize()
         } else {
             RosterStatus(status: line.status, exit: row.exit, animated: selected)
-                .fixedSize()
         }
     }
 
@@ -98,8 +108,10 @@ struct RosterLine: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 .truncationMode(row.activity?.isEmpty == false ? .tail : .middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            ActivityBars(samples: row.activityHistory, live: row.status == .working && !stale)
-                .accessibilityHidden(true)
+            if !dynamicTypeSize.isAccessibilitySize {
+                ActivityBars(samples: row.activityHistory, live: row.status == .working && !stale)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
