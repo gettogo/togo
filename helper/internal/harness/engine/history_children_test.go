@@ -17,6 +17,7 @@ import (
 // kind (#160). Only the newest children are read, one bounded page of each,
 // and a child that cannot be read is left out.
 func TestChildConversationsAreReadAfterTheMainPast(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var requests []string
 	srv := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +86,7 @@ func TestChildConversationsAreReadAfterTheMainPast(t *testing.T) {
 // messages, whatever their number, and the newest are the ones read: the
 // rest are listed with no messages, so their agent rows are still there.
 func TestChildConversationsAreReadWithinABudget(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	messages := 0
 	srv := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

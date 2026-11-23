@@ -37,12 +37,14 @@ feeds:
 // answer is as long as the limit asked for, older records may exist that
 // were not read, and the chat says so; a shorter answer is the whole past.
 func TestAFullAnswerOfAnUnpagedRouteSaysOlderMessagesAreNotShown(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		records int
 		notice  bool
 	}{{"a full answer", 2, true}, {"a short answer", 1, false}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			const id = "s_fakehistfn"
 			home, togo := t.TempDir(), t.TempDir()
 			var records []string
@@ -117,6 +119,7 @@ feeds:
 // earlier ones are not shown. The newest half is short, so the slice that
 // fits is cheap to restore; the size of the first answer is the point.
 func TestAnAnswerOverTheReadCapIsAskedAgainForFewerMessages(t *testing.T) {
+	t.Parallel()
 	const id = "s_fakehistbg"
 	home, togo := t.TempDir(), t.TempDir()
 	const total, size = 60, 75 << 10 // the oldest 30 are 75 KB each, 2.25 MB; the newest 30 are short

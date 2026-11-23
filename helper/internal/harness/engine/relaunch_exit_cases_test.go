@@ -34,8 +34,10 @@ func caseNamed(t *testing.T, name string) deadTurnCase {
 // An agent that finishes its turn and then exits leaves nothing to end:
 // no turn turns interrupted, and nothing is held against the next run.
 func TestExitAfterAFinishedTurnEndsNothing(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"copilot", "claude", "opencode"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			c := caseNamed(t, name)
 			id := "s_exitdone" + name[:2]
 			var status atomic.Value
@@ -66,6 +68,7 @@ func TestExitAfterAFinishedTurnEndsNothing(t *testing.T) {
 // feed delivers after the hub reported the exit, ends as the agent wrote:
 // the end is dated before the exit and comes without a new prompt.
 func TestTurnEndReadAfterTheExitStands(t *testing.T) {
+	t.Parallel()
 	c := caseNamed(t, "kimi")
 	id := "s_exitlate01"
 	var status atomic.Value
@@ -100,8 +103,10 @@ func TestTurnEndReadAfterTheExitStands(t *testing.T) {
 // files again and finds the dead turn open: what the exit ended is kept
 // on disk, so the chat shows it interrupted and the relaunched agent idle.
 func TestDeadTurnStaysEndedOverAHelperRestart(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"omp", "copilot", "opencode"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			c := caseNamed(t, name)
 			id := "s_exitrest" + name[:2]
 			togo := t.TempDir()

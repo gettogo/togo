@@ -63,6 +63,7 @@ func (b *bigMessages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // older page (which also passes the cap, and is asked for smaller) within
 // its bounds, and says that earlier messages are not shown.
 func TestAPagedAnswerOverTheReadCapIsAskedAgainForASmallerPage(t *testing.T) {
+	t.Parallel()
 	route := &bigMessages{total: 400, size: 10, huge: map[int]int{}}
 	for n := 201; n <= 250; n++ {
 		route.huge[n] = 48 << 10
@@ -98,6 +99,7 @@ func TestAPagedAnswerOverTheReadCapIsAskedAgainForASmallerPage(t *testing.T) {
 // than that message, so the message is left out and the rest is shown, with
 // the notice that earlier messages are not shown.
 func TestOneMessageOverTheReadCapIsLeftOutAndTheRestShown(t *testing.T) {
+	t.Parallel()
 	route := &bigMessages{total: 400, size: 10, huge: map[int]int{400: 2150 << 10}}
 	e, s := engineServing(t, route)
 	h := pagedHistory(0)

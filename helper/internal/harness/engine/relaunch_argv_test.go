@@ -14,6 +14,7 @@ import (
 // created: the mapper learns the session from the flag. A launch that is
 // no relaunch (a restore) drops it again.
 func TestRebuiltSessionReadsTheRelaunchedArgv(t *testing.T) {
+	t.Parallel()
 	const id = "s_relargv01"
 	pane := &seqPane{}
 	e := newSeq(t, id, pane, func(context.Context, string, []string) error { return nil })

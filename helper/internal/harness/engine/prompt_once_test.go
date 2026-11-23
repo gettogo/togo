@@ -154,6 +154,7 @@ func sendNow(t *testing.T, e *Engine, id, text string) harness.SendResult {
 // A prompt the agent records before typing returns shows once, as the
 // phone's prompt.
 func TestPromptRecordedBeforeSendReturnsShowsOnce(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptonce1"
 	e, pane := newRecordEngine(t, id)
 	pane.early = true
@@ -174,6 +175,7 @@ func TestPromptRecordedBeforeSendReturnsShowsOnce(t *testing.T) {
 
 // A prompt the agent records after typing returns shows once.
 func TestPromptRecordedAfterSendReturnsShowsOnce(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptonce2"
 	e, pane := newRecordEngine(t, id)
 	const text = "Recorded after the send returns"
@@ -188,6 +190,7 @@ func TestPromptRecordedAfterSendReturnsShowsOnce(t *testing.T) {
 // A prompt whose typing failed leaves nothing in the chat, and the agent
 // later recording the same words (typed at the desk) is not taken for it.
 func TestPromptTypingFailureLeavesNoPhantom(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptonce3"
 	e, pane := newRecordEngine(t, id)
 	pane.fail = true
@@ -207,8 +210,10 @@ func TestPromptTypingFailureLeavesNoPhantom(t *testing.T) {
 
 // Two prompts with the same words are two prompts, in either order.
 func TestTwoIdenticalPromptsShowTwice(t *testing.T) {
+	t.Parallel()
 	for _, early := range []bool{false, true} {
 		t.Run(fmt.Sprintf("early=%v", early), func(t *testing.T) {
+			t.Parallel()
 			id := "s_promptsame0"
 			if early {
 				id = "s_promptsame1"
@@ -240,6 +245,7 @@ func TestTwoIdenticalPromptsShowTwice(t *testing.T) {
 // A queued prompt the agent records before its typing returns shows once,
 // in the queued item's place.
 func TestQueuedPromptRecordedBeforeTypingReturnsShowsOnce(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptonce4"
 	e, pane := newRecordEngine(t, id)
 	pane.early = true
@@ -260,15 +266,17 @@ func TestQueuedPromptRecordedBeforeTypingReturnsShowsOnce(t *testing.T) {
 // A multi-line prompt over MaxItemText matches the agent's record, which
 // the chat clips, in either order.
 func TestLongPromptShowsOnce(t *testing.T) {
+	t.Parallel()
 	for _, early := range []bool{false, true} {
 		t.Run(fmt.Sprintf("early=%v", early), func(t *testing.T) {
+			t.Parallel()
 			id := "s_promptlong0"
 			if early {
 				id = "s_promptlong1"
 			}
 			e, pane := newRecordEngine(t, id)
 			pane.early = early
-			text := strings.Repeat("line of a long prompt\n", harness.MaxItemText/20)
+			text := strings.Repeat("line of a long prompt\n", harness.MaxItemText/21)
 			r := sendNow(t, e, id, text)
 			if !early {
 				pane.record(id, text)
@@ -297,6 +305,7 @@ func sessOf(e *Engine, id string) *sess {
 // screen echoes it (unredacted), so its echo is not read as the turn's
 // error.
 func TestEarlyRecordedSecretPromptIsNotTheTurnError(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptonce5"
 	e, pane := newRecordEngine(t, id)
 	pane.early = true
@@ -320,6 +329,7 @@ func TestEarlyRecordedSecretPromptIsNotTheTurnError(t *testing.T) {
 // A prompt noted after a start-over that its send did not see is dropped
 // when the send returns, not kept for the session's life.
 func TestPromptNotedAcrossAStartOverIsDropped(t *testing.T) {
+	t.Parallel()
 	const id = "s_promptonce6"
 	e, _ := newRecordEngine(t, id)
 	s := sessOf(e, id)
