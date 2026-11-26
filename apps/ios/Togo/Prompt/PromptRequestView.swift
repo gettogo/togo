@@ -65,18 +65,15 @@ struct PromptRequestView: View {
 
     @ViewBuilder private var content: some View {
         if let maxHeight {
-            let limit = maxHeight - 2 * verticalPadding
-            if hasCustomAnswers || PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) != nil {
-                ShortPromptRequestLayout(maximumHeight: max(0, limit), spacing: spacing) {
-                    PromptRequestSummary(question: request.question, command: request.command)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: spacing) {
-                            footer
-                            details
-                        }
+            let limit = max(0, maxHeight - 2 * verticalPadding)
+            if PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) != nil {
+                scrollingContent(limit: limit)
+            } else if hasCustomAnswers {
+                PromptRequestHeightProposal(height: limit) {
+                    ViewThatFits(in: .vertical) {
+                        naturalContent.fixedSize(horizontal: false, vertical: true)
+                        scrollingContent(limit: limit)
                     }
-                    .accessibilityIdentifier("prompt.answers")
-                    answerMeasure.hidden()
                 }
             } else {
                 PromptRequestLayout(maximumHeight: limit, spacing: spacing) {
@@ -85,10 +82,28 @@ struct PromptRequestView: View {
                 }
             }
         } else {
-            VStack(alignment: .leading, spacing: spacing) {
-                details
-                footer
+            naturalContent
+        }
+    }
+
+    private var naturalContent: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            details
+            footer
+        }
+    }
+
+    private func scrollingContent(limit: CGFloat) -> some View {
+        ShortPromptRequestLayout(maximumHeight: limit, spacing: spacing) {
+            PromptRequestSummary(question: request.question, command: request.command)
+            ScrollView {
+                VStack(alignment: .leading, spacing: spacing) {
+                    footer
+                    details
+                }
             }
+            .accessibilityIdentifier("prompt.answers")
+            answerMeasure.hidden()
         }
     }
 

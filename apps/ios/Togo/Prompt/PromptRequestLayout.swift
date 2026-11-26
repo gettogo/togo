@@ -44,6 +44,21 @@ struct PromptRequestLayout: SwiftUI.Layout {
     }
 }
 
+/// Gives ViewThatFits the card's height budget while allowing its last choice to grow
+/// enough to keep the question and an answer visible.
+struct PromptRequestHeightProposal: SwiftUI.Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: height))
+    }
+}
+
 /// In the shortest card, the request stays in view while the answers and details scroll.
 struct ShortPromptRequestLayout: SwiftUI.Layout {
     let maximumHeight: CGFloat

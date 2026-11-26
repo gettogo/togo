@@ -1,5 +1,6 @@
-import CoreGraphics
+import SwiftUI
 import Testing
+import UIKit
 @testable import Togo
 
 struct PromptQuestionPresentationTests {
@@ -21,6 +22,26 @@ struct PromptQuestionPresentationTests {
         let padding: CGFloat = 14
         let limit = PromptRequestLayout.rosterLimit(availableHeight: height, bottomPadding: padding)
         #expect(limit + padding == height * 0.4)
+    }
+
+    @MainActor @Test func aShortAgentApprovalUsesOnlyTheHeightItNeeds() {
+        let request = PromptRequest(
+            id: "request", sessionID: "session", bib: "02", sessionName: "Approval in the roster",
+            agentName: "OpenCode", machineName: "E2E Mac", question: "Allow shell: pwd", command: nil,
+            allowsReply: false, approveTitle: "Allow once", denyTitle: "Deny"
+        )
+        let model = PromptBarModel(mode: .request(request, position: 1, count: 1))
+        func height(limit: CGFloat?) -> CGFloat {
+            let card = PromptRequestView(
+                model: model, request: request, position: 1, count: 1, replying: false, maxHeight: limit
+            )
+            let host = UIHostingController(rootView: card.environment(\.dynamicTypeSize, .large))
+            return host.sizeThatFits(in: CGSize(width: 358, height: 600)).height
+        }
+        let natural = height(limit: nil)
+        let bounded = height(limit: 234)
+        #expect(natural > 44 && natural < 234)
+        #expect(abs(bounded - natural) < 1)
     }
 
     @Test func oversizedDetailsLeaveRoomForTheWholeFooter() {
