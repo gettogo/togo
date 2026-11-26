@@ -34,6 +34,12 @@ const VarPaneCommand = "pane_command"
 // VarPanePID is the process tmux started in the session's pane.
 const VarPanePID = "pane_pid"
 
+// VarPanePath is the folder the session's pane is in now (tmux's
+// pane_current_path). An agent can move itself away from the folder the
+// session was made in: omp started in the home folder works from the
+// temp folder.
+const VarPanePath = "pane_path"
+
 // followFile is where a session's followed file is remembered, "" when the
 // environment has no folder or the id is not a plain name.
 func followFile(env harness.Env) string {

@@ -83,6 +83,8 @@ type Pane struct {
 	// StartCommand is the command it was started or respawned with, as
 	// tmux prints it.
 	StartCommand string
+	// Path is the folder the pane is in now (pane_current_path).
+	Path string
 }
 
 // AgentPane returns the active pane of the session's current window, the
@@ -90,17 +92,17 @@ type Pane struct {
 // which prints empty fields for a target that does not exist.
 func (c *Client) AgentPane(ctx context.Context, session string) (Pane, error) {
 	out, err := c.run(ctx, "list-panes", "-t", "="+escapeArg(session)+":", "-F",
-		"#{pane_active}"+fieldSep+"#{pane_tty}"+fieldSep+"#{pane_pid}"+fieldSep+"#{pane_start_command}"+recSep)
+		"#{pane_active}"+fieldSep+"#{pane_tty}"+fieldSep+"#{pane_pid}"+fieldSep+"#{pane_start_command}"+fieldSep+"#{pane_current_path}"+recSep)
 	if err != nil {
 		return Pane{}, noSession(err)
 	}
 	for _, rec := range strings.Split(out, recSep) {
-		f := strings.SplitN(strings.TrimPrefix(rec, "\n"), fieldSep, 4)
-		if len(f) != 4 || f[0] != "1" || !strings.HasPrefix(f[1], "/dev/") {
+		f := strings.SplitN(strings.TrimPrefix(rec, "\n"), fieldSep, 5)
+		if len(f) != 5 || f[0] != "1" || !strings.HasPrefix(f[1], "/dev/") {
 			continue
 		}
 		pid, _ := strconv.Atoi(f[2])
-		return Pane{TTY: f[1], PID: pid, StartCommand: f[3]}, nil
+		return Pane{TTY: f[1], PID: pid, StartCommand: f[3], Path: f[4]}, nil
 	}
 	return Pane{}, nil
 }

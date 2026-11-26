@@ -244,3 +244,64 @@ func TestHelperRestartIgnoresALeftoverRecordAfterAFailedResume(t *testing.T) {
 		t.Fatal("followed a record older than the pane's process")
 	}
 }
+
+// Started in the home folder, omp moves itself to the temp folder and
+// records that folder. The record is the session's when it names the folder
+// the pane is in now, also through a symlink of it.
+func TestTerminalSessionTakesARecordForThePanesFolder(t *testing.T) {
+	env, home := crumbEnv(t)
+	moved := filepath.Join(home, "moved")
+	if err := os.MkdirAll(moved, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "link")
+	if err := os.Symlink(moved, link); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, ".omp", "agent", "sessions", "--moved--", "2026-11-26T10-00-00-000Z_abc.jsonl")
+	want := "--moved--/2026-11-26T10-00-00-000Z_abc.jsonl"
+	env.Cwd = home
+	env.Vars[source.VarPanePath] = moved
+	for name, dir := range map[string]string{"the pane folder": moved, "a symlink of it": link} {
+		writeCrumb(t, home, "ttys011", dir+"\n"+file+"\ncwdstat 1 2")
+		if got := terminalSession(env); got != want {
+			t.Errorf("%s: terminalSession = %q, want %q", name, got, want)
+		}
+	}
+	if got := newSession(env).State()["session_rel"]; got != want {
+		t.Fatalf("session_rel = %q, want %q", got, want)
+	}
+	// A folder that is neither the session's nor the pane's stays refused,
+	// and so does the pane's folder when the pane's is not known.
+	writeCrumb(t, home, "ttys011", filepath.Join(home, "other")+"\n"+file)
+	if got := terminalSession(env); got != "" {
+		t.Errorf("another folder: terminalSession = %q, want none", got)
+	}
+	writeCrumb(t, home, "ttys011", moved+"\n"+file)
+	delete(env.Vars, source.VarPanePath)
+	if got := terminalSession(env); got != "" {
+		t.Errorf("no pane folder: terminalSession = %q, want none", got)
+	}
+}
+
+// A record for the pane's folder is still refused when it is older than the
+// pane's process and the pane's command does not resume its file.
+func TestTerminalSessionRefusesAnOldRecordForThePanesFolder(t *testing.T) {
+	env, home := crumbEnv(t)
+	moved := filepath.Join(home, "moved")
+	if err := os.MkdirAll(moved, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env.Cwd = home
+	env.Vars[source.VarPanePath] = moved
+	env.Vars[source.VarPaneStarted] = time.Now().UTC().Format(time.RFC3339Nano)
+	file := filepath.Join(home, ".omp", "agent", "sessions", "--moved--", "old.jsonl")
+	writeCrumb(t, home, "ttys011", moved+"\n"+file)
+	earlier := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(filepath.Join(home, ".omp", "agent", "terminal-sessions", "ttys011"), earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	if got := terminalSession(env); got != "" {
+		t.Fatalf("terminalSession = %q, want none", got)
+	}
+}

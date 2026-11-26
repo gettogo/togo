@@ -15,12 +15,13 @@ type PaneInfo struct {
 	TTY     string // terminal device, such as /dev/ttys011
 	PID     int    // the process tmux started in the pane
 	Command string // the command it was started or respawned with
+	Path    string // the folder the pane is in now
 	// Started is when PID started; zero when unknown.
 	Started time.Time
 }
 
 // paneVarKeys are the variables paneVars sets; "" removes one.
-var paneVarKeys = []string{source.VarTTY, source.VarPanePID, source.VarPaneStarted, source.VarPaneCommand}
+var paneVarKeys = []string{source.VarTTY, source.VarPanePID, source.VarPaneStarted, source.VarPaneCommand, source.VarPanePath}
 
 // paneVars reads the session's pane: every key of paneVarKeys, "" for
 // what is not known. It runs tmux and must not be called under a lock.
@@ -38,7 +39,7 @@ func (e *Engine) paneVars(ctx context.Context, id string) map[string]string {
 	if err != nil || p.TTY == "" {
 		return out
 	}
-	out[source.VarTTY], out[source.VarPaneCommand] = p.TTY, p.Command
+	out[source.VarTTY], out[source.VarPaneCommand], out[source.VarPanePath] = p.TTY, p.Command, p.Path
 	if p.PID > 0 {
 		out[source.VarPanePID] = strconv.Itoa(p.PID)
 	}
@@ -54,7 +55,7 @@ func (e *Engine) paneVars(ctx context.Context, id string) map[string]string {
 // respawns a pane on a new device, and omp then writes its record of the
 // session file under that device; the old device's record still names
 // the conversation before the restart. With onlyChanged, a pane with the
-// same device and process changes nothing. tmux is asked outside the
+// same device, process and folder changes nothing. tmux is asked outside the
 // session lock.
 //
 // s.env stays as built: feeds and actions read it without the lock. The
@@ -69,7 +70,8 @@ func (e *Engine) paneMoved(s *sess, onlyChanged bool) {
 	defer s.mu.Unlock()
 	if onlyChanged {
 		cur := s.mapperEnvLocked().Vars
-		if vars[source.VarTTY] == "" || vars[source.VarTTY] == cur[source.VarTTY] && vars[source.VarPanePID] == cur[source.VarPanePID] {
+		if vars[source.VarTTY] == "" || vars[source.VarTTY] == cur[source.VarTTY] && vars[source.VarPanePID] == cur[source.VarPanePID] &&
+			vars[source.VarPanePath] == cur[source.VarPanePath] {
 			return
 		}
 	}

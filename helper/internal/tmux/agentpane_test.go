@@ -26,6 +26,9 @@ func TestAgentPaneIsThePaneARespawnRestarts(t *testing.T) {
 	tm("select-pane", "-t", "=s_agentpane1:.1")
 	ctx := context.Background()
 	before, err := c.AgentPane(ctx, "s_agentpane1")
+	if want := tm("display-message", "-p", "-t", "=s_agentpane1:.1", "#{pane_current_path}"); before.Path == "" || before.Path != want {
+		t.Fatalf("pane path %q, want %q", before.Path, want)
+	}
 	if err != nil || before.TTY != tm("display-message", "-p", "-t", "=s_agentpane1:.1", "#{pane_tty}") || before.PID == 0 {
 		t.Fatalf("pane %+v %v, want the active pane", before, err)
 	}

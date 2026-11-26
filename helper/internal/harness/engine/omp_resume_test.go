@@ -41,6 +41,7 @@ type ompRig struct {
 	pid      int
 	started  time.Time
 	command  string
+	path     string   // the folder the pane is in now
 	next     []string // devices the next respawns get
 	argv     [][]string
 	onRelaun func(argv []string, tty string)
@@ -92,7 +93,7 @@ func newOmpRig(t *testing.T, id string) *ompRig {
 		Pane: func(context.Context, string) (PaneInfo, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			return PaneInfo{TTY: r.tty, PID: r.pid, Started: r.started, Command: r.command}, nil
+			return PaneInfo{TTY: r.tty, PID: r.pid, Started: r.started, Command: r.command, Path: r.path}, nil
 		},
 		Status: func(string) string {
 			r.mu.Lock()

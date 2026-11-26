@@ -114,7 +114,7 @@ func newHarness(c *Components, svc *session.Service, git *gitx.Git, o ComposeOpt
 		PanePIDs: svc.Tmux.PanePIDs,
 		Pane: func(ctx context.Context, id string) (engine.PaneInfo, error) {
 			p, err := svc.Tmux.AgentPane(ctx, id)
-			info := engine.PaneInfo{TTY: p.TTY, PID: p.PID, Command: p.StartCommand}
+			info := engine.PaneInfo{TTY: p.TTY, PID: p.PID, Command: p.StartCommand, Path: p.Path}
 			if p.PID > 0 {
 				info.Started, _ = procs.Started(p.PID)
 			}
