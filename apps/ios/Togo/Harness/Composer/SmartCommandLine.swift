@@ -267,9 +267,9 @@ struct SmartCommandLine: View {
             } else {
                 // The keyboard's dictation stops with the Send, not after it.
                 KeyboardDictation.end()
-                if focused, CommandLineLogic.dismissesKeyboardOnSendTap(
-                    softwareKeyboardUp: KeyboardWatch.shared.keyboardUp,
-                    hardwareKeyboardAttached: hardwareKeyboard.hardwareKeyboardConnected
+                if focused, !CommandLineLogic.keepsFocusOnSendTap(
+                    hardwareKeyboardAttached: hardwareKeyboard.hardwareKeyboardConnected,
+                    softwareKeyboardUp: KeyboardWatch.shared.keyboardUp
                 ) {
                     // Preserve the outgoing draft if losing focus would dismiss a bare @.
                     model.closeMenu()
