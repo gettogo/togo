@@ -44,8 +44,7 @@ struct PromptRequestLayout: SwiftUI.Layout {
     }
 }
 
-/// Gives ViewThatFits the card's height budget while allowing its last choice to grow
-/// enough to keep the question and an answer visible.
+/// Gives ViewThatFits the card's height budget when it measures its alternatives.
 struct PromptRequestHeightProposal: SwiftUI.Layout {
     let height: CGFloat
 
@@ -59,34 +58,25 @@ struct PromptRequestHeightProposal: SwiftUI.Layout {
     }
 }
 
-/// In the shortest card, the request stays in view while the answers and details scroll.
+/// Pins the summary when there is room for it above an answer viewport.
 struct ShortPromptRequestLayout: SwiftUI.Layout {
     let maximumHeight: CGFloat
     let spacing: CGFloat
 
-    static func answerViewportHeight(limit: CGFloat, summary: CGFloat, spacing: CGFloat, firstAnswer: CGFloat) -> CGFloat {
-        max(firstAnswer, limit - summary - spacing)
-    }
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let (summary, viewport) = measures(width: proposal.width, subviews: subviews)
-        return CGSize(width: proposal.width ?? summary.width, height: summary.height + spacing + viewport)
+        let summary = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        // ViewThatFits asks for the ideal height to decide if the summary can stay pinned.
+        let ideal = summary.height + spacing + PromptRequestLayout.minimumViewport
+        let height = proposal.height.map { min($0, maximumHeight) } ?? ideal
+        return CGSize(width: proposal.width ?? summary.width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (summary, viewport) = measures(width: bounds.width, subviews: subviews)
+        let summary = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
         subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: summary.height))
         let start = CGPoint(x: bounds.minX, y: bounds.minY + summary.height + spacing)
         subviews[1].place(at: start, anchor: .topLeading,
-                          proposal: ProposedViewSize(width: bounds.width, height: viewport))
-        subviews[2].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
-    }
-
-    private func measures(width: CGFloat?, subviews: Subviews) -> (summary: CGSize, viewport: CGFloat) {
-        let proposal = ProposedViewSize(width: width, height: nil)
-        let summary = subviews[0].sizeThatFits(proposal)
-        let firstAnswer = subviews[2].sizeThatFits(proposal).height
-        return (summary, Self.answerViewportHeight(limit: maximumHeight, summary: summary.height, spacing: spacing, firstAnswer: firstAnswer))
+                          proposal: ProposedViewSize(width: bounds.width, height: max(0, bounds.maxY - start.y)))
     }
 }
 

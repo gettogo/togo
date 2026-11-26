@@ -66,13 +66,17 @@ struct PromptRequestView: View {
     @ViewBuilder private var content: some View {
         if let maxHeight {
             let limit = max(0, maxHeight - 2 * verticalPadding)
-            if PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) != nil {
-                scrollingContent(limit: limit)
-            } else if hasCustomAnswers {
+            if hasCustomAnswers || PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) != nil {
                 PromptRequestHeightProposal(height: limit) {
                     ViewThatFits(in: .vertical) {
-                        naturalContent.fixedSize(horizontal: false, vertical: true)
-                        scrollingContent(limit: limit)
+                        if hasCustomAnswers {
+                            naturalContent.fixedSize(horizontal: false, vertical: true)
+                        }
+                        ShortPromptRequestLayout(maximumHeight: limit, spacing: spacing) {
+                            requestSummary
+                            answerScroll(includesSummary: false)
+                        }
+                        answerScroll(includesSummary: true).frame(height: limit)
                     }
                 }
             } else {
@@ -93,18 +97,19 @@ struct PromptRequestView: View {
         }
     }
 
-    private func scrollingContent(limit: CGFloat) -> some View {
-        ShortPromptRequestLayout(maximumHeight: limit, spacing: spacing) {
-            PromptRequestSummary(question: request.question, command: request.command)
-            ScrollView {
-                VStack(alignment: .leading, spacing: spacing) {
-                    footer
-                    details
-                }
+    private var requestSummary: some View {
+        PromptRequestSummary(question: request.question, command: request.command)
+    }
+
+    private func answerScroll(includesSummary: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: spacing) {
+                if includesSummary { requestSummary }
+                footer
+                details
             }
-            .accessibilityIdentifier("prompt.answers")
-            answerMeasure.hidden()
         }
+        .accessibilityIdentifier("prompt.answers")
     }
 
     private func fitting<Content: View>(_ content: Content, id: String) -> some View {
@@ -280,18 +285,6 @@ struct PromptRequestView: View {
 
     private var replyTitle: String {
         SignInOffer(request.signIn)?.secret == true ? SignInCopy.pasteKey : PromptCopy.reply
-    }
-
-    @ViewBuilder private var answerMeasure: some View {
-        if hasCustomAnswers {
-            ZStack(alignment: .topLeading) {
-                Button(approveTitle) {}.buttonStyle(.promptCapsule(.beacon, wraps: true))
-                Button(denyTitle) {}.buttonStyle(.promptCapsule(.plain, wraps: true))
-            }
-        } else {
-            Text(PromptCopy.yes).font(.subheadline.weight(.semibold))
-                .frame(minHeight: PromptRequestLayout.minimumViewport)
-        }
     }
 
     /// Each answer names this request, so one that lands after the bar moved on is dropped.

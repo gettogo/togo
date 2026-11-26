@@ -59,33 +59,21 @@ import XCTest
         let approve = app.buttons["Run the test from the current working directory once"].firstMatch
         let deny = app.buttons["Skip running the test"].firstMatch
         let answers = app.scrollViews["prompt.answers"].firstMatch
-        XCTAssertTrue(approve.waitForExistence(timeout: 10))
+        let question = app.staticTexts["prompt.questionSummary"].firstMatch
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while !approve.exists && !answers.exists && Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        if answers.exists {
+            XCTAssertTrue(question.isHittable)
+            reveal(approve, in: answers)
+        }
         XCTAssertTrue(approve.isHittable)
-        if answers.exists { XCTAssertTrue(answers.frame.insetBy(dx: -1, dy: -1).contains(approve.frame)) }
         XCTAssertGreaterThan(approve.frame.height, 44, "The full approval label needs multiple lines")
         screenshot(accessibilitySize ? "AX5 wrapped approval" : "Default wrapped approval", app: app)
 
-        if answers.exists {
-            for _ in 0..<6 {
-                let viewport = answers.frame.insetBy(dx: -1, dy: -1)
-                if deny.exists && viewport.contains(deny.frame) { break }
-                let step = viewport.height / 3
-                let change: CGFloat
-                if !deny.exists {
-                    change = step
-                } else if deny.frame.minY < viewport.minY {
-                    change = -max(32, viewport.minY - deny.frame.minY + 6)
-                } else {
-                    change = max(32, deny.frame.maxY - viewport.maxY + 6)
-                }
-                let start = answers.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                let end = start.withOffset(CGVector(dx: 0, dy: -min(step, max(-step, change))))
-                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-            }
-        }
-        XCTAssertTrue(deny.exists && deny.isHittable)
-        XCTAssertTrue(app.frame.contains(deny.frame))
-        if answers.exists { XCTAssertTrue(answers.frame.insetBy(dx: -1, dy: -1).contains(deny.frame)) }
+        if answers.exists { reveal(deny, in: answers) }
+        XCTAssertTrue(deny.isHittable)
         if accessibilitySize {
             XCTAssertGreaterThan(deny.frame.height, 44, "The full denial label needs multiple lines")
         }
@@ -102,22 +90,20 @@ import XCTest
         let yes = app.buttons["Yes"].firstMatch
         let no = app.buttons["Deny"].firstMatch
         let more = app.buttons["More Options"].firstMatch
-        XCTAssertTrue(yes.waitForExistence(timeout: 10))
+        let question = app.staticTexts["prompt.questionSummary"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
         screenshot("Landscape request on arrival", app: app)
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThan(window.width, window.height)
-        let question = app.staticTexts["prompt.questionSummary"].firstMatch
         XCTAssertEqual(question.label, "Run the checks before opening the release?")
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: yes)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
-        XCTAssertTrue(question.isHittable && yes.isHittable && window.contains(yes.frame),
-                      "Question \(question.frame) and Yes \(yes.frame) must be in view together in \(window)")
-        XCTAssertTrue(app.staticTexts["prompt.commandSummary"].firstMatch.isHittable)
+        XCTAssertTrue(question.isHittable)
+        let command = app.staticTexts["prompt.commandSummary"].firstMatch
 
         let list = app.collectionViews.firstMatch
         let answers = app.scrollViews["prompt.answers"].firstMatch
         XCTAssertTrue(list.exists)
-        XCTAssertTrue(answers.frame.insetBy(dx: -1, dy: -1).contains(yes.frame))
+        XCTAssertTrue(answers.exists)
+        let summaryScrolls = answers.frame.intersects(question.frame)
         let row = app.row("01", "api")
         let top = list.frame.minY
         let cardTop = question.frame.minY
@@ -135,12 +121,34 @@ import XCTest
             start.press(forDuration: 0.05, thenDragTo: end)
         }
         XCTAssertTrue(rowIsReachable(), "A session can be reached above the request")
-        XCTAssertTrue(question.isHittable && yes.isHittable)
+        if summaryScrolls { reveal(command, in: answers) }
+        XCTAssertTrue(command.isHittable)
+        reveal(yes, in: answers)
+        if !summaryScrolls { XCTAssertTrue(question.isHittable && command.isHittable) }
         screenshot("Landscape roster and three choices", app: app)
-        if !(no.isHittable && more.isHittable), answers.exists { answers.swipeUp() }
-        XCTAssertTrue(no.isHittable && more.isHittable)
+        reveal(no, in: answers)
+        reveal(more, in: answers)
         more.tap()
         XCTAssertTrue(app.buttons["Always allow"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func reveal(_ element: XCUIElement, in scroll: XCUIElement) {
+        let viewport = scroll.frame.insetBy(dx: -1, dy: -1)
+        for _ in 0..<10 {
+            if element.exists && element.isHittable {
+                let visible = element.frame.intersection(viewport)
+                let required = min(44, element.frame.height, viewport.height) - 1
+                if !visible.isNull && visible.height >= required { return }
+            }
+            let top = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+            let bottom = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            if element.exists && element.frame.midY < viewport.midY {
+                top.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 0.1)
+            } else {
+                bottom.press(forDuration: 0.05, thenDragTo: top, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+        }
+        XCTFail("\(element) could not be reached inside the bounded request")
     }
 
     func testLastRosterRowClearsTheRequest() {
