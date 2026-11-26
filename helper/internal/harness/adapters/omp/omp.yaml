@@ -26,8 +26,17 @@ mentions:
 # the cursor in a muted theme colour (composer.predictions, on by default).
 # No key removes it and Enter does not send it; End then C-u removes any
 # draft, wherever its cursor is, so text they leave is the suggestion.
+# With composer.shape: claude (seen on 19.2.1) the input is "❯ text" between two
+# full-width rules, above the status line, with the same hint at its right end
+# when empty; a multi-line draft continues on rows indented by two spaces. The
+# command menu and pickers mark their selected row with "❯" too, so that row
+# counts only with a rule right above it and another below its continuation rows.
 input:
   line: '^╰─(?: (.*?))?(?:\s{2,}⇧⇥ to change thinking effort)?\s*$'
+  framed:
+    rule: '^─{20,}$'
+    line: '^❯(?: (.*?))?(?:\s{2,}⇧⇥ to change thinking effort)?\s*$'
+    more: '^(?:  (.*))?$'
   clear: [End, C-u]
   dismiss: [Escape]
   suggestion: true

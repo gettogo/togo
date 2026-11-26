@@ -77,6 +77,13 @@ func (a *Adapter) Validate() error {
 		if re, err := regexp.Compile(in.Line); err != nil || re.NumSubexp() < 1 {
 			bad("input.line: needs a regexp with a group")
 		}
+		if f := in.Framed; f != nil {
+			for _, r := range []string{f.Rule, f.Line, f.More} {
+				if re, err := regexp.Compile(r); err != nil || r == "" || re.NumSubexp() < 1 && r != f.Rule {
+					bad("input.framed: %q needs a regexp (line and more with a group)", r)
+				}
+			}
+		}
 		for _, e := range in.Empty {
 			if _, err := regexp.Compile(e); err != nil {
 				bad("input.empty: %q does not compile", e)
