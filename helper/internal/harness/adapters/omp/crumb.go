@@ -16,8 +16,8 @@ import (
 // file, then markers). omp rewrites it when the terminal's session changes
 // (start, /new, /resume), so it names the file without guessing among the
 // folder's. The answer is relative to the sessions folder; "" when there is
-// no record for this pane, or it is for another folder or outside omp's
-// sessions.
+// no record for this pane, or it is for a folder that is neither the
+// session's nor the pane's, or outside omp's sessions.
 func terminalSession(env harness.Env) string {
 	tty := env.Vars[source.VarTTY]
 	if !strings.HasPrefix(tty, "/dev/") {
@@ -47,7 +47,7 @@ func terminalSession(env harness.Env) string {
 		return ""
 	}
 	lines := strings.Split(string(b), "\n")
-	if len(lines) < 2 || !sameDir(lines[0], env.Cwd) {
+	if len(lines) < 2 || !recordFolderIs(lines[0], env) {
 		return ""
 	}
 	file := filepath.Clean(strings.TrimSpace(lines[1]))
@@ -84,6 +84,17 @@ func recordSince(env harness.Env) time.Time {
 		since = r.Truncate(time.Second)
 	}
 	return since
+}
+
+// recordFolderIs reports whether a record's folder is the session's or the
+// folder its pane is in now: omp started in the home folder moves itself to
+// its temp folder, and records that one.
+func recordFolderIs(dir string, env harness.Env) bool {
+	if sameDir(dir, env.Cwd) {
+		return true
+	}
+	pane := env.Vars[source.VarPanePath]
+	return pane != "" && sameDir(dir, pane)
 }
 
 func sameDir(a, b string) bool {
