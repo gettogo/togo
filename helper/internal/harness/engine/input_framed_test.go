@@ -49,6 +49,24 @@ func TestOmpReadsTheFramedInput(t *testing.T) {
 	if got, ok := a.readInput(menu); !ok || got != "/mo" {
 		t.Errorf("menu with a closing rule: input = %q, %v; want /mo", got, ok)
 	}
+	// An old block in chat with a dialog below it is not the input; with the
+	// editor at the bottom, the editor is.
+	stale := rule + "\n❯ old msg\n" + rule + "\nworking...\nAllow? (y/n)\n"
+	if got, ok := a.readInput(stale); ok {
+		t.Errorf("stale block above a dialog: read %q as the input", got)
+	}
+	if got, ok := a.readInput(stale + rule + "\n❯ new\n" + rule + "\n π · status\n"); !ok || got != "new" {
+		t.Errorf("stale block above the editor: input = %q, %v; want new", got, ok)
+	}
+	// A draft that opens a menu may have rows below it.
+	files := "chat\n" + rule + "\n❯ look at @src\n" + rule + "\n  src/a.go\n  src/b.go\n π · status\n"
+	if got, ok := a.readInput(files); !ok || got != "look at @src" {
+		t.Errorf("file menu: input = %q, %v", got, ok)
+	}
+	// omp's own picker is a box, not a frame.
+	if got, ok := a.readInput(screenFile(t, "omp-claude-picker")); ok {
+		t.Errorf("picker: read %q as the input", got)
+	}
 	// Chat text and other agents' prompts are not the input.
 	for name, screen := range map[string]string{
 		"chat":       "❯ run the build\n  then the tests\nnext line\n",

@@ -1,0 +1,16 @@
+╭─ Models ───────────────────┬─────────────────────────────────────────────────╮
+│   ✦ Roles             0/16 │  All available models                           │
+│ ❯ ⬢ All models          59 │  Kind: ◀ all ▶  chat ┆ tiny ┆ image ┆ tts ┆ st… │
+│ ────────────────────────── │  🔍 >                                           │
+│   ● apple                1 │                                                 │
+│   ● local               14 │   vendor/model-a              1m ◫     $3/15█ │
+│   ● vendor            19 │   web/parallel                            free█ │
+│   ● web                 25 │   local/phonon-31m                        free█ │
+│ ────────────────────────── │   local/parakeet-tdt-0.6b-v3              free█ │
+│   ○ provider-a           │   ──────────────────────────────────────────  █ │
+│   ○ aiand                  │   apple/on-device             8.2k ◫      free█ │
+│   ○ aimlapi                │   local/lfm2.5-350m                       free│ │
+│   ○ commandcode            │   ○ slow · ○ advisor                            │
+├────────────────────────────┴─────────────────────────────────────────────────┤
+│ ⏎/→ models · ↑/↓ providers · type to search · ⌥←/⌥→ kind · ⎋ close           │
+╰──────────────────────────────────────────────────────────────────────────────╯

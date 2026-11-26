@@ -78,9 +78,15 @@ func (a *Adapter) Validate() error {
 			bad("input.line: needs a regexp with a group")
 		}
 		if f := in.Framed; f != nil {
-			for _, r := range []string{f.Rule, f.Line, f.More} {
-				if re, err := regexp.Compile(r); err != nil || r == "" || re.NumSubexp() < 1 && r != f.Rule {
-					bad("input.framed: %q needs a regexp (line and more with a group)", r)
+			for _, fl := range []struct{ name, re string }{{"rule", f.Rule}, {"line", f.Line}, {"more", f.More}} {
+				re, err := regexp.Compile(fl.re)
+				switch {
+				case fl.re == "":
+					bad("input.framed.%s: is required", fl.name)
+				case err != nil:
+					bad("input.framed.%s: %q does not compile", fl.name, fl.re)
+				case fl.name != "rule" && re.NumSubexp() < 1:
+					bad("input.framed.%s: %q needs a regexp with a group", fl.name, fl.re)
 				}
 			}
 		}

@@ -60,7 +60,35 @@ func (f *framedInput) read(lines []string, in *spec.Input) (framedCand, bool) {
 		found, ok = c, true
 		i = c.open // the next candidate up must close at this rule
 	}
+	if ok && !atBottom(rows, found) {
+		return framedCand{}, false
+	}
 	return found, ok
+}
+
+// atBottom reports whether a framed block is the agent's editor and not a
+// block of the same shape in chat text or in a dialog. The editor sits at
+// the bottom: right above the status line (one non-blank row below its
+// closing rule), or above the command or file menu it opened and then the
+// status line. More than one row below is accepted only for a draft that
+// opens such a menu: one starting with "/", or ending in an "@" token. A
+// stale "rule / ❯ old msg / rule" with work or a prompt ("Allow? (y/n)")
+// below it is not the input, and keys sent to it would land in the dialog.
+func atBottom(rows []string, c framedCand) bool {
+	below := 0
+	for _, r := range rows[c.close+1:] {
+		if strings.TrimSpace(r) != "" {
+			below++
+		}
+	}
+	if below <= 1 {
+		return true
+	}
+	if strings.HasPrefix(c.text, "/") {
+		return true
+	}
+	f := strings.Fields(c.text)
+	return len(f) > 0 && strings.HasPrefix(f[len(f)-1], "@")
 }
 
 func (f *framedInput) candidate(rows []string, dims [][]bool, i int, in *spec.Input) (framedCand, bool) {
