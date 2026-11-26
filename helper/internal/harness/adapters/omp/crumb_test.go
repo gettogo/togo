@@ -297,11 +297,21 @@ func TestTerminalSessionRefusesAnOldRecordForThePanesFolder(t *testing.T) {
 	env.Vars[source.VarPaneStarted] = time.Now().UTC().Format(time.RFC3339Nano)
 	file := filepath.Join(home, ".omp", "agent", "sessions", "--moved--", "old.jsonl")
 	writeCrumb(t, home, "ttys011", moved+"\n"+file)
+	// Written now, the record is the pane's own and is followed: so the
+	// refusal below is the age rule's, not the folder's.
+	later := time.Now().Add(time.Minute)
+	record := filepath.Join(home, ".omp", "agent", "terminal-sessions", "ttys011")
+	if err := os.Chtimes(record, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if got := terminalSession(env); got != "--moved--/old.jsonl" {
+		t.Fatalf("fresh record: terminalSession = %q", got)
+	}
 	earlier := time.Now().Add(-10 * time.Minute)
-	if err := os.Chtimes(filepath.Join(home, ".omp", "agent", "terminal-sessions", "ttys011"), earlier, earlier); err != nil {
+	if err := os.Chtimes(record, earlier, earlier); err != nil {
 		t.Fatal(err)
 	}
 	if got := terminalSession(env); got != "" {
-		t.Fatalf("terminalSession = %q, want none", got)
+		t.Fatalf("old record: terminalSession = %q, want none", got)
 	}
 }
