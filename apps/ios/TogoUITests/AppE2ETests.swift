@@ -192,7 +192,7 @@ import XCTest
         captureStep("First session ended", in: app)
         holdForRecording()
 
-        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        let back = app.buttons["BackButton"].firstMatch
         if back.exists && back.isHittable { back.tap() }
         openSession(second, named: "the second session", in: app)
         let secondBar = waitFor(app.navigationBars[secondName], "the second session title")
