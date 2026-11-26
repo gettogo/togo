@@ -47,7 +47,16 @@ func (a *adapter) readInput(screen string) (string, bool) {
 		return "", false
 	}
 	lines := strings.Split(screen, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
+	last := len(lines) - 1
+	if f := compileFramed(in.Framed); f != nil {
+		if c, ok := f.read(lines, in); ok {
+			// The shape drawn lower on the screen is the input.
+			if at := a.lastRow(re, lines); at < c.row {
+				return c.text, true
+			}
+		}
+	}
+	for i := last; i >= 0; i-- {
 		line, dim := dimMap(lines[i])
 		line = strings.TrimRight(plainSpaces(line), " \t\r")
 		m := re.FindStringSubmatchIndex(line)
@@ -72,6 +81,17 @@ func (a *adapter) readInput(screen string) (string, bool) {
 		return text, true
 	}
 	return "", false
+}
+
+// lastRow is the last row of lines that matches re, or -1.
+func (a *adapter) lastRow(re *regexp.Regexp, lines []string) int {
+	for i := len(lines) - 1; i >= 0; i-- {
+		line, _ := dimMap(lines[i])
+		if re.MatchString(strings.TrimRight(plainSpaces(line), " \t\r")) {
+			return i
+		}
+	}
+	return -1
 }
 
 // dimMap removes a line's colour sequences and reports, for each rune left,

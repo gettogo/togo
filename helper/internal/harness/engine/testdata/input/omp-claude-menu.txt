@@ -1,0 +1,14 @@
+
+────────────────────────────────────────────────────────────────────────────────
+❯ /mo
+────────────────────────────────────────────────────────────────────────────────
+❯ ⬢  model             Model: vendor/model-a                          █
+  ⬢  modelpreset       Presets: none saved                                     │
+  📂 move              Move the current session to a different directory       │
+  🧠 memory            Inspect and operate memory maintenance                  │
+  📁 remove-dir        Remove a workspace directory from this session          │
+  📂 wt                Move this session into a new worktree, changes          │
+                       included                                                │
+  🗺  plan              Plan: off                                               │
+  🗺  plan-review       Plan review: plan mode inactive                         │
+  ∿  vibe              Vibe: off                                               │
