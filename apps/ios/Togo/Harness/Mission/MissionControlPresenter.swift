@@ -10,9 +10,10 @@ extension View {
     /// take the screen.
     func missionControl(
         _ store: HarnessSessionStore?, actions: ChatActions = .inert,
+        composer: CommandLineModel? = nil, review: ReviewHeaderModel? = nil,
         openExternal: @escaping (HarnessOpen) -> Void = { _ in }
     ) -> some View {
-        modifier(MissionControlPresenter(store: store, actions: actions, openExternal: openExternal))
+        modifier(MissionControlPresenter(store: store, actions: actions, openExternal: openExternal, composer: composer, review: review))
     }
 }
 
@@ -27,6 +28,7 @@ struct FocusedMissionControl: ViewModifier {
         content.missionControl(
             tab.flatMap { app.harness(for: $0) },
             actions: tab.map { app.chatActions(for: $0) } ?? .inert,
+            composer: tab.flatMap { app.harnessTabs.composer(for: $0) }, review: app.reviewHeader,
             openExternal: { [app] target in
                 guard let tab else { return }
                 app.followMissionTarget(target, from: tab)
@@ -41,6 +43,8 @@ private struct MissionControlPresenter: ViewModifier {
     let store: HarnessSessionStore?
     let actions: ChatActions
     let openExternal: (HarnessOpen) -> Void
+    var composer: CommandLineModel?
+    var review: ReviewHeaderModel?
 
     @State private var detent: PresentationDetent = .medium
     /// A diff or preview asked for from the sheet, opened once the sheet has gone.
@@ -100,7 +104,8 @@ private struct MissionControlPresenter: ViewModifier {
                     store.layer = .chat
                 }
             },
-            onDone: inSheet ? { store.showsMission = false } : nil
+            onDone: inSheet ? { store.showsMission = false } : nil,
+            composer: composer, review: review
         )
     }
 
@@ -146,7 +151,7 @@ struct MissionInspectorColumn: ViewModifier {
                                 store.layer = .chat
                             }
                         },
-                        onDone: nil
+                        onDone: nil, composer: app.harnessTabs.composer(for: tab), review: app.reviewHeader
                     )
                     .inspectorColumnWidth(min: 280, ideal: MissionPlacement.inspectorIdeal, max: 440)
                 }

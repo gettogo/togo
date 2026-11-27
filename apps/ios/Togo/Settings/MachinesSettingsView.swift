@@ -52,7 +52,7 @@ struct MachinesSettingsView: View {
                     kind: .empty,
                     title: settingsText("settings.machines.empty.title", "No machines yet"),
                     message: settingsText("settings.machines.empty.message", "Add a Mac or Linux machine to manage it here."),
-                    action: .init(settingsText("settings.machines.add", "Add a machine"), run: add)
+                    action: .init(settingsText("settings.machines.add", "Add a Machine"), run: add)
                 )
                 .background(Color.togoInk)
                 // motion: state change — the last machine left; the empty state takes its place
@@ -158,7 +158,7 @@ struct MachinesSettingsView: View {
                     }
                 }
                 Button(action: add) {
-                    Label(settingsText("settings.machines.add", "Add a machine"), systemImage: "plus")
+                    Label(settingsText("settings.machines.add", "Add a Machine"), systemImage: "plus")
                 }
                 .frame(minHeight: 44)
             } footer: {

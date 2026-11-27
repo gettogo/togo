@@ -23,6 +23,7 @@ enum RosterState: Equatable, Sendable {
 /// the prompt `>`, never a check or a green; "Connecting" is the paw trail; only a failure word
 /// is red.
 struct RosterStatus: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var beaconSide: CGFloat = 7
     @Environment(\.loopsPaused) private var paused
@@ -87,8 +88,8 @@ struct RosterStatus: View {
                 .contentTransition(.identity)
                 // motion: state change — "needs you" lights in place; nothing else animates.
                 .motion(.respond, value: state == .needsYou)
-                // trunc-ok: a status word from a fixed short set
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(word)

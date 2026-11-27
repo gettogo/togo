@@ -8,6 +8,14 @@ import TogoKit
 /// every regular-width bar keep everything (workspace-chat.md).
 @MainActor
 struct WorkspaceBarLayoutTests {
+    @Test func theExtraNativeTitleOnlyAppearsForCompactChatWithASystemSideBar() {
+        #expect(WorkspaceBarLayout.keepsVerticalTitle(horizontal: .compact, verticalBar: true, layer: .chat))
+        #expect(!WorkspaceBarLayout.keepsVerticalTitle(horizontal: .compact, verticalBar: true, layer: .terminal))
+        #expect(!WorkspaceBarLayout.keepsVerticalTitle(horizontal: .compact, verticalBar: false, layer: .chat))
+        #expect(!WorkspaceBarLayout.keepsVerticalTitle(horizontal: .regular, verticalBar: true, layer: .chat))
+        #expect(!WorkspaceBarLayout.keepsVerticalTitle(horizontal: nil, verticalBar: true, layer: .chat))
+    }
+
     @Test func anIPhoneEitherWayUpGetsTheCompactBar() {
         // Portrait, and landscape on a phone that stays compact wide.
         #expect(WorkspaceBarLayout.choose(horizontal: .compact, vertical: .regular, verticalBar: false) == .compact)

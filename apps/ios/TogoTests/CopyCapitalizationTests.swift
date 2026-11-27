@@ -5,7 +5,9 @@ import Testing
 /// harness text is not transformed (also covered by the session-name regression).
 @MainActor struct CopyCapitalizationTests {
     @Test func ownedControlsUseTitleCase() {
-        #expect(ControlCenterCopy.addMachine == "Add Machine")
+        #expect(ControlCenterCopy.addMachine == "Add a Machine")
+        #expect(RosterCopy.addMachine == "Add a Machine")
+        #expect(SetupPage.demoTitle == "Explore with a Demo Machine")
         #expect(ControlCenterCopy.newSession == "New Session")
         #expect(ControlCenterCopy.terminalOnly == "Terminal Only")
         #expect(ControlCenterCopy.signInAgain == "Sign In Again")
@@ -20,5 +22,14 @@ import Testing
         #expect(ChatCopy.emptyTitle == "Nothing said yet")
         #expect(ChatCopy.emptyDetail == "Write below to start.")
         #expect(ControlCenterCopy.killMessage == "The agent stops and its screen is gone.")
+    }
+
+    @Test func rosterStatesUseConsistentWordsAndIdleCanBeSelected() {
+        #expect(ControlCenterCopy.filterName(.needsYou) == "Needs you")
+        #expect(ControlCenterCopy.filterName(.idle) == "Idle")
+        #expect(SessionFilter.idle.admits(.idle))
+        #expect(SessionFilter.idle.admits(.unknown("future-state")))
+        #expect(!SessionFilter.idle.admits(.working))
+        #expect(!SessionFilter.idle.admits(.needsYou))
     }
 }

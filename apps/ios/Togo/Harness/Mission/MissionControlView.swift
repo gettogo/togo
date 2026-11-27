@@ -29,6 +29,8 @@ struct MissionControlView: View {
     /// The user wants the chat itself, for a need mission control cannot answer here: scrolled
     /// to that request's card (its item id) when known, else to the oldest open one.
     var showChat: (String?) -> Void = { _ in }
+    var composer: CommandLineModel?
+    var review: ReviewHeaderModel?
 
     private var sections: [HarnessSection] {
         MissionLayout.presentedSections(store.mission.mission, descriptor: store.descriptor)
@@ -45,7 +47,9 @@ struct MissionControlView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 MissionSectionHeader(
                                     kind: section.kind,
-                                    count: MissionLayout.headerCount(section, summary: store.mission.summary)
+                                    count: MissionLayout.headerCount(
+                                        section, summary: store.mission.summary, changedFiles: review?.changes(for: store.subject)
+                                    )
                                 )
                                 content(section)
                             }
@@ -93,6 +97,18 @@ struct MissionControlView: View {
             }
         case .status:
             statusSection(section)
+        case .changes:
+            MissionCard {
+                if (review?.changes(for: store.subject) ?? 0) > 0 {
+                    Button(ReviewEntryCopy.allChanges, systemImage: "plus.forwardslash.minus") {
+                        context.open(HarnessOpen(kind: .diff, ref: ""))
+                    }
+                    .buttonStyle(.secondary(.fit))
+                }
+                ForEach(section.rows) { row in
+                    rowView(row, kind: section.kind)
+                }
+            }
         default:
             if section.rows.isEmpty {
                 MissionEmptyLine(text: MissionCopy.empty(section.kind))
@@ -139,7 +155,8 @@ struct MissionControlView: View {
         let screens = MissionLayout.statusScreens(store.descriptor)
         VStack(alignment: .leading, spacing: 12) {
             if let status = section.status {
-                StatusPrimitive(status: status, context: context, embedded: true)
+                let mode = composer?.modeLabel ?? ModeMemory.label(for: store.currentMode, in: store.descriptor?.modes ?? [])
+                StatusPrimitive(status: MissionLayout.status(status, modeLabel: mode), context: context, embedded: true)
                     // motion: state change — the block takes the waiting line's slot, in place.
                     .transition(Motion.swap(reduce: reduceMotion))
             } else {
@@ -261,6 +278,8 @@ struct MissionControlStack: View {
     var showChat: (String?) -> Void = { _ in }
     /// Set in a sheet, which has a Done button; an inspector closes from its bar item.
     var onDone: (() -> Void)?
+    var composer: CommandLineModel?
+    var review: ReviewHeaderModel?
 
     @State private var path: [MissionRoute] = []
 
@@ -268,7 +287,7 @@ struct MissionControlStack: View {
         NavigationStack(path: $path) {
             MissionControlView(
                 store: store, context: context, actions: actions,
-                push: { path.append($0) }, showChat: showChat
+                push: { path.append($0) }, showChat: showChat, composer: composer, review: review
             )
             .toolbar { doneItem }
             .navigationDestination(for: MissionRoute.self) { route in

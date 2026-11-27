@@ -23,6 +23,49 @@ import UIKit
 
     // MARK: Header
 
+    @Test func missionUsesTheToolbarFileCountAndComposerModeName() async {
+        let model = ReviewHeaderModel(services: FakeReviewServices(status: status(9)))
+        let session = HarnessSubject(hostID: Samples.studio, sessionID: "s-01", capabilities: [])
+        let other = HarnessSubject(hostID: Samples.studio, sessionID: "other", capabilities: [])
+        let section = HarnessSection(kind: .changes, rows: [.init(id: "edit", title: "One tool edit", state: .done)])
+        await model.select(subject())
+        #expect(MissionLayout.headerCount(section, summary: .init(), changedFiles: model.changes(for: session)) == model.changes)
+        #expect(model.changes == 9)
+        #expect(model.changes(for: other) == nil)
+        #expect(MissionLayout.headerCount(section, summary: .init(), changedFiles: model.changes(for: other)) == 1)
+
+        let reported = HarnessStatus(model: "Opus", mode: "default")
+        let mode = ModeMemory.label(for: "default", in: [.init(id: "default", label: "Manual")])
+        #expect(MissionLayout.status(reported, modeLabel: mode) == HarnessStatus(model: "Opus", mode: "Manual"))
+    }
+
+    @Test func eachWindowClearsReviewCountsForItsOwnSignOutAndRemovedSessions() async {
+        let services = FakeAppServices()
+        let review = FakeReviewServices(status: status(9))
+        let first = AppStore(services: services, controlCenter: Samples.controlCenter, reviewServices: review)
+        let second = AppStore(services: services, controlCenter: Samples.controlCenter, reviewServices: review)
+        let id = TabID(hostID: Samples.studio, sessionID: "s-01")
+        first.open(hostID: id.hostID, sessionID: id.sessionID)
+        await first.reviewHeader.select(subject())
+        await second.reviewHeader.select(subject())
+
+        first.setLink(.signedOut, for: id)
+        #expect(first.reviewHeader.changesLabel == nil)
+        #expect(second.reviewHeader.changes == 9)
+        let callsAfterSignOut = review.calls.count
+        await first.reviewHeader.refresh()
+        #expect(review.calls.count == callsAfterSignOut)
+
+        first.setLink(.live(transport: "SSH", note: nil), for: id)
+        await first.reviewHeader.select(subject())
+        first.close(id)
+        #expect(first.reviewHeader.changesLabel == nil)
+        #expect(second.reviewHeader.changes == 9)
+        second.forgetMachine(id.hostID)
+        #expect(second.reviewHeader.changesLabel == nil)
+        #expect(!second.reviewHeader.hasPorts)
+    }
+
     @Test func headerCountHiddenAtZero() async {
         let model = ReviewHeaderModel(services: FakeReviewServices(status: status(0)))
         await model.select(subject())

@@ -22,6 +22,7 @@ struct SmartCommandLine: View {
     @Environment(\.loopsPaused) private var loopsPaused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.hardwareKeyboard) private var hardwareKeyboard
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var sendDiameter: CGFloat = 34
     @Bindable var model: CommandLineModel
     /// Where a screen's non-screen open targets go, such as a diff or a URL.
@@ -228,9 +229,12 @@ struct SmartCommandLine: View {
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
                     Text(placeholder).font(.mono(.body)).foregroundStyle(Color.togoMute)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+            .clipped()
             .font(.mono(.body))
             .foregroundStyle(Color.togoSnow)
             // Prompts hold commands, flags and paths an agent may run: `--` stays two hyphens
@@ -242,8 +246,9 @@ struct SmartCommandLine: View {
             }
             .onDisappear { model.store.chatScroll.composerY = nil }
             .padding(.vertical, 12)
-            sendButton
-                .padding(.bottom, 4)
+            if !dynamicTypeSize.isAccessibilitySize {
+                sendButton.padding(.bottom, 4)
+            }
         }
         .padding(.leading, 16)
         .padding(.trailing, 6)
@@ -255,15 +260,16 @@ struct SmartCommandLine: View {
     private var stops: Bool { model.canInterrupt && CommandLineLogic.outgoing(model.draft) == nil && model.attachments.isEmpty }
 
     private var sendButton: some View {
-        Button {
+        let diameter = min(sendDiameter, 48)
+        return Button {
             if stops {
                 Task { await model.interrupt() }
             } else {
                 // The keyboard's dictation stops with the Send, not after it.
                 KeyboardDictation.end()
-                if focused, CommandLineLogic.dismissesKeyboardOnSendTap(
-                    softwareKeyboardUp: KeyboardWatch.shared.keyboardUp,
-                    hardwareKeyboardAttached: hardwareKeyboard.hardwareKeyboardConnected
+                if focused, !CommandLineLogic.keepsFocusOnSendTap(
+                    hardwareKeyboardAttached: hardwareKeyboard.hardwareKeyboardConnected,
+                    softwareKeyboardUp: KeyboardWatch.shared.keyboardUp
                 ) {
                     // Preserve the outgoing draft if losing focus would dismiss a bare @.
                     model.closeMenu()
@@ -275,11 +281,11 @@ struct SmartCommandLine: View {
             Image(systemName: stops ? "stop.fill" : (model.working ? "text.append" : "arrow.up"))
                 // motion: state change — the send button becomes Stop in place: same slot, new job.
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                .font(.body.weight(.bold))
+                .font(.system(size: diameter / 2, weight: .bold))
                 .foregroundStyle(Color.togoInk)
-                .frame(width: sendDiameter, height: sendDiameter)
+                .frame(width: diameter, height: diameter)
                 .background(Color.togoSnow, in: .circle)
-                .frame(width: max(44, sendDiameter + 10), height: max(44, sendDiameter + 10))
+                .frame(width: max(44, diameter + 10), height: max(44, diameter + 10))
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -295,18 +301,31 @@ struct SmartCommandLine: View {
     /// The chips in one row, or the state chip on a row of its own above the others when its
     /// words and the text size leave no room, so the model, effort and mode are never cut short.
     private var accessories: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                if model.showsStateChip { SessionStateChip(model: model) }
-                tools
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                if model.showsStateChip { SessionStateChip(model: model) }
-                HStack(spacing: 6) { tools }
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                stackedAccessories
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        if model.showsStateChip { SessionStateChip(model: model) }
+                        tools
+                    }
+                    stackedAccessories
+                }
             }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
+    }
+
+    private var stackedAccessories: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.showsStateChip { SessionStateChip(model: model) }
+            HStack(spacing: 6) {
+                tools
+                if dynamicTypeSize.isAccessibilitySize { sendButton }
+            }
+        }
     }
 
     @ViewBuilder private var tools: some View {

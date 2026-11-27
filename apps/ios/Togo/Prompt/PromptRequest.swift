@@ -18,6 +18,8 @@ struct PromptRequest: Identifiable, Equatable, Sendable {
     var allowsReply = true
     /// Whether Yes and No mean something here. A question that only takes words has neither.
     var asksYesOrNo = true
+    var approveTitle: String?
+    var denyTitle: String?
     /// The agent's options beyond its one yes and one no, such as "Yes, and don't ask again".
     var more: [PromptOption] = []
     /// Where the answer stands.

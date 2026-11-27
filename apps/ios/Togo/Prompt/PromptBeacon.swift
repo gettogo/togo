@@ -89,22 +89,33 @@ struct PromptCapsuleStyle: ButtonStyle {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorSchemeContrast) private var contrast
     let kind: Kind
+    var wraps = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let wrappedShape = RoundedRectangle(cornerRadius: 22)
+        return configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(foreground)
-            // trunc-ok: the bar's answer capsules carry fixed one-word labels (Yes, No, More, Reply, Send)
-            .lineLimit(1)
+            .multilineTextAlignment(.center)
+            .lineLimit(wraps ? nil : 1)
+            .fixedSize(horizontal: false, vertical: wraps)
             .padding(.horizontal, 18)
+            .padding(.vertical, wraps ? 6 : 0)
             .frame(minWidth: 44, minHeight: 44)
-            .background(fill, in: .capsule)
+            .background {
+                if wraps { wrappedShape.fill(fill) } else { Capsule().fill(fill) }
+            }
             .overlay {
                 if kind == .plain {
-                    Capsule().strokeBorder(Color.togoLine, lineWidth: Contrast.hairline(displayScale, contrast))
+                    let line = Contrast.hairline(displayScale, contrast)
+                    if wraps {
+                        wrappedShape.strokeBorder(Color.togoLine, lineWidth: line)
+                    } else {
+                        Capsule().strokeBorder(Color.togoLine, lineWidth: line)
+                    }
                 }
             }
-            .contentShape(.capsule)
+            .contentShape(wraps ? AnyShape(wrappedShape) : AnyShape(Capsule()))
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             // motion: cause → effect — the button gives under the finger.
@@ -129,5 +140,25 @@ struct PromptCapsuleStyle: ButtonStyle {
 }
 
 extension ButtonStyle where Self == PromptCapsuleStyle {
-    static func promptCapsule(_ kind: PromptCapsuleStyle.Kind) -> Self { Self(kind: kind) }
+    static func promptCapsule(_ kind: PromptCapsuleStyle.Kind, wraps: Bool = false) -> Self { Self(kind: kind, wraps: wraps) }
+}
+
+/// The `>` that leads every line the user types into.
+struct PromptChevron: View {
+    var body: some View {
+        Text(verbatim: ">")
+            .font(.system(.body, design: .monospaced).weight(.semibold))
+            .foregroundStyle(Color.togoMute)
+            .accessibilityHidden(true)
+    }
+}
+
+/// dims the answers, so open ↔ sending is one `respond` transaction (spec §2.3, rule 3).
+enum PromptOutcomeMotion {
+    static func isSmall(from old: PromptRequestState, to new: PromptRequestState) -> Bool {
+        switch (old, new) {
+        case (.open, .sending), (.sending, .open): true
+        default: false
+        }
+    }
 }

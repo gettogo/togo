@@ -29,6 +29,11 @@ enum WorkspaceBarLayout: Equatable {
     var titleMenu: Bool { self == .compact }
     /// Mission control and Preview as bar items; else in the session menu.
     var sessionItemsInBar: Bool { self == .full }
+
+    /// Put the native title row back for a compact chat with a system side bar.
+    static func keepsVerticalTitle(horizontal: UserInterfaceSizeClass?, verticalBar: Bool, layer: SessionLayer?) -> Bool {
+        horizontal == .compact && verticalBar && layer == .chat
+    }
 }
 
 extension EnvironmentValues {
@@ -124,13 +129,14 @@ extension AppStore {
     }
 }
 
-/// Beside a vertical bar the system sets the title in a row of its own above the content, which
-/// would take back the height the bar gave the terminal. There the title leaves the screen; the
-/// window and VoiceOver keep it, and the session menu says the name and status at its top.
+/// Folded chat keeps the system's title row to identify the session. The terminal keeps the
+/// height the vertical bar gave it; its session menu shows the name and status.
 struct TitleOffBesideVerticalBar: ViewModifier {
+    var keep = false
+
     func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
-            content.modifier(VerticalEdgeTitle())
+            content.modifier(VerticalEdgeTitle(keep: keep))
         } else {
             content
         }
@@ -140,9 +146,10 @@ struct TitleOffBesideVerticalBar: ViewModifier {
 @available(iOS 27.1, *)
 private struct VerticalEdgeTitle: ViewModifier {
     @Environment(\.toolbarVerticalEdge) private var edge
+    let keep: Bool
 
     func body(content: Content) -> some View {
-        content.toolbar(removing: edge == nil ? nil : .title)
+        content.toolbar(removing: keep || edge == nil ? nil : .title)
     }
 }
 

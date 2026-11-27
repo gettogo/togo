@@ -329,11 +329,21 @@ struct ReviewCounts: ViewModifier {
     let store: AppStore
     let row: SessionRow?
 
-    func body(content: Content) -> some View {
-        content
-            .task(id: row.map { store.reviewSubject(for: $0) }) {
-                if let row { await model.select(store.reviewSubject(for: row)) }
+    private var subject: ReviewSubject? {
+        guard let row, store.focusedTab?.link != .signedOut else { return nil }
+        if let reachability = store.machine(for: row.hostID)?.reachability {
+            switch reachability {
+            case .authNeeded, .keyMissing, .hostKeyChanged, .setUpHere: return nil
+            default: break
             }
+        }
+        return store.reviewSubject(for: row)
+    }
+
+    func body(content: Content) -> some View {
+        let subject = subject
+        content
+            .task(id: subject) { await model.select(subject) }
             .onChange(of: row?.status) { _, status in
                 if let status { Task { await model.statusChanged(to: status) } }
             }

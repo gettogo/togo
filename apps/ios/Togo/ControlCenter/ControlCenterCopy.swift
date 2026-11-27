@@ -17,8 +17,9 @@ enum ControlCenterCopy {
     static func filterName(_ filter: SessionFilter) -> String {
         switch filter {
         case .all: String(localized: "cc.filter.all", defaultValue: "All")
-        case .needsYou: String(localized: "cc.filter.needsYou", defaultValue: "Needs You")
+        case .needsYou: String(localized: "cc.filter.needsYou", defaultValue: "Needs you")
         case .working: String(localized: "cc.filter.working", defaultValue: "Working")
+        case .idle: String(localized: "cc.filter.idle", defaultValue: "Idle")
         case .done: String(localized: "cc.filter.done", defaultValue: "Done")
         }
     }
@@ -27,6 +28,7 @@ enum ControlCenterCopy {
         switch filter {
         case .all, .needsYou: String(localized: "cc.filterEmpty.needsYou", defaultValue: "Nothing needs you right now")
         case .working: String(localized: "cc.filterEmpty.working", defaultValue: "No sessions are working")
+        case .idle: String(localized: "cc.filterEmpty.idle", defaultValue: "No idle sessions")
         case .done: String(localized: "cc.filterEmpty.done", defaultValue: "No finished sessions")
         }
     }
@@ -41,7 +43,7 @@ enum ControlCenterCopy {
     static let firstRunMessage = String(
         localized: "cc.firstRun.message", defaultValue: "Togo connects over SSH to your Mac or Linux machine."
     )
-    static let addMachine = String(localized: "cc.firstRun.add", defaultValue: "Add Machine")
+    static let addMachine = String(localized: "cc.firstRun.add", defaultValue: "Add a Machine")
     static let withoutHelper = String(localized: "cc.firstRun.withoutHelper", defaultValue: "Connect without the Helper")
 
     // MARK: Machines

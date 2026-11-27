@@ -135,7 +135,7 @@ struct SessionStateChip: View {
             .labelStyle(.titleAndIcon)
         }
         .menuStyle(.button)
-        .buttonStyle(ComposerChipStyle())
+        .buttonStyle(ComposerChipStyle(lineLimit: nil))
         .accessibilityLabel(ComposerCopy.sessionState)
         .voiceControlNames(VoiceControlNames.make([title, PrimitiveCopy.model, ComposerCopy.sessionState]))
         .accessibilityValue(title ?? "")

@@ -28,7 +28,7 @@ import XCTest
 
     func testDemoRequestShowsRecentTimeAndPublicModel() {
         let app = launchTogo(firstRun: true)
-        tapVisible("Explore with a demo machine", in: app)
+        tapVisible("Explore with a Demo Machine", in: app)
         let row = app.row("01", "status")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -49,7 +49,7 @@ import XCTest
 
     func testAppReviewDemoPath() {
         let app = launchTogo(firstRun: true)
-        let explore = app.buttons["Explore with a demo machine"]
+        let explore = app.buttons["Explore with a Demo Machine"]
         XCTAssertTrue(explore.waitForExistence(timeout: 10), "The first run offers no demo machine")
         explore.tap()
 
@@ -106,7 +106,7 @@ import XCTest
         tapVisible("Sessions", in: app, timeout: 5)
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         done.tap()
-        XCTAssertTrue(app.buttons["Add a machine"].waitForExistence(timeout: 5), "Done did not return to the first run")
+        XCTAssertTrue(app.buttons["Add a Machine"].waitForExistence(timeout: 5), "Done did not return to the first run")
         XCTAssertTrue(explore.exists)
     }
 }

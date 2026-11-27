@@ -48,6 +48,46 @@ import TogoKit
         #expect(machines.flatMap(\.sessions).map(\.status) == [.needsYou])
     }
 
+    @Test func anIdleSessionWithAPendingRequestShowsOnlyUnderNeedsYou() {
+        let store = store(ControlCenterState())
+        let row = Samples.row(bib: "01", name: "waiting", status: .idle, cwd: "/srv")
+        let card = Samples.request(id: "pending", bib: "01", title: "Run npm test?")
+        store.apply(snapshot(sessions: [row], requests: [card]))
+        store.filter = .idle
+        #expect(store.roster.lines.isEmpty)
+        store.filter = .needsYou
+        #expect(store.roster.lines.map(\.id.sessionID) == [row.id])
+        #expect(store.roster.lines.first?.status == .needsYou)
+    }
+
+    @Test func statusFiltersPartitionAllSessionsAndMatchTheSummary() {
+        let store = store(ControlCenterState())
+        var rows = [
+            Samples.row(bib: "01", name: "pending", status: .idle, cwd: "/srv"),
+            Samples.row(bib: "02", name: "working", status: .working, cwd: "/srv"),
+            Samples.row(bib: "03", name: "idle", status: .idle, cwd: "/srv"),
+            Samples.row(bib: "04", name: "done", status: .done, cwd: "/srv"),
+            Samples.row(bib: "05", name: "unknown", status: .unknown("future"), cwd: "/srv"),
+            Samples.row(bib: "06", name: "mission request", status: .working, cwd: "/srv"),
+            Samples.row(bib: "07", name: "reported request", status: .needsYou, cwd: "/srv"),
+        ]
+        rows[5].mission = MissionSummary(needsYou: 1)
+        store.apply(snapshot(sessions: rows, requests: [Samples.request(id: "pending", bib: "01", title: "Run tests?")]))
+        let all = store.roster
+        var seen = Set<TabID>()
+        let counts: [(SessionFilter, Int)] = [
+            (.needsYou, all.waiting), (.working, all.tally.working), (.idle, all.tally.idle), (.done, all.tally.done),
+        ]
+        #expect(counts.map(\.1) == [3, 1, 2, 1])
+        for (filter, count) in counts {
+            store.filter = filter
+            let matches = store.roster.lines.map(\.id)
+            #expect(matches.count == count)
+            for id in matches { #expect(seen.insert(id).inserted) }
+        }
+        #expect(seen == Set(all.lines.map(\.id)))
+    }
+
     @Test func liveAgentsStayListedAfterSixHours() {
         let store = store(ControlCenterState())
         let sixHours = AppStore.archiveAfter

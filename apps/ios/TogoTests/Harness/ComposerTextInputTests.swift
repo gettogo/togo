@@ -44,6 +44,23 @@ import UIKit
         CommandLineModel(store: .preview(), routes: CommandLineModelTests.Session().routes())
     }
 
+    @Test(arguments: [DynamicTypeSize.large, .accessibility5])
+    func aWrappedPlaceholderUsesTheSameHeightBudgetAsTypedText(_ size: DynamicTypeSize) {
+        let font = ComposerTextInput.font(for: size)
+        let line = font.lineHeight
+        let placeholder = String(repeating: "Message a coding agent ", count: 8)
+        for (available, expected) in [(line / 2, line / 2), (line * 3, line * 3), (line * 10, line * 6)] {
+            let empty = ComposerTextInput.fittingHeight(
+                placeholder: placeholder, font: font, width: 100, availableHeight: available
+            ) { 0 }
+            let typed = ComposerTextInput.fittingHeight(
+                placeholder: nil, font: font, width: 100, availableHeight: available
+            ) { line * 12 }
+            #expect(empty == expected)
+            #expect(typed == expected)
+        }
+    }
+
     @Test func nativeOrdinaryEditsAfterSendKeepRepeatedAndMultilineText() async throws {
         let model = model()
         model.draft = "f"

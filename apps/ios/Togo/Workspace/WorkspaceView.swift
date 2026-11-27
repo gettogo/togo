@@ -40,7 +40,7 @@ struct WorkspaceView: View {
     @State private var zenLayout = false
     /// The session menu is open, so zen keeps the bar up under it.
     @State private var menuOpen = false
-    @State private var review: ReviewHeaderModel
+    private var review: ReviewHeaderModel { store.reviewHeader }
     /// Mission control's bar item, its long-press Compact and the session menu's screens.
     @State private var mission = MissionWorkspaceModel()
     /// The root moved the sidebar toggle into this bar (`SidebarTogglePlace.dock`).
@@ -50,7 +50,6 @@ struct WorkspaceView: View {
         self.store = store
         self.terminals = terminals
         _zen = State(initialValue: zen ?? ZenChrome())
-        _review = State(initialValue: ReviewHeaderModel(services: store.reviewServices))
     }
 
     var body: some View {
@@ -62,7 +61,10 @@ struct WorkspaceView: View {
     }
 
     private func workspace(_ layout: WorkspaceBarLayout, verticalBar: Bool) -> some View {
-        WorkspacePanes(store: store, terminals: terminals, window: window) { geometry, insets in
+        let keepsVerticalTitle = WorkspaceBarLayout.keepsVerticalTitle(
+            horizontal: sizeClass, verticalBar: verticalBar, layer: store.focusedTab.map { store.layer(for: $0.id) }
+        )
+        return WorkspacePanes(store: store, terminals: terminals, window: window) { geometry, insets in
             ChatPanes(store: store, geometry: geometry, insets: insets)
         }
             .onPreferenceChange(PanesReport.Key.self) { report in
@@ -84,8 +86,15 @@ struct WorkspaceView: View {
                         .transition(Motion.unfold(reduce: reduceMotion))
                 }
             }
-            .modifier(WorkspaceBar(revealOnly: chromeLayout.revealItem, title: title(layout), onReveal: { zen.reveal() }) { toolbar(layout, verticalBar: verticalBar) })
-            .modifier(TitleOffBesideVerticalBar())
+            .modifier(WorkspaceBar(
+                revealOnly: chromeLayout.revealItem, title: title(layout, showsStatus: keepsVerticalTitle),
+                onReveal: { zen.reveal() }
+            ) {
+                toolbar(layout, verticalBar: verticalBar, keepsVerticalTitle: keepsVerticalTitle)
+            })
+            .modifier(TitleOffBesideVerticalBar(keep: keepsVerticalTitle))
+            // motion: preventing a jump — the native title row changes the chat or terminal's top inset.
+            .animation(Motion.animation(reduceMotion ? .fade : .resize, reduce: reduceMotion), value: keepsVerticalTitle)
             .modifier(TaskBarCompression())
             .onChange(of: store.zen, initial: true) { _, on in
                 if !on { zen.hide() }
@@ -211,14 +220,14 @@ struct WorkspaceView: View {
 
     /// The title for `layout`: a compact bar's subtitle is the bib and status only, so the
     /// title's width leaves the bar room for its three items (the session menu has the rest).
-    private func title(_ layout: WorkspaceBarLayout = .full) -> WorkspaceTitle? {
+    private func title(_ layout: WorkspaceBarLayout = .full, showsStatus: Bool = false) -> WorkspaceTitle? {
         guard let tab = store.focusedTab else { return nil }
         let row = store.session(for: tab)
         return WorkspaceTitle(
             tab: tab, row: row, machine: store.machine(for: tab.hostID)?.name,
             message: status ?? store.workspace.ended ?? row.flatMap { LifecycleCopy.line(status: $0.status, exit: $0.exit) },
-            glance: store.missionStore.map { MissionPlacement.glance($0.mission.summary) },
-            brief: layout.titleMenu,
+            glance: showsStatus ? nil : store.missionStore.map { MissionPlacement.glance($0.mission.summary) },
+            brief: layout.titleMenu || showsStatus,
             adapter: store.harness(for: tab.id)?.descriptor?.adapter
         )
     }
@@ -248,9 +257,11 @@ struct WorkspaceView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
-    @ToolbarContentBuilder private func toolbar(_ layout: WorkspaceBarLayout, verticalBar: Bool) -> some ToolbarContent {
+    @ToolbarContentBuilder private func toolbar(
+        _ layout: WorkspaceBarLayout, verticalBar: Bool, keepsVerticalTitle: Bool
+    ) -> some ToolbarContent {
         if let tab = store.focusedTab {
-            if layout.titleMenu {
+            if layout.titleMenu || keepsVerticalTitle {
                 ToolbarTitleMenu {
                     WorkspaceTabMenu(
                         entries: store.tabMenuEntries, selected: tab.id,

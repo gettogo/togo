@@ -68,6 +68,7 @@ extension AppStore {
 /// tapped line, with the system's Back first in its bar.
 struct AdaptiveRoot<Destination: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.fold) private var fold
     @Bindable var store: AppStore
     let terminals: TerminalPool
@@ -110,6 +111,7 @@ struct AdaptiveRoot<Destination: View>: View {
             .toolbar(removing: dockToggle ? .sidebarToggle : nil)
             // The roster's header leaves the toggle to the dock here (roster.md).
             .environment(\.sidebarToggleInDock, dockToggle)
+            .navigationSplitViewColumnWidth(min: accessibleSidebarWidth, ideal: accessibleSidebarWidth ?? 320)
         } detail: {
             // The detail's own stack, so the workspace's items are in a system bar that an iPhone
             // Duo stands on its side beside the status bar.
@@ -171,6 +173,11 @@ struct AdaptiveRoot<Destination: View>: View {
     /// Regular width: the roster and the detail sit side by side.
     // width-ok: the split view shows its columns side by side exactly on the regular size class.
     private var inline: Bool { sizeClass == .regular }
+
+    private var accessibleSidebarWidth: CGFloat? {
+        guard inline, dynamicTypeSize.isAccessibilitySize, windowSize.width >= 740 else { return nil }
+        return min(460, windowSize.width * 0.46)
+    }
 
     private var promptModel: PromptBarModel { bar ?? ownBar }
 

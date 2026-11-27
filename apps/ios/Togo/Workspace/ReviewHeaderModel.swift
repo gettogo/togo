@@ -63,7 +63,8 @@ enum ReviewEntryCopy {
 /// whether anything is listening. It reads both when the tab is selected and again whenever the
 /// agent stops: idle, done, or waiting for the user.
 @MainActor @Observable final class ReviewHeaderModel {
-    private(set) var changes = 0
+    private var changedFileCount: Int?
+    var changes: Int { changedFileCount ?? 0 }
     /// The list was cut short, so there are more changes than `changes`.
     private(set) var moreChanges = false
     private(set) var hasPorts = false
@@ -82,16 +83,32 @@ enum ReviewEntryCopy {
     /// "3 changes", or nil when there is nothing to show.
     var changesLabel: String? { changes > 0 ? ReviewEntryCopy.changes(changes, more: moreChanges) : nil }
 
+    /// A Mission Control section may outlive its tab or be opened from the roster.
+    func changes(for session: HarnessSubject) -> Int? {
+        guard subject?.hostID == session.hostID, subject?.sessionID == session.sessionID else { return nil }
+        return changedFileCount
+    }
+
     /// Another session's counts are cleared at once, so they never show under this one.
-    func select(_ subject: ReviewSubject) async {
+    func select(_ subject: ReviewSubject?) async {
+        guard !Task.isCancelled else { return }
         if subject != self.subject {
-            changes = 0
-            moreChanges = false
-            hasPorts = false
-            notRepository = false
+            clear()
+            self.subject = subject
         }
-        self.subject = subject
         await refresh()
+    }
+
+    /// Forget the current subject and prevent a status or ports read already in flight from publishing.
+    func clear(hostID: HostID? = nil, sessionID: String? = nil) {
+        if let hostID, subject?.hostID != hostID { return }
+        if let sessionID, subject?.sessionID != sessionID { return }
+        generation += 1
+        subject = nil
+        changedFileCount = nil
+        moreChanges = false
+        hasPorts = false
+        notRepository = false
     }
 
     func statusChanged(to status: SessionStatus) async {
@@ -116,10 +133,11 @@ enum ReviewEntryCopy {
     /// A failed read drops the badge rather than showing a count that may be wrong; the
     /// Changes item stays, since the review says what went wrong.
     func refresh() async {
-        guard let subject else { return }
+        guard let subject, !Task.isCancelled else { return }
         generation += 1
         let generation = generation
-        var changes = 0, more = false
+        var changes: Int?
+        var more = false
         var notRepository = self.notRepository
         if subject.canRead, let status = try? await services.status(subject) {
             notRepository = !status.repo
@@ -132,15 +150,15 @@ enum ReviewEntryCopy {
         if subject.canPorts, let ports = try? await services.ports(subject) {
             hasPorts = !ports.isEmpty
         }
-        guard generation == self.generation else { return }
+        guard generation == self.generation, !Task.isCancelled else { return }
         // The bar's items come and go, and the count changes, in a `respond` transaction, so
         // the system bar crossfades them rather than snapping.
-        let changed = changes != self.changes || more != moreChanges || hasPorts != self.hasPorts
+        let changed = changes != changedFileCount || more != moreChanges || hasPorts != self.hasPorts
             || notRepository != self.notRepository
         guard changed else { return }
         // motion: state change — the bar's items come and go by a crossfade rather than snapping.
         withAnimation(Motion.animation(.respond, reduce: UIAccessibility.isReduceMotionEnabled)) {
-            self.changes = changes
+            self.changedFileCount = changes
             moreChanges = more
             self.hasPorts = hasPorts
             self.notRepository = notRepository
