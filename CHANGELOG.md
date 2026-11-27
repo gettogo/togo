@@ -4,12 +4,14 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
-### 1.1.5
+### 1.1.5 (2026-11-27)
 
 **Fixed**
 
 - In Review, a text file made mostly of characters such as `<`, `>` and `&` could fail to open when it was larger than about 170 KB. It now opens, and says when it is cut short.
 - In OpenCode 1.x and Kilo Code, a prompt sent just after the agent was relaunched could be reported as not confirmed although the agent took it, and the chat showed no earlier messages until the agent's next message. The prompt is now reported as sent, and the earlier messages show as soon as the agent is reachable.
+- In OMP, a session started in the home folder had an empty chat, because OMP works from a temporary folder in that case. The chat now shows the conversation.
+- In OMP with the composer shape set to "claude", a prompt sent from the phone was refused and its text stayed in OMP's input. It is now sent.
 
 ### 1.1.4 (2026-11-22)
 
@@ -250,6 +252,7 @@ First release.
 - New messages, replies and steps ease into the chat. When you have scrolled up to read, the chat stays where you are.
 - The keyboard closes when you send a prompt, and when you tap or drag the chat.
 - The model name in the composer shows the model without its provider, and wraps when long.
+- An approval has the same answers in the session list and in the chat. When the agent names its own answers, those show.
 
 **Fixed**
 
@@ -260,6 +263,19 @@ First release.
 - A prompt sent while the agent was working could show in the wrong place in the chat until its turn began.
 - The composer could cover the last lines of the chat when it grew to several lines or the keyboard opened.
 - A wide code block gave no sign that it scrolls sideways. Its edge now fades.
+- At the largest text size, a request on the session list covered the list and could cut off its answer buttons. The request now scrolls inside its card and the answers stay in view.
+- At the largest text size, the mode and the placeholder in the message field were cut off. They now wrap.
+- At the largest text size, the first-run buttons covered the text above them. The text now scrolls clear of the buttons.
+- At the largest text size, "Waiting" on a session's status line could break in the middle of the word.
+- On a folded iPhone Duo, the chat had no session title and no session menu.
+- On iPad, Mission Control could show another mode and another number of changes than the chat's message field and toolbar.
+- Keys in the terminal's key bar were smaller to touch than 44 points, and some had no VoiceOver label.
+- The line that says how long a turn worked, such as "Worked 4s · 1 step", was hard to read.
+- The built-in demo showed a waiting time of hundreds of hours and an unfamiliar model name.
+- In Files, BMP, TIFF, HEIF and ICO images showed as "Binary file, not shown". They now show as images.
+- In Settings, after a change to an integration failed, its row could show the opposite of what is on the machine.
+- Ending a session that had already ended reported a failure.
+- A double tap on Stage or Unstage could report the second tap as out of date.
 
 ### 1.1.1 (2026-11-19)
 
