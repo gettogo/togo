@@ -1,5 +1,6 @@
-import CoreGraphics
+import SwiftUI
 import Testing
+import UIKit
 @testable import Togo
 
 struct PromptQuestionPresentationTests {
@@ -21,6 +22,44 @@ struct PromptQuestionPresentationTests {
         let padding: CGFloat = 14
         let limit = PromptRequestLayout.rosterLimit(availableHeight: height, bottomPadding: padding)
         #expect(limit + padding == height * 0.4)
+    }
+
+    @MainActor @Test func agentApprovalScrollsOnlyWhenItsNaturalHeightDoesNotFit() throws {
+        let request = approval(title: "Allow once")
+        let type = DynamicTypeSize.large
+        let width: CGFloat = 358
+        let natural = height(of: card(request, limit: nil, type: type), width: width)
+        try #require(natural > 110 && natural < 234)
+
+        func hasScroll(at limit: CGFloat) throws -> Bool {
+            let host = try LayoutTestHost(card(request, limit: limit, type: type), width: width, height: limit)
+            defer { host.close() }
+            return host.native(UIScrollView.self) != nil
+        }
+        let fits = ceil(natural) + 1
+        let overflows = floor(natural) - 1
+        #expect(abs(height(of: card(request, limit: fits, type: type), width: width) - natural) < 1)
+        #expect(try hasScroll(at: fits) == false)
+        #expect(try hasScroll(at: overflows))
+    }
+
+    @MainActor @Test func aWrappingAX5ApprovalScrollsInsideASmallHeightBudget() throws {
+        let title = "Run the tests from the current working directory once"
+        let request = approval(title: title, command: "pwd")
+        let type = DynamicTypeSize.accessibility5
+        let width: CGFloat = 260
+        let limit: CGFloat = 94
+        let button = Button(title) {}.buttonStyle(.promptCapsule(.beacon, wraps: true))
+            .environment(\.dynamicTypeSize, type)
+        #expect(height(of: button, width: width - 32) > limit)
+
+        let bounded = card(request, limit: limit, type: type)
+        #expect(height(of: bounded, width: width) <= limit)
+        let host = try LayoutTestHost(bounded, width: width, height: limit)
+        defer { host.close() }
+        let scroll = try #require(host.native(UIScrollView.self))
+        #expect(scroll.isScrollEnabled && scroll.bounds.height > 0)
+        #expect(scroll.contentSize.height > scroll.bounds.height)
     }
 
     @Test func oversizedDetailsLeaveRoomForTheWholeFooter() {
@@ -46,17 +85,22 @@ struct PromptQuestionPresentationTests {
         #expect(heights.details + heights.footer + spacing == limit)
     }
 
-    @Test func theShortestCardGrowsToShowTheRequestAndAnAnswerTogether() {
-        let summary: CGFloat = 82
-        let firstAnswer: CGFloat = 56
-        let spacing: CGFloat = 10
-        let viewport = ShortPromptRequestLayout.answerViewportHeight(
-            limit: 44, summary: summary, spacing: spacing, firstAnswer: firstAnswer
+    private func approval(title: String, command: String? = nil) -> PromptRequest {
+        PromptRequest(
+            id: "request", sessionID: "session", bib: "02", sessionName: "Approval in the roster",
+            agentName: "OpenCode", machineName: "E2E Mac", question: "Allow shell: pwd", command: command,
+            allowsReply: false, approveTitle: title, denyTitle: "Deny"
         )
-        #expect(viewport == firstAnswer)
-        #expect(summary + spacing + viewport == 148)
-        #expect(ShortPromptRequestLayout.answerViewportHeight(
-            limit: 180, summary: summary, spacing: spacing, firstAnswer: firstAnswer
-        ) == 88)
+    }
+
+    @MainActor private func card(_ request: PromptRequest, limit: CGFloat?, type: DynamicTypeSize) -> some View {
+        let model = PromptBarModel(mode: .request(request, position: 1, count: 1))
+        return PromptRequestView(model: model, request: request, position: 1, count: 1, replying: false, maxHeight: limit)
+            .environment(\.dynamicTypeSize, type)
+            .environment(\.loopsPaused, true)
+    }
+
+    @MainActor private func height(of view: some View, width: CGFloat) -> CGFloat {
+        UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 600)).height
     }
 }

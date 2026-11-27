@@ -25,7 +25,7 @@ enum TutorialPage: Int, CaseIterable, Sendable {
         case .welcome:
             String(
                 localized: "tutorial.chat.message",
-                defaultValue: "Claude Code, Codex, OpenCode and more run on your Mac or Linux machine. Each one gets a chat here, with its terminal one tap away."
+                defaultValue: "OpenCode, OMP, Pi and other agents run on your Mac or Linux machine. Each one gets a chat here, with its terminal one tap away."
             )
         case .approvals where !liveActivities:
             String(

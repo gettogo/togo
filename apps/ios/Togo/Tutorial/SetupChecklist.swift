@@ -365,7 +365,7 @@ struct SetupStepView: View {
 /// The last page: the checklist, what the helper may and may not do, and, at accessibility
 /// sizes where the bottom bar keeps only the main button, the way into the demo.
 struct SetupPage: View {
-    static let demoTitle = String(localized: "tutorial.ready.demo", defaultValue: "Explore with a demo machine")
+    static let demoTitle = String(localized: "tutorial.ready.demo", defaultValue: "Explore with a Demo Machine")
     let model: TutorialModel
     var expanded: SetupItem?
     /// Opens Learn more, for snapshots.

@@ -32,25 +32,7 @@ struct WorkLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button(action: onToggle) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    WorkGlyph(summary: summary, waiting: isWaiting, counting: counting)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        WorkLabel(summary: summary, waiting: isWaiting, counting: counting)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .rotationEffect(.degrees(disclosure.isOpen && !reduceMotion ? 90 : 0))
-                            .opacity(steps.isEmpty ? 0 : 1)
-                            // motion: cause → effect — the chevron turns as the person opens the steps under it.
-                            .motion(.respond, value: disclosure.isOpen)
-                    }
-                }
-                .foregroundStyle(Color.togoMute)
-                .frame(minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .disabled(steps.isEmpty)
+            disclosureLine
             .accessibilityLabel(spoken.map { Text(verbatim: $0) } ?? Text(verbatim: ChatCopy.workLine(summary, now: .now)))
             .accessibilityIdentifier("chat.work")
             .accessibilityActions {
@@ -66,6 +48,34 @@ struct WorkLine: View {
         }
         // The steps never draw outside the line's slot while it shrinks.
         .clipped()
+    }
+
+    @ViewBuilder private var disclosureLine: some View {
+        if steps.isEmpty {
+            label.accessibilityElement(children: .ignore)
+        } else {
+            Button(action: onToggle) { label }
+                .buttonStyle(.plain)
+        }
+    }
+
+    private var label: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            WorkGlyph(summary: summary, waiting: isWaiting, counting: counting)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                WorkLabel(summary: summary, waiting: isWaiting, counting: counting)
+                if !steps.isEmpty {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(disclosure.isOpen && !reduceMotion ? 90 : 0))
+                        // motion: cause → effect — the chevron turns as the person opens the steps under it.
+                        .motion(.respond, value: disclosure.isOpen)
+                }
+            }
+        }
+        .foregroundStyle(Color.togoMute)
+        .frame(minHeight: 44, alignment: .leading)
+        .contentShape(.rect)
     }
 
     private var isWaiting: Bool { counting && summary.running && waiting }

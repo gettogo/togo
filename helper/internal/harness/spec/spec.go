@@ -68,6 +68,25 @@ type Input struct {
 	// and backspaces leave exactly as it was, with the cursor before it,
 	// is that suggestion and the line counts as empty.
 	Suggestion bool `yaml:"suggestion"`
+	// Framed describes a second way the harness may draw its input: rows
+	// between two horizontal rules. When set, both shapes are read, and
+	// the one lower on the screen is the input.
+	Framed *Framed `yaml:"framed"`
+}
+
+// Framed is an input drawn between two full-width rules: the first row
+// under a rule is the line (omp's composer.shape "claude" draws "❯ text"),
+// the rows after it, up to the next rule, continue a multi-line draft.
+// A row that matches Line is the input only with a rule row right above
+// it and another rule below its continuation rows, so a menu row marked
+// the same way, or chat text, is never read as the input.
+type Framed struct {
+	// Rule matches a rule row.
+	Rule string `yaml:"rule"`
+	// Line is a regexp whose first group is the text on the first row.
+	Line string `yaml:"line"`
+	// More is a regexp whose first group is the text on a continuation row.
+	More string `yaml:"more"`
 }
 
 // InputKeys are the keys an Input block may name.

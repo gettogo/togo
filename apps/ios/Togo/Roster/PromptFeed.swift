@@ -44,6 +44,7 @@ enum PromptFeed {
             // A question with no options that takes words is answered in words alone.
             // A sign-in step with nothing to choose is answered on its page or in its field.
             asksYesOrNo: card.answerable && choices.yesOrNo,
+            approveTitle: choices.approveTitle, denyTitle: choices.denyTitle,
             more: card.answerable ? choices.more.map { PromptOption(id: $0.n, label: $0.label) } : [],
             state: state(of: card, failure: failure),
             signIn: card.signIn, hostID: card.hostID,
@@ -148,6 +149,17 @@ struct RequestChoices: Equatable {
     /// Yes and No only when the agent offers both: a list of choices with neither, or one
     /// of them, is shown as its own words. A Yes invented for the first choice would pick it.
     var yesOrNo: Bool { approve != nil && deny != nil }
+
+    var approveTitle: String {
+        let title = approve.map { AnswerOptionText.split($0.label).title } ?? ""
+        return title.isEmpty ? ChatCopy.approve : title
+    }
+
+    var denyTitle: String {
+        guard let deny else { return ChatCopy.deny }
+        let title = AnswerOptionText.split(deny.label).title
+        return title.isEmpty || title.caseInsensitiveCompare("No") == .orderedSame ? ChatCopy.deny : title
+    }
 
     init(_ options: [ApprovalOption]) {
         let approve = options.first { $0.role == .approve }

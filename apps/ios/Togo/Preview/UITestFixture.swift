@@ -29,6 +29,7 @@ struct UITestLaunch {
     var demoRoster: Bool
     /// A request with approve, always approve, and deny options for compact-height tests.
     var threePromptChoices: Bool
+    var longPromptLabels: Bool
     /// Acts as a plain iPhone with no hardware keyboard, so no shortcut hint shows. The
     /// Simulator otherwise reports the Mac's keyboard as attached.
     var noKeyboard: Bool
@@ -56,6 +57,7 @@ struct UITestLaunch {
         authNeeded = arguments.contains("-ui-auth-needed")
         demoRoster = arguments.contains("-ui-demo-roster")
         threePromptChoices = arguments.contains("-ui-three-prompt-choices")
+        longPromptLabels = arguments.contains("-ui-long-prompt-labels")
         noKeyboard = arguments.contains("-ui-no-keyboard")
         demoAPI = arguments.contains("-ui-demo-api")
         helperUpdate = arguments.contains("-ui-helper-update")
@@ -110,6 +112,12 @@ struct UITestLaunch {
                     requests[0].detail = "npm run typecheck && npm test && npm run build"
                     requests[0].options.append(ApprovalOption(n: 3, label: "Always allow", role: .approveAlways))
                     requests[0].allowText = true
+                }
+                if UITestLaunch.current.longPromptLabels, !requests.isEmpty {
+                    requests[0].options = [
+                        ApprovalOption(n: 1, label: "Run the test from the current working directory once", role: .approve),
+                        ApprovalOption(n: 2, label: "Skip running the test", role: .deny),
+                    ]
                 }
                 snapshots[machine.id] = HostViewSnapshot(
                     hostID: machine.id,

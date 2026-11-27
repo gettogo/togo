@@ -50,10 +50,10 @@ import XCTest
     func testFreshInstallLandsOnFirstRunWithNoGuide() {
         let app = coldLaunch(["-ui-first-run"])
         XCTAssertTrue(launchPlayed(app), "A first run did not play the launch and remove it")
-        XCTAssertTrue(app.buttons["Add a machine"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["How it works"].exists)
+        XCTAssertTrue(app.buttons["Add a Machine"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["How It Works"].exists)
         // Give a cover time to arrive, if one were coming.
         XCTAssertFalse(app.buttons["Skip"].waitForExistence(timeout: 2), "The guide opened by itself")
-        XCTAssertTrue(app.buttons["Add a machine"].isHittable)
+        XCTAssertTrue(app.buttons["Add a Machine"].isHittable)
     }
 }

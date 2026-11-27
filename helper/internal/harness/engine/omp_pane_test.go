@@ -70,3 +70,24 @@ func TestRebuiltSessionReadsThePaneAgain(t *testing.T) {
 		t.Fatalf("env vars %v", env.Vars)
 	}
 }
+
+// omp started in the home folder moves itself to the temp folder. The pane's
+// folder reaches the mappers' environment, on a rebuilt session and when the
+// pane moves, and it follows a folder change alone (same device and process).
+func TestPaneFolderIsInTheEnvironmentAndFollowsAChange(t *testing.T) {
+	t.Parallel()
+	r := newOmpRig(t, "s_omppane04")
+	r.mu.Lock()
+	r.path = "/private/tmp"
+	r.mu.Unlock()
+	info, _ := r.e.cfg.Sessions.Resolve(context.Background(), r.id)
+	if got := r.e.envFor(info).Vars[source.VarPanePath]; got != "/private/tmp" {
+		t.Fatalf("env pane_path = %q", got)
+	}
+	r.start()
+	waitFor(t, func() bool { return r.paneVar(source.VarPanePath) == "/private/tmp" })
+	r.mu.Lock()
+	r.path = r.home
+	r.mu.Unlock()
+	waitFor(t, func() bool { return r.paneVar(source.VarPanePath) == r.home })
+}

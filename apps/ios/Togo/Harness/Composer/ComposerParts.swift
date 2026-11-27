@@ -133,13 +133,13 @@ struct ComposerChipStyle: ButtonStyle {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorSchemeContrast) private var contrast
     var prominent = false
+    var lineLimit: Int? = 1
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            // The state chip sets its own line limit for a long model name.
             .foregroundStyle(prominent ? Color.togoInk : Color.togoSnow)
-            .lineLimit(1)
+            .lineLimit(lineLimit)
             .padding(.horizontal, 12)
             .frame(minWidth: 34, minHeight: 32)
             .background(prominent ? Color.togoSnow : Color.togoSnow.opacity(0.06), in: .capsule)

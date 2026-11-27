@@ -3,7 +3,6 @@ import Foundation
 /// Every string the prompt bar shows. Keys share the `prompt.` prefix in the catalog.
 enum PromptCopy {
     static let yes = String(localized: "prompt.yes", defaultValue: "Yes")
-    static let no = String(localized: "prompt.no", defaultValue: "No")
     static let reply = String(localized: "prompt.reply", defaultValue: "Reply")
     static let send = String(localized: "prompt.send", defaultValue: "Send")
     static let cancel = String(localized: "prompt.cancel", defaultValue: "Cancel")

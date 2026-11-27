@@ -30,6 +30,27 @@ struct RosterModel: Equatable {
         var status: SessionStatus { needsYou ? .needsYou : row.status }
     }
 
+    /// The pending requests, links and live mission summaries that can change a row's status.
+    struct Activity {
+        let pending: [RequestCard]
+        private let asking: Set<TabID>
+        private let missions: [TabID: MissionSummary]
+
+        init(requests: [RequestCard], missions: [TabID: MissionSummary], opening: Set<TabID>) {
+            pending = requests.filter(\.isPending)
+            asking = Set(pending.compactMap(\.tabID)).union(opening)
+            self.missions = missions
+        }
+
+        func line(_ row: SessionRow) -> Line {
+            let id = TabID(hostID: row.hostID, sessionID: row.id)
+            // An open tab's store is live; the snapshot covers every other session.
+            let mission = missions[id] ?? row.mission
+            let waiting = asking.contains(id) || row.status == .needsYou || (mission?.needsYou ?? 0) > 0
+            return Line(row: row, needsYou: waiting, mission: mission)
+        }
+    }
+
     /// How many sessions are in each state, sessions that need the user left out.
     struct Tally: Equatable {
         var working = 0
@@ -56,31 +77,27 @@ struct RosterModel: Equatable {
         machines: [MachineSection], requests: [RequestCard], missions: [TabID: MissionSummary] = [:],
         opening: Set<TabID> = [], openingUnlisted: Int = 0
     ) -> RosterModel {
-        let pending = requests.filter(\.isPending)
-        // A page an agent asked to open, not yet used, needs the user like a request does.
-        let asking = Set(pending.compactMap(\.tabID)).union(opening)
+        make(machines: machines, activity: Activity(requests: requests, missions: missions, opening: opening),
+             openingUnlisted: openingUnlisted)
+    }
+
+    static func make(machines: [MachineSection], activity: Activity, openingUnlisted: Int) -> RosterModel {
         var tally = Tally()
         var needing = Set<TabID>()
         let groups = machines.map { machine in
             let rows = machine.sessions.filter { SessionActions.wasStartedInTogo($0, on: machine) }
                 + machine.sessions.filter { !SessionActions.wasStartedInTogo($0, on: machine) }
             return Group(machine: machine, lines: rows.map { row in
-                let id = TabID(hostID: row.hostID, sessionID: row.id)
-                // An open tab's store is live; the snapshot covers every other session.
-                let mission = missions[id] ?? row.mission
-                let asks = (mission?.needsYou ?? 0) > 0
-                let line = Line(
-                    row: row, needsYou: asking.contains(id) || row.status == .needsYou || asks, mission: mission
-                )
+                let line = activity.line(row)
                 if line.needsYou {
-                    needing.insert(id)
+                    needing.insert(line.id)
                 } else {
-                    tally.count(row.status)
+                    tally.count(line.status)
                 }
                 return line
             })
         }
-        let unlisted = Set(pending.filter { card in card.tabID.map { !needing.contains($0) } ?? true }.map(\.id))
+        let unlisted = Set(activity.pending.filter { card in card.tabID.map { !needing.contains($0) } ?? true }.map(\.id))
         return RosterModel(groups: groups, waiting: needing.count + unlisted.count + openingUnlisted, tally: tally)
     }
 
@@ -113,10 +130,11 @@ struct RosterModel: Equatable {
 
 extension RosterModel.Tally {
     mutating func count(_ status: SessionStatus) {
-        switch status {
+        switch SessionFilter(status: status) {
         case .working: working += 1
-        case .done, .exited, .ended, .failed: done += 1
-        case .needsYou, .idle, .unknown: idle += 1
+        case .done: done += 1
+        case .idle: idle += 1
+        case .needsYou, .all: break
         }
     }
 }
@@ -133,8 +151,13 @@ extension AppStore {
     var roster: RosterModel {
         let opens = LinkCenter.shared.requests
         return RosterModel.make(
-            machines: listMachines, requests: controlCenter.requests, missions: missions,
-            opening: opens.waitingTabs, openingUnlisted: opens.unlisted
+            machines: listMachines, activity: rosterActivity, openingUnlisted: opens.unlisted
+        )
+    }
+
+    var rosterActivity: RosterModel.Activity {
+        RosterModel.Activity(
+            requests: controlCenter.requests, missions: missions, opening: LinkCenter.shared.requests.waitingTabs
         )
     }
 
@@ -167,7 +190,7 @@ enum RosterCopy {
     static let searchPrompt = String(localized: "roster.search", defaultValue: "Search")
     static let clearSearch = String(localized: "roster.search.clear", defaultValue: "Clear Search")
     static let settings = String(localized: "roster.settings", defaultValue: "Settings")
-    static let addMachine = String(localized: "roster.addMachine", defaultValue: "Add Machine")
+    static let addMachine = String(localized: "roster.addMachine", defaultValue: "Add a Machine")
     static let archive = String(localized: "roster.archive", defaultValue: "Archive")
     static let noSessions = String(localized: "roster.noSessions", defaultValue: "No sessions")
 

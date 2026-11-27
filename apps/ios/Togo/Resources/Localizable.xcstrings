@@ -2443,7 +2443,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs You"
+            "value" : "Needs you"
           }
         }
       }
@@ -2498,7 +2498,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Machine"
+            "value" : "Add a Machine"
           }
         }
       }
@@ -5930,7 +5930,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add a machine"
+            "value" : "Add a Machine"
           }
         }
       }
@@ -6865,7 +6865,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add a machine"
+            "value" : "Add a Machine"
           }
         }
       }
@@ -6953,7 +6953,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs You"
+            "value" : "Needs you"
           }
         }
       }
@@ -7206,7 +7206,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explore with a demo machine"
+            "value" : "Explore with a Demo Machine"
           }
         }
       }
@@ -8273,7 +8273,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chat with Claude Code, Codex, OpenCode and more on your Mac or Linux machine, and answer their requests from the Lock Screen."
+            "value" : "Chat with OpenCode, OMP, Pi and other agents on your Mac or Linux machine, and answer their requests from the Lock Screen."
           }
         }
       }
@@ -8537,7 +8537,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude Code, Codex, OpenCode and more run on your Mac or Linux machine. Each one gets a chat here, with its terminal one tap away."
+            "value" : "OpenCode, OMP, Pi and other agents run on your Mac or Linux machine. Each one gets a chat here, with its terminal one tap away."
           }
         }
       }

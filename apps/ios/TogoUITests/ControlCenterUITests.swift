@@ -156,7 +156,7 @@ extension XCTestCase {
             format: "label BEGINSWITH %@ AND label CONTAINS %@", "04, ", "Studio"
         )).firstMatch
         XCTAssertTrue(context.exists, "The bar does not say whose request it is")
-        audit(app, glass: ["Yes", "No", "Reply", "More", "roster.settings"])
+        audit(app, glass: ["Yes", "Deny", "Reply", "More", "roster.settings"])
     }
 
     func testRequestAnswersMeetTheMinimumSize() {
@@ -164,7 +164,7 @@ extension XCTestCase {
         let yes = app.buttons["Yes"]
         XCTAssertTrue(yes.waitForExistence(timeout: 10))
         assertTappable(yes)
-        assertTappable(app.buttons["No"])
+        assertTappable(app.buttons["Deny"])
     }
 
     func testAnsweringARequestClearsItsCard() {
@@ -195,14 +195,14 @@ extension XCTestCase {
 
     func testAddedMachineJoinsTheList() {
         let app = launchTogo(firstRun: true)
-        let add = app.buttons["Add a machine"]
+        let add = app.buttons["Add a Machine"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), "First run offers no Add a machine")
         audit(app)
         add.tap()
 
         let discovered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sam's MacBook Pro")).firstMatch
         XCTAssertTrue(discovered.waitForExistence(timeout: 5), "Discovery lists no machine")
-        XCTAssertTrue(app.navigationBars["Add a machine"].waitForExistence(timeout: 5), "The sheet has no title bar")
+        XCTAssertTrue(app.navigationBars["Add a Machine"].waitForExistence(timeout: 5), "The sheet has no title bar")
         audit(app, glass: ["Cancel"])
         discovered.tap()
 

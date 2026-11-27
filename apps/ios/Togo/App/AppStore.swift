@@ -101,6 +101,8 @@ import TogoKit
     /// What the review screens read and write. Previews and tests pass fixtures; the app passes
     /// the live services once they exist.
     let reviewServices: any ReviewServices
+    /// This window's toolbar and Mission Control share their focused session's count.
+    let reviewHeader: ReviewHeaderModel
     /// What the native harness layers read and run. Without live services every session shows
     /// the terminal only.
     let harnessServices: any HarnessServices
@@ -113,7 +115,9 @@ import TogoKit
         reviewServices: (any ReviewServices)? = nil, harnessServices: (any HarnessServices)? = nil
     ) {
         self.services = services
-        self.reviewServices = reviewServices ?? Self.defaultReviewServices()
+        let reviewServices = reviewServices ?? Self.defaultReviewServices()
+        self.reviewServices = reviewServices
+        self.reviewHeader = ReviewHeaderModel(services: reviewServices)
         self.harnessServices = harnessServices ?? NoHarnessServices()
         self.controlCenter = controlCenter
         self.firstRun = firstRun
@@ -136,13 +140,15 @@ import TogoKit
     var visibleMachines: [MachineSection] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let narrowed = !needle.isEmpty || filter != .all
+        let activity = filter == .all ? nil : rosterActivity
         return controlCenter.machines.compactMap { machine in
             var machine = machine
             // A search for the machine's name keeps all of its sessions.
             let name = services.hosts.first { $0.id == machine.id }?.name ?? machine.name
             let machineMatches = !needle.isEmpty && name.localizedStandardContains(needle)
             machine.sessions = machine.sessions.filter { row in
-                filter.admits(row.status) && (needle.isEmpty || machineMatches || Self.matches(row, needle))
+                (activity.map { filter.admits($0.line(row).status) } ?? true)
+                    && (needle.isEmpty || machineMatches || Self.matches(row, needle))
             }
             return narrowed && machine.sessions.isEmpty ? nil : machine
         }
@@ -192,8 +198,11 @@ import TogoKit
             case .checking, .present: endReview(hostID: snapshot.hostID, sessionID: nil, why: ReviewEntryCopy.machineLost(machineName(for: snapshot.hostID)))
             }
         case .keyMissing, .hostKeyChanged:
+            reviewHeader.clear(hostID: snapshot.hostID)
             endReview(hostID: snapshot.hostID, sessionID: nil, why: ReviewEntryCopy.machineLost(machineName(for: snapshot.hostID)))
-        case .connecting, .waking, .offline, .authNeeded, .setUpHere, .deviceOffline:
+        case .authNeeded, .setUpHere:
+            reviewHeader.clear(hostID: snapshot.hostID)
+        case .connecting, .waking, .offline, .deviceOffline:
             break
         }
         controlCenter.requests = mergedRequests(snapshot)
@@ -320,6 +329,7 @@ import TogoKit
 
     func close(_ id: TabID) {
         guard let index = workspace.tabs.firstIndex(where: { $0.id == id }) else { return }
+        reviewHeader.clear(hostID: id.hostID, sessionID: id.sessionID)
         workspace.tabs.remove(at: index)
         releasePanes(closing: id)
         if workspace.selected == id {

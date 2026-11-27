@@ -62,7 +62,7 @@ enum MissionCopy {
 
     static func header(_ kind: MissionSectionKind) -> String {
         switch kind {
-        case .needs: String(localized: "mission.section.needs", defaultValue: "Needs You")
+        case .needs: String(localized: "mission.section.needs", defaultValue: "Needs you")
         case .agents: String(localized: "mission.section.agents", defaultValue: "Agents")
         case .background: String(localized: "mission.section.background", defaultValue: "Background")
         case .plan: String(localized: "mission.section.plan", defaultValue: "Plan")

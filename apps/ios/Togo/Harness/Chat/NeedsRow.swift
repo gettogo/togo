@@ -184,8 +184,9 @@ struct ApprovalRow: View {
         .accessibilityActions {
             if let card, card.phase == .open {
                 if Self.yesOrNo(card) {
-                    Button(approveLabel(card)) { approve(card) }
-                    Button(ChatCopy.deny) { deny(card) }
+                    let choices = RequestChoices(card.options)
+                    Button(choices.approveTitle) { approve(card) }
+                    Button(choices.denyTitle) { deny(card) }
                 }
                 ForEach(extraOptions(card)) { option in
                     Button(option.title) { pick(option) }
@@ -245,12 +246,13 @@ struct ApprovalRow: View {
 
     @ViewBuilder private func answerButtons(_ card: RequestCard, hasExtra: Bool) -> some View {
         let sending = sendingDecision(card)
-        ApproveButton(approveLabel(card), busy: sending == approveDecision(card)) { approve(card) }
+        let choices = RequestChoices(card.options)
+        ApproveButton(choices.approveTitle, busy: sending == approveDecision(card)) { approve(card) }
             .accessibilityIdentifier("chat.needs.approval.allow")
             .opacity(Self.dims(sending, keeping: approveDecision(card)) ? 0.4 : 1)
             .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(approveDecision(card)))
         Button { deny(card) } label: {
-            BusyLabel(title: ChatCopy.deny, busy: sending == denyDecision(card))
+            BusyLabel(title: choices.denyTitle, busy: sending == denyDecision(card))
         }
         .buttonStyle(PlainAnswerStyle())
         .accessibilityIdentifier("chat.needs.approval.deny")
@@ -310,11 +312,6 @@ struct ApprovalRow: View {
     private func pick(_ option: AnswerOption) {
         tapped.record(.option(option.id))
         answer(.option(option.id))
-    }
-
-    /// The approve option's own words; any " · " explanation is left to the hint.
-    private func approveLabel(_ card: RequestCard) -> String {
-        card.options.first { $0.role == .approve }.map { AnswerOptionText.split($0.label).title } ?? ChatCopy.approve
     }
 
     private func approveDecision(_ card: RequestCard) -> Decision {

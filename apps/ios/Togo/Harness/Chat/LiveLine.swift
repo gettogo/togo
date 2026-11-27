@@ -38,22 +38,37 @@ struct LiveLine: View {
 
     /// The word, the separator, then the clock: the clock last, so its width never moves them.
     private var label: some View {
-        HStack(spacing: 0) {
-            Text(verbatim: WorkingCopy.word(state))
-                .fontWeight(waiting ? .semibold : .regular)
-                .foregroundStyle(waiting ? Color.togoAccentText : Color.togoMute)
-                .contentTransition(reduceMotion ? .identity : .interpolate)
-                // motion: state change — "Working" becomes "Waiting for you" in the beacon, in place; only the word moves.
-                .motion(.respond, value: waiting)
-            if WorkingCopy.seconds(state, now: .now) != nil {
-                Text(verbatim: LiveLineLayout.separator)
-                TimelineView(.clock(from: LiveLineLayout.origin(state), paused: loopsPaused || state.pausedAt != nil)) { context in
-                    Text(verbatim: WorkingCopy.clock(state, now: context.date))
-                        .clockText()
+        let hasClock = WorkingCopy.seconds(state, now: .now) != nil
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                statusWord.fixedSize()
+                if hasClock {
+                    Text(verbatim: LiveLineLayout.separator)
+                    clock.fixedSize()
                 }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                statusWord.fixedSize(horizontal: false, vertical: true)
+                if hasClock { clock }
             }
         }
         .font(.system(.footnote, design: .monospaced))
+    }
+
+    private var statusWord: some View {
+        Text(verbatim: WorkingCopy.word(state))
+            .fontWeight(waiting ? .semibold : .regular)
+            .foregroundStyle(waiting ? Color.togoAccentText : Color.togoMute)
+            .contentTransition(reduceMotion ? .identity : .interpolate)
+            // motion: state change — "Working" becomes "Waiting for you" in the beacon, in place; only the word moves.
+            .motion(.respond, value: waiting)
+    }
+
+    private var clock: some View {
+        TimelineView(.clock(from: LiveLineLayout.origin(state), paused: loopsPaused || state.pausedAt != nil)) { context in
+            Text(verbatim: WorkingCopy.clock(state, now: context.date))
+                .clockText()
+        }
     }
 
     /// What the agent does now, in a slot one line tall that is there all turn, so a step

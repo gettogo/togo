@@ -162,8 +162,8 @@ enum CommandLineLogic {
         working ? .queue : .now
     }
 
-    static func dismissesKeyboardOnSendTap(softwareKeyboardUp: Bool, hardwareKeyboardAttached: Bool) -> Bool {
-        softwareKeyboardUp && !hardwareKeyboardAttached
+    static func keepsFocusOnSendTap(hardwareKeyboardAttached: Bool, softwareKeyboardUp: Bool) -> Bool {
+        hardwareKeyboardAttached && !softwareKeyboardUp
     }
 
     /// Return with the menu open sends a command already typed in full; otherwise it takes the

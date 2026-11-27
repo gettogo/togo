@@ -65,20 +65,19 @@ struct PromptRequestView: View {
 
     @ViewBuilder private var content: some View {
         if let maxHeight {
-            let limit = maxHeight - 2 * verticalPadding
-            if let height = PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) {
-                ShortPromptRequestLayout(maximumHeight: height, spacing: spacing) {
-                    PromptRequestSummary(question: request.question, command: request.command)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: spacing) {
-                            footer
-                            details
+            let limit = max(0, maxHeight - 2 * verticalPadding)
+            if hasCustomAnswers || PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) != nil {
+                PromptRequestHeightProposal(height: limit) {
+                    ViewThatFits(in: .vertical) {
+                        if hasCustomAnswers {
+                            naturalContent.fixedSize(horizontal: false, vertical: true)
                         }
+                        ShortPromptRequestLayout(maximumHeight: limit, spacing: spacing) {
+                            requestSummary
+                            answerScroll(includesSummary: false)
+                        }
+                        answerScroll(includesSummary: true).frame(height: limit)
                     }
-                    .accessibilityIdentifier("prompt.answers")
-                    Text(PromptCopy.yes).font(.subheadline.weight(.semibold))
-                        .frame(minHeight: PromptRequestLayout.minimumViewport)
-                        .hidden()
                 }
             } else {
                 PromptRequestLayout(maximumHeight: limit, spacing: spacing) {
@@ -87,11 +86,30 @@ struct PromptRequestView: View {
                 }
             }
         } else {
+            naturalContent
+        }
+    }
+
+    private var naturalContent: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            details
+            footer
+        }
+    }
+
+    private var requestSummary: some View {
+        PromptRequestSummary(question: request.question, command: request.command)
+    }
+
+    private func answerScroll(includesSummary: Bool) -> some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
-                details
+                if includesSummary { requestSummary }
                 footer
+                details
             }
         }
+        .accessibilityIdentifier("prompt.answers")
     }
 
     private func fitting<Content: View>(_ content: Content, id: String) -> some View {
@@ -250,12 +268,23 @@ struct PromptRequestView: View {
         .accessibilityIdentifier("prompt.context")
     }
 
-    /// Yes, No and Reply in a row, or stacked when the text is too large for one.
+    /// Keep one row only when every label fits at its natural width. The stack lets long
+    /// agent-supplied labels wrap across the available width.
     private var answers: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { answerButtons }
+            HStack(spacing: 8) { answerButtons }.fixedSize(horizontal: hasCustomAnswers, vertical: false)
             VStack(alignment: .leading, spacing: 8) { answerButtons }
         }
+    }
+
+    private var approveTitle: String { request.approveTitle ?? PromptCopy.yes }
+    private var denyTitle: String { request.denyTitle ?? ChatCopy.deny }
+    private var hasCustomAnswers: Bool {
+        !replying && request.asksYesOrNo && (approveTitle != PromptCopy.yes || denyTitle != ChatCopy.deny)
+    }
+
+    private var replyTitle: String {
+        SignInOffer(request.signIn)?.secret == true ? SignInCopy.pasteKey : PromptCopy.reply
     }
 
     /// Each answer names this request, so one that lands after the bar moved on is dropped.
@@ -267,12 +296,12 @@ struct PromptRequestView: View {
                 .accessibilityHint(ChatCopy.waitingInTerminal)
         }
         if request.asksYesOrNo {
-            Button(PromptCopy.yes) { answer(.yes) }
-                .buttonStyle(.promptCapsule(.beacon))
+            Button(approveTitle) { answer(.yes) }
+                .buttonStyle(.promptCapsule(.beacon, wraps: hasCustomAnswers))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.yes))
-            Button(PromptCopy.no) { answer(.no) }
-                .buttonStyle(.promptCapsule(.plain))
+            Button(denyTitle) { answer(.no) }
+                .buttonStyle(.promptCapsule(.plain, wraps: hasCustomAnswers))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.no))
         }
@@ -284,7 +313,7 @@ struct PromptRequestView: View {
                 .accessibilityLabel(PromptCopy.moreOptions)
         }
         if request.allowsReply {
-            Button(SignInOffer(request.signIn)?.secret == true ? SignInCopy.pasteKey : PromptCopy.reply) { model.beginReply() }
+            Button(replyTitle) { model.beginReply() }
                 .buttonStyle(.promptCapsule(.plain))
                 .accessibilityHint(PromptCopy.replyHint)
         }
@@ -342,26 +371,6 @@ struct PromptRequestView: View {
 }
 
 /// Which outcome changes are a swap in place rather than a resize: an answer on its way only
-/// dims the answers, so open ↔ sending is one `respond` transaction (spec §2.3, rule 3).
-enum PromptOutcomeMotion {
-    static func isSmall(from old: PromptRequestState, to new: PromptRequestState) -> Bool {
-        switch (old, new) {
-        case (.open, .sending), (.sending, .open): true
-        default: false
-        }
-    }
-}
-
-/// The `>` that leads every line the user types into.
-struct PromptChevron: View {
-    var body: some View {
-        Text(verbatim: ">")
-            .font(.system(.body, design: .monospaced).weight(.semibold))
-            .foregroundStyle(Color.togoMute)
-            .accessibilityHidden(true)
-    }
-}
-
 /// The command as it would follow a shell prompt: mono in a deepest well, with a muted `$`.
 /// It types itself out the first time its request shows. Past four lines it stops and offers
 /// the whole command in a sheet.
@@ -447,48 +456,5 @@ struct PromptCommandWell: View {
         var body = AttributedString(command)
         body.foregroundColor = Color.togoSnow
         return prompt + body
-    }
-}
-
-/// The whole request when it runs past what the bar shows: the question, then the command.
-struct PromptCommandSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    var question = ""
-    let command: String
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                if !question.isEmpty {
-                    Text(question)
-                        .font(.headline)
-                        .foregroundStyle(Color.togoSnow)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding([.horizontal, .top], Layout.margin)
-                }
-                if !command.isEmpty {
-                    commandWell
-                }
-            }
-            .background(Color.togoInk)
-            .navigationTitle(PromptCopy.commandTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(PromptCopy.done, systemImage: "checkmark", role: .confirm) { dismiss() }
-                }
-            }
-        }
-    }
-
-    private var commandWell: some View {
-        Text(PromptCommandWell.attributed(command))
-            .font(.system(.footnote, design: .monospaced))
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Color.togoDeepest, in: .rect(cornerRadius: 12, style: .continuous))
-            .padding(Layout.margin)
-            .accessibilityLabel(command)
     }
 }

@@ -220,10 +220,12 @@ import TogoKit
 
     // MARK: Sending
 
-    @Test(arguments: [(true, false, true), (false, false, false), (false, true, false), (true, true, false)])
-    func aSendTapDismissesOnlyTheSoftwareKeyboard(softwareUp: Bool, hardwareAttached: Bool, dismisses: Bool) {
-        #expect(CommandLineLogic.dismissesKeyboardOnSendTap(softwareKeyboardUp: softwareUp,
-                                                           hardwareKeyboardAttached: hardwareAttached) == dismisses)
+    @Test(arguments: [(false, false, false), (false, true, false), (true, false, true), (true, true, false)])
+    func aSendTapKeepsFocusOnlyWithHardwareAndNoSoftwareKeyboard(
+        hardwareAttached: Bool, softwareUp: Bool, keepsFocus: Bool
+    ) {
+        #expect(CommandLineLogic.keepsFocusOnSendTap(hardwareKeyboardAttached: hardwareAttached,
+                                                   softwareKeyboardUp: softwareUp) == keepsFocus)
     }
 
     @Test func closingCompletionsForSendPreservesALiteralAtSign() async {
