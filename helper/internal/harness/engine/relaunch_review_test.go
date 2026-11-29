@@ -109,11 +109,14 @@ func TestSameTurnGoesOnAfterTheRelaunch(t *testing.T) {
 	feedRecords(s, c.mapper, recs[:mid])
 	dead := deadTurns(e, s)
 	hubSays(e, s, &status, wire.StatusEnded)
-	hubSays(e, s, &status, "idle")
-	if sessWorking(s) != "false" {
-		t.Fatal("working after the relaunch")
+	status.Store("idle") // the status notification has not reached the engine
+	// First deliver the tool call with its original, pre-exit timestamp.
+	feedRecords(s, c.mapper, recs[mid:mid+1])
+	if sessWorking(s) != "false" || len(runningTurns(e, id)) != 0 {
+		t.Fatal("a tool call from before the exit revived the turn")
 	}
-	feedRecords(s, c.mapper, recs[mid:mid+1]) // the turn's next tool call
+	recs[mid].At = time.Now() // the resumed tool call was written after the exit
+	feedRecords(s, c.mapper, recs[mid:mid+1])
 	if w := sessWorking(s); w != "true" {
 		t.Errorf("working = %s once the turn went on", w)
 	}

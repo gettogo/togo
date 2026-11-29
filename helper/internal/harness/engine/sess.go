@@ -737,6 +737,7 @@ func (s *sess) recordLocked(mapper string, rec harness.Record) {
 	}
 	s.keepHookLocked(rec, pre, replayMark(m))
 	s.liveAt = s.e.cfg.Now()
+	s.noteLiveRunLocked(items)
 	s.liftMaskLocked(mapper, m, items)
 	s.warnPlanLocked(m)
 	s.publishLocked(items, ops)
