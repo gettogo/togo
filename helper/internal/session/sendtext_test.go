@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/api"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/hub"
 	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/session"
@@ -193,6 +195,26 @@ func TestSendTextRefusesEnded(t *testing.T) {
 		t.Fatalf("failed without an exit code: %v", err)
 	}
 	eventually(t, "the reply", func() bool { return fileText(t, out) == "go on\n" })
+}
+
+// Keep a non-shell process in the pane so only the recorded exit can
+// refuse the paste. A reported usage limit still accepts the next prompt.
+func TestHarnessTypistChecksTheRecordedExitCode(t *testing.T) {
+	s := replyService(t)
+	sess, out := teeSession(t, s)
+	h := hub.New(s, nil)
+	typist := engine.SessionTypist{Sessions: s, Tmux: s.Tmux, Status: h.AgentStatus}
+	code := 137
+	h.SetExit(sess.ID, wire.StatusFailed, &wire.SessionExit{Reason: wire.ExitReasonExit, Code: &code})
+	err := typist.Type(t.Context(), sess.ID, "old prompt", true, false)
+	if got := refusal(t, err); got != wire.ConflictEnded {
+		t.Fatalf("refusal = %q, want ended", got)
+	}
+	h.SetExit(sess.ID, wire.StatusFailed, &wire.SessionExit{Reason: wire.ExitReasonUsageLimit})
+	if err := typist.Type(t.Context(), sess.ID, "new prompt", true, false); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "only the new prompt", func() bool { return fileText(t, out) == "new prompt\n" })
 }
 
 func TestSendTextValidates(t *testing.T) {

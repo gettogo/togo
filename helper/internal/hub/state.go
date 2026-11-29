@@ -172,11 +172,25 @@ func (h *Hub) Ended(id string) bool {
 
 // Exit returns the session's exit status and exit, or "" and nil.
 func (h *Hub) Exit(id string) (string, *wire.SessionExit) {
+	status, exit := h.AgentStatus(id)
+	if exit == nil {
+		return "", nil
+	}
+	return status, exit
+}
+
+// AgentStatus gives the harness the recorded exit until it clears, then
+// the latest activity status. Read both under one lock so a relaunch
+// cannot pair a new run's status with the previous run's exit code.
+func (h *Hub) AgentStatus(id string) (string, *wire.SessionExit) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st, ok := h.sessions[id]
-	if !ok || st.exit == nil {
+	if !ok {
 		return "", nil
+	}
+	if st.exit == nil {
+		return st.status, nil
 	}
 	e := *st.exit
 	return st.exitStatus, &e

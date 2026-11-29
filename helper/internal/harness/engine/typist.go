@@ -9,6 +9,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/tmux"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // SessionTypist types through the session service's sendText path (one
@@ -19,7 +20,7 @@ type SessionTypist struct {
 	Tmux     *tmux.Client
 	// Status is the hub's status, so sendText refuses the same sessions it
 	// refuses for the reply bar.
-	Status func(id string) string
+	Status func(id string) (string, *wire.SessionExit)
 }
 
 var _ harness.Typist = SessionTypist{}
@@ -28,15 +29,16 @@ var _ harness.Typist = SessionTypist{}
 // engine, which knows the agent's state.
 func (t SessionTypist) Type(ctx context.Context, id, text string, submit, _ bool) error {
 	status := ""
+	var exit *wire.SessionExit
 	if t.Status != nil {
-		status = t.Status(id)
+		status, exit = t.Status(id)
 	}
 	if status == "working" {
 		// sendText's own refusal is about approvals and exits; a working
 		// agent accepts typed input.
 		status = ""
 	}
-	return t.Sessions.SendText(ctx, id, text, submit, status, nil)
+	return t.Sessions.SendText(ctx, id, text, submit, status, exit)
 }
 
 // TypeKeys types text as keystrokes, not as a paste. A harness offers its
