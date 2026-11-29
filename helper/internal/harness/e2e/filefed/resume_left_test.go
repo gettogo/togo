@@ -3,6 +3,7 @@ package filefed
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
@@ -24,6 +25,9 @@ func resumeToLeft(t *testing.T, l *sessiongen.Layout, r *enginetest.Rig) {
 	}
 	support.SettleUntil(r, 2)
 	support.Now(l)
+	// The user returns to the first conversation after a pause. A write
+	// right after /new can still be the previous conversation finishing.
+	l.Skip(time.Minute)
 	if err := l.Append(sessiongen.Turn{Say: 20}); err != nil { // resumed: the first file again
 		t.Fatal(err)
 	}
@@ -48,7 +52,13 @@ func resumeToLeft(t *testing.T, l *sessiongen.Layout, r *enginetest.Rig) {
 	support.Fail(t, "phone prompt", enginetest.Paging(st))
 	// A restart reads the file the pane is on: the resumed conversation,
 	// each of its prompts once.
-	r.Restart()
+	r.Stop()
+	// The generator advances time per record. Keep pre-restart writes
+	// in the past so the watcher cannot mistake the file we left for a /new.
+	if err := l.Age(max(0, time.Until(l.Now()))); err != nil {
+		t.Fatal(err)
+	}
+	r.Start()
 	after := support.SettleUntil(r, 4)
 	for _, n := range []int{1, 3, 4} {
 		if !support.HasPrompt(n)(after) {
