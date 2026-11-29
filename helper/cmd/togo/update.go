@@ -32,7 +32,7 @@ var updateSource = func() (update.Source, error) {
 	if err != nil {
 		return update.Source{}, err
 	}
-	return update.Source{BaseURL: update.BaseURL, Key: key}, nil
+	return update.Source{BaseURL: update.BaseURL, FallbackURL: update.FallbackURL, Key: key}, nil
 }
 
 // updateExecutable is the binary update replaces. Tests replace it.

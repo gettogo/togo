@@ -4,6 +4,12 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
+### 1.1.6
+
+**Changed**
+
+- The installer and `togo update` download releases from releases.togoapp.dev, and from GitHub when that fails. Before, they needed GitHub.
+
 ### 1.1.5 (2026-11-27)
 
 **Fixed**

@@ -1,4 +1,4 @@
-.PHONY: lint test build check-trailers relay-test lint-motion \
+.PHONY: lint test build check-trailers relay-test downloads-test lint-motion \
 	togokit-test ios-sims ios-bootstrap ios-gen ios-build ios-test ios-ui-test ios-launch-perf ios-scroll-perf ios-snapshots ios-snapshots-record \
 	ios-release-check release-build release-test install-test repo-docs-check tokens tokens-check togopush-test watch-test \
 	replay-check conformance ci-scripts-test coverage-matrix e2e-test ios-e2e
@@ -167,6 +167,9 @@ tokens-check:
 relay-test:
 	scripts/relay-deploy-test.sh
 	cd relay && npm ci && npm test && npx tsc --noEmit
+
+downloads-test:
+	cd downloads && npm ci && npm test && npx tsc --noEmit
 
 # The fixture holds a dead link and an em dash, so the checker must reject it.
 repo-docs-check:

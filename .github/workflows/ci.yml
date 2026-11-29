@@ -155,3 +155,6 @@ jobs:
 
       - name: Relay test
         run: make relay-test
+
+      - name: Release downloads worker test
+        run: make downloads-test

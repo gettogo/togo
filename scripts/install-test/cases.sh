@@ -8,7 +8,7 @@ CASES=(
   installs_fresh upgrades_existing_atomically
   refuses_tampered_archive refuses_tampered_sums refuses_other_key
   refuses_old_version_comment refuses_rewritten_comment refuses_truncated_download refuses_missing_sig
-  refuses_http_redirect refuses_env_override_on_remote_url
+  refuses_http_redirect refuses_env_override_on_remote_url uses_second_host_when_first_is_gone uses_second_host_when_first_lacks_a_file refuses_when_no_host_has_the_release refuses_second_host_override_on_remote_url
   refuses_unknown_arch rosetta_picks_arm64
   uses_shasum_without_sha256sum uses_wget_without_curl uses_busybox_wget
   refuses_http_redirect_with_wget refuses_symlinked_togo runs_nothing_when_truncated
@@ -277,6 +277,67 @@ case_refuses_env_override_on_remote_url() {
     expect_refused "only work with a base URL on 127.0.0.1"
   done
   [ ! -e "$C/curl.log" ] || fail_msg "curl ran: $(tr '\n' ' ' <"$C/curl.log")"
+  expect_no_requests
+}
+
+# second_host: another served tree, $WWW2 at $BASE2, holding v1.0.0 as latest.
+second_host() {
+  WWW2="$W/www/$CASE_ID-second"
+  BASE2="http://127.0.0.1:$PORT/$CASE_ID-second"
+  mkdir -p "$WWW2/download"
+  printf 'v1.0.0\n' >"$WWW2/latest"
+  cp -R "$W/rel/v1.0.0" "$WWW2/download/v1.0.0"
+}
+
+case_uses_second_host_when_first_is_gone() {
+  tools default
+  second_host
+  ENV=(TOGO_INSTALL_BASE_URL="http://127.0.0.1:$PORT/$CASE_ID-gone" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+  run_install -- --dir "$C/dir"
+  expect_code 0
+  expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
+  expect_tail "togo v1.0.0 ($HOST_OS/$HOST_ARCH)"
+  expect_short
+  expect_no_requests
+}
+
+case_uses_second_host_when_first_lacks_a_file() {
+  local flavor
+  for flavor in curl wget; do
+    if [ "$flavor" = curl ]; then tools default; else fake_wget gnu; fi
+    second_host
+    rm -rf "$C/dir"
+    rm "$WWW/download/v1.0.0/SHA256SUMS.minisig"
+    # The first host's archive is not the signed one: files of two hosts must not be mixed.
+    printf 'x' >>"$(host_archive)"
+    ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+    run_install -- --dir "$C/dir"
+    expect_code 0
+    expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
+    cp -R "$W/rel/v1.0.0/." "$WWW/download/v1.0.0/"
+  done
+}
+
+case_refuses_when_no_host_has_the_release() {
+  tools default
+  second_host
+  prepare_dir
+  rm "$WWW/download/v1.0.0/SHA256SUMS" "$WWW2/download/v1.0.0/SHA256SUMS"
+  ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+  run_install -- --dir "$C/dir"
+  expect_refused "could not download SHA256SUMS for togo v1.0.0; check the version and your connection, then run this again."
+}
+
+case_refuses_second_host_override_on_remote_url() {
+  tools default
+  prepare_dir
+  ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="https://example.com/releases" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+  run_install -- --dir "$C/dir"
+  expect_refused "TOGO_INSTALL_BASE_URL and TOGO_INSTALL_TEST_* only work with a base URL on 127.0.0.1; unset them and run this again."
+  expect_no_requests
+  ENV=(TOGO_INSTALL_TEST_FALLBACK_URL="$BASE")
+  run_install -- --dir "$C/dir"
+  expect_refused "TOGO_INSTALL_BASE_URL and TOGO_INSTALL_TEST_* only work with a base URL on 127.0.0.1; unset them and run this again."
   expect_no_requests
 }
 

@@ -29,9 +29,10 @@ type Server struct {
 	Pub  release.PublicKey
 	priv ed25519.PrivateKey
 
-	mu     sync.Mutex
-	latest string
-	assets map[string][]byte // "<version>/<name>"
+	mu       sync.Mutex
+	latest   string
+	requests int
+	assets   map[string][]byte // "<version>/<name>"
 }
 
 // NewServer starts an https release host that stops when the test ends.
@@ -42,6 +43,42 @@ func NewServer(t testing.TB) *Server {
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// Mirror starts a second https release host with the same key, releases
+// and latest version as s. Later changes to either are not copied.
+func (s *Server) Mirror(t testing.TB) *Server {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := &Server{Pub: s.Pub, priv: s.priv, latest: s.latest, assets: map[string][]byte{}}
+	for k, v := range s.assets {
+		m.assets[k] = v
+	}
+	m.Server = httptest.NewTLSServer(http.HandlerFunc(m.serve))
+	t.Cleanup(m.Close)
+	return m
+}
+
+// Remove deletes a release and, when it was the latest, leaves no latest.
+func (s *Server) Remove(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.assets {
+		if strings.HasPrefix(k, version+"/") {
+			delete(s.assets, k)
+		}
+	}
+	if s.latest == version {
+		s.latest = ""
+	}
+}
+
+// Requests reports how many requests the server has answered.
+func (s *Server) Requests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requests
 }
 
 // NewKey returns a fresh minisign key pair.
@@ -111,6 +148,7 @@ func (s *Server) SetLatest(version string) {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.requests++
 	switch p := r.URL.Path; {
 	case p == "/releases/latest" && s.latest != "":
 		http.Redirect(w, r, "/releases/tag/"+s.latest, http.StatusFound)
