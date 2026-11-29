@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/api"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 const sid = "s_abcdefghij"
@@ -114,6 +116,20 @@ func TestErrorMapping(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+// A prompt the session refuses to type, such as one for an agent that has
+// exited, reaches the phone as a conflict with its reason, not as an
+// internal error.
+func TestReplyRefusalMapsToConflictWithReason(t *testing.T) {
+	err := mapErr(fmt.Errorf("type prompt: %w", &session.ReplyRefusedError{Reason: wire.ConflictEnded}))
+	var ce *api.CodeError
+	if !errors.As(err, &ce) || ce.Code != rpc.CodeConflict {
+		t.Fatalf("got %v, want a conflict", err)
+	}
+	if data, _ := ce.Data.(map[string]string); data["reason"] != wire.ConflictEnded {
+		t.Errorf("data = %v, want reason %q", ce.Data, wire.ConflictEnded)
 	}
 }
 
