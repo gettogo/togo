@@ -229,7 +229,7 @@ main() {
   # fetch URL FILE: 0 done, 1 failed, 3 redirected to plain http.
   fetch() {
     if [ "$downloader" = curl ]; then
-      curl -fsSL --proto "$proto" --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-filesize "$MAX_DOWNLOAD" -o "$2" "$1" 2>/dev/null
+      curl -fsSL --proto "$proto" --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --speed-limit 1024 --speed-time 30 --max-filesize "$MAX_DOWNLOAD" -o "$2" "$1" 2>/dev/null
       return
     fi
     # wget cannot be told to stay on https when following redirects
@@ -237,7 +237,7 @@ main() {
     # are read back and any redirect to http is refused afterwards. The
     # signature check stays the integrity guard either way.
     wget_ok=yes
-    wget $wget_https -S -O "$2" "$1" 2>"$2.log" || wget_ok=no
+    wget $wget_https -T 30 -S -O "$2" "$1" 2>"$2.log" || wget_ok=no
     if redirected_to_http "$2.log"; then return 3; fi
     [ "$wget_ok" = yes ] || return 1
     [ "$(wc -c <"$2" | tr -d ' ')" -le "$MAX_DOWNLOAD" ] || return 1
@@ -250,18 +250,30 @@ main() {
       location=$(curl -sS --proto "$proto" --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 60 -o /dev/null -w '%{redirect_url}' "$1/latest" 2>/dev/null || true)
     else
       # Only the last path segment of the redirect is used, and validated.
-      location=$(wget $wget_https -S --spider "$1/latest" 2>&1 |
+      location=$(wget $wget_https -T 30 -S --spider "$1/latest" 2>&1 |
         sed -n 's/^ *[Ll]ocation: *//p' | tr -d '\r' | head -n 1 || true)
     fi
     location=${location%/}
     printf '%s\n' "${location##*/}"
   }
 
+  # version_newer A B: A is a later release than B. Pre-release tags are not
+  # compared.
+  version_newer() {
+    awk -v a="${1#v}" -v b="${2#v}" 'BEGIN {
+      sub(/-.*/, "", a); sub(/-.*/, "", b); split(a, x, "."); split(b, y, ".")
+      for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+      exit 1
+    }' </dev/null
+  }
+
+  # Every host is asked and the newest answer wins, so a host that is behind
+  # cannot hold the install back to an older release.
   if [ -z "$version" ]; then
     for base in $bases; do
-      version=$(latest_version "$base")
-      if valid_version "$version"; then break; fi
-      version=""
+      found=$(latest_version "$base")
+      valid_version "$found" || continue
+      if [ -z "$version" ] || version_newer "$found" "$version"; then version=$found; fi
     done
     [ -n "$version" ] || refuse "could not find the latest togo release at $(printf '%s' "$bases" | sed 's/ / or /g'); pass --version vX.Y.Z or check your connection."
   fi
@@ -282,6 +294,7 @@ main() {
   # All three files come from one host. When a host fails, the next is tried
   # from the start, so files of two hosts are never mixed.
   failed=""
+  redirected=""
   for base in $bases; do
     failed=""
     for name in "$archive" SHA256SUMS SHA256SUMS.minisig; do
@@ -289,7 +302,11 @@ main() {
       fetch "$base/download/$version/$name" "$tmp/$name" || status=$?
       case $status in
         0) ;;
-        3) refuse "the download of $name was redirected to plain http; refusing it." ;;
+        3)
+          redirected=$name
+          failed=$name
+          break
+          ;;
         *)
           failed=$name
           break
@@ -299,6 +316,7 @@ main() {
     [ -n "$failed" ] || break
   done
   if [ -n "$failed" ]; then
+    [ -z "$redirected" ] || refuse "the download of $redirected was redirected to plain http; refusing it."
     if [ "$downloader" = wget ]; then
       refuse "wget could not download $failed for togo $version; check the version and your connection, or install curl and run this again."
     fi

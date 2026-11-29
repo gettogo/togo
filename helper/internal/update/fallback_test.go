@@ -36,7 +36,7 @@ func installedIs(t *testing.T, exe string, want []byte) {
 	}
 }
 
-func TestUpdateAsksTheFirstHostOnlyWhenItAnswers(t *testing.T) {
+func TestUpdateDownloadsFromTheFirstHostWhenItAnswers(t *testing.T) {
 	const v = "v1.0.1"
 	first := updatetest.NewServer(t)
 	first.Publish(t, v, newBinary)
@@ -47,13 +47,42 @@ func TestUpdateAsksTheFirstHostOnlyWhenItAnswers(t *testing.T) {
 	if err != nil || latest != v || !newer {
 		t.Fatalf("Check = %q, %v, %v; want %s, true", latest, newer, err, v)
 	}
+	asked := second.Requests()
 	exe := installed(t)
 	if err := update.Apply(context.Background(), src, v, exe); err != nil {
 		t.Fatal(err)
 	}
 	installedIs(t, exe, newBinary)
-	if n := second.Requests(); n != 0 {
-		t.Errorf("the fallback host got %d requests, want none", n)
+	if n := second.Requests() - asked; n != 0 {
+		t.Errorf("the fallback host got %d download requests, want none", n)
+	}
+}
+
+// A host that is behind must not hide a release the other host has, in
+// either order.
+func TestCheckTakesTheNewestLatestOfBothHosts(t *testing.T) {
+	ahead := updatetest.NewServer(t)
+	ahead.Publish(t, "v1.0.1", newBinary)
+	ahead.Publish(t, "v1.0.2", newBinary)
+	behind := ahead.Mirror(t)
+	behind.SetLatest("v1.0.1")
+	for name, src := range map[string]update.Source{
+		"first host behind":  twoHosts(t, behind, ahead),
+		"second host behind": twoHosts(t, ahead, behind),
+	} {
+		latest, newer, err := update.Check(context.Background(), src, "v1.0.1")
+		if err != nil || latest != "v1.0.2" || !newer {
+			t.Errorf("%s: Check = %q, %v, %v; want v1.0.2, true", name, latest, newer, err)
+		}
+	}
+}
+
+func TestCheckFailsOnlyWhenNoHostAnswers(t *testing.T) {
+	first := updatetest.NewServer(t)
+	second := first.Mirror(t)
+	src := twoHosts(t, first, second)
+	if _, _, err := update.Check(context.Background(), src, "v1.0.0"); err == nil {
+		t.Error("Check succeeded with no release on either host")
 	}
 }
 

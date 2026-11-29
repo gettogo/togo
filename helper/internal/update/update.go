@@ -71,32 +71,68 @@ var (
 	ErrMissingPlatform = errors.New("update: the release has no archive for this platform")
 )
 
+// How long one host may take before the next is asked. Without a fallback
+// only the client's own timeout applies.
+const (
+	latestTimeout    = 30 * time.Second
+	firstHostTimeout = 2 * time.Minute
+)
+
 // Check returns the latest released version and whether it is newer than
 // current. A current version that is not a release version, such as dev,
-// counts as older than every release.
+// counts as older than every release. Every host is asked and the newest
+// answer wins, so a host that is behind cannot hide a release; it fails
+// only when no host answers.
 func Check(ctx context.Context, s Source, current string) (latest string, newer bool, err error) {
-	err = s.eachHost(ctx, func(host Source) error {
-		var err error
-		latest, err = latestVersion(ctx, host)
-		return err
-	})
-	if err != nil {
-		return "", false, err
+	var errs []error
+	for _, host := range s.hosts() {
+		hostCtx, cancel := context.WithTimeout(ctx, latestTimeout)
+		v, err := latestVersion(hostCtx, host)
+		cancel()
+		if err != nil {
+			errs = append(errs, err)
+			if ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		if latest == "" || Compare(v, latest) > 0 {
+			latest = v
+		}
+	}
+	if latest == "" {
+		return "", false, errors.Join(errs...)
 	}
 	return latest, Compare(latest, current) > 0, nil
+}
+
+// hosts lists BaseURL and, when set, FallbackURL as sources of their own.
+func (s Source) hosts() []Source {
+	first := s
+	first.FallbackURL = ""
+	if s.FallbackURL == "" {
+		return []Source{first}
+	}
+	second := first
+	second.BaseURL = s.FallbackURL
+	return []Source{first, second}
 }
 
 // eachHost runs try against BaseURL and, when that fails and a fallback is
 // set, against FallbackURL. It stops at the first success. When both fail it
 // returns both errors. A cancelled context is not retried.
-func (s Source) eachHost(ctx context.Context, try func(Source) error) error {
-	first := try(s)
-	if first == nil || s.FallbackURL == "" || ctx.Err() != nil {
+func (s Source) eachHost(ctx context.Context, try func(context.Context, Source) error) error {
+	hosts := s.hosts()
+	if len(hosts) == 1 {
+		return try(ctx, hosts[0])
+	}
+	firstCtx, cancel := context.WithTimeout(ctx, firstHostTimeout)
+	first := try(firstCtx, hosts[0])
+	cancel()
+	if first == nil || ctx.Err() != nil {
 		return first
 	}
-	host := s
-	host.BaseURL, host.FallbackURL = s.FallbackURL, ""
-	second := try(host)
+	second := try(ctx, hosts[1])
 	if second == nil {
 		return nil
 	}
@@ -113,7 +149,7 @@ func Apply(ctx context.Context, s Source, version, exe string) error {
 		return fmt.Errorf("update: binary path %q is not absolute", exe)
 	}
 	var archive []byte
-	err := s.eachHost(ctx, func(host Source) error {
+	err := s.eachHost(ctx, func(ctx context.Context, host Source) error {
 		var err error
 		archive, err = download(ctx, host, version)
 		return err

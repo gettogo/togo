@@ -52,8 +52,9 @@ async function download(env: Env, version: string, name: string, method: string)
     "content-length": String(object.size),
     "content-disposition": `attachment; filename="${name}"`,
     etag: object.httpEtag,
-    // A published asset never changes: a release is signed once.
-    "cache-control": "public, max-age=31536000, immutable",
+    // A published archive never changes: a release is signed once. The small
+    // files are kept for minutes, so a corrected upload is seen soon.
+    "cache-control": name.endsWith(".tar.gz") ? "public, max-age=31536000, immutable" : "public, max-age=300",
     "x-content-type-options": "nosniff",
   });
   const body = "body" in object ? (object as R2ObjectBody).body : null;

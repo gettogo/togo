@@ -66,6 +66,7 @@ describe("download", () => {
     const res = await SELF.fetch(`${base}/download/v1.2.3/SHA256SUMS`, { method: "HEAD" });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-length")).toBe("4");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=300");
     expect(await res.text()).toBe("");
   });
 
