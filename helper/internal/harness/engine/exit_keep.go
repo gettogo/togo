@@ -36,6 +36,25 @@ func (s *sess) maskedLocked(mapper string, st map[string]string) map[string]stri
 	return out
 }
 
+// noteLiveRunLocked handles a relaunch whose hub notification is still queued
+// when the feed delivers the new run's work. Check before lifting masks or
+// publishing items. Replay and records dated before the exit cannot prove
+// that the agent resumed.
+func (s *sess) noteLiveRunLocked(items []harness.Item) {
+	f := s.fenceNowLocked()
+	if f == nil || !f.Run.IsZero() {
+		return
+	}
+	for _, it := range items {
+		if (f.Items[it.ID] || f.Items[it.TurnID]) && it.At.After(f.At) {
+			if status := s.hubStatus(); status != "" && !agentGone(status) {
+				s.runningAgainLocked()
+			}
+			return
+		}
+	}
+}
+
 // liftMaskLocked believes the mapper again once a live record moved it
 // on (to another turn, or to a turn end), or, after the agent runs again,
 // went on with the masked turn itself: a resumed turn, or tool calls in

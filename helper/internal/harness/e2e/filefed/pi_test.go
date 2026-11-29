@@ -135,13 +135,15 @@ func TestPiExitAndRelaunch(t *testing.T) {
 	// The exit notice has no turn, so the interrupted turn's prompt has no
 	// reply of its own: that is not a lost reply.
 	support.Fail(t, "after the exit", enginetest.Without(enginetest.Check(st, enginetest.Facts{Truth: l.Truth, Over: true}), "prompt-unanswered"))
-	// Relaunched with --session: the same file grows, the hub says working.
-	r.Hub("working")
+	// The poller reads the resumed file after the hub status changes but
+	// before the engine receives its notification.
+	r.SetStatus("working")
 	support.Now(l)
 	if err := l.Append(sessiongen.Turn{Say: 20, Tools: 1, Output: 20}); err != nil {
 		t.Fatal(err)
 	}
 	st = support.SettleUntil(r, 3)
+	r.Hub("working")
 	support.CheckEdge(t, "after the relaunch", st, l)
 	if n := len(support.TurnsIn(st, harness.StateOK)); n != 2 {
 		t.Errorf("%d finished turns after the relaunch, want 2", n)
