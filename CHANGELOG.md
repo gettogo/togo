@@ -10,6 +10,11 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 - The installer and `togo update` download releases from releases.togoapp.dev, and from GitHub when that fails. Before, they needed GitHub.
 
+**Fixed**
+
+- When an agent quit or was killed in the middle of a turn, the chat went on showing the session as working, with the step still running, and a prompt sent from the phone waited behind a turn that would never end. The turn now shows as interrupted, and the session as ended.
+- In Pi and Copilot CLI, after the agent was closed in the middle of a turn and started again in the same conversation, the chat could show the new run's steps and reply as interrupted. They now show as running, and the turn ends when the agent finishes.
+
 ### 1.1.5 (2026-11-27)
 
 **Fixed**
