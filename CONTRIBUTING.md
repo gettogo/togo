@@ -1,10 +1,10 @@
 # Contributing to Togo
 
-Thanks for taking the time. This guide covers setup, what you can work on without an Apple account, and what a pull request needs.
+This guide covers setup, what you can work on without an Apple account, and how to submit a merge request on GitLab.
 
 ## Setup
 
-Tools: Go (the version pinned in `helper/go.mod`), tmux 3.2 or later, Node.js for the relay, and on a Mac, Xcode with XcodeGen for the app.
+Install Go at the version pinned in `helper/go.mod` and tmux 3.2 or later. The relay needs Node.js. The app needs a Mac with Xcode and XcodeGen. Clone the [GitLab repository](https://gitlab.com/gettogo/togo) before running these commands.
 
 ```sh
 make build        # the togo helper, into helper/bin
@@ -34,7 +34,7 @@ The helper, agent adapters, relay and protocol schema build and test on macOS or
 - **Themes.** Terminal color themes for the app.
 - **Keyboard presets.** Key rows above the software keyboard for particular agents and tools.
 
-Look for the `good first issue` label, or ask in Discussions before starting something large.
+Look for the `good first issue` label or open an [issue on GitLab](https://gitlab.com/gettogo/togo/-/issues) to agree on scope before starting a larger change.
 
 ## Code style
 
@@ -50,18 +50,18 @@ Look for the `good first issue` label, or ask in Discussions before starting som
 
 ## Commits and sign-off
 
-Sign off every commit with `git commit -s`. That adds a `Signed-off-by` line certifying the [Developer Certificate of Origin](https://developercertificate.org/): that you wrote the change or have the right to submit it under the project's licenses. A check on every pull request looks for the line.
+Sign off every commit with `git commit -s`. The `Signed-off-by` line certifies under the [Developer Certificate of Origin](https://developercertificate.org/) that you wrote the change or have the right to submit it under the project's licenses. CircleCI checks the sign-off.
 
 Contributions to the app (`apps/` and `packages/`) are licensed under the GNU General Public License v3 with the additional permission for app store distribution, both stated in [LICENSE](LICENSE). By adding the `Signed-off-by:` line you confirm the [Developer Certificate of Origin](https://developercertificate.org) and that you submit your change under those terms. Contributions to `helper/`, `relay/` and `protocol/` are licensed under MIT.
 
 Write commit subjects in the imperative mood and under 72 characters. Add a body when the reason for the change is not obvious from the diff.
 
-## Pull requests
+## Merge requests
 
-- Keep each pull request to one change. Say what it changes and how you tested it; the template asks for both.
-- CI must pass: helper lint and tests, the installer test, relay tests and the recorded agent sessions replayed through the app's state (`make replay-check`). The rest of the Swift package's tests and the app's unit, UI and snapshot tests do not run in CI: run `make togokit-test` and `make ios-test` for an app change and say so in the pull request.
+- Open a [merge request on GitLab](https://gitlab.com/gettogo/togo/-/merge_requests). Keep it to one change and use the template to describe what you changed and how you tested it.
+- CircleCI runs Linux checks for every branch. macOS jobs run automatically on `main`, `release-*` branches and `v*` tags. On other branches a maintainer can approve the macOS jobs. For an app change, run `make togokit-test` and `make ios-test` locally and record the results in the merge request.
 - UI changes include screenshots in light and dark mode, and updated snapshot references when the change is intended.
-- A maintainer reviews within a week or so. Expect questions about behaviour, tests and naming. Review is about the code, never the person.
+- The project owner reviews changes before merge. Expect questions about behaviour, tests and naming. Review is about the code, never the person.
 
 ## Security issues
 

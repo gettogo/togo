@@ -16,6 +16,7 @@ for f in README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md .github/PULL_R
 done
 while IFS= read -r f; do docs+=("$f"); done < <(
   find "$root/docs" "$root/.github/ISSUE_TEMPLATE" "$root/.github/DISCUSSION_TEMPLATE" \
+    "$root/.gitlab/issue_templates" "$root/.gitlab/merge_request_templates" \
     -type f \( -name '*.md' -o -name '*.yml' \) 2>/dev/null | sort)
 
 fail=0

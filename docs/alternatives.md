@@ -87,6 +87,6 @@ A general-purpose terminal is enough if you mainly want the agent's TUI. Togo ad
 - Native chat and session controls require the helper, SSH and tmux on macOS or Linux. Plain terminal access works without the helper.
 - Togo manages sessions on its own tmux socket. Sessions on the default socket can be listed and attached as terminals; they do not automatically become managed native chats.
 - Agent controls and compatible versions vary by adapter. Some changes use terminal commands or a confirmed restart. An unsupported source falls back to the terminal.
-- Herdr, task worktrees, Tern Surface Protocol and cross-agent handoff are on the [roadmap](https://github.com/gettogo/togo/discussions/1).
+- Herdr, task worktrees, Tern Surface Protocol and cross-agent handoff are on the [roadmap](../README.md#roadmap).
 
 [Back to the README](../README.md)

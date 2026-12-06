@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the togo helper from a published release, verifying every download.
 #
-#   curl -fsSL https://github.com/gettogo/togo/releases/latest/download/install.sh | sh
+#   curl -fsSL https://togoapp.dev/install.sh | sh
 #   sh install.sh [--version vX.Y.Z] [--dir DIR] [--no-restart] [--no-service] [--no-modify-path]
 #
 # Unless --no-service is given, the helper's login service is installed too
@@ -32,7 +32,6 @@ TEAM_REQUIREMENT='identifier "app.togo.helper" and anchor apple generic and cert
 # signed files, and the signature check below does not depend on the host.
 RELEASES='https://releases.togoapp.dev'
 RELEASES_FALLBACK='https://github.com/gettogo/togo/releases'
-FROM_SOURCE='go install github.com/gettogo/togo/helper/cmd/togo@latest'
 # Largest download accepted, in bytes.
 MAX_DOWNLOAD=209715200
 # DER prefix of an Ed25519 SubjectPublicKeyInfo, base64.
@@ -180,7 +179,7 @@ main() {
     arch=arm64 # an x86_64 shell under Rosetta on Apple silicon
   fi
   if [ -z "$os" ] || [ -z "$arch" ]; then
-    refuse "there is no prebuilt togo for $os_name $arch_name; build it from source with: $FROM_SOURCE"
+    refuse "There is no prebuilt togo for $os_name $arch_name. See https://gitlab.com/gettogo/togo#build-from-source."
   fi
 
   # Tools.
@@ -275,7 +274,7 @@ main() {
       valid_version "$found" || continue
       if [ -z "$version" ] || version_newer "$found" "$version"; then version=$found; fi
     done
-    [ -n "$version" ] || refuse "could not find the latest togo release at $(printf '%s' "$bases" | sed 's/ / or /g'); pass --version vX.Y.Z or check your connection."
+    [ -n "$version" ] || refuse "Could not find the latest togo release. Check your connection to $RELEASES or pass --version vX.Y.Z."
   fi
   plain=${version#v}
   archive="togo_${plain}_${os}_${arch}.tar.gz"
