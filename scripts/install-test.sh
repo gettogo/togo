@@ -225,6 +225,7 @@ for sh_cmd in "${SHELLS[@]}"; do
       printf 'FAIL  %-6s %s\n%s' "$SH_TAG" "$c" "$FAILED"
       printf '      stdout: %s\n' "$(tr '\n' '|' <"$C/out")"
       printf '      stderr: %s\n' "$(tr '\n' '|' <"$C/err")"
+      [ ! -f "$C/wget.log" ] || printf '      wget:   %s\n' "$(tr '\n' '|' <"$C/wget.log")"
     else
       pass=$((pass + 1))
       printf 'ok    %-6s %s\n' "$SH_TAG" "$c"
