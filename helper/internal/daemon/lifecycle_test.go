@@ -60,12 +60,21 @@ func serve(t *testing.T, h rpc.Handler, frames ...json.RawMessage) json.RawMessa
 	if err := rpc.Serve(context.Background(), &in, &out, h, rpc.HelperInfo{Version: "0.0.0-test", Capabilities: Capabilities}); err != nil {
 		t.Fatal(err)
 	}
-	var last json.RawMessage
+	// The last reply, not the last frame: a notification can be written
+	// after the reply it follows.
+	var last, reply json.RawMessage
 	for out.Len() > 0 {
 		var err error
 		if last, err = rpc.ReadFrame(&out); err != nil {
 			t.Fatal(err)
 		}
+		var head struct{ ID json.RawMessage }
+		if json.Unmarshal(last, &head) == nil && len(head.ID) > 0 {
+			reply = last
+		}
+	}
+	if reply != nil {
+		return reply
 	}
 	return last
 }

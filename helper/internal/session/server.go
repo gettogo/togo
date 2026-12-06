@@ -18,7 +18,7 @@ var tmuxConf = baseConf + mouseConf() + scrollExitConf()
 
 const baseConf = `set -g mouse on
 set -g set-clipboard on
-set -s escape-time 0
+set -s escape-time ` + scrollExitEscapeTime + `
 set -s exit-empty off
 set -g history-limit 50000
 set -g default-terminal "tmux-256color"
@@ -107,6 +107,13 @@ const ScrollbackExit = "\x1b[7767~"
 
 const scrollExitUserKey = 900
 
+// How long tmux waits after an Escape for the rest of a key, in
+// milliseconds. At zero tmux waits 1 ms, so a key split across terminal
+// reads loses its Escape to the program, which interrupts an agent. 25 is
+// long enough for the rest of a key sent in one piece to arrive and too
+// short to notice on a lone Escape.
+const scrollExitEscapeTime = "25"
+
 var scrollExitTables = []string{"root", "copy-mode", "copy-mode-vi", "prefix"}
 
 // scrollExitBindings returns one binding per key table for the scroll-back
@@ -144,10 +151,7 @@ func scrollExitConf() string {
 // told the sequence writes it into the terminal, so it must never be told
 // while a binding is missing: the bytes would reach the agent as input.
 //
-// It is also "" on tmux older than 3.4. tmux 3.2 does not put a key back
-// together when its first byte arrives alone, as a connection may deliver
-// it: the Escape and the rest then reach the program, and an Escape
-// interrupts an agent. 3.4 is the oldest version the tests run this on.
+// Tmux 3.4 is the oldest version on which the split-key behavior is tested.
 func (s *Service) scrollbackExit(ctx context.Context) string {
 	version, ok, err := s.Tmux.UserKey(ctx, scrollExitUserKey, ScrollbackExit, scrollExitTables)
 	if err != nil {
@@ -158,6 +162,13 @@ func (s *Service) scrollbackExit(ctx context.Context) string {
 		return ""
 	}
 	return ScrollbackExit
+}
+
+func (s *Service) setScrollExitEscapeTime(ctx context.Context) error {
+	if err := s.Tmux.SetServerOption(ctx, "escape-time", scrollExitEscapeTime); err != nil {
+		return fmt.Errorf("tmux scroll-back escape time: %w", err)
+	}
+	return nil
 }
 
 // tmuxAtLeast reports whether a tmux version string ("3.4", "3.6a",
@@ -177,6 +188,13 @@ func tmuxAtLeast(version string, major, minor int) bool {
 // restart), would freeze full-screen apps on a swipe or tap, and would lack
 // the scroll-back exit key. Rebinding is idempotent.
 func (s *Service) KeepServer(ctx context.Context) error {
+	version, err := s.Tmux.ServerVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("tmux server version: %w", err)
+	}
+	if version == "" {
+		return nil
+	}
 	if err := s.Tmux.SetServerOption(ctx, "exit-empty", "off"); err != nil {
 		return fmt.Errorf("tmux exit-empty: %w", err)
 	}
@@ -186,6 +204,9 @@ func (s *Service) KeepServer(ctx context.Context) error {
 	}
 	if err := s.Tmux.BindRoot(ctx, bind); err != nil {
 		return fmt.Errorf("tmux mouse bindings: %w", err)
+	}
+	if err := s.setScrollExitEscapeTime(ctx); err != nil {
+		return err
 	}
 	if err := s.Tmux.SetServerOption(ctx, fmt.Sprintf("user-keys[%d]", scrollExitUserKey), ScrollbackExit); err != nil {
 		return fmt.Errorf("tmux scroll-back exit key: %w", err)
