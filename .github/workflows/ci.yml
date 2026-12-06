@@ -34,14 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Install tmux
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y tmux
-
-      - name: Install tmux
-        if: runner.os == 'macOS'
-        run: brew install tmux
+        run: scripts/ci/install-tmux.sh
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -63,14 +56,7 @@ jobs:
           persist-credentials: false
 
       - name: Install tmux
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y tmux
-
-      - name: Install tmux
-        if: runner.os == 'macOS'
-        run: brew install tmux
+        run: scripts/ci/install-tmux.sh
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -92,10 +78,7 @@ jobs:
           go-version-file: helper/go.mod
 
       - name: Test the RPC package on 32-bit
-        working-directory: helper
-        env:
-          GOARCH: "386"
-        run: go test ./internal/rpc/...
+        run: make ci-rpc-386-test
 
   install-test:
     name: Installer (${{ matrix.os == 'ubuntu-latest' && 'Linux' || 'macOS' }})
@@ -112,16 +95,8 @@ jobs:
         with:
           go-version-file: helper/go.mod
 
-      - name: Confirm minisign is absent on Linux
-        if: runner.os == 'Linux'
-        run: |
-          if command -v minisign >/dev/null; then
-            echo "minisign is installed; the OpenSSL verification path would not run" >&2
-            exit 1
-          fi
-
       - name: Installer test
-        run: make install-test
+        run: scripts/ci/test-installer.sh
 
   replay:
     name: Recorded sessions replay
@@ -137,7 +112,7 @@ jobs:
           persist-credentials: false
 
       - name: Replay the recorded sessions
-        run: swift test --package-path packages/TogoKit --filter 'ReplayTests|ReplayScenarioTests|ReplayEdgeTests'
+        run: make ci-replay-test
 
   relay:
     name: Relay tests
