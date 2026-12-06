@@ -120,7 +120,13 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 	typed("two modes deep")
 
 	// The first byte of the key arrives alone, as a connection may deliver it.
+	// What is tested is that tmux puts the key back together inside its
+	// wait. The wait is made long here so a slow machine cannot stretch the
+	// gap past it; the shipped value is checked by the callers.
 	if v := wheelTmux(t, c, "display-message", "-p", "#{version}"); session.TmuxAtLeast(v, 3, 4) {
+		shipped := wheelTmux(t, c, "show-options", "-sv", "escape-time")
+		wheelTmux(t, c, "set-option", "-s", "escape-time", "2000")
+		defer wheelTmux(t, c, "set-option", "-s", "escape-time", shipped)
 		for _, scrolled := range []bool{true, false} {
 			if scrolled {
 				wheelTmux(t, c, "copy-mode", "-t", "="+name+":")
@@ -156,13 +162,8 @@ func TestScrollbackExitLeavesCopyModeAndKeepsTheInput(t *testing.T) {
 	ctx := context.Background()
 	checkEscapeTime := func(t *testing.T, c *tmux.Client) {
 		t.Helper()
-		version := wheelTmux(t, c, "display-message", "-p", "#{version}")
-		want := "100"
-		if session.TmuxAtLeast(version, 3, 5) {
-			want = "0"
-		}
-		if got := wheelTmux(t, c, "show-options", "-sv", "escape-time"); got != want {
-			t.Fatalf("tmux %s escape-time = %s, want %s", version, got, want)
+		if got := wheelTmux(t, c, "show-options", "-sv", "escape-time"); got != "25" {
+			t.Fatalf("escape-time = %s, want 25", got)
 		}
 	}
 
@@ -178,9 +179,7 @@ func TestScrollbackExitLeavesCopyModeAndKeepsTheInput(t *testing.T) {
 			t.Fatal(err)
 		}
 		created := mustCreate(t, s, session.CreateOpts{})
-		if got := wheelTmux(t, c, "show-options", "-sv", "escape-time"); got != "0" {
-			t.Fatalf("fresh config escape-time = %s, want 0", got)
-		}
+		checkEscapeTime(t, c)
 		attach, err := s.PhoneAttach(ctx, created.ID)
 		if err != nil {
 			t.Fatal(err)

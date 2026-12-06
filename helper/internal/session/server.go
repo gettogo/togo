@@ -18,7 +18,7 @@ var tmuxConf = baseConf + mouseConf() + scrollExitConf()
 
 const baseConf = `set -g mouse on
 set -g set-clipboard on
-set -s escape-time 0
+set -s escape-time 25
 set -s exit-empty off
 set -g history-limit 50000
 set -g default-terminal "tmux-256color"
@@ -107,9 +107,12 @@ const ScrollbackExit = "\x1b[7767~"
 
 const scrollExitUserKey = 900
 
-// Tmux 3.4 waits only 1 ms when escape-time is zero. Give a key split
-// across terminal reads time to arrive before tmux interprets Escape alone.
-const scrollExitEscapeTime = "100" // milliseconds
+// How long tmux waits after an Escape for the rest of a key, in
+// milliseconds. At zero tmux waits 1 ms, so a key split across terminal
+// reads loses its Escape to the program, which interrupts an agent. 25 is
+// long enough for the rest of a key sent in one piece to arrive and too
+// short to notice on a lone Escape. baseConf carries the same number.
+const scrollExitEscapeTime = "25"
 
 var scrollExitTables = []string{"root", "copy-mode", "copy-mode-vi", "prefix"}
 
@@ -160,17 +163,14 @@ func (s *Service) scrollbackExit(ctx context.Context) string {
 	}
 	// The daemon can start before the server exists, so its startup
 	// KeepServer call may have had nothing to configure.
-	if err := s.setScrollExitEscapeTime(ctx, version); err != nil {
+	if err := s.setScrollExitEscapeTime(ctx); err != nil {
 		s.logf("tmux scroll-back exit key: %v", err)
 		return ""
 	}
 	return ScrollbackExit
 }
 
-func (s *Service) setScrollExitEscapeTime(ctx context.Context, version string) error {
-	if tmuxAtLeast(version, 3, 5) {
-		return nil
-	}
+func (s *Service) setScrollExitEscapeTime(ctx context.Context) error {
 	if err := s.Tmux.SetServerOption(ctx, "escape-time", scrollExitEscapeTime); err != nil {
 		return fmt.Errorf("tmux scroll-back escape time: %w", err)
 	}
@@ -211,7 +211,7 @@ func (s *Service) KeepServer(ctx context.Context) error {
 	if err := s.Tmux.BindRoot(ctx, bind); err != nil {
 		return fmt.Errorf("tmux mouse bindings: %w", err)
 	}
-	if err := s.setScrollExitEscapeTime(ctx, version); err != nil {
+	if err := s.setScrollExitEscapeTime(ctx); err != nil {
 		return err
 	}
 	if err := s.Tmux.SetServerOption(ctx, fmt.Sprintf("user-keys[%d]", scrollExitUserKey), ScrollbackExit); err != nil {
