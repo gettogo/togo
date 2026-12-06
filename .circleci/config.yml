@@ -125,6 +125,14 @@ jobs:
             git fetch --no-tags origin "refs/heads/${DCO_BASE_BRANCH:-main}"
             scripts/ci/check-dco.sh FETCH_HEAD HEAD
 
+  release-verify:
+    executor: linux-go
+    steps:
+      - checkout
+      - run:
+          name: Rebuild the release and compare
+          command: scripts/ci/verify-release.sh "$CIRCLE_TAG"
+
 workflows:
   build-and-test:
     jobs:
@@ -181,3 +189,9 @@ workflows:
       - replay:
           requires: [approve-macos]
           filters: *macos-on-demand-filters
+
+  # Rebuilds a published release from its tag and compares. Publishes nothing.
+  release-verify:
+    jobs:
+      - release-verify:
+          filters: pipeline.git.tag starts-with "v"
