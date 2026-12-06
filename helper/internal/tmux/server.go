@@ -109,7 +109,12 @@ func (c *Client) BindKeys(ctx context.Context, bindings []KeyBinding) error {
 // with a nil error. It never starts a server.
 func (c *Client) UserKey(ctx context.Context, n int, seq string, tables []string) (version string, bound bool, err error) {
 	key := "User" + strconv.Itoa(n)
-	args := []string{"display-message", "-p", "#{version}", ";", "show-options", "-sv", "user-keys[" + strconv.Itoa(n) + "]"}
+	// Compare inside tmux. Older versions escape control bytes when
+	// printing them, so show-options can print the same text for an
+	// actual Escape byte and the literal characters \033.
+	want := strings.NewReplacer("#", "##", ",", "#,", "}", "#}").Replace(seq)
+	match := fmt.Sprintf("#{==:#{user-keys[%d]},%s}", n, want)
+	args := []string{"display-message", "-p", "#{version}", ";", "display-message", "-p", escapeArg(match)}
 	for _, t := range tables {
 		args = append(args, ";", "list-keys", "-T", t)
 	}
@@ -122,8 +127,7 @@ func (c *Client) UserKey(ctx context.Context, n int, seq string, tables []string
 	}
 	lines := strings.Split(out, "\n")
 	version = strings.TrimSpace(lines[0])
-	// An unset key prints no line at all, so the next line is a binding.
-	if len(lines) < 2 || strings.TrimRight(lines[1], "\r") != seq {
+	if len(lines) < 2 || strings.TrimSpace(lines[1]) != "1" {
 		return version, false, nil
 	}
 	has := map[string]bool{}

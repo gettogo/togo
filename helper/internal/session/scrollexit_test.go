@@ -169,6 +169,7 @@ func TestScrollbackExitLeavesCopyModeAndKeepsTheInput(t *testing.T) {
 	t.Run("server started by an older helper", func(t *testing.T) {
 		s := newService(t)
 		file := typedInto(t, s.Tmux, "old")
+		wheelTmux(t, s.Tmux, "set-option", "-s", "escape-time", "0")
 		for range 2 {
 			if err := s.KeepServer(ctx); err != nil {
 				t.Fatal(err)
@@ -226,6 +227,10 @@ func TestPhoneAttachOffersScrollbackExitOnlyWhenEveryBindingIsThere(t *testing.T
 	wheelTmux(t, s.Tmux, "set-option", "-s", "user-keys[900]", "\x1b[7768~")
 	if a, _ = s.PhoneAttach(ctx, got.ID); a.ScrollbackExit != "" {
 		t.Error("offered while the key is set to another sequence")
+	}
+	wheelTmux(t, s.Tmux, "set-option", "-s", "user-keys[900]", `\033[7767~`)
+	if a, _ = s.PhoneAttach(ctx, got.ID); a.ScrollbackExit != "" {
+		t.Error("offered while the key is set to literal backslash text")
 	}
 }
 

@@ -18,7 +18,6 @@ var tmuxConf = baseConf + mouseConf() + scrollExitConf()
 
 const baseConf = `set -g mouse on
 set -g set-clipboard on
-set -s escape-time 0
 set -s exit-empty off
 set -g history-limit 50000
 set -g default-terminal "tmux-256color"
@@ -107,6 +106,10 @@ const ScrollbackExit = "\x1b[7767~"
 
 const scrollExitUserKey = 900
 
+// Tmux 3.4 waits only 1 ms when escape-time is zero. Give a key split
+// across terminal reads time to arrive before tmux interprets Escape alone.
+const scrollExitEscapeTime = "100" // milliseconds
+
 var scrollExitTables = []string{"root", "copy-mode", "copy-mode-vi", "prefix"}
 
 // scrollExitBindings returns one binding per key table for the scroll-back
@@ -132,7 +135,8 @@ func scrollExitBindings() []tmux.KeyBinding {
 }
 
 func scrollExitConf() string {
-	s := fmt.Sprintf("set -s user-keys[%d] '%s'\n", scrollExitUserKey, ScrollbackExit)
+	s := "set -s escape-time " + scrollExitEscapeTime + "\n"
+	s += fmt.Sprintf("set -s user-keys[%d] '%s'\n", scrollExitUserKey, ScrollbackExit)
 	for _, b := range scrollExitBindings() {
 		s += "bind -T " + b.Table + " " + b.Key + " " + b.Cmd + "\n"
 	}
@@ -144,10 +148,7 @@ func scrollExitConf() string {
 // told the sequence writes it into the terminal, so it must never be told
 // while a binding is missing: the bytes would reach the agent as input.
 //
-// It is also "" on tmux older than 3.4. tmux 3.2 does not put a key back
-// together when its first byte arrives alone, as a connection may deliver
-// it: the Escape and the rest then reach the program, and an Escape
-// interrupts an agent. 3.4 is the oldest version the tests run this on.
+// Tmux 3.4 is the oldest version on which the split-key behavior is tested.
 func (s *Service) scrollbackExit(ctx context.Context) string {
 	version, ok, err := s.Tmux.UserKey(ctx, scrollExitUserKey, ScrollbackExit, scrollExitTables)
 	if err != nil {
@@ -186,6 +187,9 @@ func (s *Service) KeepServer(ctx context.Context) error {
 	}
 	if err := s.Tmux.BindRoot(ctx, bind); err != nil {
 		return fmt.Errorf("tmux mouse bindings: %w", err)
+	}
+	if err := s.Tmux.SetServerOption(ctx, "escape-time", scrollExitEscapeTime); err != nil {
+		return fmt.Errorf("tmux scroll-back escape time: %w", err)
 	}
 	if err := s.Tmux.SetServerOption(ctx, fmt.Sprintf("user-keys[%d]", scrollExitUserKey), ScrollbackExit); err != nil {
 		return fmt.Errorf("tmux scroll-back exit key: %w", err)
