@@ -9,6 +9,16 @@ import (
 	"time"
 )
 
+// ServerVersion reads the running server's version, which can differ
+// from the client binary after an upgrade. An absent server returns "".
+func (c *Client) ServerVersion(ctx context.Context) (string, error) {
+	out, err := c.run(ctx, "display-message", "-p", "#{version}")
+	if errors.Is(err, errNoServer) {
+		return "", nil
+	}
+	return strings.TrimSpace(out), err
+}
+
 // ServerStarted returns when the server on the client's socket started.
 // ok is false, with a nil error, when no server is running. It never starts
 // a server: display-message needs one to answer.

@@ -18,6 +18,7 @@ var tmuxConf = baseConf + mouseConf() + scrollExitConf()
 
 const baseConf = `set -g mouse on
 set -g set-clipboard on
+set -s escape-time 0
 set -s exit-empty off
 set -g history-limit 50000
 set -g default-terminal "tmux-256color"
@@ -135,8 +136,7 @@ func scrollExitBindings() []tmux.KeyBinding {
 }
 
 func scrollExitConf() string {
-	s := "set -s escape-time " + scrollExitEscapeTime + "\n"
-	s += fmt.Sprintf("set -s user-keys[%d] '%s'\n", scrollExitUserKey, ScrollbackExit)
+	s := fmt.Sprintf("set -s user-keys[%d] '%s'\n", scrollExitUserKey, ScrollbackExit)
 	for _, b := range scrollExitBindings() {
 		s += "bind -T " + b.Table + " " + b.Key + " " + b.Cmd + "\n"
 	}
@@ -158,7 +158,23 @@ func (s *Service) scrollbackExit(ctx context.Context) string {
 	if !ok || !tmuxAtLeast(version, 3, 4) {
 		return ""
 	}
+	// The daemon can start before the server exists, so its startup
+	// KeepServer call may have had nothing to configure.
+	if err := s.setScrollExitEscapeTime(ctx, version); err != nil {
+		s.logf("tmux scroll-back exit key: %v", err)
+		return ""
+	}
 	return ScrollbackExit
+}
+
+func (s *Service) setScrollExitEscapeTime(ctx context.Context, version string) error {
+	if tmuxAtLeast(version, 3, 5) {
+		return nil
+	}
+	if err := s.Tmux.SetServerOption(ctx, "escape-time", scrollExitEscapeTime); err != nil {
+		return fmt.Errorf("tmux scroll-back escape time: %w", err)
+	}
+	return nil
 }
 
 // tmuxAtLeast reports whether a tmux version string ("3.4", "3.6a",
@@ -178,6 +194,13 @@ func tmuxAtLeast(version string, major, minor int) bool {
 // restart), would freeze full-screen apps on a swipe or tap, and would lack
 // the scroll-back exit key. Rebinding is idempotent.
 func (s *Service) KeepServer(ctx context.Context) error {
+	version, err := s.Tmux.ServerVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("tmux server version: %w", err)
+	}
+	if version == "" {
+		return nil
+	}
 	if err := s.Tmux.SetServerOption(ctx, "exit-empty", "off"); err != nil {
 		return fmt.Errorf("tmux exit-empty: %w", err)
 	}
@@ -188,8 +211,8 @@ func (s *Service) KeepServer(ctx context.Context) error {
 	if err := s.Tmux.BindRoot(ctx, bind); err != nil {
 		return fmt.Errorf("tmux mouse bindings: %w", err)
 	}
-	if err := s.Tmux.SetServerOption(ctx, "escape-time", scrollExitEscapeTime); err != nil {
-		return fmt.Errorf("tmux scroll-back escape time: %w", err)
+	if err := s.setScrollExitEscapeTime(ctx, version); err != nil {
+		return err
 	}
 	if err := s.Tmux.SetServerOption(ctx, fmt.Sprintf("user-keys[%d]", scrollExitUserKey), ScrollbackExit); err != nil {
 		return fmt.Errorf("tmux scroll-back exit key: %w", err)

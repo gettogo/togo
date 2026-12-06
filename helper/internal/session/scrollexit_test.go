@@ -14,7 +14,6 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/tmux"
-	"github.com/gettogo/togo/helper/internal/tmux/tmuxtest"
 )
 
 // attachTerminal attaches a terminal client to the session, as the phone
@@ -155,12 +154,43 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 
 func TestScrollbackExitLeavesCopyModeAndKeepsTheInput(t *testing.T) {
 	ctx := context.Background()
+	checkEscapeTime := func(t *testing.T, c *tmux.Client) {
+		t.Helper()
+		version := wheelTmux(t, c, "display-message", "-p", "#{version}")
+		want := "100"
+		if session.TmuxAtLeast(version, 3, 5) {
+			want = "0"
+		}
+		if got := wheelTmux(t, c, "show-options", "-sv", "escape-time"); got != want {
+			t.Fatalf("tmux %s escape-time = %s, want %s", version, got, want)
+		}
+	}
 
 	t.Run("server started with the config", func(t *testing.T) {
-		c := tmuxtest.New(t)
+		s := newService(t)
+		c := s.Tmux
 		c.Config = filepath.Join(t.TempDir(), "tmux.conf")
 		if err := os.WriteFile(c.Config, []byte(session.TmuxConf), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		// The daemon may run KeepServer before any session exists.
+		if err := s.KeepServer(ctx); err != nil {
+			t.Fatal(err)
+		}
+		created := mustCreate(t, s, session.CreateOpts{})
+		if got := wheelTmux(t, c, "show-options", "-sv", "escape-time"); got != "0" {
+			t.Fatalf("fresh config escape-time = %s, want 0", got)
+		}
+		attach, err := s.PhoneAttach(ctx, created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := wheelTmux(t, c, "display-message", "-p", "#{version}")
+		if session.TmuxAtLeast(version, 3, 4) {
+			if attach.ScrollbackExit != session.ScrollbackExit {
+				t.Fatalf("first attach on tmux %s offers %q", version, attach.ScrollbackExit)
+			}
+			checkEscapeTime(t, c)
 		}
 		file := typedInto(t, c, "fresh")
 		checkScrollExit(t, c, "fresh", file, attachTerminal(t, c, "fresh"))
@@ -175,6 +205,7 @@ func TestScrollbackExitLeavesCopyModeAndKeepsTheInput(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		checkEscapeTime(t, s.Tmux)
 		checkScrollExit(t, s.Tmux, "old", file, attachTerminal(t, s.Tmux, "old"))
 	})
 }
