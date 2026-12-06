@@ -21,6 +21,9 @@ die() { printf 'install-test: %s\n' "$*" >&2; exit 1; }
 
 command -v go >/dev/null || die "needs go"
 PYTHON="$(command -v python3)" || die "needs python3"
+# python3 on PATH can be a version manager's shim, a script that needs its
+# own PATH. The stand-ins run with a bare PATH, so use the interpreter itself.
+PYTHON="$("$PYTHON" -c 'import sys; print(sys.executable)')" || die "python3 does not run"
 
 openssl3() {
   local c
@@ -225,6 +228,7 @@ for sh_cmd in "${SHELLS[@]}"; do
       printf 'FAIL  %-6s %s\n%s' "$SH_TAG" "$c" "$FAILED"
       printf '      stdout: %s\n' "$(tr '\n' '|' <"$C/out")"
       printf '      stderr: %s\n' "$(tr '\n' '|' <"$C/err")"
+      [ ! -f "$C/wget.log" ] || printf '      wget:   %s\n' "$(tr '\n' '|' <"$C/wget.log")"
     else
       pass=$((pass + 1))
       printf 'ok    %-6s %s\n' "$SH_TAG" "$c"

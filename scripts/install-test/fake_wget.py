@@ -84,4 +84,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # shown with a failed case, next to the arguments
+        with open(sys.argv[2], "a") as f:
+            f.write("stand-in failed: %r\n" % (e,))
+        raise

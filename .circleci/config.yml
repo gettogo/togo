@@ -68,7 +68,10 @@ jobs:
       - checkout
       - install-macos-go
       - run: scripts/ci/install-helper-test-tools.sh
-      - run: brew install coreutils
+      - run:
+          name: Install gtimeout
+          # brew can exit non-zero over a post-install step on the runner image.
+          command: brew install coreutils || true; command -v gtimeout
       - run:
           name: End-to-end suite
           command: gtimeout 30m make e2e-test
@@ -100,7 +103,10 @@ jobs:
     executor: macos
     steps:
       - checkout
-      - run: brew install coreutils
+      - run:
+          name: Install gtimeout
+          # brew can exit non-zero over a post-install step on the runner image.
+          command: brew install coreutils || true; command -v gtimeout
       - run:
           name: Replay the recorded sessions
           command: gtimeout 20m make ci-replay-test
