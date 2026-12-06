@@ -132,18 +132,52 @@ workflows:
       - helper-tests:
           name: helper-tests-linux
           platform: linux-go
-      - helper-tests:
-          name: helper-tests-macos
-          platform: macos
       - e2e-linux
-      - e2e-macos
       - linux-386
       - installer:
           name: installer-linux
           platform: linux-go
+      - relay
+      - signoff
+
+  macos-release:
+    jobs:
+      - helper-tests:
+          name: helper-tests-macos
+          platform: macos
+          filters: &macos-release-filters >-
+            pipeline.git.tag starts-with "v" or
+            (pipeline.git.tag == "" and
+            (pipeline.git.branch == "main" or pipeline.git.branch starts-with "release-"))
+      - e2e-macos:
+          filters: *macos-release-filters
       - installer:
           name: installer-macos
           platform: macos
-      - replay
-      - relay
-      - signoff
+          filters: *macos-release-filters
+      - replay:
+          filters: *macos-release-filters
+
+  macos-on-demand:
+    jobs:
+      - approve-macos:
+          type: approval
+          filters: &macos-on-demand-filters >-
+            pipeline.git.tag == "" and pipeline.git.branch != "" and
+            not (pipeline.git.branch == "main" or pipeline.git.branch starts-with "release-")
+      - helper-tests:
+          name: helper-tests-macos
+          platform: macos
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
+      - e2e-macos:
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
+      - installer:
+          name: installer-macos
+          platform: macos
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
+      - replay:
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
