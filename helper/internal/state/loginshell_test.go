@@ -110,6 +110,9 @@ func TestLoginShellRetriesInBackground(t *testing.T) {
 	f := retry
 	mu.Unlock()
 	t.Setenv("SHELL", fakeShell(t))
+	// The short bound was for the hung shell. A working shell can take
+	// longer than that to start on a busy machine.
+	loginPathTimeout = 10 * time.Second
 	f()
 	waitLoginRead(t)
 	if got := LoginPath(context.Background()); got != "/login/bin:/usr/bin" {
