@@ -2,9 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report vulnerabilities privately. Do not open a public issue or discussion.
-
-Open a private report with the **Report a vulnerability** button on the repository's [Security tab](https://github.com/gettogo/togo/security/advisories/new). Only the maintainers can see it. If you can't use GitHub, email [security@togoapp.dev](mailto:security@togoapp.dev).
+Report vulnerabilities privately by emailing [security@togoapp.dev](mailto:security@togoapp.dev). Keep vulnerability details out of the public issue tracker.
 
 Include what you found, how to reproduce it, and what an attacker gains. You will get an acknowledgement within a few days, and we will agree a disclosure date with you once a fix is ready. We credit reporters in the advisory unless you ask us not to.
 
@@ -20,20 +18,18 @@ Bugs in tmux, Mosh, OpenSSH, Apple's platforms or the agents themselves belong u
 
 ## Supported versions
 
-Only the latest release gets security fixes. The app, helper and relay share one version number.
+Only the latest releases get security fixes. The app and helper are versioned separately.
 
 ## Verifying a release
 
-Each GitHub release contains the helper archives, `install.sh`, `BUILDINFO.json`, `SHA256SUMS` and `SHA256SUMS.minisig`. `SHA256SUMS` is signed with minisign, and the trusted comment names the version, for example `togo v1.0.0 SHA256SUMS`, so an older signed file cannot pass for a newer release.
+The [latest helper version](https://releases.togoapp.dev/latest) is listed on the release mirror. For a version such as `v1.1.6`, download the files from `https://releases.togoapp.dev/download/v1.1.6/<filename>`. The archive for macOS on Apple silicon is `togo_1.1.6_darwin_arm64.tar.gz`. The same directory contains `install.sh`, `BUILDINFO.json`, `SHA256SUMS` and `SHA256SUMS.minisig`. The signature’s trusted comment names the version so an older signed file cannot pass for a newer release.
 
 The release public key is pinned in the helper source at [helper/internal/release/minisign.pub](helper/internal/release/minisign.pub). The install script and `togo update` carry the same key and refuse to install anything that does not verify.
-
-<!-- TODO(owner): paste the release public key line here once the release key exists; the file above holds a test key until then. -->
 
 To check a download by hand:
 
 ```sh
-minisign -Vm SHA256SUMS -P <release public key>
+minisign -Vm SHA256SUMS -p /path/to/minisign.pub
 sha256sum -c SHA256SUMS --ignore-missing     # on macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 

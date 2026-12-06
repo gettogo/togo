@@ -8,7 +8,7 @@ CASES=(
   installs_fresh upgrades_existing_atomically
   refuses_tampered_archive refuses_tampered_sums refuses_other_key
   refuses_old_version_comment refuses_rewritten_comment refuses_truncated_download refuses_missing_sig
-  refuses_http_redirect refuses_env_override_on_remote_url uses_second_host_when_first_is_gone takes_the_newest_latest_of_both_hosts passes_over_a_host_that_redirects_to_http uses_second_host_when_first_lacks_a_file refuses_when_no_host_has_the_release refuses_second_host_override_on_remote_url
+  refuses_http_redirect refuses_env_override_on_remote_url uses_second_host_when_first_is_gone takes_the_newest_latest_of_both_hosts refuses_when_neither_host_announces_a_version passes_over_a_host_that_redirects_to_http uses_second_host_when_first_lacks_a_file refuses_when_no_host_has_the_release refuses_second_host_override_on_remote_url
   refuses_unknown_arch rosetta_picks_arm64
   uses_shasum_without_sha256sum uses_wget_without_curl uses_busybox_wget
   refuses_http_redirect_with_wget refuses_symlinked_togo runs_nothing_when_truncated
@@ -343,6 +343,16 @@ case_takes_the_newest_latest_of_both_hosts() {
   done
 }
 
+case_refuses_when_neither_host_announces_a_version() {
+  tools default
+  second_host
+  prepare_dir
+  rm -f "$WWW/latest" "$WWW2/latest"
+  ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+  run_install -- --dir "$C/dir"
+  expect_refused "Could not find the latest togo release. Check your connection to https://releases.togoapp.dev or pass --version vX.Y.Z."
+}
+
 # A first host that redirects to plain http is passed over; the redirect is
 # never followed, and it is the reason given when no host has the release.
 case_passes_over_a_host_that_redirects_to_http() {
@@ -420,7 +430,7 @@ case_refuses_unknown_arch() {
   for pair in "Linux riscv64" "FreeBSD amd64" "Darwin i386"; do
     fake uname "case \$1 in -s) echo ${pair% *} ;; -m) echo ${pair#* } ;; esac"
     run_install -- --version v1.0.0 --dir "$C/dir"
-    expect_refused "build it from source with: go install github.com/gettogo/togo/helper/cmd/togo@latest"
+    expect_refused "There is no prebuilt togo for $pair. See https://gitlab.com/gettogo/togo#build-from-source."
   done
   expect_no_requests
 }
