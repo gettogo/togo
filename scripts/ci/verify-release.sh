@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rebuild a published release from the checked-out tag and compare the result
-# with what was released. Publishes nothing. Run it in a clean checkout of the
-# tag: the release build refuses a dirty working tree.
+# with what was released. Publishes nothing. Run it from inside a clean checkout
+# of the tag: the release build refuses a dirty working tree. The script itself
+# may live in another checkout, so a tag older than the script can be verified.
 #
 #   TOGO_RELEASE_HOSTS  space-separated hosts to download from, first that has
 #                       the release wins (default: releases.togoapp.dev, then
@@ -27,6 +28,13 @@ fetch() {
   local host="$1" name
   rm -rf "$work/released"
   mkdir "$work/released"
+  # With a token, gh also reaches a release anonymous downloads cannot.
+  if [[ "$host" == https://github.com/* ]] && [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null; then
+    local slug="${host#https://github.com/}" patterns=()
+    for name in "${assets[@]}"; do patterns+=(--pattern "$name"); done
+    gh release download "$tag" --repo "${slug%/releases}" --dir "$work/released" "${patterns[@]}"
+    return
+  fi
   for name in "${assets[@]}"; do
     curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 300 \
       "$host/download/$tag/$name" --output "$work/released/$name" || return 1
