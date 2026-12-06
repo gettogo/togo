@@ -126,7 +126,6 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 	if v := wheelTmux(t, c, "display-message", "-p", "#{version}"); session.TmuxAtLeast(v, 3, 4) {
 		shipped := wheelTmux(t, c, "show-options", "-sv", "escape-time")
 		wheelTmux(t, c, "set-option", "-s", "escape-time", "2000")
-		defer wheelTmux(t, c, "set-option", "-s", "escape-time", shipped)
 		for _, scrolled := range []bool{true, false} {
 			if scrolled {
 				wheelTmux(t, c, "copy-mode", "-t", "="+name+":")
@@ -150,6 +149,7 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 				t.Fatalf("split key (scrolled back %v): program received %q, in a mode %v", scrolled, got, inMode(t, c, name))
 			}
 		}
+		wheelTmux(t, c, "set-option", "-s", "escape-time", shipped)
 	}
 
 	wheelTmux(t, c, "copy-mode", "-t", "="+name+":")

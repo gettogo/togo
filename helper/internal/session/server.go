@@ -18,7 +18,7 @@ var tmuxConf = baseConf + mouseConf() + scrollExitConf()
 
 const baseConf = `set -g mouse on
 set -g set-clipboard on
-set -s escape-time 25
+set -s escape-time ` + scrollExitEscapeTime + `
 set -s exit-empty off
 set -g history-limit 50000
 set -g default-terminal "tmux-256color"
@@ -111,7 +111,7 @@ const scrollExitUserKey = 900
 // milliseconds. At zero tmux waits 1 ms, so a key split across terminal
 // reads loses its Escape to the program, which interrupts an agent. 25 is
 // long enough for the rest of a key sent in one piece to arrive and too
-// short to notice on a lone Escape. baseConf carries the same number.
+// short to notice on a lone Escape.
 const scrollExitEscapeTime = "25"
 
 var scrollExitTables = []string{"root", "copy-mode", "copy-mode-vi", "prefix"}
@@ -159,12 +159,6 @@ func (s *Service) scrollbackExit(ctx context.Context) string {
 		return ""
 	}
 	if !ok || !tmuxAtLeast(version, 3, 4) {
-		return ""
-	}
-	// The daemon can start before the server exists, so its startup
-	// KeepServer call may have had nothing to configure.
-	if err := s.setScrollExitEscapeTime(ctx); err != nil {
-		s.logf("tmux scroll-back exit key: %v", err)
 		return ""
 	}
 	return ScrollbackExit
