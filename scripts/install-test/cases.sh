@@ -123,6 +123,10 @@ snapshot() { (cd "$1" && find . -print | LC_ALL=C sort && find . -type f -exec c
 # prepare_dir: an install directory already holding togo v0.9.0.
 prepare_dir() {
   mkdir -p "$C/dir"
+  # A case may have installed here already, and that binary can still be
+  # running. Linux refuses to write over a running program; removing it first
+  # is allowed.
+  rm -f "$C/dir/togo"
   cp "$W/bins/v0.9.0_${HOST_OS}_$HOST_ARCH" "$C/dir/togo"
   BEFORE="$(snapshot "$C/dir")"
 }
