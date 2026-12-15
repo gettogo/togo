@@ -1,0 +1,35 @@
+# Keeps the read-only copy on GitLab (gitlab.com/gettogo/togo) at the same main and release tags.
+#
+# Secret: GITLAB_MIRROR_KEY, the private half of a deploy key that can push to that project only.
+name: GitLab copy
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitlab-mirror
+  cancel-in-progress: false
+
+jobs:
+  push:
+    name: Push main or the tag to GitLab
+    if: github.repository == 'gettogo/togo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push
+        env:
+          GITLAB_MIRROR_KEY: ${{ secrets.GITLAB_MIRROR_KEY }}
+        run: scripts/ci/push-gitlab-mirror.sh "$GITHUB_REF"

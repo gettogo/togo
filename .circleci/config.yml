@@ -154,31 +154,14 @@ workflows:
       - relay
       - signoff
 
-  macos-release:
-    jobs:
-      - helper-tests:
-          name: helper-tests-macos
-          platform: macos
-          filters: &macos-release-filters >-
-            pipeline.git.tag starts-with "v" or
-            (pipeline.git.tag == "" and
-            (pipeline.git.branch == "main" or pipeline.git.branch starts-with "release-"))
-      - e2e-macos:
-          filters: *macos-release-filters
-      - installer:
-          name: installer-macos
-          platform: macos
-          filters: *macos-release-filters
-      - replay:
-          filters: *macos-release-filters
-
+  # This configuration runs on the read-only copy on GitLab. GitHub Actions
+  # runs the macOS checks for every push, so here they wait for a person: the
+  # free plan covers about eleven full passes a month.
   macos-on-demand:
     jobs:
       - approve-macos:
           type: approval
-          filters: &macos-on-demand-filters >-
-            pipeline.git.tag == "" and pipeline.git.branch != "" and
-            not (pipeline.git.branch == "main" or pipeline.git.branch starts-with "release-")
+          filters: &macos-on-demand-filters pipeline.git.tag == "" and pipeline.git.branch != ""
       - helper-tests:
           name: helper-tests-macos
           platform: macos
