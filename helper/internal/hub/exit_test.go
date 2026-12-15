@@ -40,9 +40,18 @@ func TestSetExitDecoratesUntilCleared(t *testing.T) {
 	if got := decorated(h); got.Status != wire.StatusFailed {
 		t.Fatalf("status %q while failed", got.Status)
 	}
+	if status, exit := h.AgentStatus(exitID); status != wire.StatusFailed || exit == nil || exit.Code == nil || *exit.Code != one {
+		t.Fatalf("agent status with later activity = %q, exit %+v", status, exit)
+	}
+	if status := h.Status(exitID); status != "idle" {
+		t.Errorf("watcher activity = %q, want idle", status)
+	}
 	h.ClearExit(exitID)
 	if got := decorated(h); got.Status != "idle" || got.Exit != nil || h.Ended(exitID) {
 		t.Fatalf("after clear %+v", got)
+	}
+	if status, exit := h.AgentStatus(exitID); status != "idle" || exit != nil {
+		t.Errorf("agent status after clear = %q, exit %+v", status, exit)
 	}
 }
 

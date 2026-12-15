@@ -4,6 +4,19 @@ The helper and the app are versioned separately. A newer helper always works wit
 
 ## Helper
 
+### 1.1.6 (2026-12-06)
+
+**Changed**
+
+- The installer and `togo update` download releases from releases.togoapp.dev, and from GitHub when that fails. Before, they needed GitHub.
+
+**Fixed**
+
+- When an agent quit or was killed in the middle of a turn, the chat went on showing the session as working, with the step still running, and a prompt sent from the phone waited behind a turn that would never end. The turn now shows as interrupted, and the session as ended.
+- In Pi and Copilot CLI, after the agent was closed in the middle of a turn and started again in the same conversation, the chat could show the new run's steps and reply as interrupted. They now show as running, and the turn ends when the agent finishes.
+- On tmux 3.4, the fix in 1.1.4 for keys typed after scrolling back in the terminal did not take effect, and the first keys still went to tmux's scroll-back. It now works on tmux 3.4 as on newer versions.
+- After scrolling back in the terminal, the first key typed could, when the connection delivered it in two parts, interrupt the agent and leave stray characters in its input. tmux now waits 25 ms for the rest of the key.
+
 ### 1.1.5 (2026-11-27)
 
 **Fixed**

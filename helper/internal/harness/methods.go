@@ -288,6 +288,13 @@ func mapErr(err error) error {
 		return &api.CodeError{Code: rpc.CodeRefused, Data: data}
 	case errors.Is(err, ErrBusy):
 		return &api.CodeError{Code: rpc.CodeConflict, Data: map[string]string{"reason": "busy"}}
+	}
+	// Typing refused by the session itself: the agent ended, the pane is a
+	// shell, or an approval is up. The same reasons session.sendText gives.
+	if refused, ok := errors.AsType[*session.ReplyRefusedError](err); ok {
+		return &api.CodeError{Code: rpc.CodeConflict, Data: map[string]string{"reason": refused.Reason}}
+	}
+	switch {
 	case errors.Is(err, ErrUnknownScreen):
 		return invalid("unknown screen")
 	case errors.Is(err, ErrUnknownAction):

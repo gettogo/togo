@@ -1,7 +1,7 @@
-.PHONY: lint test build check-trailers relay-test lint-motion \
+.PHONY: lint test build check-trailers relay-test downloads-test lint-motion \
 	togokit-test ios-sims ios-bootstrap ios-gen ios-build ios-test ios-ui-test ios-launch-perf ios-scroll-perf ios-snapshots ios-snapshots-record \
 	ios-release-check release-build release-test install-test repo-docs-check tokens tokens-check togopush-test watch-test \
-	replay-check conformance ci-scripts-test coverage-matrix e2e-test ios-e2e
+	replay-check conformance ci-scripts-test ci-rpc-386-test ci-replay-test coverage-matrix e2e-test ios-e2e
 
 IOS_DIR := apps/ios
 IOS_PROJECT := $(IOS_DIR)/Togo.xcodeproj
@@ -34,6 +34,13 @@ e2e-test:
 
 build:
 	cd helper && go build -o bin/togo -ldflags "-X github.com/gettogo/togo/helper/internal/version.Version=$$(git describe --always --dirty)" ./cmd/togo
+
+# CI's targeted checks also run without the iOS app or a simulator.
+ci-rpc-386-test:
+	cd helper && GOARCH=386 go test ./internal/rpc/...
+
+ci-replay-test:
+	swift test --package-path packages/TogoKit --filter 'ReplayTests|ReplayScenarioTests|ReplayEdgeTests'
 
 # TogoKit's integration test runs the real helper, so the binary must exist.
 togokit-test: build
@@ -167,6 +174,9 @@ tokens-check:
 relay-test:
 	scripts/relay-deploy-test.sh
 	cd relay && npm ci && npm test && npx tsc --noEmit
+
+downloads-test:
+	cd downloads && npm ci && npm test && npx tsc --noEmit
 
 # The fixture holds a dead link and an em dash, so the checker must reject it.
 repo-docs-check:

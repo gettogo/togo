@@ -126,7 +126,7 @@ func TestNewServiceProduction(t *testing.T) {
 		t.Fatalf("ReadFile tmux.conf: %v", err)
 	}
 	for _, line := range []string{
-		"set -g mouse on", "set -g set-clipboard on", "set -s escape-time 0",
+		"set -g mouse on", "set -g set-clipboard on", "set -s escape-time " + scrollExitEscapeTime,
 		"set -g history-limit 50000", `set -g default-terminal "tmux-256color"`,
 	} {
 		if !strings.Contains(string(data), line+"\n") {

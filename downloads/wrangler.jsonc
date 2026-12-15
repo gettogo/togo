@@ -1,0 +1,15 @@
+{
+  "name": "togo-downloads",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // Serves published helper releases at releases.togoapp.dev, laid out like
+  // GitHub releases: /latest redirects to /tag/<version>, and assets are at
+  // /download/<version>/<asset>. The installer and `togo update` verify the
+  // signed checksum list, so this host is not trusted for integrity.
+  "workers_dev": false,
+  "routes": [{ "pattern": "releases.togoapp.dev", "custom_domain": true }],
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 },
+  // Objects: "latest" (the newest version, one line) and
+  // "download/<version>/<asset>". scripts/release/publish-downloads.sh writes them.
+  "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "togo-releases" }]
+}

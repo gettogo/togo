@@ -27,10 +27,15 @@ import (
 	"github.com/gettogo/togo/helper/internal/release"
 )
 
-// BaseURL is where releases are published. Release builds may set it with
+// BaseURL and FallbackURL are where releases are published. Both hold the
+// same signed files; FallbackURL is asked when BaseURL fails. Release builds
+// may set them with
 // -ldflags "-X github.com/gettogo/togo/helper/internal/update.BaseURL=...";
-// it is never read from the environment.
-var BaseURL = "https://github.com/gettogo/togo/releases"
+// they are never read from the environment.
+var (
+	BaseURL     = "https://releases.togoapp.dev"
+	FallbackURL = "https://github.com/gettogo/togo/releases"
+)
 
 // Source is where Check and Apply fetch releases from and the key their
 // checksum lists must be signed with.
@@ -38,7 +43,11 @@ type Source struct {
 	// BaseURL holds latest (redirecting to tag/<version>) and
 	// download/<version>/<asset>. It must be https.
 	BaseURL string
-	Key     release.PublicKey
+	// FallbackURL, when set, is a second host with the same layout. It is
+	// asked when BaseURL fails, for the whole request: files of the two
+	// hosts are never mixed.
+	FallbackURL string
+	Key         release.PublicKey
 	// Client fetches over https; nil means a client with a timeout.
 	Client *http.Client
 }
@@ -62,15 +71,72 @@ var (
 	ErrMissingPlatform = errors.New("update: the release has no archive for this platform")
 )
 
+// How long one host may take before the next is asked. Without a fallback
+// only the client's own timeout applies.
+const (
+	latestTimeout    = 30 * time.Second
+	firstHostTimeout = 2 * time.Minute
+)
+
 // Check returns the latest released version and whether it is newer than
 // current. A current version that is not a release version, such as dev,
-// counts as older than every release.
+// counts as older than every release. Every host is asked and the newest
+// answer wins, so a host that is behind cannot hide a release; it fails
+// only when no host answers.
 func Check(ctx context.Context, s Source, current string) (latest string, newer bool, err error) {
-	latest, err = latestVersion(ctx, s)
-	if err != nil {
-		return "", false, err
+	var errs []error
+	for _, host := range s.hosts() {
+		hostCtx, cancel := context.WithTimeout(ctx, latestTimeout)
+		v, err := latestVersion(hostCtx, host)
+		cancel()
+		if err != nil {
+			errs = append(errs, err)
+			if ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		if latest == "" || Compare(v, latest) > 0 {
+			latest = v
+		}
+	}
+	if latest == "" {
+		return "", false, errors.Join(errs...)
 	}
 	return latest, Compare(latest, current) > 0, nil
+}
+
+// hosts lists BaseURL and, when set, FallbackURL as sources of their own.
+func (s Source) hosts() []Source {
+	first := s
+	first.FallbackURL = ""
+	if s.FallbackURL == "" {
+		return []Source{first}
+	}
+	second := first
+	second.BaseURL = s.FallbackURL
+	return []Source{first, second}
+}
+
+// eachHost runs try against BaseURL and, when that fails and a fallback is
+// set, against FallbackURL. It stops at the first success. When both fail it
+// returns both errors. A cancelled context is not retried.
+func (s Source) eachHost(ctx context.Context, try func(context.Context, Source) error) error {
+	hosts := s.hosts()
+	if len(hosts) == 1 {
+		return try(ctx, hosts[0])
+	}
+	firstCtx, cancel := context.WithTimeout(ctx, firstHostTimeout)
+	first := try(firstCtx, hosts[0])
+	cancel()
+	if first == nil || ctx.Err() != nil {
+		return first
+	}
+	second := try(ctx, hosts[1])
+	if second == nil {
+		return nil
+	}
+	return errors.Join(first, second)
 }
 
 // Apply downloads version, verifies it, and replaces exe with its togo
@@ -82,35 +148,50 @@ func Apply(ctx context.Context, s Source, version, exe string) error {
 	if !filepath.IsAbs(exe) {
 		return fmt.Errorf("update: binary path %q is not absolute", exe)
 	}
-	sums, err := fetch(ctx, s, "download/"+version+"/"+release.SumsName, maxSums)
+	var archive []byte
+	err := s.eachHost(ctx, func(ctx context.Context, host Source) error {
+		var err error
+		archive, err = download(ctx, host, version)
+		return err
+	})
 	if err != nil {
 		return err
+	}
+	return replace(exe, archive)
+}
+
+// download fetches version's archive for this platform from one host and
+// returns it once its signed checksum matches.
+func download(ctx context.Context, s Source, version string) ([]byte, error) {
+	sums, err := fetch(ctx, s, "download/"+version+"/"+release.SumsName, maxSums)
+	if err != nil {
+		return nil, err
 	}
 	sig, err := fetch(ctx, s, "download/"+version+"/"+release.SumsName+".minisig", maxSig)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := release.VerifySums(s.Key, sums, sig, version); err != nil {
-		return fmt.Errorf("update: %w", err)
+		return nil, fmt.Errorf("update: %w", err)
 	}
 	table, err := release.ParseSums(sums)
 	if err != nil {
-		return fmt.Errorf("update: checksum list: %w", err)
+		return nil, fmt.Errorf("update: checksum list: %w", err)
 	}
 	name := ArchiveName(version, runtime.GOOS, runtime.GOARCH)
 	want, ok := table[name]
 	if !ok {
-		return fmt.Errorf("%w: %s", ErrMissingPlatform, name)
+		return nil, fmt.Errorf("%w: %s", ErrMissingPlatform, name)
 	}
 	archive, err := fetch(ctx, s, "download/"+version+"/"+name, maxArchive)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	got := sha256.Sum256(archive)
 	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-		return fmt.Errorf("%w: %s", ErrChecksum, name)
+		return nil, fmt.Errorf("%w: %s", ErrChecksum, name)
 	}
-	return replace(exe, archive)
+	return archive, nil
 }
 
 // ArchiveName is the release archive for one platform.

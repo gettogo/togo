@@ -23,53 +23,23 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The tag being verified, and this workflow's own revision for the script:
+      # a tag made before the script existed does not carry it.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          path: release
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: ci
           persist-credentials: false
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: helper/go.mod
+          go-version-file: release/helper/go.mod
 
-      - name: Rebuild the release
-        run: |
-          # Tool and output live outside the checkout: the release build refuses a dirty working tree.
-          (cd helper && go build -o "$RUNNER_TEMP/togo-release" ./cmd/togo-release)
-          "$RUNNER_TEMP/togo-release" build --version "$TAG" --out "$RUNNER_TEMP/rebuilt"
-
-      - name: Download the published assets
-        run: |
-          mkdir released
-          version="${TAG#v}"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir released \
-            --pattern BUILDINFO.json \
-            --pattern "togo_${version}_linux_amd64.tar.gz" \
-            --pattern "togo_${version}_linux_arm64.tar.gz"
-
-      - name: Compare
-        run: |
-          set -euo pipefail
-          version="${TAG#v}"
-          status=0
-          for arch in amd64 arm64; do
-            name="togo_${version}_linux_${arch}.tar.gz"
-            if ! cmp "$RUNNER_TEMP/rebuilt/$name" "released/$name"; then
-              echo "::error::$name differs from the rebuild"
-              status=1
-            fi
-          done
-          # Pre-sign hashes of every binary, darwin included.
-          if ! diff <(jq -S .binaries "$RUNNER_TEMP/rebuilt/BUILDINFO.json") <(jq -S .binaries released/BUILDINFO.json); then
-            echo "::error::BUILDINFO binary hashes differ from the rebuild"
-            status=1
-          fi
-          for key in version commit goVersion; do
-            a="$(jq -r ".$key" "$RUNNER_TEMP/rebuilt/BUILDINFO.json")"
-            b="$(jq -r ".$key" released/BUILDINFO.json)"
-            if [ "$a" != "$b" ]; then
-              echo "::error::BUILDINFO $key differs: rebuilt $a, released $b"
-              status=1
-            fi
-          done
-          exit "$status"
+      - name: Rebuild and compare
+        working-directory: release
+        run: ../ci/scripts/ci/verify-release.sh "$TAG"

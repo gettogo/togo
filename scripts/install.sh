@@ -1,7 +1,7 @@
 #!/bin/sh
-# Install the togo helper from a GitHub release, verifying every download.
+# Install the togo helper from a published release, verifying every download.
 #
-#   curl -fsSL https://github.com/gettogo/togo/releases/latest/download/install.sh | sh
+#   curl -fsSL https://togoapp.dev/install.sh | sh
 #   sh install.sh [--version vX.Y.Z] [--dir DIR] [--no-restart] [--no-service] [--no-modify-path]
 #
 # Unless --no-service is given, the helper's login service is installed too
@@ -28,8 +28,10 @@ RELEASE_KEY='RWSrP5h2npeZJPo2xMRBOcppXrPGo6sJLR5Q4kMAM7KPq+kpCCDGFVfH'
 # Developer ID Application only (intermediate 6.2.6, leaf 6.1.13): Apple
 # Development and Distribution certificates of the same team do not match.
 TEAM_REQUIREMENT='identifier "app.togo.helper" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "WULW83YF8M"'
-RELEASES='https://github.com/gettogo/togo/releases'
-FROM_SOURCE='go install github.com/gettogo/togo/helper/cmd/togo@latest'
+# Releases are fetched from the first host that answers. Both hold the same
+# signed files, and the signature check below does not depend on the host.
+RELEASES='https://releases.togoapp.dev'
+RELEASES_FALLBACK='https://github.com/gettogo/togo/releases'
 # Largest download accepted, in bytes.
 MAX_DOWNLOAD=209715200
 # DER prefix of an Ed25519 SubjectPublicKeyInfo, base64.
@@ -134,18 +136,25 @@ main() {
 
   # Overrides for local tests only. Outside a 127.0.0.1 base URL their mere
   # presence is refused, so a planted variable cannot swap the key or the source.
-  base=$RELEASES
+  bases="$RELEASES $RELEASES_FALLBACK"
   key=$RELEASE_KEY
   requirement=$TEAM_REQUIREMENT
   system_dir=/usr/local/bin
   test_mode=no
   if [ -n "${TOGO_INSTALL_BASE_URL+x}" ] || [ -n "${TOGO_INSTALL_TEST_KEY+x}" ] ||
-    [ -n "${TOGO_INSTALL_TEST_REQUIREMENT+x}" ] || [ -n "${TOGO_INSTALL_TEST_SYSTEM_DIR+x}" ]; then
+    [ -n "${TOGO_INSTALL_TEST_REQUIREMENT+x}" ] || [ -n "${TOGO_INSTALL_TEST_SYSTEM_DIR+x}" ] ||
+    [ -n "${TOGO_INSTALL_TEST_FALLBACK_URL+x}" ]; then
     if ! loopback_url "${TOGO_INSTALL_BASE_URL:-}"; then
       refuse "TOGO_INSTALL_BASE_URL and TOGO_INSTALL_TEST_* only work with a base URL on 127.0.0.1; unset them and run this again."
     fi
     test_mode=yes
-    base=${TOGO_INSTALL_BASE_URL%/}
+    bases=${TOGO_INSTALL_BASE_URL%/}
+    if [ -n "${TOGO_INSTALL_TEST_FALLBACK_URL+x}" ]; then
+      if ! loopback_url "$TOGO_INSTALL_TEST_FALLBACK_URL"; then
+        refuse "TOGO_INSTALL_BASE_URL and TOGO_INSTALL_TEST_* only work with a base URL on 127.0.0.1; unset them and run this again."
+      fi
+      bases="$bases ${TOGO_INSTALL_TEST_FALLBACK_URL%/}"
+    fi
     key=${TOGO_INSTALL_TEST_KEY:-$key}
     requirement=${TOGO_INSTALL_TEST_REQUIREMENT:-$requirement}
     system_dir=${TOGO_INSTALL_TEST_SYSTEM_DIR:-$system_dir}
@@ -170,7 +179,7 @@ main() {
     arch=arm64 # an x86_64 shell under Rosetta on Apple silicon
   fi
   if [ -z "$os" ] || [ -z "$arch" ]; then
-    refuse "there is no prebuilt togo for $os_name $arch_name; build it from source with: $FROM_SOURCE"
+    refuse "There is no prebuilt togo for $os_name $arch_name. To build it from source, see https://togoapp.dev/docs/install-helper/."
   fi
 
   # Tools.
@@ -219,7 +228,7 @@ main() {
   # fetch URL FILE: 0 done, 1 failed, 3 redirected to plain http.
   fetch() {
     if [ "$downloader" = curl ]; then
-      curl -fsSL --proto "$proto" --proto-redir '=https' --tlsv1.2 --max-filesize "$MAX_DOWNLOAD" -o "$2" "$1" 2>/dev/null
+      curl -fsSL --proto "$proto" --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --speed-limit 1024 --speed-time 30 --max-filesize "$MAX_DOWNLOAD" -o "$2" "$1" 2>/dev/null
       return
     fi
     # wget cannot be told to stay on https when following redirects
@@ -227,28 +236,45 @@ main() {
     # are read back and any redirect to http is refused afterwards. The
     # signature check stays the integrity guard either way.
     wget_ok=yes
-    wget $wget_https -S -O "$2" "$1" 2>"$2.log" || wget_ok=no
+    wget $wget_https -T 30 -S -O "$2" "$1" 2>"$2.log" || wget_ok=no
     if redirected_to_http "$2.log"; then return 3; fi
     [ "$wget_ok" = yes ] || return 1
     [ "$(wc -c <"$2" | tr -d ' ')" -le "$MAX_DOWNLOAD" ] || return 1
   }
   redirected_to_http() { grep -iq '^ *location: *http:' "$1"; }
 
+  # latest_version BASE: the version BASE/latest redirects to.
   latest_version() {
     if [ "$downloader" = curl ]; then
-      location=$(curl -sS --proto "$proto" --proto-redir '=https' --tlsv1.2 -o /dev/null -w '%{redirect_url}' "$base/latest" 2>/dev/null || true)
+      location=$(curl -sS --proto "$proto" --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 60 -o /dev/null -w '%{redirect_url}' "$1/latest" 2>/dev/null || true)
     else
       # Only the last path segment of the redirect is used, and validated.
-      location=$(wget $wget_https -S --spider "$base/latest" 2>&1 |
+      location=$(wget $wget_https -T 30 -S --spider "$1/latest" 2>&1 |
         sed -n 's/^ *[Ll]ocation: *//p' | tr -d '\r' | head -n 1 || true)
     fi
     location=${location%/}
     printf '%s\n' "${location##*/}"
   }
 
+  # version_newer A B: A is a later release than B. Pre-release tags are not
+  # compared.
+  version_newer() {
+    awk -v a="${1#v}" -v b="${2#v}" 'BEGIN {
+      sub(/-.*/, "", a); sub(/-.*/, "", b); split(a, x, "."); split(b, y, ".")
+      for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+      exit 1
+    }' </dev/null
+  }
+
+  # Every host is asked and the newest answer wins, so a host that is behind
+  # cannot hold the install back to an older release.
   if [ -z "$version" ]; then
-    version=$(latest_version)
-    valid_version "$version" || refuse "could not find the latest togo release at $base; pass --version vX.Y.Z or check your connection."
+    for base in $bases; do
+      found=$(latest_version "$base")
+      valid_version "$found" || continue
+      if [ -z "$version" ] || version_newer "$found" "$version"; then version=$found; fi
+    done
+    [ -n "$version" ] || refuse "Could not find the latest togo release. Check your connection to $RELEASES or pass --version vX.Y.Z."
   fi
   plain=${version#v}
   archive="togo_${plain}_${os}_${arch}.tar.gz"
@@ -264,20 +290,37 @@ main() {
   trap 'exit 1' HUP INT TERM
 
   say "Downloading togo $version for $os/$arch"
-  for name in "$archive" SHA256SUMS SHA256SUMS.minisig; do
-    status=0
-    fetch "$base/download/$version/$name" "$tmp/$name" || status=$?
-    case $status in
-      0) ;;
-      3) refuse "the download of $name was redirected to plain http; refusing it." ;;
-      *)
-        if [ "$downloader" = wget ]; then
-          refuse "wget could not download $name for togo $version; check the version and your connection, or install curl and run this again."
-        fi
-        refuse "could not download $name for togo $version; check the version and your connection, then run this again."
-        ;;
-    esac
+  # All three files come from one host. When a host fails, the next is tried
+  # from the start, so files of two hosts are never mixed.
+  failed=""
+  redirected=""
+  for base in $bases; do
+    failed=""
+    for name in "$archive" SHA256SUMS SHA256SUMS.minisig; do
+      status=0
+      fetch "$base/download/$version/$name" "$tmp/$name" || status=$?
+      case $status in
+        0) ;;
+        3)
+          redirected=$name
+          failed=$name
+          break
+          ;;
+        *)
+          failed=$name
+          break
+          ;;
+      esac
+    done
+    [ -n "$failed" ] || break
   done
+  if [ -n "$failed" ]; then
+    [ -z "$redirected" ] || refuse "the download of $redirected was redirected to plain http; refusing it."
+    if [ "$downloader" = wget ]; then
+      refuse "wget could not download $failed for togo $version; check the version and your connection, or install curl and run this again."
+    fi
+    refuse "could not download $failed for togo $version; check the version and your connection, then run this again."
+  fi
 
   # Signature over SHA256SUMS.
   not_signed() {

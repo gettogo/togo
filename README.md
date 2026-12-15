@@ -157,9 +157,11 @@ GOBIN="$HOME/.togo/bin" go install github.com/gettogo/togo/helper/cmd/togo@lates
 ~/.togo/bin/togo service install
 ```
 
+This builds the newest commit on `main`, which can be ahead of the latest release.
+
 Add `~/.togo/bin` to your `PATH` to use plain `togo` at the desk.
 
-The helper is one binary for macOS and Linux, arm64 and amd64. [Release downloads](https://github.com/gettogo/togo/releases/latest) include checksums and a minisign signature. See [Verifying a release](SECURITY.md#verifying-a-release).
+The helper is one binary for macOS and Linux, arm64 and amd64. [Release downloads](https://github.com/gettogo/togo/releases/latest) include checksums and a minisign signature. The same files are served from `releases.togoapp.dev`, which the installer and `togo update` try first. See [Verifying a release](SECURITY.md#verifying-a-release).
 
 To install without the background service:
 
@@ -249,6 +251,8 @@ Togo is free and open source across the app, helper and relay. You can work on t
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and review requirements. Sign off commits with `git commit -s`.
 
 Introduce yourself in the [welcome discussion](https://github.com/gettogo/togo/discussions/2), ask setup questions in [Q&A](https://github.com/gettogo/togo/discussions/categories/q-a), or suggest a workflow in [Ideas](https://github.com/gettogo/togo/discussions/categories/ideas). Remove private details from anything you share publicly; vulnerabilities go through [SECURITY.md](SECURITY.md).
+
+A read-only copy of this repository is kept on [GitLab](https://gitlab.com/gettogo/togo). Issues, discussions and pull requests belong here on GitHub.
 
 If you find Togo useful, a star is a welcome way to support the project.
 

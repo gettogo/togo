@@ -8,7 +8,7 @@ CASES=(
   installs_fresh upgrades_existing_atomically
   refuses_tampered_archive refuses_tampered_sums refuses_other_key
   refuses_old_version_comment refuses_rewritten_comment refuses_truncated_download refuses_missing_sig
-  refuses_http_redirect refuses_env_override_on_remote_url
+  refuses_http_redirect refuses_env_override_on_remote_url uses_second_host_when_first_is_gone takes_the_newest_latest_of_both_hosts refuses_when_neither_host_announces_a_version passes_over_a_host_that_redirects_to_http uses_second_host_when_first_lacks_a_file refuses_when_no_host_has_the_release refuses_second_host_override_on_remote_url
   refuses_unknown_arch rosetta_picks_arm64
   uses_shasum_without_sha256sum uses_wget_without_curl uses_busybox_wget
   refuses_http_redirect_with_wget refuses_symlinked_togo runs_nothing_when_truncated
@@ -123,6 +123,10 @@ snapshot() { (cd "$1" && find . -print | LC_ALL=C sort && find . -type f -exec c
 # prepare_dir: an install directory already holding togo v0.9.0.
 prepare_dir() {
   mkdir -p "$C/dir"
+  # A case may have installed here already, and that binary can still be
+  # running. Linux refuses to write over a running program; removing it first
+  # is allowed.
+  rm -f "$C/dir/togo"
   cp "$W/bins/v0.9.0_${HOST_OS}_$HOST_ARCH" "$C/dir/togo"
   BEFORE="$(snapshot "$C/dir")"
 }
@@ -280,6 +284,144 @@ case_refuses_env_override_on_remote_url() {
   expect_no_requests
 }
 
+# use_downloader curl|gnu|busybox: a fresh sandbox PATH with only that downloader.
+use_downloader() {
+  rm -rf "$C/bin"
+  mkdir -p "$C/bin"
+  if [ "$1" = curl ]; then tools default; else fake_wget "$1"; fi
+}
+
+# second_host: another served tree, $WWW2 at $BASE2, holding v1.0.0 as latest.
+second_host() {
+  WWW2="$W/www/$CASE_ID-second"
+  BASE2="http://127.0.0.1:$PORT/$CASE_ID-second"
+  rm -rf "$WWW2"
+  mkdir -p "$WWW2/download"
+  printf 'v1.0.0\n' >"$WWW2/latest"
+  cp -R "$W/rel/v1.0.0" "$WWW2/download/v1.0.0"
+}
+
+case_uses_second_host_when_first_is_gone() {
+  local flavor
+  for flavor in curl gnu busybox; do
+    use_downloader "$flavor"
+    second_host
+    rm -rf "$C/dir"
+    ENV=(TOGO_INSTALL_BASE_URL="http://127.0.0.1:$PORT/$CASE_ID-gone" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+    run_install -- --dir "$C/dir"
+    expect_code 0
+    expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
+    expect_tail "togo v1.0.0 ($HOST_OS/$HOST_ARCH)"
+    grep -q "/download/v1.0.0/SHA256SUMS" "$WWW2/requests.log" || fail_msg "$flavor: the second host was not used"
+  done
+  expect_short
+  expect_no_requests
+}
+
+# A first host that is behind must not hold the install to its older release.
+case_takes_the_newest_latest_of_both_hosts() {
+  local flavor order
+  for flavor in curl gnu; do
+    for order in first_behind second_behind; do
+      use_downloader "$flavor"
+      second_host
+      rm -rf "$C/dir" "$WWW/download/v1.0.0"
+      publish v1.0.0
+      if [ "$order" = first_behind ]; then
+        printf 'v0.9.0\n' >"$WWW/latest"
+        ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+      else
+        printf 'v1.0.0\n' >"$WWW/latest"
+        printf 'v0.9.0\n' >"$WWW2/latest"
+        ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+      fi
+      run_install -- --dir "$C/dir"
+      expect_code 0
+      expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
+      expect_tail "togo v1.0.0 ($HOST_OS/$HOST_ARCH)"
+    done
+  done
+}
+
+case_refuses_when_neither_host_announces_a_version() {
+  tools default
+  second_host
+  prepare_dir
+  rm -f "$WWW/latest" "$WWW2/latest"
+  ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+  run_install -- --dir "$C/dir"
+  expect_refused "Could not find the latest togo release. Check your connection to https://releases.togoapp.dev or pass --version vX.Y.Z."
+}
+
+# A first host that redirects to plain http is passed over; the redirect is
+# never followed, and it is the reason given when no host has the release.
+case_passes_over_a_host_that_redirects_to_http() {
+  local flavor
+  for flavor in curl gnu busybox; do
+    use_downloader "$flavor"
+    second_host
+    rm -rf "$C/dir"
+    mkdir -p "$WWW/download/plain"
+    cp "$(host_archive)" "$WWW/download/plain/"
+    printf '%s\n' "http://127.0.0.1:$PORT/$CASE_ID/download/plain/$(basename "$(host_archive)")" >"$(host_archive).redirect"
+    ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+    run_install -- --version v1.0.0 --dir "$C/dir"
+    expect_code 0
+    expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
+    if [ "$flavor" = curl ]; then
+      ! grep -q "/download/plain/" "$WWW/requests.log" 2>/dev/null || fail_msg "followed a redirect to http"
+    fi
+    prepare_dir
+    rm "$WWW2/download/v1.0.0/SHA256SUMS"
+    run_install -- --version v1.0.0 --dir "$C/dir"
+    if [ "$flavor" = curl ]; then
+      expect_refused "could not download"
+    else
+      expect_refused "was redirected to plain http; refusing it."
+    fi
+  done
+}
+
+case_uses_second_host_when_first_lacks_a_file() {
+  local flavor
+  for flavor in curl gnu; do
+    use_downloader "$flavor"
+    second_host
+    rm -rf "$C/dir"
+    rm "$WWW/download/v1.0.0/SHA256SUMS.minisig"
+    # The first host's archive is not the signed one: files of two hosts must not be mixed.
+    printf 'x' >>"$(host_archive)"
+    ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+    run_install -- --dir "$C/dir"
+    expect_code 0
+    expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
+    cp -R "$W/rel/v1.0.0/." "$WWW/download/v1.0.0/"
+  done
+}
+
+case_refuses_when_no_host_has_the_release() {
+  tools default
+  second_host
+  prepare_dir
+  rm "$WWW/download/v1.0.0/SHA256SUMS" "$WWW2/download/v1.0.0/SHA256SUMS"
+  ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="$BASE2" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+  run_install -- --dir "$C/dir"
+  expect_refused "could not download SHA256SUMS for togo v1.0.0; check the version and your connection, then run this again."
+}
+
+case_refuses_second_host_override_on_remote_url() {
+  tools default
+  prepare_dir
+  ENV=(TOGO_INSTALL_BASE_URL="$BASE" TOGO_INSTALL_TEST_FALLBACK_URL="https://example.com/releases" TOGO_INSTALL_TEST_KEY="$TEST_KEY")
+  run_install -- --dir "$C/dir"
+  expect_refused "TOGO_INSTALL_BASE_URL and TOGO_INSTALL_TEST_* only work with a base URL on 127.0.0.1; unset them and run this again."
+  expect_no_requests
+  ENV=(TOGO_INSTALL_TEST_FALLBACK_URL="$BASE")
+  run_install -- --dir "$C/dir"
+  expect_refused "TOGO_INSTALL_BASE_URL and TOGO_INSTALL_TEST_* only work with a base URL on 127.0.0.1; unset them and run this again."
+  expect_no_requests
+}
+
 case_refuses_unknown_arch() {
   fakeable uname || return 0
   tools default
@@ -288,7 +430,7 @@ case_refuses_unknown_arch() {
   for pair in "Linux riscv64" "FreeBSD amd64" "Darwin i386"; do
     fake uname "case \$1 in -s) echo ${pair% *} ;; -m) echo ${pair#* } ;; esac"
     run_install -- --version v1.0.0 --dir "$C/dir"
-    expect_refused "build it from source with: go install github.com/gettogo/togo/helper/cmd/togo@latest"
+    expect_refused "There is no prebuilt togo for $pair. To build it from source, see https://togoapp.dev/docs/install-helper/."
   done
   expect_no_requests
 }

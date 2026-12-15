@@ -14,7 +14,6 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/tmux"
-	"github.com/gettogo/togo/helper/internal/tmux/tmuxtest"
 )
 
 // attachTerminal attaches a terminal client to the session, as the phone
@@ -121,7 +120,12 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 	typed("two modes deep")
 
 	// The first byte of the key arrives alone, as a connection may deliver it.
+	// What is tested is that tmux puts the key back together inside its
+	// wait. The wait is made long here so a slow machine cannot stretch the
+	// gap past it; the shipped value is checked by the callers.
 	if v := wheelTmux(t, c, "display-message", "-p", "#{version}"); session.TmuxAtLeast(v, 3, 4) {
+		shipped := wheelTmux(t, c, "show-options", "-sv", "escape-time")
+		wheelTmux(t, c, "set-option", "-s", "escape-time", "2000")
 		for _, scrolled := range []bool{true, false} {
 			if scrolled {
 				wheelTmux(t, c, "copy-mode", "-t", "="+name+":")
@@ -145,6 +149,7 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 				t.Fatalf("split key (scrolled back %v): program received %q, in a mode %v", scrolled, got, inMode(t, c, name))
 			}
 		}
+		wheelTmux(t, c, "set-option", "-s", "escape-time", shipped)
 	}
 
 	wheelTmux(t, c, "copy-mode", "-t", "="+name+":")
@@ -155,12 +160,36 @@ func checkScrollExit(t *testing.T, c *tmux.Client, name, file string, term io.Wr
 
 func TestScrollbackExitLeavesCopyModeAndKeepsTheInput(t *testing.T) {
 	ctx := context.Background()
+	checkEscapeTime := func(t *testing.T, c *tmux.Client) {
+		t.Helper()
+		if got := wheelTmux(t, c, "show-options", "-sv", "escape-time"); got != "25" {
+			t.Fatalf("escape-time = %s, want 25", got)
+		}
+	}
 
 	t.Run("server started with the config", func(t *testing.T) {
-		c := tmuxtest.New(t)
+		s := newService(t)
+		c := s.Tmux
 		c.Config = filepath.Join(t.TempDir(), "tmux.conf")
 		if err := os.WriteFile(c.Config, []byte(session.TmuxConf), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		// The daemon may run KeepServer before any session exists.
+		if err := s.KeepServer(ctx); err != nil {
+			t.Fatal(err)
+		}
+		created := mustCreate(t, s, session.CreateOpts{})
+		checkEscapeTime(t, c)
+		attach, err := s.PhoneAttach(ctx, created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := wheelTmux(t, c, "display-message", "-p", "#{version}")
+		if session.TmuxAtLeast(version, 3, 4) {
+			if attach.ScrollbackExit != session.ScrollbackExit {
+				t.Fatalf("first attach on tmux %s offers %q", version, attach.ScrollbackExit)
+			}
+			checkEscapeTime(t, c)
 		}
 		file := typedInto(t, c, "fresh")
 		checkScrollExit(t, c, "fresh", file, attachTerminal(t, c, "fresh"))
@@ -169,11 +198,13 @@ func TestScrollbackExitLeavesCopyModeAndKeepsTheInput(t *testing.T) {
 	t.Run("server started by an older helper", func(t *testing.T) {
 		s := newService(t)
 		file := typedInto(t, s.Tmux, "old")
+		wheelTmux(t, s.Tmux, "set-option", "-s", "escape-time", "0")
 		for range 2 {
 			if err := s.KeepServer(ctx); err != nil {
 				t.Fatal(err)
 			}
 		}
+		checkEscapeTime(t, s.Tmux)
 		checkScrollExit(t, s.Tmux, "old", file, attachTerminal(t, s.Tmux, "old"))
 	})
 }
@@ -226,6 +257,10 @@ func TestPhoneAttachOffersScrollbackExitOnlyWhenEveryBindingIsThere(t *testing.T
 	wheelTmux(t, s.Tmux, "set-option", "-s", "user-keys[900]", "\x1b[7768~")
 	if a, _ = s.PhoneAttach(ctx, got.ID); a.ScrollbackExit != "" {
 		t.Error("offered while the key is set to another sequence")
+	}
+	wheelTmux(t, s.Tmux, "set-option", "-s", "user-keys[900]", `\033[7767~`)
+	if a, _ = s.PhoneAttach(ctx, got.ID); a.ScrollbackExit != "" {
+		t.Error("offered while the key is set to literal backslash text")
 	}
 }
 

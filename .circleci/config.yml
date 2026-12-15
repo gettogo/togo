@@ -1,0 +1,186 @@
+version: 2.1
+
+executors:
+  linux-go:
+    docker:
+      # cimg/go:1.26.10-node also runs the companion test
+      - image: cimg/go@sha256:0b5e22376d5c07e3fd308ab499cf2a0129ddbfd2be7af73c88a1e646db80be50
+    resource_class: medium
+  linux-node:
+    docker:
+      # cimg/node:22.22.2
+      - image: cimg/node@sha256:b3829a2057bc219d93fd78b948c2009f919227e40a34d046a3da8c89e5e77dc3
+    resource_class: medium
+  macos:
+    macos:
+      xcode: "26.4.1"
+    resource_class: m4pro.medium
+    environment:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+
+commands:
+  install-macos-go:
+    steps:
+      - run:
+          name: Install the Go toolchain
+          command: scripts/ci/install-macos-go.sh
+
+jobs:
+  pins:
+    executor: linux-go
+    steps:
+      - checkout
+      - run: scripts/check-actions-pinned.sh
+      - run:
+          name: Check CircleCI image and orb pins
+          command: cd helper && go run ../scripts/ci/check-circleci-pinned.go ../.circleci/config.yml
+      - run: make ci-scripts-test
+
+  helper-tests:
+    parameters:
+      platform:
+        type: enum
+        enum: [linux-go, macos]
+    executor: << parameters.platform >>
+    steps:
+      - checkout
+      - when:
+          condition:
+            equal: [macos, << parameters.platform >>]
+          steps:
+            - install-macos-go
+      - run: scripts/ci/install-helper-test-tools.sh
+      - run: make lint test
+
+  e2e-linux:
+    executor: linux-go
+    steps:
+      - checkout
+      - run: scripts/ci/install-helper-test-tools.sh
+      - run:
+          name: End-to-end suite
+          command: timeout 30m make e2e-test
+          no_output_timeout: 30m
+
+  e2e-macos:
+    executor: macos
+    steps:
+      - checkout
+      - install-macos-go
+      - run: scripts/ci/install-helper-test-tools.sh
+      - run:
+          name: Install gtimeout
+          # brew can exit non-zero over a post-install step on the runner image.
+          command: brew install coreutils || true; command -v gtimeout
+      - run:
+          name: End-to-end suite
+          command: gtimeout 30m make e2e-test
+          no_output_timeout: 30m
+
+  linux-386:
+    executor: linux-go
+    steps:
+      - checkout
+      - run: make ci-rpc-386-test
+
+  installer:
+    parameters:
+      platform:
+        type: enum
+        enum: [linux-go, macos]
+    executor: << parameters.platform >>
+    steps:
+      - checkout
+      - when:
+          condition:
+            equal: [macos, << parameters.platform >>]
+          steps:
+            - install-macos-go
+            - run: brew list --versions openssl@3 || brew install openssl@3
+      - run: scripts/ci/test-installer.sh
+
+  replay:
+    executor: macos
+    steps:
+      - checkout
+      - run:
+          name: Install gtimeout
+          # brew can exit non-zero over a post-install step on the runner image.
+          command: brew install coreutils || true; command -v gtimeout
+      - run:
+          name: Replay the recorded sessions
+          command: gtimeout 20m make ci-replay-test
+          no_output_timeout: 20m
+
+  relay:
+    executor: linux-node
+    steps:
+      - checkout
+      - run: make relay-test
+      - run: make downloads-test
+
+  signoff:
+    executor: linux-go
+    steps:
+      - checkout:
+          method: full
+      - run:
+          name: Check Signed-off-by
+          command: |
+            # GitLab triggers do not supply the merge request's target branch.
+            git fetch --no-tags origin "refs/heads/${DCO_BASE_BRANCH:-main}"
+            scripts/ci/check-dco.sh FETCH_HEAD HEAD
+
+  release-verify:
+    executor: linux-go
+    steps:
+      - checkout
+      - run:
+          name: Rebuild the release and compare
+          command: scripts/ci/verify-release.sh "$CIRCLE_TAG"
+
+workflows:
+  build-and-test:
+    jobs:
+      - pins
+      - helper-tests:
+          name: helper-tests-linux
+          platform: linux-go
+      - e2e-linux
+      - linux-386
+      - installer:
+          name: installer-linux
+          platform: linux-go
+      - relay
+      - signoff
+
+  # This configuration runs on the read-only copy on GitLab. GitHub Actions
+  # runs the macOS checks for every push, so here they wait for a person: the
+  # free plan covers about eleven full passes a month.
+  macos-on-demand:
+    jobs:
+      - approve-macos:
+          type: approval
+          filters: &macos-on-demand-filters pipeline.git.tag starts-with "v" or pipeline.git.branch != ""
+      - helper-tests:
+          name: helper-tests-macos
+          platform: macos
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
+      - e2e-macos:
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
+      - installer:
+          name: installer-macos
+          platform: macos
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
+      - replay:
+          requires: [approve-macos]
+          filters: *macos-on-demand-filters
+
+  # Rebuilds a published release from its tag and compares. Publishes nothing.
+  release-verify:
+    jobs:
+      - release-verify:
+          filters: pipeline.git.tag starts-with "v"

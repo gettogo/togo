@@ -2,9 +2,9 @@
 
 usage: fake_wget.py gnu|busybox LOGFILE [wget arguments]
 
-gnu takes -q, -S, -O FILE, --spider, --https-only and --max-redirect=N and,
+gnu takes -q, -S, -T SECONDS, -O FILE, --spider, --https-only and --max-redirect=N and,
 like GNU wget, follows redirects to any scheme (--https-only only matters in
-recursive mode). busybox takes -q, -S, -O FILE and --spider and rejects every
+recursive mode). busybox takes -q, -S, -T SECONDS, -O FILE and --spider and rejects every
 other option, as BusyBox wget does with GNU long options. Both print server
 responses with -S, one indented header per line, and exit 8 on an HTTP error
 and 4 on a network failure or a short body.
@@ -39,6 +39,8 @@ def main():
             show = True
         elif a == "-q":
             pass
+        elif a == "-T":
+            next(it)
         elif a == "--spider":
             spider = True
         elif flavor == "gnu" and a == "--https-only":
@@ -82,4 +84,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # shown with a failed case, next to the arguments
+        with open(sys.argv[2], "a") as f:
+            f.write("stand-in failed: %r\n" % (e,))
+        raise

@@ -123,7 +123,9 @@ func TestPasteTextMissingSession(t *testing.T) {
 func TestPaneCommand(t *testing.T) {
 	c := tmuxtest.New(t)
 	ctx := context.Background()
-	if err := c.NewSession(ctx, tmux.NewSessionOpts{Name: "s_abcdefghij", Command: []string{"/bin/cat"}}); err != nil {
+	// With one argument tmux starts the default shell with -c. Give cat
+	// an operand so tmux executes it directly and reports cat on Linux.
+	if err := c.NewSession(ctx, tmux.NewSessionOpts{Name: "s_abcdefghij", Command: []string{"/bin/cat", "-"}}); err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
 	waitFor(t, func() bool { cmd, _ := c.PaneCommand(ctx, "=s_abcdefghij:"); return cmd == "cat" })
