@@ -161,7 +161,7 @@ workflows:
     jobs:
       - approve-macos:
           type: approval
-          filters: &macos-on-demand-filters pipeline.git.tag == "" and pipeline.git.branch != ""
+          filters: &macos-on-demand-filters pipeline.git.tag starts-with "v" or pipeline.git.branch != ""
       - helper-tests:
           name: helper-tests-macos
           platform: macos

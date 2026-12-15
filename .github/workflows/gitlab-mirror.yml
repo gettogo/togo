@@ -1,13 +1,22 @@
 # Keeps the read-only copy on GitLab (gitlab.com/gettogo/togo) at the same main and release tags.
 #
-# Secret: GITLAB_MIRROR_KEY, the private half of a deploy key that can push to that project only.
+# The job always runs main's own code and pushes main and every release tag, so a run that was
+# skipped or replaced in the queue is made good by the next one. It never runs for a tag itself: a
+# tag's commit would bring its own version of this file and the script, with the key in reach. A
+# release tag starts "Verify release", and the end of that run starts this one, from main.
+#
+# Secret: GITLAB_MIRROR_KEY in the environment gitlab-mirror, which only main may use. It is the
+# private half of a deploy key that can push to that one project.
 name: GitLab copy
 
 on:
   push:
     branches: [main]
-    tags:
-      - "v*"
+  workflow_run:
+    workflows: ["Verify release (reproducible build)"]
+    types: [completed]
+  schedule:
+    - cron: "41 6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,17 +28,20 @@ concurrency:
 
 jobs:
   push:
-    name: Push main or the tag to GitLab
-    if: github.repository == 'gettogo/togo'
+    name: Push main and release tags to GitLab
+    if: github.repository == 'gettogo/togo' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: gitlab-mirror
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: main
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - name: Push
         env:
           GITLAB_MIRROR_KEY: ${{ secrets.GITLAB_MIRROR_KEY }}
-        run: scripts/ci/push-gitlab-mirror.sh "$GITHUB_REF"
+        run: scripts/ci/push-gitlab-mirror.sh

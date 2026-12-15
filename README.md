@@ -157,6 +157,8 @@ GOBIN="$HOME/.togo/bin" go install github.com/gettogo/togo/helper/cmd/togo@lates
 ~/.togo/bin/togo service install
 ```
 
+This builds the newest commit on `main`, which can be ahead of the latest release.
+
 Add `~/.togo/bin` to your `PATH` to use plain `togo` at the desk.
 
 The helper is one binary for macOS and Linux, arm64 and amd64. [Release downloads](https://github.com/gettogo/togo/releases/latest) include checksums and a minisign signature. The same files are served from `releases.togoapp.dev`, which the installer and `togo update` try first. See [Verifying a release](SECURITY.md#verifying-a-release).
