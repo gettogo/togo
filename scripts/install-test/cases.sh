@@ -430,7 +430,7 @@ case_refuses_unknown_arch() {
   for pair in "Linux riscv64" "FreeBSD amd64" "Darwin i386"; do
     fake uname "case \$1 in -s) echo ${pair% *} ;; -m) echo ${pair#* } ;; esac"
     run_install -- --version v1.0.0 --dir "$C/dir"
-    expect_refused "There is no prebuilt togo for $pair. See https://gitlab.com/gettogo/togo#build-from-source."
+    expect_refused "There is no prebuilt togo for $pair. To build it from source, see https://togoapp.dev/docs/install-helper/."
   done
   expect_no_requests
 }

@@ -17,12 +17,12 @@
   <a href="https://togoapp.dev/docs/">Docs</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#contributing">Contribute</a> ·
-  <a href="https://togoapp.dev">Website</a> ·
-  <a href="https://gitlab.com/gettogo/togo">Source</a>
+  <a href="https://togoapp.dev">Website</a>
 </p>
 
 <p align="center">
-  <a href="https://releases.togoapp.dev/latest">Latest helper version</a>
+  <a href="https://github.com/gettogo/togo/releases/latest"><img src="https://img.shields.io/github/v/release/gettogo/togo" alt="Latest helper release"></a>
+  <a href="https://github.com/gettogo/togo/actions/workflows/ci.yml"><img src="https://github.com/gettogo/togo/actions/workflows/ci.yml/badge.svg?branch=main" alt="Build and test"></a>
 </p>
 
 <p align="center">
@@ -144,34 +144,22 @@ The installer checks the release's signature and checksum before writing anythin
 With Homebrew:
 
 ```sh
-brew tap gettogo/tap https://gitlab.com/gettogo/homebrew-tap.git
 brew install gettogo/tap/togo
 togo service install
 ```
 
-If you already tapped `gettogo/tap` from GitHub, change its remote before upgrading.
-
-```sh
-git -C "$(brew --repository gettogo/tap)" remote set-url origin https://gitlab.com/gettogo/homebrew-tap.git
-brew update
-```
-
-Updates come through `brew upgrade gettogo/tap/togo`. If your helper predates the release mirror and was installed with the script, run the site installer again to update it.
+Updates come through `brew upgrade togo`.
 
 From source, with Go 1.26 or newer:
 
 ```sh
-git clone https://gitlab.com/gettogo/togo.git
-cd togo
-make build
-mkdir -p "$HOME/.togo/bin"
-install -m 755 helper/bin/togo "$HOME/.togo/bin/togo"
-"$HOME/.togo/bin/togo" service install
+GOBIN="$HOME/.togo/bin" go install github.com/gettogo/togo/helper/cmd/togo@latest
+~/.togo/bin/togo service install
 ```
 
 Add `~/.togo/bin` to your `PATH` to use plain `togo` at the desk.
 
-The helper is one binary for macOS and Linux, arm64 and amd64. The release mirror serves the archives, checksums and minisign signature. [Verifying a release](SECURITY.md#verifying-a-release) lists the download paths.
+The helper is one binary for macOS and Linux, arm64 and amd64. [Release downloads](https://github.com/gettogo/togo/releases/latest) include checksums and a minisign signature. The same files are served from `releases.togoapp.dev`, which the installer and `togo update` try first. See [Verifying a release](SECURITY.md#verifying-a-release).
 
 To install without the background service:
 
@@ -236,13 +224,15 @@ Any other CLI agent works in the terminal view. A screen watcher can surface num
 ## Roadmap
 
 <p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset=".github/assets/roadmap-mobile.webp">
-    <img src=".github/assets/roadmap.webp" alt="Planned: Herdr support, Tern Surface Protocol and task worktrees. Exploring: a native pull request workflow with batched review feedback, and cross-agent handoff. Bug fixes and harness updates continue with each release." width="100%">
-  </picture>
+  <a href="https://github.com/gettogo/togo/discussions/1">
+    <picture>
+      <source media="(max-width: 600px)" srcset=".github/assets/roadmap-mobile.webp">
+      <img src=".github/assets/roadmap.webp" alt="Planned: Herdr support, Tern Surface Protocol and task worktrees. Exploring: a native pull request workflow with batched review feedback, and cross-agent handoff. Bug fixes and harness updates continue with each release." width="100%">
+    </picture>
+  </a>
 </p>
 
-Planned features have no release dates yet. For questions or proposals about the roadmap, [open an issue](https://gitlab.com/gettogo/togo/-/issues/new?issuable_template=Idea).
+Follow the [roadmap discussion](https://github.com/gettogo/togo/discussions/1) for scope and updates. Planned features have no release dates yet.
 
 ## Contributing
 
@@ -250,17 +240,19 @@ Togo is free and open source across the app, helper and relay. You can work on t
 
 | Help with | Where to start |
 |---|---|
-| Make a first contribution | Look for a `good first issue` in the [issue tracker](https://gitlab.com/gettogo/togo/-/issues). |
-| Build a planned feature | See the [roadmap](#roadmap) and start with an issue to agree on scope. |
-| Test your agent | [Report an agent issue](https://gitlab.com/gettogo/togo/-/issues/new?issuable_template=Agent%20support) with its version and what Togo missed. |
-| Report a bug | [Open a bug report](https://gitlab.com/gettogo/togo/-/issues/new?issuable_template=Bug%20report) with steps to reproduce and the app/helper versions. |
+| Make a first contribution | [Add custom SSH port support to the diagnostics (#3)](https://github.com/gettogo/togo/issues/3), a Go-only `good first issue`. |
+| Build a planned feature | The [Herdr backend prototype (#4)](https://github.com/gettogo/togo/issues/4) and [Tern Surface Protocol prototype (#5)](https://github.com/gettogo/togo/issues/5) are open for help. Discuss a smaller piece in the issue before starting. |
+| Test your agent | [Report an agent issue](https://github.com/gettogo/togo/issues/new?template=adapter.yml) with its version and what Togo missed. |
+| Report a bug | [Open a bug report](https://github.com/gettogo/togo/issues/new?template=bug.yml) with steps to reproduce and the app/helper versions. |
 | Improve agent support | Explore the [adapters](helper/internal/harness/adapters): YAML definitions and Go mappers for messages, tools, status and controls. |
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and review requirements. Sign off commits with `git commit -s`.
 
-For setup help, [ask a question](https://gitlab.com/gettogo/togo/-/issues/new?issuable_template=Question). You can also [suggest an idea](https://gitlab.com/gettogo/togo/-/issues/new?issuable_template=Idea). Remove private details before posting. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Introduce yourself in the [welcome discussion](https://github.com/gettogo/togo/discussions/2), ask setup questions in [Q&A](https://github.com/gettogo/togo/discussions/categories/q-a), or suggest a workflow in [Ideas](https://github.com/gettogo/togo/discussions/categories/ideas). Remove private details from anything you share publicly; vulnerabilities go through [SECURITY.md](SECURITY.md).
 
-If you find Togo useful, you can [star it on GitLab](https://gitlab.com/gettogo/togo).
+A read-only copy of this repository is kept on [GitLab](https://gitlab.com/gettogo/togo). Issues, discussions and pull requests belong here on GitHub.
+
+If you find Togo useful, a star is a welcome way to support the project.
 
 ## How it works
 

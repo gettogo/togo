@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Report vulnerabilities privately to security@togoapp.dev. See SECURITY.md.
+      value: Security problems go to a private advisory, not here. See SECURITY.md.
   - type: dropdown
     id: part
     attributes:

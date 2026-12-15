@@ -58,7 +58,7 @@ This document describes what Togo protects, from whom, how, and where it stops. 
 ### Releases
 
 - `SHA256SUMS` is signed with minisign. The trusted comment names the version, so a valid older file cannot stand in for a newer release. The install script (`scripts/install.sh`) and `togo update` pin the public key, check the signature and the hash, and write nothing to the install directory if either fails. On macOS the binary is also signed with a Developer ID and notarized.
-- Helper releases are published at `releases.togoapp.dev` (`downloads/`). The installer and `togo update` still check GitHub Releases as a legacy fallback. They choose the newest version either host reports, try the mirror first for downloads and take all files for a release from the same host. GitHub may be unavailable. Verification uses the pinned release key on either host.
+- Releases are served from two hosts with the same files: `releases.togoapp.dev` (`downloads/`) and GitHub Releases. The install script and `togo update` ask both which release is the latest and take the newer answer, then download from the first and use the second when the first fails, taking all files of a release from one host. Neither host is trusted: a host that serves a changed file fails the signature or the hash, and the other is tried.
 
 ## Known limits
 

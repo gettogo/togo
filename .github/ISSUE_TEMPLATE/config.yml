@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/gettogo/togo/discussions
     about: Ask how something works or float an idea before filing an issue.
   - name: Report a vulnerability
-    url: https://gitlab.com/gettogo/togo/-/blob/main/SECURITY.md
+    url: https://github.com/gettogo/togo/security/advisories/new
     about: Report security problems privately.

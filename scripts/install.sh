@@ -179,7 +179,7 @@ main() {
     arch=arm64 # an x86_64 shell under Rosetta on Apple silicon
   fi
   if [ -z "$os" ] || [ -z "$arch" ]; then
-    refuse "There is no prebuilt togo for $os_name $arch_name. See https://gitlab.com/gettogo/togo#build-from-source."
+    refuse "There is no prebuilt togo for $os_name $arch_name. To build it from source, see https://togoapp.dev/docs/install-helper/."
   fi
 
   # Tools.
