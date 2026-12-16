@@ -40,6 +40,9 @@ func NewID() string {
 // program and starts argv in its place (session.Service.RelaunchWith).
 // Here the pane's program runs again and the input line is empty.
 func (r *Rig) relaunch(_ context.Context, _ string, argv []string) error {
+	if f := r.Opt.BeforeRelaunch; f != nil {
+		f()
+	}
 	r.mu.Lock()
 	err := r.RelaunchErr
 	r.RelaunchErr = nil

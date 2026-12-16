@@ -166,6 +166,9 @@ func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item,
 	if conv != e.main && e.children[conv] == nil {
 		return nil, nil
 	}
+	if conv == e.main {
+		e.progress = harness.SourceProgress{Conversation: conv, Native: m.ID}
+	}
 	parent := e.parent(conv)
 	at := ms(m.Time.Created).UTC()
 	p := e.pastOf(conv)

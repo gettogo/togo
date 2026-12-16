@@ -67,6 +67,9 @@ func (s *sess) restoreLocked(ctx context.Context, mapper string, rec harness.Rec
 		s.publishLocked(items, ops)
 		s.afterRecordLocked()
 	}
+	if rec.File != "" {
+		s.mappedLocked(rec)
+	}
 	s.warnPlanLocked(m)
 	s.restoring = false
 	// The agent's files read again: a turn left open by an exit the hub

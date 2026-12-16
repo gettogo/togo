@@ -147,6 +147,18 @@ type Mapper interface {
 	State() map[string]string
 }
 
+// SourceProgress is the native record a mapper most recently processed
+// in its top-level conversation. It can lag behind the actual source.
+type SourceProgress struct {
+	Conversation, Native, Item string
+}
+
+// ProgressReader exposes IDs the mapper already decoded, without
+// consulting the agent, reading files or re-parsing any record.
+type ProgressReader interface {
+	SourceProgress() SourceProgress
+}
+
 // IdleCloser is a mapper whose harness writes no turn end (Aider's chat
 // history has none): when the session goes idle, by the pane or the other
 // mappers, the engine asks it for the items that close the open turn.
