@@ -5,7 +5,7 @@ public struct WorkspaceConversation: Codable, Sendable {
     public let updatedAt: WireDate
     public let actions: [String]
     public let status: HarnessStatus?
-    public let sessionId, activeRunId, latestMessageId, readThroughId: String?
+    public let sessionId, activeRunId, latestMessageId, readThroughId, supersededBy: String?
 }
 
 public struct WorkspaceDraft: Codable, Sendable {
@@ -124,9 +124,14 @@ public struct WorkspaceReceipt: Codable, Sendable {
     }
     public let state: State
     public let conversationId, generation, reason, currentRev, runId, requestId, messageId, draftId: String?
-    public let originalCommandId, resolutionCommandId, resolution, holdReason, blockingRequestId: String?
+    public let originalCommandId, resolutionCommandId, resolution, holdReason, blockingRequestId, supersededBy: String?
 
     var valid: Bool {
+        if reason == "conversation_merged" || supersededBy != nil {
+            guard state == .refused, reason == "conversation_merged",
+                  let supersededBy, !supersededBy.isEmpty, conversationId?.isEmpty == false,
+                  supersededBy != conversationId else { return false }
+        }
         if state == .uncertain || state == .refused, reason?.isEmpty != false { return false }
         if (resolution == nil) != (resolutionCommandId == nil) { return false }
         if let resolution, !["arrived", "send_again"].contains(resolution) { return false }
