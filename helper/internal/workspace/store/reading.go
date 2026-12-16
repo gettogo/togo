@@ -144,6 +144,9 @@ func (r Reading) check() error {
 		if u.RunNative == "" || u.Native == "" || !slices.Contains([]string{"open", "answered", "expired", "cancelled"}, u.State) {
 			return invalid("request update needs a run, a native ID and a known state")
 		}
+		if u.MovedFrom != "" && (u.State != "open" || u.MovedFrom == u.RunNative) {
+			return invalid("only an open request moves, and to another run")
+		}
 		if u.State == "open" && !slices.Contains(responseModes, u.ResponseMode) {
 			return invalid("an open request needs a known response mode")
 		}
@@ -218,11 +221,16 @@ func runsInOrder(runs []RunUpdate) []RunUpdate {
 	return out
 }
 
-// requestsInOrder puts openings first, then answers, then other closures,
+// requestsInOrder puts moves first, then openings, then answers, then
+// other closures,
 // so a request opened and closed in one reading ends the same way
 // whatever order they were listed in.
 func requestsInOrder(requests []RequestUpdate) []RequestUpdate {
 	rank := func(u RequestUpdate) int {
+		switch {
+		case u.MovedFrom != "":
+			return -1
+		}
 		switch u.State {
 		case "open":
 			return 0

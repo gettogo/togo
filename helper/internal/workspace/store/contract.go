@@ -53,6 +53,10 @@ type RequestUpdate struct {
 	// closure appears in the reading's source.
 	State, ChoiceID string
 	Position        int64
+	// MovedFrom names the run an open request belonged to before, when it
+	// is still the same question to the person, so it keeps its id. It
+	// must come no later than the reading that ends that run.
+	MovedFrom string
 }
 
 // The values sources may report for enumerated fields, as the stream

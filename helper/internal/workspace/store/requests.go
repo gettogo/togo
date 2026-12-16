@@ -11,6 +11,9 @@ func (tx *wtx) requestByNative(conversation, generation, runNative, native strin
 	if err != nil {
 		return "", err
 	}
+	if to, ok := tx.movedTo[run+"\x00"+native]; ok {
+		run = to
+	}
 	var id string
 	err = tx.row(`SELECT id FROM request WHERE run = ? AND native = ?`, run, native).Scan(&id)
 	return id, notFound(err)
@@ -27,6 +30,9 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if err != nil {
 		return err
 	}
+	if to, ok := tx.movedTo[run+"\x00"+u.Native]; ok && u.MovedFrom == "" {
+		run = to
+	}
 	var runEnded int64
 	if err := tx.row(`SELECT ended_at FROM run WHERE id = ?`, run).Scan(&runEnded); err != nil {
 		return err
@@ -38,6 +44,12 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	choices, err := encodeJSON(u.Choices)
 	if err != nil {
 		return err
+	}
+	if u.MovedFrom != "" {
+		moved, err := tx.moveRequest(r, generation, run, u)
+		if err != nil || moved {
+			return err
+		}
 	}
 	var id, state, question, oldAction, oldChoices, mode, expires string
 	err = tx.row(`SELECT id, state, question, action, choices, mode, expires FROM request WHERE run = ? AND native = ?`, run, u.Native).
@@ -256,4 +268,68 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 		tx.touch(kindMessage, id)
 	}
 	return err
+}
+
+// moveRequest moves a request that is still open from the run it was
+// asked in to another run of the conversation, keeping its id. Its
+// revision changes, so an answer to the old revision is a conflict; an
+// answer not yet sent is withdrawn as changed, and one already sent
+// follows it, still proven only by this request and its choice. It
+// reports false when there is nothing open to move.
+func (tx *wtx) moveRequest(r Reading, generation, run string, u RequestUpdate) (bool, error) {
+	from, err := tx.runID(r.ConversationID, generation, u.MovedFrom)
+	if err == ErrNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var id string
+	err = tx.row(`SELECT id FROM request WHERE run = ? AND native = ? AND state IN `+pendingRequest, from, u.Native).Scan(&id)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var taken bool
+	if err := tx.row(`SELECT EXISTS(SELECT 1 FROM request WHERE run = ? AND native = ?)`, run, u.Native).Scan(&taken); err != nil || taken {
+		return false, err
+	}
+	if _, err := tx.exec(`UPDATE request SET run = ?, rev = rev + 1 WHERE id = ?`, run, id); err != nil {
+		return false, err
+	}
+	if tx.movedTo == nil {
+		tx.movedTo = map[string]string{}
+	}
+	tx.movedTo[from+"\x00"+u.Native] = run
+	step("move.request")
+	queued, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'queued'`, id)
+	if err != nil {
+		return false, err
+	}
+	for _, eid := range queued {
+		if err := tx.withdrawEffect(eid, reasonRequestChanged); err != nil {
+			return false, err
+		}
+	}
+	commands, err := tx.strings(`SELECT command FROM effect WHERE kind = 'answer' AND request = ? AND state IN ('claimed', 'uncertain')`, id)
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.exec(`UPDATE effect SET run = ? WHERE kind = 'answer' AND request = ? AND state IN ('claimed', 'uncertain')`, run, id); err != nil {
+		return false, err
+	}
+	for _, c := range commands {
+		if _, err := tx.exec(`UPDATE command SET run = ?, rev = rev + 1 WHERE id = ?`, run, c); err != nil {
+			return false, err
+		}
+		tx.touch(kindReceipt, c)
+	}
+	if err := tx.requestChanged(id); err != nil {
+		return false, err
+	}
+	// The question itself may have changed in the same update.
+	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Question: u.Question,
+		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, State: "open"})
 }

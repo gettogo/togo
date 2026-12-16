@@ -28,6 +28,11 @@ var readingParts = []part{
 		r.Requests = append(r.Requests, RequestUpdate{RunNative: "u1", Native: "q2", Question: "Two?", ResponseMode: "live",
 			State: "open", Action: actionFor(), Choices: choicesFor()})
 	}},
+	{"q1 moves to a run of its own", func(r *Reading, _ int64) {
+		r.Runs = append(r.Runs, RunUpdate{Native: "q1-run", Phase: "waiting", StartedAt: time2})
+		r.Requests = append(r.Requests, RequestUpdate{RunNative: "q1-run", MovedFrom: "u1", Native: "q1", Question: "Run the tests?",
+			ResponseMode: "live", State: "open", Action: actionFor(), Choices: choicesFor()})
+	}},
 	{"q1 changes", func(r *Reading, _ int64) {
 		r.Requests = append(r.Requests, RequestUpdate{RunNative: "u1", Native: "q1", Question: "Changed?", ResponseMode: "live",
 			State: "open", Action: actionFor(), Choices: choicesFor()})

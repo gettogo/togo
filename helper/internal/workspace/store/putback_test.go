@@ -48,6 +48,10 @@ func TestAFilePutBackFromBeforeAnyKindOfCommitGetsANewEpoch(t *testing.T) {
 			must[Receipt](t)(e.s.Accept(ctx, "phone", "k2", Resolve{ConversationID: "c1", Generation: "g1",
 				OriginalCommandID: "k1", ReceiptRev: r.Rev, Decision: "send_again"}))
 		}},
+		{"request moved", func(t *testing.T, e env) {
+			q := openRequest(t, e.f, "q1")
+			answer(t, e.s, "a1", q, "once")
+		}, func(t *testing.T, e env) { e.f.read(t, 1, moveQ1(e.f)) }},
 		{"a message read", nil, func(t *testing.T, e env) {
 			e.f.read(t, 1, Reading{Messages: []SourceMessage{{Key: "m", Author: "agent", State: "complete", Body: "hi"}}})
 		}},
