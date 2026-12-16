@@ -308,3 +308,5 @@ In 1925, Togo led Leonhard Seppala's sled-dog team on the serum run to Nome, cov
 ## Licence
 
 The app and Swift packages are **GPLv3 with an app store permission**: [LICENSE](LICENSE). The [helper](helper/LICENSE), [relay](relay/LICENSE) and [protocol](protocol/LICENSE) are **MIT**. Product names and logos belong to their respective owners.
+
+Helper release archives include `THIRD_PARTY_NOTICES` with the licences for Go and the dependencies linked into that build. The standalone installer and `togo update` install only the binary.

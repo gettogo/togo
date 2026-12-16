@@ -198,7 +198,10 @@ type ApprovalBody struct {
 // QuestionBody is one or more questions the agent asked, each with
 // labelled options. It is answered with the "answer" action.
 type QuestionBody struct {
-	Questions []Question `json:"questions"`
+	// UnrecordedTime means the mapper supplied a display time that
+	// changes on replay. Only the item id identifies this ask then.
+	UnrecordedTime bool       `json:"-"`
+	Questions      []Question `json:"questions"`
 	// Answered holds the chosen option ids or text per question id once the
 	// questions were answered, from the phone or the desk.
 	Answered map[string][]string `json:"answered,omitempty"`

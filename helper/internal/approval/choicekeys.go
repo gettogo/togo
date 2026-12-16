@@ -45,21 +45,6 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 		return &AskError{"The terminal is busy with another answer or prompt; nothing was typed. Try again"}
 	}
 	defer release()
-	if open != nil && !open() {
-		return &AskError{"The question was already answered"}
-	}
-	// Only the request of the prompt on screen now is the phone's to
-	// settle; a form waits for omp's record after the pane is given back,
-	// and what the watcher opens meanwhile is not touched.
-	req := s.screenRequestFor(held, sessionID)
-	defer func() {
-		if err == nil && req != "" {
-			s.ClosePhone(req)
-		}
-	}()
-	sent, lost := false, false
-	defer func() { err = doubtAfterKeys(err, sent, lost) }()
-	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent, lost: &lost}
 	for _, a := range answers {
 		if a.Text != "" {
 			// Free text goes out by keys nowhere: no selection list or form
@@ -68,16 +53,25 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 			return &AskError{textNotRecorded}
 		}
 	}
-	if d.form() {
-		fd, err := s.answerForm(held, sessionID, answers, &sent, &lost)
-		if err != nil {
-			return err
+	return s.driveQuestion(held, sessionID, func(sent, lost *bool) error {
+		if open != nil && !open() {
+			return &AskError{"The question was already answered"}
 		}
-		// Waiting for omp to take the answer sends no key: the pane is
-		// given back first.
-		release()
-		return fd.formGone(open)
-	}
+		d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost}
+		if d.form() {
+			fd, err := s.answerForm(held, sessionID, answers, sent, lost)
+			if err != nil {
+				return err
+			}
+			// Waiting for omp to take the answer sends no key.
+			release()
+			return fd.formGone(open)
+		}
+		return d.answerAll(answers)
+	})
+}
+
+func (d choiceDriver) answerAll(answers []AskAnswer) error {
 	for _, a := range answers {
 		if a.Keep {
 			return &AskError{"Answer every question"}

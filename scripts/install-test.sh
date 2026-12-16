@@ -156,8 +156,16 @@ make_release() {
   mkdir -p "$d"
   for t in "${TARGETS[@]}"; do
     bin="$(fake_build "$1" "$t")"
-    "$W/tools/togo-release" archive --version "$1" --target "$t" --binary "$bin" \
-      --license "$repo/LICENSE" --out "$d" --module-dir "$repo/helper" >/dev/null
+    if [ "$1" = v0.9.0 ]; then
+      # Published releases before the notices file contain only these two members.
+      mkdir -p "$W/old"
+      cp "$repo/helper/LICENSE" "$W/old/LICENSE"
+      cp "$bin" "$W/old/togo"
+      tar -czf "$d/togo_0.9.0_${t%/*}_${t#*/}.tar.gz" -C "$W/old" LICENSE togo
+    else
+      "$W/tools/togo-release" archive --version "$1" --target "$t" --binary "$bin" \
+        --license "$repo/LICENSE" --out "$d" --module-dir "$repo/helper" >/dev/null
+    fi
   done
   cp "$repo/scripts/install.sh" "$d/install.sh"
   "$W/tools/togo-release" sums "$d" >/dev/null
@@ -169,6 +177,15 @@ gen_key other
 make_release v1.0.0 trusted
 make_release v0.9.0 trusted
 TEST_KEY="$(cat "$W/keys/trusted.b64")"
+
+# Exercise both archive layouts. The installer itself needs only the binary.
+for t in "${TARGETS[@]}"; do
+  tar -tzf "$W/rel/v1.0.0/togo_1.0.0_${t%/*}_${t#*/}.tar.gz" | grep -qx THIRD_PARTY_NOTICES ||
+    die "v1.0.0 $t lacks notices"
+  if tar -tzf "$W/rel/v0.9.0/togo_0.9.0_${t%/*}_${t#*/}.tar.gz" | grep -qx THIRD_PARTY_NOTICES; then
+    die "v0.9.0 $t must use the old archive layout"
+  fi
+done
 
 # The fixtures must verify with the Go verifier the release tools use.
 TOGO_RELEASE_TEST=1 "$W/tools/togo-release" verify --version v1.0.0 --pub "$W/keys/trusted.pub" "$W/rel/v1.0.0" >/dev/null ||

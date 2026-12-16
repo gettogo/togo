@@ -303,7 +303,7 @@ func (s *session) message(e map[string]any, parent string, at time.Time) ([]harn
 	case "user":
 		return s.user(id, parent, text(m["content"]), at)
 	case "assistant":
-		return s.assistant(id, parent, m, at)
+		return s.assistantEntry(e, m, parent, at)
 	case "toolResult":
 		return s.toolResult(m, at)
 	case "bashExecution":

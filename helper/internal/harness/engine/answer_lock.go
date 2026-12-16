@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/panelock"
 )
@@ -38,8 +39,8 @@ type sentAnswer struct {
 	era   answerEra
 	// doubt is set for keys that may have gone out and were not seen
 	// taken: it holds a second answer back until the question closes or
-	// is asked anew, however long that takes. It is not kept over a
-	// restart of the helper.
+	// is asked anew, however long that takes. The approval store
+	// also keeps a digest across helper restarts.
 	doubt bool
 }
 
@@ -99,6 +100,23 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	print := ""
 	if found {
 		print = printOf(it)
+	}
+	if found && it.Question != nil && len(it.Question.Answered) == 0 {
+		key := questionIdentity(it)
+		if e.questionInDoubt(s.id, key) {
+			return harness.ActionResult{Result: harness.ResultFailed, Reason: harness.ReasonDoubt,
+				Message: "An earlier answer may have reached this question. Check the terminal"}, nil
+		}
+		ctx = approval.ForQuestion(ctx, key, func() bool {
+			if e.answerEra(s) != era {
+				return false
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			current, ok := e.log.Get(s.id, req.Target)
+			return ok && !s.answering[req.Target] && current.Question != nil &&
+				len(current.Question.Answered) == 0 && printOf(current) == print
+		})
 	}
 	if e.answeredHereAs(s, req.Target, print) || found && it.Question != nil && len(it.Question.Answered) > 0 {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",

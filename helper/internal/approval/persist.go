@@ -36,7 +36,9 @@ import (
 // agent's hook named for it. Not kept: the screen snippet (read again
 // from the screen), sign-in steps (read again
 // as new requests, answered in the app), asks (their caller's connection
-// ends with the helper) and anything the phone typed.
+// ends with the helper) and anything the phone typed. For question
+// dialogs keep only the session, when typing began and a digest of
+// its item id and recorded time, until the agent records its answer or exits.
 //
 // Set and cleared: written whenever the open set changes (open, adopt,
 // extend, close); an approval leaves the file when it is answered by the
@@ -55,8 +57,9 @@ const (
 )
 
 type persisted struct {
-	V         int         `json:"v"`
-	Approvals []persistOf `json:"approvals"`
+	V         int            `json:"v"`
+	Approvals []persistOf    `json:"approvals"`
+	Questions []questionMark `json:"questions,omitempty"`
 }
 
 type persistOf struct {
@@ -101,7 +104,7 @@ func (s *Store) keptLocked() ([]byte, bool) {
 	if s.cfg.Path == "" {
 		return nil, false
 	}
-	out := persisted{V: persistVersion, Approvals: []persistOf{}}
+	out := persisted{V: persistVersion, Approvals: []persistOf{}, Questions: s.marks}
 	for _, e := range s.entries {
 		if !keepable(e) || len(out.Approvals) == persistMax {
 			continue
@@ -112,7 +115,7 @@ func (s *Store) keptLocked() ([]byte, bool) {
 			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
 	}
 	var b []byte
-	if len(out.Approvals) > 0 {
+	if len(out.Approvals) > 0 || len(out.Questions) > 0 {
 		var err error
 		if b, err = json.Marshal(out); err != nil {
 			s.logf("approval: the open requests could not be kept for a restart: %v", err)
@@ -174,6 +177,14 @@ func (s *Store) load() []persistOf {
 	if dec.Decode(&in) != nil || in.V != persistVersion {
 		s.logf("approval: ignoring an unreadable or newer file of open requests")
 		return nil
+	}
+	// load runs once, before the store is published. A question may
+	// still be open long after the screen approval has expired.
+	for _, m := range in.Questions {
+		if m.Session != "" && len(m.Digest) == 64 && len(s.marks) < persistMax {
+			m.restored = true
+			s.marks = append(s.marks, m)
+		}
 	}
 	now := s.cfg.Clock()
 	var out []persistOf

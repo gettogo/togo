@@ -2,6 +2,7 @@ package hookstyle
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 )
@@ -9,6 +10,7 @@ import (
 // mark is where a Mapper's running count and its reads of the harness's
 // own log stand (harness.ReplayMarker).
 type mark struct {
+	Started int64  `json:"t,omitempty"`
 	N       int    `json:"n"`
 	Session string `json:"s,omitempty"`
 	From    int64  `json:"o,omitempty"`
@@ -20,7 +22,11 @@ var _ harness.ReplayMarker = (*Mapper)(nil)
 func (m *Mapper) ReplayMark() json.RawMessage {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	b, _ := json.Marshal(mark{N: m.n, Session: m.replySession, From: m.replyFrom})
+	p := mark{N: m.n, Session: m.replySession, From: m.replyFrom}
+	if m.turn != "" {
+		p.Started = m.started.UnixNano()
+	}
+	b, _ := json.Marshal(p)
 	return b
 }
 
@@ -39,6 +45,16 @@ func (m *Mapper) Replaying(pre, post json.RawMessage) {
 	if post != nil && json.Unmarshal(post, &q) == nil {
 		m.upTo = &q
 	}
+}
+
+// The hook store can cut off the start of a turn. A PreToolUse with
+// no native call id (Droid) takes its id from that start and the running
+// count. Recover both so a pending question keeps its identity.
+func (m *Mapper) turnStart(at time.Time) time.Time {
+	if m.upTo != nil && m.upTo.Started != 0 {
+		return time.Unix(0, m.upTo.Started).UTC()
+	}
+	return at
 }
 
 // settle puts the mapper where a replayed record left it. Callers hold

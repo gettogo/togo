@@ -27,6 +27,7 @@ class Togo < Formula
 
   def install
     bin.install "togo"
+    prefix.install "THIRD_PARTY_NOTICES" if File.file?("THIRD_PARTY_NOTICES")
   end
 
   def caveats

@@ -51,9 +51,11 @@ type sessionState struct {
 	described        bool
 	describing       bool
 	describedVersion string
-	// listed: Togo manages the session (Options.Sessions); loadingSaid:
-	// its recorded conversations were said to be loading.
-	listed, loadingSaid bool
+	// listed: Togo manages the session (Options.Sessions); recordKnown:
+	// what the record had online in it was taken in (knowRecorded), and
+	// online is that list.
+	listed, recordKnown bool
+	online              []store.Online
 }
 
 func (t *Terminal) run(ctx context.Context) {
@@ -168,6 +170,10 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		t.logLost()
 		if read || len(evs) > 0 {
 			for _, s := range t.sessions {
+				// Listed with nothing handled yet, or not readable before;
+				// a move away from the record that is still owed.
+				t.knowRecorded(ctx, s)
+				t.leaveOwed(ctx, s)
 				if s.dirty {
 					t.reconcile(ctx, host, s)
 				}
@@ -203,6 +209,19 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 }
 
 func (t *Terminal) handle(ctx context.Context, host string, ev event) {
+	// What the record had online in the session is known before anything
+	// of it is handled; one that cannot be read yet is settled once it can.
+	for _, id := range []string{ev.removed, ev.relaunched} {
+		if id != "" {
+			t.knowRecorded(ctx, t.sessionFor(id))
+		}
+	}
+	if ev.pub != nil {
+		t.knowRecorded(ctx, t.sessionFor(ev.pub.Session))
+	}
+	if ev.session != nil {
+		t.knowRecorded(ctx, t.sessionFor(ev.session.ID))
+	}
 	switch {
 	case ev.pub != nil:
 		t.published(ctx, host, *ev.pub, ev.lost)
@@ -215,16 +234,7 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 	case ev.removed != "":
 		s := t.sessionFor(ev.removed)
 		s.removed = true
-		for _, c := range t.convs {
-			if c.session == ev.removed {
-				c.endLoading()
-				c.historyOnly = false
-				c.closeOpen()
-				if c.availability != "ended" {
-					c.availability, c.dirty = "ended", true
-				}
-			}
-		}
+		t.removeConvs(ev.removed)
 	case ev.approvals:
 		if a := ev.opened; a != nil {
 			// Bounded: an approval only needs it until it closes.
@@ -329,11 +339,7 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	if !s.ended {
 		t.reidentify(ctx, s)
 	} else {
-		for _, c := range t.convs {
-			if c.session == s.id && c.historyOnly {
-				c.endLoading()
-			}
-		}
+		t.endConvs(s.id)
 	}
 	c := t.convs[s.current]
 	if c == nil {
@@ -411,7 +417,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 	}
 	if c.historyOnly {
 		// Recorded by an earlier process and not placed yet: only how far
-		// its history is read is said of it (loadingRecorded).
+		// its history is read is said of it (knowRecorded).
 		u = store.ConversationUpdate{}
 	}
 	if c.native != "" && !c.nameSent {

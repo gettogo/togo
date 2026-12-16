@@ -140,7 +140,11 @@ func build(ctx context.Context, c release.Config, stdout io.Writer) error {
 		}
 		sum := sha256.Sum256(data)
 		info.Binaries[t.String()] = hex.EncodeToString(sum[:])
-		archive, err := release.Archive(c, t, bin, license)
+		notices, err := release.Notices(ctx, c, t, bin)
+		if err != nil {
+			return err
+		}
+		archive, err := release.Archive(c, t, bin, license, notices)
 		if err != nil {
 			return err
 		}
@@ -154,7 +158,9 @@ func build(ctx context.Context, c release.Config, stdout io.Writer) error {
 	return nil
 }
 
-// runArchive packs an existing binary, for example one signed after the build.
+// runArchive packs an existing binary, for example one signed after the
+// build. The notices come from the binary's own build info, so the repack
+// carries the same THIRD_PARTY_NOTICES as the first build.
 func runArchive(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("archive", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -177,11 +183,17 @@ func runArchive(args []string, stdout, stderr io.Writer) int {
 		*license = filepath.Join(*moduleDir, "LICENSE")
 	}
 	c := release.Config{Version: *version, ModuleDir: *moduleDir, OutDir: *out}
-	if err := commitInfo(context.Background(), &c); err != nil {
+	ctx := context.Background()
+	if err := commitInfo(ctx, &c); err != nil {
 		fmt.Fprintf(stderr, "togo-release: %v\n", err)
 		return 1
 	}
-	path, err := release.Archive(c, release.Target{OS: osName, Arch: arch}, *binary, *license)
+	notices, err := release.Notices(ctx, c, release.Target{OS: osName, Arch: arch}, *binary)
+	if err != nil {
+		fmt.Fprintf(stderr, "togo-release: %v\n", err)
+		return 1
+	}
+	path, err := release.Archive(c, release.Target{OS: osName, Arch: arch}, *binary, *license, notices)
 	if err != nil {
 		fmt.Fprintf(stderr, "togo-release: %v\n", err)
 		return 1
