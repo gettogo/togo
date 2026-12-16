@@ -147,3 +147,35 @@ func TestHookStartupSiblingReaders(t *testing.T) {
 	bus.unsubscribe(key, replacement)
 	bus.unsubscribe(key, b)
 }
+
+// Neither reader need have subscribed yet when a pane respawns. On
+// failure, calls before and during the attempt are still one stream.
+func TestHookStartupAcrossRespawn(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		bus := NewBus()
+		key := busKey{"s", BusHook}
+		send := func(n string) { bus.Deliver("s", Payload{Kind: BusHook, Data: []byte(n)}) }
+		bus.Expect("s", BusHook, "hooks")
+		send("1")
+		bus.ExpectReplacement("s", BusHook, "hooks")
+		send("2")
+		if bus.FinishReplacement("s", replaced) != replaced {
+			t.Fatal("wrong decision to start a replacement")
+		}
+		send("3")
+		sub, batch := bus.subscribe(t.Context(), key, "hooks")
+		var got []string
+		for _, p := range batch {
+			got = append(got, string(p.Data))
+			bus.done(sub)
+		}
+		want := []string{"1", "2", "3"}
+		if replaced {
+			want = want[1:]
+		}
+		if !slices.Equal(got, want) || !bus.Drain("", 0) {
+			t.Fatalf("replaced=%v: got %v, want %v and an empty queue", replaced, got, want)
+		}
+		bus.unsubscribe(key, sub)
+	}
+}

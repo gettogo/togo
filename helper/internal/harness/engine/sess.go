@@ -256,7 +256,7 @@ func (s *sess) missionCaps() []string {
 func (s *sess) begin() {
 	if s.ad != nil {
 		s.once.Do(func() {
-			s.expectHookReaders()
+			s.declareHookReaders(source.Hooks.Expect)
 			go s.start()
 		})
 	}

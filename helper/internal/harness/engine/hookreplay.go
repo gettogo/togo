@@ -4,15 +4,14 @@ import (
 	"encoding/json"
 
 	"github.com/gettogo/togo/helper/internal/harness"
-	"github.com/gettogo/togo/helper/internal/harness/source"
 )
 
 // A hook can start the session. Count its readers before returning to
 // the hook command, even while the version gate is still running.
-func (s *sess) expectHookReaders() {
+func (s *sess) declareHookReaders(expect func(session, kind, name string)) {
 	for name, f := range s.ad.Feeds {
 		if f.Hook != nil || f.Statusline != nil {
-			source.Hooks.Expect(s.id, kindOf(f.Kinds), name)
+			expect(s.id, kindOf(f.Kinds), name)
 		}
 	}
 }

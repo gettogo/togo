@@ -40,10 +40,11 @@ type Payload struct {
 // Bus carries hook payloads from local.hook to the hook and statusline
 // feeds of the session they belong to.
 type Bus struct {
-	mu      sync.Mutex
-	idle    *sync.Cond // signalled when a queued payload is done or a feed leaves
-	backlog map[busKey]*pendingHooks
-	subs    map[busKey]map[*busSub]bool
+	mu        sync.Mutex
+	idle      *sync.Cond // signalled when a queued payload is done or a feed leaves
+	backlog   hookQueues
+	replacing hookQueues
+	subs      map[busKey]map[*busSub]bool
 	// OnDeliver, when set, is told the session of every delivery, so the
 	// engine can start serving a session the moment its agent speaks.
 	OnDeliver func(session string)
@@ -80,16 +81,22 @@ var Hooks = NewBus()
 
 // NewBus returns an empty bus.
 func NewBus() *Bus {
-	b := &Bus{backlog: map[busKey]*pendingHooks{}, subs: map[busKey]map[*busSub]bool{}}
+	b := &Bus{
+		backlog:   map[busKey]*pendingHooks{},
+		replacing: map[busKey]*pendingHooks{},
+		subs:      map[busKey]map[*busSub]bool{},
+	}
 	b.idle = sync.NewCond(&b.mu)
 	return b
 }
 
-func (b *Bus) pendingLocked(key busKey) *pendingHooks {
-	if b.backlog[key] == nil {
-		b.backlog[key] = new(pendingHooks)
+type hookQueues map[busKey]*pendingHooks
+
+func (queues hookQueues) pending(key busKey) *pendingHooks {
+	if queues[key] == nil {
+		queues[key] = new(pendingHooks)
 	}
-	return b.backlog[key]
+	return queues[key]
 }
 
 // Expect tells Drain a reader is starting. A stray hook for a session
@@ -98,11 +105,49 @@ func (b *Bus) Expect(session, kind, name string) {
 	key := busKey{session, kind}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	q := b.pendingLocked(key)
+	b.backlog.pending(key).expect(name)
+}
+
+// ExpectReplacement holds incoming calls while the pane is being
+// respawned. Earlier calls still belong to the original readers.
+func (b *Bus) ExpectReplacement(session, kind, name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.replacing.pending(busKey{session, kind}).expect(name)
+}
+
+func (q *pendingHooks) expect(name string) {
 	if q.expected == nil {
 		q.expected = make(map[string]bool)
 	}
 	q.expected[name] = true
+}
+
+// FinishReplacement gives the waiting calls to the replacement, or
+// returns them to the original feeds in order if the pane did not change.
+// It reports whether the replacement needs to start to read them.
+func (b *Bus) FinishReplacement(session string, replaced bool) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	pending := false
+	for _, kind := range []string{BusHook, BusStatusline} {
+		key := busKey{session, kind}
+		q := b.replacing[key]
+		if q == nil {
+			continue
+		}
+		delete(b.replacing, key)
+		if replaced {
+			b.backlog[key] = q
+			pending = pending || len(q.items) > 0
+		} else {
+			for _, p := range q.items {
+				b.deliverLocked(key, p)
+			}
+		}
+	}
+	b.idle.Broadcast()
+	return pending
 }
 
 // Deliver hands a payload to the session's feeds. Oversized or malformed
@@ -117,6 +162,19 @@ func (b *Bus) Deliver(session string, p Payload) {
 	}
 	b.mu.Lock()
 	key := busKey{session, p.Kind}
+	if q := b.replacing[key]; q != nil {
+		q.push(p)
+	} else {
+		b.deliverLocked(key, p)
+	}
+	on := b.OnDeliver
+	b.mu.Unlock()
+	if on != nil {
+		on(session)
+	}
+}
+
+func (b *Bus) deliverLocked(key busKey, p Payload) {
 	listening := false
 	// Each reader takes its backlog under this same lock. A call can
 	// be live for one feed and still pending for another.
@@ -132,20 +190,18 @@ func (b *Bus) Deliver(session string, p Payload) {
 		}
 	}
 	if q := b.backlog[key]; !listening || (q != nil && len(q.expected) > 0) {
-		b.pendingLocked(key).push(p)
-	}
-	on := b.OnDeliver
-	b.mu.Unlock()
-	if on != nil {
-		on(session)
+		b.backlog.pending(key).push(p)
 	}
 }
 
 // Forget drops a session's backlog.
 func (b *Bus) Forget(session string) {
 	b.mu.Lock()
-	delete(b.backlog, busKey{session, BusHook})
-	delete(b.backlog, busKey{session, BusStatusline})
+	for _, kind := range []string{BusHook, BusStatusline} {
+		key := busKey{session, kind}
+		delete(b.backlog, key)
+		delete(b.replacing, key)
+	}
 	b.idle.Broadcast()
 	b.mu.Unlock()
 }
@@ -210,9 +266,11 @@ func (b *Bus) subscribed(session string) bool {
 // sessions' for "") that the feeds have not finished with.
 func (b *Bus) queuedLocked(session string) int {
 	n := 0
-	for key, q := range b.backlog {
-		if len(q.expected) > 0 && (session == "" || key.session == session) {
-			n += len(q.items)
+	for _, queues := range []hookQueues{b.backlog, b.replacing} {
+		for key, q := range queues {
+			if len(q.expected) > 0 && (session == "" || key.session == session) {
+				n += len(q.items)
+			}
 		}
 	}
 	for key, subs := range b.subs {
