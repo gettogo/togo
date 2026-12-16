@@ -2,15 +2,15 @@ package approval
 
 import (
 	"context"
-	"reflect"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// A secret prompt opens a sign-in approval that takes text, and the answer
-// goes in as one paste followed by Enter, never as typed keys.
+// A secret prompt opens a sign-in approval that takes text; the secret
+// itself is typed in the terminal (keys.go), so a phone answer pastes
+// nothing.
 func TestSecretPromptPastes(t *testing.T) {
 	const screen = "Please visit the following URL to authorize the application:\n" +
 		"https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=https%3A%2F%2Fcodeassist.google.com%2Fauthcode&client_id=x\n" +
@@ -31,12 +31,11 @@ func TestSecretPromptPastes(t *testing.T) {
 	if !a.AllowText || a.SignIn == nil || !a.SignIn.Secret || a.SignIn.URL == "" {
 		t.Fatalf("approval = %+v, want a secret sign-in that takes text", a)
 	}
-	if err := st.Answer(context.Background(), a.RequestID, "text:4/0AbCdEf", wire.ByPhone); err != nil {
-		t.Fatal(err)
+	if err := st.Answer(context.Background(), a.RequestID, "text:4/0AbCdEf", wire.ByPhone); err == nil {
+		t.Fatal("pasted")
 	}
-	want := [][]string{{"paste", "4/0AbCdEf"}, {"Enter"}}
-	if !reflect.DeepEqual(ft.sent, want) {
-		t.Errorf("sent = %q, want %q", ft.sent, want)
+	if len(ft.sent) != 0 {
+		t.Errorf("sent = %q, want nothing", ft.sent)
 	}
 }
 

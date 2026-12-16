@@ -316,6 +316,14 @@ func (s *formSim) moveField(delta int) {
 	}
 }
 
+// colorFormKept is colorForm with its text field optional, left as it is
+// by answers: words go into no form from away.
+func colorFormKept() *formSim {
+	f := colorForm()
+	f.fields[1].required = false
+	return f
+}
+
 func colorForm() *formSim {
 	return &formSim{fields: []*simField{
 		{prompt: "Which color should the button be?", kind: "radio", opts: []string{"Red", "Green", "Blue"}, checked: map[int]bool{}},

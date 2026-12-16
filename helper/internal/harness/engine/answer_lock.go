@@ -36,6 +36,11 @@ type sentAnswer struct {
 	print string
 	at    time.Time
 	era   answerEra
+	// doubt is set for keys that may have gone out and were not seen
+	// taken: it holds a second answer back until the question closes or
+	// is asked anew, however long that takes. It is not kept over a
+	// restart of the helper.
+	doubt bool
 }
 
 // answerEra is what must stay the same for a sent answer to still stand
@@ -89,6 +94,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	era := e.answerEra(s)
 	s.mu.Lock()
 	it, found := e.log.Get(s.id, req.Target)
+	it = cloneItem(it)
 	s.mu.Unlock()
 	print := ""
 	if found {
@@ -115,7 +121,8 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	closed := s.answering[req.Target]
 	delete(s.answering, req.Target)
 	s.mu.Unlock()
-	if err != nil || res.Result != harness.ResultApplied || closed || print == "" ||
+	doubt := err == nil && res.Reason == harness.ReasonDoubt
+	if err != nil || (res.Result != harness.ResultApplied && !doubt) || closed || print == "" ||
 		e.answerEra(s) != era || e.questionPrint(s, req.Target) != print {
 		return res, err
 	}
@@ -123,7 +130,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	if s.answered == nil {
 		s.answered = map[string]sentAnswer{}
 	}
-	s.answered[req.Target] = sentAnswer{print: print, at: e.cfg.Now(), era: era}
+	s.answered[req.Target] = sentAnswer{print: print, at: e.cfg.Now(), era: era, doubt: doubt}
 	s.mu.Unlock()
 	return res, err
 }
@@ -145,7 +152,7 @@ func (e *Engine) answeredHereAs(s *sess, target, print string) bool {
 	if !ok {
 		return false
 	}
-	if print == "" || a.print != print || a.era != era || e.cfg.Now().Sub(a.at) >= answerMemory {
+	if print == "" || a.print != print || a.era != era || !a.doubt && e.cfg.Now().Sub(a.at) >= answerMemory {
 		delete(s.answered, target)
 		return false
 	}
@@ -253,6 +260,7 @@ func printValue(b *strings.Builder, v reflect.Value) {
 func (e *Engine) questionPrint(s *sess, target string) string {
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
+	it = cloneItem(it)
 	s.mu.Unlock()
 	if !ok {
 		return ""

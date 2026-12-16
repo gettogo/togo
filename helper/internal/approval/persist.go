@@ -65,8 +65,13 @@ type persistOf struct {
 	// Drawn is what the prompt asks about as drawn (drawn.go); a file
 	// written before it was kept has none.
 	Drawn string `json:"drawn,omitempty"`
-	// Doubt is set once keys went out and were not seen taken (typed.go).
+	// Doubt is set once keys went out and were not seen taken (typed.go),
+	// and while they are being typed: a helper that dies between two keys
+	// comes back with the request in doubt.
 	Doubt bool `json:"doubt,omitempty"`
+	// Alike is set once another announced command or edit draws the same
+	// (commands.go).
+	Alike bool `json:"alike,omitempty"`
 	// Command, or Path, Change and Edit, are what the agent's hook named
 	// for the dialog (commands.go): a command without anything shaped like
 	// a key or token, a change as drawn and the sums of its edit. Kept so
@@ -85,8 +90,16 @@ func keepable(e *entry) bool {
 // saveLocked hands the open approvals to the writer, which writes them off
 // the lock. Callers hold s.mu.
 func (s *Store) saveLocked() {
+	if b, ok := s.keptLocked(); ok {
+		s.saver.put(s.cfg.Path, b)
+	}
+}
+
+// keptLocked is the file of the open approvals, nil for none; false when
+// nothing is kept. Callers hold s.mu.
+func (s *Store) keptLocked() ([]byte, bool) {
 	if s.cfg.Path == "" {
-		return
+		return nil, false
 	}
 	out := persisted{V: persistVersion, Approvals: []persistOf{}}
 	for _, e := range s.entries {
@@ -95,7 +108,7 @@ func (s *Store) saveLocked() {
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt,
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
 			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
 	}
 	var b []byte
@@ -103,10 +116,10 @@ func (s *Store) saveLocked() {
 		var err error
 		if b, err = json.Marshal(out); err != nil {
 			s.logf("approval: the open requests could not be kept for a restart: %v", err)
-			return
+			return nil, false
 		}
 	}
-	s.saver.put(s.cfg.Path, b)
+	return b, true
 }
 
 // writeKept replaces path with b, 0600 in a 0700 folder, by a synced
@@ -186,7 +199,7 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, edit: p.Edit}
+		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
 		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e

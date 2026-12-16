@@ -34,6 +34,15 @@ type Ask struct {
 	SubmitN int
 	// Cursor is the number of the option the ❯ marker is on, 0 when none.
 	Cursor int
+	// TypeLabel is the free-text row's own words, as drawn closed: Claude
+	// Code 2.1.347 says "Type something else", 2.1.319 "Type something.".
+	// Typing is set when that row is open for words and selected, as
+	// recorded on 2.1.347 (testdata/claude/ask): its footer then says
+	// "enter to submit", and Typed is what the row holds, "" while it
+	// still shows its placeholder.
+	TypeLabel string
+	Typing    bool
+	Typed     string
 }
 
 // AskTab is one question tab: its header and whether it was answered.
@@ -59,7 +68,7 @@ func ParseAsk(screen string) (Ask, bool) {
 	foot := -1
 	for i := len(lines) - 1; i >= 0 && i >= len(lines)-4; i-- {
 		low := strings.ToLower(lines[i])
-		if strings.Contains(low, "enter to select") || strings.Contains(low, "ready to submit your answers") ||
+		if strings.Contains(low, "enter to select") || strings.Contains(low, "enter to submit") || strings.Contains(low, "ready to submit your answers") ||
 			strings.Contains(lines[i], "Submit answers") || strings.Contains(lines[i], "Cancel") {
 			foot = i
 			break
@@ -69,6 +78,9 @@ func ParseAsk(screen string) (Ask, bool) {
 		return Ask{}, false
 	}
 	var a Ask
+	// The free-text row open for words, as Claude Code 2.1.347 draws it:
+	// the footer offers to submit what it holds.
+	typing := strings.Contains(strings.ToLower(lines[foot]), "enter to submit")
 	strip := -1
 	for i := foot; i >= 0; i-- {
 		if t := strings.TrimSpace(lines[i]); strings.HasPrefix(t, "←") && strings.HasSuffix(t, "→") {
@@ -109,7 +121,8 @@ func ParseAsk(screen string) (Ask, bool) {
 				if t != "" {
 					a.Prompt, promptAt = t, i
 				}
-			} else if promptAt == i-1 && len(a.Options) == 0 && a.TypeN == 0 && askHeader(lines[promptAt], l) {
+			} else if promptAt == i-1 && len(a.Options) == 0 && a.TypeN == 0 && (askHeader(lines[promptAt], l) || strings.HasPrefix(a.Prompt, "Ask · ")) {
+				// Claude Code 2.1.347 draws "Ask · <header>" above it.
 				// The line read as the prompt was the question's header,
 				// drawn on its own line above it (Auggie 1.2.0's ask-user).
 				a.Prompt, promptAt = t, i
@@ -132,8 +145,17 @@ func ParseAsk(screen string) (Ask, bool) {
 			optIndent = indent
 		}
 		switch {
+		case typing && m[2] != "" && !a.Review:
+			// The selected row is the free-text one, open for words: its
+			// placeholder, or the words typed.
+			a.TypeN, a.Typing = n, true
+			if !strings.HasPrefix(strings.ToLower(label), "type something") {
+				a.Typed = label
+			} else {
+				a.TypeLabel = label
+			}
 		case strings.HasPrefix(strings.ToLower(label), "type something"):
-			a.TypeN = n
+			a.TypeN, a.TypeLabel = n, label
 		case label == "Chat about this":
 		case a.Review && label == "Submit answers":
 			a.SubmitN = n

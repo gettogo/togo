@@ -143,6 +143,7 @@ func (e *Engine) answerScreenQuestion(ctx context.Context, s *sess, target strin
 	open := func() bool {
 		s.mu.Lock()
 		it, ok := e.log.Get(s.id, target)
+		it = cloneItem(it)
 		s.mu.Unlock()
 		return ok && it.Question != nil && len(it.Question.Answered) == 0 && (built == "" || printOf(it) == built)
 	}
@@ -201,9 +202,15 @@ func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed [
 			return nil, nil, nil, invalidArgs("answer every question")
 		}
 		a := approval.AskAnswer{Prompt: qu.Prompt, Multi: qu.Multi}
+		for _, o := range qu.Options {
+			// The whole list as the person saw it, which the screen must show.
+			a.Choices = append(a.Choices, o.Label)
+		}
 		for _, v := range vals {
 			if label, ok := labelOf(qu, v); ok {
+				// Its place too: two choices can read the same.
 				a.Labels = append(a.Labels, label)
+				a.Picks = append(a.Picks, placeOf(qu, v))
 			} else if a.Text == "" && (qu.AllowText || len(qu.Options) == 0) {
 				a.Text = v
 			} else {
@@ -229,7 +236,14 @@ func keyedResult(err error) (harness.ActionResult, error) {
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
 	}
 	var ae *approval.AskError
-	if errors.As(err, &ae) {
+	var de *approval.DoubtError
+	switch {
+	case errors.As(err, &de) && errors.As(err, &ae):
+		return harness.ActionResult{Result: harness.ResultFailed, Message: ae.Msg, Reason: harness.ReasonDoubt}, nil
+	case errors.As(err, &de):
+		return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer may have reached the terminal; check it there",
+			Reason: harness.ReasonDoubt}, nil
+	case errors.As(err, &ae):
 		return harness.ActionResult{Result: harness.ResultFailed, Message: ae.Msg}, nil
 	}
 	return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer could not be sent"}, nil
@@ -243,6 +257,7 @@ func (e *Engine) openQuestion(ctx context.Context, s *sess, target string) (*har
 	}
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
+	it = cloneItem(it)
 	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
@@ -256,6 +271,16 @@ func (e *Engine) openQuestion(ctx context.Context, s *sess, target string) (*har
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	return it.Question, harness.ActionResult{}, nil
+}
+
+// placeOf is choice id's place among q's choices, from one.
+func placeOf(q harness.Question, id string) int {
+	for i, o := range q.Options {
+		if o.ID == id {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func labelOf(q harness.Question, id string) (string, bool) {

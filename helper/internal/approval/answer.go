@@ -150,24 +150,34 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 	}
 	a, fp, same := e.a, e.fingerprint, drawnCheck(e)
 	s.mu.Unlock()
-
-	if err := s.typeAnswer(held, a, fp, same, d, opt); err != nil {
-		if errors.Is(err, errPromptGone) {
-			s.closeIfPending(e, wire.ResolutionGone)
-			return false, conflict(wire.ConflictPromptGone, "")
-		}
-		if errors.Is(err, errUnconfirmed) || errors.Is(err, errSendKeys) {
-			// The request stays open for the desk, but in doubt: the keys
-			// may still be read, so none are typed for it again.
-			s.doubted(e)
-			return false, unconfirmed()
-		}
+	if fp == "" {
+		s.closeIfPending(e, wire.ResolutionGone)
+		return false, conflict(wire.ConflictPromptGone, "")
+	}
+	end, why, err := s.typeKeys(held, keyed{e: e, session: *a.SessionID, fp: fp,
+		shows: func(_ detect.Prompt, screen string) bool { return same(screen) },
+		still: func() bool { return s.stillPinned(e, nil) },
+		opt:   opt, words: d.Kind == wire.DecisionText, text: d.Text})
+	switch {
+	case end == TypedTaken:
+		// Typed keys and a dialog gone from the screen prove no choice:
+		// the approval closes without one.
+		s.closeIfPending(e, by)
+		return false, nil
+	case end == TypedDoubt:
+		// The request stays open for the desk, but in doubt: the keys may
+		// still be read, so none are typed for it again (typeKeys kept it).
+		return false, unconfirmed()
+	case why == TypedPromptGone, why == TypedNoOption, why == TypedChanged:
+		s.closeIfPending(e, wire.ResolutionGone)
+		return false, conflict(wire.ConflictPromptGone, "")
+	case why == TypedNoField:
+		return false, invalid("these words can only be typed in the terminal")
+	case errors.Is(err, errNoCapture):
 		return false, err
 	}
-	// Typed keys and a dialog gone from the screen prove no choice: the
-	// approval closes without one.
-	s.closeIfPending(e, by)
-	return false, nil
+	// A stop or a cancelled request before any key.
+	return false, unconfirmed()
 }
 
 // lockAnswer takes or borrows the pane before the store mutex. A hook
@@ -272,97 +282,6 @@ func answerFor(e *entry, d wire.Decision, opt *wire.Option) string {
 
 var errPromptGone = errors.New("approval: prompt no longer on screen")
 
-// errSendKeys is tmux failing to send keys: some may have gone.
-var errSendKeys = errors.New("send keys")
-
-// typeAnswer captures the pane, confirms the approval's prompt is still the
-// one on screen, and sends the keys for the decision. The keys are resolved
-// from this capture because arrow-menu moves depend on where the cursor is
-// now. Callers hold the pane lock.
-func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint string, same func(string) bool, d wire.Decision, opt *wire.Option) error {
-	if fingerprint == "" {
-		return errPromptGone
-	}
-	id := *a.SessionID
-	tgt := target(id)
-	screen, err := s.firstCapture(ctx, tgt)
-	if err != nil {
-		return fmt.Errorf("capture pane: %w", err)
-	}
-	if !same(screen) {
-		// The fingerprint matches, but what the prompt asks about is
-		// drawn otherwise: another command, alike but for spaces.
-		return errPromptGone
-	}
-	if opt != nil {
-		keys, ok := detect.KeysForOption(screen, fingerprint, opt.N, opt.Label)
-		if !ok || len(keys) == 0 {
-			return errPromptGone
-		}
-		if n := len(keys); n > 1 && movesOnly(keys[:n-1]) {
-			// Moves, then the key that confirms. Sent in one batch, a menu
-			// can take the moves and drop the confirm (seen live on omp
-			// 18.20: Deny stayed selected and the tool call kept waiting).
-			// The moves go first; the confirm follows once the screen
-			// shows the cursor on the option, and only then.
-			if err := s.send(ctx, id, false, keys[:n-1]...); err != nil {
-				return err
-			}
-			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.N, opt.Label, same)
-			if err != nil {
-				return err
-			}
-			keys = last
-		}
-		if err := s.send(ctx, id, false, keys...); err != nil {
-			return err
-		}
-		return s.awaitTaken(ctx, tgt, fingerprint)
-	}
-	p, ok := detect.Detect(screen)
-	if !ok || p.Fingerprint != fingerprint {
-		return errPromptGone
-	}
-	if d.Kind == wire.DecisionText && len(p.TextKeys) > 0 {
-		// The option that opens the field first (Kimi's "Reject with
-		// feedback"), then the words once the field shows.
-		if err := s.send(ctx, id, false, p.TextKeys...); err != nil {
-			return err
-		}
-		// Words typed before the field opens would land in the option
-		// list, where a digit picks an option. No change on screen, or a
-		// capture that fails, means nothing more is typed.
-		if !s.awaitChange(ctx, tgt, screen) {
-			return errUnconfirmed
-		}
-	}
-	if d.Kind == wire.DecisionText {
-		if a.SignIn != nil && a.SignIn.Secret {
-			// A key or code goes in as one paste, never as typed keys, and
-			// no error carries it: tmux reads it from a pipe.
-			if err := canWrite(ctx, id); err != nil {
-				return err
-			}
-			if err := s.cfg.Tmux.PasteText(ctx, tgt, d.Text); err != nil {
-				return errors.New("approval: could not paste the secret into the session")
-			}
-			return s.send(ctx, id, false, "Enter")
-		}
-		if err := s.send(ctx, id, true, d.Text); err != nil {
-			return err
-		}
-		if err := s.send(ctx, id, false, "Enter"); err != nil {
-			return err
-		}
-		// Recorded as answered only once the prompt has left the screen.
-		return s.awaitTaken(ctx, tgt, fingerprint)
-	}
-	if err := s.send(ctx, id, false, "Escape"); err != nil {
-		return err
-	}
-	return s.awaitTaken(ctx, tgt, fingerprint)
-}
-
 // errUnconfirmed means the answer's keys were sent and the prompt did not
 // leave the screen: nothing shows the program took the answer.
 var errUnconfirmed = errors.New("approval: the prompt is still on screen after the answer")
@@ -374,13 +293,8 @@ var (
 	answerSelect  = 2 * time.Second
 	answerConfirm = 3 * time.Second
 	answerPoll    = 80 * time.Millisecond
-	// answerFieldWait is how long a typed answer waits for its field.
-	answerFieldWait = 2 * time.Second
 )
 
-// awaitSelected waits for the screen to show the cursor on the option
-// labelled label, which is when one key confirms it, and returns that key.
-// A prompt that left meanwhile was answered at the desk.
 // movesOnly reports whether every key moves the cursor. Only then does the
 // screen show the option selected before the confirm key: a prompt answered
 // by a digit and Enter (Kimi) never puts the cursor on the option, so its
@@ -396,48 +310,6 @@ func movesOnly(keys []string) bool {
 	return len(keys) > 0
 }
 
-func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint string, n int, label string, same func(string) bool) ([]string, error) {
-	deadline := time.Now().Add(answerSelect)
-	for {
-		screen, err := s.cfg.Tmux.CapturePane(ctx, tgt)
-		if err != nil {
-			return nil, fmt.Errorf("capture pane: %w", err)
-		}
-		keys, ok := detect.KeysForOption(screen, fingerprint, n, label)
-		if !ok || !same(screen) {
-			return nil, errPromptGone
-		}
-		if len(keys) == 1 {
-			return keys, nil
-		}
-		if !time.Now().Before(deadline) || ctx.Err() != nil {
-			// The cursor never arrived. No confirm key was sent, so
-			// nothing was chosen.
-			return nil, errUnconfirmed
-		}
-		time.Sleep(answerPoll)
-	}
-}
-
-// awaitTaken waits for the prompt to leave the screen (or become another
-// prompt) after its answer was sent.
-func (s *Store) awaitTaken(ctx context.Context, tgt, fingerprint string) error {
-	deadline := time.Now().Add(answerConfirm)
-	for {
-		screen, err := s.cfg.Tmux.CapturePane(ctx, tgt)
-		if err != nil {
-			return fmt.Errorf("capture pane: %w", err)
-		}
-		if p, ok := detect.Detect(screen); !ok || p.Fingerprint != fingerprint {
-			return nil
-		}
-		if !time.Now().Before(deadline) || ctx.Err() != nil {
-			return errUnconfirmed
-		}
-		time.Sleep(answerPoll)
-	}
-}
-
 // A stop can pass a held pane, including between moving the selection
 // and pressing Enter. Never finish the old answer on the new screen.
 func canWrite(ctx context.Context, id string) error {
@@ -448,34 +320,6 @@ func canWrite(ctx context.Context, id string) error {
 		return errUnconfirmed
 	}
 	return nil
-}
-
-func (s *Store) send(ctx context.Context, id string, literal bool, keys ...string) error {
-	if err := canWrite(ctx, id); err != nil {
-		return err
-	}
-	if err := s.cfg.Tmux.SendKeys(ctx, target(id), literal, keys...); err != nil {
-		return fmt.Errorf("%w: %w", errSendKeys, err)
-	}
-	return nil
-}
-
-// awaitChange waits a moment for the pane to differ from before, as a
-// field opens after the key that asked for it. It reports whether a
-// capture differed; a failed capture or the deadline report false.
-func (s *Store) awaitChange(ctx context.Context, tgt, before string) bool {
-	deadline := time.Now().Add(answerFieldWait)
-	for time.Now().Before(deadline) && ctx.Err() == nil {
-		time.Sleep(100 * time.Millisecond)
-		now, err := s.cfg.Tmux.CapturePane(ctx, tgt)
-		if err != nil {
-			return false
-		}
-		if now != before {
-			return true
-		}
-	}
-	return false
 }
 
 // captureRetries are the waits before reading the screen again after a read

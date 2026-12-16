@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /private/tmp/claude-000/s/000000000000/scratchpad/rec/work/ask1/proj
+
+
+❯ go
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Color
+
+  Which color do you prefer?
+    1. Red
+       A warm color
+    2. Blue
+       A cool color
+  ❯ 3. teal please
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel
