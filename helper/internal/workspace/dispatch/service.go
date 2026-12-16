@@ -35,6 +35,11 @@ type Service struct {
 	lanes   map[string]*entry
 	stopped bool
 	wg      sync.WaitGroup
+	// approvals and answerer are what answers go through (answer.go).
+	approvals Approvals
+	answerer  Answerer
+	// beforeCall runs between an answer's claim and its call, in tests.
+	beforeCall func()
 }
 
 type entry struct {
@@ -50,6 +55,9 @@ func Start(parent context.Context, db *store.Store, e *engine.Engine, binder Bin
 	ctx, cancel := context.WithCancel(parent)
 	s := &Service{changed: make(chan struct{}), boot: time.Now(), ctx: ctx, cancel: cancel,
 		db: db, engine: e, bind: binder, roster: roster, lanes: make(map[string]*entry),
+	}
+	if e != nil {
+		s.answerer = e
 	}
 	s.wg.Add(1)
 	go s.run()

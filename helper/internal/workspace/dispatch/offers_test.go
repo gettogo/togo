@@ -85,7 +85,10 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 						switch x := it.(type) {
 						case *workspace.Conversation:
 							if agent, ok := unsupported[x.ID]; ok {
-								if len(x.Actions) > 0 {
+								// Codex and OpenCode 1 answer through their own
+								// server, while a question waits.
+								answers := active && answerServed(agent, agent) && slices.Equal(x.Actions, []string{"answer"})
+								if len(x.Actions) > 0 && !answers {
 									t.Fatalf("%s offered %v", agent, x.Actions)
 								}
 								seen[x.ID] = true
@@ -144,6 +147,10 @@ func checkCommands(t *testing.T, ctx context.Context, r *rig, svc *Service, chat
 	want := []string{"queue", "send"}
 	if active {
 		want = []string{"queue", "stop"}
+		if answerServed(chat.Agent, chat.Agent) {
+			// The question waiting is answered from here.
+			want = []string{"queue", "answer", "stop"}
+		}
 	}
 	if !slices.Equal(chat.Actions, want) {
 		t.Fatalf("offered %v want %v", chat.Actions, want)
