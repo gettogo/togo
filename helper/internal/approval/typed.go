@@ -5,8 +5,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/api"
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/panelock"
+	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -64,20 +66,31 @@ const (
 	TypedPromptGone  = "prompt_gone"
 	TypedNoOption    = "option_not_shown"
 	TypedUnavailable = "input_unavailable"
+	// TypedInDoubt: earlier keys for the request may still be read.
+	TypedInDoubt = "answer_uncertain"
 )
 
 var errNoOption = errors.New("approval: the chosen option is not on screen")
 
-// typedMemory is how long keys the workspace typed and could not confirm
-// hold back a phone answer to the same request, as the engine holds back
-// a second answer to a question it sent one to (its answerMemory): the
-// agent may still be taking the first. After it a person may answer.
-var typedMemory = 20 * time.Second
+// Keys that went out and were not seen taken leave their request in
+// doubt: an agent that was only slow may still read them, and a second
+// answer's key would land on whatever it shows next. So nothing is typed
+// for that request again, by the workspace or by version 1, however long
+// after and over a restart, until its dialog leaves the screen and the
+// request closes; a person answers it in the terminal.
 
-// typedRecentlyLocked reports whether the workspace's keys left e in
-// doubt a moment ago. Callers hold s.mu.
-func (s *Store) typedRecentlyLocked(e *entry) bool {
-	return !e.typedAt.IsZero() && s.cfg.Clock().Sub(e.typedAt) < typedMemory
+// doubted marks e in doubt and keeps that for a restart.
+func (s *Store) doubted(e *entry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.doubt = true
+	s.saveLocked()
+}
+
+// unconfirmed is version 1's refusal of an answer whose keys did not take,
+// which tells a person to look at the terminal.
+func unconfirmed() error {
+	return &api.CodeError{Code: rpc.CodeRefused, Data: map[string]string{"reason": wire.RefusedUnconfirmed}}
 }
 
 // AnswerTyped types option t.N into the dialog of approval t.RequestID
@@ -127,11 +140,8 @@ func (s *Store) AnswerTyped(ctx context.Context, t Typed) (TypedEnd, string) {
 		return TypedTaken, ""
 	case sent:
 		// The request stays open, as version 1 leaves it: the person
-		// decides what happened, and a key is never typed again on its
-		// own. A phone answer waits as for one the engine sent.
-		s.mu.Lock()
-		e.typedAt = s.cfg.Clock()
-		s.mu.Unlock()
+		// decides what happened, and nothing is typed for it again.
+		s.doubted(e)
 		return TypedDoubt, ""
 	case errors.Is(err, errPromptGone):
 		return TypedNone, TypedPromptGone
@@ -160,6 +170,8 @@ func (s *Store) typedLocked(e *entry, t Typed) (fingerprint, label, why string) 
 	switch {
 	case e.a.Answerable != nil && !*e.a.Answerable:
 		return "", "", TypedTerminal
+	case e.doubt:
+		return "", "", TypedInDoubt
 	case e.fingerprint == "" || s.redrawnLocked(e):
 		return "", "", TypedPromptGone
 	case t.Asks == nil || t.Shows == nil || !t.Asks(e.a):

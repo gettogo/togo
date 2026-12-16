@@ -79,7 +79,7 @@ type entry struct {
 	hookSubject, shown *wire.Subject
 	edit               *wire.FileEdit // the change its dialog draws, as its hook named it
 	drawn              string         // what it asks about, as drawn (drawn.go)
-	typedAt            time.Time      // when the workspace's keys left it in doubt (typed.go)
+	doubt              bool           // keys went out and were not seen taken (typed.go)
 }
 
 // notAnswerable is Approval.Answerable for a request the phone cannot

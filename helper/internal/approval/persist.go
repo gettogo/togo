@@ -63,6 +63,8 @@ type persistOf struct {
 	// Drawn is what the prompt asks about as drawn (drawn.go); a file
 	// written before it was kept has none.
 	Drawn string `json:"drawn,omitempty"`
+	// Doubt is set once keys went out and were not seen taken (typed.go).
+	Doubt bool `json:"doubt,omitempty"`
 }
 
 // keepable reports whether e is kept across a restart.
@@ -83,7 +85,7 @@ func (s *Store) saveLocked() {
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn})
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt})
 	}
 	var b []byte
 	if len(out.Approvals) > 0 {
@@ -173,7 +175,7 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn}
+		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt}
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e
 		s.expireAfterLocked(e.a.RequestID, e, 0)

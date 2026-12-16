@@ -112,9 +112,9 @@ func TestAnswerConfirmsOnlyAfterTheCursorArrives(t *testing.T) {
 }
 
 // A menu that does not take the answer leaves the request open and says
-// so; the answer is not reported as delivered. Asked again once the menu
-// listens, it is taken.
-func TestAnswerThatDoesNotTakeStaysOpen(t *testing.T) {
+// so; the answer is not reported as delivered. Its keys may still be
+// read, so asked again, nothing is typed: it is answered in the terminal.
+func TestAnswerThatDoesNotTakeStaysOpenInDoubt(t *testing.T) {
 	fastAnswer(t)
 	m := &arrowMenu{deaf: true}
 	st, id := openArrow(t, m)
@@ -131,13 +131,13 @@ func TestAnswerThatDoesNotTakeStaysOpen(t *testing.T) {
 	if p := st.Pending(sess); len(p) != 1 || p[0].RequestID != id {
 		t.Fatalf("pending = %+v, want the request still open", p)
 	}
+	// The keys went out and may still be read: a second answer types
+	// nothing (typed.go), and says to look at the terminal.
 	m.mu.Lock()
 	m.deaf = false
 	m.mu.Unlock()
-	if err := st.Answer(context.Background(), id, "deny", wire.ByPhone); err != nil {
-		t.Fatalf("second answer: %v", err)
-	}
-	if !m.gone || m.chose != "Deny" {
-		t.Fatalf("menu gone %v chose %q", m.gone, m.chose)
+	err = st.Answer(context.Background(), id, "deny", wire.ByPhone)
+	if !errors.As(err, &ce) || ce.Code != rpc.CodeRefused || m.gone {
+		t.Fatalf("second answer: %v, menu gone %v", err, m.gone)
 	}
 }

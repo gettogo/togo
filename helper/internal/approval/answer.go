@@ -105,13 +105,14 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		s.mu.Unlock()
 		return false, conflict(wire.ConflictPromptGone, "")
 	}
-	if s.typedRecentlyLocked(e) {
-		s.mu.Unlock()
-		return false, conflict(wire.ConflictAnswered, wire.ByPhone)
-	}
 	if err := s.checkOpenLocked(e); err != nil {
 		s.mu.Unlock()
 		return false, err
+	}
+	if e.doubt {
+		// Earlier keys for it were not seen taken (typed.go).
+		s.mu.Unlock()
+		return false, unconfirmed()
 	}
 	if e.a.Answerable != nil && !*e.a.Answerable {
 		s.mu.Unlock()
@@ -155,10 +156,11 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 			s.closeIfPending(e, wire.ResolutionGone)
 			return false, conflict(wire.ConflictPromptGone, "")
 		}
-		if errors.Is(err, errUnconfirmed) {
-			// The request stays open: answering it again reads the screen
-			// afresh, and the desk can still answer it.
-			return false, &api.CodeError{Code: rpc.CodeRefused, Data: map[string]string{"reason": wire.RefusedUnconfirmed}}
+		if errors.Is(err, errUnconfirmed) || errors.Is(err, errSendKeys) {
+			// The request stays open for the desk, but in doubt: the keys
+			// may still be read, so none are typed for it again.
+			s.doubted(e)
+			return false, unconfirmed()
 		}
 		return false, err
 	}
@@ -259,6 +261,9 @@ func answerFor(e *entry, d wire.Decision, opt *wire.Option) string {
 }
 
 var errPromptGone = errors.New("approval: prompt no longer on screen")
+
+// errSendKeys is tmux failing to send keys: some may have gone.
+var errSendKeys = errors.New("send keys")
 
 // typeAnswer captures the pane, confirms the approval's prompt is still the
 // one on screen, and sends the keys for the decision. The keys are resolved
@@ -440,7 +445,7 @@ func (s *Store) send(ctx context.Context, id string, literal bool, keys ...strin
 		return err
 	}
 	if err := s.cfg.Tmux.SendKeys(ctx, target(id), literal, keys...); err != nil {
-		return fmt.Errorf("send keys: %w", err)
+		return fmt.Errorf("%w: %w", errSendKeys, err)
 	}
 	return nil
 }
