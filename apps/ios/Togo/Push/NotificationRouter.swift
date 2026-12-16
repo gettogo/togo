@@ -71,10 +71,11 @@ struct NotificationResponse: Sendable, Equatable {
     // MARK: UNUserNotificationCenterDelegate
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
         let link = notification.request.content.targetContentIdentifier
-        return await presentation(for: link)
+        Task { @MainActor in completionHandler(presentation(for: link)) }
     }
 
     // The async delegate bridge resumes on a worker after handle returns.

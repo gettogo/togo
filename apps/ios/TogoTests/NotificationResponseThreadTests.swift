@@ -22,6 +22,25 @@ private final class TapResponse: UNNotificationResponse, @unchecked Sendable {
 }
 
 @MainActor struct NotificationResponseThreadTests {
+    @Test func foregroundNotificationFinishesOnMainWithPresentationOptions() async throws {
+        let router = NotificationRouter()
+        router.frontSession = { ("04", "Studio") }
+        let notification = try #require(class_createInstance(TapNotification.self, 0) as? TapNotification)
+        let result: (Bool, UNNotificationPresentationOptions) = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                let delegate: any UNUserNotificationCenterDelegate = router
+                let delivered: Void? = delegate.userNotificationCenter?(
+                    .current(), willPresent: notification, withCompletionHandler: { options in
+                        continuation.resume(returning: (Thread.isMainThread, options))
+                    }
+                )
+                if delivered == nil { continuation.resume(returning: (false, [])) }
+            }
+        }
+        #expect(result.0)
+        #expect(result.1 == [.list])
+    }
+
     @Test func notificationTapFinishesOnMainAfterRouting() async throws {
         let router = NotificationRouter()
         var opened: [DeepLink] = []
