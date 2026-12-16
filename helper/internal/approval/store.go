@@ -92,9 +92,7 @@ type Store struct {
 	// questions are blocking AskUserQuestion hooks waiting for answers.
 	questions map[uint64]*questionWait
 	nextWait  uint64
-	// commands are the exact commands each session's agent said it is
-	// about to run, newest last (commands.go).
-	commands map[string][]asked
+	commands  map[string][]asked // what each agent is about to run (commands.go)
 	// pub is Config.Pub without the write that follows each change;
 	// saver writes the open approvals off the lock (persist.go).
 	pub   wire.Publisher
@@ -217,9 +215,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		a.Answerable = notAnswerable()
 	}
 	withSubject(&a, p.Subject)
-	s.mu.Lock()
-	a.Command = s.commandShownLocked(sessionID, a)
-	s.mu.Unlock()
+	s.shownFor(sessionID, &a)
 	opened := s.open(a, p.Fingerprint, nil, nil)
 	s.withEntry(opened.RequestID, func(e *entry) { e.shown = p.Subject })
 }
@@ -316,12 +312,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	}
 	withSubject(&a, subject)
 	s.mu.Lock()
-	if ev.Data.Input != "" && sessionID != "" {
-		s.rememberCommandLocked(sessionID, ev.Data.Input)
-	}
-	if fp != "" {
-		a.Command = s.commandShownLocked(sessionID, a)
-	}
+	s.hookAskedLocked(sessionID, ev, fp, &a)
 	if s.questionWaitingLocked(sessionID) {
 		// An AskUserQuestion hook is holding this prompt for the phone; its
 		// question item answers it, so no second request opens.

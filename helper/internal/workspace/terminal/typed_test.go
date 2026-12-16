@@ -93,7 +93,7 @@ func TestWhichClaudeDialogsAreTyped(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan, _ := claudeApproval(t, string(b))
-	if why, lasting := TypedOffer(plan); why != typedKind || !lasting {
+	if why, lasting := TypedOffer(plan); why != typedPlan || !lasting {
 		t.Fatalf("plan: %q %v", why, lasting)
 	}
 
@@ -174,5 +174,40 @@ func TestWrappedClaudeDialogs(t *testing.T) {
 		if typed && !ShowsAsked(openOf(t, a), p, string(b)) {
 			t.Fatalf("%s: the screen does not show its request", name)
 		}
+	}
+}
+
+// Recorded file dialogs: an edit with its drawn change is answered from
+// here and its request shows the change; one without, and a plan, are not.
+func TestClaudeFileDialogs(t *testing.T) {
+	dir := filepath.Join("..", "..", "detect", "testdata", "claude", "edits")
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	screen := read("ed1")
+	a, p := claudeApproval(t, screen)
+	a.Command = ""
+	if why, _ := TypedOffer(a); why != typedEdit {
+		t.Fatalf("no change named: %q", why)
+	}
+	_, drawn, _ := detect.ClaudeChange(screen)
+	a.Path, a.Change = "/work/proj/notes.txt", drawn
+	if why, _ := TypedOffer(a); why != "" {
+		t.Fatalf("change named: %q", why)
+	}
+	o := openOf(t, a)
+	if o.Action.Kind != "file" || o.Action.Target != a.Path || !strings.HasSuffix(o.Question, drawn) {
+		t.Fatalf("request %+v", o)
+	}
+	if !ShowsAsked(o, p, screen) || ShowsAsked(o, p, strings.Replace(screen, "+BETA", "+BETTER", 1)) {
+		t.Fatal("the screen check")
+	}
+	plan, _ := claudeApproval(t, read("pl3"))
+	if why, lasting := TypedOffer(plan); why != typedPlan || !lasting {
+		t.Fatalf("plan: %q %v", why, lasting)
 	}
 }

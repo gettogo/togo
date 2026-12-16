@@ -23,7 +23,9 @@ import (
 // Why a dialog on the screen is not answered from the workspace.
 const (
 	typedNotYet   = "it is answered with keys in the terminal, which the workspace does not type for this agent yet"
-	typedKind     = "the workspace types answers only to an agent's command prompts so far; answer it in the terminal"
+	typedKind     = "the workspace types answers only to an agent's command and file prompts so far; answer it in the terminal"
+	typedPlan     = "the plan is drawn from its markdown, so the screen does not show its text exactly; answer it in the terminal"
+	typedEdit     = "the change is not known whole, from the agent's record and the screen; answer it in the terminal"
 	typedUnknown  = "the whole command is not known for certain, from the agent's record and the screen; answer it in the terminal"
 	typedPart     = "the screen could show another command as well; answer it in the terminal"
 	typedUnread   = "the prompt has not been read from the screen since the helper started; it can be answered once it is"
@@ -39,13 +41,24 @@ func TypedOffer(a wire.Approval) (why string, lasting bool) {
 		return "the terminal does not take an answer from here yet", false
 	case a.Agent != "claude":
 		return typedNotYet, false
-	case a.Subject == nil || a.Subject.Kind != wire.SubjectCommand || len(a.Options) == 0:
-		// Claude Code's file edits and plan approvals have no recorded
-		// screen of a current version, and a prompt with no command read
-		// from it looks the same for every command.
+	case len(a.Options) == 0:
 		return typedKind, true
 	case a.Snippet == "":
 		return typedUnread, false
+	case a.Change != "":
+		if _, drawn, ok := detect.ClaudeChange(a.Snippet); !ok || drawn != a.Change {
+			return typedEdit, false
+		}
+		return "", false
+	case a.Title == "Would you like to proceed?" || a.Title == "Exit plan mode?":
+		return typedPlan, true
+	case strings.HasPrefix(a.Title, "Do you want to make this edit to "), strings.HasPrefix(a.Title, "Do you want to create "),
+		strings.HasPrefix(a.Title, "Do you want to overwrite "):
+		// No hook named the change, it is not drawn whole, or it is one
+		// that is not tied: every occurrence replaced, a file overwritten.
+		return typedEdit, false
+	case a.Subject == nil || a.Subject.Kind != wire.SubjectCommand:
+		return typedKind, true
 	case a.Command == "":
 		// No hook named it, or the dialog could stand for two commands
 		// it named: shown, as far as known, and answered in the terminal.
@@ -85,7 +98,19 @@ func SameApproval(o store.OpenRequest, a wire.Approval) bool {
 // nothing another command could draw, and the same choices in the same
 // order.
 func ShowsAsked(o store.OpenRequest, p detect.Prompt, screen string) bool {
-	if o.Action.Kind != "command" || detect.ClaudeCommand(screen, o.Action.Command) != detect.ShownWhole {
+	switch o.Action.Kind {
+	case "command":
+		if detect.ClaudeCommand(screen, o.Action.Command) != detect.ShownWhole {
+			return false
+		}
+	case "file":
+		// The change drawn now is the one the person was shown, in the
+		// question, for the same file.
+		path, drawn, ok := detect.ClaudeChange(screen)
+		if !ok || o.Question != p.Title+"\n\n"+drawn || (o.Action.Target != path && !strings.HasSuffix(o.Action.Target, "/"+path)) {
+			return false
+		}
+	default:
 		return false
 	}
 	var offered []workspace.Choice

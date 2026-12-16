@@ -72,13 +72,6 @@ type Approvals interface {
 	Expire(requestID string)
 }
 
-// commandAsker is an approval store that ties a permission dialog to the
-// exact command the agent is about to run, which its hook names before
-// the dialog is drawn.
-type commandAsker interface {
-	CommandAsked(sessionID, command string)
-}
-
 // Handlers serves local.hook, local.notify, local.ask and local.job.
 type Handlers struct {
 	Hub       Hub
@@ -230,9 +223,7 @@ func (h *Handlers) hook(ctx context.Context, raw json.RawMessage) (any, error) {
 			act = &t
 		}
 		h.Hub.SetStatus(id, statusWorking, act)
-		if a, ok := h.Approvals.(commandAsker); ok && ev.Data.Input != "" {
-			a.CommandAsked(id, ev.Data.Input)
-		}
+		h.toolAsked(id, ev)
 	case EventToolDone:
 		h.closeAnsweredPrompts(ctx, id)
 		h.Hub.SetStatus(id, statusWorking, nil)

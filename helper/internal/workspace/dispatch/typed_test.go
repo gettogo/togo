@@ -104,9 +104,16 @@ func claudeDialog(t *testing.T) string {
 
 // askedOf records an approval the way the terminal reader does.
 func askedOf(a wire.Approval, run string) store.RequestUpdate {
-	u := store.RequestUpdate{RunNative: run, Native: a.RequestID, Question: a.Title + "\n" + *a.Detail, ResponseMode: "live",
+	detail := ""
+	if a.Detail != nil {
+		detail = "\n" + *a.Detail
+	}
+	u := store.RequestUpdate{RunNative: run, Native: a.RequestID, Question: a.Title + detail, ResponseMode: "live",
 		State: "open", Action: workspace.Action{Kind: "command", Target: "shop", Command: a.Command},
 		ExpiresAt: a.ExpiresAt.UTC().Format(time.RFC3339Nano)}
+	if a.Change != "" {
+		u.Question, u.Action = a.Title+"\n\n"+a.Change, workspace.Action{Kind: "file", Target: a.Path}
+	}
 	for _, o := range a.Options {
 		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
 	}
@@ -117,12 +124,12 @@ func askedOf(a wire.Approval, run string) store.RequestUpdate {
 // request in the workspace, and a service that answers it.
 func newTypedRig(t *testing.T, ttl time.Duration) *typedRig {
 	t.Helper()
-	return newTypedRigOn(t, ttl, claudeDialog(t), "touch a.txt")
+	return newTypedRigOn(t, ttl, claudeDialog(t), func(a *approval.Store) { a.CommandAsked(answerSession, "touch a.txt") })
 }
 
-// newTypedRigOn is newTypedRig for the dialog screen, whose hook named
-// command.
-func newTypedRigOn(t *testing.T, ttl time.Duration, screen, command string) *typedRig {
+// newTypedRigOn is newTypedRig for the dialog screen, after the agent's
+// hook named what it asks about to the approval store (ask).
+func newTypedRigOn(t *testing.T, ttl time.Duration, screen string, ask func(*approval.Store)) *typedRig {
 	t.Helper()
 	ctx := t.Context()
 	opts := store.Options{Dir: t.TempDir(), HostID: "h", Now: time.Now, NewID: rand.Text}
@@ -136,7 +143,7 @@ func newTypedRigOn(t *testing.T, ttl time.Duration, screen, command string) *typ
 	r := &typedRig{db: db, opts: opts, pane: &paneTmux{screen: screen}}
 	t.Cleanup(func() { r.db.Close() })
 	r.apr = approval.New(approval.Config{Tmux: r.pane, Pub: quietPub{}, TTL: ttl})
-	r.apr.CommandAsked(answerSession, command)
+	ask(r.apr)
 	r.native = r.open(t)
 	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p",
 		Title: "Test", Agent: "claude", Route: "terminal", Generation: "g", Availability: "online", SessionID: answerSession,
@@ -435,45 +442,4 @@ func TestTheSameDialogTwiceInARow(t *testing.T) {
 	r.native = second
 	r.answer(t, "k3", "1")
 	wantTyped(t, r.pane.keys(), "1", "1")
-}
-
-func wrappedDialog(t *testing.T, name string) (screen, command string) {
-	t.Helper()
-	dir := filepath.Join("..", "..", "detect", "testdata", "claude", "wrapped")
-	b, err := os.ReadFile(filepath.Join(dir, name+".txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := os.ReadFile(filepath.Join(dir, name+".cmd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b), string(c)
-}
-
-// A command wrapped in a narrow pane, or of several lines, is answered
-// when the screen can stand for it alone; the person was shown all of it.
-func TestAWrappedCommandIsAnsweredWhole(t *testing.T) {
-	for _, name := range []string{"e1", "path40", "multi60"} {
-		screen, command := wrappedDialog(t, name)
-		r := newTypedRigOn(t, 0, screen, command)
-		if r.request.Action.Command != command {
-			t.Fatalf("%s: the person was shown %q", name, r.request.Action.Command)
-		}
-		wantState(t, r.answer(t, "k1", "1"), "accepted", "")
-		wantTyped(t, r.pane.keys(), "1")
-	}
-}
-
-// The screen changes to a longer command that starts and wraps alike, or
-// the hook named another: nothing is typed.
-func TestAWrappedCommandThatChangedGetsNoKey(t *testing.T) {
-	screen, command := wrappedDialog(t, "e1")
-	r := newTypedRigOn(t, 0, screen, command)
-	r.svc.beforeCall = func() {
-		r.pane.show(strings.Replace(screen, "/usr/local/include/three\n╌", "/usr/local/include/three\n  /etc\n╌", 1))
-	}
-	r.answer(t, "k1", "1")
-	wantState(t, r.receipt(t, "k1"), "withdrawn", approval.TypedPromptGone)
-	wantTyped(t, r.pane.keys())
 }

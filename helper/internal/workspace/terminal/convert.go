@@ -149,6 +149,11 @@ func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
 		u.Question += "\n" + *a.Detail
 	}
 	u.Action = approvalAction(a, cwd)
+	if a.Change != "" {
+		// A file's change, as drawn in the dialog, named by the agent.
+		u.Question = a.Title + "\n\n" + a.Change
+		u.Action = workspace.Action{Kind: wire.SubjectFile, Target: a.Path}
+	}
 	for _, o := range a.Options {
 		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
 	}

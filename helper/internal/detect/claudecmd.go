@@ -59,6 +59,12 @@ func ClaudeCommand(screen, command string) Shown {
 // claudeFence returns the width of the dialog's rules and the lines
 // between them, when exactly two rules are on screen.
 func claudeFence(screen string) (width int, body []string, ok bool) {
+	width, _, body, ok = claudeFenced(screen)
+	return width, body, ok
+}
+
+// claudeFenced is claudeFence with the lines above the first rule.
+func claudeFenced(screen string) (width int, above, body []string, ok bool) {
 	lines := window(screen)
 	var rules []int
 	for i, l := range lines {
@@ -67,9 +73,9 @@ func claudeFence(screen string) (width int, body []string, ok bool) {
 		}
 	}
 	if len(rules) != 2 || rules[1] == rules[0]+1 {
-		return 0, nil, false
+		return 0, nil, nil, false
 	}
-	return utf8.RuneCountInString(strings.TrimSpace(lines[rules[0]])), lines[rules[0]+1 : rules[1]], true
+	return utf8.RuneCountInString(strings.TrimSpace(lines[rules[0]])), lines[:rules[0]], lines[rules[0]+1 : rules[1]], true
 }
 
 // drawable reports whether every character of command is one the model of

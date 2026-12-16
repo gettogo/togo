@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 func wrappedRecording(t *testing.T, name string) (screen, command string) {
@@ -65,5 +66,38 @@ func TestAnApprovalTakesTheCommandItsDialogShows(t *testing.T) {
 	}
 	if st, _ := open(command, command+" "); only(st) != "" {
 		t.Fatalf("two that fit: %q", only(st))
+	}
+}
+
+// A file change the hook named goes with the approval of the dialog that
+// draws all of it, with the change as drawn; replacing every occurrence
+// is not tied.
+func TestAnApprovalTakesTheChangeItsDialogDraws(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("..", "detect", "testdata", "claude", "edits", name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for _, c := range []struct {
+		name string
+		edit wire.FileEdit
+		tied bool
+	}{
+		{"ed1", wire.EditOf("/work/proj/notes.txt", "beta", "BETA", false), true},
+		{"ed1", wire.EditOf("/work/proj/notes.txt", "beta", "BETTER", false), false},
+		{"ed4", wire.EditOf("/work/proj/notes.txt", "x =", "z =", true), false},
+	} {
+		screen := read(c.name)
+		tm := &typedTmux{screen: screen}
+		st := New(Config{Tmux: tm, Pub: &fakePub{}})
+		st.EditAsked(typedSession, c.edit)
+		p, _ := detect.Detect(screen)
+		st.PromptSeen(context.Background(), typedSession, p)
+		a := st.Pending(typedSession)[0]
+		if tied := a.Change != "" && a.Path == c.edit.Path; tied != c.tied {
+			t.Fatalf("%s %+v: change %q", c.name, c.edit, a.Change)
+		}
 	}
 }
