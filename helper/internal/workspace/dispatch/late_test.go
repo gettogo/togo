@@ -33,7 +33,18 @@ func TestDelayedFirstRecord(t *testing.T) {
 	for _, name := range []string{"live", "reopen"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
-			r := newRig(t, true, nil)
+			c := &cut{}
+			r := newRig(t, true, c.wrap)
+			// The receipt can already say applied while the lane is
+			// still adopting the conversation ID from that same proof.
+			interleaved := make(chan error, 1)
+			c.proved = func() {
+				c.proved = nil
+				c.selecting = func() { t.Error("selected a new prompt before adopting the first conversation") }
+				err := r.lane.Step(ctx)
+				c.selecting = nil
+				interleaved <- err
+			}
 			write := r.Term.OnSubmit
 			r.Term.OnSubmit = nil
 			rec, _, err := r.lane.Submit(ctx, "person", "one", "now", "hello")
@@ -75,6 +86,16 @@ func TestDelayedFirstRecord(t *testing.T) {
 			}
 			write("hello")
 			r.waitStatus(t, "one", "applied")
+			if name == "live" {
+				select {
+				case err := <-interleaved:
+					if !errors.Is(err, harness.ErrBusy) {
+						t.Fatalf("drained during adoption: %v", err)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("missed proof")
+				}
+			}
 			r.Term.OnSubmit = write
 			for until := time.Now().Add(4 * time.Second); ; {
 				err := r.lane.Step(ctx)

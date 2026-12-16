@@ -137,7 +137,10 @@ func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, t
 		}
 		got, err := a.Intake(v.env, path, end, text)
 		after, check := t.s.piSource()
-		if check != nil || !t.Current() || !p.live(ctx, v.env) || after.path != v.path || after.conv != v.conv {
+		// The mapper may discover the very file we just proved while
+		// we read it. Any other change of file or chat invalidates it.
+		adopted := err == nil && v.conv == "" && after.path == path && after.conv == got.Native
+		if check != nil || !t.Current() || !p.live(ctx, v.env) || (!adopted && (after.path != v.path || after.conv != v.conv)) {
 			return source.PiIntake{}, source.ErrNoEnd
 		}
 		return got, err

@@ -13,8 +13,10 @@ import (
 
 type cut struct {
 	Ledger
-	where   string
-	claimed func()
+	where     string
+	claimed   func()
+	proved    func()
+	selecting func()
 }
 
 func (c *cut) wrap(db Ledger) Ledger { c.Ledger = db; return c }
@@ -27,6 +29,12 @@ func (c *cut) Accept(ctx context.Context, user, id string, in store.Intent) (wor
 		return workspace.Receipt{}, store.ErrUnavailable
 	}
 	return r, err
+}
+func (c *cut) Select(ctx context.Context, n int) ([]store.Work, error) {
+	if c.selecting != nil {
+		c.selecting()
+	}
+	return c.Ledger.Select(ctx, n)
 }
 func (c *cut) Claim(ctx context.Context, in store.ClaimRequest) (store.ClaimResult, error) {
 	r, err := c.Ledger.Claim(ctx, in)
@@ -48,7 +56,11 @@ func (c *cut) RecordReading(ctx context.Context, r store.Reading) error {
 	if c.where == "proof" {
 		return store.ErrUnavailable
 	}
-	return c.Ledger.RecordReading(ctx, r)
+	err := c.Ledger.RecordReading(ctx, r)
+	if err == nil && c.proved != nil {
+		c.proved()
+	}
+	return err
 }
 
 func TestHandbackDoesNotRepeatTheInterruptedCall(t *testing.T) {

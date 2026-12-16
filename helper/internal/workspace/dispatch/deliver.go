@@ -50,13 +50,13 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 	if !l.current() {
 		return none, harness.ErrBusy
 	}
-	if l.held(ctx) {
-		return none, ErrUncertain
-	}
 	if !l.writing.TryLock() {
 		return none, harness.ErrBusy
 	}
 	defer l.writing.Unlock()
+	if l.held(ctx) {
+		return none, ErrUncertain
+	}
 	b, ok := l.binding(ctx)
 	if !ok || !b.idle() {
 		return none, harness.ErrBusy

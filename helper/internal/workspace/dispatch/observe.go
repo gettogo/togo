@@ -34,6 +34,8 @@ func (l *Lane) resume(p store.PendingPrompt) error {
 	}
 	r.work = store.Work{EffectID: p.EffectID, CommandID: p.CommandID, Generation: p.Generation, ConversationID: l.initial.ConversationID, Text: p.Text}
 	r.itemID, r.correlation = p.MessageID, p.Correlation
+	l.writing.Lock()
+	defer l.writing.Unlock()
 	l.watch(r)
 	return nil
 }
@@ -54,7 +56,13 @@ func (l *Lane) watch(r reader) error {
 				return
 			case <-time.After(delay):
 			}
-			if more, _ := l.observe(r); !more {
+			// Applying the receipt opens the queue in SQLite before
+			// the lane adopts Pi's first conversation ID. Keep those
+			// two steps together without taking the pane lease.
+			l.writing.Lock()
+			more, _ := l.observe(r)
+			l.writing.Unlock()
+			if !more {
 				return
 			}
 			delay = min(2*delay, time.Second)
