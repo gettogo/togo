@@ -126,6 +126,76 @@ extension WorkspaceClientTests {
         }
     }
 
+    @Test func keepKnownHelperAndResumeTheOriginalWork() async throws {
+        let a = file()
+        defer { clean(a) }
+        try await leaveUnconfirmed(.a, file: a)
+        let original = try WorkspaceClient(file: a, scope: Machine.a.scope)
+        try await refuseSwap(original, to: .b)
+        let change = try #require(await original.helperChange)
+        #expect(change.knownHostId == "a")
+        #expect(change.newHostId == "b")
+        try await original.keepKnownHelper(change)
+        #expect(await original.helperChange == nil)
+        await #expect(throws: WorkspaceError.wrongHost) {
+            try await original.confirmReplacement(change)
+        }
+        let home = try endpoint(.a, snapshot: false, pending: true)
+        try await original.connect(home, client: name, offered: capabilities)
+        try await checkHost(.a, on: original)
+        try await original.acknowledgeMissing("queue")
+        try await original.acknowledgeMissing("same")
+        try await original.editDraft("Continue on A", in: "c2")
+        #expect(await original.phase == .following)
+        #expect(await original.copy?.drafts(in: "c2").first?.text == "Continue on A")
+        #expect(await home.calls == ["hello", "workspace.open", "workspace.read", "workspace.read", "workspace.follow"])
+        await original.close()
+    }
+
+    @Test func aConfirmedReplacementStartsSeparatelyAndSendsNothing() async throws {
+        let a = file()
+        defer { clean(a) }
+        try await leaveUnconfirmed(.a, file: a)
+        let original = try WorkspaceClient(file: a, scope: Machine.a.scope)
+        try await refuseSwap(original, to: .b)
+        let stale = try #require(await original.helperChange)
+        let other = try endpoint(.b)
+        await #expect(throws: WorkspaceError.wrongHost) {
+            try await original.connect(other, client: name, offered: capabilities)
+        }
+        let change = try #require(await original.helperChange)
+        await #expect(throws: WorkspaceError.wrongHost) {
+            try await original.confirmReplacement(stale)
+        }
+        let b = try await original.confirmReplacement(change)
+        defer { clean(b) }
+        #expect(b != a)
+        #expect(b.deletingLastPathComponent() == a.deletingLastPathComponent())
+        #expect(await original.helperChange == nil)
+        #expect(await other.calls == ["hello", "workspace.open"])
+        try await checkHost(.a, on: original)
+
+        // Restart before ever opening the new cache. Even now it belongs to B.
+        let replacement = try WorkspaceClient(file: b, scope: Machine.a.scope)
+        #expect(await replacement.copy == nil)
+        #expect(await replacement.outstanding.isEmpty)
+        try await refuseSwap(replacement, to: .a)
+        let fresh = try endpoint(.b)
+        try await replacement.connect(fresh, client: name, offered: capabilities)
+        #expect(await replacement.helperChange == nil)
+        #expect(await replacement.copy?.hostId == "b")
+        #expect(await replacement.copy?.drafts(in: "c2").map(\.text) == ["b\n100%"])
+        #expect(await replacement.pendingIDs.isEmpty)
+        #expect(await fresh.calls == ["hello", "workspace.open", "workspace.read", "workspace.read", "workspace.follow"])
+        await replacement.close()
+
+        let first = try WorkspaceClient(file: a, scope: Machine.a.scope)
+        let home = try endpoint(.a, snapshot: false, pending: true)
+        try await first.connect(home, client: name, offered: capabilities)
+        try await checkHost(.a, on: first)
+        await first.close()
+    }
+
     @Test func journalAloneStillIdentifiesTheHelper() async throws {
         let original = file(), crash = file()
         defer {

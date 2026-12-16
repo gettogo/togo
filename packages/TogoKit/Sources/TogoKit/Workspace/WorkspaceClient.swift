@@ -6,6 +6,13 @@ public actor WorkspaceClient {
     public enum Phase: Sendable, Equatable {
         case offline, connecting, following, needsSnapshot, review
     }
+    /// A different helper answered at this address. A choice applies only
+    /// to this encounter, even if another connection reports the same IDs.
+    public struct HelperChange: Sendable, Equatable {
+        public let knownHostId, newHostId: String
+        fileprivate let encounter = UUID()
+    }
+
     public struct Outstanding: Codable, Sendable {
         public let hostId, epoch: String
         public let command: WorkspaceCommand
@@ -42,6 +49,9 @@ public actor WorkspaceClient {
     private let notifications = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     public nonisolated var changes: AsyncStream<Void> { notifications.stream }
     public private(set) var phase: Phase = .offline {
+        didSet { notifications.continuation.yield(()) }
+    }
+    public private(set) var helperChange: HelperChange? {
         didSet { notifications.continuation.yield(()) }
     }
     public private(set) var negotiated: WorkspaceOpened?
@@ -140,9 +150,28 @@ public actor WorkspaceClient {
         commit(next)
     }
 
+    /// Dismiss the change and keep using this cache for the known helper.
+    public func keepKnownHelper(_ change: HelperChange) throws {
+        guard pipe == nil, helperChange == change else { throw WorkspaceError.wrongHost }
+        helperChange = nil
+    }
+
+    /// Save the returned location for the new helper and open it with the
+    /// same scope. The old client and all its outstanding commands stay here.
+    /// Confirmation alone never opens a connection or sends a command.
+    public func confirmReplacement(_ change: HelperChange) throws -> URL {
+        guard pipe == nil, helperChange == change else { throw WorkspaceError.wrongHost }
+        let file = disk.file.deletingLastPathComponent().appending(path: UUID().uuidString)
+        let replacement = WorkspaceDisk(file: file, scope: disk.scope)
+        _ = try replacement.save(hostId: change.newHostId, copy: nil, needsSnapshot: true)
+        helperChange = nil
+        return file
+    }
+
     public func connect(_ channel: any ExecChannel, client: ClientInfo, offered: [String],
                         features: [String] = []) async throws {
         guard !connecting, pipe == nil else { throw WorkspaceError.busy }
+        if helperChange != nil { helperChange = nil }
         guard offered.contains("workspace.v1") else {
             await channel.close()
             throw WorkspaceError.unsupported
@@ -152,6 +181,7 @@ public actor WorkspaceClient {
         let connection = WorkspacePipe(channel, timeout: timeout)
         pipe = connection
         phase = .connecting
+        var change: HelperChange?
         await connection.start(owner: self)
         do {
             let greeting = HelloParams(protocol: HelperClient.protocolVersion, client: client, capabilities: ["workspace.v1"])
@@ -166,7 +196,10 @@ public actor WorkspaceClient {
                   Set(host.features).isSubset(of: features) else { throw WorkspaceError.invalidFrame }
             await connection.setLimit(host.maxFrame)
             try check(connection)
-            if let pinnedHost, pinnedHost != host.hostId { throw WorkspaceError.wrongHost }
+            if let pinnedHost, pinnedHost != host.hostId {
+                change = HelperChange(knownHostId: pinnedHost, newHostId: host.hostId)
+                throw WorkspaceError.wrongHost
+            }
             pinnedHost = host.hostId
             negotiated = host
             try await synchronize(host, connection)
@@ -174,6 +207,7 @@ public actor WorkspaceClient {
             phase = saved.pending.isEmpty ? .following : .review
         } catch {
             await connection.finish(error)
+            if let change { helperChange = change }
             throw error
         }
     }
