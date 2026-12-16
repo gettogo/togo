@@ -57,9 +57,9 @@
   "why": "no entry after the claim mark carries the text until a later unrelated prompt seals the window; assuming the transcript is complete and the pane held nothing unsent."
  },
  {
-  "name": "approval-allowed-failed",
+  "name": "approval-closed-as-sent",
   "kind": "approval",
-  "outcome": "accepted",
+  "outcome": "closed_as_sent",
   "file": [
    "approval-allowed-failed/hooks.jsonl",
    "approval-allowed-failed/transcript.jsonl"
@@ -76,12 +76,12 @@
   "why": "the command exited non-zero, but the transcript shows the named request ran and returned ordinary output, which is the recorded shape of an allowed call."
  },
  {
-  "name": "approval-accepted",
+  "name": "approval-closed-as-sent",
   "kind": "approval",
-  "outcome": "accepted",
+  "outcome": "closed_as_sent",
   "file": [
-   "approval-accepted/hooks.jsonl",
-   "approval-accepted/transcript.jsonl"
+   "approval-closed-as-sent/hooks.jsonl",
+   "approval-closed-as-sent/transcript.jsonl"
   ],
   "sent": "Allow",
   "claimAfter": "8a1c4f72-63d9-4e08-b5a1-92e7d0c3b802",

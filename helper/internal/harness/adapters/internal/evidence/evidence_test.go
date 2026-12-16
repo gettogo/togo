@@ -115,9 +115,14 @@ func TestRunChecksOutcomes(t *testing.T) {
 	}{
 		{"prompt accepted", []string{`{"id":"m1"}`, accepted, sealed}, testCase("pa", "prompt", "accepted", "m2", nil)},
 		{"prompt negative", []string{`{"id":"m1"}`, sealed}, testCase("pn", "prompt", "not_taken", nil, "m3")},
-		{"approval accepted", []string{`{"id":"m1"}`, `{"id":"a2","tool":"req","state":"ok"}`, sealed}, testCase("aa", "approval", "accepted", "a2", nil)},
+		{"approval closed as sent", []string{`{"id":"m1"}`, `{"id":"a2","tool":"req","state":"ok"}`, sealed}, testCase("aa", "approval", "closed_as_sent", "a2", nil)},
+		{"two attempts still closed as sent", []string{`{"id":"m1"}`, `{"id":"a2","tool":"req","state":"ok"}`, sealed}, func() Case {
+			c := testCase("aa2", "approval", "closed_as_sent", "a2", nil)
+			c.Attempts = 2
+			return c
+		}()},
 		{"approval other choice", []string{`{"id":"m1"}`, `{"id":"a2","tool":"req","state":"denied"}`, sealed}, testCase("ao", "approval", "other_choice", "a2", nil)},
-		{"approval allowed then failed", []string{`{"id":"m1"}`, `{"id":"a2","tool":"req","state":"failed"}`, sealed}, testCase("af", "approval", "accepted", "a2", nil)},
+		{"approval allowed then failed", []string{`{"id":"m1"}`, `{"id":"a2","tool":"req","state":"failed"}`, sealed}, testCase("af", "approval", "closed_as_sent", "a2", nil)},
 		{"approval never closed", []string{`{"id":"m1"}`, `{"tool":"req"}`, sealed}, testCase("an", "approval", "not_taken", nil, "m3")},
 		{"record-line marks", []string{`{"id":"m1"}`, accepted}, testCase("ln", "prompt", "accepted", 2, nil)},
 	} {
@@ -128,24 +133,43 @@ func TestRunChecksOutcomes(t *testing.T) {
 }
 
 func TestRunRejectsBadShapes(t *testing.T) {
-	lines := []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`}
 	for _, tc := range []struct {
-		name string
-		c    Case
+		name  string
+		lines []string
+		c     Case
 	}{
-		{"not_taken holding proof", testCase("x", "prompt", "not_taken", "m2", "m2")},
-		{"accepted carrying sealedBy", func() Case {
+		{"not_taken holding proof", []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`},
+			testCase("x", "prompt", "not_taken", "m2", "m2")},
+		{"accepted carrying sealedBy", []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`}, func() Case {
 			c := testCase("y", "prompt", "accepted", "m2", "m2")
 			return c
 		}()},
-		{"implied outcome differs from claim", func() Case {
-			c := testCase("z", "prompt", "ambiguous", "m2", nil) // one attempt implies accepted
+		{"implied outcome differs from claim", []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`},
+			testCase("z", "prompt", "ambiguous", "m2", nil)},
+		{"proof before the mark", []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`},
+			testCase("w", "prompt", "accepted", 1, nil)},
+		{"zero claim mark", []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`}, func() Case {
+			c := testCase("z0", "prompt", "accepted", "m2", nil)
+			c.ClaimAfter = jsonNumber(0)
 			return c
 		}()},
-		{"proof before the mark", func() Case {
-			c := testCase("w", "prompt", "accepted", 1, nil)
+		{"fractional claim mark", []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`}, func() Case {
+			c := testCase("zf", "prompt", "accepted", "m2", nil)
+			c.ClaimAfter = json.RawMessage(`2.5`)
 			return c
 		}()},
+		{"null sealedBy on not_taken", []string{`{"id":"m1"}`, `{"id":"m2","user":"other"}`}, func() Case {
+			c := testCase("ns", "prompt", "not_taken", nil, nil)
+			return c
+		}()},
+		{"sealedBy is not a later prompt", []string{`{"id":"m1"}`, `{"id":"t1","tool":"other","state":"ok"}`, `{"id":"m2","user":"other"}`},
+			testCase("nt", "prompt", "not_taken", nil, "t1")},
+		{"intake rewritten away from the sent text", []string{`{"id":"m1"}`, `{"id":"m2","user":"hello"}`, `{"id":"m2","user":"edited after"}`},
+			testCase("ra", "prompt", "accepted", "m2", nil)},
+		{"intake rewritten to the sent text", []string{`{"id":"m1"}`, `{"id":"m2","user":"draft"}`, `{"id":"m2","user":"hello"}`},
+			testCase("rt", "prompt", "accepted", "m2", nil)},
+		{"a later record contradicts the closing decision", []string{`{"id":"m1"}`, `{"id":"t1","tool":"req","state":"ok"}`, `{"id":"m2","user":"other"}`, `{"id":"t2","tool":"req","state":"denied"}`},
+			testCase("cx", "approval", "closed_as_sent", "m2", nil)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &testing.T{}
@@ -155,7 +179,7 @@ func TestRunRejectsBadShapes(t *testing.T) {
 			failed := make(chan bool, 1)
 			go func() {
 				defer func() { failed <- fake.Failed() }()
-				Run(fake, echoRunner(t, lines), tc.c)
+				Run(fake, echoRunner(t, tc.lines), tc.c)
 			}()
 			if !<-failed {
 				t.Errorf("runner accepted a %s case it must reject", tc.name)
@@ -187,6 +211,12 @@ func TestRunRejectsTheWrongProof(t *testing.T) {
 			testCase("p", "prompt", "accepted", "m3", nil)},
 		{"a later record as proof of an answer", []string{`{"id":"m1"}`, `{"id":"a2","tool":"req","state":"ok"}`, `{"id":"m3","user":"other"}`},
 			testCase("a", "approval", "accepted", "m3", nil)},
+		{"an old prompt replayed as the seal", []string{`{"id":"m0","user":"earlier"}`, `{"id":"m1"}`, `{"id":"m0","user":"earlier"}`},
+			func() Case {
+				c := testCase("o", "prompt", "not_taken", nil, "m0")
+				c.ClaimAfter = jsonNumber(2)
+				return c
+			}()},
 		{"closed before the mark", []string{`{"id":"a1","tool":"req","state":"ok"}`, `{"id":"a1","user":"other"}`},
 			testCase("b", "approval", "accepted", "a1", nil)},
 	} {

@@ -27,13 +27,21 @@ func TestEvidenceCases(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			gated := map[string]string{}
+			// The request-to-tool link may only come from records that
+			// stand before the claim mark: an open request, its thread
+			// and its item - not from a later record read ahead.
+			var n int
+			if json.Unmarshal(c.ClaimAfter, &n) != nil {
+				t.Fatalf("codex claim marks are record lines; got %s", string(c.ClaimAfter))
+			}
+			claim := n - 1
+			gated := map[string]*codexGate{}
 			r := &evidence.Runner{
 				Dir: "testdata/evidence",
 				New: func(string) harness.Mapper {
 					return NewAppServer(harness.Env{SessionID: "s_evidence", Cwd: "/Users/user/proj"})
 				},
-				Records:  codexRecords(gated),
+				Records:  codexRecords(gated, claim),
 				RecordID: codexRecordID,
 				Approval: codexApproval(gated),
 			}
@@ -42,24 +50,50 @@ func TestEvidenceCases(t *testing.T) {
 	}
 }
 
-// codexRecords cuts the appserver capture by lines and remembers, per
-// request id, the tool item a requestApproval record gated; the approval
-// reader needs that link because items are keyed by the tool id.
-func codexRecords(gated map[string]string) func(harness.Mapper, string, string) []evidence.Rec {
+// codexGate is a request as it stood open at the claim mark: the call it
+// held, named by thread, turn and item. elsewhere is set when that item
+// completes under another thread or turn, which then says nothing about
+// this request.
+type codexGate struct {
+	thread, turn, item string
+	elsewhere          bool
+}
+
+// codexRecords cuts the capture into lines and notes the requests open at
+// the mark. A request made after it, also one that uses the same number
+// again, changes nothing.
+func codexRecords(gated map[string]*codexGate, claim int) func(harness.Mapper, string, string) []evidence.Rec {
 	return func(_ harness.Mapper, _, content string) []evidence.Rec {
 		recs := evidence.LineRecords(nil, "", content)
-		for _, rec := range recs {
+		for i, rec := range recs {
 			var m struct {
 				ID     json.RawMessage `json:"id"`
 				Method string          `json:"method"`
 				Params struct {
-					ItemID string `json:"itemId"`
+					ThreadID  string          `json:"threadId"`
+					TurnID    string          `json:"turnId"`
+					ItemID    string          `json:"itemId"`
+					RequestID json.RawMessage `json:"requestId"`
+					Item      struct {
+						ID string `json:"id"`
+					} `json:"item"`
 				} `json:"params"`
 			}
-			if json.Unmarshal([]byte(rec.Raw), &m) != nil || !strings.HasSuffix(m.Method, "requestApproval") {
+			if json.Unmarshal([]byte(rec.Raw), &m) != nil {
 				continue
 			}
-			gated[strings.TrimSpace(string(m.ID))] = m.Params.ItemID
+			switch {
+			case strings.HasSuffix(m.Method, "requestApproval") && i <= claim:
+				gated[strings.TrimSpace(string(m.ID))] = &codexGate{thread: m.Params.ThreadID, turn: m.Params.TurnID, item: m.Params.ItemID}
+			case m.Method == "serverRequest/resolved" && i <= claim:
+				delete(gated, strings.TrimSpace(string(m.Params.RequestID)))
+			case m.Method == "item/completed" && i > claim:
+				for _, g := range gated {
+					if g.item == m.Params.Item.ID && (g.thread != m.Params.ThreadID || g.turn != m.Params.TurnID) {
+						g.elsewhere = true
+					}
+				}
+			}
 		}
 		return recs
 	}
@@ -92,11 +126,15 @@ func codexRecordID(raw string) string {
 	return ""
 }
 
-// codexApproval reads what became of the request an answer named: the
-// tool item it gated, closed with the decision the agent recorded.
-func codexApproval(gated map[string]string) func(map[string]harness.Item, string) (bool, string) {
+// codexApproval reads what became of the request an answer named: the call
+// it held, completed or declined.
+func codexApproval(gated map[string]*codexGate) func(map[string]harness.Item, string) (bool, string) {
 	return func(items map[string]harness.Item, requestID string) (bool, string) {
-		x, ok := items[gated[requestID]]
+		g := gated[requestID]
+		if g == nil || g.elsewhere {
+			return false, ""
+		}
+		x, ok := items[g.item]
 		if !ok || x.Tool == nil {
 			return false, ""
 		}

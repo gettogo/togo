@@ -56,11 +56,11 @@
   "why": "no enqueue after the claim mark carries the text until a later enqueue seals the window; assuming the event stream lost nothing and the pane held nothing unsent."
  },
  {
-  "name": "approval-accepted",
+  "name": "approval-closed-as-sent",
   "kind": "approval",
-  "outcome": "accepted",
+  "outcome": "closed_as_sent",
   "file": [
-   "approval-accepted/events.sse"
+   "approval-closed-as-sent/events.sse"
   ],
   "sent": "once",
   "claimAfter": "evt_000000000407d4e5f6a7b8c904",
@@ -74,11 +74,11 @@
   "why": "the reply record names the request and carries the exact reply we sent."
  },
  {
-  "name": "approval-ambiguous",
+  "name": "approval-closed-as-sent-two-attempts",
   "kind": "approval",
-  "outcome": "ambiguous",
+  "outcome": "closed_as_sent",
   "file": [
-   "approval-ambiguous/events.sse"
+   "approval-closed-as-sent-two-attempts/events.sse"
   ],
   "sent": "once",
   "claimAfter": "evt_000000000507e5f6a7b8c9d005",

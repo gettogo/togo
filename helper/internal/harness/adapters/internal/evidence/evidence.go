@@ -13,6 +13,7 @@ package evidence
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,9 +73,18 @@ type feedItem struct {
 type feed struct {
 	raws  []string
 	items map[string]feedItem
+	// userVers tracks, per user item id, every different text the feed
+	// drew for it, oldest first. A prompt is judged by the first version
+	// an intake ever showed; rewriting it to or from the sent text fails
+	// the case.
+	userVers map[string][]string
 	// closedAt is the record after which the request the case answers was
-	// first closed, or -1.
-	closedAt int
+	// first closed, or -1; closedChoice is what the records said at that
+	// moment. The agent's own record never proves WHO answered, only what
+	// became of the request, so the decision is read here and a later
+	// record saying otherwise fails the case.
+	closedAt     int
+	closedChoice string
 }
 
 // Load reads an adapter's cases.json (dir is its testdata/evidence).
@@ -92,7 +102,7 @@ func Load(dir string) ([]Case, error) {
 			return nil, errors.New("cases.json: a case carries no name")
 		}
 		switch c.Outcome {
-		case "accepted", "ambiguous", "not_taken", "other_choice", "unsupported":
+		case "accepted", "ambiguous", "not_taken", "other_choice", "unsupported", "closed_as_sent":
 		default:
 			return nil, errors.New("cases.json: case " + c.Name + " claims outcome " + c.Outcome)
 		}
@@ -127,7 +137,7 @@ func Run(t *testing.T, r *Runner, c Case) {
 
 func run(t *testing.T, r *Runner, c Case) *feed {
 	t.Helper()
-	f := &feed{items: map[string]feedItem{}, closedAt: -1}
+	f := &feed{items: map[string]feedItem{}, closedAt: -1, userVers: map[string][]string{}}
 	for _, name := range c.File {
 		b, err := os.ReadFile(filepath.Join(r.Dir, name))
 		if err != nil {
@@ -147,11 +157,22 @@ func run(t *testing.T, r *Runner, c Case) *feed {
 						keep.at = idx
 					}
 					f.items[it.ID] = keep
+					if it.Kind == harness.KindUser && it.User != nil {
+						v := f.userVers[it.ID]
+						if len(v) == 0 || v[len(v)-1] != it.User.Text {
+							f.userVers[it.ID] = append(v, it.User.Text)
+						}
+					}
 				}
 			}
-			if f.closedAt < 0 && c.Kind == "approval" && r.Approval != nil {
-				if closed, _ := r.Approval(f.plain(), c.RequestID); closed {
-					f.closedAt = idx
+			if c.Kind == "approval" && r.Approval != nil {
+				closed, recorded := r.Approval(f.plain(), c.RequestID)
+				switch {
+				case f.closedAt < 0 && closed:
+					f.closedAt, f.closedChoice = idx, recorded
+				case f.closedAt >= 0 && closed && recorded != f.closedChoice:
+					t.Fatalf("record %d says request %s closed as %q, but it first closed as %q at record %d",
+						idx+1, c.RequestID, recorded, f.closedChoice, f.closedAt+1)
 				}
 			}
 		}
@@ -186,9 +207,10 @@ func provedBy(t *testing.T, r *Runner, f *feed, c Case, at int) {
 }
 
 // claimIndex locates the claim mark: a string is matched against each
-// record's own id (first carrier), a number is that record line.
+// record's own id (first carrier); a number is that record line.
 func claimIndex(t *testing.T, r *Runner, f *feed, v json.RawMessage) int {
 	t.Helper()
+	mark(t, v, "claim mark")
 	var id string
 	if json.Unmarshal(v, &id) == nil {
 		for i, raw := range f.raws {
@@ -207,8 +229,9 @@ func claimIndex(t *testing.T, r *Runner, f *feed, v json.RawMessage) int {
 
 // recordIndex locates a proof or sealedBy record: the LAST record
 // carrying its id, which must sit after the claim mark.
-func recordIndex(t *testing.T, r *Runner, f *feed, v json.RawMessage, claim int, what string) {
+func recordIndex(t *testing.T, r *Runner, f *feed, v json.RawMessage, claim int, what string) int {
 	t.Helper()
+	mark(t, v, what)
 	var id string
 	if json.Unmarshal(v, &id) == nil {
 		last := -1
@@ -220,14 +243,37 @@ func recordIndex(t *testing.T, r *Runner, f *feed, v json.RawMessage, claim int,
 		if last <= claim {
 			t.Fatalf("%s %s sits at %d, not after the claim mark %d", what, id, last, claim)
 		}
-		return
+		return last
 	}
 	var n float64
 	if err := json.Unmarshal(v, &n); err != nil {
 		t.Fatalf("%s %s is neither id nor record line", what, string(v))
 	}
-	if at := line(t, f, int(n), what); at <= claim {
+	at := line(t, f, int(n), what)
+	if at <= claim {
 		t.Fatalf("%s line %d is not after the claim mark %d", what, at, claim)
+	}
+	return at
+}
+
+// mark rejects marks code cannot honor: null, an empty id, zero,
+// negatives and fractions.
+func mark(t *testing.T, v json.RawMessage, what string) {
+	t.Helper()
+	s := strings.TrimSpace(string(v))
+	if s == "" || s == "null" {
+		t.Fatalf("%s is required and the case gives %s", what, s)
+	}
+	var id string
+	if json.Unmarshal(v, &id) == nil {
+		if id == "" {
+			t.Fatalf("%s is required and the case gives an empty id", what)
+		}
+		return
+	}
+	var n float64
+	if json.Unmarshal(v, &n) != nil || n < 1 || n != math.Trunc(n) {
+		t.Fatalf("%s must name a record (its id or a 1-based line), got %s", what, s)
 	}
 }
 
@@ -246,10 +292,29 @@ func checkPrompt(t *testing.T, r *Runner, f *feed, c Case, claim int) {
 	if c.RequestID != "" || c.Choice != "" {
 		t.Fatal("a prompt case must leave requestId and choice empty")
 	}
+	// A send counts by the first text its intake ever carried. A record
+	// that later rewrites an intake - to the sent text or away from it -
+	// means the window does not hold a clean intake, and the case fails
+	// rather than quietly matching on the final state.
 	matches, at := 0, 0
-	for _, x := range f.items {
-		if x.it.Kind == harness.KindUser && x.it.User != nil && x.it.User.Text == c.Sent && x.at > claim {
+	for id, x := range f.items {
+		v := f.userVers[id]
+		if len(v) == 0 || x.at <= claim {
+			continue
+		}
+		if v[0] == c.Sent {
+			if len(v) > 1 {
+				t.Fatalf("intake %s (record %d) carried %q at first and was rewritten to %q; a prompt case needs the text to stay put",
+					id, x.at+1, v[0], v[1])
+			}
 			matches, at = matches+1, x.at
+			continue
+		}
+		for _, text := range v[1:] {
+			if text == c.Sent {
+				t.Fatalf("intake %s (record %d) first carried %q and only later %q; matching the rewrite would invent an intake",
+					id, x.at+1, v[0], text)
+			}
 		}
 	}
 	if matches > 1 {
@@ -273,10 +338,11 @@ func checkPrompt(t *testing.T, r *Runner, f *feed, c Case, claim int) {
 }
 
 // checkApproval derives the outcome from what became of the request the
-// answer names: closed with a different recorded choice is other_choice
-// and never acceptance; closed with our choice is accepted unless two
-// attempts share the one record; never closed leaves ambiguity to the
-// attempt count.
+// answer names, read at the moment it first closed: an agent's record
+// shows the decision, never WHO answered, so closing with the choice the
+// attempt sent is closed_as_sent for one or two attempts, closing with
+// another choice is other_choice and never acceptance, and a request
+// still open leaves ambiguity to the attempt count.
 func checkApproval(t *testing.T, r *Runner, f *feed, c Case, claim int) {
 	t.Helper()
 	if c.RequestID == "" {
@@ -295,10 +361,7 @@ func checkApproval(t *testing.T, r *Runner, f *feed, c Case, claim int) {
 	case closed && recorded != c.Choice:
 		got = "other_choice"
 	case closed:
-		got = "accepted"
-		if c.Attempts == 2 {
-			got = "ambiguous"
-		}
+		got = "closed_as_sent"
 	case c.Attempts == 2:
 		got = "ambiguous"
 	default:
@@ -324,12 +387,66 @@ func closing(t *testing.T, r *Runner, f *feed, c Case, claim int) {
 			t.Fatalf("not_taken cannot hold proof: %s (the closing record belongs in sealedBy)", string(c.Proof))
 		}
 		recordIndex(t, r, f, c.SealedBy, claim, "sealedBy")
+		if !f.seals(r, c.SealedBy, claim) {
+			t.Fatalf("sealedBy %s is not a new prompt the agent took after the mark; nothing else closes the window", string(c.SealedBy))
+		}
 		return
 	}
 	if string(c.SealedBy) != "null" {
 		t.Fatalf("%s carries sealedBy %s; only not_taken closes a window", c.Outcome, string(c.SealedBy))
 	}
-	recordIndex(t, r, f, c.Proof, claim, "proof")
+	at := recordIndex(t, r, f, c.Proof, claim, "proof")
+	if closedByAnswer(c.Outcome) && f.closedAt != at {
+		t.Fatalf("the proof is record %d, but the request the answer named closed at record %d", at+1, f.closedAt+1)
+	}
+}
+
+// seals reports whether v names a record after the claim mark at which the
+// mapper first drew a prompt. A tool record, or an old prompt replayed
+// later, says nothing about what came in between.
+func (f *feed) seals(r *Runner, v json.RawMessage, claim int) bool {
+	var id string
+	var n float64
+	named := json.Unmarshal(v, &id) == nil
+	if !named && json.Unmarshal(v, &n) != nil {
+		return false
+	}
+	for _, x := range f.items {
+		if x.it.Kind != harness.KindUser || x.at <= claim {
+			continue
+		}
+		if named && r.RecordID(f.raws[x.at]) == id || !named && x.at == int(n)-1 {
+			return true
+		}
+	}
+	return false
+}
+
+// AnswerOf reads the one choice recorded for a request, over every item
+// that belongs to it. No choice means it is still open; more than one is
+// material these examples cannot judge, and fails.
+func AnswerOf(t *testing.T, items map[string]harness.Item, of func(id string) bool) (closed bool, choice string) {
+	t.Helper()
+	for id, x := range items {
+		if !of(id) || x.Question == nil {
+			continue
+		}
+		for _, choices := range x.Question.Answered {
+			for _, one := range choices {
+				if closed {
+					t.Fatalf("%s carries more than one answer", id)
+				}
+				closed, choice = true, one
+			}
+		}
+	}
+	return closed, choice
+}
+
+// closedByAnswer outcomes are proved by the record that closed the
+// request the answer names; nothing else counts.
+func closedByAnswer(outcome string) bool {
+	return outcome == "closed_as_sent" || outcome == "other_choice"
 }
 
 // LineRecords cuts a JSON-lines file into one slot per line, where the

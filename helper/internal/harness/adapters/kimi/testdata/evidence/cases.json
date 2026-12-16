@@ -54,11 +54,11 @@
   "why": "no record after the claim mark carries the text until a later prompt seals the window; assuming the log is complete and the pane held nothing unsent."
  },
  {
-  "name": "approval-accepted",
+  "name": "approval-closed-as-sent",
   "kind": "approval",
-  "outcome": "accepted",
+  "outcome": "closed_as_sent",
   "file": [
-   "approval-accepted/wire.jsonl"
+   "approval-closed-as-sent/wire.jsonl"
   ],
   "sent": "Approve once",
   "claimAfter": 8,

@@ -54,11 +54,11 @@
   "why": "The text never appears after the claim mark, and the later user row named by sealedBy seals the interval, so the send was not taken."
  },
  {
-  "name": "approval-accepted",
+  "name": "approval-closed-as-sent",
   "kind": "approval",
-  "outcome": "accepted",
+  "outcome": "closed_as_sent",
   "file": [
-   "approval-accepted/db-rows.jsonl"
+   "approval-closed-as-sent/db-rows.jsonl"
   ],
   "sent": "Green",
   "claimAfter": "40a00004-0000-4000-8000-000000000002",

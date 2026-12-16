@@ -28,16 +28,7 @@ func TestEvidenceCases(t *testing.T) {
 		Records:  evidence.LineRecords,
 		RecordID: func(raw string) string { return evidence.FieldID("id", raw) },
 		Approval: func(items map[string]harness.Item, requestID string) (bool, string) {
-			x, ok := items[requestID]
-			if !ok || x.Question == nil {
-				return false, ""
-			}
-			for _, v := range x.Question.Answered {
-				if len(v) > 0 {
-					return true, v[0]
-				}
-			}
-			return false, ""
+			return evidence.AnswerOf(t, items, func(id string) bool { return id == requestID })
 		},
 	}
 	for _, c := range cases {

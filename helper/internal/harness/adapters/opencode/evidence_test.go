@@ -24,50 +24,43 @@ func TestEvidenceCases(t *testing.T) {
 	if len(cases) != 7 {
 		t.Fatalf("%d cases, want 3 prompt cases and 4 approval cases", len(cases))
 	}
-	conv := ""
-	r := &evidence.Runner{
-		Dir: "testdata/evidence",
-		New: func(string) harness.Mapper { return NewEvents2(harness.Env{Cwd: "/Users/user/proj"}) },
-		Records: func(m harness.Mapper, file, content string) []evidence.Rec {
-			if strings.HasSuffix(file, ".sse") {
-				if conv == "" {
-					conv = evidenceConversation(content)
-				}
-				return evidence.SSERecords(m, file, content)
-			}
-			var page struct {
-				Data []json.RawMessage `json:"data"`
-			}
-			if err := json.Unmarshal([]byte(content), &page); err != nil {
-				t.Fatal(err)
-			}
-			rec := evidence.Rec{Raw: content}
-			for i := len(page.Data) - 1; i >= 0; i-- {
-				wrapped, err := json.Marshal(map[string]any{"type": "session.message", "conversation": conv, "data": page.Data[i]})
-				if err != nil {
-					t.Fatal(err)
-				}
-				rec.Payloads = append(rec.Payloads, wrapped)
-			}
-			return []evidence.Rec{rec}
-		},
-		RecordID: func(raw string) string { return evidence.FieldID("id", raw) },
-		Approval: func(items map[string]harness.Item, requestID string) (bool, string) {
-			for id, x := range items {
-				if strings.HasPrefix(id, requestID+"~") && x.Question != nil {
-					for _, v := range x.Question.Answered {
-						if len(v) > 0 {
-							return true, v[0]
-						}
-					}
-					return false, ""
-				}
-			}
-			return false, ""
-		},
-	}
 	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) { evidence.Run(t, r, c) })
+		t.Run(c.Name, func(t *testing.T) {
+			// Per case, so results never depend on which case ran first.
+			conv := ""
+			r := &evidence.Runner{
+				Dir: "testdata/evidence",
+				New: func(string) harness.Mapper { return NewEvents2(harness.Env{Cwd: "/Users/user/proj"}) },
+				Records: func(m harness.Mapper, file, content string) []evidence.Rec {
+					if strings.HasSuffix(file, ".sse") {
+						if conv == "" {
+							conv = evidenceConversation(content)
+						}
+						return evidence.SSERecords(m, file, content)
+					}
+					var page struct {
+						Data []json.RawMessage `json:"data"`
+					}
+					if err := json.Unmarshal([]byte(content), &page); err != nil {
+						t.Fatal(err)
+					}
+					rec := evidence.Rec{Raw: content}
+					for i := len(page.Data) - 1; i >= 0; i-- {
+						wrapped, err := json.Marshal(map[string]any{"type": "session.message", "conversation": conv, "data": page.Data[i]})
+						if err != nil {
+							t.Fatal(err)
+						}
+						rec.Payloads = append(rec.Payloads, wrapped)
+					}
+					return []evidence.Rec{rec}
+				},
+				RecordID: func(raw string) string { return evidence.FieldID("id", raw) },
+				Approval: func(items map[string]harness.Item, requestID string) (bool, string) {
+					return evidence.AnswerOf(t, items, func(id string) bool { return strings.HasPrefix(id, requestID+"~") })
+				},
+			}
+			evidence.Run(t, r, c)
+		})
 	}
 }
 

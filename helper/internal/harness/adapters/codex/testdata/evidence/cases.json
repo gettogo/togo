@@ -54,11 +54,11 @@
   "why": "Observed: no record between the claim mark and the sealing intake u-seal (same thread, same connection, later) carries the claimed text, assuming the feed is lossless and in order, the terminal input was fenced and drained before the claim, and the editor was clean \u2014 guarantees the agent source cannot show itself."
  },
  {
-  "name": "approval-accepted",
+  "name": "approval-closed-as-sent",
   "kind": "approval",
-  "outcome": "accepted",
+  "outcome": "closed_as_sent",
   "file": [
-   "approval-accepted/feed.jsonl"
+   "approval-closed-as-sent/feed.jsonl"
   ],
   "sent": "accept",
   "claimAfter": 4,
