@@ -58,11 +58,7 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		return err
 	}
 	return s.write(ctx, func(tx *wtx) error {
-		// A reading for a conversation that was merged goes to the one it
-		// was merged into, where its source now is.
-		if current, err := tx.current(r.ConversationID); err == nil {
-			r.ConversationID = current
-		} else if err != ErrNotFound {
+		if err := tx.route(&r); err != nil {
 			return err
 		}
 		if r.Conversation != nil {

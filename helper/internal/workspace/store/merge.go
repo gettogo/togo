@@ -36,9 +36,10 @@ func currentOf(q querier, ctx context.Context, id string) (string, error) {
 	return "", invalid("conversation merges form a loop")
 }
 
-// nameConversation gives a conversation its agent's own name. Normally
-// nothing else has it, and the conversation keeps its id. When an older or
-// newer conversation of the same agent already has it, the two are one
+// nameConversation gives a conversation its agent's own name, at the
+// moment it is named; nothing is merged later. Normally nothing else has
+// the name and the conversation keeps its id. When a conversation of the
+// same agent that no live agent serves has it, the two are one
 // conversation to the person: the older one wins and the other is merged
 // into it. It returns the conversation the rest of the reading belongs to.
 func (tx *wtx) nameConversation(id, native string) (string, error) {
@@ -52,8 +53,12 @@ func (tx *wtx) nameConversation(id, native string) (string, error) {
 	case name != "":
 		return "", invalid("a named conversation cannot take another name")
 	}
+	// Only a conversation no live agent serves may be merged: taking one
+	// from a live agent would leave its terminal waiting where nobody sees
+	// it. Two live agents on one name both keep it.
 	var other string
-	err := tx.row(`SELECT id FROM conversation WHERE agent = ? AND native = ? AND id <> ?`, agent, native, id).Scan(&other)
+	err := tx.row(`SELECT id FROM conversation WHERE agent = ? AND native = ? AND id <> ? AND superseded_by = ''
+		AND availability <> 'online' ORDER BY rowid LIMIT 1`, agent, native, id).Scan(&other)
 	if err == sql.ErrNoRows {
 		_, err := tx.exec(`UPDATE conversation SET native = ? WHERE id = ?`, native, id)
 		return id, err

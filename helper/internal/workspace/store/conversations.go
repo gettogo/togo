@@ -66,6 +66,10 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 
 func (tx *wtx) endGeneration(r Reading, old string) error {
 	conversation := r.ConversationID
+	// Remembered, so the process cannot take the conversation back later.
+	if _, err := tx.exec(`INSERT OR IGNORE INTO generation_end(conversation, generation) VALUES(?, ?)`, conversation, old); err != nil {
+		return err
+	}
 	queued, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'queued'`, conversation, old)
 	if err != nil {
 		return err

@@ -164,12 +164,23 @@ ALTER TABLE source ADD COLUMN serial INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE conversation ADD COLUMN offered TEXT NOT NULL DEFAULT '';
 `
 
-// Version 3 keeps the agent's own name for each conversation, unique per
-// agent, and the conversation one was merged into.
+// Version 3 keeps the agent's own name for each conversation, the
+// conversation one was merged into, the agent processes known to be over,
+// and the conversation an agent reporting again after its end was given.
+// Names are not unique: two live agents may serve one conversation.
 const schemaV3 = `
 ALTER TABLE conversation ADD COLUMN native TEXT NOT NULL DEFAULT '';
 ALTER TABLE conversation ADD COLUMN superseded_by TEXT NOT NULL DEFAULT '';
-CREATE UNIQUE INDEX conversation_native ON conversation(agent, native) WHERE native <> '';
+CREATE INDEX conversation_native ON conversation(agent, native) WHERE native <> '';
+CREATE TABLE generation_end(
+  conversation TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  PRIMARY KEY(conversation, generation)) STRICT;
+CREATE TABLE split(
+  conversation TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  target TEXT NOT NULL REFERENCES conversation(id),
+  PRIMARY KEY(conversation, generation)) STRICT;
 `
 
 // schemaVersionOf reads the version without the pragmas Open sets, because

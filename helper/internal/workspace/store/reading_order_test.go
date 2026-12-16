@@ -60,6 +60,10 @@ var readingParts = []part{
 		r.Conversation = conversationPart(r)
 		r.Conversation.Native = "old"
 	}},
+	{"named like a live conversation", func(r *Reading, _ int64) {
+		r.Conversation = conversationPart(r)
+		r.Conversation.Native = "busy"
+	}},
 	{"agent offline", func(r *Reading, _ int64) {
 		r.Conversation = conversationPart(r)
 		r.Conversation.Availability = "offline"
@@ -83,6 +87,7 @@ func orderBase(t *testing.T) (*Store, *feed) {
 	s, _ := openTest(t)
 	recovered(t, s)
 	named(t, s, "c0", "old", "g0")
+	liveWithQuestion(t, s, "c9", "g9", "busy")
 	seedConversation(t, s, "c1")
 	f := newFeed(s, "c1")
 	q := openRequest(t, f, "q1")
