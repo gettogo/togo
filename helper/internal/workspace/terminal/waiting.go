@@ -194,10 +194,10 @@ func (c *conv) closeRequest(id, state string) {
 		other.RunNative = e.alt
 		e.updates = append(e.updates, other)
 	}
-	if r := c.runs[e.open.RunNative]; r != nil && r.forRequest == id && r.u.EndedAt.IsZero() {
+	if r := c.runs[e.open.RunNative]; r != nil && r.madeUp && r.u.EndedAt.IsZero() && !c.openOn(e.open.RunNative, "") {
 		r.u.Phase, r.u.EndedAt, r.dirty = "stopped", r.u.StartedAt, true
 	}
-	if r := c.runs[e.open.RunNative]; r != nil && r.held != nil && !c.openOn(e.open.RunNative) {
+	if r := c.runs[e.open.RunNative]; r != nil && r.held != nil && !c.openOn(e.open.RunNative, "") {
 		r.u, r.held, r.dirty = *r.held, nil, true
 	}
 }
