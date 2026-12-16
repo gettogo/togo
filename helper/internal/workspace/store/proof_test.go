@@ -24,9 +24,10 @@ func closeWith(f *feed, native, choice string, at int64) Reading {
 	return Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: native, State: "answered", ChoiceID: choice, Position: at}}}
 }
 
-// An answer proven after a crash settles the exact request it
-// answered, and the prompt that request held is released.
-func TestAnAnswerProvenAfterACrashSettlesItsRequest(t *testing.T) {
+// An answer left in doubt by a crash is settled by the record closing
+// the exact request it answered, and the prompt that request held is
+// released. The closure names our choice, which does not prove it was ours.
+func TestAnAnswerInDoubtAfterACrashIsSettledByItsRequest(t *testing.T) {
 	s, _ := openTest(t)
 	recovered(t, s)
 	seedConversation(t, s, "c1")
@@ -44,10 +45,10 @@ func TestAnAnswerProvenAfterACrashSettlesItsRequest(t *testing.T) {
 		t.Fatalf("after the crash: %s", st)
 	}
 	f.read(t, 10, closeWith(f, "q1", "once", f.pos+3))
-	if st, _ := receipt(t, s, "k3"); st != "applied" {
-		t.Fatalf("after proof: %s", st)
+	if st, reason := receipt(t, s, "k3"); st != "settled" || reason != "closed_as_sent" {
+		t.Fatalf("after the closure: %s %s", st, reason)
 	}
-	if state, owner := requestState(t, s, q); state != "answered" || owner != "k3" {
+	if state, owner := requestState(t, s, q); state != "answered" || owner != "" {
 		t.Fatalf("request %s by %q", state, owner)
 	}
 	if r, _ := s.ReadReceipt(ctx, "k9"); r.HoldReason == "request_pending" || r.MessageID != held.MessageID {
@@ -55,8 +56,8 @@ func TestAnAnswerProvenAfterACrashSettlesItsRequest(t *testing.T) {
 	}
 }
 
-// An answer is proven only by the same request and the same
-// choice. A different choice closes the request without crediting ours.
+// A different choice closes the request without crediting ours, and the
+// answer is settled as closed otherwise, not left in doubt.
 func TestAnAnswerIsProvenOnlyByItsOwnChoice(t *testing.T) {
 	s, _ := openTest(t)
 	recovered(t, s)
@@ -67,8 +68,8 @@ func TestAnAnswerIsProvenOnlyByItsOwnChoice(t *testing.T) {
 	claim(t, s, effectOf(t, s, "k3"), f, "q1")
 	s.RecordDispatch(ctx, effectOf(t, s, "k3"), Ambiguous)
 	f.read(t, 10, closeWith(f, "q1", "deny", f.pos+3))
-	if st, _ := receipt(t, s, "k3"); st != "uncertain" {
-		t.Fatalf("another choice proved ours: %s", st)
+	if st, reason := receipt(t, s, "k3"); st != "settled" || reason != "closed_otherwise" {
+		t.Fatalf("another choice closed the request: %s %s", st, reason)
 	}
 	if state, owner := requestState(t, s, q); state != "answered" || owner != "" {
 		t.Fatalf("request %s credited to %q", state, owner)

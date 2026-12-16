@@ -54,9 +54,9 @@ func TestARequestMovedToAnotherRunKeepsItsID(t *testing.T) {
 	}
 }
 
-// An answer already sent follows its request and is proven only by that
+// An answer already sent follows its request and is settled by that
 // request and its choice, now under the new run.
-func TestAnAnswerSentBeforeAMoveIsProvenByTheSameRequest(t *testing.T) {
+func TestAnAnswerSentBeforeAMoveIsSettledByTheSameRequest(t *testing.T) {
 	s, _ := openTest(t)
 	recovered(t, s)
 	seedConversation(t, s, "c1")
@@ -70,10 +70,10 @@ func TestAnAnswerSentBeforeAMoveIsProvenByTheSameRequest(t *testing.T) {
 		t.Fatalf("a sent answer after the move: %s", st)
 	}
 	f.read(t, 10, Reading{Requests: []RequestUpdate{{RunNative: "q1-run", Native: "q1", State: "answered", ChoiceID: "once", Position: f.pos + 3}}})
-	if st, _ := receipt(t, s, "a1"); st != "applied" {
-		t.Fatalf("answer after its moved request closed with its choice: %s", st)
+	if st, reason := receipt(t, s, "a1"); st != "settled" || reason != "closed_as_sent" {
+		t.Fatalf("answer after its moved request closed with its choice: %s %s", st, reason)
 	}
-	if state, owner := requestState(t, s, q); state != "answered" || owner != "a1" {
+	if state, owner := requestState(t, s, q); state != "answered" || owner != "" {
 		t.Fatalf("request %s by %q", state, owner)
 	}
 }

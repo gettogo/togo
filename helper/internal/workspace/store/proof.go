@@ -30,8 +30,9 @@ func (tx *wtx) candidates(r Reading, generation string, position int64, where st
 // this evidence fits. Evidence that fits two sends settles neither, because
 // one line in a transcript cannot say which of two identical attempts it
 // was. A reply must name its run, request and choice, and the request must
-// still be held by that answer: requests are recorded before evidence, so a
-// closure with another choice in the same reading has already released it.
+// still be held by that answer or closed without the record naming another
+// choice: requests are recorded before evidence, so a closure with another
+// choice in the same reading has already settled it for good.
 func (tx *wtx) proveInput(r Reading, generation string, ev Evidence) error {
 	key := proofKey(r, ev.Position)
 	if used, err := tx.proofUsed(key); err != nil || used {
@@ -62,6 +63,11 @@ func (tx *wtx) proveInput(r Reading, generation string, ev Evidence) error {
 	return tx.applyEffect(e, key, "")
 }
 
+// replyCandidates are the answers a reply could acknowledge: sent to this
+// request, at the revision that is still current, with the same choice. An
+// answer already settled counts too, since an acknowledgement may come
+// after the record closed the request, unless the record named another
+// choice: an acknowledgement never overrides how the record says it ended.
 func (tx *wtx) replyCandidates(r Reading, generation string, ev Evidence) ([]string, error) {
 	request, err := tx.requestByNative(r.ConversationID, generation, ev.RunNative, ev.RequestNative)
 	if err == ErrNotFound {
@@ -70,7 +76,10 @@ func (tx *wtx) replyCandidates(r Reading, generation string, ev Evidence) ([]str
 	if err != nil {
 		return nil, err
 	}
-	ids, err := tx.candidates(r, generation, ev.Position, `kind = 'answer' AND request = ? AND correlation = ?`, request, ev.Correlation)
+	ids, err := tx.effectIDs(`conversation = ? AND generation = ? AND mark_feed = ? AND mark_identity = ? AND mark_position < ?
+		AND stale = 0 AND kind = 'answer' AND request = ? AND correlation = ? AND (state IN ('claimed', 'uncertain')
+		OR state = 'settled' AND command IN (SELECT id FROM command WHERE reason <> ?))`,
+		r.ConversationID, generation, r.Feed, r.Identity, ev.Position, request, ev.Correlation, reasonClosedOtherwise)
 	if err != nil {
 		return nil, err
 	}
@@ -84,10 +93,12 @@ func (tx *wtx) replyCandidates(r Reading, generation string, ev Evidence) ([]str
 		if err != nil {
 			return nil, err
 		}
-		var held bool
-		if err := tx.row(`SELECT EXISTS(SELECT 1 FROM request WHERE id = ? AND command = ? AND state IN ('claimed', 'uncertain'))`,
-			request, e.Command).Scan(&held); err != nil {
-			return nil, err
+		held := e.State == stateSettled
+		if !held {
+			if err := tx.row(`SELECT EXISTS(SELECT 1 FROM request WHERE id = ? AND command = ? AND state IN ('claimed', 'uncertain'))`,
+				request, e.Command).Scan(&held); err != nil {
+				return nil, err
+			}
 		}
 		if held && p.ChoiceID == ev.ChoiceID {
 			out = append(out, id)
@@ -113,7 +124,7 @@ func (tx *wtx) applyEffect(e effectRow, key, reason string) error {
 			return err
 		}
 	case kindAnswer:
-		if err := tx.setRequestState(e.Request, "answered", e.Command); err != nil {
+		if err := tx.acknowledged(e); err != nil {
 			return err
 		}
 	}
@@ -142,6 +153,22 @@ func (tx *wtx) applyEffect(e effectRow, key, reason string) error {
 		}
 	}
 	return nil
+}
+
+// acknowledged records on the request that this answer closed it, with the
+// choice the acknowledgement names. A request that expired or was cancelled
+// stays so; a decision the record gave is kept.
+func (tx *wtx) acknowledged(e effectRow) error {
+	p, err := decodePayload(e.Payload)
+	if err != nil {
+		return err
+	}
+	n, err := tx.exec(`UPDATE request SET state = 'answered', command = ?, decision = CASE WHEN decision = '' THEN 'answered' ELSE decision END,
+		choice = ?, rev = rev + 1 WHERE id = ? AND state IN ('open', 'claimed', 'uncertain', 'answered')`, e.Command, p.ChoiceID, e.Request)
+	if err != nil || n == 0 {
+		return err
+	}
+	return tx.requestChanged(e.Request)
 }
 
 // settleStops runs when a run ends. A stop sent to it has done what it

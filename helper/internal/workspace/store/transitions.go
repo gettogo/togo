@@ -21,6 +21,10 @@ const (
 	reasonNotUncertain      = "not_uncertain"
 	reasonUnsafeRetry       = "unsafe_retry"
 	reasonNotSent           = "not_sent"
+	// A settled answer: its request is closed, nothing ties the closure to it.
+	reasonClosedAsSent    = "closed_as_sent"
+	reasonClosedOtherwise = "closed_otherwise"
+	reasonClosedUnknown   = "closed_unknown"
 )
 
 // Effect and receipt states. An effect is the store's own record of one
@@ -33,6 +37,9 @@ const (
 	stateWithdrawn = "withdrawn"
 	stateAccepted  = "accepted"
 	stateRefused   = "refused"
+	// stateSettled ends an answer whose request the agent's record closed
+	// without anything that ties the closure to this answer.
+	stateSettled = "settled"
 )
 
 // Request states. Open, claimed and uncertain requests are pending: a

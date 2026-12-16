@@ -110,7 +110,8 @@ func TestAReplyMustMatchRunRequestAndChoice(t *testing.T) {
 }
 
 // When a run ends its requests end with it: queued answers are withdrawn
-// and one already sent becomes uncertain instead of blocking the lane.
+// and one already sent is settled, closed unknown, instead of blocking the
+// lane.
 func TestARunEndingClosesItsRequestsAndUnblocksTheLane(t *testing.T) {
 	s, _ := openTest(t)
 	recovered(t, s)
@@ -121,8 +122,8 @@ func TestARunEndingClosesItsRequestsAndUnblocksTheLane(t *testing.T) {
 	claim(t, s, effectOf(t, s, "k3"), f, "q1")
 	s.RecordDispatch(ctx, effectOf(t, s, "k3"), Sent)
 	f.read(t, 1, Reading{Runs: []RunUpdate{{Native: "u1", Phase: "failed", StartedAt: time1, EndedAt: time2}}})
-	if st, _ := receipt(t, s, "k3"); st != "uncertain" {
-		t.Fatalf("answer to an ended run: %s", st)
+	if st, reason := receipt(t, s, "k3"); st != "settled" || reason != "closed_unknown" {
+		t.Fatalf("answer to an ended run: %s %s", st, reason)
 	}
 	if state, _ := requestState(t, s, q); state != "cancelled" {
 		t.Fatalf("request of an ended run: %s", state)
@@ -183,7 +184,9 @@ func TestAnExpiredRequestCannotBeAnsweredOrClaimed(t *testing.T) {
 	}
 }
 
-func TestAProvenOwnerSurvivesARepeatedClosure(t *testing.T) {
+// An answer acknowledged as the one that closed its request stays its
+// owner, whatever closures of the request the record repeats.
+func TestAnAcknowledgedOwnerSurvivesARepeatedClosure(t *testing.T) {
 	s, _ := openTest(t)
 	recovered(t, s)
 	seedConversation(t, s, "c1")
@@ -191,8 +194,12 @@ func TestAProvenOwnerSurvivesARepeatedClosure(t *testing.T) {
 	q := openRequest(t, f, "q1")
 	answer(t, s, "k3", q, "once")
 	claim(t, s, effectOf(t, s, "k3"), f, "q1")
+	f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "q1", Position: f.pos + 1, RunNative: "u1", RequestNative: "q1", ChoiceID: "once"}}})
 	f.read(t, 10, closeWith(f, "q1", "once", f.pos+2))
-	f.read(t, 10, closeWith(f, "q1", "once", f.pos+2))
+	f.read(t, 10, closeWith(f, "q1", "deny", f.pos+2))
+	if st, _ := receipt(t, s, "k3"); st != "applied" {
+		t.Fatalf("acknowledged answer after the closures: %s", st)
+	}
 	if state, owner := requestState(t, s, q); state != "answered" || owner != "k3" {
 		t.Fatalf("after a repeated closure: %s by %q", state, owner)
 	}

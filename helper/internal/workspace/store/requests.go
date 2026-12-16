@@ -137,51 +137,18 @@ func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices string)
 	return tx.setRequestState(id, "open", "")
 }
 
-// closeRequest ends a request. A closure that carries a choice is the
-// evidence for an answer: it settles the one answer to this request with
-// that same choice, claimed in this source before the closure. An answer
-// still queued is withdrawn; one already sent but not proven becomes
-// uncertain rather than holding its conversation for ever. A request
-// already closed keeps its state and any owner proven before: a later
-// closure can still prove an answer, but not change how it ended.
+// closeRequest ends a request when a source that knows says it is closed.
+// The closure is about the request, never about who answered it: an
+// answer sent to it settles, closed as sent when the record names the
+// choice it sent, otherwise when the record names another, and unknown
+// when the record names none, the request expired or was cancelled, or
+// the answer went to an older revision. Only an acknowledgement of the
+// answer itself makes it applied. An answer still queued is withdrawn. A
+// request already closed keeps its state and how it ended.
 func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) error {
-	var state, owner string
-	if err := tx.row(`SELECT state, command FROM request WHERE id = ?`, id).Scan(&state, &owner); err != nil {
+	row, err := tx.request(id)
+	if err != nil {
 		return err
-	}
-	if state == "answered" && owner != "" {
-		return nil
-	}
-	closed := state == "answered" || state == "cancelled" || state == "expired"
-	owner = ""
-	if u.State == "answered" && u.ChoiceID != "" && r.Feed != "" && u.Position > 0 {
-		key := proofKey(r, u.Position) + "\x00" + id
-		used, err := tx.proofUsed(key)
-		if err != nil {
-			return err
-		}
-		ids, err := tx.candidates(r, generation, u.Position, `kind = 'answer' AND request = ?`, id)
-		if err != nil {
-			return err
-		}
-		var match []effectRow
-		for _, eid := range ids {
-			e, err := tx.effect(eid)
-			if err != nil {
-				return err
-			}
-			if p, err := decodePayload(e.Payload); err != nil {
-				return err
-			} else if p.ChoiceID == u.ChoiceID {
-				match = append(match, e)
-			}
-		}
-		if !used && len(match) == 1 {
-			if err := tx.applyEffect(match[0], key, ""); err != nil {
-				return err
-			}
-			owner = match[0].Command
-		}
 	}
 	queued, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'queued'`, id)
 	if err != nil {
@@ -192,22 +159,62 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 			return err
 		}
 	}
-	sent, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'claimed'`, id)
+	sent, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state IN ('claimed', 'uncertain')`, id)
 	if err != nil {
 		return err
 	}
 	for _, eid := range sent {
-		if err := tx.markUncertain(eid, reasonDeliveryUnknown); err != nil {
+		if err := tx.settleAnswer(eid, u); err != nil {
 			return err
 		}
 	}
-	switch {
-	case owner != "":
-		return tx.setRequestState(id, "answered", owner)
-	case closed:
+	if row.State == "answered" || row.State == "cancelled" || row.State == "expired" {
 		return nil
 	}
-	return tx.setRequestState(id, u.State, owner)
+	decision, choice := "", ""
+	if u.State == "answered" {
+		decision = u.Decision
+		if u.ChoiceID != "" && row.hasChoice(u.ChoiceID) {
+			choice = u.ChoiceID
+		}
+		if decision == "" && choice != "" {
+			// The record names a choice but not what it means.
+			decision = "answered"
+		}
+	}
+	if _, err := tx.exec(`UPDATE request SET state = ?, command = '', decision = ?, choice = ?, rev = rev + 1 WHERE id = ?`,
+		u.State, decision, choice, id); err != nil {
+		return err
+	}
+	return tx.requestChanged(id)
+}
+
+// settleAnswer ends an answer that was sent to a request now closed.
+func (tx *wtx) settleAnswer(id string, u RequestUpdate) error {
+	e, err := tx.effect(id)
+	if err != nil {
+		return err
+	}
+	var stale bool
+	if err := tx.row(`SELECT stale FROM effect WHERE id = ?`, id).Scan(&stale); err != nil {
+		return err
+	}
+	p, err := decodePayload(e.Payload)
+	if err != nil {
+		return err
+	}
+	reason := reasonClosedUnknown
+	switch {
+	case stale || u.State != "answered" || u.ChoiceID == "":
+	case u.ChoiceID == p.ChoiceID:
+		reason = reasonClosedAsSent
+	default:
+		reason = reasonClosedOtherwise
+	}
+	if _, err := tx.exec(`UPDATE effect SET state = 'settled', hold = '', blocking = '', rev = rev + 1 WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.setCommand(e.Command, stateSettled, reason)
 }
 
 // runEnded closes what a run leaves behind: its open requests are

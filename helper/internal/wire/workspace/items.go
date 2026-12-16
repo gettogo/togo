@@ -140,6 +140,13 @@ func readable(item Item, data []byte) bool {
 			return (v.HoldReason == "request_pending") == (v.BlockingRequestID != "")
 		case "withdrawn", "applied":
 			return v.HoldReason == "" && v.BlockingRequestID == ""
+		case "settled":
+			// An answer whose request closed with nothing tying it to this
+			// answer: the reason says how the record closed it.
+			switch v.Reason {
+			case "closed_as_sent", "closed_otherwise", "closed_unknown":
+				return v.HoldReason == "" && v.BlockingRequestID == ""
+			}
 		}
 	}
 	return false
@@ -172,6 +179,18 @@ func (r Request) readable() bool {
 			return false
 		}
 		seen[choice.ID] = true
+	}
+	if o := r.Outcome; o != nil {
+		// Only an answered request says how it ended, and only with a
+		// choice it offered.
+		switch o.Decision {
+		case "allowed", "denied", "answered":
+		default:
+			return false
+		}
+		if r.State != "answered" || o.ChoiceID != "" && !seen[o.ChoiceID] {
+			return false
+		}
 	}
 	return true
 }
