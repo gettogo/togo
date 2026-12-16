@@ -47,6 +47,7 @@ type response struct {
 	ID      json.RawMessage `json:"id"`
 	Result  any             `json:"result,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
+	hooks   *replyHooks
 }
 
 type helloParams struct {
@@ -203,6 +204,11 @@ func parse(payload []byte, info HelperInfo, opts optionals, conn *Conn, ready *b
 	if lane := opts.byMethod[req.Method]; lane != nil && !conn.Negotiated(lane.Name) {
 		return req, failure(req.ID, NewError(CodeMethodNotFound, nil)), true
 	}
+	if opts.byMethod[req.Method] != nil {
+		if b, err := json.Marshal(req.ID); err != nil || len(b) > MaxOptionalID {
+			return req, failure(null, NewError(CodeInvalidRequest, nil)), true
+		}
+	}
 	return req, response{}, false
 }
 
@@ -211,7 +217,9 @@ func parse(payload []byte, info HelperInfo, opts optionals, conn *Conn, ready *b
 const eofGrace = 2 * time.Second
 
 func call(ctx context.Context, h Handler, req request) (resp response) {
-	ctx = context.WithValue(ctx, callIDKey{}, req.ID)
+	hooks := &replyHooks{}
+	ctx = context.WithValue(context.WithValue(ctx, callIDKey{}, req.ID), hooksKey{}, hooks)
+	defer func() { resp.hooks = hooks }()
 	defer func() {
 		// One handler's bug answers that call; it must not take the daemon,
 		// its pending approvals and every other client down with it.
@@ -265,11 +273,17 @@ func failure(id json.RawMessage, e *Error) response {
 
 // encode returns the frame payload for resp, or an internal error in its
 // place when the result does not fit in limit or cannot be encoded, so the
-// client is never left waiting on an id.
-func encode(resp response, limit int) ([]byte, error) {
-	payload, err := json.Marshal(resp)
+// client is never left waiting on an id. The error is measured too: one
+// whose id would carry it past limit goes with a null id.
+func encode(resp response, limit int) (payload []byte, replaced bool, err error) {
+	payload, err = json.Marshal(resp)
 	if err == nil && len(payload) <= limit {
-		return payload, nil
+		return payload, false, nil
 	}
-	return json.Marshal(failure(resp.ID, NewError(CodeInternal, nil)))
+	payload, err = json.Marshal(failure(resp.ID, NewError(CodeInternal, nil)))
+	if err == nil && len(payload) <= limit {
+		return payload, true, nil
+	}
+	payload, err = json.Marshal(failure(json.RawMessage("null"), NewError(CodeInternal, nil)))
+	return payload, true, err
 }

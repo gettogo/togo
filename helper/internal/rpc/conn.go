@@ -37,7 +37,9 @@ type Conn struct {
 	broken     chan struct{}
 	brokenOnce sync.Once
 
-	// greeted and negotiated are settled by the first successful hello.
+	// greeted and negotiated are settled by the first successful hello,
+	// under nmu: the read loop asks for them while a write may hold mu.
+	nmu        sync.Mutex
 	greeted    bool
 	negotiated map[string]bool
 	// limit, when set, is a frame size the peer asked for below MaxFrame.
@@ -188,35 +190,36 @@ func (c *Conn) SetWriteStall(d time.Duration) bool {
 	return true
 }
 
-// reply writes resp and then lets a result that waits for its reply go on.
+// reply writes resp and then runs what its call waited on: told whether
+// the reply the handler made is what the client received.
 func (c *Conn) reply(resp response) error {
-	if err := c.send(resp); err != nil {
-		return err
+	replaced, err := c.send(resp)
+	if resp.hooks != nil {
+		for _, fn := range resp.hooks.fns {
+			fn(err == nil && !replaced)
+		}
 	}
-	if a, ok := resp.Result.(AfterReply); ok {
-		a.AfterReply()
-	}
-	return nil
+	return err
 }
 
-func (c *Conn) send(resp response) error {
+func (c *Conn) send(resp response) (replaced bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return ErrClosed
+		return false, ErrClosed
 	}
 	if c.err != nil {
-		return c.err
+		return false, c.err
 	}
 	// The result is encoded under c.mu, the lock Notify takes. The event hub
 	// relies on this: its subscribe result opens the event stream from
 	// MarshalJSON, so no event can precede the subscribe response.
-	payload, err := encode(resp, c.frameLimit())
+	payload, replaced, err := encode(resp, c.frameLimit())
 	if err != nil {
 		c.err = err
-		return err
+		return replaced, err
 	}
-	return c.write(payload)
+	return replaced, c.write(payload)
 }
 
 // writeLocked writes one frame. A failed write poisons the conn because the

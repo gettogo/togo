@@ -15,9 +15,14 @@ var (
 	notifyWrap = len(`{"jsonrpc":"2.0","method":"` + wire.MethodWorkspaceEvent + `","params":}`)
 )
 
-// room is how many bytes a result may take in this call's reply frame.
+// room is how many bytes a result may take in this call's reply frame,
+// with the id measured as encoding/json writes it.
 func room(ctx context.Context, maxFrame int) int {
-	return maxFrame - replyWrap - len(jsonrpc.CallID(ctx))
+	id, err := json.Marshal(jsonrpc.CallID(ctx))
+	if err != nil {
+		return 0
+	}
+	return maxFrame - replyWrap - len(id)
 }
 
 // encoded is a result encoded once, so its measured size is the size sent.

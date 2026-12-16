@@ -34,11 +34,29 @@ type Optional struct {
 
 const defaultInFlight = 64
 
-// AfterReply is implemented by a result that starts something the client
-// must only see after the reply, such as a stream of notifications. Serve
-// calls it once the reply is written, and never when the write failed.
-type AfterReply interface {
-	AfterReply()
+// MaxOptionalID bounds, as encoded, the id of a call to an optional
+// capability. Such a stream may lower its frame size, and a reply, even an
+// error, must fit it whatever the id; a longer id is refused at once.
+const MaxOptionalID = 128
+
+// replyHooks run once a call's reply has been written or has failed. Only
+// the call's handler adds to them, before the reply is sent.
+type replyHooks struct{ fns []func(written bool) }
+
+type hooksKey struct{}
+
+// AfterReply arranges for fn to run once the reply to ctx's call has been
+// written, with true, or has failed or been replaced by an error, with
+// false. A call that starts something the client must only see after its
+// reply, or that must be counted until its reply is out, uses it. It
+// reports false, and runs nothing, when ctx did not come from Serve.
+func AfterReply(ctx context.Context, fn func(written bool)) bool {
+	h, _ := ctx.Value(hooksKey{}).(*replyHooks)
+	if h == nil {
+		return false
+	}
+	h.fns = append(h.fns, fn)
+	return true
 }
 
 type callIDKey struct{}
@@ -104,8 +122,8 @@ func offered(params json.RawMessage) []string {
 // only what was settled and is offered again; it never adds anything,
 // because methods already running were admitted under the first answer.
 func negotiate(c *Conn, info HelperInfo, offers []string) []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.nmu.Lock()
+	defer c.nmu.Unlock()
 	if !c.greeted {
 		c.greeted = true
 		for _, opt := range info.Optional {
@@ -130,12 +148,13 @@ func negotiate(c *Conn, info HelperInfo, offers []string) []string {
 }
 
 // Negotiated reports whether this stream's hello settled capability name.
+// It never waits for a write: the set has its own lock.
 func (c *Conn) Negotiated(name string) bool {
 	if c == nil {
 		return false
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.nmu.Lock()
+	defer c.nmu.Unlock()
 	return c.negotiated[name]
 }
 

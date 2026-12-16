@@ -45,22 +45,33 @@ type follower struct {
 	started           bool
 }
 
-// followReply confirms the subscription and starts it once the reply is
-// on the wire, so no event can reach the client before it.
-type followReply struct {
-	After string `json:"after"`
-	f     *follower
-}
-
-func (r *followReply) AfterReply() { r.f.start() }
-
 // follow confirms a cursor, then replays everything after it and goes on
 // live with no gap: delivery is by cursor, not by wake-up. A second follow
 // on the stream replaces the first once that one has stopped writing.
 func (s *Server) follow(ctx context.Context, st *stream, db *store.Store, params json.RawMessage) (any, *jsonrpc.Error) {
 	var p workspace.Follow
-	if !decodeStrict(params, &p) || p.After == "" {
+	if !presentAndSet(params, "after") || !decodeStrict(params, &p) || p.After == "" {
 		return nil, invalid("follow takes after")
+	}
+	// One follow at a time replaces the subscription, and holds its turn
+	// until its confirmation is out: the follower starts only then, so no
+	// event precedes it, and a second follow cannot start a second one.
+	select {
+	case st.followTurn <- struct{}{}:
+	case <-st.conn.Done():
+		return nil, internal()
+	case <-ctx.Done():
+		return nil, internal()
+	}
+	var started *follower
+	release := func(written bool) {
+		if written && started != nil {
+			started.start()
+		}
+		<-st.followTurn
+	}
+	if !jsonrpc.AfterReply(ctx, release) {
+		defer release(false)
 	}
 	st.endFollow()
 	if !s.Available() {
@@ -83,7 +94,8 @@ func (s *Server) follow(ctx context.Context, st *stream, db *store.Store, params
 	st.mu.Lock()
 	st.follower = f
 	st.mu.Unlock()
-	return &followReply{After: p.After, f: f}, nil
+	started = f
+	return workspace.Follow{After: p.After}, nil
 }
 
 // endFollow stops the stream's subscription and waits until it has
@@ -112,6 +124,9 @@ func (f *follower) start() {
 	ok := !f.srv.closing
 	select {
 	case <-f.stop:
+		ok = false
+	case <-f.conn.Done():
+		// No follower outlives its connection.
 		ok = false
 	default:
 	}
@@ -199,6 +214,8 @@ func (f *follower) run() {
 			// Everything committed has been delivered.
 			return
 		case <-f.stop:
+			return
+		case <-f.conn.Done():
 			return
 		}
 	}

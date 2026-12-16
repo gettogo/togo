@@ -219,22 +219,87 @@ func TestAConnLimitBoundsEveryFrame(t *testing.T) {
 	}
 }
 
-type afterReply struct{ done func() }
-
-func (a afterReply) MarshalJSON() ([]byte, error) { return []byte(`{}`), nil }
-func (a afterReply) AfterReply()                  { a.done() }
-
-func TestAfterReplyRunsOnceTheReplyIsWritten(t *testing.T) {
-	var out bytes.Buffer
-	var at int
-	h := handlerFunc(func(context.Context, string, json.RawMessage) (any, *Error) {
-		return afterReply{done: func() { at = out.Len() }}, nil
-	})
-	if err := Serve(context.Background(), frames(t, helloOffer, optionalCall), &out, h, extraInfo(true)); err != nil {
-		t.Fatal(err)
+func TestAfterReplyRunsOnceTheReplyIsWrittenOrHasFailed(t *testing.T) {
+	for call, want := range map[string]bool{
+		// An error reply is still the reply the handler made.
+		`{"jsonrpc":"2.0","id":2,"method":"missing"}`: true,
+		// A result replaced by an error is not.
+		`{"jsonrpc":"2.0","id":2,"method":"big"}`: false,
+	} {
+		var out bytes.Buffer
+		var at int
+		var written []bool
+		h := handlerFunc(func(ctx context.Context, method string, _ json.RawMessage) (any, *Error) {
+			AfterReply(ctx, func(ok bool) { at, written = out.Len(), append(written, ok) })
+			if method == "big" {
+				ConnFrom(ctx).LimitFrames(80)
+				return map[string]string{"x": string(bytes.Repeat([]byte("a"), 100))}, nil
+			}
+			return nil, NewError(CodeNotFound, nil)
+		})
+		if err := Serve(context.Background(), frames(t, helloV1, call), &out, h, testInfo); err != nil {
+			t.Fatal(err)
+		}
+		if len(written) != 1 || written[0] != want || at != out.Len() {
+			t.Errorf("%s: written = %v at %d of %d", call, written, at, out.Len())
+		}
 	}
-	if at == 0 || at != out.Len() {
-		t.Errorf("hook ran with %d of %d bytes written", at, out.Len())
+}
+
+// The error that replaces an oversized reply is measured too: an id that
+// would carry it past the frame is answered with a null id.
+func TestTheFallbackErrorFitsTheFrame(t *testing.T) {
+	id := `"` + string(bytes.Repeat([]byte("<"), 40)) + `"`
+	h := handlerFunc(func(ctx context.Context, method string, _ json.RawMessage) (any, *Error) {
+		if method == "limit" {
+			ConnFrom(ctx).LimitFrames(150)
+			return map[string]any{}, nil
+		}
+		return map[string]string{"x": string(bytes.Repeat([]byte("a"), 200))}, nil
+	})
+	replies := rawReplies(t, testInfo, h, helloV1, `{"jsonrpc":"2.0","id":2,"method":"limit"}`, `{"jsonrpc":"2.0","id":`+id+`,"method":"big"}`)
+	if len(replies[2]) > 150 || !bytes.Contains(replies[2], []byte(`"id":null`)) {
+		t.Errorf("fallback = %d bytes: %s", len(replies[2]), replies[2])
+	}
+}
+
+// An id too long to answer within a lowered frame is refused at once.
+func TestALongIDOnAnOptionalCallIsRefused(t *testing.T) {
+	long := `{"jsonrpc":"2.0","id":"` + string(bytes.Repeat([]byte("<"), MaxOptionalID)) + `","method":"extra.ping","params":{}}`
+	replies := rawReplies(t, extraInfo(true), &negotiatedHandler{}, helloOffer, long)
+	if want := `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid request"}}`; string(replies[1]) != want {
+		t.Errorf("long id = %s", replies[1])
+	}
+}
+
+// A write stuck on a client that does not read holds the writer's lock;
+// the read loop must still route calls, which asks what was negotiated.
+func TestNegotiationIsReadWithoutWaitingForAStuckWrite(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	entered := make(chan string, 4)
+	h := handlerFunc(func(ctx context.Context, method string, _ json.RawMessage) (any, *Error) {
+		entered <- method
+		ConnFrom(ctx).Negotiated("extra.v1")
+		return map[string]any{}, nil
+	})
+	info := extraInfo(true)
+	info.Optional[0].Methods = []string{"extra.ping", "extra.stop"}
+	go Serve(context.Background(), server, server, h, info)
+	WriteFrame(client, []byte(helloOffer))
+	ReadFrame(client)
+	// The reply to this call is never read, so its write blocks.
+	WriteFrame(client, []byte(optionalCall))
+	<-entered
+	time.Sleep(50 * time.Millisecond)
+	WriteFrame(client, []byte(`{"jsonrpc":"2.0","id":3,"method":"extra.stop","params":{}}`))
+	select {
+	case m := <-entered:
+		if m != "extra.stop" {
+			t.Fatal(m)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a call waited for a stuck write before reaching its handler")
 	}
 }
 

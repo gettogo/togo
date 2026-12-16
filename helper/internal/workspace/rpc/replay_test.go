@@ -371,7 +371,7 @@ func TestContractFixturesAgainstTheServer(t *testing.T) {
 		newReplay(t, f, f.open(1<<20), nil).run("16-page-expired.json", 0)
 	})
 	t.Run("18-mutations", func(t *testing.T) {
-		f := newFixture(t)
+		f := routedFixture(t)
 		// Read and stop need a message and a run that only an agent makes.
 		// A start stays accepted until something launches the agent.
 		r := newReplay(t, f, f.open(1<<20), map[string]string{"1": "1"})
