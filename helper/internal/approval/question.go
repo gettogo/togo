@@ -171,49 +171,44 @@ func (s *Store) screenRequestFor(ctx context.Context, sessionID string) string {
 	return ""
 }
 
+// Untied is the ask a question hook waits for when which ask it stands
+// for cannot be told: two named alike, or a name pushed out for room. No
+// answer reaches it.
+const Untied = "\x00untied"
+
 // AnswerQuestionFor hands answers to the hook waiting on the ask the
-// person saw, question item target, which the engine first saw at seen. A
-// hook that named its ask takes the answer only if that is target. One
-// that did not takes it only as the one hook waiting on these prompts, and
-// waiting since before the item was seen; another ask with the same
-// prompts, asked again after the person's was answered at the desk, never
-// does. waiting reports that a hook took the answers into its hand, taken
-// (with wait) that it read them, and other that a hook waits on these
-// prompts for another ask, or one that cannot be told apart, so nothing
-// was handed over.
-func (s *Store) AnswerQuestionFor(sessionID, target string, seen time.Time, prompts []string, answers map[string]string, wait bool) (waiting, taken, other bool) {
+// person saw, question item target. A hook that names its ask takes the
+// answer only if that is target; one waiting Untied never. A hook without a
+// name, from a session that never named an ask to this helper, takes it
+// only from version 1 and only as the one hook waiting on these prompts;
+// the workspace never answers it. waiting reports that a hook took the
+// answers into its hand, taken (for the workspace) that it read them, and
+// other that a hook waits on these prompts that this answer may not reach.
+func (s *Store) AnswerQuestionFor(sessionID, target string, prompts []string, answers map[string]string, workspace bool) (waiting, taken, other bool) {
 	s.mu.Lock()
-	var named, unnamed []uint64
+	var match []uint64
+	pick := uint64(0)
 	for id, q := range s.questions {
 		if q.session != sessionID || !slices.Equal(q.prompts, prompts) {
 			continue
 		}
-		if q.tool != "" {
-			named = append(named, id)
-		} else {
-			unnamed = append(unnamed, id)
+		match = append(match, id)
+		if q.tool != "" && q.tool == target {
+			pick = id
 		}
 	}
-	pick := uint64(0)
-	switch {
-	case len(named) > 0:
-		for _, id := range named {
-			if s.questions[id].tool == target {
-				pick = id
-			}
-		}
-	case len(unnamed) == 1 && !seen.IsZero() && !s.questions[unnamed[0]].since.After(seen):
-		pick = unnamed[0]
+	if pick == 0 && !workspace && len(match) == 1 && s.questions[match[0]].tool == "" {
+		pick = match[0]
 	}
 	if pick == 0 {
 		s.mu.Unlock()
-		return false, false, len(named)+len(unnamed) > 0
+		return false, false, len(match) > 0
 	}
 	w := s.questions[pick]
 	w.ch <- answers
 	delete(s.questions, pick)
 	s.mu.Unlock()
-	if !wait {
+	if !workspace {
 		return true, false, false
 	}
 	return true, drained(func() int { return len(w.ch) }), false

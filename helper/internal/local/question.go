@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -56,7 +57,7 @@ func (h *Handlers) question(ctx context.Context, raw json.RawMessage) (any, erro
 	defer cancel()
 	var answers map[string]string
 	if f, named := w.(QuestionWaiterFor); named {
-		answers, ok = f.WaitQuestionFor(ctx, id, p.Questions, h.takeAsk(id, p.Questions))
+		answers, ok = f.WaitQuestionFor(ctx, id, p.Questions, h.takeAsk(id, p.Questions, approval.Untied))
 	} else {
 		answers, ok = w.WaitQuestion(ctx, id, p.Questions)
 	}
@@ -128,40 +129,77 @@ func (h *Handlers) noteAsk(id string, payload json.RawMessage) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.asks == nil {
-		h.asks = map[string][]askNote{}
+	if h.named == nil {
+		h.named = map[string]bool{}
 	}
+	h.named[id] = true
 	notes := append(h.liveAsksLocked(id), n)
-	if len(notes) > maxAskNotes {
-		notes = notes[len(notes)-maxAskNotes:]
+	if over := len(notes) - maxAskNotes; over > 0 {
+		// A note pushed out for room still stands for a dialog that may
+		// wait: its questions stay untied until it would have ended.
+		for _, gone := range notes[:over] {
+			h.doubtLocked(id, strings.Join(gone.prompts, "\x00"), gone.at.Add(askNoteLife))
+		}
+		notes = notes[over:]
 	}
-	h.asks[id] = notes
+	h.setAsksLocked(id, notes)
 }
 
 // takeAsk returns the id of the one ask with these prompts that the
-// session's PreToolUse hook named, and forgets it. When two or more fit,
-// which dialog the hook stands for cannot be told: it is named none, and
-// no answer meant for one of them can reach the other.
-func (h *Handlers) takeAsk(id string, prompts []string) string {
+// session's PreToolUse hook named, and forgets it. untied stands for no
+// ask at all: when two or more notes fit, when a note with these prompts
+// was pushed out for room or doubled before, until those notes would have
+// ended, and when the session names its asks but named none like this.
+// Only a session that never named an ask to this helper gets "": its hook
+// is version 1's, without a name.
+func (h *Handlers) takeAsk(id string, prompts []string, untied string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	notes := h.liveAsksLocked(id)
-	fit := -1
+	key := strings.Join(prompts, "\x00")
+	now := h.now()
+	if until, ok := h.doubt[id][key]; ok {
+		if now.Before(until) {
+			return untied
+		}
+		delete(h.doubt[id], key)
+		if len(h.doubt[id]) == 0 {
+			delete(h.doubt, id)
+		}
+	}
+	var fits []int
 	for i, n := range notes {
-		if !slices.Equal(n.prompts, prompts) {
-			continue
+		if slices.Equal(n.prompts, prompts) {
+			fits = append(fits, i)
 		}
-		if fit >= 0 {
-			return ""
-		}
-		fit = i
 	}
-	if fit < 0 {
-		return ""
+	switch {
+	case len(fits) == 1:
+		i := fits[0]
+		tool := notes[i].tool
+		h.setAsksLocked(id, append(notes[:i:i], notes[i+1:]...))
+		return tool
+	case len(fits) > 1:
+		h.doubtLocked(id, key, notes[fits[len(fits)-1]].at.Add(askNoteLife))
+		return untied
+	case h.named[id]:
+		return untied
 	}
-	tool := notes[fit].tool
-	h.setAsksLocked(id, append(notes[:fit:fit], notes[fit+1:]...))
-	return tool
+	return ""
+}
+
+// doubtLocked marks the prompts key of session id untied until then.
+// Callers hold h.mu.
+func (h *Handlers) doubtLocked(id, key string, until time.Time) {
+	if h.doubt == nil {
+		h.doubt = map[string]map[string]time.Time{}
+	}
+	if h.doubt[id] == nil {
+		h.doubt[id] = map[string]time.Time{}
+	}
+	if until.After(h.doubt[id][key]) {
+		h.doubt[id][key] = until
+	}
 }
 
 // askDone forgets the ask a call that ended named, or all of the session's
@@ -171,6 +209,8 @@ func (h *Handlers) askDone(id string, payload json.RawMessage, ended bool) {
 	defer h.mu.Unlock()
 	if ended {
 		delete(h.asks, id)
+		delete(h.doubt, id)
+		delete(h.named, id)
 		return
 	}
 	var p struct {

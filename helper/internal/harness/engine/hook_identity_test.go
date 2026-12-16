@@ -69,7 +69,12 @@ func hookFor(t *testing.T, apr *approval.Store, id string, wait func(context.Con
 
 func answerA(t *testing.T, e *Engine, id string) harness.ActionResult {
 	t.Helper()
-	res, err := e.Act(context.Background(), harness.ActionRequest{Session: id, Action: harness.ActionAnswer, Target: "toolu_A",
+	return answerAFrom(t, context.Background(), e, id)
+}
+
+func answerAFrom(t *testing.T, ctx context.Context, e *Engine, id string) harness.ActionResult {
+	t.Helper()
+	res, err := e.Act(ctx, harness.ActionRequest{Session: id, Action: harness.ActionAnswer, Target: "toolu_A",
 		Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)}})
 	if err != nil {
 		t.Fatal(err)
@@ -78,8 +83,8 @@ func answerA(t *testing.T, e *Engine, id string) harness.ActionResult {
 }
 
 // Question A is still open in the record, its hook gone (answered at the
-// desk), and Claude asks the same again: that new ask's hook never takes
-// the answer meant for A.
+// desk), and Claude asks the same again: that new ask's hook, which names
+// no ask, never takes the workspace's answer meant for A.
 func TestAnAnswerToOneAskNeverReachesAnother(t *testing.T) {
 	const id = "s_hookident1"
 	e, apr := hookEngine(t, id)
@@ -87,7 +92,7 @@ func TestAnAnswerToOneAskNeverReachesAnother(t *testing.T) {
 	b := hookFor(t, apr, id, func(ctx context.Context) (map[string]string, bool) {
 		return apr.WaitQuestion(ctx, id, []string{"Overwrite?"})
 	})
-	res := answerA(t, e, id)
+	res := answerAFrom(t, WithoutKeys(context.Background()), e, id)
 	select {
 	case got, ok := <-b:
 		if ok {
@@ -137,7 +142,7 @@ func TestAHookNamedForItsAskTakesItsAnswer(t *testing.T) {
 // them in the time it is given.
 type slowHook struct{ fakeApprovals }
 
-func (*slowHook) AnswerQuestionFor(string, string, time.Time, []string, map[string]string, bool) (bool, bool, bool) {
+func (*slowHook) AnswerQuestionFor(string, string, []string, map[string]string, bool) (bool, bool, bool) {
 	return true, false, false
 }
 

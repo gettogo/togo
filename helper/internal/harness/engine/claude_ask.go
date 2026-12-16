@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -22,7 +21,7 @@ const untied = "The question waiting cannot be told apart from another one. Answ
 // questionHookFor delivers answers only to the hook of the one ask target,
 // and says whether it took them (approval.Store.AnswerQuestionFor).
 type questionHookFor interface {
-	AnswerQuestionFor(sessionID, target string, seen time.Time, prompts []string, answers map[string]string, wait bool) (waiting, taken, other bool)
+	AnswerQuestionFor(sessionID, target string, prompts []string, answers map[string]string, workspace bool) (waiting, taken, other bool)
 }
 
 // askKeyer answers Claude Code's question dialog with keys.
@@ -63,7 +62,7 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 		// Only the hook of the very ask the person saw takes the answer:
 		// the same prompts asked again are another ask. The workspace
 		// waits to see the hook take it: its proof.
-		switch waiting, taken, other := h.AnswerQuestionFor(s.id, target, s.firstSeen(target), prompts, texts, withoutKeys(ctx)); {
+		switch waiting, taken, other := h.AnswerQuestionFor(s.id, target, prompts, texts, withoutKeys(ctx)); {
 		case taken:
 			return harness.ActionResult{Result: harness.ResultApplied, Acknowledged: true}, nil
 		case waiting && withoutKeys(ctx):
