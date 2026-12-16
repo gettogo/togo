@@ -43,6 +43,7 @@ const (
 	answerText        = "A typed reply is not sent from the workspace yet. Answer it in the terminal."
 	answerTerminal    = "It can only be answered in the terminal."
 	answerUnserved    = "This agent cannot answer from here."
+	answerUntied      = "The question waiting cannot be told apart from another one. Answer it in the terminal."
 )
 
 // answerFeed marks an answer's claim. Its proof is the hook taking it or
@@ -490,6 +491,8 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 		return store.AnswerElsewhere, ""
 	case harness.ReasonClosed:
 		return store.AnswerNotSent, requestClosed
+	case harness.ReasonUntied:
+		return store.AnswerNotSent, answerUntied
 	}
 	// A server that refused, or a call that timed out: it cannot be told.
 	return store.AnswerAmbiguous, ""

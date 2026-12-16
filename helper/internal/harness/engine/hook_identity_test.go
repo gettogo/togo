@@ -95,8 +95,8 @@ func TestAnAnswerToOneAskNeverReachesAnother(t *testing.T) {
 		}
 	case <-time.After(100 * time.Millisecond):
 	}
-	if res.Result == harness.ResultApplied {
-		t.Fatalf("answer %+v", res)
+	if res.Result != harness.ResultFailed || res.Reason != harness.ReasonUntied {
+		t.Fatalf("answer %+v, want refused as untied", res)
 	}
 }
 
