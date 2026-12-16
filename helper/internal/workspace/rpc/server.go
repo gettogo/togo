@@ -52,6 +52,7 @@ var (
 const (
 	// inFlight bounds the calls one stream has open at once, maxReads the
 	// reads among them that run. Further reads wait their turn in order.
+	// One slot stays free for Stop when ordinary calls fill the stream.
 	inFlight = 64
 	maxReads = 8
 	// maxQueuedReads bounds the reads running and waiting on one stream.
@@ -125,7 +126,7 @@ func (s *Server) Available() bool {
 
 // Optional is the hello entry for the stream.
 func (s *Server) Optional() jsonrpc.Optional {
-	return jsonrpc.Optional{Name: wire.CapWorkspace, Methods: Methods, Available: s.Available, MaxInFlight: inFlight,
+	return jsonrpc.Optional{Name: wire.CapWorkspace, Methods: Methods, Available: s.Available, MaxInFlight: inFlight, Schedule: s.scheduleCommand,
 		Queued: []string{wire.MethodWorkspaceRead}, MaxRunning: maxReads, MaxQueued: maxQueuedReads}
 }
 

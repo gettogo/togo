@@ -179,3 +179,21 @@ func TestRequestWithoutItsRunIsStillSeen(t *testing.T) {
 		t.Fatal("a request without its run was not logged")
 	}
 }
+
+func TestNamesakeProjectsUseOnlyTheSessionFolder(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{})
+	defer r.close()
+	r.session("s1", "pi", "/private/one/app", 10)
+	r.session("s2", "pi", "/private/two/app", 11)
+	// Both agent logs describe a different directory called proj.
+	const second = "99999999-2222-4333-8444-555555555555"
+	publish(r.term, piBatches(t, "s1"))
+	publish(r.term, piNew(t, "s2", second))
+	r.flush()
+	st := read(t, r.st)
+	a := st.conversationOf(t, "s1", piHeader)
+	b := st.conversationOf(t, "s2", second)
+	if a.ProjectID == b.ProjectID || a.ProjectName != "app" || b.ProjectName != "app" {
+		t.Fatalf("projects %q (%s) and %q (%s)", a.ProjectName, a.ProjectID, b.ProjectName, b.ProjectID)
+	}
+}

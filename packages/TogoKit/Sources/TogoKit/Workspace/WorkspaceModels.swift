@@ -2,6 +2,7 @@ import Foundation
 
 public struct WorkspaceConversation: Codable, Sendable {
     public let projectId, title, agent, route, generation, availability: String
+    public let projectName: String?
     public let updatedAt: WireDate
     public let actions: [String]
     public let status: HarnessStatus?
@@ -15,7 +16,7 @@ public struct WorkspaceConversation: Codable, Sendable {
     // again while the helper still names the previous last message.
     private let recordedHistory, recordedReason, recordedLatest: String?
     private enum CodingKeys: String, CodingKey {
-        case projectId, title, agent, route, generation, availability, updatedAt, actions, status
+        case projectId, projectName, title, agent, route, generation, availability, updatedAt, actions, status
         case sessionId, activeRunId, readThroughId, supersededBy
         case recordedHistory = "history"
         case recordedReason = "historyReason"
@@ -42,14 +43,24 @@ public struct WorkspaceRun: Codable, Sendable {
     public let endedAt: WireDate?
     public let causeMessageId, reason: String?
 
+    // The workspace store orders runs to the millisecond. WireDate's
+    // whole-second encoding would change the winner after a cache reload.
+    private static func timestamp(_ value: WireDate) -> String {
+        let millis = Int64((value.date.timeIntervalSince1970 * 1000).rounded())
+        let fraction = Int((millis % 1000 + 1000) % 1000)
+        let seconds = Date(timeIntervalSince1970: Double(millis - Int64(fraction)) / 1000)
+        let stamp = RFC3339.format(seconds)
+        return fraction == 0 ? stamp : stamp.dropLast() + String(format: ".%03dZ", fraction)
+    }
+
     // The wire requires endedAt even for a run in progress.
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(conversationId, forKey: .conversationId)
         try fields.encode(generation, forKey: .generation)
         try fields.encode(phase, forKey: .phase)
-        try fields.encode(startedAt, forKey: .startedAt)
-        try fields.encode(endedAt, forKey: .endedAt)
+        try fields.encode(Self.timestamp(startedAt), forKey: .startedAt)
+        try fields.encode(endedAt.map(Self.timestamp), forKey: .endedAt)
         try fields.encodeIfPresent(causeMessageId, forKey: .causeMessageId)
         try fields.encodeIfPresent(reason, forKey: .reason)
     }

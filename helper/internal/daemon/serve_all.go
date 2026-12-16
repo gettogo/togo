@@ -92,16 +92,17 @@ func (c *Components) serveAll(serve func(id string)) func() {
 	}
 }
 
-// ServeFirst has the engine read the session's history before any other
-// waiting, when the workspace serves every session: a client reads it.
-// It never waits.
-func (c *Components) ServeFirst(id string) {
+// ServeFirst requests a session ahead of the ordinary history slots.
+// It never waits. A command can retry if the priority queue was full.
+func (c *Components) ServeFirst(id string) bool {
 	if c.serveFirst == nil || id == "" {
-		return
+		return false
 	}
 	select {
 	case c.serveFirst <- id:
+		return true
 	default:
+		return false
 	}
 }
 

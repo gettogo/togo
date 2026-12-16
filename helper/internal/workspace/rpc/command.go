@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	jsonrpc "github.com/gettogo/togo/helper/internal/rpc"
+	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -83,4 +84,30 @@ func (s *Server) offers(agent, route string) bool {
 		}
 	}
 	return false
+}
+
+// scheduleCommand peeks only at routing fields. The handler still checks
+// the full command before admission. Both immediate and queued sends share
+// the conversation's arrival order. Stop can overtake either of them.
+func (s *Server) scheduleCommand(method string, params json.RawMessage) (string, bool) {
+	if method != wire.MethodWorkspaceCommand {
+		return "", false
+	}
+	var head struct {
+		Op             string `json:"op"`
+		ConversationID string `json:"conversationId"`
+	}
+	if json.Unmarshal(params, &head) == nil {
+		switch head.Op {
+		case "stop":
+			return "", true
+		case "send":
+			// Shutdown refuses new commands immediately, even while it
+			// waits for a previous send in this conversation to finish.
+			if s.Available() {
+				return head.ConversationID, false
+			}
+		}
+	}
+	return "", false
 }

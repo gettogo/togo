@@ -25,6 +25,7 @@ public struct WorkspaceRecord: Codable, Sendable {
     public internal(set) var value: Value
     public var key: WorkspaceKey { WorkspaceKey(kind, id) }
     public var message: WorkspaceMessage? { if case .message(let m) = value { return m }; return nil }
+    public var run: WorkspaceRun? { if case .run(let r) = value { return r }; return nil }
     public var receipt: WorkspaceReceipt? { if case .receipt(let r) = value { return r }; return nil }
     public var isUnreadable: Bool { if case .unreadable = value { return true }; return false }
 

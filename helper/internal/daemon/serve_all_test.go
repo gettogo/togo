@@ -160,3 +160,13 @@ func TestAwaitWrittenWaitsForTheBacklog(t *testing.T) {
 		t.Fatal("waited past the end of the wait")
 	}
 }
+
+func TestServeFirstReportsAFullQueue(t *testing.T) {
+	c := &Components{serveFirst: make(chan string, 1)}
+	if !c.ServeFirst("other") || c.ServeFirst("target") {
+		t.Fatal("second request should be retried")
+	}
+	if <-c.serveFirst != "other" || !c.ServeFirst("target") || <-c.serveFirst != "target" {
+		t.Fatal("lost a priority request")
+	}
+}

@@ -1,0 +1,105 @@
+{
+  "description": "Two distinct projects named app. One has a new active run beside a completed one. The other conversations failed and stopped.",
+  "frames": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "workspace.read",
+      "params": {
+        "view": "snapshot"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "items": [
+          {
+            "kind": "conversation",
+            "id": "c1",
+            "rev": "2",
+            "generation": "g1",
+            "projectId": "p1",
+            "projectName": "app",
+            "title": "Job 1",
+            "agent": "pi",
+            "route": "terminal",
+            "availability": "online",
+            "actions": [],
+            "updatedAt": "2026-12-16T12:00:05Z",
+            "activeRunId": "live"
+          },
+          {
+            "kind": "run",
+            "id": "r1",
+            "rev": "2",
+            "conversationId": "c1",
+            "generation": "g1",
+            "startedAt": "2026-12-16T12:00:00Z",
+            "endedAt": "2026-12-16T12:00:01Z",
+            "phase": "completed"
+          },
+          {
+            "kind": "conversation",
+            "id": "c2",
+            "rev": "2",
+            "generation": "g2",
+            "projectId": "p2",
+            "projectName": "app",
+            "title": "Job 2",
+            "agent": "pi",
+            "route": "terminal",
+            "availability": "online",
+            "actions": [],
+            "updatedAt": "2026-12-16T12:00:05Z"
+          },
+          {
+            "kind": "run",
+            "id": "r2",
+            "rev": "2",
+            "conversationId": "c2",
+            "generation": "g2",
+            "startedAt": "2026-12-16T12:00:00Z",
+            "endedAt": "2026-12-16T12:00:02Z",
+            "phase": "failed"
+          },
+          {
+            "kind": "conversation",
+            "id": "c3",
+            "rev": "2",
+            "generation": "g3",
+            "projectId": "p1",
+            "projectName": "app",
+            "title": "Job 3",
+            "agent": "pi",
+            "route": "terminal",
+            "availability": "online",
+            "actions": [],
+            "updatedAt": "2026-12-16T12:00:05Z"
+          },
+          {
+            "kind": "run",
+            "id": "r3",
+            "rev": "2",
+            "conversationId": "c3",
+            "generation": "g3",
+            "startedAt": "2026-12-16T12:00:00Z",
+            "endedAt": "2026-12-16T12:00:03Z",
+            "phase": "stopped"
+          },
+          {
+            "kind": "run",
+            "id": "live",
+            "rev": "1",
+            "conversationId": "c1",
+            "generation": "g1",
+            "startedAt": "2026-12-16T12:00:04Z",
+            "endedAt": null,
+            "phase": "running"
+          }
+        ],
+        "cursor": "s30"
+      }
+    }
+  ]
+}

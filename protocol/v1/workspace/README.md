@@ -10,6 +10,14 @@ This optional extension uses the Protocol 1 frame limit and JSON-RPC envelopes. 
 4. Message positions are positive integers up to 9223372036854775807, encoded as at most 19 decimal digits. Compare numerically without converting through floating point. IDs, revisions and cursors are opaque. `before` and `after` exclude the supplied message. Without an anchor, start at the newest or oldest end respectively.
 5. A message has inline `body` or a `bodyRef`. For the latter request `view: "body"` by message ID and revision. For a patch use change ID and revision. Join chunks in page order at one revision. Restart a stale read. Never enable a decision on partial data.
 
+## Project labels and the last run
+
+Group conversations by `projectId` within a host. The optional `projectName` is the final folder name from the host's session directory. Omit it if unknown or unsafe. Never use agent text or send the parent path for a label. Two projects can share a name. Keep both IDs and distinguish the labels locally. A missing name leaves the conversation title available.
+
+A snapshot includes the most recently ended run of each conversation alongside its active run and any runs needed by pending requests. Each run appears once. Compare non-null `endedAt`, then `startedAt`, then the UTF-8 bytes of `id`, greatest first. Use the same rule after applying events. A new generation can have an older result beside it. Only the matching current generation and `activeRunId` identify live work.
+
+Show the recorded result and end time for `completed`, `failed` or `stopped`. Other phases with an end time have no confirmed outcome. No ended run, including on an older helper, makes no claim about success. See [two projects and three outcomes](fixtures/30-projects.json).
+
 ## Write and recover
 
 Persist the intent and its command ID before submitting. Authenticate first and check that ID within the epoch before comparing mutable preconditions. Identical intent returns the current receipt. Reusing an ID with another intent must leave the original receipt untouched. A missing reply calls for a receipt read. Never substitute another send path.

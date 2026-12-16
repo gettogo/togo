@@ -44,6 +44,7 @@ type Conversation struct {
 	Status    *harness.StatusBlock `json:"status,omitempty"`
 	Identity
 	ProjectID       string   `json:"projectId"`
+	ProjectName     string   `json:"projectName,omitempty"`
 	Title           string   `json:"title"`
 	Agent           string   `json:"agent"`
 	Route           string   `json:"route"`

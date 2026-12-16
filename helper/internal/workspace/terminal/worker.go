@@ -3,10 +3,11 @@ package terminal
 import (
 	"context"
 	"errors"
-	"github.com/gettogo/togo/helper/internal/harness"
+	"path/filepath"
 	"strconv"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -396,6 +397,10 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 	t.resume(ctx, st, c)
 	u := store.ConversationUpdate{ProjectID: projectID(host, c.cwd), Title: c.title, Agent: c.agent, Route: "terminal",
 		Generation: c.gen, Availability: c.availability, SessionID: c.session, Status: c.status, Actions: t.offers(ctx, c)}
+	// Only the helper's session directory can name a project.
+	if filepath.IsAbs(c.cwd) {
+		u.ProjectName = filepath.Base(c.cwd)
+	}
 	if u.Agent == "" {
 		u.Agent = "terminal"
 	}

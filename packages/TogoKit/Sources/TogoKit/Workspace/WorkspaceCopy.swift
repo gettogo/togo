@@ -138,7 +138,14 @@ public struct WorkspaceCopy: Codable, Sendable {
         }
         guard settled else { return }
         completed.append(entry.key)
-        if completed.count > 500 { records.removeValue(forKey: completed.removeFirst()) }
+        // Compact in batches. Keep one result per conversation even when
+        // another chat produces the entire recent window.
+        if completed.count > 500, (completed.count - 1).isMultiple(of: 100) {
+            let keep = Set(lastFinishedRuns.values.map(\.key))
+            let expired = Set(completed.dropLast(400)).subtracting(keep)
+            for key in expired { records.removeValue(forKey: key) }
+            completed.removeAll { expired.contains($0) }
+        }
     }
 
     /// Validate the exact decision shown. The helper checks the live target again on dispatch.
@@ -152,5 +159,52 @@ public struct WorkspaceCopy: Codable, Sendable {
               c.actions.contains("answer"), c.generation == q.generation,
               c.activeRunId == q.runId, c.availability == "online" else { return false }
         return true
+    }
+}
+
+extension WorkspaceCopy {
+    /// The latest ended run may be from a previous generation. Only the
+    /// conversation's activeRunId identifies work that can be stopped.
+    public var lastFinishedRuns: [String: WorkspaceRecord] {
+        var latest: [String: WorkspaceRecord] = [:]
+        for key in completed {
+            guard let entry = records[key], let run = entry.run, let end = run.endedAt else { continue }
+            if let prior = latest[run.conversationId], let previous = prior.run, let priorEnd = previous.endedAt {
+                if end < priorEnd { continue }
+                if end == priorEnd {
+                    if run.startedAt < previous.startedAt { continue }
+                    if run.startedAt == previous.startedAt, entry.id.utf8.lexicographicallyPrecedes(prior.id.utf8) { continue }
+                }
+            }
+            latest[run.conversationId] = entry
+        }
+        return latest
+    }
+
+    /// Group by ID. Use the same label for every chat in that project,
+    /// distinguishing namesakes without exposing a parent directory.
+    public var projectLabels: [String: String] {
+        var groups: [String: Set<String>] = [:]
+        for record in records.values {
+            guard case .conversation(let chat) = record.value, chat.supersededBy == nil,
+                  let name = chat.projectName, !name.isEmpty else { continue }
+            groups[name, default: []].insert(chat.projectId)
+        }
+        var used = Set(groups.keys)
+        var labels: [String: String] = [:]
+        for (name, ids) in groups {
+            var number = 1
+            for id in ids.sorted() {
+                var label = name
+                if ids.count > 1 {
+                    repeat {
+                        label = "\(name) (\(number))"
+                        number += 1
+                    } while !used.insert(label).inserted
+                }
+                labels[id] = label
+            }
+        }
+        return labels
     }
 }

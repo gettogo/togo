@@ -28,7 +28,18 @@ type Binding struct {
 
 // TerminalBinder reads the current terminal projection on every check.
 type TerminalBinder struct {
-	Terminal *terminal.Terminal
+	Terminal   *terminal.Terminal
+	ServeFirst func(string) bool
+}
+
+// The recorded session is a scheduling hint. Only Bind can identify the
+// current process, conversation and generation for a command.
+func (t TerminalBinder) prioritize(ctx context.Context, conversation string) bool {
+	if t.ServeFirst == nil {
+		return false
+	}
+	id, ok := t.Terminal.SessionOf(ctx, conversation)
+	return ok && t.ServeFirst(id)
 }
 
 func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
@@ -63,14 +74,14 @@ func (b Binding) owner(named bool) string {
 func Serves(agent, adapter, action string) bool {
 	switch action {
 	case "send", "queue", "stop":
-		return agent == "pi" && adapter == "pi" || (agent == "opencode" || agent == "opencode2") && adapter == "opencode2"
+		return (agent == "pi" || agent == "claude") && adapter == agent || (agent == "opencode" || agent == "opencode2") && adapter == "opencode2"
 	}
 	return false
 }
 
 // RequiresWriter names agents whose send and queue actions use dispatch.
 func RequiresWriter(agent string) bool {
-	return agent == "pi" || agent == "opencode" || agent == "opencode2"
+	return agent == "claude" || agent == "pi" || agent == "opencode" || agent == "opencode2"
 }
 
 func (b Binding) usable() bool {
