@@ -12,6 +12,12 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 	if err != nil {
 		return err
 	}
+	offered := ""
+	if u.Actions != nil {
+		if offered, err = encodeJSON(u.Actions); err != nil {
+			return err
+		}
+	}
 	var generation string
 	err = tx.row(`SELECT generation FROM conversation WHERE id = ?`, id).Scan(&generation)
 	if err == sql.ErrNoRows {
@@ -19,8 +25,8 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
 		}
 		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability, session,
-			status, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID, u.Title, u.Agent, u.Route,
-			u.Generation, u.Availability, u.SessionID, status, tx.now()); err != nil {
+			status, offered, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID, u.Title, u.Agent, u.Route,
+			u.Generation, u.Availability, u.SessionID, status, offered, tx.now()); err != nil {
 			return err
 		}
 		if _, err := tx.exec(`INSERT INTO draft(conversation, text, rev) VALUES(?, '', 1)`, id); err != nil {
@@ -44,12 +50,14 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
 		session = CASE WHEN ? <> '' THEN ? ELSE session END,
 		status = CASE WHEN ? <> '' THEN ? ELSE status END,
+		offered = CASE WHEN ? <> '' THEN ? ELSE offered END,
 		active_run = CASE WHEN ? <> '' AND ? <> generation THEN '' ELSE active_run END,
 		rev = rev + 1
 		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
-			OR ? NOT IN ('', session) OR ? NOT IN ('', status))`,
+			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered))`,
 		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
-		status, status, u.Generation, u.Generation, id, u.Title, u.Generation, u.Availability, u.SessionID, status)
+		status, status, offered, offered, u.Generation, u.Generation, id, u.Title, u.Generation, u.Availability,
+		u.SessionID, status, offered)
 	if n > 0 {
 		tx.touch(kindConversation, id)
 	}

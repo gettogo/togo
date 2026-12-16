@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1}
+var migrations = []string{schemaV1, schemaV2}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -153,6 +153,15 @@ CREATE TABLE event(
   cursor INTEGER PRIMARY KEY,
   at INTEGER NOT NULL,
   refs TEXT NOT NULL) STRICT;
+`
+
+// Version 2 keeps, for each source, the generation it was read under and
+// the order sources were written in, so delivery can tell the current one;
+// and for each conversation the actions its source declared, with reasons.
+const schemaV2 = `
+ALTER TABLE source ADD COLUMN generation TEXT NOT NULL DEFAULT '';
+ALTER TABLE source ADD COLUMN serial INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversation ADD COLUMN offered TEXT NOT NULL DEFAULT '';
 `
 
 // schemaVersionOf reads the version without the pragmas Open sets, because

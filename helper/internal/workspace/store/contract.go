@@ -20,6 +20,16 @@ import (
 type ConversationUpdate struct {
 	ProjectID, Title, Agent, Route, Generation, Availability, SessionID string
 	Status                                                              *harness.StatusBlock
+	// Actions declares, for send, queue, answer and stop, whether the
+	// agent's adapter can do it now and why not. Nil keeps what was
+	// declared before; a conversation never declared offers nothing.
+	Actions map[string]Offer
+}
+
+// Offer is one action as a source declares it.
+type Offer struct {
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // SourceMessage is one entry read from an agent's transcript or stream.
@@ -194,31 +204,32 @@ func idList(s string) *[]string {
 func loadConversation(q querier, ctx context.Context, id string) (workspace.Item, error) {
 	var c workspace.Conversation
 	var n, updated int64
-	var status string
+	var status, offered string
 	var answerable, held bool
 	err := q.QueryRowContext(ctx, `SELECT project, title, agent, route, generation, availability, session, status,
-		active_run, latest_message, read_through, updated_at, rev,
+		active_run, latest_message, read_through, updated_at, rev, offered,
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'),
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state IN `+pendingRequest+`)
 		FROM conversation v WHERE id = ?`, id).Scan(&c.ProjectID, &c.Title, &c.Agent, &c.Route, &c.Generation,
-		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n,
+		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered,
 		&answerable, &held)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	c.Identity = workspace.Identity{Kind: kindConversation, ID: id, Rev: rev(n)}
 	c.UpdatedAt = ms(updated)
+	// What the conversation offers is what its source declared, only while
+	// the agent is online, and only what its state allows now.
+	offers := decodeOffers(offered)
 	c.Actions = []string{}
-	if c.Availability != "offline" {
-		c.Actions = append(c.Actions, "queue")
-		if !held {
-			c.Actions = append(c.Actions, "send")
-		}
-		if answerable {
-			c.Actions = append(c.Actions, "answer")
-		}
-		if c.ActiveRunID != "" {
-			c.Actions = append(c.Actions, "stop")
+	if c.Availability == "online" {
+		for _, a := range []struct {
+			name string
+			now  bool
+		}{{"queue", true}, {"send", !held}, {"answer", answerable}, {"stop", c.ActiveRunID != ""}} {
+			if a.now && offers[a.name].Available {
+				c.Actions = append(c.Actions, a.name)
+			}
 		}
 	}
 	if status != "" {
@@ -272,4 +283,15 @@ func encodeJSON(v any) (string, error) {
 	}
 	b, err := json.Marshal(v)
 	return string(b), err
+}
+
+func decodeOffers(s string) map[string]Offer {
+	offers := map[string]Offer{}
+	if s != "" {
+		// A damaged entry offers nothing rather than everything.
+		if json.Unmarshal([]byte(s), &offers) != nil {
+			return map[string]Offer{}
+		}
+	}
+	return offers
 }

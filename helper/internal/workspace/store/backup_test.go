@@ -71,9 +71,9 @@ func TestMigrationCopiesTheFileFirst(t *testing.T) {
 	migrations = append(append([]string{}, saved...), `ALTER TABLE conversation ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`)
 	s2 := must[*Store](t)(Open(ctx, opts))
 	defer s2.Close()
-	copyPath := filepath.Join(opts.Dir, dbName+".v1.bak")
+	copyPath := filepath.Join(opts.Dir, dbName+".v"+strconv.Itoa(len(saved))+".bak")
 	v, err := schemaVersionOf(ctx, copyPath)
-	if err != nil || v != 1 {
+	if err != nil || v != len(saved) {
 		t.Fatalf("copy version %d, %v", v, err)
 	}
 	var pinned int
@@ -185,5 +185,45 @@ func TestAFilePutBackFromTheSameRunGetsANewEpoch(t *testing.T) {
 	}
 	if work := must[[]Work](t)(s2.Select(ctx, 10)); len(work) != 0 {
 		t.Fatalf("an applied send is selectable again: %+v", work)
+	}
+}
+
+// A file written by the first layout is copied, brought forward and keeps
+// its records and epoch. Its conversations were never declared, so they
+// offer nothing until their source says again what the agent can do.
+func TestAVersionOneFileIsBroughtForward(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	f.read(t, 4, Reading{Messages: []SourceMessage{{Key: "m", Author: "agent", State: "complete", Body: "kept"}}})
+	epoch, opts := s.Epoch(), s.opts
+	s.Close()
+	// Take the file back to the first layout.
+	db, err := sql.Open("sqlite", fileURI(filepath.Join(opts.Dir, dbName)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`ALTER TABLE source DROP COLUMN generation`, `ALTER TABLE source DROP COLUMN serial`,
+		`ALTER TABLE conversation DROP COLUMN offered`, `PRAGMA user_version = 1`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	s2 := must[*Store](t)(Open(ctx, opts))
+	defer s2.Close()
+	if v, err := schemaVersionOf(ctx, filepath.Join(opts.Dir, dbName+".v1.bak")); err != nil || v != 1 {
+		t.Fatalf("copy before migration: version %d, %v", v, err)
+	}
+	if s2.Epoch() != epoch {
+		t.Fatal("the migration changed the epoch")
+	}
+	src := must[[]SourceState](t)(s2.Sources(ctx, "c1"))
+	if len(src) != 1 || src[0].Position != 4 {
+		t.Fatalf("sources after migration %+v", src)
+	}
+	if got := conversationActions(t, s2, "c1"); len(got) != 0 {
+		t.Fatalf("an undeclared conversation offers %v", got)
 	}
 }

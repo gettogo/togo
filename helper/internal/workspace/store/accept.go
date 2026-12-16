@@ -174,6 +174,9 @@ func (s *Store) send(tx *wtx, c *command, in Send) error {
 	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
 		return err
 	}
+	if refused, err := tx.refuseUnoffered(c, promptAction(in.Mode)); refused || err != nil {
+		return err
+	}
 	var p payload
 	if in.Content != nil {
 		p = payload{Text: in.Content.Text, ReplyTo: in.Content.ReplyTo, AttachmentIDs: in.Content.AttachmentIDs}
@@ -229,6 +232,9 @@ func (s *Store) answer(tx *wtx, c *command, in Answer) error {
 		return err
 	}
 	c.Run, c.Request = in.RunID, in.RequestID
+	if refused, err := tx.refuseUnoffered(c, "answer"); refused || err != nil {
+		return err
+	}
 	r, err := tx.request(in.RequestID)
 	if err == ErrNotFound || (err == nil && (r.Conversation != in.ConversationID || r.Run != in.RunID)) {
 		return tx.refuse(c, reasonNotFound, "")
@@ -267,6 +273,9 @@ func (s *Store) stop(tx *wtx, c *command, in Stop) error {
 		return err
 	}
 	c.Run = in.RunID
+	if refused, err := tx.refuseUnoffered(c, "stop"); refused || err != nil {
+		return err
+	}
 	var rev, ended int64
 	var conversation, active string
 	err := tx.row(`SELECT r.rev, r.ended_at, r.conversation, c.active_run FROM run r JOIN conversation c ON c.id = r.conversation

@@ -85,7 +85,8 @@ func must[T any](t *testing.T) func(T, error) T {
 func seedConversation(t *testing.T, s *Store, id string) {
 	t.Helper()
 	err := s.RecordReading(ctx, Reading{ConversationID: id, Conversation: &ConversationUpdate{
-		ProjectID: "p", Title: "Checkout", Agent: "pi", Route: "terminal", Generation: "g1", Availability: "online"}})
+		ProjectID: "p", Title: "Checkout", Agent: "pi", Route: "terminal", Generation: "g1", Availability: "online",
+		Actions: allOffered}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,3 +261,5 @@ func identity(item workspace.Item) workspace.Identity {
 	}
 	return workspace.Identity{}
 }
+
+var allOffered = map[string]Offer{"send": {Available: true}, "queue": {Available: true}, "answer": {Available: true}, "stop": {Available: true}}

@@ -193,9 +193,11 @@ func (tx *wtx) advanceSource(r Reading) error {
 	case identity != r.Identity && (r.From != 0 || r.Replaces != identity):
 		return ErrStaleReading
 	}
-	_, err = tx.exec(`INSERT INTO source(conversation, feed, identity, position) VALUES(?, ?, ?, ?)
-		ON CONFLICT(conversation, feed) DO UPDATE SET identity = excluded.identity, position = excluded.position`,
-		r.ConversationID, r.Feed, r.Identity, r.To)
+	_, err = tx.exec(`INSERT INTO source(conversation, feed, identity, position, generation, serial)
+		VALUES(?, ?, ?, ?, (SELECT generation FROM conversation WHERE id = ?), (SELECT COALESCE(MAX(serial), 0) + 1 FROM source))
+		ON CONFLICT(conversation, feed) DO UPDATE SET identity = excluded.identity, position = excluded.position,
+			generation = excluded.generation, serial = excluded.serial`,
+		r.ConversationID, r.Feed, r.Identity, r.To, r.ConversationID)
 	return err
 }
 
