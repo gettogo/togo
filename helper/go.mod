@@ -16,6 +16,7 @@ require github.com/pelletier/go-toml/v2 v2.4.3
 require (
 	github.com/itchyny/gojq v0.12.20
 	gopkg.in/yaml.v3 v3.0.1
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -28,5 +29,4 @@ require (
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	modernc.org/sqlite v1.64.0 // indirect
 )
