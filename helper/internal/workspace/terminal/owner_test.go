@@ -148,15 +148,21 @@ func TestABlankChatAfterARestartIsPlacedByItsName(t *testing.T) {
 // was recorded on. That one is no longer online, keeps what it was, and is
 // taken up under its own id when it is resumed in another terminal.
 func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
-	for _, blank := range []bool{true, false} {
-		t.Run(map[bool]string{true: "blank first", false: "named at once"}[blank], func(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		blank, atOnce bool
+	}{{"blank first", true, false}, {"named at once", false, false}, {"resumed in the same moment", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			opt := Options{Describe: describe("pi", false)}
 			r := newRig(t, dir, opt)
 			r.session("s1", "pi", "/w", 4)
-			pub := func(session, native string) {
+			tell := func(session, native string) {
 				r.term.Published(engine.Published{Session: session, Adapter: "pi", Conversation: native, Named: native != "", Mapped: true,
 					Status: &harness.StatusBlock{Model: "m"}, Items: []harness.Item{{ID: "in " + native, Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: native}}}})
+			}
+			pub := func(session, native string) {
+				tell(session, native)
 				r.flush()
 			}
 			// The one left is not the session's first conversation.
@@ -172,7 +178,25 @@ func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
 			r = newRig(t, dir, opt)
 			defer func() { r.close() }()
 			r.session("s1", "pi", "/w", 4)
-			if blank {
+			if tc.atOnce {
+				r.session("s2", "pi", "/w", 7)
+				// Held until both have arrived: neither is written between.
+				held, both := make(chan struct{}), make(chan struct{})
+				if err := r.term.ask(t.Context(), func() { close(held); <-both }); err != nil {
+					t.Fatal(err)
+				}
+				<-held
+				tell("s1", "second")
+				tell("s2", "first")
+				close(both)
+				r.flush()
+				st := read(t, r.st)
+				if got := st.convs[first]; got.SessionID != "s2" || got.Availability != "online" || len(st.convs) != 3 {
+					t.Fatalf("session %s, %s, %d conversations", got.SessionID, got.Availability, len(st.convs))
+				}
+				return
+			}
+			if tc.blank {
 				pub("s1", "")
 			}
 			pub("s1", "second")
@@ -188,6 +212,53 @@ func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
 			st := read(t, r.st)
 			if got := st.convs[first]; got.SessionID != "s2" || got.Availability != "online" || len(st.convs) != 3 {
 				t.Fatalf("resumed in another terminal: session %s, %s, %d conversations", got.SessionID, got.Availability, len(st.convs))
+			}
+		})
+	}
+}
+
+// The agent names its chat while no helper runs, or the helper is killed
+// before the name is written. The chat stays the conversation it was, with
+// its open question. In another process it may be another chat: that one
+// is a conversation of its own.
+func TestAChatNamedWhileNoHelperRanKeepsItsConversation(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		blank      bool
+		pid, convs int
+	}{{"the same process", false, 4, 1}, {"another process", false, 5, 2},
+		{"the same process, blank first", true, 4, 1}, {"another process, blank first", true, 5, 2}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			l := &live{}
+			opt := Options{Describe: describe("pi", false), Waiting: l.waiting}
+			r := newRig(t, dir, opt)
+			r.session("s1", "pi", "/w", 4)
+			pub := func(native string) {
+				l.set(true, engine.Waiting{Conversation: native, Named: native != "", Requests: []engine.WaitingRequest{{ID: "q", Item: question("q", "turn")}}})
+				r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: native, Named: native != "", Mapped: true,
+					Status: &harness.StatusBlock{Model: "m"}, Items: []harness.Item{{ID: "a", Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: "a"}}, question("q", "turn")}})
+				r.flush()
+			}
+			pub("")
+			base := ConversationID(host, "s1", "")
+			before := read(t, r.st)
+			asked := openIn(before)
+			r.close()
+			r = newRig(t, dir, opt)
+			defer func() { r.close() }()
+			r.session("s1", "pi", "/w", tc.pid)
+			if tc.blank {
+				pub("")
+			}
+			pub("first")
+			st := read(t, r.st)
+			if open := openIn(st); len(asked) != 1 || len(open) != 1 || tc.convs == 1 && open[0] != asked[0] {
+				t.Fatalf("open before %v, after %v", asked, open)
+			}
+			id, err := r.st.ConversationByNative(t.Context(), "pi", "first", "s1")
+			if err != nil || len(st.convs) != tc.convs || (id == base) != (tc.convs == 1) || st.convs[id].Availability != "online" || len(st.messages[id]) != len(before.messages[base]) {
+				t.Fatalf("%d conversations, the same one %v, %s, %d entries, %v", len(st.convs), id == base, st.convs[id].Availability, len(st.messages[id]), err)
 			}
 		})
 	}

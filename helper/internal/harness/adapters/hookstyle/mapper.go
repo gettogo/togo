@@ -15,6 +15,10 @@ import (
 type Options struct {
 	// Name is the mapper name the adapter file uses.
 	Name string
+	// CompactOnPre shows the compaction notice at PreCompact, for a harness
+	// that sends a hook before a compaction and none after it. A PostCompact
+	// that follows adds no second notice.
+	CompactOnPre bool
 	// Transcript, when set, finds the session's transcript before any hook
 	// names it, so the transcript feed starts without hooks installed
 	// (guess.go). It is asked again while no hook has named one, with the
@@ -102,6 +106,9 @@ type Mapper struct {
 	subs map[string]bool
 	// lastError is the text of the last failure drawn, until a turn begins.
 	lastError string
+	// preCompacted is set when PreCompact drew the compaction notice, until
+	// a PostCompact that follows it (or a new session) clears it.
+	preCompacted bool
 	// closed are the ops end made that the Map call in progress returns.
 	closed []harness.Op
 	// upTo bounds a replayed record's reads (mark.go).
@@ -216,6 +223,7 @@ func (m *Mapper) mapRecord(rec harness.Record) ([]harness.Item, []harness.Op) {
 	switch p.Event {
 	case SessionStart:
 		m.idle(at)
+		m.preCompacted = false
 		// Another conversation: the earlier one's subagent ids are moot.
 		m.subs = map[string]bool{}
 		if p.Source == "resume" {
@@ -328,7 +336,17 @@ func (m *Mapper) mapRecord(rec harness.Record) ([]harness.Item, []harness.Op) {
 		n := m.errorNotice(at, m.turn, p, "The harness reported an error")
 		n.Notice.Level = "warning" // the session may go on (a fatal one is StopFailure)
 		return []harness.Item{n}, nil
+	case PreCompact:
+		if !m.opts.CompactOnPre {
+			return nil, nil
+		}
+		m.preCompacted = true
+		return compactionRequested(at), nil
 	case PostCompact:
+		if m.preCompacted {
+			m.preCompacted = false
+			return nil, nil
+		}
 		return m.notice(at, harness.NoticeCompacted, "info", "Conversation compacted"), nil
 	case SubagentStart, SubagentStop:
 		items, ops := m.agentOps(p, at)

@@ -47,7 +47,7 @@ func (s *Server) open(st *stream, params json.RawMessage) (any, *jsonrpc.Error) 
 		return nil, invalid("maxFrame is below " + strconv.Itoa(minFrame) + ", the smallest frame that holds the largest record")
 	}
 	s.mu.Lock()
-	db, closing := s.st, s.closing
+	db, closing, delivery := s.st, s.closing, s.delivery
 	s.mu.Unlock()
 	if db == nil || closing {
 		return nil, internal()
@@ -60,6 +60,9 @@ func (s *Server) open(st *stream, params json.RawMessage) (any, *jsonrpc.Error) 
 	st.opened, st.db, st.epoch, st.maxFrame = true, db, db.Epoch(), maxFrame
 	st.conn.LimitFrames(maxFrame)
 	st.conn.SetWriteStall(writeStall)
+	if watcher, ok := delivery.(interface{ WorkspaceOpened(<-chan struct{}) }); ok {
+		watcher.WorkspaceOpened(st.conn.Done())
+	}
 	return workspace.Opened{
 		HostID: db.HostID(), Epoch: st.epoch,
 		// No optional feature is served yet, so none of the client's is agreed.

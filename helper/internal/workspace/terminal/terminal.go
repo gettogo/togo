@@ -38,9 +38,11 @@ type Options struct {
 	// SourceEnd checks whether the live source can be marked now. The
 	// writer still takes its own fresh mark under the target lease.
 	SourceEnd func(ctx context.Context, sessionID string) error
-	// RequirePiWriter keeps prompt actions out of the snapshot until
-	// the dispatcher has installed a writer for this live generation.
-	RequirePiWriter bool
+	// WorkspaceAction reports which actions the dispatcher serves.
+	// Only sessions it can write to enter the writer roster.
+	WorkspaceAction   func(agent, adapter, action string) bool
+	RequirePiWriter   bool // legacy Pi-only option
+	OpenCodeLaunchEnd func(context.Context, string, engine.PromptProcess) error
 	// PiLaunchFile is the in-memory candidate for the first conversation.
 	// PiLaunchEnd checks the missing-file boundary against the live process.
 	PiLaunchFile func(sessionID string) string
@@ -93,7 +95,7 @@ type Terminal struct {
 	st   Store
 	// online is what Online gives; changed is closed when it, or a
 	// binding's readiness, may have changed.
-	writers  map[Ready]int
+	writers  map[Ready]*Writer
 	online   []Ready
 	changed  chan struct{}
 	wake     chan struct{}
@@ -119,9 +121,10 @@ type Terminal struct {
 }
 
 type event struct {
-	pub     *engine.Published
-	session *session.Session
-	removed string
+	pub        *engine.Published
+	session    *session.Session
+	removed    string
+	relaunched string
 	// approvals: the approval store changed a request of approvalSession,
 	// or of an unnamed session when empty.
 	approvals       bool
@@ -289,6 +292,12 @@ func copyItems(items []harness.Item) ([]harness.Item, error) {
 // whether the agent still runs.
 func (t *Terminal) SessionChanged(s session.Session) {
 	t.push(event{session: &s})
+}
+
+// AgentRelaunched asks the worker to look up the new process even when
+// the agent resumes without changing the chat or its status.
+func (t *Terminal) AgentRelaunched(id string) {
+	t.push(event{relaunched: id})
 }
 
 // SessionRemoved takes a session that was removed from Togo. Its

@@ -163,7 +163,7 @@ func runModel(t *testing.T, seed int64, steps int) {
 		n++
 		var name string
 		newProcess := false
-		switch rng.Intn(16) {
+		switch rng.Intn(17) {
 		case 0, 1:
 			name = "question"
 			q := question(fmt.Sprint("q", n), "turn")
@@ -324,6 +324,23 @@ func runModel(t *testing.T, seed int64, steps int) {
 			}
 			w.mu.Unlock()
 			publish()
+		case 14:
+			// The agent names the chat while no helper runs.
+			w.mu.Lock()
+			named := w.native != ""
+			w.mu.Unlock()
+			if named {
+				name = "tick"
+				break
+			}
+			name = "named while no helper ran"
+			r.close()
+			r = newRig(t, dir, opts)
+			w.mu.Lock()
+			r.session(w.current, "codex", "/w", w.pid)
+			w.native = fmt.Sprint("n", n)
+			w.mu.Unlock()
+			publish()
 		case 11:
 			name = "long history"
 			var later []harness.Item
@@ -332,7 +349,7 @@ func runModel(t *testing.T, seed int64, steps int) {
 					Assistant: &harness.TextBody{Text: "later"}})
 			}
 			publish(later...)
-		case 14:
+		case 15:
 			// The engine reads the chat's past again: its old entries
 			// arrive while the history is loading, requests or not.
 			name = "still loading"
@@ -344,7 +361,7 @@ func runModel(t *testing.T, seed int64, steps int) {
 				past = append(past, harness.Item{ID: fmt.Sprint("p", n, "-", i), Kind: harness.KindUser, At: t0, User: &harness.UserBody{Text: "before"}})
 			}
 			publish(past...)
-		case 15:
+		case 16:
 			name = "history read"
 			w.mu.Lock()
 			w.history, w.justRead = engine.HistoryComplete, true
@@ -425,23 +442,7 @@ func modelAgrees(t *testing.T, r *rig, w *world, fail func(string, ...any), ids,
 			fail("record has %v open (doubled %q), the agent waits on %v", got, doubled, want)
 		}
 	}
-	// While the engine reads the chat's past, the conversation the session
-	// shows never says it is complete; once read, it does.
-	w.mu.Lock()
-	history, session, justRead := w.history, w.current, w.justRead
-	w.mu.Unlock()
-	shown := r.shown(session)
-	for c := st.convs[shown]; c != nil && c.SupersededBy != ""; c = st.convs[shown] {
-		shown = c.SupersededBy // the store writes what is read of it there
-	}
-	if shown != "" && st.convs[shown] != nil {
-		switch got := st.convs[shown].History; {
-		case history == engine.HistoryLoading && got == engine.HistoryComplete:
-			fail("conversation %s says complete while its history is loading", shown)
-		case justRead && got != history:
-			fail("conversation %s says %q once its history was read", shown, got)
-		}
-	}
+	modelHistoryAgrees(r, w, st, fail)
 	// One id per request for as long as one agent process waits on it,
 	// whatever conversation it ends up in.
 	now := map[string]string{}

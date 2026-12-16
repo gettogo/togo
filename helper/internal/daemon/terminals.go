@@ -9,6 +9,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/procs"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/workspace/dispatch"
 	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
@@ -27,11 +28,12 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 			}
 			return c.Harness.Describe(ctx, id)
 		},
-		RequirePiWriter: true,
-		PiLaunchFile:    svc.PiLaunchFile,
-		PiLaunchEnd:     c.Harness.PiLaunchEnd,
-		SourceEnd:       func(ctx context.Context, id string) error { _, err := c.Harness.SourceEnd(ctx, id); return err },
-		Resolve:         func(ctx context.Context, id string) (session.Session, error) { return svc.Resolve(ctx, id) },
+		WorkspaceAction:   dispatch.Serves,
+		OpenCodeLaunchEnd: c.Harness.OpenCodeLaunchEnd,
+		PiLaunchFile:      svc.PiLaunchFile,
+		PiLaunchEnd:       c.Harness.PiLaunchEnd,
+		SourceEnd:         func(ctx context.Context, id string) error { _, err := c.Harness.SourceEnd(ctx, id); return err },
+		Resolve:           func(ctx context.Context, id string) (session.Session, error) { return svc.Resolve(ctx, id) },
 		Incarnation: func(ctx context.Context, id string) (terminal.Incarnation, error) {
 			p, err := svc.Tmux.AgentPane(ctx, id)
 			if err != nil {

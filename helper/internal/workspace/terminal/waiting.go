@@ -27,16 +27,10 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	if s.removed || (t.opt.Waiting == nil && t.opt.Pending == nil) {
 		return
 	}
-	if !s.recovered {
-		t.mu.Lock()
-		rd, ok := t.st.(openReader)
-		t.mu.Unlock()
-		if ok && !t.recoverOpen(ctx, rd, s) {
-			s.dirty = true
-			t.soon(t.opt.Retry)
-			return
-		}
-		s.recovered = true
+	if !t.recoverOnce(ctx, s) {
+		s.dirty = true
+		t.soon(t.opt.Retry)
+		return
 	}
 	before := s.inc
 	var w engine.Waiting

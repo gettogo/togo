@@ -275,3 +275,25 @@ func TestRestartWhileHistoryLoads(t *testing.T) {
 		t.Fatalf("recorded %d entries %v, the chat has %d %v", len(got), got, len(order), order)
 	}
 }
+
+// modelHistoryAgrees checks the model's history: while the engine reads
+// the chat's past, the conversation the session shows never says it is
+// complete; once read, it does.
+func modelHistoryAgrees(r *rig, w *world, st state, fail func(string, ...any)) {
+	w.mu.Lock()
+	history, session, justRead := w.history, w.current, w.justRead
+	w.mu.Unlock()
+	shown := r.shown(session)
+	for c := st.convs[shown]; c != nil && c.SupersededBy != ""; c = st.convs[shown] {
+		shown = c.SupersededBy // the store writes what is read of it there
+	}
+	if shown == "" || st.convs[shown] == nil {
+		return
+	}
+	switch got := st.convs[shown].History; {
+	case history == engine.HistoryLoading && got == engine.HistoryComplete:
+		fail("conversation %s says complete while its history is loading", shown)
+	case justRead && got != history:
+		fail("conversation %s says %q once its history was read", shown, got)
+	}
+}

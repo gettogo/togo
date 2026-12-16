@@ -24,7 +24,7 @@ func (s *Service) stopBinding(ctx context.Context, in store.Stop) (Binding, bool
 		s.mu.Unlock()
 		b, err := s.readStop(ctx, in.ConversationID, prior)
 		if err == nil {
-			return b, b.Agent == "pi" && b.ConversationID == in.ConversationID && b.Generation == in.Generation && b.SessionID != "" &&
+			return b, RequiresWriter(b.Agent) && b.ConversationID == in.ConversationID && b.Generation == in.Generation && b.SessionID != "" &&
 				b.Incarnation.Known() && b.Availability != "ended" && b.Availability != "offline"
 		}
 		if !errors.Is(err, terminal.ErrUnknown) || time.Since(s.boot) >= 3*time.Second {
@@ -74,9 +74,9 @@ func (s *Service) readStop(ctx context.Context, id string, prior Binding) (Bindi
 func (s *Service) stop(ctx context.Context, principal, id string, in store.Stop) (workspace.Receipt, error) {
 	b, ok := s.stopBinding(ctx, in)
 	gate := store.Admission{ConversationID: in.ConversationID, Generation: in.Generation, RunNative: b.ActiveRun}
-	var interrupt *engine.PiInterrupt
+	var interrupt *engine.PromptInterrupt
 	if ok {
-		interrupt = s.engine.PiInterrupt(ctx, b.SessionID, b.process())
+		interrupt = s.engine.PromptInterrupt(ctx, b.SessionID, b.Agent, b.process())
 	}
 	if interrupt == nil {
 		gate.Refuse = "This run cannot be stopped from here yet."
@@ -94,7 +94,7 @@ func (s *Service) stop(ctx context.Context, principal, id string, in store.Stop)
 	valid := func() bool {
 		next, err := s.readStop(ctx, in.ConversationID, b)
 		return err == nil && next.SessionID == b.SessionID && next.Generation == b.Generation &&
-			next.ConversationID == b.ConversationID && next.Incarnation == b.Incarnation && next.Agent == "pi" &&
+			next.ConversationID == b.ConversationID && next.Incarnation == b.Incarnation && next.Agent == b.Agent &&
 			next.Availability != "ended" && next.Availability != "offline" &&
 			(next.Native == b.Native || b.Native == "") &&
 			(next.ActiveRun == w.RunNative || next.ActiveRun == "" && !next.Complete)
