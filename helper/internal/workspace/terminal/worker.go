@@ -253,40 +253,6 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 	}
 }
 
-// removeConvs ends the session's conversations for good: it was removed
-// from Togo. Nothing more of their histories is read.
-func (t *Terminal) removeConvs(session string) {
-	for _, c := range t.convs {
-		if c.session == session {
-			c.endLoading()
-			c.historyOnly = false
-			c.closeOpen()
-			if c.availability != "ended" {
-				c.availability, c.dirty = "ended", true
-			}
-		}
-	}
-}
-
-// endConvs settles the histories of an ended session still loading:
-// nobody serves an ended session, so nobody would read them. What the
-// engine still publishes of one counts all the same. Its conversations
-// the record still had online end with it: nothing asked there can be
-// answered any more.
-func (t *Terminal) endConvs(session string) {
-	for _, c := range t.convs {
-		if c.session != session {
-			continue
-		}
-		c.endLoading()
-		if c.availability == "online" {
-			c.historyOnly = false // its availability is written too
-			c.closeOpen()
-			c.availability, c.dirty = "ended", true
-		}
-	}
-}
-
 func (t *Terminal) sessionFor(id string) *sessionState {
 	s := t.sessions[id]
 	if s == nil {

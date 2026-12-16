@@ -214,6 +214,40 @@ func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
 	return true
 }
 
+// removeConvs ends the session's conversations for good: it was removed
+// from Togo. Nothing more of their histories is read.
+func (t *Terminal) removeConvs(session string) {
+	for _, c := range t.convs {
+		if c.session == session {
+			c.endLoading()
+			c.historyOnly = false
+			c.closeOpen()
+			if c.availability != "ended" {
+				c.availability, c.dirty = "ended", true
+			}
+		}
+	}
+}
+
+// endConvs settles the histories of an ended session still loading:
+// nobody serves an ended session, so nobody would read them. What the
+// engine still publishes of one counts all the same. Its conversations
+// the record still had online end with it: nothing asked there can be
+// answered any more.
+func (t *Terminal) endConvs(session string) {
+	for _, c := range t.convs {
+		if c.session != session {
+			continue
+		}
+		c.endLoading()
+		if c.availability == "online" {
+			c.historyOnly = false // its availability is written too
+			c.closeOpen()
+			c.availability, c.dirty = "ended", true
+		}
+	}
+}
+
 // recorded reports whether the store holds a conversation of the
 // session, or cannot say.
 func (t *Terminal) recorded(ctx context.Context, s *sessionState) bool {
