@@ -26,11 +26,18 @@ type PromptAnchor struct {
 type PiAnchor = PromptAnchor
 
 func AnchorPi(env harness.Env, path string, end End) (PromptAnchor, error) {
+	if end.Size == 0 && end.MissingAt.IsZero() {
+		return PromptAnchor{}, ErrNoEnd
+	}
+	return anchorTranscript(env, path, end)
+}
+
+func anchorTranscript(env harness.Env, path string, end End) (PromptAnchor, error) {
 	a := PromptAnchor{End: end}
 	if !end.MissingAt.IsZero() {
 		return a, nil
 	}
-	f, st, err := openPi(env, path, end)
+	f, st, err := openTranscript(env, path, end)
 	if err != nil {
 		return PromptAnchor{}, err
 	}
@@ -49,9 +56,9 @@ func prefixHash(f *os.File, n int64) ([32]byte, error) {
 	return [32]byte(h.Sum(nil)), err
 }
 
-func openPi(env harness.Env, path string, end End) (*os.File, os.FileInfo, error) {
+func openTranscript(env harness.Env, path string, end End) (*os.File, os.FileInfo, error) {
 	p, err := Confine(path, env)
-	if err != nil || end.FileKey != fileKey(env, p) || end.Size <= 0 {
+	if err != nil || end.FileKey != fileKey(env, p) || end.Size < 0 {
 		return nil, nil, ErrNoEnd
 	}
 	f, err := openRegular(p)
@@ -85,7 +92,7 @@ func (a PromptAnchor) Intake(env harness.Env, path string, end End, text string)
 	if end.Size == a.Size || end.Size != end.Position {
 		return PromptIntake{}, ErrPromptPending
 	}
-	f, st, err := openPi(env, path, end)
+	f, st, err := openTranscript(env, path, end)
 	if err != nil {
 		return PromptIntake{}, err
 	}
@@ -147,12 +154,16 @@ func (a PromptAnchor) Intake(env harness.Env, path string, end End, text string)
 	if scan.Err() != nil || at != end.Size {
 		return PromptIntake{}, ErrNoEnd
 	}
+	return a.verifyTranscript(f, st, end, found, "id")
+}
+
+func (a PromptAnchor) verifyTranscript(f *os.File, st os.FileInfo, end End, found PromptIntake, field string) (PromptIntake, error) {
 	if a.Size > 0 {
 		sum, err := prefixHash(f, a.Size)
 		if err != nil || sum != a.Prefix {
 			return PromptIntake{}, ErrNoEnd
 		}
-		if found.ID != "" && oldPiID(f, a.Size, found.ID) {
+		if found.ID != "" && priorID(f, a.Size, field, found.ID) {
 			return PromptIntake{}, ErrNoEnd
 		}
 	}
@@ -169,14 +180,14 @@ func (a PromptAnchor) Intake(env harness.Env, path string, end End, text string)
 	return found, nil
 }
 
-// Pi writes compact JSON. Check for the old native id in the prefix
+// The agents write compact JSON. Check for the old id in the prefix
 // without decoding history, including across buffer boundaries.
-func oldPiID(f *os.File, n int64, id string) bool {
+func priorID(f *os.File, n int64, field, id string) bool {
 	if len(id) > 128 {
 		return true
 	}
 	encoded, _ := json.Marshal(id)
-	needle := append([]byte(`"id":`), encoded...)
+	needle := append([]byte(`"`+field+`":`), encoded...)
 	buf := make([]byte, 65536)
 	r := io.NewSectionReader(f, 0, n)
 	keep := 0

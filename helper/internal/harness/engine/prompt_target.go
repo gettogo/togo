@@ -28,9 +28,9 @@ func (e *Engine) BindPi(ctx context.Context, id string, route PromptRoute) (*Pro
 // BindPrompt pins the built-in adapter as well as the physical pane.
 // The session registry calls both versions of OpenCode "opencode".
 func (e *Engine) BindPrompt(ctx context.Context, id, agent string, route PromptRoute) (*PromptTarget, error) {
-	adapter := "pi"
+	adapter := agent
 	switch agent {
-	case "pi":
+	case "pi", "claude":
 	case "opencode", "opencode2":
 		adapter = "opencode2"
 	default:
@@ -89,8 +89,12 @@ func (s *sess) promptRoute() PromptRoute {
 	return nil
 }
 
-// Ready checks the private endpoint before attaching an OpenCode writer.
+// Ready checks the Claude transcript binding or OpenCode endpoint before attach.
 func (t *PromptTarget) Ready(ctx context.Context, p PromptProcess) bool {
+	if t.s.claudeCode() {
+		_, _, ok := t.s.claudeSource(ctx, p)
+		return ok && t.Current()
+	}
 	if t.s.openCode2() {
 		if _, ok := t.s.openCodeSource(ctx, p); !ok {
 			return false
@@ -103,6 +107,10 @@ func (t *PromptTarget) Ready(ctx context.Context, p PromptProcess) bool {
 // whether it is occupied. The contents of a desk draft stay in the pane.
 func (t *PromptTarget) Editor(ctx context.Context) (visible, occupied bool) {
 	s := t.s
+	if s.claudeCode() {
+		body, ok := s.claudeLine(ctx)
+		return ok, ok && body != ""
+	}
 	if !s.openCode2() {
 		ed, ok := s.piEditor(ctx)
 		return ok, ok && !ed.empty()
