@@ -58,7 +58,14 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 			s.ClosePhone(req)
 		}
 	}()
-	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen()}
+	sent := false
+	defer func() {
+		if err != nil && sent {
+			// A key went out: a doubt, kept with the question by the engine.
+			err = &DoubtError{err}
+		}
+	}()
+	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent}
 	if d.form() {
 		fd, err := s.answerForm(held, sessionID, answers)
 		if err != nil {
@@ -72,6 +79,16 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 	for _, a := range answers {
 		if a.Keep {
 			return &AskError{"Answer every question"}
+		}
+		if a.Text != "" {
+			// Words go only where the empty field, its own row and cursor
+			// and how words look in it were all recorded (field.go). No
+			// selection list has that: Kimi's and OMP's fields were
+			// recorded empty, Vibe's and Cline's holding words without their
+			// empty state or styling, Copilot's and Crush's placeholder
+			// only. So none is typed into from away, and nothing of the
+			// answer is typed.
+			return &AskError{textNotRecorded}
 		}
 		if strings.ContainsAny(a.Text, "\n\r") {
 			return &AskError{"A typed answer with a line break can only be sent from the terminal"}
@@ -129,6 +146,7 @@ type choiceDriver struct {
 	target string
 	id     string
 	gen    uint64 // the pane's stop generation when the answer began
+	sent   *bool  // set once a key may have gone out
 }
 
 // form waits up to askWait for a dialog and reports whether it is omp's
@@ -202,6 +220,9 @@ func (d choiceDriver) keys(literal bool, keys ...string) error {
 	if panelock.Stopped(d.ctx, d.id, d.gen) {
 		return &AskError{"A stop was sent to the terminal; nothing more was typed"}
 	}
+	if d.sent != nil {
+		*d.sent = true
+	}
 	if err := d.s.cfg.Tmux.SendKeys(d.ctx, d.target, literal, keys...); err != nil {
 		return &AskError{"Sending keys to the terminal failed"}
 	}
@@ -237,36 +258,7 @@ func (d choiceDriver) answer(cur detect.Choice, a AskAnswer) error {
 		if cur.TextRow < 0 {
 			return &AskError{"This question takes no typed answer"}
 		}
-		switch {
-		case cur.Digits:
-			// Kimi: the row's digit opens its field in place.
-			if !cur.Typing {
-				if err := d.keys(false, digit(cur.TextRow)); err != nil {
-					return err
-				}
-				if _, ok := d.await(func(c detect.Choice) bool { return c.Typing && samePrompt(c.Prompt, cur.Prompt) }); !ok {
-					return &AskError{"The text field did not open; finish in the terminal"}
-				}
-			}
-		default:
-			next, err := d.moveTo(cur, cur.TextRow)
-			if err != nil {
-				return err
-			}
-			cur = next
-			if !cur.InPlace {
-				if err := d.keys(false, "Enter"); err != nil {
-					return err
-				}
-				if !d.awaitWaiting() {
-					return &AskError{"The text field did not open; finish in the terminal"}
-				}
-			}
-		}
-		if err := d.keys(true, a.Text); err != nil {
-			return err
-		}
-		return d.moved(cur, "Enter")
+		return &AskError{textNotRecorded}
 	}
 	if !a.Multi {
 		if len(a.Labels) != 1 {
@@ -339,20 +331,6 @@ func (d choiceDriver) answer(cur detect.Choice, a AskAnswer) error {
 
 // digit is the key that picks row i of a numbered dialog.
 func digit(i int) string { return strconv.Itoa(i + 1) }
-
-// awaitWaiting waits for the text field to open.
-func (d choiceDriver) awaitWaiting() bool {
-	deadline := time.Now().Add(askWait)
-	for {
-		if d.waiting() {
-			return true
-		}
-		if time.Now().After(deadline) || d.ctx.Err() != nil {
-			return false
-		}
-		time.Sleep(askPoll)
-	}
-}
 
 // moved sends key and waits for the dialog to leave cur's question.
 func (d choiceDriver) moved(cur detect.Choice, key string) error {

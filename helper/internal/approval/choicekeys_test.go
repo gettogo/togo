@@ -197,6 +197,9 @@ func TestAnswerChoiceSingleQuestionMovesAndSelects(t *testing.T) {
 	}
 }
 
+// Words for a selection list's text row are typed in the terminal: no
+// selection list's field was recorded empty, its row and cursor, and with
+// words (field.go). Nothing of the answer is typed.
 func TestAnswerChoiceBatchWithMultiSelectAndTypedOther(t *testing.T) {
 	fastAsk(t)
 	sim := newChoiceSim(
@@ -208,19 +211,9 @@ func TestAnswerChoiceBatchWithMultiSelectAndTypedOther(t *testing.T) {
 		{Prompt: "Which areas should the new feature touch?", Multi: true, Labels: []string{"Backend", "Database"}},
 		{Prompt: "How should the feature ship?", Text: "Canary to 5 percent first"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !sim.closed || !reflect.DeepEqual(sim.checked[0], map[string]bool{"Backend": true, "Database": true}) || sim.text[1] != "Canary to 5 percent first" {
-		t.Fatalf("sim picked=%v checked=%v text=%v closed=%v", sim.picked, sim.checked, sim.text, sim.closed)
-	}
-	want := [][]string{
-		{"false", "Space"}, {"false", "Down"}, {"false", "Down"}, {"false", "Space"}, {"false", "Enter"}, // Backend, then Database, then next
-		{"false", "Down"}, {"false", "Down"}, {"false", "Enter"}, {"true", "Canary to 5 percent first"}, {"false", "Enter"}, // Other, type, submit
-		{"false", "Enter"}, // Review: Submit
-	}
-	if !reflect.DeepEqual(sim.sent, want) {
-		t.Fatalf("keys %v\nwant %v", sim.sent, want)
+	var ae *AskError
+	if !asAskError(err, &ae) || ae.Msg != textNotRecorded || len(sim.sent) != 0 {
+		t.Fatalf("err %v, sent %v", err, sim.sent)
 	}
 }
 
