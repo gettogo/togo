@@ -198,6 +198,57 @@ func startRun(t *testing.T, f *feed) (string, string) {
 	return id, rev(n)
 }
 
+// A person presses stop most often while a prompt waits for proof. The
+// stop goes at once; a second stop for the same run is not sent.
+func TestAStopIsNotHeldBehindAPromptInFlight(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	run, runRev := startRun(t, f)
+	must[Receipt](t)(s.Accept(ctx, "phone", "k1", Send{ConversationID: "c1", Generation: "g1", Mode: "now", Content: &Content{Text: "go"}}))
+	if !claim(t, s, effectOf(t, s, "k1"), f, "go").Claimed {
+		t.Fatal("prompt not claimed")
+	}
+	for _, k := range []string{"x1", "x2"} {
+		must[Receipt](t)(s.Accept(ctx, "phone", k, Stop{ConversationID: "c1", Generation: "g1", RunID: run, RunRev: runRev}))
+	}
+	work := must[[]Work](t)(s.Select(ctx, 10))
+	if len(work) != 1 || work[0].CommandID != "x1" {
+		t.Fatalf("selected %+v, want the first stop", work)
+	}
+	if res := claim(t, s, work[0].EffectID, f, "stop"); !res.Claimed {
+		t.Fatalf("stop claim %+v", res)
+	}
+	second := claim(t, s, effectOf(t, s, "x2"), f, "stop")
+	if second.Claimed || !second.Withdrawn {
+		t.Fatalf("second stop %+v", second)
+	}
+}
+
+// An answer has its own evidence, the request it closes, so a prompt in
+// flight does not hold it up.
+func TestAnAnswerIsNotHeldBehindAPromptInFlight(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	claimSent(t, s, f, "k1", "go")
+	q := openRequest(t, f, "q1")
+	answer(t, s, "a1", q, "once")
+	work := must[[]Work](t)(s.Select(ctx, 10))
+	if len(work) != 1 || work[0].CommandID != "a1" {
+		t.Fatalf("selected %+v, want the answer", work)
+	}
+	if res := claim(t, s, work[0].EffectID, f, "q1"); !res.Claimed {
+		t.Fatalf("answer claim %+v", res)
+	}
+	send(t, s, "k2", "after")
+	if len(must[[]Work](t)(s.Select(ctx, 10))) != 0 {
+		t.Fatal("a prompt was selected while other work was in flight")
+	}
+}
+
 func TestAQueuedPromptWaitsForTheRunAsBusy(t *testing.T) {
 	s, _ := openTest(t)
 	seedConversation(t, s, "c1")

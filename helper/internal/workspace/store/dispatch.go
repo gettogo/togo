@@ -34,11 +34,20 @@ func (e effectRow) work() (Work, error) {
 		ChoiceID: p.ChoiceID, Text: p.Text, ReplyTo: p.ReplyTo, AttachmentIDs: p.AttachmentIDs, Replaces: e.Replaces}, err
 }
 
+// laneBusy is true when other work in flight keeps effect e waiting. A
+// prompt or a start waits for anything in flight in its conversation,
+// because evidence for it must not be confused with evidence for another
+// input. A stop never waits: it is most needed while a prompt is unproven.
+// An answer is proven by the request it closes, so it waits only for
+// another answer in the same run, which would share its input line.
+const laneBusy = `EXISTS (SELECT 1 FROM effect b WHERE b.conversation = e.conversation AND b.state = 'claimed'
+	AND b.id <> e.id AND e.kind <> 'stop' AND (e.kind <> 'answer' OR (b.kind = 'answer' AND b.run = e.run)))`
+
 // Select returns up to limit effects that may be claimed now, at most one
-// per conversation. Each conversation is a lane: a lane with work in flight
-// is skipped, and within a lane a stop goes first, then answers, then
-// prompts in order. Heads are chosen per lane before the limit applies, so
-// a long held queue in one conversation never delays another.
+// per conversation. Within a conversation a stop goes first, then answers,
+// then prompts in order, each only if laneBusy allows it. Heads are chosen
+// per conversation before the limit applies, so a long held queue in one
+// conversation never delays another.
 func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
 	tx, err := s.read.BeginTx(ctx, nil)
 	if err != nil {
@@ -47,7 +56,6 @@ func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT e.conversation FROM effect e JOIN conversation v ON v.id = e.conversation
 		WHERE e.state = 'queued' AND v.availability <> 'offline'
-		AND NOT EXISTS (SELECT 1 FROM effect b WHERE b.conversation = e.conversation AND b.state = 'claimed')
 		GROUP BY e.conversation ORDER BY MIN(e.seq)`)
 	if err != nil {
 		return nil, unavailable("select", err)
@@ -71,7 +79,7 @@ func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
 			break
 		}
 		e, err := scanEffect(tx.QueryRowContext(ctx, `SELECT `+effectCols+` FROM effect e JOIN command c ON c.id = e.command
-			WHERE e.conversation = ? AND e.state = 'queued' AND e.hold = ''
+			WHERE e.conversation = ? AND e.state = 'queued' AND e.hold = '' AND NOT `+laneBusy+`
 			ORDER BY CASE e.kind WHEN 'stop' THEN 0 WHEN 'answer' THEN 1 ELSE 2 END, e.seq LIMIT 1`, lane))
 		if err != nil {
 			if notFound(err) == ErrNotFound {
@@ -141,7 +149,7 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 		}
 		if reason != "" {
 			res.Reason = reason
-			if final || (e.Mode == "now" && reason != "busy") {
+			if final || (e.Mode == "now" && reason != reasonBusy) {
 				res.Withdrawn = true
 				return tx.withdrawEffect(e.ID, reason)
 			}
@@ -172,11 +180,11 @@ func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
 		return reasonGeneration, true, nil
 	}
 	var busy bool
-	if err := tx.row(`SELECT EXISTS(SELECT 1 FROM effect WHERE conversation = ? AND state = 'claimed')`, e.Conversation).Scan(&busy); err != nil {
+	if err := tx.row(`SELECT `+laneBusy+` FROM effect e WHERE e.id = ?`, e.ID).Scan(&busy); err != nil {
 		return "", false, err
 	}
 	if busy {
-		return "busy", false, nil
+		return reasonBusy, false, nil
 	}
 	if availability == "offline" {
 		return "offline", false, nil
@@ -199,6 +207,15 @@ func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
 	case kindStop:
 		if active != e.Run {
 			return reasonRunEnded, true, nil
+		}
+		// One stop per run is enough; a second press adds nothing.
+		var sent bool
+		if err := tx.row(`SELECT EXISTS(SELECT 1 FROM effect WHERE run = ? AND kind = 'stop' AND id <> ?
+			AND state IN ('claimed', 'uncertain', 'applied'))`, e.Run, e.ID).Scan(&sent); err != nil {
+			return "", false, err
+		}
+		if sent {
+			return reasonAlreadyClaimed, true, nil
 		}
 	}
 	return "", false, nil
