@@ -143,3 +143,52 @@ func TestABlankChatAfterARestartIsPlacedByItsName(t *testing.T) {
 		})
 	}
 }
+
+// After a restart the session shows another conversation than the one it
+// was recorded on. That one is no longer online, keeps what it was, and is
+// taken up under its own id when it is resumed in another terminal.
+func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
+	for _, blank := range []bool{true, false} {
+		t.Run(map[bool]string{true: "blank first", false: "named at once"}[blank], func(t *testing.T) {
+			dir := t.TempDir()
+			opt := Options{Describe: describe("pi", false)}
+			r := newRig(t, dir, opt)
+			r.session("s1", "pi", "/w", 4)
+			pub := func(session, native string) {
+				r.term.Published(engine.Published{Session: session, Adapter: "pi", Conversation: native, Named: native != "", Mapped: true,
+					Status: &harness.StatusBlock{Model: "m"}, Items: []harness.Item{{ID: "in " + native, Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: native}}}})
+				r.flush()
+			}
+			// The one left is not the session's first conversation.
+			pub("s1", "zero")
+			pub("s1", "first")
+			first, err := r.st.ConversationByNative(t.Context(), "pi", "first", "s1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := read(t, r.st).convs[first]
+			r.close()
+
+			r = newRig(t, dir, opt)
+			defer func() { r.close() }()
+			r.session("s1", "pi", "/w", 4)
+			if blank {
+				pub("s1", "")
+			}
+			pub("s1", "second")
+			after := read(t, r.st).convs[first]
+			if after.Availability != "offline" || len(after.Actions) != 0 {
+				t.Fatalf("the conversation left is %s and offers %v", after.Availability, after.Actions)
+			}
+			if after.Title != before.Title || after.Agent != before.Agent || after.ProjectID != before.ProjectID {
+				t.Fatalf("the conversation left changed: %+v, was %+v", after, before)
+			}
+			r.session("s2", "pi", "/w", 7)
+			pub("s2", "first")
+			st := read(t, r.st)
+			if got := st.convs[first]; got.SessionID != "s2" || got.Availability != "online" || len(st.convs) != 3 {
+				t.Fatalf("resumed in another terminal: session %s, %s, %d conversations", got.SessionID, got.Availability, len(st.convs))
+			}
+		})
+	}
+}

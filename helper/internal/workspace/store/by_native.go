@@ -58,3 +58,27 @@ func (s *Store) NativeOf(ctx context.Context, id string) (string, error) {
 	}
 	return native, nil
 }
+
+// OnlineOf lists the conversations recorded as online in a session, so a
+// helper that started again can tell the one its terminal shows from one
+// it has left meanwhile. It only reads.
+func (s *Store) OnlineOf(ctx context.Context, session string) ([]string, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT id FROM conversation WHERE session = ? AND superseded_by = ''
+		AND availability = 'online' ORDER BY rowid`, session)
+	if err != nil {
+		return nil, unavailable("online conversations", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, unavailable("online conversations", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, unavailable("online conversations", err)
+	}
+	return ids, nil
+}

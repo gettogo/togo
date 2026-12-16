@@ -42,6 +42,8 @@ type sessionState struct {
 	// held are batches of a chat not yet placed in a conversation (see
 	// unplaced in ids.go).
 	held []engine.Published
+	// left: what an earlier process recorded as shown was settled (leave).
+	left bool
 	// desc is the engine's last description of the session, asked for off
 	// the worker; it says what the conversation can offer.
 	desc             harness.Descriptor
