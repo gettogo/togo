@@ -322,9 +322,7 @@ func TestAKeyThatChangedNothingIsUncertain(t *testing.T) {
 	r.pane.react = func([]string) string { return dialog }
 	r.answer(t, "k1", "1")
 	wantState(t, r.receipt(t, "k1"), "uncertain", "delivery_unknown")
-	if got := r.answer(t, "k2", "4"); got.State != "refused" {
-		t.Fatalf("a second answer %+v", got)
-	}
+	wantState(t, r.answer(t, "k2", "4"), "refused", "answer_uncertain")
 	wantTyped(t, r.pane.keys(), "1")
 }
 

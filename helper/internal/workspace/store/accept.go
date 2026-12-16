@@ -289,6 +289,8 @@ func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 	switch {
 	case r.State == "claimed":
 		return tx.refuse(c, reasonAlreadyClaimed, rev)
+	case r.State == stateUncertain:
+		return tx.refuse(c, reasonAnswerUncertain, rev)
 	case r.State != "open" || r.Generation != c.Generation:
 		return tx.refuse(c, reasonRequestClosed, rev)
 	case rev != in.RequestRev:
