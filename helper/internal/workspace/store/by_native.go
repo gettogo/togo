@@ -27,3 +27,20 @@ func (s *Store) ConversationByNative(ctx context.Context, agent, native, session
 	}
 	return id, nil
 }
+
+// UnnamedShown finds the conversation a session showed last while its
+// agent had not named it, among those still online, so a helper that
+// started again carries on an unnamed chat where it was recorded. It
+// returns ErrNotFound when there is none. It only reads.
+func (s *Store) UnnamedShown(ctx context.Context, session string) (string, error) {
+	var id string
+	err := s.read.QueryRowContext(ctx, `SELECT id FROM conversation WHERE session = ? AND native = '' AND superseded_by = ''
+		AND availability = 'online' ORDER BY updated_at DESC, rowid DESC LIMIT 1`, session).Scan(&id)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", ErrNotFound
+	case err != nil:
+		return "", unavailable("unnamed conversation", err)
+	}
+	return id, nil
+}
