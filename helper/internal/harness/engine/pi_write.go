@@ -100,7 +100,7 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, imag
 		return out, harness.ErrBusy
 	}
 	if !terminal {
-		out.Anchor, err = t.anchor(ctx, p)
+		out.Anchor, err = s.piAnchor(ctx, p)
 		if err != nil {
 			return out, err
 		}

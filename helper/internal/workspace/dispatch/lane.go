@@ -21,16 +21,14 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
-// Binding keeps the transient Pi launch hint out of the stored projection.
+// Binding adds the Pi delivery checks to a live terminal binding.
 type Binding struct {
 	terminal.Binding
-	LaunchFile string
 }
 
 // TerminalBinder reads the current terminal projection on every check.
 type TerminalBinder struct {
-	Terminal   *terminal.Terminal
-	LaunchFile func(sessionID string) string
+	Terminal *terminal.Terminal
 }
 
 func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
@@ -38,11 +36,7 @@ func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
 	if err != nil {
 		return Binding{}, err
 	}
-	out := Binding{Binding: b}
-	if b.Native == "" && t.LaunchFile != nil {
-		out.LaunchFile = t.LaunchFile(b.SessionID)
-	}
-	return out, nil
+	return Binding{Binding: b}, nil
 }
 
 type Binder interface {

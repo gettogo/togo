@@ -38,6 +38,10 @@ type Options struct {
 	// SourceEnd checks whether the live source can be marked now. The
 	// writer still takes its own fresh mark under the target lease.
 	SourceEnd func(ctx context.Context, sessionID string) error
+	// PiLaunchFile is the in-memory candidate for the first conversation.
+	// PiLaunchEnd checks the missing-file boundary against the live process.
+	PiLaunchFile func(sessionID string) string
+	PiLaunchEnd  func(context.Context, string, engine.PiProcess) error
 	// Describe is the engine's description of a session's adapter.
 	Describe func(ctx context.Context, session string) (harness.Descriptor, error)
 	// Resolve looks a session up: its folder, name and status.

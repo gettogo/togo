@@ -39,14 +39,22 @@ func main() {
 		path = os.Args[2]
 	}
 	must(os.MkdirAll(filepath.Dir(path), 0700))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	must(err)
-	defer f.Close()
 	stamp := func() string { return time.Now().UTC().Format(time.RFC3339Nano) }
-	enc := json.NewEncoder(f)
-	must(enc.Encode(map[string]any{"type": "session", "version": 3, "id": "private-pi", "timestamp": stamp(), "cwd": cwd}))
+	var enc *json.Encoder
+	var f *os.File
+	defer func() {
+		if f != nil {
+			f.Close()
+		}
+	}()
 	seq := 0
 	entry := func(role, text, reason string) {
+		if enc == nil {
+			f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			must(err)
+			enc = json.NewEncoder(f)
+			must(enc.Encode(map[string]any{"type": "session", "version": 3, "id": "private-pi", "timestamp": stamp(), "cwd": cwd}))
+		}
 		seq++
 		var parent any
 		if seq > 1 {
@@ -60,8 +68,11 @@ func main() {
 		}
 		must(enc.Encode(map[string]any{"type": "message", "id": fmt.Sprint(seq), "parentId": parent, "timestamp": stamp(), "message": msg}))
 	}
-	entry("user", "desk", "")
-	entry("assistant", "ready", "stop")
+	// Real Pi does not create a new session file until its first turn.
+	if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) {
+		entry("user", "desk", "")
+		entry("assistant", "ready", "stop")
+	}
 	cmd := exec.Command("stty", "raw", "-echo")
 	cmd.Stdin = os.Stdin
 	must(cmd.Run())
