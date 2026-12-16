@@ -51,6 +51,7 @@ var writable = map[string][]string{
 	"Message.state":             messageStates,
 	"Run.phase":                 runPhases,
 	"Conversation.availability": availabilities,
+	"Conversation.history":      histories,
 	"Conversation.route":        {"terminal", "direct"},
 	"Identity.kind":             {kindConversation, kindDraft, kindMessage, kindRun, kindRequest, kindReceipt},
 }

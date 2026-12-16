@@ -3,6 +3,7 @@ package terminal
 import (
 	"encoding/json"
 
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
@@ -64,6 +65,11 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 		r.Feed, r.Identity, r.Replaces = c.feed, c.identity, c.replaces
 		r.From, r.To = c.pos, c.pos+int64(len(r.Messages))
 	}
+	if r.Conversation != nil {
+		h := *r.Conversation
+		h.History, h.HistoryReason = c.historyAfter(taken)
+		r.Conversation = &h
+	}
 	sent := r.Messages
 	return r, func() {
 		c.created, c.dirty = true, false
@@ -81,12 +87,60 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 			delete(c.pending, m.Key)
 		}
 		c.order = c.order[taken:]
+		if len(c.pending) == 0 && len(sent) > 0 {
+			// A map keeps the room it grew to: once a long history is
+			// written, a fresh one lets that room go, and the keys left
+			// in order name nothing.
+			c.pending, c.order = map[string]store.SourceMessage{}, nil
+		}
 		if len(sent) > 0 {
 			c.pos, c.replaces = r.To, ""
 		}
 		c.pruneRuns()
 	}
 }
+
+// historyAfter is how far the record holds the conversation's history
+// once a reading took the first taken entries waiting: complete (or
+// partial) only when the engine read all it reads and nothing read is
+// still waiting, so the last old entry is in the record before it says so.
+func (c *conv) historyAfter(taken int) (string, string) {
+	switch {
+	case c.dropped > 0:
+		return engine.HistoryUnavailable, whyBehind
+	case c.history == "":
+		return "", ""
+	case (c.history == engine.HistoryComplete || c.history == engine.HistoryPartial) && taken < len(c.order):
+		return engine.HistoryLoading, ""
+	}
+	return c.history, c.historyReason
+}
+
+// lose counts entries of the conversation that were never taken in: its
+// history in the record has a gap, so it is not complete.
+func (c *conv) lose(n int) {
+	if n > 0 {
+		c.dropped += n
+		c.dirty = true
+	}
+}
+
+// endLoading settles a history still loading when nothing more of it
+// will be read: its agent ended, or the chat shows another conversation.
+// One read in this process up to the move is complete; one this process
+// never read keeps what the record held before.
+func (c *conv) endLoading() {
+	switch {
+	case c.history != engine.HistoryLoading:
+	case c.historyOnly:
+		c.history, c.historyReason, c.dirty = c.recorded, c.recordedReason, true
+	default:
+		c.history, c.dirty = engine.HistoryComplete, true
+	}
+}
+
+// whyBehind is the reason given when entries read were never recorded.
+const whyBehind = "older entries were not recorded: the workspace fell behind"
 
 // pruneRuns forgets runs and requests that ended and were written, past
 // keepRuns each, so a long session does not keep every turn it ever had.

@@ -149,3 +149,23 @@ func TestTailNoticesReplacedFile(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// Replaying a long file holds one copy of what it read: the records the
+// replay hands on point into it.
+func BenchmarkReplayALongFile(b *testing.B) {
+	var body strings.Builder
+	for i := 0; body.Len() < 5<<20; i++ {
+		body.WriteString(`{"type":"message","id":"m` + strconv.Itoa(i) + `","text":"` + strings.Repeat("x", 2000) + "\"}\n")
+	}
+	path := filepath.Join(b.TempDir(), "s.jsonl")
+	if err := os.WriteFile(path, []byte(body.String()), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		tl := &tail{path: path, name: "session", replay: true}
+		if err := tl.poll(func(harness.Record) {}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

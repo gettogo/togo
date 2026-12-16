@@ -97,6 +97,8 @@ type sqliteWatch struct {
 	seen   map[string]string
 	fails  int
 	loaded bool
+	// read: the first read was delivered (harness.FirstRead).
+	read bool
 
 	sig     string    // the database and its write-ahead log as of the last good query
 	sigAt   time.Time // when that query ran
@@ -165,6 +167,12 @@ func (w *sqliteWatch) poll(ctx context.Context, env harness.Env, emit func(harne
 	w.fails = 0
 	w.sig, w.sigAt, w.settled = sig, time.Now(), settled
 	w.step(rows, emit)
+	if !w.read && !fullPage(w.q.Query, len(rows)) {
+		// What the database held is emitted, or it held nothing. A query
+		// that pages leaves rows for later queries while its pages are full.
+		w.read = true
+		harness.FirstRead(ctx)
+	}
 	return nil
 }
 
@@ -203,6 +211,20 @@ func (w *sqliteWatch) step(rows []json.RawMessage, emit func(harness.Record)) {
 		emit(harness.Record{Source: w.name, At: time.Now(), Replay: initial})
 	}
 	w.loaded = true
+}
+
+// pageLimit finds a query's closing limit clause.
+var pageLimit = regexp.MustCompile(`(?i)\blimit\s+(\d+)\s*;?\s*$`)
+
+// fullPage reports whether a query that ends in a limit returned as many
+// rows as it allows: more may wait for the next query.
+func fullPage(query string, rows int) bool {
+	m := pageLimit.FindStringSubmatch(query)
+	if m == nil {
+		return false
+	}
+	n, err := strconv.Atoi(m[1])
+	return err == nil && rows >= n
 }
 
 // querySQLite runs one read-only query. Parameters go in as hex blobs cast

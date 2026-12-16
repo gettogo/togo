@@ -19,8 +19,20 @@ var piTurns = []sessiongen.Turn{{Say: 20, Tools: 1, Output: 30}, {Say: 20}}
 // term when it is not nil.
 func piRig(t *testing.T, term *Terminal) (*sessiongen.Layout, *enginetest.Rig) {
 	t.Helper()
+	return piRigWith(t, term, piTurns)
+}
+
+// piRigTurns is piRig over the given turns.
+func piRigTurns(t *testing.T, term *Terminal, turns []sessiongen.Turn) *enginetest.Rig {
+	t.Helper()
+	_, r := piRigWith(t, term, turns)
+	return r
+}
+
+func piRigWith(t *testing.T, term *Terminal, turns []sessiongen.Turn) (*sessiongen.Layout, *enginetest.Rig) {
+	t.Helper()
 	e := support.NewEnv(t, 10*time.Minute)
-	l, err := sessiongen.Write(e.Home, &sessiongen.Pi{}, sessiongen.Script{Seed: 31, Start: e.Start, Cwd: e.Cwd, Turns: piTurns})
+	l, err := sessiongen.Write(e.Home, &sessiongen.Pi{}, sessiongen.Script{Seed: 31, Start: e.Start, Cwd: e.Cwd, Turns: turns})
 	if err != nil {
 		t.Fatal(err)
 	}

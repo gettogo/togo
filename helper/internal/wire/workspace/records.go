@@ -58,6 +58,15 @@ type Conversation struct {
 	// record stays so a client holding its id can follow it; it offers
 	// nothing, and a command naming it is refused with conversation_merged.
 	SupersededBy string `json:"supersededBy,omitempty"`
+	// History says how far the conversation's history is read: loading
+	// while older entries are still being read, complete afterwards,
+	// partial when all the helper reads is recorded and the agent's own
+	// record holds older entries, or unavailable with HistoryReason.
+	// Entries present while loading are a correct beginning, never the
+	// newest ones. It may go back to loading when a source is found later.
+	// Empty: not said.
+	History       string `json:"history,omitempty"`
+	HistoryReason string `json:"historyReason,omitempty"`
 }
 
 type Draft struct {

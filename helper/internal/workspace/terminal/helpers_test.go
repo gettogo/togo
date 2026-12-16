@@ -103,6 +103,22 @@ func (r *rig) session(id, agent, cwd string, pid int) {
 	r.mu.Unlock()
 }
 
+// shown is the conversation the Terminal has the session show, "" when
+// none or while its chat is not placed yet (ids.go).
+func (r *rig) shown(session string) string {
+	ch := make(chan string, 1)
+	if r.term.ask(context.Background(), func() {
+		id := ""
+		if s := r.term.sessions[session]; s != nil && len(s.held) == 0 {
+			id = s.current
+		}
+		ch <- id
+	}) != nil {
+		return ""
+	}
+	return <-ch
+}
+
 func (r *rig) flush() {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

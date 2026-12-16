@@ -93,6 +93,7 @@ type Ledger interface {
 }
 
 type Lane struct {
+	wake      chan struct{}
 	recheck   atomic.Bool
 	ledger    Ledger
 	bind      Binder
@@ -130,7 +131,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	if err != nil || b.ConversationID != conversation || !b.usable() {
 		return nil, ErrUnavailable
 	}
-	l := &Lane{closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
+	l := &Lane{wake: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
 	l.target, err = e.BindPrompt(ctx, b.SessionID, b.Agent, l)
 	if err != nil {
 		return nil, err
@@ -222,6 +223,7 @@ func (l *Lane) forget(id string) {
 	l.mu.Lock()
 	delete(l.items, id)
 	l.mu.Unlock()
+	l.signal()
 }
 
 // Send preserves harness.send's immediate result and queued item ID.

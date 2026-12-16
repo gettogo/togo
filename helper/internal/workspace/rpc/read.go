@@ -38,6 +38,9 @@ func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params j
 	if readHook != nil {
 		readHook(p)
 	}
+	if s.onRead != nil && p.ConversationID != "" {
+		s.onRead(p.ConversationID)
+	}
 	limit := room(ctx, st.frame())
 	var out json.RawMessage
 	var err error

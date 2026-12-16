@@ -38,7 +38,7 @@ func (t *Terminal) offersOf(c *conv) map[string]store.Offer {
 	writer := t.writer(c)
 	b := t.bindingOf(c)
 	if writer != nil {
-		writer.Busy.Store(b.ActiveRun != "" || len(b.OpenRequests) != 0)
+		writer.SetBusy(b.ActiveRun != "" || len(b.OpenRequests) != 0)
 	}
 	for name, a := range actions(d, b) {
 		switch {
@@ -47,7 +47,7 @@ func (t *Terminal) offersOf(c *conv) map[string]store.Offer {
 			a = Action{Reason: "This action is not available in the workspace yet."}
 		case require && (name == "send" || name == "queue") && writer == nil:
 			a = Action{Reason: "The agent is connecting"}
-		case name == "queue" && writer != nil && writer.WaitingForEditor && !writer.Busy.Load():
+		case name == "queue" && writer != nil && writer.WaitingForEditor && !writer.Busy():
 			a = Action{Reason: writer.SendBlock}
 		case name == "send" && writer != nil && writer.SendBlock != "":
 			a = Action{Reason: writer.SendBlock}
@@ -68,7 +68,7 @@ func (t *Terminal) serves(c *conv, action string) bool {
 // checkOffers marks the conversation to be written when what it offers
 // is not what was last written. Worker only.
 func (t *Terminal) checkOffers(c *conv) {
-	if c.dirty || !c.created {
+	if c.dirty || !c.created || c.readBack {
 		return
 	}
 	if !maps.Equal(t.offersOf(c), c.offered) {

@@ -88,7 +88,12 @@ func (l *Log) Append(session string, items []harness.Item) []harness.Item {
 		for _, it := range r.items[:n] {
 			r.discarded = max(r.discarded, it.Seq)
 		}
-		r.items = append([]harness.Item(nil), r.items[n:]...)
+		// Dropped from the front of the same array, cleared so what they
+		// point to can be freed: a fresh copy of the whole log for every
+		// item past the bound made replaying a long history cost gigabytes.
+		// The next append that outgrows the array moves only what is kept.
+		clear(r.items[:n])
+		r.items = r.items[n:]
 	}
 	return out
 }

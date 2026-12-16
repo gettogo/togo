@@ -41,7 +41,7 @@ type sessionState struct {
 	namedFirst bool
 	// held are batches of a chat not yet placed in a conversation (see
 	// unplaced in ids.go).
-	held []engine.Published
+	held []heldBatch
 	// left: what an earlier process recorded as shown was settled (leave).
 	left bool
 	// desc is the engine's last description of the session, asked for off
@@ -50,6 +50,9 @@ type sessionState struct {
 	described        bool
 	describing       bool
 	describedVersion string
+	// listed: Togo manages the session (Options.Sessions); loadingSaid:
+	// its recorded conversations were said to be loading.
+	listed, loadingSaid bool
 }
 
 func (t *Terminal) run(ctx context.Context) {
@@ -95,7 +98,7 @@ func (t *Terminal) listSessions(ctx context.Context) {
 	if t.opt.Sessions != nil {
 		if ids, err := t.opt.Sessions(ctx); err == nil {
 			for _, id := range ids {
-				t.sessionFor(id)
+				t.sessionFor(id).listed = true
 			}
 		}
 	}
@@ -149,9 +152,17 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		}
 		evs := t.inbox
 		t.inbox, t.inboxN = nil, 0
+		for _, ev := range evs {
+			if ev.pub != nil && len(ev.pub.Items) > 0 {
+				t.waiting[ev.pub.Session] += len(ev.pub.Items)
+			}
+		}
 		t.mu.Unlock()
 		for _, ev := range evs {
 			t.handle(ctx, host, ev)
+		}
+		if len(evs) > 0 {
+			t.noteBacklog()
 		}
 		t.logLost()
 		if read || len(evs) > 0 {
@@ -175,6 +186,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		if err := t.write(ctx, st, host, c); err != nil {
 			return t.opt.Retry
 		}
+		t.noteBacklog()
 		if c.idle() {
 			// Caught up: its binding may be ready now.
 			t.announce()
@@ -192,7 +204,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 	switch {
 	case ev.pub != nil:
-		t.published(ctx, host, *ev.pub)
+		t.published(ctx, host, *ev.pub, ev.lost)
 	case ev.session != nil:
 		t.sessionChanged(ctx, *ev.session)
 	case ev.relaunched != "":
@@ -204,6 +216,8 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 		s.removed = true
 		for _, c := range t.convs {
 			if c.session == ev.removed {
+				c.endLoading()
+				c.historyOnly = false
 				c.closeOpen()
 				if c.availability != "ended" {
 					c.availability, c.dirty = "ended", true
@@ -241,12 +255,20 @@ func (t *Terminal) sessionFor(id string) *sessionState {
 	return s
 }
 
-func (t *Terminal) published(ctx context.Context, host string, p engine.Published) {
+func (t *Terminal) published(ctx context.Context, host string, p engine.Published, lost int) {
 	s := t.sessionFor(p.Session)
 	if s.removed {
 		return
 	}
 	s.agent, s.dirty = p.Adapter, true
+	if c := t.convs[s.current]; c != nil && p.Conversation == "" && len(p.Items) == 0 && p.Status == nil {
+		// Only how far the history is read, before the agent's records
+		// named a conversation (a restart reads them again): it is said
+		// of the one the session shows, which it does not move from.
+		c.lose(lost)
+		c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
+		return
+	}
 	if (p.Restoring && !s.restoring) || (s.current != "" && p.Generation != s.gen) {
 		// The engine started the session's run again: it may be another
 		// process.
@@ -255,10 +277,11 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	s.restoring = p.Restoring
 	c := t.moveTo(ctx, host, s, p.Conversation, p.Named, p.Generation)
 	if c == nil {
-		t.hold(ctx, host, s, p)
+		t.hold(ctx, host, s, heldBatch{p, lost})
 		return
 	}
 	t.release(s, c)
+	c.lose(lost)
 	c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
 }
 
@@ -304,6 +327,12 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	s.ended = info.Status == "ended" || info.Status == "failed"
 	if !s.ended {
 		t.reidentify(ctx, s)
+	} else {
+		for _, c := range t.convs {
+			if c.session == s.id && c.historyOnly {
+				c.endLoading()
+			}
+		}
 	}
 	c := t.convs[s.current]
 	if c == nil {
@@ -374,6 +403,11 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		// A process not identified yet is not a new generation: the stored
 		// one stays, and nothing of it is ended for a lookup that failed.
 		u.Generation = ""
+	}
+	if c.historyOnly {
+		// Recorded by an earlier process and not placed yet: only how far
+		// its history is read is said of it (loadingRecorded).
+		u = store.ConversationUpdate{}
 	}
 	if c.native != "" && !c.nameSent {
 		u.Native = c.native

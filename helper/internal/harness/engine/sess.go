@@ -72,6 +72,8 @@ type sess struct {
 	histFailed  string
 	histFails   int
 	histNoticed string
+	// histPartial is the conversation whose past was read only in part.
+	histPartial string
 	// starting serialises starting the harness's session for a setting
 	// picked before the first prompt (startSession).
 	starting   sync.Mutex
@@ -188,6 +190,10 @@ type sess struct {
 	// (hookreplay.go).
 	hooks        *hookStore
 	hookReplayed map[string]bool
+	// histSaid is how far the history was read when the observer was last
+	// told (history_read.go); begun is set once the session is served.
+	histSaid string
+	begun    atomic.Bool
 }
 
 type queued struct {
@@ -217,6 +223,17 @@ type feedRun struct {
 	stream, refused bool
 	// opened: its route answered 200 since this run started.
 	opened bool
+	// read: the feed delivered its first read (history_read.go); readErr
+	// says why it could not, after failing again and again. past: its
+	// runner says when its first read is delivered (readsPast).
+	read, past bool
+	readErr    string
+	// tries counts the attempts to reach the source that failed before
+	// it was ever read (harness.ReadFailed).
+	tries int
+	// cutGen is one more than the chat's convGen when the feed's last
+	// replay was cut (harness.Record.Cut), else 0.
+	cutGen uint64
 }
 
 func newSess(e *Engine, info session.Session) *sess {
@@ -262,12 +279,21 @@ func (s *sess) missionCaps() []string {
 
 // begin starts the adapter once.
 func (s *sess) begin() {
+	s.begun.Store(true)
 	if s.ad != nil {
 		s.once.Do(func() {
 			s.declareHookReaders(source.Hooks.Expect)
 			go s.start()
 		})
+		return
 	}
+	// Nothing of an agent without an adapter is read: an observer is told
+	// so once.
+	s.once.Do(func() {
+		s.mu.Lock()
+		s.historyChangedLocked()
+		s.mu.Unlock()
+	})
 }
 
 // gateRetries are the pauses before asking a version command again after
@@ -312,7 +338,15 @@ func (s *sess) checkGate() gateResult {
 }
 
 func (s *sess) start() {
-	defer close(s.ready)
+	defer func() {
+		close(s.ready)
+		s.mu.Lock()
+		s.historyChangedLocked()
+		s.mu.Unlock()
+	}()
+	s.mu.Lock()
+	s.historyChangedLocked() // loading, from the start
+	s.mu.Unlock()
 	r := s.checkGate()
 	ahead := !r.ok && r.major && s.ad.Harness.Format != nil
 	if ahead {
@@ -614,14 +648,29 @@ func (s *sess) syncFeedsLocked() {
 		}
 		ctx, cancel := context.WithCancel(s.ctx)
 		run = &feedRun{name: name, rendered: string(rendered), cancel: cancel, stream: kindOf(f.Kinds) == spec.KindSSE}
+		run.past = readsPast(kindOf(f.Kinds))
+		run.read = !run.past
+		r := run
+		ctx = harness.WithFirstRead(ctx, func() {
+			s.mu.Lock()
+			s.feedReadLocked(r)
+			s.mu.Unlock()
+		})
+		ctx = harness.WithReadFailed(ctx, func(error) {
+			s.mu.Lock()
+			s.feedTriedLocked(r)
+			s.mu.Unlock()
+		})
 		if run.stream {
-			r := run
 			ctx = httpsrc.WithAnswered(ctx, func(status int) {
 				s.mu.Lock()
 				r.refused = status != http.StatusOK
 				r.opened = r.opened || !r.refused
 				if s.feeds[r.name] == r {
 					s.streamAnsweredLocked(r)
+					if r.opened {
+						s.feedReadLocked(r) // the agent is reached
+					}
 				}
 				s.mu.Unlock()
 			})
@@ -632,6 +681,7 @@ func (s *sess) syncFeedsLocked() {
 		}
 		go s.runFeed(ctx, run, harness.SourceSpec{Name: name, Kind: kindOf(f.Kinds), Raw: rendered}, f.Mapper)
 	}
+	s.historyChangedLocked()
 }
 
 // runFeed keeps one feed running, retrying with backoff. Missing files are
@@ -640,6 +690,9 @@ func (s *sess) runFeed(ctx context.Context, run *feedRun, spec harness.SourceSpe
 	r, ok := harness.LookupRunner(spec.Kind)
 	if !ok {
 		return
+	}
+	if f := s.e.cfg.BeforeFeed; f != nil {
+		f(ctx, s.id, spec.Name, spec.Kind)
 	}
 	backoff := time.Second
 	for {
@@ -659,6 +712,9 @@ func (s *sess) runFeed(ctx context.Context, run *feedRun, spec harness.SourceSpe
 				run.down = feedCaps(spec.Kind)
 				s.degradeLocked(run.down)
 			}
+		}
+		if ctx.Err() == nil {
+			s.feedFailedLocked(run, missing)
 		}
 		s.mu.Unlock()
 		wait := backoff
@@ -738,12 +794,16 @@ func (s *sess) record(ctx context.Context, mapper string, rec harness.Record) {
 	}
 	if run := s.feeds[rec.Source]; run != nil {
 		run.live = true
+		if run.stream {
+			s.feedReadLocked(run) // an event: the stream is open
+		}
 	}
 	if s.heldForHistoryLocked(rec) {
 		return
 	}
 	s.recordLocked(mapper, rec)
 	s.wantHistoryLocked(mapper, rec.Source)
+	s.historyChangedLocked()
 }
 
 // recordLocked maps one live record (already redacted) and publishes it.

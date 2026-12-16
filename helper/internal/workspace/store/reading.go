@@ -169,6 +169,10 @@ func (r Reading) check() error {
 	if c := r.Conversation; c != nil && c.Availability != "" && !slices.Contains(availabilities, c.Availability) {
 		return invalid("conversation availability")
 	}
+	if c := r.Conversation; c != nil && c.History != "" &&
+		(!slices.Contains(histories, c.History) || (c.History == "unavailable") != (c.HistoryReason != "")) {
+		return invalid("conversation history: a known state, with a reason exactly when unavailable")
+	}
 	within := func(p int64) bool { return r.From < p && p <= r.To }
 	for _, ev := range r.Evidence {
 		if ev.Correlation == "" || !within(ev.Position) {

@@ -29,6 +29,8 @@ type world struct {
 	native    string
 	gen       uint64
 	chat      string // which chat this is, for the test's own bookkeeping
+	history   string // how far the engine has read the chat's history
+	justRead  bool   // the last step said the history is read
 	questions map[string]harness.Item
 	approvals map[string]wire.Approval
 	linked    map[string]string // approval to the question it stands for
@@ -122,7 +124,7 @@ func TestModelSequencesKeepTheRecordInLine(t *testing.T) {
 func runModel(t *testing.T, seed int64, steps int) {
 	rng := rand.New(rand.NewSource(seed))
 	dir := t.TempDir()
-	w := &world{engineOK: true, storeOK: true, current: "s1", pid: 10, chat: "chat0", questions: map[string]harness.Item{},
+	w := &world{engineOK: true, storeOK: true, current: "s1", pid: 10, chat: "chat0", history: engine.HistoryComplete, questions: map[string]harness.Item{},
 		approvals: map[string]wire.Approval{}, linked: map[string]string{}, ended: map[string]bool{}}
 	opts := Options{Waiting: w.waiting, Pending: w.pending, Approval: w.approval, CloseGrace: 10 * time.Millisecond}
 	r := newRig(t, dir, opts)
@@ -140,7 +142,7 @@ func runModel(t *testing.T, seed int64, steps int) {
 	publish := func(items ...harness.Item) {
 		w.mu.Lock()
 		p := engine.Published{Session: w.current, Adapter: "codex", Conversation: w.native, Named: w.native != "",
-			Generation: w.gen, Mapped: true, Status: &harness.StatusBlock{Model: "m"}, Items: items}
+			Generation: w.gen, Mapped: true, Status: &harness.StatusBlock{Model: "m"}, Items: items, History: w.history}
 		w.mu.Unlock()
 		r.term.Published(p)
 	}
@@ -156,12 +158,12 @@ func runModel(t *testing.T, seed int64, steps int) {
 	publish()
 	for step := 0; step < steps; step++ {
 		w.mu.Lock()
-		w.engineOK, w.storeOK = true, true
+		w.engineOK, w.storeOK, w.justRead = true, true, false
 		w.mu.Unlock()
 		n++
 		var name string
 		newProcess := false
-		switch rng.Intn(15) {
+		switch rng.Intn(17) {
 		case 0, 1:
 			name = "question"
 			q := question(fmt.Sprint("q", n), "turn")
@@ -347,6 +349,24 @@ func runModel(t *testing.T, seed int64, steps int) {
 					Assistant: &harness.TextBody{Text: "later"}})
 			}
 			publish(later...)
+		case 15:
+			// The engine reads the chat's past again: its old entries
+			// arrive while the history is loading, requests or not.
+			name = "still loading"
+			w.mu.Lock()
+			w.history = engine.HistoryLoading
+			w.mu.Unlock()
+			var past []harness.Item
+			for i := 0; i < 40; i++ {
+				past = append(past, harness.Item{ID: fmt.Sprint("p", n, "-", i), Kind: harness.KindUser, At: t0, User: &harness.UserBody{Text: "before"}})
+			}
+			publish(past...)
+		case 16:
+			name = "history read"
+			w.mu.Lock()
+			w.history, w.justRead = engine.HistoryComplete, true
+			w.mu.Unlock()
+			publish()
 		}
 		log = append(log, name)
 		switch name {
@@ -422,6 +442,7 @@ func modelAgrees(t *testing.T, r *rig, w *world, fail func(string, ...any), ids,
 			fail("record has %v open (doubled %q), the agent waits on %v", got, doubled, want)
 		}
 	}
+	modelHistoryAgrees(r, w, st, fail)
 	// One id per request for as long as one agent process waits on it,
 	// whatever conversation it ends up in.
 	now := map[string]string{}

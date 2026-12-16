@@ -89,9 +89,12 @@ var noWatcherLog sync.Once
 // told whether the change was structural, and so is targets, which names
 // what to watch: it need not look at the disk again after a plain write. With targets nil, or when the
 // watcher cannot be had, only the timed look runs. Nothing here holds a
-// lock while it waits.
+// lock while it waits. Once the first step succeeds, what the files held
+// when the watch began has been emitted: the runner's first read
+// (harness.FirstRead).
 func pollWatch(ctx context.Context, targets func(structural bool) []string, step func(structural bool) error) error {
 	tu := tuningOf(ctx)
+	first := true
 	var w watcher
 	if targets != nil {
 		var err error
@@ -111,6 +114,10 @@ func pollWatch(ctx context.Context, targets func(structural bool) []string, step
 	for {
 		if err := step(structural); err != nil {
 			return err
+		}
+		if first {
+			first = false
+			harness.FirstRead(ctx)
 		}
 		look := structural
 		structural = false

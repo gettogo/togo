@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"time"
 
@@ -44,6 +45,20 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	read := false
 	if t.opt.Pending != nil {
 		pending, read = t.opt.Pending(s.id)
+	}
+	if !known && s.current == "" && s.listed && t.recorded(ctx, s) {
+		t.loadingRecorded(ctx, s)
+	} else if !known && s.current == "" && s.listed {
+		// A session Togo manages whose agent runs, with nothing in the
+		// record yet, appears at once, its history loading, before the
+		// engine serves it. One the record holds is there already: which
+		// of its conversations the chat shows is left to the agent's own
+		// records (ids.go), as a guess now could start a second one.
+		if t.describe(ctx, s); !s.ended {
+			if c := t.moveTo(ctx, host, s, "", false, s.gen); c != nil {
+				t.release(s, c)
+			}
+		}
 	}
 	if !known && !read {
 		s.unknown = true
@@ -151,6 +166,54 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 			}
 		}
 	}
+}
+
+// loadingRecorded says once that the conversations the record has online
+// in the session are loading: what the agent wrote while no helper ran is
+// not read yet. Which of them the chat shows is left to its records, and
+// nothing else of them changes until then.
+func (t *Terminal) loadingRecorded(ctx context.Context, s *sessionState) {
+	rd, ok := t.store().(onlineReader)
+	if !ok || s.loadingSaid {
+		return
+	}
+	online, err := rd.OnlineOf(ctx, s.id)
+	if err != nil {
+		return
+	}
+	s.loadingSaid = true
+	for _, o := range online {
+		c := t.convs[o.ID]
+		if c == nil {
+			c = newConv(o.ID, s.id, "", t.feed)
+			c.created, c.readBack = true, true
+			t.convs[o.ID] = c
+		}
+		if !c.readBack || c.session != s.id || o.History == "" {
+			// A record that never said how far it was read says nothing now.
+			continue
+		}
+		c.recorded, c.recordedReason = o.History, o.HistoryReason
+		c.historyOnly, c.history, c.historyReason, c.dirty = true, engine.HistoryLoading, "", true
+	}
+}
+
+// recorded reports whether the store holds a conversation of the
+// session, or cannot say.
+func (t *Terminal) recorded(ctx context.Context, s *sessionState) bool {
+	st := t.store()
+	rd, ok := st.(interface {
+		NativeOf(ctx context.Context, id string) (string, error)
+		OnlineOf(ctx context.Context, session string) ([]store.Online, error)
+	})
+	if !ok {
+		return false
+	}
+	if _, err := rd.NativeOf(ctx, ConversationID(st.HostID(), s.id, "")); !errors.Is(err, store.ErrNotFound) {
+		return true
+	}
+	online, err := rd.OnlineOf(ctx, s.id)
+	return err != nil || len(online) > 0
 }
 
 // keepOpen makes sure a live request is open in c, on a run that is still

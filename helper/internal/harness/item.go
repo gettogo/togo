@@ -408,6 +408,10 @@ type Record struct {
 	// FileRead ends at the last JSON line handed to the mapper. On a replay
 	// it applies to the entire batch, only once the batch has been mapped.
 	FileRead FileRead
+	// Cut, on a replay, says the source holds older records than it
+	// replays: a file longer than a replay reads (source.MaxFileRead,
+	// MaxRecords).
+	Cut bool
 	// ReplayAt, when it holds one time per Replay record, is when each
 	// record was first received: a hook payload has no time of its own.
 	ReplayAt []time.Time
