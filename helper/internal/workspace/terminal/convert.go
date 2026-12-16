@@ -69,6 +69,8 @@ func runOf(it harness.Item) (store.RunUpdate, bool) {
 // workspace can not do with it.
 type request struct {
 	updates []store.RequestUpdate
+	// move lets an open request change run: only when its run ended.
+	move bool
 	// unanswerable says why an answer cannot be offered for it, when one
 	// cannot.
 	unanswerable string

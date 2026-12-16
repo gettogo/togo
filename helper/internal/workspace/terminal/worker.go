@@ -9,6 +9,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
@@ -182,6 +183,13 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 			}
 		}
 	case ev.approvals:
+		if a := ev.opened; a != nil {
+			// Bounded: an approval only needs it until it closes.
+			if len(t.opened) >= keepOpened {
+				clear(t.opened)
+			}
+			t.opened[a.RequestID] = *a
+		}
 		// The approval store opened, renewed or closed something; a close
 		// may not name its session. A session never seen before is one the
 		// engine may not serve: its approvals count all the same.
@@ -219,7 +227,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	s.restoring = p.Restoring
 	if p.Conversation == "" {
 		if c := t.convs[s.current]; c != nil && s.gen == p.Generation {
-			c.apply(p, t.opt.Approval, t.opt.MaxPending, t.opt.Logf)
+			c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
 			return
 		}
 		if len(s.unnamed) > 0 && s.unnamedGen != p.Generation {
@@ -236,11 +244,11 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	c := t.moveTo(ctx, host, s, p.Conversation, p.Named, p.Generation)
 	if len(s.unnamed) > 0 && s.unnamedGen == p.Generation {
 		for _, u := range s.unnamed {
-			c.apply(u, t.opt.Approval, t.opt.MaxPending, t.opt.Logf)
+			c.apply(u, t.lookup, t.opt.MaxPending, t.opt.Logf)
 		}
 	}
 	s.unnamed = nil
-	c.apply(p, t.opt.Approval, t.opt.MaxPending, t.opt.Logf)
+	c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
 }
 
 // adoptUnnamed gives what an agent published without naming a
@@ -269,7 +277,7 @@ func (t *Terminal) adoptUnnamed(ctx context.Context, host string) time.Duration 
 func (t *Terminal) adopt(ctx context.Context, host string, s *sessionState) {
 	c := t.moveTo(ctx, host, s, "", false, s.unnamedGen)
 	for _, u := range s.unnamed {
-		c.apply(u, t.opt.Approval, t.opt.MaxPending, t.opt.Logf)
+		c.apply(u, t.lookup, t.opt.MaxPending, t.opt.Logf)
 	}
 	s.unnamed = nil
 }
@@ -380,7 +388,7 @@ func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
 	}
 	if g := generation(s.id, s.inc); g != c.gen {
 		c.gen, c.inc, c.dirty = g, s.inc, true
-		c.runs, c.reqs = map[string]*runEntry{}, map[string]*reqEntry{}
+		c.newGeneration(time.Now())
 		s.dirty = true
 	} else {
 		c.inc = s.inc
@@ -448,4 +456,20 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 	}
 	t.opt.Logf("terminal: %s: the store could not be written; trying again", c.session)
 	return err
+}
+
+// keepOpened bounds the approvals remembered from their opening.
+const keepOpened = 1024
+
+// lookup is what an approval asks: from the approval store while it is
+// pending, else as it asked when it opened, so one that opened and closed
+// before it was read as pending is still recorded with how it ended.
+func (t *Terminal) lookup(session, id string) (wire.Approval, bool) {
+	if t.opt.Approval != nil {
+		if a, ok := t.opt.Approval(session, id); ok {
+			return a, true
+		}
+	}
+	a, ok := t.opened[id]
+	return a, ok
 }

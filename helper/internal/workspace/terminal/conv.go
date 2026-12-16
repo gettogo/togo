@@ -65,8 +65,10 @@ type runEntry struct {
 type reqEntry struct {
 	open store.RequestUpdate
 	// alt is a second run the request may have been written on, for one
-	// read back from the store after a restart.
+	// read back from the store after a restart; left are closures of the
+	// rows it had on runs it moved away from.
 	alt     string
+	left    []store.RequestUpdate
 	updates []store.RequestUpdate
 	closed  bool
 	dirty   bool
@@ -123,6 +125,11 @@ func (c *conv) apply(p engine.Published, lookup approvalLookup, max int, logf fu
 			var prior *store.RequestUpdate
 			if e := c.reqs[it.Approval.RequestID]; e != nil {
 				prior = &e.open
+			} else if it.Approval.Resolved == "" {
+				// An approval opens in the record from what the session
+				// waits on, which knows whether a question item stands for
+				// it: an item alone could record one prompt twice.
+				continue
 			}
 			r, ok := approvalRequest(it, a, known, prior, c.cwd)
 			if !ok {
@@ -170,6 +177,12 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 	native := r.updates[0].Native
 	run := r.updates[0].RunNative
 	closed := len(r.updates) > 1
+	if e := c.reqs[native]; e != nil && !e.closed && e.open.RunNative != "" && !r.move {
+		// An open request keeps its run: the store holds a request per
+		// run, and moving it would leave a row behind. Only its run
+		// ending moves it (keepOpen).
+		run = e.open.RunNative
+	}
 	if run == "" {
 		run = "request:" + native
 		logf("terminal: %s: the %s's %s came without its turn; it is kept on a run of its own", c.session, c.agent, it.Kind)
@@ -197,6 +210,21 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 		e = &reqEntry{}
 		c.reqs[native] = e
 	}
+	if !e.closed && e.open.RunNative != "" && e.open.RunNative != run {
+		// The store keeps a request per run: the row on the run it leaves
+		// is closed, or it would stay open there with nothing to close it.
+		moved := e.open
+		moved.State = "cancelled"
+		e.left = append(e.left, moved)
+	}
+	// A row it comes back to is open again, not closed by an earlier move.
+	kept := e.left[:0]
+	for _, u := range e.left {
+		if u.RunNative != run {
+			kept = append(kept, u)
+		}
+	}
+	e.left = kept
 	e.open, e.updates, e.closed, e.dirty = r.updates[0], r.updates, closed, true
 	if r.unanswerable != "" {
 		c.unanswerable[native] = r.unanswerable
@@ -265,4 +293,37 @@ func (c *conv) hasRequests() bool {
 		}
 	}
 	return false
+}
+
+// newGeneration follows the store when another process serves the
+// conversation: it ends the old one's runs and cancels its requests. What
+// this process knows of them is forgotten, except what entries still to
+// be written point at: those are written again, ended, under the new
+// generation, so each entry still finds its run and request.
+func (c *conv) newGeneration(at time.Time) {
+	runs, reqs := map[string]*runEntry{}, map[string]*reqEntry{}
+	for _, m := range c.pending {
+		if e := c.reqs[m.RequestNative]; m.RequestNative != "" && e != nil {
+			closed := e.open
+			closed.State = "cancelled"
+			reqs[m.RequestNative] = &reqEntry{open: e.open, updates: []store.RequestUpdate{e.open, closed}, closed: true, dirty: true}
+		}
+	}
+	for _, e := range reqs {
+		if r := c.runs[e.open.RunNative]; r != nil {
+			runs[e.open.RunNative] = r
+		}
+	}
+	for _, m := range c.pending {
+		if r := c.runs[m.RunNative]; m.RunNative != "" && r != nil {
+			runs[m.RunNative] = r
+		}
+	}
+	for _, r := range runs {
+		if r.u.EndedAt.IsZero() {
+			r.u.Phase, r.u.Reason, r.u.EndedAt = "stopped", "exited", at
+		}
+		r.dirty = true
+	}
+	c.runs, c.reqs = runs, reqs
 }

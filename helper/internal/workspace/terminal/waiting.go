@@ -83,6 +83,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		t.moveTo(ctx, host, s, "", false, w.Generation)
 	}
 	c := t.convs[s.current]
+	now := time.Now()
 	live, linked := map[string]bool{}, map[string]bool{}
 	for _, id := range w.Linked {
 		linked[id] = true
@@ -97,10 +98,13 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		}
 		a := a
 		live[a.RequestID] = true
+		at := a.CreatedAt
+		if at.IsZero() {
+			at = now
+		}
 		t.keepOpen(c, s, engine.WaitingRequest{ID: a.RequestID, Approval: &a, Item: harness.Item{ID: "approval-" + a.RequestID,
-			Kind: harness.KindApproval, At: a.CreatedAt, Approval: &harness.ApprovalBody{RequestID: a.RequestID}}})
+			Kind: harness.KindApproval, At: at, Approval: &harness.ApprovalBody{RequestID: a.RequestID}}})
 	}
-	now := time.Now()
 	for _, other := range t.convs {
 		if other.session != s.id {
 			continue
@@ -139,7 +143,14 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 // that outlives its turn goes on a run of its own.
 func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 	it := q.Item
-	if run := c.runs[it.TurnID]; it.TurnID == "" || (run != nil && !run.u.EndedAt.IsZero()) {
+	move := false
+	if e := c.reqs[q.ID]; e != nil && !e.closed {
+		// Open already: it stays on its run unless that run ended.
+		it.TurnID = e.open.RunNative
+		if run := c.runs[it.TurnID]; run != nil && !run.u.EndedAt.IsZero() {
+			it.TurnID, move = "request:"+q.ID, true
+		}
+	} else if run := c.runs[it.TurnID]; it.TurnID == "" || (run != nil && !run.u.EndedAt.IsZero()) {
 		it.TurnID = "request:" + q.ID
 	}
 	var r request
@@ -154,6 +165,7 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 		return
 	}
 	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
+	r.move = move
 	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) {
 		return
 	}

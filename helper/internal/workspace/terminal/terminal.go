@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -96,7 +97,9 @@ type Terminal struct {
 	turns    uint64
 	restarts int
 	// wait is when the worker should look again without being woken;
-	// listed, whether every session was marked since the last tick.
+	// listed, whether every session was marked since the last tick;
+	// opened, what approvals asked when they opened, by request.
+	opened map[string]wire.Approval
 	wait   time.Duration
 	listed bool
 
@@ -112,6 +115,9 @@ type event struct {
 	// or of an unnamed session when empty.
 	approvals       bool
 	approvalSession string
+	// opened is what an approval asked when it opened, kept for the item
+	// that closes it after the approval store forgot it.
+	opened *wire.Approval
 }
 
 // New starts a Terminal. It takes what the engine publishes from now on
@@ -145,7 +151,7 @@ func New(opt Options) *Terminal {
 	rand.Read(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Terminal{opt: opt, feed: "chat." + hex.EncodeToString(b), wake: make(chan struct{}, 1),
-		calls: make(chan func()), sessions: map[string]*sessionState{}, convs: map[string]*conv{},
+		calls: make(chan func()), opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
 		cancel: cancel, done: make(chan struct{})}
 	go t.run(ctx)
 	return t
@@ -303,7 +309,19 @@ func (t *Terminal) observeApprovals(ev wire.Event) bool {
 	if ev.SessionID != nil {
 		session = *ev.SessionID
 	}
-	t.push(event{approvals: true, approvalSession: session})
+	e := event{approvals: true, approvalSession: session}
+	switch p := ev.Payload.(type) {
+	case wire.ApprovalOpenEvent:
+		a := p.Approval
+		e.opened = &a
+	case *wire.ApprovalOpenEvent:
+		a := p.Approval
+		e.opened = &a
+	}
+	if e.opened != nil {
+		e.opened.Options = slices.Clone(e.opened.Options)
+	}
+	t.push(e)
 	return true
 }
 

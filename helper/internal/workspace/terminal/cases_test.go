@@ -10,6 +10,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // live stands for what the engine says a session waits on, for the cases
@@ -192,5 +193,63 @@ func TestKeptBatchesAreCopies(t *testing.T) {
 	m := got.messages[c.ID][0]
 	if m.Item.Assistant.Text != "before" || c.Status.Model != "m1" || *c.Status.ContextPercent != 40 || c.Status.Meters[0].Percent != 10 {
 		t.Fatalf("kept %q, status %+v", m.Item.Assistant.Text, c.Status)
+	}
+}
+
+// A request that outlived its turn and was moved to a run of its own
+// stays one open request when its item is published again under the old
+// turn: no row is left open behind it.
+func TestMovedRequestLeavesNoOpenRowBehind(t *testing.T) {
+	l := &live{ok: true}
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, CloseGrace: 20 * time.Millisecond})
+	defer r.close()
+	r.session("s1", "codex", "/p", 10)
+	q := question("q1", "t1")
+	running := harness.Item{ID: "t1", TurnID: "t1", Kind: harness.KindTurn, At: t0, Turn: &harness.TurnBody{State: harness.StateRunning, Started: t0}}
+	ended := running
+	ended.Turn = &harness.TurnBody{State: harness.StateOK, Started: t0, Ended: &t0}
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{{ID: "q1", Item: q}}})
+	pub := func(items ...harness.Item) {
+		r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Mapped: true, Items: items})
+		r.flush()
+	}
+	pub(running, q)
+	pub(ended)
+	pub(q)
+	pub(q)
+	time.Sleep(50 * time.Millisecond)
+	r.flush()
+	if open := openIn(read(t, r.st)); len(open) != 1 {
+		t.Fatalf("%d requests open for one question", len(open))
+	}
+}
+
+// An approval first known from the approval store alone, then from the
+// engine with its turn, is one open request: the row it had before it
+// was known on its turn does not stay open behind it.
+func TestApprovalFoundOnItsTurnLater(t *testing.T) {
+	l := &live{ok: true}
+	a := wire.Approval{RequestID: "r1", Title: "Allow it", Options: []wire.Option{{N: 1, Label: "Yes"}}}
+	var mu sync.Mutex
+	pending := []wire.Approval{a}
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, CloseGrace: 20 * time.Millisecond,
+		Pending: func(string) ([]wire.Approval, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			return pending, true
+		}})
+	defer r.close()
+	r.session("s1", "claude", "/p", 10)
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true})
+	r.term.Published(engine.Published{Session: "s1", Adapter: "claude", Conversation: "c", Named: true, Mapped: true,
+		Items: []harness.Item{{ID: "t1", TurnID: "t1", Kind: harness.KindTurn, At: t0, Turn: &harness.TurnBody{State: harness.StateRunning, Started: t0}}}})
+	r.flush()
+	item := harness.Item{ID: "approval-r1", TurnID: "t1", Kind: harness.KindApproval, At: t0, Approval: &harness.ApprovalBody{RequestID: "r1"}}
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{{ID: "r1", Item: item, Approval: &a}}})
+	r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "claude", Cwd: "/p", Status: "running", Managed: true})
+	time.Sleep(50 * time.Millisecond)
+	r.flush()
+	if open := openIn(read(t, r.st)); len(open) != 1 {
+		t.Fatalf("%d requests open for one approval", len(open))
 	}
 }

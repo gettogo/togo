@@ -81,8 +81,7 @@ func TestActionsFollowTheAdapter(t *testing.T) {
 		action   string
 		why      string
 	}{
-		{"untested version", describe("claude", true), "send", "newer than the versions"},
-		{"failing source", describe("claude", false, harness.CapInterrupt), "stop", "is failing"},
+		{"failing source or refused version", describe("claude", false, harness.CapInterrupt), "stop", "does not serve this now"},
 		{"no approvals", describe("pi", false), "answer", "asks nothing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,5 +111,68 @@ func TestActionsFollowTheAdapter(t *testing.T) {
 	}
 	if _, err := r.term.Bind(context.Background(), "tc-unknown"); err != ErrUnknown {
 		t.Fatalf("unknown conversation: %v", err)
+	}
+}
+
+// An agent newer than its adapter's checked versions, in the same major
+// version, is served as version 1 serves it, with a note; one the version
+// gate refuses (a new major version: every capability is down) is not.
+func TestNewerAgentsAreServed(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		describe func(context.Context, string) (harness.Descriptor, error)
+		serve    bool
+	}{
+		{"newer minor", describe("codex", true), true},
+		{"new major", describe("codex", false, harness.CapChat, harness.CapQueue, harness.CapInterrupt,
+			harness.CapNeedsApprovals, harness.CapNeedsQuestions), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, t.TempDir(), Options{Describe: tc.describe})
+			defer r.close()
+			r.session("s1", "codex", "/w", 5)
+			r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "c1", Named: true, Mapped: true,
+				Items: []harness.Item{{ID: "u1", Kind: harness.KindUser, At: t0, User: &harness.UserBody{Text: "hi", Source: "desk"}}}})
+			r.flush()
+			b, err := r.term.Bind(context.Background(), ConversationID(host, "s1", "c1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range []string{"send", "stop", "answer"} {
+				if b.Actions[a].Available != tc.serve {
+					t.Fatalf("%s: %+v", a, b.Actions[a])
+				}
+			}
+			if (b.Unchecked != "") != tc.serve {
+				t.Fatalf("unchecked note %q", b.Unchecked)
+			}
+		})
+	}
+}
+
+// Behind the agent is a passing state the binding names as such; a
+// lasting reason is not passing.
+func TestBehindIsPassing(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{Describe: describe("pi", false)})
+	defer r.close()
+	r.session("s1", "pi", "/w", 5)
+	id := ConversationID(host, "s1", "c1")
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "c1", Named: true, Mapped: true,
+		Items: []harness.Item{{ID: "u1", Kind: harness.KindUser, At: t0, User: &harness.UserBody{Text: "hi", Source: "desk"}}}})
+	r.flush()
+	b, _ := r.term.Bind(context.Background(), id)
+	if b.Passing || b.Reason != reasonEnd {
+		t.Fatalf("caught up: passing %v, %q", b.Passing, b.Reason)
+	}
+	r.term.mu.Lock()
+	st := r.term.st
+	r.term.st = nil // the store is held: what comes now waits
+	r.term.mu.Unlock()
+	defer r.term.Attach(st)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "c1", Named: true, Mapped: true,
+		Items: []harness.Item{{ID: "u2", Kind: harness.KindUser, At: t0, User: &harness.UserBody{Text: "more", Source: "desk"}}}})
+	b, _ = r.term.Bind(context.Background(), id)
+	if !b.Passing || b.Reason != reasonBehind {
+		t.Fatalf("behind: passing %v, %q", b.Passing, b.Reason)
 	}
 }

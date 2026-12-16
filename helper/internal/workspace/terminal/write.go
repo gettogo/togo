@@ -35,6 +35,7 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 		}
 		reqs = append(reqs, native)
 		r.Requests = append(r.Requests, e.updates...)
+		r.Requests = append(r.Requests, e.left...)
 		if run := c.runs[e.open.RunNative]; run != nil && !run.dirty {
 			r.Runs = append(r.Runs, run.u)
 		}
@@ -66,7 +67,7 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 		}
 		for _, n := range reqs {
 			e := c.reqs[n]
-			e.dirty = false
+			e.dirty, e.left = false, nil
 			if e.closed {
 				delete(c.unanswerable, n)
 			}

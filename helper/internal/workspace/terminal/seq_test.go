@@ -3,6 +3,7 @@ package terminal
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func piApprovals(t *testing.T) (*approvalRun, *sessiongen.Layout) {
 	a.watch()
 	a.er = e.RigMod(t, "pi", func(o *enginetest.Options) {
 		o.PanePIDs = support.ProcsOf(t)
-		o.Observer, o.OnEvent = a.w.term, a.w.term.Observe
+		o.Observer, o.OnEvent = a, a.Observe
 	})
 	a.cur.Store(a.er)
 	a.pid = 100
@@ -44,7 +45,8 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 	start := time.Now()
 	// After every parallel rig is done: the whole run is bounded.
 	t.Cleanup(func() {
-		if d := time.Since(start); d > 20*time.Second {
+		// The race detector makes each step several times slower.
+		if d := time.Since(start); d > 20*time.Second && !raceOn {
 			t.Errorf("%d sequences took %s", rigs*sequences, d)
 		}
 	})
@@ -82,7 +84,13 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 							defer asking.Done()
 							a.er.Call(wire.MethodLocalAsk, p)
 						}()
-						a.er.WaitPending(len(a.er.Pending())+1, 3*time.Second)
+						// Opened when the approval store lists it; another may
+						// expire meanwhile, so it is looked for by its title.
+						for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+							if slices.ContainsFunc(a.er.Pending(), func(x wire.Approval) bool { return x.Title == p.Title }) {
+								break
+							}
+						}
 					case 2:
 						name = "answered by phone"
 						if p := a.er.Pending(); len(p) > 0 {
