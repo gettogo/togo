@@ -57,12 +57,10 @@ func (f *fakeAgent) Act(ctx context.Context, req harness.ActionRequest) (harness
 	if act != nil {
 		act()
 	}
+	// No memory of its own: the engine's is tested against the engine
+	// (harness/engine/answer_memory_test.go).
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.result.Result == harness.ResultApplied {
-		// The agent recorded nothing yet; the engine remembers it answered.
-		f.q.Answered = true
-	}
 	return f.result, f.err
 }
 

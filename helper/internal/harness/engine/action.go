@@ -14,7 +14,6 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
-	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
@@ -97,7 +96,7 @@ func (e *Engine) Act(ctx context.Context, req harness.ActionRequest) (harness.Ac
 	if err != nil {
 		return harness.ActionResult{}, err
 	}
-	if req.Action == harness.ActionAnswer && !panelock.HoldsAnswers(ctx, s.id) {
+	if req.Action == harness.ActionAnswer && !insideAnswer(ctx) {
 		return e.answerLocked(ctx, s, req)
 	}
 	if strings.HasPrefix(req.Action, terminalPrefix) {

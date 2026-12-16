@@ -53,12 +53,25 @@ func (e *Engine) answerEra(s *sess) answerEra {
 	return answerEra{conv: s.convGen, relaunched: s.relaunchedAt, exits: s.exits.Load(), endpoint: ep.generation}
 }
 
+type answeringKey struct{}
+
+// insideAnswer reports that ctx is an answer's own call into Act, past the
+// lock and the memory.
+func insideAnswer(ctx context.Context) bool {
+	v, _ := ctx.Value(answeringKey{}).(bool)
+	return v
+}
+
+// answerLocked checks and keeps the memory of sent answers for every
+// answer, whoever holds the session's answer lock: one the workspace
+// already holds is not taken twice.
 func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRequest) (harness.ActionResult, error) {
 	ctx, release, err := panelock.AcquireAnswers(ctx, s.id)
 	if err != nil {
 		return harness.ActionResult{}, err
 	}
 	defer release()
+	ctx = context.WithValue(ctx, answeringKey{}, true)
 	// What Act refuses before anything else, it still refuses first.
 	if _, ok := s.ad.Actions[req.Action]; !ok {
 		return e.Act(ctx, req)

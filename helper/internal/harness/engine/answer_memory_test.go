@@ -10,6 +10,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
@@ -238,5 +239,40 @@ func TestAForgottenSessionForgetsItsAnswers(t *testing.T) {
 	}
 	if len(s.answered) != 0 {
 		t.Fatalf("answers kept %v", s.answered)
+	}
+}
+
+// The workspace calls the engine with the session's answer lock already
+// held. Its answer is remembered and checked like any other: version 1
+// right after it, before the record arrived, sends nothing, and the other
+// way round.
+func TestAnAnswerUnderAHeldLockIsRemembered(t *testing.T) {
+	for _, first := range []string{"workspace", "version 1"} {
+		t.Run(first, func(t *testing.T) {
+			r := newMemoryRig(t, "call", "s_memheld"+first[:1])
+			workspace := func() harness.ActionResult {
+				ctx, release, err := panelock.AcquireAnswers(context.Background(), r.id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer release()
+				res, err := r.e.Act(ctx, harness.ActionRequest{Session: r.id, Action: harness.ActionAnswer, Target: r.target,
+					Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			if first == "workspace" {
+				applied(t, workspace())
+				refused(t, r.answer(t))
+			} else {
+				applied(t, r.answer(t))
+				refused(t, workspace())
+			}
+			if n := r.sent(); n != 1 {
+				t.Fatalf("sent %d", n)
+			}
+		})
 	}
 }
