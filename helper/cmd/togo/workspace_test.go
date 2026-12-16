@@ -23,6 +23,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	wsrpc "github.com/gettogo/togo/helper/internal/workspace/rpc"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 const helloOffer = `{"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocol":1,"client":{"name":"test","version":"0"},"capabilities":["workspace.v1"]}}`
@@ -246,13 +247,31 @@ func (w *wsClient) until(cursor, command string) string {
 	}
 }
 
-func startConversation(w *wsClient, id string) workspace.Receipt {
-	var r workspace.Receipt
-	w.must(wire.MethodWorkspaceCommand, workspace.Command{CommandID: id, Op: "start", ProjectID: "p", Agent: "pi", Route: "terminal"}, &r)
-	if r.ConversationID == "" || r.Generation == "" {
-		w.t.Fatalf("start = %+v", r)
+// seedConversation writes a conversation into the store before the daemon
+// starts, as a source reading would: no route is offered yet, so no client
+// can start one.
+func seedConversation(t *testing.T, home, id string) workspace.Receipt {
+	t.Helper()
+	st, err := openWorkspace(context.Background(), home)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return r
+	defer st.Close()
+	err = st.RecordReading(context.Background(), store.Reading{ConversationID: id, Conversation: &store.ConversationUpdate{
+		ProjectID: "p", Title: "Checkout", Agent: "pi", Route: "terminal", Generation: "g-" + id, Availability: "online"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return workspace.Receipt{ConversationID: id, Generation: "g-" + id}
+}
+
+// Without an offered route, no client can start a conversation.
+func startRefused(w *wsClient) {
+	w.t.Helper()
+	raw := w.reply(w.send(wire.MethodWorkspaceCommand, workspace.Command{CommandID: "s", Op: "start", ProjectID: "p", Agent: "pi", Route: "terminal"}))
+	if !bytes.Contains(raw, []byte(`"code":-32602`)) {
+		w.t.Errorf("start without an offered route = %s", raw)
+	}
 }
 
 func putDraft(w *wsClient, id string, conv workspace.Receipt, rev, body string) workspace.Receipt {
@@ -291,12 +310,13 @@ func waitDaemonGone(t *testing.T, home string) {
 // from its last event with nothing missed.
 func TestTwoClientsThroughADaemonKilledAndRestarted(t *testing.T) {
 	home := shortHome(t)
+	conv := seedConversation(t, home, "x1")
 	runWorkspaceDaemon(t, home, true)
 	awaitWorkspace(t, home)
 	a, b := dialWorkspace(t, home), dialWorkspace(t, home)
+	startRefused(a)
 	legacy := rawHello(t, home, helloRequest)
 	from := b.follow("")
-	conv := startConversation(a, "x1")
 	if r := putDraft(a, "x2", conv, "1", "Try the slow link."); r.State != "applied" {
 		t.Fatalf("draft = %+v", r)
 	}
@@ -330,11 +350,11 @@ func TestTwoClientsThroughADaemonKilledAndRestarted(t *testing.T) {
 // commit before its stream closes, and its cursor resumes on the new daemon.
 func TestAnUpdateWhileConnectedDrainsAndResumes(t *testing.T) {
 	home := shortHome(t)
+	conv := seedConversation(t, home, "u1")
 	runWorkspaceDaemon(t, home, true)
 	awaitWorkspace(t, home)
 	a, b := dialWorkspace(t, home), dialWorkspace(t, home)
 	from := b.follow("")
-	conv := startConversation(a, "u1")
 	putDraft(a, "u2", conv, "1", "Before the update.")
 	if _, err := daemon.RequestShutdown(context.Background(), daemon.SocketPath(home),
 		wire.ShutdownParams{Reason: wire.ShutdownUpgrade, When: wire.ShutdownIdle}); err != nil {
@@ -363,10 +383,9 @@ func TestAnUpdateWhileConnectedDrainsAndResumes(t *testing.T) {
 // daemon serving everyone else.
 func TestAClientGoneMidCommandLeavesTheDaemonServing(t *testing.T) {
 	home := shortHome(t)
+	conv := seedConversation(t, home, "g1")
 	runWorkspaceDaemon(t, home, true)
 	awaitWorkspace(t, home)
-	a := dialWorkspace(t, home)
-	conv := startConversation(a, "g1")
 	gone := dialWorkspace(t, home)
 	body := "Run the timeout test."
 	gone.send(wire.MethodWorkspaceCommand, workspace.Command{CommandID: "g2", Op: "send", ConversationID: conv.ConversationID,

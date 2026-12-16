@@ -169,7 +169,7 @@ func (s *Server) stream(conn *jsonrpc.Conn) *stream {
 	if st := s.streams[conn]; st != nil {
 		return st
 	}
-	st := &stream{conn: conn}
+	st := &stream{conn: conn, followTurn: make(chan struct{}, 1)}
 	s.streams[conn] = st
 	go func() {
 		<-conn.Done()

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	jsonrpc "github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -14,9 +15,9 @@ import (
 // so a smaller frame could leave a client unable to read its workspace.
 var minFrame = largestReply()
 
-// idAllowance is the call ID length the floor allows for; the app's IDs are
-// small integers.
-const idAllowance = 32
+// idAllowance is the longest call ID, as encoded, the floor allows for:
+// the rpc layer refuses a longer one on this stream.
+const idAllowance = jsonrpc.MaxOptionalID
 
 // largestRecord is a prompt at every bound the engine enforces: the most
 // text, all of it escaped to six bytes on the wire, and the most inline
@@ -97,4 +98,53 @@ func dropData(images []harness.ImageRef) []harness.ImageRef {
 		out[i] = img
 	}
 	return out
+}
+
+// recordOverhead is what a stored record adds around the strings a command
+// gave it: field names, revisions, times, positions and IDs the store
+// makes. It is generous; the record schema bounds none of these tightly.
+const recordOverhead = 4 << 10
+
+// maxRecord is the largest encoded record a reply at the smallest frame
+// still carries, with its page, its envelope and a call id.
+var maxRecord = minFrame - largestPageWrap() - replyWrap - idAllowance
+
+func largestPageWrap() int {
+	b, err := json.Marshal(workspace.Page{Items: workspace.Items{}, Cursor: strings.Repeat("c", 128), Next: strings.Repeat("n", 512)})
+	if err != nil {
+		panic(err)
+	}
+	return len(b)
+}
+
+// tooLarge reports whether a record this command could store might not fit
+// the smallest frame. A record holds the command's text at most once and
+// each other string it carries at most twice (a draft's conversation is its
+// ID and its conversationId), all escaped as encoding/json writes them.
+func tooLarge(c workspace.Command) bool {
+	all, err := json.Marshal(c)
+	if err != nil {
+		return true
+	}
+	text := ""
+	switch {
+	case c.Text != nil:
+		text = *c.Text
+	case c.Content != nil:
+		text = c.Content.Text
+	}
+	t, _ := json.Marshal(text)
+	return 2*len(all)-len(t)+recordOverhead > maxRecord
+}
+
+// unreadable stands in for a record that cannot fit a frame even without
+// its pictures. Clients keep a record that does not decode as an
+// unreadable placeholder with its identity, which disables any decision
+// on it; shortened text, by contrast, could be edited and saved over the
+// real draft.
+func unreadable(item workspace.Item) workspace.Item {
+	b, _ := json.Marshal(item)
+	var id workspace.Identity
+	json.Unmarshal(b, &id)
+	return &workspace.Unreadable{Identity: id, Unreadable: true}
 }

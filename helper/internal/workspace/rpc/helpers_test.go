@@ -143,11 +143,15 @@ func (c *client) reply(id string) chan json.RawMessage {
 func (c *client) send(method string, params any) string {
 	c.t.Helper()
 	id := strconv.FormatInt(c.nextID.Add(1), 10)
-	b, err := json.Marshal(params)
-	if err != nil {
+	// Unescaped, as a client may send it: the helper must measure what it
+	// stores and sends, not what it received.
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(params); err != nil {
 		c.t.Fatal(err)
 	}
-	frame := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":%q,"params":%s}`, id, method, b)
+	frame := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":%q,"params":%s}`, id, method, strings.TrimSpace(buf.String()))
 	if err := jsonrpc.WriteFrame(c.conn, []byte(frame)); err != nil {
 		c.t.Fatalf("write %s: %v", method, err)
 	}

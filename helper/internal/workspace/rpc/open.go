@@ -3,6 +3,7 @@ package rpc
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -21,14 +22,22 @@ type stream struct {
 	epoch    string
 	maxFrame int
 	follower *follower
+	// followTurn lets one follow at a time replace the subscription, from
+	// the call until its confirmation is written.
+	followTurn chan struct{}
 }
 
 // open binds the stream to the store, once, and settles the frame size:
 // the smaller of the client's and the protocol's, for every frame after.
 func (s *Server) open(st *stream, params json.RawMessage) (any, *jsonrpc.Error) {
 	var p workspace.Open
-	if !decodeStrict(params, &p) {
+	if !presentAndSet(params, "features", "maxFrame") || !decodeStrict(params, &p) {
 		return nil, invalid("open takes features and maxFrame")
+	}
+	for i, f := range p.Features {
+		if f == "" || slices.Contains(p.Features[:i], f) {
+			return nil, invalid("features are unique names")
+		}
 	}
 	if p.MaxFrame < 1 || p.MaxFrame > jsonrpc.MaxFrame {
 		return nil, invalid("maxFrame is out of range")

@@ -29,7 +29,7 @@ const (
 // record that cannot fit alone is refused, never clipped.
 func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params json.RawMessage) (any, *jsonrpc.Error) {
 	var p workspace.Read
-	if !decodeStrict(params, &p) {
+	if !presentAndSet(params, "view") || !decodeStrict(params, &p) {
 		return nil, invalid("the read does not match workspace.read")
 	}
 	if reason := checkRead(p); reason != "" {
@@ -68,7 +68,7 @@ func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params j
 		return nil, s.storeError("read "+p.View, err)
 	}
 	if slim {
-		s.logf("workspace: read %s: a message over the frame was sent without its inline pictures", p.View)
+		s.logf("workspace: read %s: a record over the frame was sent without its pictures or marked unreadable", p.View)
 	}
 	return out, nil
 }
@@ -211,21 +211,28 @@ func history(ctx context.Context, db *store.Store, p workspace.Read, limit int, 
 	return nil, errTooLarge
 }
 
-// slimmed is a one-record page that did not fit, sent without its inline
-// pictures when that is enough.
+// slimmed is a one-record page that did not fit: sent without its inline
+// pictures when that is enough, and otherwise with the record marked
+// unreadable, so one record never stops a client from reading the rest.
 func slimmed(page workspace.Page, limit int, slim *bool) (json.RawMessage, error) {
-	page, ok := withoutPictures(page)
-	if !ok {
-		return nil, errTooLarge
+	*slim = true
+	if thin, ok := withoutPictures(page); ok {
+		if b, err := encoded(thin); err == nil && len(b) <= limit {
+			return b, nil
+		}
 	}
-	b, err := encoded(page)
+	marked := page
+	marked.Items = make(workspace.Items, len(page.Items))
+	for i, item := range page.Items {
+		marked.Items[i] = unreadable(item)
+	}
+	b, err := encoded(marked)
 	if err != nil {
 		return nil, err
 	}
 	if len(b) > limit {
 		return nil, errTooLarge
 	}
-	*slim = true
 	return b, nil
 }
 
