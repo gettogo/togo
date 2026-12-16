@@ -60,6 +60,9 @@ type runEntry struct {
 	// forRequest: made up to carry a request that came without a run; it
 	// ends when the request closes.
 	forRequest string
+	// held is an end reported while a request open on the run was still
+	// waited on; it is written once no request is open on it.
+	held *store.RunUpdate
 }
 
 type reqEntry struct {
@@ -163,10 +166,32 @@ func (c *conv) setRun(u store.RunUpdate) {
 		e = &runEntry{}
 		c.runs[u.Native] = e
 	}
-	e.u, e.dirty, e.forRequest = u, true, ""
+	if !u.EndedAt.IsZero() && c.openOn(u.Native) {
+		// A request open on the run is still waited on: the run is not
+		// over for the person, whatever a reread of the agent's past says
+		// for a moment. Its end waits until no request is open on it.
+		end := u
+		e.held = &end
+		if e.u.Native == "" {
+			e.u, e.dirty = u, true
+			e.u.Phase, e.u.EndedAt = "waiting", time.Time{}
+		}
+		return
+	}
+	e.u, e.dirty, e.forRequest, e.held = u, true, "", nil
 	if !u.EndedAt.IsZero() {
 		c.runEnded(u.Native)
 	}
+}
+
+// openOn reports whether a request is open on the run.
+func (c *conv) openOn(run string) bool {
+	for _, e := range c.reqs {
+		if !e.closed && e.open.RunNative == run {
+			return true
+		}
+	}
+	return false
 }
 
 // setRequest records a request and makes sure the run it belongs to goes
