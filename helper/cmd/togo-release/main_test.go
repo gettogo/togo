@@ -83,6 +83,7 @@ func fakeGo(t *testing.T, log, goVersion string) string {
 	bin := smallGoBinary(t)
 	fake := filepath.Join(t.TempDir(), "go")
 	script := `#!/bin/sh
+if [ "$1" = env ] && [ "$2" = GOROOT ]; then exec go env GOROOT; fi
 if [ "$1" = env ]; then echo ` + goVersion + `; exit 0; fi
 echo "$GOOS $GOARCH cgo=$CGO_ENABLED goflags=[$GOFLAGS] toolchain=$GOTOOLCHAIN sde=$SOURCE_DATE_EPOCH $*" >> ` + log + `
 while [ $# -gt 0 ]; do

@@ -282,10 +282,8 @@ main() {
   tmp=$(mktemp -d 2>/dev/null || mktemp -d -t togo-install)
   [ -n "$tmp" ] && [ -d "$tmp" ] || refuse "could not create a temporary directory."
   staged=""
-  notices_staged=""
   cleanup() {
     [ -z "$staged" ] || rm -f "$staged"
-    [ -z "$notices_staged" ] || rm -f "$notices_staged"
     rm -rf "$tmp"
   }
   trap cleanup EXIT
@@ -403,11 +401,9 @@ main() {
   [ "$actual" = "$expected" ] || refuse "$archive does not match SHA256SUMS; nothing was installed."
 
   mkdir "$tmp/x"
-  tar -xzf "$tmp/$archive" -C "$tmp/x" togo THIRD_PARTY_NOTICES 2>/dev/null || refuse "could not unpack $archive; nothing was installed."
+  tar -xzf "$tmp/$archive" -C "$tmp/x" togo 2>/dev/null || refuse "could not unpack $archive; nothing was installed."
   [ -f "$tmp/x/togo" ] && [ ! -h "$tmp/x/togo" ] || refuse "$archive holds no togo binary; nothing was installed."
-  [ -f "$tmp/x/THIRD_PARTY_NOTICES" ] && [ ! -h "$tmp/x/THIRD_PARTY_NOTICES" ] || refuse "$archive holds no THIRD_PARTY_NOTICES file; nothing was installed."
   chmod 755 "$tmp/x/togo"
-  chmod 644 "$tmp/x/THIRD_PARTY_NOTICES"
 
   if [ "$verifier" = codesign ]; then
     # No signature check is possible for SHA256SUMS here, so the binary itself
@@ -440,13 +436,9 @@ main() {
   [ ! -h "$dir/togo" ] || refuse "$dir/togo is a link, likely from a package manager; upgrade togo there, or pass --dir."
 
   staged=$dir/.togo.install.$$
-  notices_staged=$dir/.togo.notices.$$
   cp "$tmp/x/togo" "$staged" && chmod 755 "$staged" || refuse "could not write to $dir; nothing was installed."
-  cp "$tmp/x/THIRD_PARTY_NOTICES" "$notices_staged" && chmod 644 "$notices_staged" || refuse "could not write THIRD_PARTY_NOTICES to $dir; nothing was installed."
   mv -f "$staged" "$dir/togo" || refuse "could not replace $dir/togo; the old binary is unchanged."
-  mv -f "$notices_staged" "$dir/THIRD_PARTY_NOTICES" || refuse "could not replace $dir/THIRD_PARTY_NOTICES; the binary is updated."
   staged=""
-  notices_staged=""
   say "Installed $dir/togo"
   on_path=no
   case ":${PATH:-}:" in *":$dir:"*) on_path=yes ;; esac

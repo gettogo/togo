@@ -2,6 +2,7 @@ package release
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"fmt"
 	"os"
@@ -20,8 +21,8 @@ func (c Config) ArchiveName(t Target) string {
 // THIRD_PARTY_NOTICES, with fixed modes, owners and times, so equal inputs
 // give equal bytes.
 func Archive(c Config, t Target, binPath, licensePath string, notices []byte) (string, error) {
-	if notices == nil {
-		notices = []byte{} // an archive member may be empty
+	if len(bytes.TrimSpace(notices)) == 0 {
+		return "", fmt.Errorf("cannot archive %s without %s", t, NoticesName)
 	}
 	if err := os.MkdirAll(c.OutDir, 0o755); err != nil {
 		return "", err

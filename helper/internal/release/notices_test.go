@@ -88,7 +88,8 @@ func TestNoticesRenderRealBinary(t *testing.T) {
 	}
 	text := string(texts[0])
 	for _, want := range []string{
-		"module gopkg.in/yaml.v3 v3.0.1\n",
+		"Go go1.26.10\nLICENSE\n", "The Go Authors",
+		"module gopkg.in/yaml.v3 v3.0.1\nLICENSE\n",
 		"Permission is hereby granted", // yaml.v3's MIT licence text
 	} {
 		if !strings.Contains(text, want) {
@@ -102,46 +103,46 @@ func TestNoticesRenderRealBinary(t *testing.T) {
 	}
 }
 
-// TestNoticesFailClosedWithoutLicence renames the licence away in the
-// module's cache directory: the render must fail naming the module.
+// Exercise missing and empty files only in a private fixture. The Go
+// module cache is shared with every other build on the machine.
 func TestNoticesFailClosedWithoutLicence(t *testing.T) {
-	bin, dir := noticesFixture(t)
-	c := Config{ModuleDir: dir, SourceDateEpoch: 1700000000}
-	mods, err := LinkedModules(context.Background(), c, hostTarget(), bin)
-	if err != nil {
+	dir := t.TempDir()
+	mods := []LinkedModule{{Path: "example.com/m", Version: "v1.0.0", Dir: dir}}
+	licence := filepath.Join(dir, "LICENSE")
+	if err := os.WriteFile(licence, []byte("fixture licence"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m := yamlModule(t, mods)
-	names, err := licenceFiles(m.Dir)
-	if err != nil || len(names) == 0 {
-		t.Fatalf("module cache holds no licence file: %v", err)
-	}
-	// yaml.v3 ships several root licence files; move them all aside. The
-	// moved names stay hidden, so they never match the candidate rule
-	// themselves. Module cache directories are read-only, so make room
-	// for the renames.
-	if err := os.Chmod(m.Dir, 0o755); err != nil {
+	if _, err := renderNotices(mods); err != nil {
 		t.Fatal(err)
 	}
-	moved := func(name string) string { return filepath.Join(m.Dir, "."+name+".moved") }
-	for _, name := range names {
-		if err := os.Rename(filepath.Join(m.Dir, name), moved(name)); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Remove(licence); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		for _, name := range names {
-			if err := os.Rename(moved(name), filepath.Join(m.Dir, name)); err != nil {
-				t.Fatalf("restoring %s: %v", name, err)
-			}
-		}
-		if err := os.Chmod(m.Dir, 0o555); err != nil {
-			t.Fatalf("restoring module cache mode: %v", err)
-		}
-	})
-	_, err = Notices(context.Background(), c, hostTarget(), bin)
-	if err == nil || !strings.Contains(err.Error(), "gopkg.in/yaml.v3") {
-		t.Fatalf("err = %v, want the module named", err)
+	if _, err := renderNotices(mods); err == nil || !strings.Contains(err.Error(), mods[0].Path) {
+		t.Fatalf("missing module licence: %v", err)
+	}
+	if err := os.WriteFile(licence, []byte("  "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := renderNotices(mods); err == nil {
+		t.Fatal("accepted an empty licence")
+	}
+}
+
+func TestGoNoticeRequiresTheToolchainsLicense(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "NOTICE"), []byte("another file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goNotice(dir, "go1.26.10"); err == nil || !strings.Contains(err.Error(), "LICENSE") {
+		t.Fatalf("missing Go licence: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("Go terms"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := goNotice(dir, "go1.26.10")
+	if err != nil || string(got) != "Go go1.26.10\nLICENSE\nGo terms\n" {
+		t.Fatalf("Go notice = %q, %v", got, err)
 	}
 }
 
@@ -176,7 +177,7 @@ func TestRenderNoticesChecksLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "module example.com/a v1.0.0\nMIT text, no trailing newline\nextra licence\n"
+	want := "module example.com/a v1.0.0\nLICENSE\nMIT text, no trailing newline\nLICENSE-GO\nextra licence\n"
 	if string(text) != want {
 		t.Errorf("render = %q, want %q", text, want)
 	}

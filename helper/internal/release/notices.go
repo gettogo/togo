@@ -108,7 +108,7 @@ func moduleDirs(ctx context.Context, c Config, t Target) (map[moduleKey]string, 
 	return dirs, nil
 }
 
-// Notices returns the THIRD_PARTY_NOTICES text for the modules linked into
+// Notices returns the pinned Go licence and the modules linked into
 // binPath: one block per module, sorted by path and version, holding the
 // module's path, version and its root licence files verbatim. It carries no
 // host paths, timestamps or build settings, so equal binaries give equal
@@ -118,7 +118,60 @@ func Notices(ctx context.Context, c Config, t Target, binPath string) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	return renderNotices(mods)
+	pin, err := Toolchain(c.ModuleDir)
+	if err != nil {
+		return nil, err
+	}
+	// The Go running the release tool need not be the pinned compiler.
+	cmd := exec.CommandContext(ctx, c.goBin(), "env", "GOROOT")
+	cmd.Dir = c.ModuleDir
+	cmd.Env = buildEnv(os.Environ(), t, c.SourceDateEpoch, pin)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("find GOROOT for %s: %w", pin, err)
+	}
+	root := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(root) {
+		return nil, fmt.Errorf("missing absolute GOROOT for %s", pin)
+	}
+	first, err := goNotice(root, pin)
+	if err != nil {
+		return nil, err
+	}
+	if len(mods) == 0 {
+		return first, nil
+	}
+	rest, err := renderNotices(mods)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Join([][]byte{first, rest}, []byte("---\n")), nil
+}
+
+func goNotice(root, pin string) ([]byte, error) {
+	var buf bytes.Buffer
+	fmt.Fprintf(&buf, "Go %s\n", pin)
+	if err := writeLicence(&buf, root, "LICENSE"); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func writeLicence(buf *bytes.Buffer, dir, name string) error {
+	path := filepath.Join(dir, name)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return fmt.Errorf("empty licence file %s", path)
+	}
+	fmt.Fprintln(buf, name)
+	buf.Write(data)
+	if !bytes.HasSuffix(data, []byte{'\n'}) {
+		buf.WriteByte('\n')
+	}
+	return nil
 }
 
 // renderNotices assembles the notices text from already-resolved modules.
@@ -136,13 +189,8 @@ func renderNotices(mods []LinkedModule) ([]byte, error) {
 		}
 		fmt.Fprintf(&buf, "module %s %s\n", m.Path, m.Version)
 		for _, name := range licences {
-			data, err := os.ReadFile(filepath.Join(m.Dir, name))
-			if err != nil {
-				return nil, err
-			}
-			buf.Write(data)
-			if !bytes.HasSuffix(data, []byte{'\n'}) {
-				buf.WriteByte('\n')
+			if err := writeLicence(&buf, m.Dir, name); err != nil {
+				return nil, fmt.Errorf("module %s %s: %w", m.Path, m.Version, err)
 			}
 		}
 		if i < len(mods)-1 {

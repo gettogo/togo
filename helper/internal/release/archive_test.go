@@ -58,6 +58,16 @@ func TestArchiveIsByteStable(t *testing.T) {
 	}
 }
 
+func TestArchiveRequiresNotices(t *testing.T) {
+	bin, lic := archiveInputs(t, time.Now())
+	c := Config{Version: "v1.2.3", OutDir: t.TempDir()}
+	for _, empty := range [][]byte{nil, []byte("  ")} {
+		if _, err := Archive(c, Target{"linux", "amd64"}, bin, lic, empty); err == nil {
+			t.Fatal("empty notices were accepted")
+		}
+	}
+}
+
 func TestArchiveEntries(t *testing.T) {
 	bin, lic := archiveInputs(t, time.Now())
 	c := Config{Version: "v1.2.3", SourceDateEpoch: 1700000000, OutDir: t.TempDir()}
