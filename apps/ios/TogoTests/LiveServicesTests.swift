@@ -2,7 +2,10 @@ import Foundation
 import Synchronization
 import Testing
 import TogoKit
+import enum TogoPush.NotificationActionID
 import struct TogoPush.Pairing
+import class TogoPush.PairingStore
+import class TogoPush.PendingStore
 @testable import Togo
 
 @MainActor struct LiveServicesTests {
@@ -352,6 +355,43 @@ import struct TogoPush.Pairing
             hostId: "h_studio", hostKey: "", relayURL: URL(string: "https://relay.example.test")!, machineName: "Studio",
             appHostID: machine, pairedAt: now, tokenHash: "000000", liveActivityCommand: false
         )
+    }
+
+    @Test func backgroundActionUsesTheMailboxDuringTheMonitorGracePeriod() async throws {
+        let watches = Watches()
+        let services = services(watches: watches)
+        await services.start()
+        try await services.saveHost(record(Samples.studio, "Studio"))
+        let watch = try #require(watches[Samples.studio])
+        watch.controlReady.withLock { $0 = true }
+        services.setForeground(false)
+
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let machine = pairing(Samples.studio)
+        let pairings = PairingStore(directory: directory)
+        pairings.put(machine)
+        let pending = PendingStore(directory: directory, clock: { Date() })
+        let relay = FakeRelay()
+        let handler = NotificationActionHandler(dependencies: .init(
+            pairings: pairings, pending: pending, relay: relay, live: services, notifications: FakeNotifications()
+        ))
+        let response = NotificationResponse(
+            actionIdentifier: NotificationActionID.approve, link: nil, requestId: "r1",
+            hostId: machine.hostId, sessionId: nil, deliveredAt: Date()
+        )
+        for _ in 0..<2 {
+            await handler.handle(actionIdentifier: response.actionIdentifier, userInfo: response.userInfo,
+                                 target: nil, deliveredAt: response.deliveredAt)
+        }
+        #expect(watch.ops.withLock { $0 }.isEmpty)
+        #expect(relay.sent.withLock { $0 } == ["h_studio r1 approve"])
+        #expect(pending.request("r1")?.answered == .sent)
+
+        services.setForeground(true)
+        #expect(await handler.answer(hostId: machine.hostId, requestId: "r2", decision: "deny") == .sent)
+        #expect(watch.ops.withLock { $0 } == ["answer r2"])
+        #expect(relay.sent.withLock { $0.count } == 1)
     }
 
     @Test func answersFromTheLockScreenOverTheLiveChannel() async throws {
