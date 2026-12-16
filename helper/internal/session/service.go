@@ -101,6 +101,7 @@ type Session struct {
 // Service runs session operations. Construct it with NewService, or set the
 // fields directly in tests. A Service must not be copied after first use.
 type Service struct {
+	pi piLaunches
 	// Tmux is the client for the togo socket, where managed sessions live.
 	Tmux *tmux.Client
 	// User is the client for the user's default socket, listed read-only.

@@ -6,6 +6,7 @@ import (
 )
 
 func (s *Service) prepareRun(ctx context.Context, id, agent, dir string, launch Launch) Launch {
+	s.pi.files.Delete(id)
 	run := launch.WithEndpoint(agent, id, dir)
 	if s.PrepareLaunch == nil {
 		return run

@@ -122,6 +122,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 					logger.Printf("daemon: workspace unavailable: %s", workspaceProblem(err))
 				} else {
 					workspace.Attach(st)
+					c.API.Sessions.EnablePiLaunchFiles()
 				}
 			}
 			return workspace.Wrap(c.Handler()), nil
