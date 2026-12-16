@@ -20,6 +20,9 @@ public actor WorkspaceClient {
         var redirected: Set<String> = []
     }
 
+    // A scope reset removes the records and decisions. The verified
+    // machine still owns this cache, even while it has no records.
+    private var pinnedHost: String?
     private let disk: WorkspaceDisk
     public let recoveredFiles: [URL]
     public private(set) var saveFailed = false
@@ -51,6 +54,11 @@ public actor WorkspaceClient {
         self.timeout = timeout
         disk = WorkspaceDisk(file: file, scope: scope)
         let (snapshot, journal, recovered) = try disk.load()
+        // The intent journal can reach disk before the first snapshot.
+        let host = snapshot?.hostId ?? snapshot?.copy?.hostId ?? journal.values.first?.hostId
+        guard snapshot?.copy == nil || snapshot?.copy?.hostId == host,
+              journal.values.allSatisfy({ $0.hostId == host }) else { throw WorkspaceError.wrongHost }
+        pinnedHost = host
         recoveredFiles = recovered
         saved = Checkpoint(copy: snapshot?.copy, pending: journal,
                            needsSnapshot: snapshot?.needsSnapshot ?? true)
@@ -71,7 +79,8 @@ public actor WorkspaceClient {
         guard dirty || journalDirty else { return }
         do {
             if dirty {
-                checkpointBytes += try disk.save(copy: saved.copy, needsSnapshot: saved.needsSnapshot)
+                checkpointBytes += try disk.save(hostId: pinnedHost, copy: saved.copy,
+                                                 needsSnapshot: saved.needsSnapshot)
                 checkpointWrites += 1
                 dirty = false
             }
@@ -157,7 +166,8 @@ public actor WorkspaceClient {
                   Set(host.features).isSubset(of: features) else { throw WorkspaceError.invalidFrame }
             await connection.setLimit(host.maxFrame)
             try check(connection)
-            if let old = saved.copy, old.hostId != host.hostId { throw WorkspaceError.wrongHost }
+            if let pinnedHost, pinnedHost != host.hostId { throw WorkspaceError.wrongHost }
+            pinnedHost = host.hostId
             negotiated = host
             try await synchronize(host, connection)
             try check(connection)
