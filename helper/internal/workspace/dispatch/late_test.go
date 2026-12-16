@@ -279,3 +279,27 @@ func TestFirstPromptWaitsThroughTheMappersPartialTurn(t *testing.T) {
 		t.Fatal("lost the offered send", reads, ok)
 	}
 }
+
+func TestQueuedPromptCanWaitForAnOverlappingSourceSample(t *testing.T) {
+	r := newRig(t, false, nil)
+	b := &r.bind.b
+	r.lane.initial.Identity = "agent"
+	b.Identity, b.ActiveRun, b.Complete, b.Passing = "agent", "running", false, true
+	reads := 0
+	r.bind.check = func() {
+		reads++
+		if reads == 2 {
+			b.Complete, b.Passing = true, false
+		}
+	}
+	got, ok := r.lane.admissionBinding(t.Context(), "queue")
+	if !ok || reads != 2 || got.ActiveRun != "running" || len(r.Term.Log()) != 0 {
+		t.Fatal("lost a queued send during a transient sample", reads, ok)
+	}
+
+	// A passing probe for a different chat cannot authorize the send.
+	b.Native, b.Complete, b.Passing = "another", false, true
+	if _, ok := r.lane.admissionBinding(t.Context(), "queue"); ok || reads != 3 {
+		t.Fatal("waited across a chat change")
+	}
+}

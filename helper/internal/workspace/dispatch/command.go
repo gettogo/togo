@@ -124,11 +124,14 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 
 // Pi creates its file on the first turn. Proof can name that file
 // before the mapper has opened it. During this gap the launch mark
-// correctly fails. Wait before admission, without storing or resending
-// anything. A new process, a different chat or a busy turn ends the wait.
+// correctly fails. In a named chat, a queue projection can also
+// overlap the next source sample. Wait only before admission and
+// only on the same target. No command has been stored or dispatched.
 func (l *Lane) admissionBinding(ctx context.Context, mode string) (Binding, bool) {
 	b, ok := l.binding(ctx)
-	if ok || mode == "" || l.initial.Identity != "launch" || b.Identity != "launch" || !b.Passing {
+	launch := l.initial.Identity == "launch" && b.Identity == "launch"
+	queue := mode == "queue" && b.Identity == "agent" && b.Native != ""
+	if ok || mode == "" || !b.Passing || (!launch && !queue) {
 		return b, ok
 	}
 	wait, cancel := context.WithTimeout(ctx, 5*time.Second)

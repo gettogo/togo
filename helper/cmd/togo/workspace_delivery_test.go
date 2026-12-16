@@ -121,11 +121,6 @@ and one more`
 		t.Fatalf("long %+v", r)
 	}
 	from = follower.until(from, "send2")
-	// Both prompts belong to the conversation. The second keeps the
-	// next run open so a stale interrupt would appear in the Pi file.
-	if r := send("next", "queue", "hold"); r.State != "accepted" {
-		t.Fatalf("queued next turn %+v", r)
-	}
 	if err := syscall.Kill(daemonPID(t, home), syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +134,11 @@ and one more`
 	c, run := piChat(w, true)
 	if before.ID != run.ID {
 		t.Fatal("restart replaced the active run")
+	}
+	// Both prompts belong to the conversation. The second keeps the
+	// next run open so a stale interrupt would appear in the Pi file.
+	if r := send("next", "queue", "hold"); r.State != "accepted" {
+		t.Fatalf("queued next turn %+v", r)
 	}
 	stopID := "stop1"
 	target := workspace.Command{Op: "stop", CommandID: stopID, ConversationID: c.ID, Generation: c.Generation, RunID: run.ID, RunRev: run.Rev}
