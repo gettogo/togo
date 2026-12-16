@@ -142,6 +142,9 @@ func (s *sess) sentLocked(gen uint64, id, text string, images []harness.ImageRef
 		// the agent's record of it opens the new conversation, the prompt
 		// made that conversation and went.
 		s.settlePhoneLocked(id, false)
+		if err == errNotSent {
+			return harness.SendResult{}, errNotSent
+		}
 		return harness.SendResult{}, errMoved
 	}
 	if s.settlePhoneLocked(id, err == nil) {

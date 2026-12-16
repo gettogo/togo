@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"sync"
 )
 
@@ -103,6 +104,7 @@ type dispatchToken struct {
 	id       string
 	token    uint64
 	endpoint context.Context
+	sameChat func() bool
 }
 
 // Select while the session is still installed. A caller holding a stale
@@ -117,7 +119,7 @@ func (e *Engine) selectTarget(ctx context.Context, s *sess) (context.Context, bo
 	targets.Lock()
 	token := targetLocked(id).token
 	targets.Unlock()
-	return context.WithValue(ctx, dispatchKey{}, dispatchToken{id, token, s.ctx}), true
+	return context.WithValue(ctx, dispatchKey{}, dispatchToken{id: id, token: token, endpoint: s.ctx}), true
 }
 
 func currentTarget(ctx context.Context, id string) bool {
@@ -125,7 +127,8 @@ func currentTarget(ctx context.Context, id string) bool {
 	if !ok {
 		return true // Non-prompt typing, e.g. a mode change.
 	}
-	return selected.endpoint.Err() == nil && selected.owns(id)
+	return selected.endpoint.Err() == nil && selected.owns(id) &&
+		(selected.sameChat == nil || selected.sameChat())
 }
 
 func (selected dispatchToken) owns(id string) bool {
@@ -155,9 +158,28 @@ func (e *Engine) resumeSend(ctx context.Context, old *sess, gen uint64, epoch st
 	}
 	next.mu.Lock()
 	defer next.mu.Unlock()
-	if next.ad.Adapter.Adapter != old.ad.Adapter.Adapter || next.convGen != 0 || (conv != "" && next.conv != conv) || e.log.Epoch(old.id) != epoch {
+	if next.ad.Adapter.Adapter != old.ad.Adapter.Adapter || next.convGen != 0 || e.log.Epoch(old.id) != epoch {
 		return ctx, nil, 0, errNotSent
 	}
+	if conv != "" {
+		current := next.conv
+		if current == "" {
+			// Until the first record, only a relaunch explicitly resuming
+			// this chat can use its carried name. A bare launch can start a
+			// new chat while the old name is still carried.
+			argv, _ := e.relaunchedArgv(old.id)
+			if !slices.Contains(argv, conv) {
+				return ctx, nil, 0, errNotSent
+			}
+			current = e.convCarry.peek(old.id)
+		}
+		if current != conv {
+			return ctx, nil, 0, errNotSent
+		}
+	}
+	// If the first record names another chat while the prompt waits
+	// for the pane, check the log again at the write itself.
+	selected.sameChat = func() bool { return e.log.Epoch(old.id) == epoch }
 	selected.endpoint = next.ctx
 	return context.WithValue(ctx, dispatchKey{}, selected), next, next.convGen, nil
 }

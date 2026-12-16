@@ -111,19 +111,25 @@ func TestWaitingSendAfterRelaunch(t *testing.T) {
 	}{
 		{"same conversation", "s_retirer004", nil},
 		{"new conversation", "s_retirer005", errNotSent},
+		{"late move", "s_retirer010", errNotSent},
+		{"bare launch", "s_retirer011", errNotSent},
+		{"different thread", "s_retirer009", errNotSent},
 		{"new owner", "s_retirer006", errNotSent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := &seqPane{}
 			id := tc.id
-			e := statusEngine(t, id, p, &atomic.Value{})
+			e := statusEngine(t, id, p, &atomic.Value{}, func(c *Config) { c.Log = &Log{} })
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			old, err := e.served(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
+			old.mu.Lock()
+			old.conv = "current"
+			old.mu.Unlock()
 			unlock := LockTyping(id)
 			done := make(chan error, 1)
 			go func() {
@@ -144,6 +150,9 @@ func TestWaitingSendAfterRelaunch(t *testing.T) {
 				case <-time.After(time.Millisecond):
 				}
 			}
+			if tc.name != "bare launch" {
+				e.noteRelaunch(id, []string{"fake", "resume", "current"})
+			}
 			if tc.name == "new owner" {
 				e.Unload(id)
 			} else {
@@ -154,12 +163,21 @@ func TestWaitingSendAfterRelaunch(t *testing.T) {
 				unlock()
 				t.Fatal(err)
 			}
+			if tc.name == "different thread" {
+				next.mu.Lock()
+				next.conv = "other"
+				next.mu.Unlock()
+			}
 			if tc.name == "new conversation" {
 				next.mu.Lock()
 				next.startOverLocked("")
 				next.mu.Unlock()
 			}
-			unlock()
+			if tc.name == "late move" {
+				moveBeforeFirstKey(t, ctx, next, unlock, done)
+			} else {
+				unlock()
+			}
 			if err := <-done; err != tc.want {
 				t.Errorf("send = %v, want %v", err, tc.want)
 			}
@@ -177,6 +195,43 @@ func TestWaitingSendAfterRelaunch(t *testing.T) {
 				t.Errorf("sent to another target: %q", typed)
 			}
 		})
+	}
+}
+
+// Let Send choose the replacement endpoint, then have its first record
+// name a different conversation while the pane is still unavailable.
+func moveBeforeFirstKey(t *testing.T, ctx context.Context, next *sess, unlock func(), done <-chan error) {
+	t.Helper()
+	id := next.id
+	_, release, err := panelock.Acquire(ctx, id)
+	if err != nil {
+		unlock()
+		t.Fatal(err)
+	}
+	defer release()
+	unlock()
+	for {
+		next.mu.Lock()
+		pending := len(next.phone) > 0
+		if pending {
+			next.mappers["fake.events"] = &replay{state: map[string]string{StateConversation: "other"}}
+			if !next.movedLocked() {
+				next.mu.Unlock()
+				t.Fatal("first record did not detect move")
+			}
+			next.startOverLocked("fake.events")
+		}
+		next.mu.Unlock()
+		if pending {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("send did not reach the pane")
+		case err := <-done:
+			t.Fatalf("send returned before the move: %v", err)
+		case <-time.After(time.Millisecond):
+		}
 	}
 }
 
