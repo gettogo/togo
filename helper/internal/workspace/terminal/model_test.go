@@ -161,7 +161,7 @@ func runModel(t *testing.T, seed int64, steps int) {
 		n++
 		var name string
 		newProcess := false
-		switch rng.Intn(14) {
+		switch rng.Intn(15) {
 		case 0, 1:
 			name = "question"
 			q := question(fmt.Sprint("q", n), "turn")
@@ -320,6 +320,23 @@ func runModel(t *testing.T, seed int64, steps int) {
 				name = "restart, blank, another name"
 				w.native = fmt.Sprint("n", n)
 			}
+			w.mu.Unlock()
+			publish()
+		case 14:
+			// The agent names the chat while no helper runs.
+			w.mu.Lock()
+			named := w.native != ""
+			w.mu.Unlock()
+			if named {
+				name = "tick"
+				break
+			}
+			name = "named while no helper ran"
+			r.close()
+			r = newRig(t, dir, opts)
+			w.mu.Lock()
+			r.session(w.current, "codex", "/w", w.pid)
+			w.native = fmt.Sprint("n", n)
 			w.mu.Unlock()
 			publish()
 		case 11:

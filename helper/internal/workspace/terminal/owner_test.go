@@ -216,3 +216,45 @@ func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
 		})
 	}
 }
+
+// The agent names its chat while no helper runs, or the helper is killed
+// before the name is written. The chat stays the conversation it was, with
+// its open question. In another process it may be another chat: that one
+// is a conversation of its own.
+func TestAChatNamedWhileNoHelperRanKeepsItsConversation(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		pid, convs int
+	}{{"the same process", 4, 1}, {"another process", 5, 2}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			l := &live{}
+			opt := Options{Describe: describe("pi", false), Waiting: l.waiting}
+			r := newRig(t, dir, opt)
+			r.session("s1", "pi", "/w", 4)
+			pub := func(native string) {
+				l.set(true, engine.Waiting{Conversation: native, Named: native != "", Requests: []engine.WaitingRequest{{ID: "q", Item: question("q", "turn")}}})
+				r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: native, Named: native != "", Mapped: true,
+					Status: &harness.StatusBlock{Model: "m"}, Items: []harness.Item{{ID: "a", Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: "a"}}, question("q", "turn")}})
+				r.flush()
+			}
+			pub("")
+			base := ConversationID(host, "s1", "")
+			before := read(t, r.st)
+			asked := openIn(before)
+			r.close()
+			r = newRig(t, dir, opt)
+			defer func() { r.close() }()
+			r.session("s1", "pi", "/w", tc.pid)
+			pub("first")
+			st := read(t, r.st)
+			if open := openIn(st); len(asked) != 1 || len(open) != 1 || tc.convs == 1 && open[0] != asked[0] {
+				t.Fatalf("open before %v, after %v", asked, open)
+			}
+			id, err := r.st.ConversationByNative(t.Context(), "pi", "first", "s1")
+			if err != nil || len(st.convs) != tc.convs || (id == base) != (tc.convs == 1) || st.convs[id].Availability != "online" || len(st.messages[id]) != len(before.messages[base]) {
+				t.Fatalf("%d conversations, the same one %v, %s, %d entries, %v", len(st.convs), id == base, st.convs[id].Availability, len(st.messages[id]), err)
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -84,14 +85,12 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 	case native == "":
 		// Nothing of the session placed yet in this process: an unnamed
 		// chat goes on where the last one recorded the chat it showed.
-		if rd, ok := t.store().(interface {
-			UnnamedShown(ctx context.Context, session string) (string, error)
-		}); ok && cur == nil {
-			if id, err := rd.UnnamedShown(ctx, s.id); err == nil {
+		if cur == nil {
+			if id, _ := t.unnamedShown(ctx, s.id); id != "" {
 				return id
 			}
 		}
-		if t.baseNamed(ctx, base) {
+		if t.baseNamed(ctx, base) || t.namedShown(ctx, s) {
 			if cur == nil {
 				return ""
 			}
@@ -114,6 +113,21 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		return cur.id
 	case s.names[native] != "":
 		return s.names[native]
+	}
+	if cur == nil && !s.left {
+		// The first chat this process sees in the session has a name, and
+		// the record ends with one that had none: the agent named it while
+		// no helper ran, or before the name was written. It takes the name
+		// in place, as it would have live. Another process may show
+		// another chat, so that holds for the same one only.
+		t.describe(ctx, s)
+		if id, gen := t.unnamedShown(ctx, s.id); id != "" && s.inc.Known() && gen == generation(s.id, s.inc) {
+			s.names[native] = id
+			if id == base {
+				s.namedFirst = true
+			}
+			return id
+		}
 	}
 	// A conversation of the name this process holds and no agent serves
 	// now, such as one whose agent just ended in another terminal, is
@@ -211,14 +225,44 @@ func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
 	}
 }
 
-// An unnamed chat after a restart may be the first conversation, its name
-// only not read yet, or a new chat. When the first conversation already
-// has a name, which it is cannot be told until the agent names the chat:
+// An unnamed chat after a restart may be the conversation recorded last,
+// its name only not read yet, or a new chat. When that one, or the first
+// one of the session, already has a name, which it is cannot be told until the agent names the chat:
 // it is unplaced. Nothing is written under the named conversation and
 // nothing is offered meanwhile; the chat's batches are held, and a live
 // request opens at once in a conversation of its own (place). Once
 // named, the chat goes on under its name, or in the provisional one,
 // which the store merges into the named one if the name is the same.
+
+// namedShown reports whether the record ends with a named conversation in
+// the session, such as one resumed here from another terminal. Which chat
+// a blank one is cannot be told then either. After the first chat shown in
+// this process the record no longer matters (leave).
+func (t *Terminal) namedShown(ctx context.Context, s *sessionState) bool {
+	rd, ok := t.store().(onlineReader)
+	if !ok || s.left {
+		return false
+	}
+	online, err := rd.OnlineOf(ctx, s.id)
+	return err != nil || slices.ContainsFunc(online, func(o store.Online) bool { return o.Native != "" })
+}
+
+// unnamedShown is the unnamed conversation the store has online in the
+// session and the generation it was recorded under, "" when there is none
+// or the store cannot say.
+func (t *Terminal) unnamedShown(ctx context.Context, session string) (id, gen string) {
+	rd, ok := t.store().(interface {
+		UnnamedShown(ctx context.Context, session string) (id, generation string, err error)
+	})
+	if !ok {
+		return "", ""
+	}
+	id, gen, err := rd.UnnamedShown(ctx, session)
+	if err != nil {
+		return "", ""
+	}
+	return id, gen
+}
 
 // baseNamed reports whether the session's first conversation has a name
 // in the store. When the store cannot say, it is taken as named: the chat
@@ -306,6 +350,11 @@ func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, nat
 	return t.show(ctx, s, id, native, named, gen)
 }
 
+// onlineReader is the part of the store that says what a session showed.
+type onlineReader interface {
+	OnlineOf(ctx context.Context, session string) ([]store.Online, error)
+}
+
 // leave takes offline what the store still has online in the session from
 // before this process, except the conversation shown now: the switch away
 // from it was never seen. It runs until the store could be asked once.
@@ -313,14 +362,14 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 	if s.left {
 		return
 	}
-	rd, ok := t.store().(interface {
-		OnlineOf(ctx context.Context, session string) ([]store.Online, error)
-	})
+	rd, ok := t.store().(onlineReader)
 	if !ok {
 		return
 	}
 	online, err := rd.OnlineOf(ctx, s.id)
-	if err != nil {
+	// What it has open is closed with it, so that a question the chat
+	// shown now asks again is never there twice.
+	if err != nil || !t.recoverOnce(ctx, s) {
 		return
 	}
 	s.left = true
@@ -330,11 +379,14 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 		}
 		c := t.convs[o.ID]
 		if c == nil {
+			c = newConv(o.ID, s.id, "", t.feed)
+			c.created = true
+			t.convs[o.ID] = c
+		}
+		if c.native == "" && c.agent == "" {
 			// With its agent and name, another terminal that resumes it in
 			// the same moment takes up this one, before the store is told.
-			c = newConv(o.ID, s.id, o.Native, t.feed)
-			c.agent, c.created, c.nameSent = o.Agent, true, true
-			t.convs[o.ID] = c
+			c.agent, c.native, c.nameSent = o.Agent, o.Native, o.Native != ""
 		}
 		// One taken up in another terminal meanwhile is that session's.
 		if c.session == s.id {

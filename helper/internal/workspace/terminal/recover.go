@@ -18,6 +18,16 @@ type openReader interface {
 	OpenRequests(ctx context.Context, session string) ([]store.OpenRequest, error)
 }
 
+// recoverOnce reads them back the first time it is asked in this process.
+// It reports false when the store could not be read.
+func (t *Terminal) recoverOnce(ctx context.Context, s *sessionState) bool {
+	if rd, ok := t.store().(openReader); ok && !s.recovered && !t.recoverOpen(ctx, rd, s) {
+		return false
+	}
+	s.recovered = true
+	return true
+}
+
 // recoverOpen records the session's open requests as open in this
 // process. It reports false when the store could not be read; the
 // session is then read back again later and nothing is closed meanwhile.
