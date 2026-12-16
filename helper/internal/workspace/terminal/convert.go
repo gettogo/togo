@@ -1,0 +1,258 @@
+package terminal
+
+import (
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
+)
+
+// This file turns what the engine published into the store's parts. It
+// reads what the adapter's mappers already decided: a turn item is a run,
+// an approval or question item is a request, every other item a message.
+// It never looks at the agent's records itself.
+
+// textChoice is the choice that stands for a typed reply to a question
+// that takes text: the contract's way to say a choice accepts text.
+const textChoice = "text"
+
+// runOf reads a turn of the main conversation as a run. Subagents' turns
+// are not the conversation's runs: a stop or an answer goes to the agent
+// the terminal shows.
+func runOf(it harness.Item) (store.RunUpdate, bool) {
+	if it.Kind != harness.KindTurn || it.Turn == nil || it.Parent != "" {
+		return store.RunUpdate{}, false
+	}
+	native := it.TurnID
+	if native == "" {
+		native = it.ID
+	}
+	u := store.RunUpdate{Native: native, StartedAt: it.Turn.Started}
+	if u.StartedAt.IsZero() {
+		u.StartedAt = it.At
+	}
+	switch it.Turn.State {
+	case harness.StateRunning:
+		u.Phase = "running"
+	case harness.StateWaiting:
+		u.Phase = "waiting"
+	case harness.StateOK, harness.StateIdle:
+		u.Phase = "completed"
+	case harness.StateFailed, harness.StateDenied:
+		u.Phase, u.Reason = "failed", it.Turn.State
+	case harness.StateCancelled, harness.StateInterrupted:
+		u.Phase, u.Reason = "stopped", it.Turn.State
+	default:
+		u.Phase = "unknown"
+	}
+	if u.Phase != "running" && u.Phase != "waiting" {
+		u.EndedAt = u.StartedAt
+		if e := it.Turn.Ended; e != nil && !e.IsZero() {
+			u.EndedAt = *e
+		}
+	}
+	if u.StartedAt.IsZero() {
+		return store.RunUpdate{}, false
+	}
+	return u, true
+}
+
+// request is a question or approval read from an item, with what the
+// workspace can not do with it.
+type request struct {
+	updates []store.RequestUpdate
+	// unanswerable says why an answer cannot be offered for it, when one
+	// cannot.
+	unanswerable string
+}
+
+// approvalRequest reads an approval item. The approval store holds what
+// it asks, or held it when the request was first seen (prior); the item
+// says whether it closed. ok is false when the item is not a request with
+// choices: a question item stands for it, or nothing to choose is known.
+func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.RequestUpdate, cwd string) (request, bool) {
+	ap := it.Approval
+	if ap == nil || ap.Owner != "" || ap.RequestID == "" {
+		return request{}, false
+	}
+	open := store.RequestUpdate{RunNative: it.TurnID, Native: ap.RequestID, ResponseMode: "live", State: "open"}
+	var r request
+	switch {
+	case !known && prior != nil:
+		open = *prior
+		open.State = "open"
+	case known:
+		open.Question = a.Title
+		if a.Detail != nil && *a.Detail != "" {
+			open.Question += "\n" + *a.Detail
+		}
+		open.Action = approvalAction(a, cwd)
+		for _, o := range a.Options {
+			open.Choices = append(open.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
+		}
+		if a.AllowText {
+			yes := true
+			open.Choices = append(open.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
+		}
+		if a.ExpiresAt != nil {
+			open.ExpiresAt = a.ExpiresAt.UTC().Format(time.RFC3339Nano)
+		}
+		if a.Answerable != nil && !*a.Answerable {
+			r.unanswerable = "the terminal does not take an answer from here yet"
+		}
+	}
+	if open.Question == "" {
+		open.Question = "Approval"
+	}
+	if len(open.Choices) == 0 {
+		// Nothing to choose from: shown as a note, never left out, and
+		// never given a choice the agent did not offer.
+		return request{}, false
+	}
+	r.updates = []store.RequestUpdate{open}
+	if ap.Resolved != "" {
+		closed := open
+		switch ap.Resolved {
+		case wire.ResolutionExpired:
+			closed.State = "expired"
+		case "phone", "desk":
+			closed.State = "answered"
+		default:
+			closed.State = "cancelled"
+		}
+		r.updates = append(r.updates, closed)
+	}
+	return r, true
+}
+
+func approvalAction(a wire.Approval, cwd string) workspace.Action {
+	if s := a.Subject; s != nil && s.Text != "" {
+		switch s.Kind {
+		case wire.SubjectCommand:
+			return workspace.Action{Kind: "command", Target: folder(cwd), Command: s.Text}
+		case wire.SubjectFile, wire.SubjectURL:
+			return workspace.Action{Kind: s.Kind, Target: s.Text}
+		}
+	}
+	return workspace.Action{Kind: "approval", Target: folder(cwd)}
+}
+
+// questionRequest reads a question item. A form of several questions, or
+// one that takes several choices, is shown, but a single choice cannot
+// answer it.
+func questionRequest(it harness.Item, cwd string) (request, bool) {
+	q := it.Question
+	if q == nil || len(q.Questions) == 0 {
+		return request{}, false
+	}
+	first := q.Questions[0]
+	open := store.RequestUpdate{RunNative: it.TurnID, Native: it.ID, ResponseMode: "live", State: "open",
+		Question: first.Prompt, Action: workspace.Action{Kind: "question", Target: folder(cwd)}}
+	if open.Question == "" {
+		open.Question = first.Header
+	}
+	if open.Question == "" {
+		open.Question = "Question"
+	}
+	for _, o := range first.Options {
+		open.Choices = append(open.Choices, workspace.Choice{ID: o.ID, Label: cmpLabel(o.Label, o.ID)})
+	}
+	offered := len(open.Choices) > 0
+	if first.AllowText || !offered {
+		yes := true
+		open.Choices = append(open.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
+	}
+	var r request
+	switch {
+	case !offered && !first.AllowText:
+		r.unanswerable = "the agent offered no choice to answer with"
+	case len(q.Questions) > 1:
+		r.unanswerable = "it asks several questions at once; answer it in the terminal"
+	case first.Multi:
+		r.unanswerable = "it takes several choices; answer it in the terminal"
+	case q.Answerable != nil && !*q.Answerable:
+		r.unanswerable = "the agent takes no answer to it from here"
+	}
+	r.updates = []store.RequestUpdate{open}
+	if len(q.Answered) > 0 {
+		// The item says it was answered, not with which choice: proof of
+		// a particular answer is left to the dispatcher's evidence.
+		closed := open
+		closed.State = "answered"
+		r.updates = append(r.updates, closed)
+	}
+	return r, true
+}
+
+func cmpLabel(label, id string) string {
+	if label != "" {
+		return label
+	}
+	return id
+}
+
+func folder(cwd string) string {
+	if b := filepath.Base(cwd); b != "" && b != "." && b != string(filepath.Separator) {
+		return b
+	}
+	return "terminal"
+}
+
+// messageOf reads an item as a message. key is the agent's own id for it.
+func messageOf(it harness.Item, key, request string) store.SourceMessage {
+	m := store.SourceMessage{Key: key, Author: "agent", State: messageState(it), RunNative: it.TurnID, At: it.At}
+	if it.Kind == harness.KindUser {
+		m.Author = "user"
+	}
+	if request != "" {
+		m.RequestNative = request
+	}
+	c := it
+	// The engine numbers items afresh in every helper process, so its
+	// sequence would rewrite every entry after a restart. The store's
+	// position is the order; the item keeps a constant one.
+	c.Seq = 1
+	m.Item = &c
+	return m
+}
+
+// noteOf is an approval that has nothing to choose yet, as plain text, so
+// a person sees that the agent waits in the terminal.
+func noteOf(it harness.Item, key string, a wire.Approval, known bool) store.SourceMessage {
+	text := "The agent is waiting for an approval in the terminal."
+	if known && strings.TrimSpace(a.Title) != "" {
+		text = "The agent is waiting for an approval in the terminal: " + a.Title
+	}
+	if len(text) > harness.MaxItemText {
+		text = text[:harness.MaxItemText]
+	}
+	return store.SourceMessage{Key: key, Author: "agent", State: "complete", RunNative: it.TurnID, At: it.At, Body: text}
+}
+
+func messageState(it harness.Item) string {
+	switch it.Kind {
+	case harness.KindAssistant:
+		if it.Assistant != nil && it.Assistant.Partial {
+			return "streaming"
+		}
+	case harness.KindThinking:
+		if it.Thinking != nil && it.Thinking.Partial {
+			return "streaming"
+		}
+	case harness.KindTool:
+		if t := it.Tool; t != nil {
+			switch t.State {
+			case harness.StateRunning, harness.StateWaiting:
+				return "streaming"
+			case harness.StateInterrupted, harness.StateCancelled:
+				return "interrupted"
+			}
+		}
+	}
+	return "complete"
+}

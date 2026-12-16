@@ -1,0 +1,221 @@
+package terminal
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sort"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+)
+
+// ErrUnknown means this process has not seen the conversation served.
+var ErrUnknown = errors.New("terminal: conversation not served by this helper")
+
+// Binding ties a conversation to what serves it now: the Togo session, the
+// agent process, the run and requests that are open, and the source the
+// store reads it from. A dispatcher acts only on a Complete binding;
+// otherwise Reason says, in words for a person, why not.
+type Binding struct {
+	ConversationID, Generation, SessionID string
+	Agent, Version                        string
+	Availability                          string
+	// Native is the agent's own id for the conversation; Identity says
+	// who named it: "agent" (the agent's records name the conversation),
+	// "session" (only the agent's session, which an adapter may pick by
+	// recency), or "none".
+	Native, Identity string
+	Incarnation      Incarnation
+	// ActiveRun is the native id of the run going on, "" when none;
+	// OpenRequests the native ids of the requests waiting for an answer.
+	ActiveRun    string
+	OpenRequests []string
+	// Feed and Source name the store's source for the conversation, and
+	// Read how far it was written. Pending counts entries the engine
+	// published and the store does not hold yet.
+	Feed, Source string
+	Read         int64
+	Pending      int
+	// Actions says, for send, queue, answer and stop, whether the adapter
+	// can do it for this agent and version, and why not. Unanswerable
+	// says the same for a request that cannot be answered from here.
+	Actions      map[string]Action
+	Unanswerable map[string]string
+	Complete     bool
+	Reason       string
+}
+
+// Action is one thing a person could ask the agent to do.
+type Action struct {
+	Available bool
+	Reason    string
+}
+
+// Reasons a binding is not complete that hold for every agent today.
+const (
+	// reasonEnd: the engine reads the agent's records through its source
+	// runners, which report a record without where it lies in the file or
+	// stream. A claim marked at what was read could credit input written
+	// before it and read after it, so no mark is offered.
+	reasonEnd = "the agent's own file or stream is read without its end being known, so a claim could not be marked at it"
+)
+
+// Bind returns the binding of a conversation as this process sees it.
+func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, error) {
+	var b Binding
+	found := false
+	done := make(chan struct{})
+	if err := t.ask(ctx, func() {
+		defer close(done)
+		c := t.convs[conversationID]
+		if c == nil {
+			return
+		}
+		found = true
+		b = t.bindingOf(c)
+	}); err != nil {
+		return Binding{}, err
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return Binding{}, ctx.Err()
+	}
+	if !found {
+		return Binding{}, ErrUnknown
+	}
+	var d harness.Descriptor
+	if t.opt.Describe != nil && b.Availability == "online" {
+		var err error
+		if d, err = t.opt.Describe(ctx, b.SessionID); err != nil {
+			d = harness.Descriptor{}
+		}
+	}
+	b.Actions = actions(d, b)
+	b.Complete, b.Reason = complete(b)
+	return b, nil
+}
+
+func (t *Terminal) bindingOf(c *conv) Binding {
+	b := Binding{ConversationID: c.id, Generation: c.gen, SessionID: c.session, Agent: c.agent, Version: c.version,
+		Availability: c.availability, Native: c.native, Incarnation: c.inc, Feed: c.feed, Source: c.identity,
+		Read: c.pos, Pending: len(c.pending), Unanswerable: map[string]string{}}
+	switch {
+	case c.named:
+		b.Identity = "agent"
+	case c.native != "":
+		b.Identity = "session"
+	default:
+		b.Identity = "none"
+	}
+	var newest *runEntry
+	for _, e := range c.runs {
+		if e.u.EndedAt.IsZero() && (newest == nil || e.u.StartedAt.After(newest.u.StartedAt)) {
+			newest = e
+		}
+	}
+	if newest != nil {
+		b.ActiveRun = newest.u.Native
+	}
+	for n, e := range c.reqs {
+		if !e.closed {
+			b.OpenRequests = append(b.OpenRequests, n)
+		}
+	}
+	sort.Strings(b.OpenRequests)
+	for n, why := range c.unanswerable {
+		b.Unanswerable[n] = why
+	}
+	if s := t.sessions[c.session]; s != nil && !c.inc.Known() {
+		b.Reason = s.incErr
+	}
+	return b
+}
+
+// complete says whether a dispatcher may act on the binding.
+func complete(b Binding) (bool, string) {
+	switch {
+	case b.Availability == "ended":
+		return false, "the agent has ended"
+	case b.Availability != "online":
+		return false, "the terminal shows another conversation"
+	case !b.Incarnation.Known():
+		if b.Reason != "" {
+			return false, b.Reason
+		}
+		return false, "the agent's process could not be identified"
+	case b.Identity == "session":
+		return false, b.Agent + " names its session, not the conversation its terminal shows, and another " + b.Agent + " in the same folder could be taken for it"
+	case b.Identity == "none":
+		return false, b.Agent + " names no conversation, so a new one started in its terminal cannot be told apart"
+	case b.Pending > 0:
+		return false, "the workspace has not caught up with what the agent wrote"
+	}
+	return false, reasonEnd
+}
+
+// actions says what the adapter can do for this conversation today, from
+// its declared capabilities, the ones its sources lost, and the version
+// its gate saw. When unsure, an action is unavailable with a reason.
+func actions(d harness.Descriptor, b Binding) map[string]Action {
+	out := map[string]Action{}
+	block := ""
+	switch {
+	case b.Availability == "ended":
+		block = "the agent has ended"
+	case b.Availability != "online":
+		block = "the terminal shows another conversation"
+	case d.Adapter == nil:
+		block = "no adapter reads this agent"
+	case d.Adapter.Untested:
+		block = b.Agent + " " + d.Adapter.HarnessVersion + " is newer than the versions its adapter was checked against"
+	case b.Identity != "agent":
+		block = "the conversation the terminal shows is not known for certain"
+	}
+	has := func(c string) (bool, string) {
+		if !harness.Has(d.Capabilities, c) {
+			return false, "the adapter for " + b.Agent + " cannot do this"
+		}
+		if slices.Contains(d.Degraded, c) {
+			return false, "the source the adapter needs for this is failing"
+		}
+		return true, ""
+	}
+	for _, a := range []struct{ name, cap string }{{"send", harness.CapChat}, {"queue", harness.CapQueue},
+		{"stop", harness.CapInterrupt}} {
+		if block != "" {
+			out[a.name] = Action{Reason: block}
+			continue
+		}
+		ok, why := has(a.cap)
+		out[a.name] = Action{Available: ok, Reason: why}
+	}
+	switch {
+	case block != "":
+		out["answer"] = Action{Reason: block}
+	default:
+		okA, _ := has(harness.CapNeedsApprovals)
+		okQ, _ := has(harness.CapNeedsQuestions)
+		if okA || okQ {
+			out["answer"] = Action{Available: true}
+		} else {
+			out["answer"] = Action{Reason: b.Agent + " asks nothing the adapter can answer from here"}
+		}
+	}
+	return out
+}
+
+// allIdle reports whether every conversation is written. Worker only.
+func (t *Terminal) allIdle() bool {
+	for _, c := range t.convs {
+		if !c.idle() {
+			return false
+		}
+	}
+	for _, s := range t.sessions {
+		if len(s.unnamed) > 0 {
+			return false
+		}
+	}
+	return true
+}
