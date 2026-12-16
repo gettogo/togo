@@ -133,7 +133,7 @@ func (s *Store) AnswerTyped(ctx context.Context, t Typed) (TypedEnd, string) {
 		defer s.mu.Unlock()
 		return e.state == statePending && !s.dueLocked(e) && t.Asks(e.a)
 	}
-	sent, err := s.typeOption(held, session, fp, label, t.Shows, still)
+	sent, err := s.typeOption(held, session, fp, t.N, label, t.Shows, still)
 	switch {
 	case err == nil:
 		s.closeIfPending(e, wire.ResolutionPhone)
@@ -189,13 +189,13 @@ func (s *Store) typedLocked(e *entry, t Typed) (fingerprint, label, why string) 
 // with fingerprint fp; the confirm key after moves goes only while still
 // holds. sent reports whether a key was or may have been
 // typed when it fails. Callers hold the pane lease.
-func (s *Store) typeOption(ctx context.Context, id, fp, label string, shows func(detect.Prompt, string) bool, still func() bool) (sent bool, err error) {
+func (s *Store) typeOption(ctx context.Context, id, fp string, n int, label string, shows func(detect.Prompt, string) bool, still func() bool) (sent bool, err error) {
 	tgt := target(id)
 	screen, err := s.firstCapture(ctx, tgt)
 	if err != nil {
 		return false, err
 	}
-	keys, err := keysShown(screen, fp, label, shows)
+	keys, err := keysShown(screen, fp, n, label, shows)
 	if err != nil {
 		return false, err
 	}
@@ -204,7 +204,7 @@ func (s *Store) typeOption(ctx context.Context, id, fp, label string, shows func
 			return sent, err
 		}
 		// From here on keys went: whatever fails is a doubt.
-		last, err := s.awaitShown(ctx, tgt, fp, label, shows)
+		last, err := s.awaitShown(ctx, tgt, fp, n, label, shows)
 		if err != nil {
 			return true, err
 		}
@@ -225,12 +225,12 @@ func (s *Store) typeOption(ctx context.Context, id, fp, label string, shows func
 
 // keysShown reads the keys of the option labelled label from screen, when
 // it shows the prompt with fingerprint fp as shows wants it.
-func keysShown(screen, fp, label string, shows func(detect.Prompt, string) bool) ([]string, error) {
+func keysShown(screen, fp string, n int, label string, shows func(detect.Prompt, string) bool) ([]string, error) {
 	p, ok := detect.Detect(screen)
 	if !ok || p.Fingerprint != fp || !shows(p, screen) {
 		return nil, errPromptGone
 	}
-	keys, ok := detect.KeysFor(screen, fp, label)
+	keys, ok := detect.KeysForOption(screen, fp, n, label)
 	if !ok || len(keys) == 0 {
 		return nil, errNoOption
 	}
@@ -239,6 +239,15 @@ func keysShown(screen, fp, label string, shows func(detect.Prompt, string) bool)
 
 // sendTyped sends keys. A refusal before tmux is asked sent nothing; a
 // failure from tmux may have sent some of them.
+//
+// Between the capture the keys were read from and the key itself the
+// desk can answer and the agent draw its next dialog; a key then lands
+// there. tmux can close that gap: "if-shell -F" with "#{C/r:...}", which
+// searches the pane's content (tmux 3.1 and later), checks the screen
+// and sends the key in one command the server runs at once. It needs one
+// search per distinctive line, every regular expression escaped for both
+// tmux's format and its regex, and a capture to find which lines those
+// are; it is not done yet.
 func (s *Store) sendTyped(ctx context.Context, id string, keys ...string) (sent bool, err error) {
 	if err := canWrite(ctx, id); err != nil {
 		return false, err
@@ -251,14 +260,14 @@ func (s *Store) sendTyped(ctx context.Context, id string, keys ...string) (sent 
 
 // awaitShown is awaitSelected with every capture checked by shows: the
 // confirm key goes only onto the dialog the person saw.
-func (s *Store) awaitShown(ctx context.Context, tgt, fp, label string, shows func(detect.Prompt, string) bool) ([]string, error) {
+func (s *Store) awaitShown(ctx context.Context, tgt, fp string, n int, label string, shows func(detect.Prompt, string) bool) ([]string, error) {
 	deadline := time.Now().Add(answerSelect)
 	for {
 		screen, err := s.cfg.Tmux.CapturePane(ctx, tgt)
 		if err != nil {
 			return nil, err
 		}
-		keys, err := keysShown(screen, fp, label, shows)
+		keys, err := keysShown(screen, fp, n, label, shows)
 		if err != nil {
 			return nil, err
 		}

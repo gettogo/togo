@@ -334,12 +334,22 @@ func normalise(s string) string {
 // no longer shows the prompt with that fingerprint or the label is not
 // offered, in which case nothing should be typed.
 func KeysFor(screen, fingerprint, label string) ([]string, bool) {
+	return keysOf(screen, fingerprint, 0, label)
+}
+
+// KeysForOption is KeysFor for option n labelled label: number and label
+// both count, since two options can read the same.
+func KeysForOption(screen, fingerprint string, n int, label string) ([]string, bool) {
+	return keysOf(screen, fingerprint, n, label)
+}
+
+func keysOf(screen, fingerprint string, n int, label string) ([]string, bool) {
 	p, ok := Detect(screen)
 	if !ok || p.Fingerprint != fingerprint {
 		return nil, false
 	}
 	for _, o := range p.Options {
-		if normalise(o.Label) == normalise(label) {
+		if (n == 0 || o.N == n) && normalise(o.Label) == normalise(label) {
 			return p.Keys[o.N], true
 		}
 	}

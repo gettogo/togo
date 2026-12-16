@@ -225,14 +225,24 @@ func pick(a wire.Approval, d wire.Decision) (*wire.Option, error) {
 		}
 		return nil
 	}
+	// A one-tap approve or deny names no option: one whose words another
+	// option shares could be either, so nothing is picked.
+	alone := func(o *wire.Option) (*wire.Option, error) {
+		for _, other := range a.Options {
+			if o != nil && other.N != o.N && normalise(other.Label) == normalise(o.Label) {
+				return nil, invalid("two choices read the same; answer it in the terminal")
+			}
+		}
+		return o, nil
+	}
 	switch d.Kind {
 	case wire.DecisionApprove:
 		if o := find(func(o wire.Option) bool { return o.Role == wire.RoleApprove }); o != nil {
-			return o, nil
+			return alone(o)
 		}
 		return nil, invalid("approval offers no approve option")
 	case wire.DecisionDeny:
-		return find(func(o wire.Option) bool { return o.Role == wire.RoleDeny }), nil
+		return alone(find(func(o wire.Option) bool { return o.Role == wire.RoleDeny }))
 	case wire.DecisionOption:
 		if o := find(func(o wire.Option) bool { return o.N == d.N }); o != nil {
 			return o, nil
@@ -285,7 +295,7 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 		return errPromptGone
 	}
 	if opt != nil {
-		keys, ok := detect.KeysFor(screen, fingerprint, opt.Label)
+		keys, ok := detect.KeysForOption(screen, fingerprint, opt.N, opt.Label)
 		if !ok || len(keys) == 0 {
 			return errPromptGone
 		}
@@ -298,7 +308,7 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 			if err := s.send(ctx, id, false, keys[:n-1]...); err != nil {
 				return err
 			}
-			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.Label, same)
+			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.N, opt.Label, same)
 			if err != nil {
 				return err
 			}
@@ -386,14 +396,14 @@ func movesOnly(keys []string) bool {
 	return len(keys) > 0
 }
 
-func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint, label string, same func(string) bool) ([]string, error) {
+func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint string, n int, label string, same func(string) bool) ([]string, error) {
 	deadline := time.Now().Add(answerSelect)
 	for {
 		screen, err := s.cfg.Tmux.CapturePane(ctx, tgt)
 		if err != nil {
 			return nil, fmt.Errorf("capture pane: %w", err)
 		}
-		keys, ok := detect.KeysFor(screen, fingerprint, label)
+		keys, ok := detect.KeysForOption(screen, fingerprint, n, label)
 		if !ok || !same(screen) {
 			return nil, errPromptGone
 		}
