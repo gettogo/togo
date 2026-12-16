@@ -80,6 +80,12 @@ func TestKillChild(t *testing.T) {
 		s.Recover(ctx)
 		arm()
 		_, opErr = s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello"})
+	case "withdraw":
+		arm()
+		_, opErr = s.WithdrawPrompt(ctx, arg)
+	case "recover-now":
+		arm()
+		_, opErr = s.Recover(ctx)
 	case "proof":
 		arm()
 		opErr = s.RecordReading(ctx, Reading{ConversationID: "c1", Feed: "transcript", Identity: "f1", From: 10, To: 20,
@@ -209,8 +215,12 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 	if op == "accept" {
 		return dir, ""
 	}
+	if op == "recover-now" {
+		nowSend(t, s, "k1")
+		return dir, ""
+	}
 	send(t, s, "k1", "hello")
-	if op == "claim" {
+	if op == "claim" || op == "withdraw" {
 		return dir, effectOf(t, s, "k1")
 	}
 	claim(t, s, effectOf(t, s, "k1"), f, "hello")
@@ -223,10 +233,12 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 }
 
 var killPoints = map[string][]string{
-	"accept":  {"accept.lookup", "accept.written", "commit", "committed"},
-	"claim":   {"claim.loaded", "claim.written", "commit", "committed"},
-	"proof":   {"proof.source", "proof.records", "proof.applied", "proof.settled", "commit", "committed"},
-	"resolve": {"accept.lookup", "resolve.original", "accept.written", "commit", "committed"},
+	"withdraw":    {"commit", "committed"},
+	"recover-now": {"commit", "committed"},
+	"accept":      {"accept.lookup", "accept.written", "commit", "committed"},
+	"claim":       {"claim.loaded", "claim.written", "commit", "committed"},
+	"proof":       {"proof.source", "proof.records", "proof.applied", "proof.settled", "commit", "committed"},
+	"resolve":     {"accept.lookup", "resolve.original", "accept.written", "commit", "committed"},
 }
 
 // Each operation is killed at every step, and the file afterwards holds
@@ -236,13 +248,23 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 		t.Skip("starts child processes")
 	}
 	kills := 0
-	for _, op := range []string{"accept", "claim", "proof", "resolve"} {
+	for _, op := range []string{"accept", "claim", "proof", "resolve", "withdraw", "recover-now"} {
 		for _, point := range killPoints[op] {
 			dir, arg := killSetup(t, op)
 			runChild(t, dir, op, point, arg, 0)
 			kills++
 			s := must[*Store](t)(Open(ctx, childOptions(dir)))
+			if op == "withdraw" || op == "recover-now" {
+				want := map[bool]string{true: "withdrawn", false: "queued"}[point == "committed"]
+				if got := effectState(t, s, "k1"); got != want {
+					t.Fatalf("%s killed at %s: %s, want %s", op, point, got, want)
+				}
+				consistent(t, s)
+			}
 			recovered(t, s)
+			if op == "recover-now" && effectState(t, s, "k1") != "withdrawn" {
+				t.Fatal("now revived after restart")
+			}
 			consistent(t, s)
 			committed := point == "committed"
 			switch op {

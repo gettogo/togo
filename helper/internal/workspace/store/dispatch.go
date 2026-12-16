@@ -287,7 +287,7 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 // writer that outlived the last process and read every source to its end.
 // Every claim left by an earlier process becomes uncertain: it may or may
 // not have been typed, and only evidence or the person can say which.
-// Queued work stays queued and is checked again when claimed.
+// Only work explicitly queued for later survives to be checked again.
 func (s *Store) Recover(ctx context.Context) (int, error) {
 	n := 0
 	err := s.write(ctx, func(tx *wtx) error {
@@ -301,7 +301,7 @@ func (s *Store) Recover(ctx context.Context) (int, error) {
 			}
 		}
 		n = len(ids)
-		return nil
+		return tx.withdrawOldNow()
 	})
 	if err == nil {
 		s.recovered.Store(true)

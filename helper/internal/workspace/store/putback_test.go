@@ -30,6 +30,22 @@ func TestAFilePutBackFromBeforeAnyKindOfCommitGetsANewEpoch(t *testing.T) {
 		{"withdrawal by a reading", func(t *testing.T, e env) { nowSend(t, e.s, "n1") }, func(t *testing.T, e env) {
 			e.f.read(t, 0, Reading{Conversation: &ConversationUpdate{Availability: "offline"}})
 		}},
+		{"prompt withdrawal", func(t *testing.T, e env) { send(t, e.s, "k1", "go") }, func(t *testing.T, e env) {
+			if !must[bool](t)(e.s.WithdrawPrompt(ctx, effectOf(t, e.s, "k1"))) {
+				t.Fatal("withdrawal lost")
+			}
+		}},
+		{"now withdrawal on recovery", func(t *testing.T, e env) {
+			nowSend(t, e.s, "n1")
+			// Exercise Recover as the first reconciliation, with the backup
+			// immediately before its transaction (no intervening Open commit).
+			e.s.recovered.Store(false)
+		}, func(t *testing.T, e env) {
+			recovered(t, e.s)
+			if effectState(t, e.s, "n1") != "withdrawn" {
+				t.Fatal("now survived")
+			}
+		}},
 		{"claim", func(t *testing.T, e env) { send(t, e.s, "k1", "go") }, func(t *testing.T, e env) {
 			claim(t, e.s, effectOf(t, e.s, "k1"), e.f, "go")
 		}},
