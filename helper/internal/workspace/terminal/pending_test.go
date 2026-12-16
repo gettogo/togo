@@ -98,3 +98,24 @@ func TestDialogNoticeIsRecorded(t *testing.T) {
 		t.Fatalf("%d messages", len(ms))
 	}
 }
+
+// An approval that opens and closes before anyone reads it as pending is
+// still in the record, once, ended as it ended.
+func TestShortLivedApprovalIsRecorded(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{Waiting: func(string) (engine.Waiting, bool) {
+		return engine.Waiting{Session: "s1", Conversation: "c", Named: true}, true
+	}})
+	defer r.close()
+	r.session("s1", "claude", "/p", 10)
+	id := "s1"
+	a := wire.Approval{RequestID: "r1", SessionID: &id, Title: "Allow it", Options: []wire.Option{{N: 1, Label: "Yes"}}}
+	r.term.Observe(wire.Event{Kind: wire.EventApprovalOpen, SessionID: &id, Payload: wire.ApprovalOpenEvent{Approval: a}})
+	r.term.Published(engine.Published{Session: "s1", Adapter: "claude", Conversation: "c", Named: true, Approvals: true,
+		Items: []harness.Item{{ID: "approval-r1", TurnID: "t1", Kind: harness.KindApproval, At: t0,
+			Approval: &harness.ApprovalBody{RequestID: "r1", Resolved: wire.ResolutionExpired}}}})
+	r.flush()
+	ms := read(t, r.st).messages[ConversationID(host, "s1", "c")]
+	if len(ms) != 1 || ms[0].RequestID == "" {
+		t.Fatalf("%d messages for a short-lived approval", len(ms))
+	}
+}

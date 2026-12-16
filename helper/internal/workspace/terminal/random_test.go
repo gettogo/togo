@@ -21,8 +21,13 @@ func (a *approvalRun) liveQuestions() ([]string, bool) {
 	}
 	var out []string
 	for _, q := range w.Requests {
-		if q.Approval != nil {
+		switch {
+		case q.Approval != nil:
 			out = append(out, q.Approval.Title)
+		case q.Item.Question != nil:
+			if r, ok := questionRequest(q.Item, ""); ok {
+				out = append(out, r.updates[0].Question)
+			}
 		}
 	}
 	sort.Strings(out)

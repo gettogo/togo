@@ -47,6 +47,16 @@ type Binding struct {
 	Unanswerable map[string]string
 	Complete     bool
 	Reason       string
+	// Passing says Reason is a state that ends on its own: the record
+	// has not caught up with what the agent wrote, which it is behind
+	// whenever the agent writes. A sender waits on a passing reason and
+	// gives up only on a lasting one.
+	Passing bool
+	// Unchecked says the agent is newer than the versions its adapter
+	// was checked against, within the same major version. It is served
+	// as version 1 serves it; a new major version is refused by the
+	// version gate and has no actions.
+	Unchecked string
 }
 
 // Action is one thing a person could ask the agent to do.
@@ -57,6 +67,8 @@ type Action struct {
 
 // Reasons a binding is not complete that hold for every agent today.
 const (
+	// reasonBehind passes: the record catches up with the agent.
+	reasonBehind = "the workspace has not caught up with what the agent wrote"
 	// reasonEnd: the engine reads the agent's records through its source
 	// runners, which report a record without where it lies in the file or
 	// stream. A claim marked at what was read could credit input written
@@ -92,6 +104,15 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 	if !found {
 		return Binding{}, ErrUnknown
 	}
+	// What the engine published and the worker has not taken in yet is
+	// as far behind as what it took in and has not written.
+	t.mu.Lock()
+	for _, ev := range t.inbox {
+		if ev.pub != nil && ev.pub.Session == b.SessionID {
+			b.Pending += len(ev.pub.Items)
+		}
+	}
+	t.mu.Unlock()
 	var d harness.Descriptor
 	if t.opt.Describe != nil && b.Availability == "online" {
 		var err error
@@ -101,6 +122,10 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 	}
 	b.Actions = actions(d, b)
 	b.Complete, b.Reason = complete(b)
+	b.Passing = b.Reason == reasonBehind
+	if a := d.Adapter; a != nil && a.Untested {
+		b.Unchecked = b.Agent + " " + a.HarnessVersion + " is newer than the versions its adapter was checked against"
+	}
 	return b, nil
 }
 
@@ -167,7 +192,7 @@ func complete(b Binding) (bool, string) {
 	case b.Identity == "none":
 		return false, b.Agent + " names no conversation, so a new one started in its terminal cannot be told apart"
 	case b.Pending > 0:
-		return false, "the workspace has not caught up with what the agent wrote"
+		return false, reasonBehind
 	}
 	return false, reasonEnd
 }
@@ -185,8 +210,6 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 		block = "the terminal shows another conversation"
 	case d.Adapter == nil:
 		block = "no adapter reads this agent"
-	case d.Adapter.Untested:
-		block = b.Agent + " " + d.Adapter.HarnessVersion + " is newer than the versions its adapter was checked against"
 	case b.Identity != "agent":
 		block = "the conversation the terminal shows is not known for certain"
 	}
@@ -195,7 +218,7 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 			return false, "the adapter for " + b.Agent + " cannot do this"
 		}
 		if slices.Contains(d.Degraded, c) {
-			return false, "the source the adapter needs for this is failing"
+			return false, "the adapter does not serve this now: its source failed or the agent's version is refused"
 		}
 		return true, ""
 	}

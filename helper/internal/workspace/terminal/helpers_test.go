@@ -204,7 +204,8 @@ func decode(t testing.TB, items workspace.Items) workspace.Items {
 	}
 	for i, it := range out {
 		if _, bare := it.(*workspace.Unreadable); bare {
-			t.Fatalf("record %d is not readable by a client: %.600s", i, b)
+			one, _ := json.Marshal(items[i])
+			t.Fatalf("record %d is not readable by a client: %.1200s", i, one)
 		}
 	}
 	return out
