@@ -209,9 +209,8 @@ func TestOnlyAnOfferedRouteStarts(t *testing.T) {
 	}
 }
 
-// Only an offered action is accepted, refused otherwise with words a
-// person can read; a command accepted while it was offered keeps its
-// receipt after the agent has ended.
+// Once the agent ends, refuse new sends. Replaying an accepted send
+// returns the same message with the current reason it must wait.
 func TestOnlyAnOfferedActionIsAccepted(t *testing.T) {
 	f := newFixture(t)
 	gen := f.conversation("c1")
@@ -220,7 +219,8 @@ func TestOnlyAnOfferedActionIsAccepted(t *testing.T) {
 		Content: &workspace.Content{Text: "go"}}
 	var first workspace.Receipt
 	c.call("workspace.command", queue).ok(t, &first)
-	if first.State != "accepted" {
+	if first.ID != queue.CommandID || first.MessageID == "" || first.State != "accepted" ||
+		first.Rev != "1" || first.HoldReason != "" {
 		t.Fatalf("offered queue = %+v", first)
 	}
 	if err := f.db.RecordReading(context.Background(), store.Reading{ConversationID: "c1",
@@ -235,8 +235,10 @@ func TestOnlyAnOfferedActionIsAccepted(t *testing.T) {
 	}
 	var again workspace.Receipt
 	c.call("workspace.command", queue).ok(t, &again)
-	if again != first {
-		t.Errorf("retry = %+v, want %+v", again, first)
+	want := first
+	want.Rev, want.HoldReason = "2", "input_unavailable"
+	if again != want {
+		t.Errorf("retry = %+v, want %+v", again, want)
 	}
 }
 
