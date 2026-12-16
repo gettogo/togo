@@ -124,8 +124,8 @@ func TestNoKeyWithoutTheDoubtSavedAndAnAnswerAfterARestart(t *testing.T) {
 	if end, _ := st.AnswerTyped(ctx, typed(a.RequestID, 2)); end != TypedNone || len(tm.keys()) != 0 {
 		t.Fatalf("unsaved: %v, keys %v", end, tm.keys())
 	}
-	st.saver.write = write
 	st.Flush()
+	st.saver.write = write
 	kept, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
