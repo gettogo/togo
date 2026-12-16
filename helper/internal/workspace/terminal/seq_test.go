@@ -41,7 +41,13 @@ func piApprovals(t *testing.T) (*approvalRun, *sessiongen.Layout) {
 // answered, failed reads, relaunches in place and helper restarts: after each step
 // the record's open requests are what the session waits on.
 func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
-	const rigs, sequences, steps = 4, 50, 4
+	const rigs, steps = 4, 4
+	// Fifty sequences a rig; the race detector makes each step several
+	// times slower, so it runs a fifth of them.
+	sequences := 50
+	if raceOn {
+		sequences = 10
+	}
 	start := time.Now()
 	// After every parallel rig is done: the whole run is bounded.
 	t.Cleanup(func() {
