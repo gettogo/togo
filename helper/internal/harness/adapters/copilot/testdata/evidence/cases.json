@@ -1,0 +1,72 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/hooks.jsonl"
+  ],
+  "sent": "Re-run the evidence check against the mapper.",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": 4,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(copilot/testdata/hooks-ask.jsonl and copilot/testdata/subagent-hooks.jsonl pin the sessionStart, userPromptSubmitted and agentStop payloads one Copilot CLI 1.0.114 writes, including the initialPrompt key on sessionStart; hookstyle/dialect.go maps those event names and camelCase keys onto Claude Code's shape, and hookstyle/mapper.go draws a UserPromptSubmit's prompt as a user intake)",
+  "agentVersion": "1.0.114",
+  "why": "The sent text appears as the userPromptSubmitted hook at record line 4, after the agentStop at line 3 the claim mark names and inside the same session, so that one intake proves the send was taken."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/hooks.jsonl"
+  ],
+  "sent": "Re-run the evidence check against the mapper.",
+  "claimAfter": 3,
+  "attempts": 2,
+  "proof": 4,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(copilot/testdata/hooks-ask.jsonl and copilot/testdata/subagent-hooks.jsonl pin the sessionStart, userPromptSubmitted and agentStop payloads one Copilot CLI 1.0.114 writes, including the initialPrompt key on sessionStart; hookstyle/dialect.go maps those event names and camelCase keys onto Claude Code's shape, and hookstyle/mapper.go draws a UserPromptSubmit's prompt as a user intake)",
+  "agentVersion": "1.0.114",
+  "why": "Two attempts of one send left the single matching userPromptSubmitted hook at record line 4, and no hook field - the payload carries only sessionId, timestamp, cwd and prompt - ties that intake to either attempt."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/hooks.jsonl"
+  ],
+  "sent": "Re-run the evidence check against the mapper.",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": 4,
+  "provenance": "generated(copilot/testdata/hooks-ask.jsonl and copilot/testdata/subagent-hooks.jsonl pin the sessionStart, userPromptSubmitted and agentStop payloads one Copilot CLI 1.0.114 writes, including the initialPrompt key on sessionStart; hookstyle/dialect.go maps those event names and camelCase keys onto Claude Code's shape, and hookstyle/mapper.go draws a UserPromptSubmit's prompt as a user intake)",
+  "agentVersion": "1.0.114",
+  "why": "Observed: no userPromptSubmitted carries the sent text between the agentStop at line 3 the claim mark names and the later userPromptSubmitted at line 4 in the same session, which seals the interval; assumed: the hook stream is lossless and in order, the send was fenced and drained, and the pane was clean, so a send that never reached Copilot left no record."
+ },
+ {
+  "name": "approval-unsupported",
+  "kind": "approval",
+  "outcome": "unsupported",
+  "file": [],
+  "sent": null,
+  "claimAfter": null,
+  "attempts": 1,
+  "proof": null,
+  "requestId": null,
+  "choice": null,
+  "sealedBy": null,
+  "provenance": "none: Copilot's answers are recorded but nothing the adapter reads shows them - the blocking permissionRequest hook is answered by the hook process itself with a top-level permissionDecision (hookstyle/dialect.go AnswerPermissionDecision, hooks/more.go) and that hook payload carries only toolName and toolInput, no request id, while Copilot's session log does write permission.requested and permission.completed with a requestId and a result kind (copilot/testdata/ask.events.jsonl) but the reader keeps only assistant.message records (copilot/replies.go)",
+  "agentVersion": "1.0.114",
+  "why": "placeholder: the decision is on disk in the session log's permission.completed records, yet the hooks the mapper reads carry no request id and no decision and the log reader draws only assistant messages, so no mapper-visible record names the request an answer closed or the choice it recorded."
+ }
+]
