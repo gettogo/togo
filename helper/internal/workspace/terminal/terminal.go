@@ -121,7 +121,9 @@ type Terminal struct {
 }
 
 type event struct {
-	pub        *engine.Published
+	pub *engine.Published
+	// lost counts the batch's entries not taken in (Published).
+	lost       int
 	session    *session.Session
 	removed    string
 	relaunched string
@@ -196,16 +198,17 @@ func (t *Terminal) Published(p engine.Published) {
 	if len(p.Items) == 0 && p.Status == nil && p.History == "" {
 		return
 	}
-	var err error
-	if p.Items, err = copyItems(p.Items); err == nil {
+	// What is not taken in is counted with its batch, so the gap is
+	// charged to the conversation the batch is placed in.
+	lost := 0
+	items, err := copyItems(p.Items)
+	if err == nil {
 		p.Status, err = copyStatus(p.Status)
 	}
 	if err != nil {
-		t.mu.Lock()
-		t.countLost(p.Session, len(p.Items))
-		t.mu.Unlock()
-		return
+		lost, items, p.Status = len(p.Items), nil, nil
 	}
+	p.Items = items
 	p.Native = maps.Clone(p.Native)
 	t.mu.Lock()
 	if t.stopping {
@@ -221,10 +224,11 @@ func (t *Terminal) Published(p engine.Published) {
 				kept = append(kept, it)
 			}
 		}
-		t.countLost(p.Session, len(p.Items)-len(kept))
+		lost += len(p.Items) - len(kept)
 		p.Items = kept
 	}
-	t.inbox = append(t.inbox, event{pub: &p})
+	t.countLost(p.Session, lost)
+	t.inbox = append(t.inbox, event{pub: &p, lost: lost})
 	t.inboxN += len(p.Items)
 	t.mu.Unlock()
 	t.poke()
@@ -249,13 +253,6 @@ func (t *Terminal) logLost() {
 	t.mu.Unlock()
 	for session, n := range lost {
 		t.opt.Logf("terminal: %s: %d entries were not taken in; the workspace is behind", session, n)
-		if s := t.sessions[session]; s != nil {
-			if c := t.convs[s.current]; c != nil {
-				// Its history in the record has a gap: it is not complete.
-				c.dropped += n
-				c.dirty = true
-			}
-		}
 	}
 }
 
