@@ -39,6 +39,18 @@ func childOptions(dir string) Options {
 // childIDs is shared by every store a process opens, as random IDs would be.
 var childIDs atomic.Int64
 
+// The signal can still be pending when Kill returns. An empty select
+// then lets the runtime exit for deadlock before the kernel delivers it.
+// Keep a timer live until delivery. The parent only accepts SIGKILL.
+func killChild() {
+	if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(4)
+	}
+	time.Sleep(5 * time.Second)
+	os.Exit(5)
+}
+
 func TestKillChild(t *testing.T) {
 	dir := os.Getenv(envKillDir)
 	if dir == "" {
@@ -50,8 +62,7 @@ func TestKillChild(t *testing.T) {
 		// must cope with a log a crash left behind.
 		stepHook = func(name string) {
 			if name == point {
-				syscall.Kill(os.Getpid(), syscall.SIGKILL)
-				select {}
+				killChild()
 			}
 		}
 		_, err := Restore(ctx, childOptions(dir), arg)
@@ -65,9 +76,7 @@ func TestKillChild(t *testing.T) {
 	arm := func() {
 		stepHook = func(name string) {
 			if name == point {
-				// The signal goes to the process, not this thread: wait for it here.
-				syscall.Kill(os.Getpid(), syscall.SIGKILL)
-				select {}
+				killChild()
 			}
 		}
 	}
