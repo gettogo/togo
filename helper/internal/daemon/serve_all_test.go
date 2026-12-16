@@ -135,3 +135,28 @@ func TestServeLoopReadsWhatAClientReadsFirst(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// A history read is let go once all but a page of it is written, or when
+// the wait for it ends; a backlog that cannot be told holds nothing up.
+func TestAwaitWrittenWaitsForTheBacklog(t *testing.T) {
+	left := 1000
+	backlog := func(_ context.Context, id string) (int, error) {
+		if id != "s" {
+			return 0, fmt.Errorf("unknown %s", id)
+		}
+		left -= 300
+		return left, nil
+	}
+	awaitWritten(context.Background(), backlog, "s")
+	if left > serveBacklog {
+		t.Fatalf("let go with %d entries unwritten", left)
+	}
+	awaitWritten(context.Background(), backlog, "unknown")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	awaitWritten(ctx, func(context.Context, string) (int, error) { return 5000, nil }, "s")
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("waited past the end of the wait")
+	}
+}

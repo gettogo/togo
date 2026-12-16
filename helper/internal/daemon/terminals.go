@@ -73,6 +73,7 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 		ctx, cancel := context.WithTimeout(context.Background(), serveReadWait)
 		defer cancel()
 		c.Harness.ServeRead(ctx, id)
+		awaitWritten(ctx, t.Backlog, id)
 	})
 	return t
 }
