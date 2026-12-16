@@ -35,6 +35,8 @@ type sess struct {
 	mu sync.Mutex
 	// restoring suppresses intermediate history notifications under mu.
 	restoring bool
+	// restoreMark shares a lazy pane reading across one history snapshot.
+	restoreMark func() (harness.Anchor, bool)
 	// fromAgent is set while the items being published are the mappers'
 	// reading of the agent's own records (observe.go).
 	fromAgent bool
