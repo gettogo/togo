@@ -60,7 +60,7 @@ func (s *Store) typeKeys(ctx context.Context, k keyed) (end TypedEnd, why string
 	err = t.run()
 	switch {
 	case err == nil:
-		s.keyingDone(k.e, false)
+		// The caller closes the request; the mark goes with it.
 		return TypedTaken, "", nil
 	case t.sent:
 		// Keys went out and were not seen taken: the doubt saved before
@@ -129,19 +129,16 @@ func (t *typist) key(literal bool, keys ...string) error {
 	if !t.k.still() {
 		return errChanged
 	}
-	if !t.sent {
-		if err := t.s.keyingOn(t.ctx, t.k.e); err != nil {
-			return fmt.Errorf("%w: %w", errNotKept, err)
-		}
-	}
 	t.sent = true
 	return t.s.cfg.Tmux.SendKeys(t.ctx, t.tgt, literal, keys...)
 }
 
-// keyingOn saves e as in doubt before its first key, and waits for the
-// disk: a helper that dies between two keys must not type them again
-// after a restart. A request that is not kept over a restart needs no
-// save.
+// keyingOn saves e as in doubt and waits for the disk, before the first
+// look the keys are chosen from: a helper that dies between two keys must
+// not type them again after a restart, and nothing that can wait stands
+// between a look and its key. The snapshot and its place in the writer's
+// queue are taken under s.mu, so no older snapshot is written after it.
+// A request that is not kept over a restart needs no save.
 func (s *Store) keyingOn(ctx context.Context, e *entry) error {
 	if e == nil {
 		return nil
@@ -153,16 +150,21 @@ func (s *Store) keyingOn(ctx context.Context, e *entry) error {
 		return nil
 	}
 	b, ok := s.keptLocked()
+	var ver uint64
+	if ok {
+		ver = s.saver.queue(s.cfg.Path, b)
+	}
 	s.mu.Unlock()
 	if !ok {
 		return nil
 	}
-	return s.saver.putWait(ctx, s.cfg.Path, b)
+	return s.saver.wait(ctx, ver)
 }
 
-// keyingDone ends the typing of e's keys: in doubt for good when doubt
-// is set, else as before (a request seen taken closes, and one no key
-// went to is answered again).
+// keyingDone ends the typing of e's keys when they were not seen taken:
+// in doubt for good when doubt is set, else cleared, no key having gone
+// out. A request seen taken keeps its mark until its close takes it off
+// the disk, so no crash leaves it open without one.
 func (s *Store) keyingDone(e *entry, doubt bool) {
 	if e == nil {
 		return
@@ -178,21 +180,22 @@ func (s *Store) keyingDone(e *entry, doubt bool) {
 }
 
 func (t *typist) run() error {
+	if t.k.words {
+		// No approval dialog was recorded with its field empty, the row
+		// and cursor that are its own and how words look in it (a line
+		// field, a sign-in's secret, a feedback field opened by a key):
+		// words are typed in the terminal.
+		return errFieldUnknown
+	}
+	if err := t.s.keyingOn(t.ctx, t.k.e); err != nil {
+		return fmt.Errorf("%w: %w", errNotKept, err)
+	}
 	screen, _, err := t.look(true)
 	if err != nil {
 		return err
 	}
-	switch {
-	case t.k.opt != nil:
+	if t.k.opt != nil {
 		return t.choose(screen)
-	case t.k.words:
-		// Words are typed only where three things were recorded for the
-		// dialog: its field empty, the row and cursor that are its own,
-		// and how words look in it, folded or wrapped. No approval dialog
-		// has all three (a line field, a sign-in's secret, a feedback
-		// field opened by a key), so none takes words from away: they are
-		// typed in the terminal.
-		return errFieldUnknown
 	}
 	if err := t.key(false, "Escape"); err != nil {
 		return err

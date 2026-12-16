@@ -57,12 +57,18 @@ func (v *saver) put1(path string, b []byte) uint64 {
 	return v.ver
 }
 
-// putWait writes b and waits for it, or a later version, on disk, for
-// keepWait at most.
-func (v *saver) putWait(ctx context.Context, path string, b []byte) error {
+// queue puts b in line to be written and returns its version. Versions
+// only grow and the writer writes the latest, so an older one is never
+// written over a newer one.
+func (v *saver) queue(path string, b []byte) uint64 {
 	v.mu.Lock()
-	ver := v.put1(path, b)
-	v.mu.Unlock()
+	defer v.mu.Unlock()
+	return v.put1(path, b)
+}
+
+// wait waits for version ver, or a later one, on disk, for keepWait at
+// most.
+func (v *saver) wait(ctx context.Context, ver uint64) error {
 	done := make(chan error, 1)
 	go func() {
 		v.mu.Lock()
