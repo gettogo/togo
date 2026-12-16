@@ -86,8 +86,12 @@ type Terminal struct {
 	inboxN int
 	// lost counts, by session, entries not taken in because the worker
 	// was too far behind; the worker logs them, never the publisher.
-	lost     map[string]int
-	st       Store
+	lost map[string]int
+	st   Store
+	// online is what Online gives; changed is closed when it, or a
+	// binding's readiness, may have changed.
+	online   []Ready
+	changed  chan struct{}
 	wake     chan struct{}
 	calls    chan func()
 	stopping bool
@@ -154,7 +158,7 @@ func New(opt Options) *Terminal {
 	rand.Read(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Terminal{opt: opt, feed: "chat." + hex.EncodeToString(b), wake: make(chan struct{}, 1),
-		calls: make(chan func()), opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
+		calls: make(chan func()), changed: make(chan struct{}), opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
 		cancel: cancel, done: make(chan struct{})}
 	go t.run(ctx)
 	return t

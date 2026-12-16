@@ -29,7 +29,9 @@ func (t *Terminal) resume(ctx context.Context, st Store, c *conv) {
 		return
 	}
 	for _, src := range sources {
-		if !src.Current {
+		// A source of another agent process is that process's own; carrying
+		// it on would make this process's entries look like its.
+		if !src.Current || src.Generation != c.gen {
 			continue
 		}
 		n, ok := replayOf(c.native, src.Identity)

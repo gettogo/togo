@@ -31,6 +31,8 @@ type approvalRun struct {
 	pid     int
 	// grace is the Terminal's CloseGrace; zero keeps its default.
 	grace time.Duration
+	// ids are the store's ids of the requests open at the last check.
+	ids map[string]string
 	// term is the Terminal the rig hands its batches and events to: a
 	// restart replaces it while the rig's goroutines run.
 	term atomic.Pointer[Terminal]

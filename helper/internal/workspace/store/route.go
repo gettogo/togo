@@ -32,27 +32,40 @@ func (tx *wtx) route(r *Reading) error {
 		}
 	}
 	r.ConversationID = id
-	u := r.Conversation
-	if u == nil || u.Generation == "" {
+	// The reading's agent process: the generation it states, or else the
+	// one its feed was read under. A status and a transcript come in
+	// separate readings, in either order, and both must find the agent.
+	generation := ""
+	if r.Conversation != nil {
+		generation = r.Conversation.Generation
+	}
+	if generation == "" && r.Feed != "" {
+		err := tx.row(`SELECT generation FROM source WHERE conversation IN (?, ?) AND feed = ?`, named, id, r.Feed).Scan(&generation)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+	}
+	if generation == "" {
 		return nil
 	}
 	var current string
 	var ended bool
 	if err := tx.row(`SELECT generation, EXISTS(SELECT 1 FROM generation_end WHERE conversation IN (?, ?) AND generation = ?)
-		FROM conversation WHERE id = ?`, named, id, u.Generation, id).Scan(&current, &ended); err != nil {
+		FROM conversation WHERE id = ?`, named, id, generation, id).Scan(&current, &ended); err != nil {
 		return err
 	}
-	if !ended || current == u.Generation {
+	if !ended || current == generation {
 		return nil
 	}
-	target, err := tx.splitFor(id, u.Generation)
+	target, err := tx.splitFor(id, generation)
 	if err != nil {
 		return err
 	}
-	if r.Feed != "" {
-		if _, err := tx.exec(`UPDATE OR IGNORE source SET conversation = ? WHERE conversation = ? AND feed = ?`, target, id, r.Feed); err != nil {
-			return err
-		}
+	// Every source the agent was read from goes with it, so a later
+	// reading of any of them follows it, whatever it carries.
+	if _, err := tx.exec(`UPDATE OR IGNORE source SET conversation = ? WHERE conversation IN (?, ?) AND generation = ?`,
+		target, named, id, generation); err != nil {
+		return err
 	}
 	r.ConversationID = target
 	return nil

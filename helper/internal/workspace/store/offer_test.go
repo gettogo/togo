@@ -91,7 +91,8 @@ func TestSourcesReadBackTheirCommittedPositions(t *testing.T) {
 	cur.read(t, 2, Reading{})
 	s = reopen(t, s)
 	got := must[[]SourceState](t)(s.Sources(ctx, "c1"))
-	want := []SourceState{{Feed: "chat.a", Identity: "n#0", Position: 7}, {Feed: "chat.b", Identity: "n#0", Position: 5, Current: true}}
+	want := []SourceState{{Feed: "chat.a", Identity: "n#0", Position: 7, Generation: "g1"},
+		{Feed: "chat.b", Identity: "n#0", Position: 5, Current: true, Generation: "g1"}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sources %+v, want %+v", got, want)
 	}
@@ -118,5 +119,35 @@ func TestQueuedWorkForAnEndedAgentIsNotDispatched(t *testing.T) {
 	}
 	if res := claim(t, s, effectOf(t, s, "k1"), f, "go"); res.Claimed || !res.Withdrawn {
 		t.Fatalf("claim for an ended agent: %+v", res)
+	}
+}
+
+// A new agent process offers only what it declares itself, never what the
+// one before it could do.
+func TestANewAgentProcessInheritsNoOfferedActions(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	newFeed(s, "c1").read(t, 0, Reading{Conversation: &ConversationUpdate{Generation: "g2", Availability: "online"}})
+	if got := conversationActions(t, s, "c1"); len(got) != 0 {
+		t.Fatalf("the new process offers %v before it declared anything", got)
+	}
+}
+
+// Work queued while an action was offered is not claimed once the action
+// is withdrawn; it waits, and goes if the action comes back.
+func TestWorkWaitsWhileItsActionIsNotOffered(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	send(t, s, "k1", "go")
+	f.read(t, 0, Reading{Conversation: &ConversationUpdate{Actions: map[string]Offer{"queue": {Reason: "unsupported"}}}})
+	if res := claim(t, s, effectOf(t, s, "k1"), f, "go"); res.Claimed || res.Withdrawn {
+		t.Fatalf("claim while queue is not offered %+v", res)
+	}
+	f.read(t, 0, Reading{Conversation: &ConversationUpdate{Actions: allOffered}})
+	if !claim(t, s, effectOf(t, s, "k1"), f, "go").Claimed {
+		t.Fatal("the work did not go once queue was offered again")
 	}
 }
