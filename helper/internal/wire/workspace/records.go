@@ -117,6 +117,18 @@ type Request struct {
 	ResponseMode   string   `json:"responseMode"`
 	ExpiresAt      string   `json:"expiresAt,omitempty"`
 	CommandID      string   `json:"commandId,omitempty"`
+	// Outcome says how an answered request ended, only as far as the
+	// agent's record or an acknowledgement says. Nil when nothing is known.
+	Outcome *Outcome `json:"outcome,omitempty"`
+}
+
+// Outcome is what closed a request. Decision is allowed, denied or
+// answered; ChoiceID is set only when the record or an acknowledgement
+// names that very choice, never inferred from Decision or from what a
+// client sent.
+type Outcome struct {
+	Decision string `json:"decision"`
+	ChoiceID string `json:"choiceId,omitempty"`
 }
 
 type Change struct {

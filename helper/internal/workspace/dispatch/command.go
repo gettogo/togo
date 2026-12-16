@@ -38,6 +38,8 @@ func (s *Service) Command(ctx context.Context, principal, id string, in store.In
 		return s.prompt(ctx, principal, id, in, v.ConversationID, v.Generation, "")
 	case store.Stop:
 		return s.stop(ctx, principal, id, v)
+	case store.Answer:
+		return s.answer(ctx, principal, id, v)
 	default:
 		gate.Refuse = notSupported
 	}

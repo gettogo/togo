@@ -1,0 +1,40 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.7.0
+
+    Tip: With default keybindings, ⌃D deletes the character under the cursor
+        instead of quitting your draft — see /hotkeys for your exit key
+
+
+ go
+
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│   cd build                                                                   │
+│     && make -j8                                                              │
+│     && make install                                                          │
+╰─── elapsed 1.0s ─────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…                                                                done
+╭─ Allow tool: bash ───────────────────────────────────────────────────────────╮
+│ Command: cd build && …                                                       │
+│ ❯ Approve                                                                    │
+│   Approve bash for this session                                              │
+│   Deny                                                                       │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny … │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ⠸ 1s > ⬢ Stand-in > 🗑️ …00000000000/scratchpad/rec/work/o3/proj ▶─0.0%──╎┃200K─
+╰─
+
+
+
+
+
+
+
+
+

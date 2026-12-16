@@ -1,0 +1,40 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.7.0
+
+    Tip: Turn on `/advisor` to attach a second model that reviews every turn
+                           and quietly injects advice
+
+
+ go
+
+
+╭─── Edit: 🗒️ … ───────────────────────────────────────────────────────────────╮
+│Missing file target: start the payload with @@:open relative/path.ts.         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…                                                                done
+╭─ Allow tool: edit ───────────────────────────────────────────────────────────╮
+│ File: (unknown)                                                              │
+│ ❯ Approve                                                                    │
+│   Approve edit for this session                                              │
+│   Deny                                                                       │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny … │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ⠙ 2s > ⬢ Stand-in > 🗑️ …00000000000/scratchpad/rec/work/o9/proj ▶─0.0%──╎┃200K─
+╰─
+
+
+
+
+
+
+
+
+
+
+

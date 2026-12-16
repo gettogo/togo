@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -13,6 +14,15 @@ import (
 // questionHook delivers answers to a blocking AskUserQuestion hook.
 type questionHook interface {
 	AnswerQuestion(sessionID string, prompts []string, answers map[string]string) bool
+}
+
+// untied is why an answer was not given to a waiting hook.
+const untied = "The question waiting cannot be told apart from another one. Answer it in the terminal"
+
+// questionHookFor delivers answers only to the hook of the one ask target,
+// and says whether it took them (approval.Store.AnswerQuestionFor).
+type questionHookFor interface {
+	AnswerQuestionFor(sessionID, target string, seen time.Time, prompts []string, answers map[string]string, wait bool) (waiting, taken, other bool)
 }
 
 // askKeyer answers Claude Code's question dialog with keys.
@@ -35,6 +45,9 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 	if q == nil {
 		return res, err
 	}
+	if !takesText(q) && withoutKeys(ctx) {
+		return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
+	}
 	if !takesText(q) {
 		// Not an AskUserQuestion dialog but a menu Claude draws for a
 		// tool (ExitPlanMode's "Would you like to proceed?"): the prompt
@@ -46,8 +59,30 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 	if err != nil {
 		return harness.ActionResult{}, err
 	}
-	if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, texts) {
+	if h, ok := e.cfg.Approvals.(questionHookFor); ok {
+		// Only the hook of the very ask the person saw takes the answer:
+		// the same prompts asked again are another ask. The workspace
+		// waits to see the hook take it: its proof.
+		switch waiting, taken, other := h.AnswerQuestionFor(s.id, target, s.firstSeen(target), prompts, texts, withoutKeys(ctx)); {
+		case taken:
+			return harness.ActionResult{Result: harness.ResultApplied, Acknowledged: true}, nil
+		case waiting && withoutKeys(ctx):
+			// The hook holds the answers but did not read them in time: it
+			// may still, so whether they reached the agent cannot be told,
+			// and no keys follow.
+			return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer was not confirmed"}, nil
+		case waiting:
+			return harness.ActionResult{Result: harness.ResultApplied}, nil
+		case other:
+			// The hook waiting is another ask's, or cannot be told from
+			// one: nothing is handed over, and no keys go into its dialog.
+			return harness.ActionResult{Result: harness.ResultFailed, Message: untied, Reason: harness.ReasonUntied}, nil
+		}
+	} else if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, texts) {
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
+	}
+	if withoutKeys(ctx) {
+		return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
 	}
 	k, ok := e.cfg.Approvals.(askKeyer)
 	if !ok {
@@ -176,10 +211,10 @@ func (e *Engine) openQuestion(s *sess, target string) (*harness.QuestionBody, ha
 	it, ok := e.log.Get(s.id, target)
 	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
-		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open"}, nil
+		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
 	}
 	if len(it.Question.Answered) > 0 {
-		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered"}, nil
+		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered", Reason: harness.ReasonAnswered}, nil
 	}
 	return it.Question, harness.ActionResult{}, nil
 }

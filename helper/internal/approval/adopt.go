@@ -29,11 +29,13 @@ func hookOwns(hook *wire.Subject, agent string, screen *wire.Subject) bool {
 	return agent == "claude"
 }
 
-// withEntry runs f on the request's entry under s.mu.
+// withEntry runs f on the request's entry under s.mu, and keeps what f
+// set for a restart: the drawing a request opened with is among it.
 func (s *Store) withEntry(requestID string, f func(*entry)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.entries[requestID]; ok {
 		f(e)
+		s.saveLocked()
 	}
 }

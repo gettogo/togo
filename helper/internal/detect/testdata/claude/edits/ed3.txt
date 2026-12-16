@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /…/000000000000/scratchpad/rec/work/ed3/proj
+
+
+❯ go
+
+  Read 1 file
+
+⏺ Update(notes.txt)
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+ Edit file
+ notes.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 1  short
+ 2 -this is a rather long line of text that will certainly n
+   -ot fit into a narrow pane at all
+ 2 +this is a really very long line of text that will certai
+   +nly not fit into a narrow pane at all
+ 3  end
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to make this edit to notes.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file
+      edits and common file commands) for this session
+      (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel

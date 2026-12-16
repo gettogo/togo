@@ -3,6 +3,7 @@ package approval
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -15,6 +16,10 @@ type questionWait struct {
 	session string
 	prompts []string
 	ch      chan map[string]string
+	// tool is the agent's own id of the ask the hook waits for, when the
+	// hook said it; since is when the hook began to wait.
+	tool  string
+	since time.Time
 }
 
 // WaitQuestion blocks until AnswerQuestion delivers answers for these
@@ -22,7 +27,15 @@ type questionWait struct {
 // killed because the question was answered at the desk). A newer wait for
 // the same questions replaces an older one, whose call returns false.
 func (s *Store) WaitQuestion(ctx context.Context, sessionID string, prompts []string) (map[string]string, bool) {
-	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan map[string]string, 1)}
+	return s.WaitQuestionFor(ctx, sessionID, prompts, "")
+}
+
+// WaitQuestionFor is WaitQuestion for the one ask tool, Claude's tool_use
+// id of the question, when the hooks named it: only an answer to that very
+// ask reaches it.
+func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) (map[string]string, bool) {
+	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan map[string]string, 1),
+		tool: tool, since: s.cfg.Clock()}
 	s.mu.Lock()
 	for id, old := range s.questions {
 		if old.session == sessionID && slices.Equal(old.prompts, prompts) {
@@ -63,6 +76,27 @@ func (s *Store) AnswerQuestion(sessionID string, prompts []string, answers map[s
 		}
 	}
 	return false
+}
+
+// AnswerQuestionTaken is AnswerQuestion that also reports whether the hook
+// took the answers: the acknowledgement of this very answer. A hook that
+// timed out as the answers came was waiting but did not take them.
+func (s *Store) AnswerQuestionTaken(sessionID string, prompts []string, answers map[string]string) (waiting, taken bool) {
+	s.mu.Lock()
+	var w *questionWait
+	for id, q := range s.questions {
+		if q.session == sessionID && slices.Equal(q.prompts, prompts) {
+			w = q
+			w.ch <- answers
+			delete(s.questions, id)
+			break
+		}
+	}
+	s.mu.Unlock()
+	if w == nil {
+		return false, false
+	}
+	return true, drained(func() int { return len(w.ch) })
 }
 
 // QuestionWaiting reports whether a hook holds a question in the session.
@@ -135,4 +169,52 @@ func (s *Store) screenRequestFor(ctx context.Context, sessionID string) string {
 		}
 	}
 	return ""
+}
+
+// AnswerQuestionFor hands answers to the hook waiting on the ask the
+// person saw, question item target, which the engine first saw at seen. A
+// hook that named its ask takes the answer only if that is target. One
+// that did not takes it only as the one hook waiting on these prompts, and
+// waiting since before the item was seen; another ask with the same
+// prompts, asked again after the person's was answered at the desk, never
+// does. waiting reports that a hook took the answers into its hand, taken
+// (with wait) that it read them, and other that a hook waits on these
+// prompts for another ask, or one that cannot be told apart, so nothing
+// was handed over.
+func (s *Store) AnswerQuestionFor(sessionID, target string, seen time.Time, prompts []string, answers map[string]string, wait bool) (waiting, taken, other bool) {
+	s.mu.Lock()
+	var named, unnamed []uint64
+	for id, q := range s.questions {
+		if q.session != sessionID || !slices.Equal(q.prompts, prompts) {
+			continue
+		}
+		if q.tool != "" {
+			named = append(named, id)
+		} else {
+			unnamed = append(unnamed, id)
+		}
+	}
+	pick := uint64(0)
+	switch {
+	case len(named) > 0:
+		for _, id := range named {
+			if s.questions[id].tool == target {
+				pick = id
+			}
+		}
+	case len(unnamed) == 1 && !seen.IsZero() && !s.questions[unnamed[0]].since.After(seen):
+		pick = unnamed[0]
+	}
+	if pick == 0 {
+		s.mu.Unlock()
+		return false, false, len(named)+len(unnamed) > 0
+	}
+	w := s.questions[pick]
+	w.ch <- answers
+	delete(s.questions, pick)
+	s.mu.Unlock()
+	if !wait {
+		return true, false, false
+	}
+	return true, drained(func() int { return len(w.ch) }), false
 }

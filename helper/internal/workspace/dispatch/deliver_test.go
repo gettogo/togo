@@ -102,6 +102,11 @@ func newRig(t *testing.T, first bool, wrap func(Ledger) Ledger) *rig {
 			t.Error(err)
 		}
 	}
+	return attachRig(t, r, b, log, wrap)
+}
+
+func attachRig(t *testing.T, r *enginetest.Rig, b Binding, log *sessiongen.Layout, wrap func(Ledger) Ledger) *rig {
+	t.Helper()
 	ctx := t.Context()
 	opts := store.Options{Dir: t.TempDir(), HostID: "h", Now: time.Now, NewID: rand.Text}
 	db, err := store.Open(ctx, opts)
@@ -112,7 +117,7 @@ func newRig(t *testing.T, first bool, wrap func(Ledger) Ledger) *rig {
 	if _, err := db.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p", Title: "Test", Agent: "pi", Route: "terminal", Generation: "g", Availability: "online", Actions: map[string]store.Offer{"send": {Available: true}, "queue": {Available: true}}}}); err != nil {
+	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p", Title: "Test", Agent: b.Agent, Route: "terminal", Generation: "g", Availability: "online", Actions: map[string]store.Offer{"send": {Available: true}, "queue": {Available: true}}}}); err != nil {
 		t.Fatal(err)
 	}
 	var ledger Ledger = db

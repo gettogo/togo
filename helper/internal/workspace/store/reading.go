@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"slices"
@@ -160,6 +161,9 @@ func (r Reading) check() error {
 		if u.State == "open" && !slices.Contains(responseModes, u.ResponseMode) {
 			return invalid("an open request needs a known response mode")
 		}
+		if (u.Decision != "" || u.ChoiceID != "") && u.State != "answered" || u.Decision != "" && !slices.Contains(decisions, u.Decision) {
+			return invalid("only an answered request carries a known decision or a choice")
+		}
 	}
 	for _, u := range r.Runs {
 		if u.Native == "" || !slices.Contains(runPhases, u.Phase) || u.StartedAt.IsZero() {
@@ -253,8 +257,15 @@ func requestsInOrder(requests []RequestUpdate) []RequestUpdate {
 		}
 		return 2
 	}
+	// Two closures of one request in one reading: the earlier in the source
+	// decides, whatever order the reader listed them in.
 	out := slices.Clone(requests)
-	slices.SortStableFunc(out, func(a, b RequestUpdate) int { return rank(a) - rank(b) })
+	slices.SortStableFunc(out, func(a, b RequestUpdate) int {
+		if d := rank(a) - rank(b); d != 0 {
+			return d
+		}
+		return cmp.Compare(a.Position, b.Position)
+	})
 	return out
 }
 

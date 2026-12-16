@@ -12,5 +12,8 @@ import (
 func (c *Components) Deliver(ctx context.Context, db *store.Store, t *terminal.Terminal) *dispatch.Service {
 	sessions := c.API.Sessions
 	sessions.EnablePiLaunchFiles()
-	return dispatch.Start(ctx, db, c.Harness, dispatch.TerminalBinder{QueueTokens: sessions.Tmux, Terminal: t, ServeFirst: c.ServeFirst}, t)
+	svc := dispatch.Start(ctx, db, c.Harness, dispatch.TerminalBinder{QueueTokens: sessions.Tmux, Terminal: t, ServeFirst: c.ServeFirst}, t)
+	// Answers go through the approval store as version 1's do.
+	svc.SetAnswers(c.Approvals, nil)
+	return svc
 }

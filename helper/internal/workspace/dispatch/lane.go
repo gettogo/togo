@@ -76,14 +76,16 @@ func (b Binding) owner(token string, named bool) string {
 func Serves(agent, adapter, action string) bool {
 	switch action {
 	case "send", "queue", "stop":
-		return agent == "pi" && adapter == "pi" || (agent == "opencode" || agent == "opencode2") && adapter == "opencode2"
+		return (agent == "pi" || agent == "claude") && adapter == agent || (agent == "opencode" || agent == "opencode2") && adapter == "opencode2"
+	case "answer":
+		return answerServed(agent, adapter)
 	}
 	return false
 }
 
 // RequiresWriter names agents whose send and queue actions use dispatch.
 func RequiresWriter(agent string) bool {
-	return agent == "pi" || agent == "opencode" || agent == "opencode2"
+	return agent == "claude" || agent == "pi" || agent == "opencode" || agent == "opencode2"
 }
 
 func (b Binding) usable() bool {

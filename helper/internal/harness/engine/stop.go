@@ -34,6 +34,12 @@ const maxStop = 4
 // times, sending k.Then once after the first press. The keys skip the
 // typing lock: a stop never waits behind a write.
 func (e *Engine) stopUntilIdle(ctx context.Context, s *sess, k *spec.Keys) (harness.ActionResult, error) {
+	return e.stopWith(ctx, s, k, func(keys ...string) error {
+		return e.stopKeys(ctx, s, keys...)
+	})
+}
+
+func (e *Engine) stopWith(ctx context.Context, s *sess, k *spec.Keys, send func(...string) error) (harness.ActionResult, error) {
 	for _, key := range k.Then {
 		if !spec.StopKeys[key] {
 			return harness.ActionResult{Result: harness.ResultFailed, Message: "That key is not allowed"}, nil
@@ -45,14 +51,14 @@ func (e *Engine) stopUntilIdle(ctx context.Context, s *sess, k *spec.Keys) (harn
 	if e.idleNow(s) {
 		// Nothing runs that Togo can see: one press, which the harness
 		// may still need (a turn the hooks have not reported yet).
-		if err := e.stopKeys(ctx, s, k.Keys...); err != nil {
+		if err := send(k.Keys...); err != nil {
 			return harness.ActionResult{Result: harness.ResultFailed, Message: "Sending keys failed"}, nil
 		}
 		return harness.ActionResult{Result: harness.ResultTyped}, nil
 	}
 	max := min(k.Max, maxStop)
 	for press := 1; press <= max; press++ {
-		if err := e.stopKeys(ctx, s, k.Keys...); err != nil {
+		if err := send(k.Keys...); err != nil {
 			return harness.ActionResult{Result: harness.ResultFailed, Message: "Sending keys failed"}, nil
 		}
 		if press == 1 && len(k.Then) > 0 {
@@ -61,7 +67,7 @@ func (e *Engine) stopUntilIdle(ctx context.Context, s *sess, k *spec.Keys) (harn
 				return harness.ActionResult{}, ctx.Err()
 			case <-time.After(e.scaled(thenGap)):
 			}
-			if err := e.stopKeys(ctx, s, k.Then...); err != nil {
+			if err := send(k.Then...); err != nil {
 				return harness.ActionResult{Result: harness.ResultFailed, Message: "Sending keys failed"}, nil
 			}
 		}

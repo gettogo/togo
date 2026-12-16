@@ -96,6 +96,9 @@ func (e *Engine) Act(ctx context.Context, req harness.ActionRequest) (harness.Ac
 	if err != nil {
 		return harness.ActionResult{}, err
 	}
+	if req.Action == harness.ActionAnswer && !insideAnswer(ctx) {
+		return e.answerLocked(ctx, s, req)
+	}
 	if strings.HasPrefix(req.Action, terminalPrefix) {
 		// The same limits on arguments as every other action.
 		if _, err := checkArgs(req.Args); err != nil {

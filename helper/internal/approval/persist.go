@@ -31,8 +31,10 @@ import (
 //
 // Kept per approval: its id, session, agent, bib, source, title, detail,
 // subject and options as the phone was sent them, whether it can be
-// answered, its times, and the fingerprint of its prompt. Not kept: the
-// screen snippet (read again from the screen), sign-in steps (read again
+// answered, its times, and the fingerprint of its prompt; what it asks
+// about as drawn, whether earlier keys left it in doubt, and what the
+// agent's hook named for it. Not kept: the screen snippet (read again
+// from the screen), sign-in steps (read again
 // as new requests, answered in the app), asks (their caller's connection
 // ends with the helper) and anything the phone typed.
 //
@@ -60,6 +62,19 @@ type persisted struct {
 type persistOf struct {
 	Approval    wire.Approval `json:"approval"`
 	Fingerprint string        `json:"fingerprint,omitempty"`
+	// Drawn is what the prompt asks about as drawn (drawn.go); a file
+	// written before it was kept has none.
+	Drawn string `json:"drawn,omitempty"`
+	// Doubt is set once keys went out and were not seen taken (typed.go).
+	Doubt bool `json:"doubt,omitempty"`
+	// Command, or Path, Change and Edit, are what the agent's hook named
+	// for the dialog (commands.go): a command without anything shaped like
+	// a key or token, a change as drawn and the sums of its edit. Kept so
+	// the request is answered over a restart without a new hook.
+	Command string         `json:"command,omitempty"`
+	Path    string         `json:"path,omitempty"`
+	Change  string         `json:"change,omitempty"`
+	Edit    *wire.FileEdit `json:"edit,omitempty"`
 }
 
 // keepable reports whether e is kept across a restart.
@@ -80,7 +95,8 @@ func (s *Store) saveLocked() {
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint})
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt,
+			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
 	}
 	var b []byte
 	if len(out.Approvals) > 0 {
@@ -170,7 +186,9 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true}
+		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, edit: p.Edit}
+		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
+		drawnLost(e)
 		s.entries[e.a.RequestID] = e
 		s.expireAfterLocked(e.a.RequestID, e, 0)
 		// Announced to the hub (its list, and the engine's on the
@@ -195,7 +213,7 @@ func (s *Store) recheck(requestID string) {
 		s.mu.Unlock()
 		return
 	}
-	sessionID, fingerprint := *e.a.SessionID, e.fingerprint
+	sessionID, fingerprint, drawn, command, agent := *e.a.SessionID, e.fingerprint, e.drawn, e.a.Command, e.a.Agent
 	s.mu.Unlock()
 	mu := s.lockFor(sessionID)
 	mu.Lock()
@@ -207,8 +225,8 @@ func (s *Store) recheck(requestID string) {
 	switch p, shown := detect.Detect(screen); {
 	case err != nil:
 		resolution = wire.ResolutionGone
-	case !shown || fingerprint == "" || fingerprint != p.Fingerprint:
-		resolution = wire.ResolutionDesk
+	case !shown || fingerprint == "" || fingerprint != p.Fingerprint || !sameDrawn(drawn, command, agent, screen, p):
+		resolution = replacedBy(e, p)
 	default:
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -266,5 +284,12 @@ func (p persistPub) Publish(kind string, id *string, payload any) {
 	p.inner.Publish(kind, id, payload)
 	if kind == wire.EventApprovalOpen || kind == wire.EventApprovalClosed {
 		p.s.saveLocked()
+	}
+}
+
+// logf logs a failure to keep the open approvals.
+func (s *Store) logf(format string, args ...any) {
+	if s.cfg.Logf != nil {
+		s.cfg.Logf(format, args...)
 	}
 }

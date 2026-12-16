@@ -23,8 +23,9 @@ func OpenCodeIntake(ctx context.Context, env harness.Env, session string, a sour
 	query := "order=desc"
 	seen := map[string]bool{}
 	// Each mark identifies its own interval, with one admissible position:
-	// the unique user message between that mark and the next prompt.
+	// the unique matching prompt after that mark.
 	found := source.PromptIntake{Native: session, Position: 1}
+	otherPrompt := false
 	for range 8 {
 		raw, err := Do(ctx, env, spec.HTTP{Path: path + query})
 		if err != nil {
@@ -53,7 +54,11 @@ func OpenCodeIntake(ctx context.Context, env harness.Env, session string, a sour
 			if m.Type != "user" {
 				continue
 			}
-			if found.ID != "" || m.Text != text {
+			if m.Text != text {
+				otherPrompt = true
+				continue
+			}
+			if found.ID != "" {
 				return none, source.ErrNoEnd
 			}
 			// With no conversation before Enter require the entire new history,
@@ -64,7 +69,7 @@ func OpenCodeIntake(ctx context.Context, env harness.Env, session string, a sour
 			found.ID = m.ID
 		}
 		if reached || page.Cursor.Next == "" {
-			if !reached && !a.Empty {
+			if (!reached && !a.Empty) || (found.ID == "" && otherPrompt) {
 				return none, source.ErrNoEnd
 			}
 			if found.ID == "" {

@@ -35,6 +35,12 @@ func (s *Store) AnswerChoice(ctx context.Context, sessionID string, answers []As
 // typed into a follow-up dialog asking the same; and a form's answer is
 // taken only once open turns false (the agent recorded it).
 func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers []AskAnswer, open func() bool) (err error) {
+	// The session's answer lock first, then the pane: never the other way.
+	ctx, done, aerr := panelock.AcquireAnswers(ctx, sessionID)
+	if aerr != nil {
+		return &AskError{"The terminal is busy with another answer or prompt; nothing was typed. Try again"}
+	}
+	defer done()
 	held, release, aerr := panelock.Acquire(ctx, sessionID)
 	if aerr != nil {
 		return &AskError{"The terminal is busy with another answer or prompt; nothing was typed. Try again"}

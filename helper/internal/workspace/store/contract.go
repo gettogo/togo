@@ -57,11 +57,12 @@ type RequestUpdate struct {
 	RunNative, Native, Question, ResponseMode, ExpiresAt string
 	Action                                               workspace.Action
 	Choices                                              []workspace.Choice
-	// State is open, answered, cancelled or expired. ChoiceID is the
-	// choice that closed an answered request, and Position where the
+	// State is open, answered, cancelled or expired. Decision (allowed,
+	// denied or answered) and ChoiceID say how an answered request ended,
+	// each only when the agent's record says so, and Position where the
 	// closure appears in the reading's source.
-	State, ChoiceID string
-	Position        int64
+	State, Decision, ChoiceID string
+	Position                  int64
 	// MovedFrom names the run an open request belonged to before, when it
 	// is still the same question to the person, so it keeps its id. It
 	// must come no later than the reading that ends that run.
@@ -72,7 +73,8 @@ type RequestUpdate struct {
 // defines them. A reading with any other value is refused whole.
 var (
 	requestStates  = []string{"open", "claimed", "answered", "expired", "cancelled", "uncertain"}
-	responseModes  = []string{"live", "message"}
+	decisions      = []string{"allowed", "denied", "answered"}
+	responseModes  = []string{"live", "message", "terminal"}
 	messageStates  = []string{"queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"}
 	runPhases      = []string{"starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "unknown"}
 	availabilities = []string{"online", "offline", "ended", "unknown"}
@@ -200,6 +202,9 @@ func loadItem(q querier, ctx context.Context, kind, id string, inline int) (work
 		r := workspace.Request{Identity: workspace.Identity{Kind: kindRequest, ID: id, Rev: rev(row.Rev)},
 			ConversationID: row.Conversation, Generation: row.Generation, RunID: row.Run, Question: row.Question,
 			State: row.State, ResponseMode: row.Mode, ExpiresAt: row.Expires, CommandID: row.Command}
+		if row.Decision != "" {
+			r.Outcome = &workspace.Outcome{Decision: row.Decision, ChoiceID: row.Choice}
+		}
 		if err := json.Unmarshal([]byte(row.Action), &r.Action); err != nil {
 			return nil, err
 		}

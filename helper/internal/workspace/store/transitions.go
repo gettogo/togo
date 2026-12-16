@@ -11,17 +11,24 @@ const (
 	reasonOriginalApplied   = "original_applied"
 	reasonConflict          = "conflict"
 	reasonAlreadyClaimed    = "already_claimed"
-	reasonNotFound          = "not_found"
-	reasonGeneration        = "generation_changed"
-	reasonRequestClosed     = "request_closed"
-	reasonRequestPending    = "request_pending"
-	reasonBusy              = "busy"
-	reasonRunEnded          = "run_ended"
-	reasonEmpty             = "empty"
-	reasonUnknownChoice     = "unknown_choice"
-	reasonNotUncertain      = "not_uncertain"
-	reasonUnsafeRetry       = "unsafe_retry"
-	reasonNotSent           = "not_sent"
+	// An earlier answer may have reached the request, which is still
+	// open: it is in doubt until a person resolves that answer.
+	reasonAnswerUncertain = "answer_uncertain"
+	reasonNotFound        = "not_found"
+	reasonGeneration      = "generation_changed"
+	reasonRequestClosed   = "request_closed"
+	reasonRequestPending  = "request_pending"
+	reasonBusy            = "busy"
+	reasonRunEnded        = "run_ended"
+	reasonEmpty           = "empty"
+	reasonUnknownChoice   = "unknown_choice"
+	reasonNotUncertain    = "not_uncertain"
+	reasonUnsafeRetry     = "unsafe_retry"
+	reasonNotSent         = "not_sent"
+	// A settled answer: its request is closed, nothing ties the closure to it.
+	reasonClosedAsSent    = "closed_as_sent"
+	reasonClosedOtherwise = "closed_otherwise"
+	reasonClosedUnknown   = "closed_unknown"
 )
 
 // Effect and receipt states. An effect is the store's own record of one
@@ -34,7 +41,8 @@ const (
 	stateWithdrawn = "withdrawn"
 	stateAccepted  = "accepted"
 	stateRefused   = "refused"
-	// The command ended without proof of agent intake.
+	// A settled command was submitted without proof of intake, or its
+	// request closed without proof that this answer closed it.
 	stateSettled = "settled"
 )
 

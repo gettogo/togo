@@ -347,7 +347,7 @@ type heldBatch struct {
 func (t *Terminal) release(s *sessionState, c *conv) {
 	for _, h := range s.held {
 		c.lose(h.lost)
-		c.apply(h.p, t.lookup, t.opt.MaxPending, t.opt.Logf)
+		c.apply(h.p, t, t.opt.MaxPending, t.opt.Logf)
 	}
 	s.held = nil
 }

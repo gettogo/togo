@@ -3,7 +3,8 @@ package store
 import "testing"
 
 // A move of a request killed at any step leaves it whole in one run or the
-// other, with the answer waiting for it either still queued or withdrawn.
+// other. The answer waiting for it is withdrawn either way: by the move, or,
+// never sent, by the restart.
 func TestARequestMoveKilledAtAnyStepIsWholeOrNotAtAll(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts child processes")
@@ -27,15 +28,15 @@ func TestARequestMoveKilledAtAnyStepIsWholeOrNotAtAll(t *testing.T) {
 		var n int
 		s.read.QueryRow(`SELECT u.native, q.state FROM request q JOIN run u ON u.id = q.run WHERE q.id = ?`, q).Scan(&native, &state)
 		s.read.QueryRow(`SELECT COUNT(*) FROM request`).Scan(&n)
-		a1, _ := receipt(t, s, "a1")
+		a1, why := receipt(t, s, "a1")
 		moved := point == "committed"
 		switch {
 		case n != 1:
 			t.Fatalf("%s: %d requests", point, n)
-		case moved && (native != "q1-run" || state != "open" || a1 != "withdrawn"):
-			t.Fatalf("%s: moved request in %s, %s, answer %s", point, native, state, a1)
-		case !moved && (native != "u1" || state != "claimed" || a1 != "accepted"):
-			t.Fatalf("%s: unmoved request in %s, %s, answer %s", point, native, state, a1)
+		case moved && (native != "q1-run" || state != "open" || a1 != "withdrawn" || why != "request_changed"):
+			t.Fatalf("%s: moved request in %s, %s, answer %s %s", point, native, state, a1, why)
+		case !moved && (native != "u1" || state != "open" || a1 != "withdrawn" || why != "not_sent"):
+			t.Fatalf("%s: unmoved request in %s, %s, answer %s %s", point, native, state, a1, why)
 		}
 		s.Close()
 	}

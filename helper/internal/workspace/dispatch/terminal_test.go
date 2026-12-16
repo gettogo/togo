@@ -16,10 +16,18 @@ import (
 )
 
 // Run the real watcher, including Describe, source sampling, publication
-// lag and the SQLite projection, alongside the engine's Pi feed.
+// lag and the SQLite projection, alongside each agent's feed.
 func TestPiThroughTerminalBinding(t *testing.T) {
+	throughTerminalBinding(t, newRig(t, false, nil))
+}
+
+func TestClaudeThroughTerminalBinding(t *testing.T) {
+	throughTerminalBinding(t, claudeRig(t, false))
+}
+
+func throughTerminalBinding(t *testing.T, r *rig) {
+	t.Helper()
 	ctx := t.Context()
-	r := newRig(t, false, nil)
 	r.lane.Handback()
 	inc := r.bind.b.Incarnation
 	watcher := terminal.New(terminal.Options{
@@ -27,7 +35,7 @@ func TestPiThroughTerminalBinding(t *testing.T) {
 			return terminal.Incarnation{PID: inc.PID, Started: inc.Started}, nil
 		},
 		Resolve: func(context.Context, string) (session.Session, error) {
-			return session.Session{ID: r.ID, Name: "test", Managed: true, Agent: "pi", Status: "running"}, nil
+			return session.Session{ID: r.ID, Name: "test", Managed: true, Agent: r.bind.b.Agent, Status: "running"}, nil
 		},
 		Describe:  r.Engine.Describe,
 		SourceEnd: func(ctx context.Context, id string) error { _, err := r.Engine.SourceEnd(ctx, id); return err },
@@ -98,7 +106,7 @@ func TestPiThroughTerminalBinding(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("still waiting for Pi", pending[0].Reason)
+			t.Fatal("still waiting for proof", pending[0].Reason)
 		}
 	}
 	if !slices.Equal(r.Term.Submitted(), []string{"one", "two"}) {

@@ -16,7 +16,9 @@ func (s *sess) statusChanged() {
 		return
 	}
 	if agentGone(s.hubStatus()) {
-		s.paneGone.Store(true)
+		if !s.paneGone.Swap(true) {
+			s.exits.Add(1)
+		}
 	} else if s.paneGone.CompareAndSwap(true, false) && !s.relaunching.Load() {
 		// The agent runs again after it exited: session.relaunch
 		// respawned its pane, most often on a new terminal device.

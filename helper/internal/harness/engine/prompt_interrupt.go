@@ -43,6 +43,12 @@ func (i *PromptInterrupt) live(ctx context.Context) bool {
 	if _, ok := ad.Actions[harness.ActionInterrupt]; !ok {
 		return false
 	}
+	if s.claudeCode() {
+		s.mu.Lock()
+		path := s.claudePathLocked(p.Native)
+		s.mu.Unlock()
+		return i.agent == "claude" && path != "" && (chat == "" || chat == p.Native) && !s.relaunching.Load() && p.live(ctx, env)
+	}
 	if s.openCode2() {
 		return (i.agent == "opencode" || i.agent == "opencode2") && chat == p.Native &&
 			validOpenCodeID(chat) && !s.relaunching.Load() && p.live(ctx, env)
@@ -61,7 +67,27 @@ func (i *PromptInterrupt) InterruptRun(ctx context.Context, valid func() bool) (
 	if s.ctx.Err() != nil {
 		return false, errNotSent
 	}
-	if s.openCode2() {
+	if s.claudeCode() {
+		// Background agents may need the adapter's extra stop chord.
+		// Check the same run again before each additional press.
+		k := s.ad.Actions[harness.ActionInterrupt].Keys
+		if k == nil {
+			return false, errNotSent
+		}
+		res, stopErr := s.e.stopWith(ctx, s, k, func(keys ...string) error {
+			if !valid() || !i.live(ctx) {
+				return errNotSent
+			}
+			attempted = true
+			return s.e.stopKeys(ctx, s, keys...)
+		})
+		if stopErr != nil {
+			return attempted, stopErr
+		}
+		if !attempted || res.Result == harness.ResultFailed {
+			return attempted, errNotSent
+		}
+	} else if s.openCode2() {
 		// Address the claimed chat on the captured endpoint. Resolving by
 		// session id again could interrupt the replacement after a resume.
 		s.mu.Lock()

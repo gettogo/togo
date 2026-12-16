@@ -74,6 +74,12 @@ type Prompt struct {
 	// one of its questions or its review). The question item the
 	// transcript draws stands for the whole dialog.
 	Ask bool
+	// drawn is what a Claude Code file dialog draws of its change, which
+	// the fingerprint covers (drawn.go).
+	drawn string
+	// region is what a prompt with no subject draws from its question to
+	// its first choice (region.go).
+	region string
 }
 
 // Detect inspects the last 40 non-empty lines of screen and reports the
@@ -163,6 +169,10 @@ func Detect(screen string) (Prompt, bool) {
 		p.Options[i].Label = truncate(p.Options[i].Label, wire.MaxOptionLabel)
 	}
 	p.Snippet = snippet(raw)
+	p.drawn = claudeDrawn(p, screen)
+	if p.Subject == nil {
+		p.region = promptRegion(screen, p)
+	}
 	p.Fingerprint = fingerprint(p)
 	p.Ask = isAsk
 	return p, true
@@ -297,6 +307,14 @@ func fingerprint(p Prompt) string {
 		h.Write([]byte{2})
 		h.Write([]byte(s.Kind + "\x00" + squash(s.Text)))
 	}
+	switch {
+	case strings.HasPrefix(p.drawn, exactDrawn):
+		h.Write([]byte{3})
+		h.Write([]byte(p.drawn))
+	case p.drawn != "":
+		h.Write([]byte{3})
+		h.Write([]byte(squash(p.drawn)))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -316,12 +334,22 @@ func normalise(s string) string {
 // no longer shows the prompt with that fingerprint or the label is not
 // offered, in which case nothing should be typed.
 func KeysFor(screen, fingerprint, label string) ([]string, bool) {
+	return keysOf(screen, fingerprint, 0, label)
+}
+
+// KeysForOption is KeysFor for option n labelled label: number and label
+// both count, since two options can read the same.
+func KeysForOption(screen, fingerprint string, n int, label string) ([]string, bool) {
+	return keysOf(screen, fingerprint, n, label)
+}
+
+func keysOf(screen, fingerprint string, n int, label string) ([]string, bool) {
 	p, ok := Detect(screen)
 	if !ok || p.Fingerprint != fingerprint {
 		return nil, false
 	}
 	for _, o := range p.Options {
-		if normalise(o.Label) == normalise(label) {
+		if (n == 0 || o.N == n) && normalise(o.Label) == normalise(label) {
 			return p.Keys[o.N], true
 		}
 	}

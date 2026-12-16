@@ -223,8 +223,8 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 // A feed belongs to a process generation. Reusing it after a relaunch
 // would route the new proof to the retired agent's conversation.
 func (l *Lane) proofFeed() string {
-	if l.initial.Agent == "pi" {
-		return "pi-prompt/" + l.initial.Generation
+	if l.initial.Agent == "pi" || l.initial.Agent == "claude" {
+		return l.initial.Agent + "-prompt/" + l.initial.Generation
 	}
 	return "opencode2-prompt/" + l.initial.Generation
 }

@@ -33,7 +33,7 @@ func TestMapFixtures(t *testing.T) {
 		{"user_prompt_submit.json", "UserPromptSubmit", wire.HookData{}, local.EventPrompt, ""},
 		{"pre_tool_use.json", "PreToolUse", wire.HookData{Tool: "Bash"}, local.EventTool, ""},
 		{"post_tool_use.json", "PostToolUse", wire.HookData{Tool: "Write"}, local.EventToolDone, ""},
-		{"permission_request.json", "PermissionRequest", wire.HookData{Tool: "Bash", Command: "rm -rf node_modules", Subject: &wire.Subject{Kind: wire.SubjectCommand, Text: "rm -rf node_modules"}}, local.EventPermission, ""},
+		{"permission_request.json", "PermissionRequest", wire.HookData{Tool: "Bash", Command: "rm -rf node_modules", Subject: &wire.Subject{Kind: wire.SubjectCommand, Text: "rm -rf node_modules"}, Input: "rm -rf node_modules"}, local.EventPermission, ""},
 		{"notification_permission.json", "Notification", wire.HookData{Message: "Claude needs your permission to use Bash"}, local.EventPermission, ""},
 		{"notification_idle.json", "Notification", wire.HookData{Message: "Claude is waiting for your input"}, local.EventIdle, ""},
 		{"stop.json", "Stop", wire.HookData{Message: "Done. All tests pass."}, local.EventStop, ""},
@@ -239,5 +239,36 @@ func TestAskUserQuestionPermissionIsNotAnApproval(t *testing.T) {
 	ev, _, err := Map("PermissionRequest", raw, map[string]string{"TOGO_SESSION": "s_aaaaaaaaaa"})
 	if err != nil || ev.Event != local.EventHarness {
 		t.Fatalf("event %q err %v, want harness", ev.Event, err)
+	}
+}
+
+// A Bash call's exact command goes with its hook, newlines and spaces as
+// written, so a dialog can be tied to all of it; another tool's does not.
+func TestShellInputIsTheExactCommand(t *testing.T) {
+	for _, c := range []struct{ tool, input, want string }{
+		{"Bash", `{"command":"cd build &&\n  make  install "}`, "cd build &&\n  make  install "},
+		{"Write", `{"command":"x","file_path":"a"}`, ""},
+		{"Bash", `{"command":"curl -H 'Authorization: Bearer sk-ant-SECRETSECRET' x"}`, ""},
+	} {
+		ev, _, err := Map("PreToolUse", []byte(`{"session_id":"abc123","tool_name":"`+c.tool+`","tool_input":`+c.input+`}`), env)
+		if err != nil || ev.Data.Input != c.want {
+			t.Fatalf("%s %s: %q %v", c.tool, c.input, ev.Data.Input, err)
+		}
+	}
+}
+
+// An Edit or Write call's change goes with its hook as sums, never its
+// text.
+func TestFileEditIsTheExactChange(t *testing.T) {
+	ev, _, err := Map("PreToolUse", []byte(`{"session_id":"abc123","tool_name":"Edit","tool_input":{"file_path":"/p/a.go","old_string":"x := 1\n","new_string":"x := 2\n","replace_all":true}}`), env)
+	if err != nil || ev.Data.Edit == nil || *ev.Data.Edit != wire.EditOf("/p/a.go", "x := 1\n", "x := 2\n", true) {
+		t.Fatalf("edit %+v %v", ev.Data.Edit, err)
+	}
+	ev, _, _ = Map("PreToolUse", []byte(`{"session_id":"abc123","tool_name":"Write","tool_input":{"file_path":"/p/b","content":"SECRET\n"}}`), env)
+	if ev.Data.Edit == nil || *ev.Data.Edit != wire.WriteOf("/p/b", "SECRET\n") {
+		t.Fatalf("write %+v", ev.Data.Edit)
+	}
+	if b, _ := json.Marshal(ev); strings.Contains(string(b), "SECRET") {
+		t.Fatalf("file content left the adapter: %s", b)
 	}
 }

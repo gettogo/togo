@@ -39,22 +39,48 @@ func invalid(msg string) error { return &session.InvalidParamsError{Msg: msg} }
 // and the approval closes as gone. Errors are *api.CodeError (-32006),
 // *session.InvalidParamsError, ErrUnknown, or a tmux failure.
 func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
+	_, err := s.answerWith(ctx, requestID, raw, by, false)
+	return err
+}
+
+// AnswerTaken is Answer that also reports whether the asker waiting on an
+// ask took the reply: the acknowledgement of this very answer. Typed keys
+// and an asker that gave up as the reply came report false.
+func (s *Store) AnswerTaken(ctx context.Context, requestID, raw, by string) (taken bool, err error) {
+	return s.answerWith(ctx, requestID, raw, by, true)
+}
+
+func (s *Store) answerWith(ctx context.Context, requestID, raw, by string, wait bool) (taken bool, err error) {
 	if by != wire.ByPhone {
-		return fmt.Errorf("approval: answerer %q is not the phone", by)
+		return false, fmt.Errorf("approval: answerer %q is not the phone", by)
 	}
 	d, err := wire.ParseDecision(raw)
 	if err != nil {
-		return invalid(err.Error())
+		return false, invalid(err.Error())
 	}
 	s.mu.Lock()
 	e, ok := s.entries[requestID]
 	s.mu.Unlock()
 	if !ok {
-		return ErrUnknown
+		return false, ErrUnknown
+	}
+	return s.answerEntry(ctx, e, d, by, wait)
+}
+
+func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by string, wait bool) (taken bool, err error) {
+	requestID := e.a.RequestID
+	if e.a.SessionID != nil {
+		// One answer at a time per session, from here, the engine or the
+		// workspace, before the pane and the store's own lock.
+		var done func()
+		if ctx, done, err = panelock.AcquireAnswers(ctx, *e.a.SessionID); err != nil {
+			return false, err
+		}
+		defer done()
 	}
 	held, unlockPane, err := s.lockAnswer(ctx, e)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// A request can be past its expiry before its timer has renewed it:
 	// the answer took s.mu first, or waited on the pane lock across the
@@ -68,47 +94,80 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 		s.extendWith(ctx, requestID)
 		held, unlockPane, err = s.lockAnswer(ctx, e)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	defer unlockPane()
+	if s.redrawnLocked(e) {
+		// Another edit announced since draws the very same change: which
+		// one the dialog asks about cannot be told, so nothing is typed.
+		s.closeLocked(e, wire.ResolutionGone)
+		s.mu.Unlock()
+		return false, conflict(wire.ConflictPromptGone, "")
+	}
 	if err := s.checkOpenLocked(e); err != nil {
 		s.mu.Unlock()
-		return err
+		return false, err
+	}
+	if e.doubt {
+		// Earlier keys for it were not seen taken (typed.go).
+		s.mu.Unlock()
+		return false, unconfirmed()
 	}
 	if e.a.Answerable != nil && !*e.a.Answerable {
 		s.mu.Unlock()
-		return invalid("this request can only be answered in the terminal")
+		return false, invalid("this request can only be answered in the terminal")
 	}
 	opt, err := pick(e.a, d)
 	if err != nil {
 		s.mu.Unlock()
-		return err
+		return false, err
 	}
 	if e.a.Source == wire.SourceAsk {
+		ch := e.ask
 		e.ask <- answerFor(e, d, opt)
 		e.ask = nil
 		s.closeLocked(e, by)
 		s.mu.Unlock()
-		return nil
+		// What it decided is kept only once the asker took the reply: a
+		// closing read before then names no choice. Waited for outside the
+		// lock, which an asker giving up at this moment needs to expire its
+		// ask. Version 1 returns at once, as it always did.
+		took := func() bool {
+			if !drained(func() int { return len(ch) }) {
+				return false
+			}
+			s.mu.Lock()
+			endedLocked(e, d, opt)
+			s.mu.Unlock()
+			return true
+		}
+		if !wait {
+			go took()
+			return false, nil
+		}
+		return took(), nil
 	}
-	a, fp := e.a, e.fingerprint
+	a, fp, same := e.a, e.fingerprint, drawnCheck(e)
 	s.mu.Unlock()
 
-	if err := s.typeAnswer(held, a, fp, d, opt); err != nil {
+	if err := s.typeAnswer(held, a, fp, same, d, opt); err != nil {
 		if errors.Is(err, errPromptGone) {
 			s.closeIfPending(e, wire.ResolutionGone)
-			return conflict(wire.ConflictPromptGone, "")
+			return false, conflict(wire.ConflictPromptGone, "")
 		}
-		if errors.Is(err, errUnconfirmed) {
-			// The request stays open: answering it again reads the screen
-			// afresh, and the desk can still answer it.
-			return &api.CodeError{Code: rpc.CodeRefused, Data: map[string]string{"reason": wire.RefusedUnconfirmed}}
+		if errors.Is(err, errUnconfirmed) || errors.Is(err, errSendKeys) {
+			// The request stays open for the desk, but in doubt: the keys
+			// may still be read, so none are typed for it again.
+			s.doubted(e)
+			return false, unconfirmed()
 		}
-		return err
+		return false, err
 	}
+	// Typed keys and a dialog gone from the screen prove no choice: the
+	// approval closes without one.
 	s.closeIfPending(e, by)
-	return nil
+	return false, nil
 }
 
 // lockAnswer takes or borrows the pane before the store mutex. A hook
@@ -166,14 +225,24 @@ func pick(a wire.Approval, d wire.Decision) (*wire.Option, error) {
 		}
 		return nil
 	}
+	// A one-tap approve or deny names no option: one whose words another
+	// option shares could be either, so nothing is picked.
+	alone := func(o *wire.Option) (*wire.Option, error) {
+		for _, other := range a.Options {
+			if o != nil && other.N != o.N && normalise(other.Label) == normalise(o.Label) {
+				return nil, invalid("two choices read the same; answer it in the terminal")
+			}
+		}
+		return o, nil
+	}
 	switch d.Kind {
 	case wire.DecisionApprove:
 		if o := find(func(o wire.Option) bool { return o.Role == wire.RoleApprove }); o != nil {
-			return o, nil
+			return alone(o)
 		}
 		return nil, invalid("approval offers no approve option")
 	case wire.DecisionDeny:
-		return find(func(o wire.Option) bool { return o.Role == wire.RoleDeny }), nil
+		return alone(find(func(o wire.Option) bool { return o.Role == wire.RoleDeny }))
 	case wire.DecisionOption:
 		if o := find(func(o wire.Option) bool { return o.N == d.N }); o != nil {
 			return o, nil
@@ -203,11 +272,14 @@ func answerFor(e *entry, d wire.Decision, opt *wire.Option) string {
 
 var errPromptGone = errors.New("approval: prompt no longer on screen")
 
+// errSendKeys is tmux failing to send keys: some may have gone.
+var errSendKeys = errors.New("send keys")
+
 // typeAnswer captures the pane, confirms the approval's prompt is still the
 // one on screen, and sends the keys for the decision. The keys are resolved
 // from this capture because arrow-menu moves depend on where the cursor is
 // now. Callers hold the pane lock.
-func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint string, d wire.Decision, opt *wire.Option) error {
+func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint string, same func(string) bool, d wire.Decision, opt *wire.Option) error {
 	if fingerprint == "" {
 		return errPromptGone
 	}
@@ -217,8 +289,13 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 	if err != nil {
 		return fmt.Errorf("capture pane: %w", err)
 	}
+	if !same(screen) {
+		// The fingerprint matches, but what the prompt asks about is
+		// drawn otherwise: another command, alike but for spaces.
+		return errPromptGone
+	}
 	if opt != nil {
-		keys, ok := detect.KeysFor(screen, fingerprint, opt.Label)
+		keys, ok := detect.KeysForOption(screen, fingerprint, opt.N, opt.Label)
 		if !ok || len(keys) == 0 {
 			return errPromptGone
 		}
@@ -231,7 +308,7 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 			if err := s.send(ctx, id, false, keys[:n-1]...); err != nil {
 				return err
 			}
-			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.Label)
+			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.N, opt.Label, same)
 			if err != nil {
 				return err
 			}
@@ -319,15 +396,15 @@ func movesOnly(keys []string) bool {
 	return len(keys) > 0
 }
 
-func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint, label string) ([]string, error) {
+func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint string, n int, label string, same func(string) bool) ([]string, error) {
 	deadline := time.Now().Add(answerSelect)
 	for {
 		screen, err := s.cfg.Tmux.CapturePane(ctx, tgt)
 		if err != nil {
 			return nil, fmt.Errorf("capture pane: %w", err)
 		}
-		keys, ok := detect.KeysFor(screen, fingerprint, label)
-		if !ok {
+		keys, ok := detect.KeysForOption(screen, fingerprint, n, label)
+		if !ok || !same(screen) {
 			return nil, errPromptGone
 		}
 		if len(keys) == 1 {
@@ -378,7 +455,7 @@ func (s *Store) send(ctx context.Context, id string, literal bool, keys ...strin
 		return err
 	}
 	if err := s.cfg.Tmux.SendKeys(ctx, target(id), literal, keys...); err != nil {
-		return fmt.Errorf("send keys: %w", err)
+		return fmt.Errorf("%w: %w", errSendKeys, err)
 	}
 	return nil
 }

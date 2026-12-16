@@ -1,0 +1,5 @@
+{
+ "path": "/work/proj/new.txt",
+ "write": true,
+ "content": "hello\nworld\n"
+}

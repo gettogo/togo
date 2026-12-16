@@ -21,11 +21,13 @@ import (
 // the actions to those the workspace actually serves. Exercise each one
 // through Command, with a real engine for the agents that accept input.
 func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
-	for _, adapter := range []string{"pi", "opencode2"} {
+	for _, adapter := range []string{"pi", "opencode2", "claude"} {
 		t.Run(adapter, func(t *testing.T) {
 			var r *rig
 			if adapter == "pi" {
 				r = newRig(t, false, nil)
+			} else if adapter == "claude" {
+				r = claudeRig(t, false)
 			} else {
 				r = openCodeRig(t, new(cut))
 			}
@@ -59,7 +61,7 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 				unsupported := map[string]string{}
 				if adapter == "pi" {
 					for _, a := range agents.Registry {
-						if a.ID != "pi" {
+						if a.ID != "pi" && a.ID != "claude" {
 							// The registry calls OpenCode 1 "opencode".
 							unsupported[publish(a.ID, a.ID, active)] = a.ID
 						}
@@ -83,7 +85,10 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 						switch x := it.(type) {
 						case *workspace.Conversation:
 							if agent, ok := unsupported[x.ID]; ok {
-								if len(x.Actions) > 0 {
+								// Codex and OpenCode 1 answer through their own
+								// server, while a question waits.
+								answers := active && answerServed(agent, agent) && slices.Equal(x.Actions, []string{"answer"})
+								if len(x.Actions) > 0 && !answers {
 									t.Fatalf("%s offered %v", agent, x.Actions)
 								}
 								seen[x.ID] = true
@@ -142,6 +147,10 @@ func checkCommands(t *testing.T, ctx context.Context, r *rig, svc *Service, chat
 	want := []string{"queue", "send"}
 	if active {
 		want = []string{"queue", "stop"}
+		if answerServed(chat.Agent, chat.Agent) {
+			// The question waiting is answered from here.
+			want = []string{"queue", "answer", "stop"}
+		}
 	}
 	if !slices.Equal(chat.Actions, want) {
 		t.Fatalf("offered %v want %v", chat.Actions, want)

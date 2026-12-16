@@ -70,10 +70,16 @@ type entry struct {
 	// its lifetime the ask is kept while keep reports the question open.
 	keep func() bool
 	gen  uint64 // lifetime, counted up by each renewal (expiry.go)
+	// decision and choice are what Togo's own answer chose, set when it
+	// was typed or taken (ending.go).
+	decision, choice string
 	// hookSubject is what the permission hook asked about; shown is what
 	// the prompt this approval answers asks about, as read off the screen
 	// (adopt.go).
 	hookSubject, shown *wire.Subject
+	edit               *wire.FileEdit // the change its dialog draws, as its hook named it
+	drawn              string         // what it asks about, as drawn (drawn.go)
+	doubt              bool           // keys went out and were not seen taken (typed.go)
 }
 
 // notAnswerable is Approval.Answerable for a request the phone cannot
@@ -89,6 +95,7 @@ type Store struct {
 	// questions are blocking AskUserQuestion hooks waiting for answers.
 	questions map[uint64]*questionWait
 	nextWait  uint64
+	commands  map[string][]asked // what each agent is about to run (commands.go)
 	// pub is Config.Pub without the write that follows each change;
 	// saver writes the open approvals off the lock (persist.go).
 	pub   wire.Publisher
@@ -104,7 +111,7 @@ func New(cfg Config) *Store {
 	if cfg.NewID == nil {
 		cfg.NewID = wire.NewRequestID
 	}
-	s := &Store{cfg: cfg, entries: map[string]*entry{}, questions: map[uint64]*questionWait{}}
+	s := &Store{cfg: cfg, entries: map[string]*entry{}, questions: map[uint64]*questionWait{}, commands: map[string][]asked{}}
 	s.pub = cfg.Pub
 	if cfg.Path != "" {
 		s.saver = newSaver(s.logf)
@@ -112,12 +119,6 @@ func New(cfg Config) *Store {
 		s.restore()
 	}
 	return s
-}
-
-func (s *Store) logf(format string, args ...any) {
-	if s.cfg.Logf != nil {
-		s.cfg.Logf(format, args...)
-	}
 }
 
 // lockFor returns the mutex serialising work on one session's pane.
@@ -169,16 +170,17 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	}
 	cur := s.pendingForSession(sessionID)
 	switch {
-	case cur != nil && cur.fingerprint == p.Fingerprint:
+	case cur != nil && cur.fingerprint == p.Fingerprint && sameDrawn(cur.drawn, cur.a.Command, cur.a.Agent, p.Snippet, p):
 		if cur.restored && cur.a.Snippet == "" && p.Snippet != "" {
 			// Read again from the screen: the snippet is not kept on disk.
 			cur.a.Snippet = p.Snippet
+			s.takeCommandLocked(cur)
 			s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
 		}
 		s.mu.Unlock()
 		return
 	case cur != nil && cur.fingerprint == "" && cur.a.Source == wire.SourceHook && hookOwns(cur.hookSubject, cur.a.Agent, p.Subject):
-		cur.fingerprint, cur.shown = p.Fingerprint, p.Subject
+		cur.fingerprint, cur.shown, cur.drawn = p.Fingerprint, p.Subject, detect.Drawn(p.Snippet, p)
 		cur.a.Options = p.Options
 		cur.a.Snippet = p.Snippet
 		cur.a.Answerable = nil
@@ -188,11 +190,12 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		if cur.a.Subject == nil {
 			withSubject(&cur.a, p.Subject)
 		}
+		s.takeCommandLocked(cur)
 		s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
 		s.mu.Unlock()
 		return
 	case cur != nil:
-		s.closeLocked(cur, wire.ResolutionDesk)
+		s.closeLocked(cur, replacedBy(cur, p))
 	}
 	s.mu.Unlock()
 	a := s.base(ctx, sessionID, wire.SourceScreen)
@@ -209,8 +212,9 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		a.Answerable = notAnswerable()
 	}
 	withSubject(&a, p.Subject)
+	edit := s.shownFor(sessionID, &a)
 	opened := s.open(a, p.Fingerprint, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.shown = p.Subject })
+	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit, e.drawn = p.Subject, edit, detect.Drawn(p.Snippet, p) })
 }
 
 // PromptGone records that the prompt on a session's screen went away, which
@@ -242,6 +246,7 @@ func (s *Store) SessionGone(_ context.Context, sessionID string) {
 	for cur := s.pendingForSession(sessionID); cur != nil; cur = s.pendingForSession(sessionID) {
 		s.closeLocked(cur, wire.ResolutionGone)
 	}
+	delete(s.commands, sessionID)
 }
 
 // AgentExited closes the pending approvals a session's agent opened
@@ -279,7 +284,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 		d = truncate(d, wire.MaxDetail)
 		a.Detail = &d
 	}
-	var fp string
+	var fp, drawn string
 	var shown *wire.Subject
 	subject := ev.Data.Subject
 	if sessionID != "" {
@@ -287,7 +292,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 			// The prompt on screen is taken only when it asks about what
 			// the hook asked about; another one opens its own request.
 			if p, ok := detect.Detect(screen); ok && hookOwns(ev.Data.Subject, a.Agent, p.Subject) {
-				fp, a.Options, a.Snippet, shown = p.Fingerprint, p.Options, p.Snippet, p.Subject
+				fp, a.Options, a.Snippet, shown, drawn = p.Fingerprint, p.Options, p.Snippet, p.Subject, detect.Drawn(p.Snippet, p)
 				if subject == nil {
 					subject = p.Subject
 				}
@@ -304,6 +309,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	}
 	withSubject(&a, subject)
 	s.mu.Lock()
+	edit := s.hookAskedLocked(sessionID, ev, fp, &a)
 	if s.questionWaitingLocked(sessionID) {
 		// An AskUserQuestion hook is holding this prompt for the phone; its
 		// question item answers it, so no second request opens.
@@ -325,6 +331,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 			if a.Subject != nil {
 				cur.a.Subject = a.Subject
 			}
+			s.takeCommandLocked(cur)
 			s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
 			s.mu.Unlock()
 			return cur.a
@@ -334,6 +341,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 			// what it knows about the request.
 			cur.a.Source, cur.a.Agent, cur.a.Title, cur.a.Detail = a.Source, a.Agent, a.Title, a.Detail
 			cur.a.Subject = a.Subject
+			s.takeCommandLocked(cur)
 			s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
 			s.mu.Unlock()
 			return cur.a
@@ -342,7 +350,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	}
 	s.mu.Unlock()
 	opened := s.open(a, fp, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown = ev.Data.Subject, shown })
+	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown, e.edit, e.drawn = ev.Data.Subject, shown, edit, drawn })
 	return opened
 }
 

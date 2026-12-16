@@ -1,0 +1,162 @@
+package terminal
+
+import (
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
+)
+
+// An approval whose dialog is on the agent's screen is answered by typing
+// its keys there. A person in the workspace saw the request's record, not
+// the screen, so an answer is typed only where the screen can be tied to
+// that record: the command, what it runs on and the very choices. Which
+// dialogs that holds for is decided per agent and per kind of dialog,
+// each from recorded screens of the agent; the rest are answered in the
+// terminal.
+
+// Why a dialog on the screen is not answered from the workspace.
+const (
+	typedNotYet   = "it is answered with keys in the terminal, which the workspace does not type for this agent yet"
+	typedKind     = "the workspace types answers only to an agent's command and file prompts so far; answer it in the terminal"
+	typedPlan     = "the plan is drawn from its markdown, so the screen does not show its text exactly; answer it in the terminal"
+	typedEdit     = "the change is not known whole, from the agent's record and the screen; answer it in the terminal"
+	typedUnknown  = "the whole command is not known for certain, from the agent's record and the screen; answer it in the terminal"
+	typedPart     = "the screen could show another command as well; answer it in the terminal"
+	typedUnread   = "the prompt has not been read from the screen since the helper started; it can be answered once it is"
+	typedScrolled = "the dialog does not fit on the screen whole; answer it in the terminal"
+	typedCut      = "the dialog shows the command cut short; answer it in the terminal"
+	typedOMPTool  = "the dialog shows only part of what this tool would do; answer it in the terminal"
+)
+
+// TypedOffer says why an answer is not typed into the dialog approval a
+// stands for, or "" when it is. lasting is set when nothing about the
+// request will change that, so only the terminal can answer it.
+func TypedOffer(a wire.Approval) (why string, lasting bool) {
+	switch {
+	case a.Answerable != nil && !*a.Answerable:
+		return "the terminal does not take an answer from here yet", false
+	case a.Agent == "omp":
+		return ompOffer(a)
+	case a.Agent != "claude":
+		return typedNotYet, false
+	case len(a.Options) == 0:
+		return typedKind, true
+	case a.Snippet == "":
+		return typedUnread, false
+	case a.Change != "":
+		if _, drawn, ok := detect.ClaudeChange(a.Snippet); !ok || drawn != a.Change {
+			return typedEdit, false
+		}
+		return "", false
+	case a.Title == "Would you like to proceed?" || a.Title == "Exit plan mode?":
+		return typedPlan, true
+	case strings.HasPrefix(a.Title, "Do you want to make this edit to "), strings.HasPrefix(a.Title, "Do you want to create "),
+		strings.HasPrefix(a.Title, "Do you want to overwrite "):
+		// No hook named the change, it is not drawn whole, or it is one
+		// that is not tied: every occurrence replaced, a file overwritten.
+		return typedEdit, false
+	case a.Subject == nil || a.Subject.Kind != wire.SubjectCommand:
+		return typedKind, true
+	case a.Command == "":
+		// No hook named it, or the dialog could stand for two commands
+		// it named: shown, as far as known, and answered in the terminal.
+		return typedUnknown, false
+	}
+	switch detect.ClaudeCommand(a.Snippet, a.Command) {
+	case detect.ShownWhole:
+		return "", false
+	case detect.ShownUnread:
+		return typedScrolled, false
+	}
+	return typedPart, true
+}
+
+// ompOffer is TypedOffer for OMP: a shell command its dialog shows whole
+// is answered from here; a command cut short, and the dialogs of other
+// tools, which show part of what they would do, are not.
+func ompOffer(a wire.Approval) (why string, lasting bool) {
+	switch {
+	case len(a.Options) == 0:
+		return typedKind, true
+	case a.Snippet == "":
+		return typedUnread, false
+	case a.Title != "Allow tool: bash":
+		return typedOMPTool, true
+	}
+	switch command, shown := detect.OMPCommand(a.Snippet); {
+	case shown == detect.ShownWhole && command == a.Command:
+		return "", false
+	case shown == detect.ShownNot:
+		return typedCut, true
+	}
+	return typedScrolled, false
+}
+
+// SameApproval reports whether approval a, as it is now, asks what the
+// request o records: the question, what it is about, the choices and its
+// expiry, which a renewal moves. The folder a command runs in is the
+// conversation's, which does not change.
+func SameApproval(o store.OpenRequest, a wire.Approval) bool {
+	u := askedBy(a, "")
+	if u.Question == "" {
+		u.Question = "Approval"
+	}
+	if o.Question != u.Question || o.ExpiresAt != u.ExpiresAt || !reflect.DeepEqual(o.Choices, u.Choices) ||
+		o.Action.Kind != u.Action.Kind || o.Action.Command != u.Action.Command {
+		return false
+	}
+	switch u.Action.Kind {
+	case "command", "approval":
+		return true
+	}
+	return o.Action.Target == u.Action.Target
+}
+
+// ShowsAsked reports whether a capture of the pane shows what the request
+// o records, beyond the prompt's fingerprint: all of the command and
+// nothing another command could draw, and the same choices in the same
+// order.
+func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen string) bool {
+	switch {
+	case agent == "omp" && o.Action.Kind == "command":
+		if command, shown := detect.OMPCommand(screen); shown != detect.ShownWhole || command != o.Action.Command {
+			return false
+		}
+	case agent != "claude":
+		return false
+	case o.Action.Kind == "command":
+		if detect.ClaudeCommand(screen, o.Action.Command) != detect.ShownWhole {
+			return false
+		}
+	case o.Action.Kind == "file":
+		// The change drawn now is the one the person was shown, in the
+		// question, for the same file.
+		path, drawn, ok := detect.ClaudeChange(screen)
+		if !ok || o.Question != p.Title+"\n\n"+drawn || (o.Action.Target != path && !strings.HasSuffix(o.Action.Target, "/"+path)) {
+			return false
+		}
+	default:
+		return false
+	}
+	var offered []workspace.Choice
+	for _, c := range o.Choices {
+		if c.ID != textChoice {
+			offered = append(offered, c)
+		}
+	}
+	return slices.EqualFunc(offered, p.Options, func(c workspace.Choice, op wire.Option) bool {
+		return c.ID == strconv.Itoa(op.N) && sameWords(c.Label, op.Label)
+	})
+}
+
+// sameWords compares two texts word by word: a redraw at another width
+// moves line breaks, never words.
+func sameWords(a, b string) bool {
+	return slices.Equal(strings.Fields(a), strings.Fields(b))
+}

@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,12 @@ import (
 // AskUserQuestion hook until the phone answers its question item.
 type QuestionWaiter interface {
 	WaitQuestion(ctx context.Context, sessionID string, prompts []string) (map[string]string, bool)
+}
+
+// QuestionWaiterFor holds the hook for one ask, named by Claude's own
+// tool_use id, so that only an answer to that ask reaches it.
+type QuestionWaiterFor interface {
+	WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) (map[string]string, bool)
 }
 
 // question serves local.question: it blocks until the question item is
@@ -47,7 +54,12 @@ func (h *Handlers) question(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec)*time.Second)
 	defer cancel()
-	answers, ok := w.WaitQuestion(ctx, id, p.Questions)
+	var answers map[string]string
+	if f, named := w.(QuestionWaiterFor); named {
+		answers, ok = f.WaitQuestionFor(ctx, id, p.Questions, h.takeAsk(id, p.Questions))
+	} else {
+		answers, ok = w.WaitQuestion(ctx, id, p.Questions)
+	}
 	if !ok {
 		return wire.QuestionResult{Reason: wire.AskTimeout}, nil
 	}
@@ -77,4 +89,116 @@ func (h *Handlers) askingQuestion(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.asking[id]
+}
+
+// askNote is an AskUserQuestion call a PreToolUse hook named: Claude's
+// tool_use id and its question prompts. Claude's PermissionRequest hook
+// for the same call does not carry the id; it follows the PreToolUse hook
+// of that call with the same questions.
+type askNote struct {
+	tool    string
+	prompts []string
+	at      time.Time
+}
+
+// maxAskNotes bounds the asks remembered per session, and askNoteLife how
+// long one is: the question hook gives up after hookAskSeconds (540 s, in
+// cmd/togo), so a note older than that names no hook that still waits.
+const (
+	maxAskNotes = 8
+	askNoteLife = 540 * time.Second
+)
+
+// noteAsk remembers the ask a PreToolUse hook payload names.
+func (h *Handlers) noteAsk(id string, payload json.RawMessage) {
+	var p struct {
+		ToolUseID string `json:"tool_use_id"`
+		ToolInput struct {
+			Questions []struct {
+				Question string `json:"question"`
+			} `json:"questions"`
+		} `json:"tool_input"`
+	}
+	if len(payload) == 0 || json.Unmarshal(payload, &p) != nil || p.ToolUseID == "" || len(p.ToolInput.Questions) == 0 {
+		return
+	}
+	n := askNote{tool: p.ToolUseID, at: h.now()}
+	for _, q := range p.ToolInput.Questions {
+		n.prompts = append(n.prompts, q.Question)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.asks == nil {
+		h.asks = map[string][]askNote{}
+	}
+	notes := append(h.liveAsksLocked(id), n)
+	if len(notes) > maxAskNotes {
+		notes = notes[len(notes)-maxAskNotes:]
+	}
+	h.asks[id] = notes
+}
+
+// takeAsk returns the id of the one ask with these prompts that the
+// session's PreToolUse hook named, and forgets it. When two or more fit,
+// which dialog the hook stands for cannot be told: it is named none, and
+// no answer meant for one of them can reach the other.
+func (h *Handlers) takeAsk(id string, prompts []string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	notes := h.liveAsksLocked(id)
+	fit := -1
+	for i, n := range notes {
+		if !slices.Equal(n.prompts, prompts) {
+			continue
+		}
+		if fit >= 0 {
+			return ""
+		}
+		fit = i
+	}
+	if fit < 0 {
+		return ""
+	}
+	tool := notes[fit].tool
+	h.setAsksLocked(id, append(notes[:fit:fit], notes[fit+1:]...))
+	return tool
+}
+
+// askDone forgets the ask a call that ended named, or all of the session's
+// when it ended.
+func (h *Handlers) askDone(id string, payload json.RawMessage, ended bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if ended {
+		delete(h.asks, id)
+		return
+	}
+	var p struct {
+		ToolUseID string `json:"tool_use_id"`
+	}
+	if len(payload) == 0 || json.Unmarshal(payload, &p) != nil || p.ToolUseID == "" {
+		return
+	}
+	h.setAsksLocked(id, slices.DeleteFunc(h.liveAsksLocked(id), func(n askNote) bool { return n.tool == p.ToolUseID }))
+}
+
+// liveAsksLocked is the session's notes still young enough to name a
+// waiting hook. Callers hold h.mu.
+func (h *Handlers) liveAsksLocked(id string) []askNote {
+	now := h.now()
+	notes := slices.DeleteFunc(h.asks[id], func(n askNote) bool { return now.Sub(n.at) >= askNoteLife })
+	h.setAsksLocked(id, notes)
+	return notes
+}
+
+// setAsksLocked keeps notes for the session, and no entry when none.
+func (h *Handlers) setAsksLocked(id string, notes []askNote) {
+	if len(notes) == 0 {
+		delete(h.asks, id)
+		return
+	}
+	if h.asks == nil {
+		h.asks = map[string][]askNote{}
+	}
+	h.asks[id] = notes
 }
