@@ -33,6 +33,9 @@ var doctorIntegrations = func(e doctor.Env) []hooks.Report {
 	return hooks.Reports(o, hooks.LoadSeen(o.TogoHome))
 }
 
+// doctorWorkspace reports the workspace store; nil leaves the line out.
+var doctorWorkspace func(ctx context.Context) *doctor.Check
+
 func osEnv() map[string]string {
 	env := map[string]string{}
 	for _, kv := range os.Environ() {
@@ -63,6 +66,11 @@ func runDoctorContext(ctx context.Context, args []string, e doctor.Env, out io.W
 	}
 
 	checks := doctor.Run(ctx, e)
+	if doctorWorkspace != nil {
+		if c := doctorWorkspace(ctx); c != nil {
+			checks = append(checks, *c)
+		}
+	}
 	integrations := doctorIntegrations(e)
 	if *asJSON {
 		if integrations == nil {
