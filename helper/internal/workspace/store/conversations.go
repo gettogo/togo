@@ -1,6 +1,35 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// When an older store first learns a name, publish it on every conversation
+// of the project. A partial reading must never clear or reassign a label.
+func (tx *wtx) rememberProject(id, name string) error {
+	if id == "" || name == "" {
+		return nil
+	}
+	if !utf8.ValidString(name) || len(name) > 255 || strings.TrimSpace(name) == "" || name == "." || name == ".." ||
+		strings.ContainsAny(name, "/\\") || strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control) }) >= 0 {
+		return nil
+	}
+	n, err := tx.exec(`INSERT INTO project_name(project,name) VALUES(?,?) ON CONFLICT(project) DO NOTHING`, id, name)
+	if err != nil || n == 0 {
+		return err
+	}
+	ids, err := tx.strings(`UPDATE conversation SET rev=rev+1 WHERE project=? RETURNING id`, id)
+	if err != nil {
+		return err
+	}
+	for _, conversation := range ids {
+		tx.touch(kindConversation, conversation)
+	}
+	return nil
+}
 
 // upsertConversation creates a conversation the first time it is named.
 // A new generation means a new agent process: nothing queued for the old
@@ -8,6 +37,9 @@ import "database/sql"
 // requests of the old one can no longer be answered.
 func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 	id := r.ConversationID
+	if err := tx.rememberProject(u.ProjectID, u.ProjectName); err != nil {
+		return err
+	}
 	status, err := encodeJSON(u.Status)
 	if err != nil {
 		return err

@@ -19,6 +19,7 @@
         "id": {"type": "string", "minLength": 1},
         "rev": {"type": "string", "minLength": 1},
         "projectId": {"type": "string", "minLength": 1},
+        "projectName": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$"},
         "updatedAt": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Timestamp"},
         "title": {"type": "string"},
         "agent": {"type": "string", "minLength": 1},

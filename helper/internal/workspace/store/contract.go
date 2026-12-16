@@ -18,6 +18,7 @@ import (
 // ConversationUpdate is what a source or the host knows about a
 // conversation. A conversation it names for the first time is created.
 type ConversationUpdate struct {
+	ProjectName                                                         string
 	ProjectID, Title, Agent, Route, Generation, Availability, SessionID string
 	Status                                                              *harness.StatusBlock
 	// Native is the agent's own name for the conversation. It may come
@@ -224,11 +225,12 @@ func loadConversation(q querier, ctx context.Context, id string) (workspace.Item
 	var n, updated int64
 	var status, offered, superseded string
 	var answerable, held bool
-	err := q.QueryRowContext(ctx, `SELECT project, title, agent, route, generation, availability, session, status,
+	err := q.QueryRowContext(ctx, `SELECT project, COALESCE((SELECT name FROM project_name WHERE project = v.project), ''),
+		title, agent, route, generation, availability, session, status,
 		active_run, latest_message, read_through, updated_at, rev, offered, superseded_by, history, history_reason,
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'),
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state IN `+pendingRequest+`)
-		FROM conversation v WHERE id = ?`, id).Scan(&c.ProjectID, &c.Title, &c.Agent, &c.Route, &c.Generation,
+		FROM conversation v WHERE id = ?`, id).Scan(&c.ProjectID, &c.ProjectName, &c.Title, &c.Agent, &c.Route, &c.Generation,
 		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered, &superseded, &c.History, &c.HistoryReason,
 		&answerable, &held)
 	if err != nil {

@@ -38,14 +38,18 @@ var snapshotSections = []struct {
 }{
 	{kindConversation, `SELECT id FROM conversation WHERE id > ? ORDER BY id LIMIT 64`},
 	{kindDraft, `SELECT conversation FROM draft WHERE conversation > ? ORDER BY conversation LIMIT 64`},
-	{kindRun, `SELECT id FROM run WHERE id > ? AND (id IN (SELECT active_run FROM conversation)
-		OR id IN (SELECT run FROM request WHERE state IN ` + pendingRequest + `)) ORDER BY id LIMIT 64`},
+	{kindRun, `SELECT id FROM (
+		SELECT active_run AS id FROM conversation
+		UNION SELECT run FROM request WHERE state IN ` + pendingRequest + `
+		UNION SELECT (SELECT id FROM run WHERE conversation = c.id AND ended_at <> 0
+			ORDER BY ended_at DESC, started_at DESC, id DESC LIMIT 1) FROM conversation c
+	) WHERE id > ? ORDER BY id LIMIT 64`},
 	{kindRequest, `SELECT id FROM request WHERE id > ? AND state IN ` + pendingRequest + ` ORDER BY id LIMIT 64`},
 	{kindReceipt, `SELECT id FROM command WHERE id > ? AND state IN ('accepted', 'uncertain') ORDER BY id LIMIT 64`},
 	{kindMessage, ""},
 }
 
-// Snapshot returns one page of conversations, drafts, active runs, pending
+// Snapshot returns one page of conversations, drafts, active and last ended runs, pending
 // requests, outstanding receipts and recent messages. Later pages read the
 // state as it is then; the follower applies every batch after the shared
 // cursor, which brings each record up to date. A page whose cursor is no

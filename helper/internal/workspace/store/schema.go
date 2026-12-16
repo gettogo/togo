@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -188,6 +188,21 @@ CREATE TABLE split(
 const schemaV4 = `
 ALTER TABLE conversation ADD COLUMN history TEXT NOT NULL DEFAULT '';
 ALTER TABLE conversation ADD COLUMN history_reason TEXT NOT NULL DEFAULT '';
+`
+
+// Version 5 keeps how an answered request ended, as far as the agent's
+// record or an acknowledgement says: the decision and the choice taken.
+const schemaV5 = `
+ALTER TABLE request ADD COLUMN decision TEXT NOT NULL DEFAULT '';
+ALTER TABLE request ADD COLUMN choice TEXT NOT NULL DEFAULT '';
+`
+
+// The project key already identifies one directory on one host. Store
+// only the display name. A snapshot needs one indexed lookup per chat.
+const schemaV6 = `
+CREATE TABLE project_name(project TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
+CREATE INDEX last_ended ON run(conversation, ended_at DESC, started_at DESC, id DESC)
+    WHERE ended_at <> 0;
 `
 
 // schemaVersionOf reads the version without the pragmas Open sets, because
