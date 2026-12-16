@@ -25,7 +25,8 @@ type Published struct {
 	// Conversation is the agent's own id for the conversation the chat
 	// shows: the one the mappers name (harness.StateConversation), else the
 	// agent's session id, else empty. Named tells the two apart: true only
-	// when a mapper named the conversation itself.
+	// when a mapper named the conversation itself. Claude Code's
+	// SessionStart can name it before the transcript exists.
 	Conversation string
 	Named        bool
 	// Generation counts the times the chat started over in this engine,
@@ -80,7 +81,8 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	st, _ := s.mapperStateLocked()
 	conv, named := st[StateConversation], true
 	if conv == "" {
-		conv, named = st["harness_session"], false
+		conv = st["harness_session"]
+		named = s.claudePathLocked(conv) != ""
 	}
 	var native map[string]string
 	for agentID, phoneID := range s.phoneAlias {
@@ -153,7 +155,8 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 	st, _ := s.mapperStateLocked()
 	w := Waiting{Session: s.id, Conversation: st[StateConversation], Named: true, Generation: s.convGen}
 	if w.Conversation == "" {
-		w.Conversation, w.Named = st["harness_session"], false
+		w.Conversation = st["harness_session"]
+		w.Named = s.claudePathLocked(w.Conversation) != ""
 	}
 	for id, q := range s.needs.open {
 		it, ok := s.e.log.Get(s.id, id)

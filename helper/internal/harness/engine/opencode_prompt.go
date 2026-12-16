@@ -80,6 +80,13 @@ func openCodeSeparator(screen, text string) bool {
 }
 
 func (s *sess) promptLine(ctx context.Context, want string) bool {
+	if s.claudeCode() {
+		body, ok := s.claudeLine(ctx)
+		if !ok || want == "" {
+			return ok && body == ""
+		}
+		return claudeDraftMatches(body, want)
+	}
 	if !s.openCode2() {
 		return s.piLine(ctx, want)
 	}
