@@ -2,6 +2,8 @@ package terminal
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -113,5 +115,40 @@ func TestEngineChatWithTheWorkspace(t *testing.T) {
 	b, err := r.term.Bind(context.Background(), conv)
 	if err != nil || b.Complete {
 		t.Fatalf("left conversation's binding %+v %v", b, err)
+	}
+}
+
+// An agent that exits mid-turn ends that turn in the record too: the
+// engine closes it itself, since the agent wrote no end.
+func TestExitMidTurnEndsTheRun(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{})
+	defer r.close()
+	l, er := piRig(t, r.term)
+	support.SettleUntil(er, 2)
+	f, err := os.OpenFile(l.Mains[len(l.Mains)-1], os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	fmt.Fprintf(f, `{"type":"message","id":"open0001","parentId":null,"timestamp":%q,"message":{"role":"user","content":"Go on","timestamp":%d}}`+"\n",
+		at.Format(time.RFC3339Nano), at.UnixMilli())
+	f.Close()
+	running := func() string {
+		r.flush()
+		for _, c := range read(t, r.st).convs {
+			return c.ActiveRunID
+		}
+		return ""
+	}
+	for deadline := time.Now().Add(10 * time.Second); running() == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	if running() == "" {
+		t.Fatal("the open turn never ran in the record")
+	}
+	er.Exit()
+	for deadline := time.Now().Add(10 * time.Second); running() != "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	if running() != "" {
+		t.Fatal("the turn the exit ended still runs in the record")
 	}
 }

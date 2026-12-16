@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
-	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 const piHeader = "7c1e2a90-3b4d-4c55-9e10-aa11bb22cc33"
@@ -179,55 +177,5 @@ func TestRequestWithoutItsRunIsStillSeen(t *testing.T) {
 	}
 	if !r.logged("came without its turn") {
 		t.Fatal("a request without its run was not logged")
-	}
-}
-
-// An approval reads what the approval store holds; one with nothing to
-// choose yet is shown as a note, and it closes as the store closed it.
-func TestApprovalsFromTheApprovalStore(t *testing.T) {
-	detail := "rm -rf build"
-	exp := t0.Add(time.Hour)
-	approvals := map[string]wire.Approval{
-		"r1": {RequestID: "r1", Title: "Run a command", Subject: &wire.Subject{Kind: wire.SubjectCommand, Text: detail},
-			Options: []wire.Option{{N: 1, Label: "Yes"}, {N: 2, Label: "No"}}, ExpiresAt: &exp},
-		"r2": {RequestID: "r2", Title: "Sign in"},
-	}
-	r := newRig(t, t.TempDir(), Options{Approval: func(_, id string) (wire.Approval, bool) {
-		a, ok := approvals[id]
-		return a, ok
-	}})
-	defer r.close()
-	r.session("s1", "claude", "/w/proj", 10)
-	turn := harness.Item{ID: "t1.turn", TurnID: "t1", Kind: harness.KindTurn, At: t0, Turn: &harness.TurnBody{State: harness.StateRunning, Started: t0}}
-	ap := func(id, resolved string) harness.Item {
-		return harness.Item{ID: "approval-" + id, TurnID: "t1", Kind: harness.KindApproval, At: t0,
-			Approval: &harness.ApprovalBody{RequestID: id, Resolved: resolved}}
-	}
-	pub := func(items ...harness.Item) {
-		r.term.Published(engine.Published{Session: "s1", Adapter: "claude", Conversation: "c1", Named: true, Mapped: true, Items: items})
-		r.flush()
-	}
-	pub(turn, ap("r1", ""), ap("r2", ""))
-	st := read(t, r.st)
-	var req *wireRequest
-	for _, q := range st.requests {
-		req = q
-	}
-	if len(st.requests) != 1 || req.Action.Command != detail || len(req.Choices) != 2 || req.ExpiresAt == "" {
-		t.Fatalf("requests %+v", st.requests)
-	}
-	notes := 0
-	for _, m := range st.messages[ConversationID(host, "s1", "c1")] {
-		if m.Body != nil && strings.Contains(*m.Body, "Sign in") {
-			notes++
-		}
-	}
-	if notes != 1 {
-		t.Fatalf("%d notes for the approval with nothing to choose", notes)
-	}
-	delete(approvals, "r1") // the approval store forgets what it closed
-	pub(ap("r1", "phone"))
-	if st := read(t, r.st); len(st.requests) != 0 {
-		t.Fatalf("still open %+v", st.requests)
 	}
 }

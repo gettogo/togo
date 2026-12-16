@@ -30,8 +30,10 @@ type conv struct {
 	pending map[string]store.SourceMessage
 	runs    map[string]*runEntry
 	reqs    map[string]*reqEntry
-	// unanswerable says, by request, why a person cannot answer it here.
+	// unanswerable says, by request, why a person cannot answer it here;
+	// missing when an open request was first found no longer waited on.
 	unanswerable map[string]string
+	missing      map[string]time.Time
 	dropped      int
 
 	// The source the readings come from: the engine's chat for this
@@ -66,7 +68,7 @@ const keepRuns = 256
 func newConv(id, session, native, feed string) *conv {
 	return &conv{id: id, session: session, native: native, feed: feed, identity: native + "#0",
 		pending: map[string]store.SourceMessage{}, runs: map[string]*runEntry{}, reqs: map[string]*reqEntry{},
-		unanswerable: map[string]string{}, availability: "online"}
+		unanswerable: map[string]string{}, missing: map[string]time.Time{}, availability: "online"}
 }
 
 // approvalLookup returns what the approval store holds for a request.
@@ -147,6 +149,9 @@ func (c *conv) setRun(u store.RunUpdate) {
 		c.runs[u.Native] = e
 	}
 	e.u, e.dirty, e.forRequest = u, true, ""
+	if !u.EndedAt.IsZero() {
+		c.runEnded(u.Native)
+	}
 }
 
 // setRequest records a request and makes sure the run it belongs to goes
@@ -219,19 +224,12 @@ func (c *conv) dropOldest(logf func(string, ...any)) {
 	}
 }
 
-// closeOpen cancels the requests still open, for a conversation the
-// terminal no longer shows: nothing typed now could answer them.
+// closeOpen closes the requests still open, for a conversation the
+// terminal no longer shows: nothing typed now could answer them. They are
+// closed where a person sees it, never dropped.
 func (c *conv) closeOpen() {
-	for _, e := range c.reqs {
-		if e.closed {
-			continue
-		}
-		closed := e.open
-		closed.State = "cancelled"
-		e.updates, e.closed, e.dirty = []store.RequestUpdate{e.open, closed}, true, true
-		if r := c.runs[e.open.RunNative]; r != nil && r.forRequest != "" && r.u.EndedAt.IsZero() {
-			r.u.Phase, r.u.EndedAt, r.dirty = "stopped", r.u.StartedAt, true
-		}
+	for id := range c.reqs {
+		c.closeRequest(id, "cancelled")
 	}
 }
 

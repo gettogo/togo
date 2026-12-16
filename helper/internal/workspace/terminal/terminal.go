@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"sync"
 	"time"
 
@@ -40,7 +41,13 @@ type Options struct {
 	Incarnation func(ctx context.Context, session string) (Incarnation, error)
 	// Approval is what the approval store holds for a request.
 	Approval func(session, requestID string) (wire.Approval, bool)
-	Logf     func(format string, args ...any)
+	// Waiting is what a session waits on a person for now, as the engine
+	// and the approval store know it; false when that cannot be told.
+	Waiting func(session string) (engine.Waiting, bool)
+	// Tick is how often every session's waiting set is read again
+	// without an event asking for it.
+	Tick time.Duration
+	Logf func(format string, args ...any)
 	// Page bounds the entries one reading writes; MaxPending the entries
 	// of one conversation waiting to be written; MaxInbox the items
 	// published and not yet taken in.
@@ -58,9 +65,12 @@ type Terminal struct {
 	opt  Options
 	feed string
 
-	mu       sync.Mutex
-	inbox    []event
-	inboxN   int
+	mu     sync.Mutex
+	inbox  []event
+	inboxN int
+	// lost counts, by session, entries not taken in because the worker
+	// was too far behind; the worker logs them, never the publisher.
+	lost     map[string]int
 	st       Store
 	wake     chan struct{}
 	calls    chan func()
@@ -73,6 +83,8 @@ type Terminal struct {
 	// counts the sources begun again after a lost answer.
 	turns    uint64
 	restarts int
+	// wait is when the worker should look again without being woken.
+	wait time.Duration
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -82,6 +94,10 @@ type event struct {
 	pub     *engine.Published
 	session *session.Session
 	removed string
+	// approvals: the approval store changed a request of approvalSession,
+	// or of an unnamed session when empty.
+	approvals       bool
+	approvalSession string
 }
 
 // New starts a Terminal. It takes what the engine publishes from now on
@@ -105,6 +121,9 @@ func New(opt Options) *Terminal {
 	if opt.Retry <= 0 {
 		opt.Retry = 2 * time.Second
 	}
+	if opt.Tick <= 0 {
+		opt.Tick = 30 * time.Second
+	}
 	b := make([]byte, 6)
 	rand.Read(b)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -122,22 +141,34 @@ var _ engine.Observer = (*Terminal)(nil)
 // The engine's own notes are left out: they are not the agent's, and
 // their ids would not be the same after a restart.
 func (t *Terminal) Published(p engine.Published) {
-	if !p.Mapped && p.Status == nil {
-		return
-	}
-	if !p.Mapped {
+	switch {
+	case p.Approvals:
+		// The approval store's own items: each a request with an id of
+		// its own. Anything else in the batch is the engine's.
+		var kept []harness.Item
+		for _, it := range p.Items {
+			if it.Kind == harness.KindApproval {
+				kept = append(kept, it)
+			}
+		}
+		p.Items, p.Status = kept, nil
+	case !p.Mapped:
 		p.Items = nil
 	}
-	items, err := copyItems(p.Items)
-	if err != nil {
-		t.opt.Logf("terminal: %s: a batch could not be copied", p.Session)
+	if len(p.Items) == 0 && p.Status == nil {
 		return
 	}
-	p.Items = items
-	if p.Status != nil {
-		st := *p.Status
-		p.Status = &st
+	var err error
+	if p.Items, err = copyItems(p.Items); err == nil {
+		p.Status, err = copyStatus(p.Status)
 	}
+	if err != nil {
+		t.mu.Lock()
+		t.countLost(p.Session, len(p.Items))
+		t.mu.Unlock()
+		return
+	}
+	p.Native = maps.Clone(p.Native)
 	t.mu.Lock()
 	if t.stopping {
 		t.mu.Unlock()
@@ -145,20 +176,56 @@ func (t *Terminal) Published(p engine.Published) {
 	}
 	if t.inboxN+len(p.Items) > t.opt.MaxInbox {
 		// Only what asks for a person is kept when the worker is this far
-		// behind; the loss of the rest is logged.
+		// behind; the worker logs the loss.
 		kept := p.Items[:0]
 		for _, it := range p.Items {
 			if it.Kind == harness.KindApproval || it.Kind == harness.KindQuestion || it.Kind == harness.KindTurn {
 				kept = append(kept, it)
 			}
 		}
-		t.opt.Logf("terminal: %s: %d entries were not taken in; the workspace is behind", p.Session, len(p.Items)-len(kept))
+		t.countLost(p.Session, len(p.Items)-len(kept))
 		p.Items = kept
 	}
 	t.inbox = append(t.inbox, event{pub: &p})
 	t.inboxN += len(p.Items)
 	t.mu.Unlock()
 	t.poke()
+}
+
+// countLost notes entries not taken in. Callers hold t.mu.
+func (t *Terminal) countLost(session string, n int) {
+	if n <= 0 {
+		return
+	}
+	if t.lost == nil {
+		t.lost = map[string]int{}
+	}
+	t.lost[session] += n
+}
+
+// logLost logs what was not taken in, from the worker. Worker only.
+func (t *Terminal) logLost() {
+	t.mu.Lock()
+	lost := t.lost
+	t.lost = nil
+	t.mu.Unlock()
+	for session, n := range lost {
+		t.opt.Logf("terminal: %s: %d entries were not taken in; the workspace is behind", session, n)
+	}
+}
+
+// copyStatus copies a status block deeply, as copyItems does items.
+func copyStatus(st *harness.StatusBlock) (*harness.StatusBlock, error) {
+	if st == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return nil, err
+	}
+	var out harness.StatusBlock
+	err = json.Unmarshal(b, &out)
+	return &out, err
 }
 
 // copyItems copies items deeply: the engine may change what they point to
@@ -190,7 +257,7 @@ func (t *Terminal) SessionRemoved(id string) {
 
 // Observe takes the hub's events about sessions.
 func (t *Terminal) Observe(ev wire.Event) {
-	if ev.SessionID == nil {
+	if t.observeApprovals(ev) || ev.SessionID == nil {
 		return
 	}
 	switch ev.Kind {
@@ -203,6 +270,20 @@ func (t *Terminal) Observe(ev wire.Event) {
 	case wire.EventSessionRemoved:
 		t.SessionRemoved(*ev.SessionID)
 	}
+}
+
+// observeApprovals takes the approval store's opens, renewals and closes:
+// each may change what a session waits on.
+func (t *Terminal) observeApprovals(ev wire.Event) bool {
+	if ev.Kind != wire.EventApprovalOpen && ev.Kind != wire.EventApprovalClosed {
+		return false
+	}
+	session := ""
+	if ev.SessionID != nil {
+		session = *ev.SessionID
+	}
+	t.push(event{approvals: true, approvalSession: session})
+	return true
 }
 
 func (t *Terminal) push(ev event) {

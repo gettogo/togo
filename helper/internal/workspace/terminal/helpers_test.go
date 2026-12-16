@@ -354,5 +354,3 @@ func hooks(t testing.TB, dialect, path string) []harness.Record {
 	}
 	return out
 }
-
-type wireRequest = workspace.Request

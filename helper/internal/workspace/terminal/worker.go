@@ -22,6 +22,13 @@ type sessionState struct {
 	current string // the conversation the terminal shows
 	gen     uint64 // the engine's count of start-overs for it
 	ended   bool
+	// removed is final: a session removed from Togo takes nothing more.
+	removed bool
+	// dirty: something may have changed what the session waits on;
+	// unknown: the last read could not tell.
+	dirty, unknown bool
+	// restoring: the engine was reading the session's past again.
+	restoring bool
 	// unnamed holds what was published before the agent named its
 	// conversation: it belongs to the first one it names.
 	unnamed      []engine.Published
@@ -33,6 +40,8 @@ func (t *Terminal) run(ctx context.Context) {
 	defer close(t.done)
 	retry := time.NewTimer(time.Hour)
 	retry.Stop()
+	tick := time.NewTicker(t.opt.Tick)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -42,10 +51,24 @@ func (t *Terminal) run(ctx context.Context) {
 			continue
 		case <-t.wake:
 		case <-retry.C:
+		case <-tick.C:
+			// A safety net: what every session waits on is read again,
+			// whether or not an event said it changed.
+			for _, s := range t.sessions {
+				s.dirty = true
+			}
 		}
+		t.wait = 0
 		if wait := t.step(ctx); wait > 0 {
 			retry.Reset(wait)
 		}
+	}
+}
+
+// soon asks the worker to look again within d. Worker only.
+func (t *Terminal) soon(d time.Duration) {
+	if d > 0 && (t.wait == 0 || d < t.wait) {
+		t.wait = d
 	}
 }
 
@@ -71,6 +94,9 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		return 0
 	}
 	host := st.HostID()
+	// What sessions wait on is read once a step and again only after new
+	// events, not for every page a long import writes.
+	read := true
 	for ctx.Err() == nil {
 		t.mu.Lock()
 		evs := t.inbox
@@ -79,10 +105,19 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		for _, ev := range evs {
 			t.handle(ctx, host, ev)
 		}
-		wait := t.adoptUnnamed(ctx, host)
+		t.logLost()
+		t.soon(t.adoptUnnamed(ctx, host))
+		if read || len(evs) > 0 {
+			for _, s := range t.sessions {
+				if s.dirty {
+					t.reconcile(ctx, host, s)
+				}
+			}
+			read = false
+		}
 		c := t.next()
 		if c == nil {
-			return wait
+			return t.wait
 		}
 		if err := t.write(ctx, st, host, c); err != nil {
 			return t.opt.Retry
@@ -104,12 +139,24 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 	case ev.session != nil:
 		t.sessionChanged(ctx, *ev.session)
 	case ev.removed != "":
+		s := t.sessionFor(ev.removed)
+		s.removed, s.unnamed = true, nil
 		for _, c := range t.convs {
-			if c.session == ev.removed && c.availability != "ended" {
-				c.availability, c.dirty = "ended", true
+			if c.session == ev.removed {
+				c.closeOpen()
+				if c.availability != "ended" {
+					c.availability, c.dirty = "ended", true
+				}
 			}
 		}
-		delete(t.sessions, ev.removed)
+	case ev.approvals:
+		// The approval store opened, renewed or closed something; a close
+		// may not name its session.
+		for _, s := range t.sessions {
+			if ev.approvalSession == "" || ev.approvalSession == s.id {
+				s.dirty = true
+			}
+		}
 	}
 }
 
@@ -124,14 +171,25 @@ func (t *Terminal) sessionFor(id string) *sessionState {
 
 func (t *Terminal) published(ctx context.Context, host string, p engine.Published) {
 	s := t.sessionFor(p.Session)
-	s.agent = p.Adapter
+	if s.removed {
+		return
+	}
+	s.agent, s.dirty = p.Adapter, true
+	if (p.Restoring && !s.restoring) || (s.current != "" && p.Generation != s.gen) {
+		// The engine started the session's run again: it may be another
+		// process.
+		t.reidentify(ctx, s)
+	}
+	s.restoring = p.Restoring
 	if p.Conversation == "" {
 		if c := t.convs[s.current]; c != nil && s.gen == p.Generation {
 			c.apply(p, t.opt.Approval, t.opt.MaxPending, t.opt.Logf)
 			return
 		}
-		if s.unnamedGen != p.Generation {
-			s.unnamed = nil
+		if len(s.unnamed) > 0 && s.unnamedGen != p.Generation {
+			// The chat started over before the agent named the last
+			// conversation: what it showed goes to the session's own.
+			t.adopt(ctx, host, s)
 		}
 		if len(s.unnamed) == 0 {
 			s.unnamedSince = time.Now()
@@ -165,13 +223,19 @@ func (t *Terminal) adoptUnnamed(ctx context.Context, host string) time.Duration 
 			}
 			continue
 		}
-		c := t.moveTo(ctx, host, s, "", false, s.unnamedGen)
-		for _, u := range s.unnamed {
-			c.apply(u, t.opt.Approval, t.opt.MaxPending, t.opt.Logf)
-		}
-		s.unnamed = nil
+		t.adopt(ctx, host, s)
 	}
 	return wait
+}
+
+// adopt gives what was published before the agent named a conversation to
+// the session's own conversation.
+func (t *Terminal) adopt(ctx context.Context, host string, s *sessionState) {
+	c := t.moveTo(ctx, host, s, "", false, s.unnamedGen)
+	for _, u := range s.unnamed {
+		c.apply(u, t.opt.Approval, t.opt.MaxPending, t.opt.Logf)
+	}
+	s.unnamed = nil
 }
 
 // moveTo makes native the conversation the session's terminal shows. The
@@ -240,18 +304,19 @@ func (t *Terminal) identify(ctx context.Context, s *sessionState) {
 }
 
 // sessionChanged follows the hub: a renamed session renames its
-// conversation, an agent that ended ends it, and an agent that runs again
-// is a new process, so a new generation.
+// conversation and an agent that ended ends it. Whatever the hub says, the
+// pane's process is looked up again: a relaunch respawns the pane without
+// saying the agent ended.
 func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	s := t.sessionFor(info.ID)
-	s.info, s.known = info, true
-	ended := info.Status == "ended" || info.Status == "failed"
-	was := s.inc
-	if !ended && (s.ended || !s.inc.Known()) {
-		s.inc = Incarnation{}
-		t.identify(ctx, s)
+	if s.removed {
+		return
 	}
-	s.ended = ended
+	s.info, s.known, s.dirty = info, true, true
+	s.ended = info.Status == "ended" || info.Status == "failed"
+	if !s.ended {
+		t.reidentify(ctx, s)
+	}
 	c := t.convs[s.current]
 	if c == nil {
 		return
@@ -260,19 +325,29 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 		c.title, c.cwd, c.dirty = info.Name, info.Cwd, true
 	}
 	want := "online"
-	if ended {
+	if s.ended {
 		want = "ended"
 	}
 	if c.availability != want {
 		c.availability, c.dirty = want, true
 	}
-	if s.inc != was && s.inc.Known() {
-		if g := generation(s.id, s.inc); g != c.gen {
-			// The store ends the old process's runs and requests; what
-			// this one does comes from its own records.
-			c.gen, c.inc, c.dirty = g, s.inc, true
-			c.runs, c.reqs = map[string]*runEntry{}, map[string]*reqEntry{}
-		}
+}
+
+// reidentify looks the pane's process up again. Another process is a new
+// generation: the store ends the old one's runs and requests, and what
+// this one does comes from its own records.
+func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
+	t.identify(ctx, s)
+	c := t.convs[s.current]
+	if c == nil || !s.inc.Known() || s.inc == c.inc {
+		return
+	}
+	if g := generation(s.id, s.inc); g != c.gen {
+		c.gen, c.inc, c.dirty = g, s.inc, true
+		c.runs, c.reqs = map[string]*runEntry{}, map[string]*reqEntry{}
+		s.dirty = true
+	} else {
+		c.inc = s.inc
 	}
 }
 

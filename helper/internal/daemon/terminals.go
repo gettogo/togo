@@ -38,7 +38,8 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 			}
 			return wire.Approval{}, false
 		},
-		Logf: c.logf,
+		Waiting: c.Harness.Waiting,
+		Logf:    c.logf,
 	})
 	c.Harness.SetObserver(t)
 	c.Hub.OnEvent(t.Observe)

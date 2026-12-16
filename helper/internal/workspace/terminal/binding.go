@@ -27,9 +27,12 @@ type Binding struct {
 	Native, Identity string
 	Incarnation      Incarnation
 	// ActiveRun is the native id of the run going on, "" when none;
-	// OpenRequests the native ids of the requests waiting for an answer.
+	// OpenRequests the native ids of the requests waiting for an answer,
+	// the same the store holds open. Unsure is set when the last read of
+	// what the session waits on failed: they stay open, unanswerable.
 	ActiveRun    string
 	OpenRequests []string
+	Unsure       bool
 	// Feed and Source name the store's source for the conversation, and
 	// Read how far it was written. Pending counts entries the engine
 	// published and the store does not hold yet.
@@ -59,6 +62,10 @@ const (
 	// before it and read after it, so no mark is offered.
 	reasonEnd = "the agent's own file or stream is read without its end being known, so a claim could not be marked at it"
 )
+
+// unsure is why a request cannot be answered while what the session
+// waits on cannot be read.
+const unsure = "what the agent waits on cannot be read right now"
 
 // Bind returns the binding of a conversation as this process sees it.
 func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, error) {
@@ -126,8 +133,15 @@ func (t *Terminal) bindingOf(c *conv) Binding {
 	for n, why := range c.unanswerable {
 		b.Unanswerable[n] = why
 	}
-	if s := t.sessions[c.session]; s != nil && !c.inc.Known() {
+	s := t.sessions[c.session]
+	if s != nil && !c.inc.Known() {
 		b.Reason = s.incErr
+	}
+	if s != nil && s.unknown {
+		b.Unsure = true
+		for _, n := range b.OpenRequests {
+			b.Unanswerable[n] = unsure
+		}
 	}
 	return b
 }
@@ -193,6 +207,8 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 	switch {
 	case block != "":
 		out["answer"] = Action{Reason: block}
+	case b.Unsure:
+		out["answer"] = Action{Reason: unsure}
 	default:
 		okA, _ := has(harness.CapNeedsApprovals)
 		okQ, _ := has(harness.CapNeedsQuestions)
