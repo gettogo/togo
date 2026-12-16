@@ -104,6 +104,11 @@ func (e *Engine) Act(ctx context.Context, req harness.ActionRequest) (harness.Ac
 		return e.terminalAct(ctx, s, req)
 	}
 	if req.Action == harness.ActionStop && req.Target != "" {
+		if route := s.piRoute(); route != nil {
+			if result, handled, err := route.Stop(ctx, req.Target); handled {
+				return result, err
+			}
+		}
 		// Stop on a queued prompt cancels it before it is typed.
 		if queued, sent := e.dropQueued(s, req.Target); queued {
 			return harness.ActionResult{Result: harness.ResultApplied}, nil

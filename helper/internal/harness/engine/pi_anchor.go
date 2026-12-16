@@ -1,0 +1,142 @@
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/procs"
+	"github.com/gettogo/togo/helper/internal/harness/source"
+	"github.com/gettogo/togo/helper/internal/harness/spec"
+)
+
+// PiProcess is the live binding. LaunchFile is supplied only by the
+// new-session integration, never by a client or a folder recency guess.
+type PiProcess struct {
+	PID                int
+	Started            time.Time
+	Native, LaunchFile string
+}
+
+func (p PiProcess) live(ctx context.Context, env harness.Env) bool {
+	if p.PID <= 0 || p.Started.IsZero() || env.Procs == nil || !slices.Contains(env.Procs.Tree(ctx), p.PID) {
+		return false
+	}
+	at, err := procs.Started(p.PID)
+	return err == nil && at.Equal(p.Started)
+}
+
+type piSource struct {
+	env                 harness.Env
+	path, conv, pattern string
+}
+
+func (s *sess) piSource() (piSource, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.feeds["session"]
+	var file spec.File
+	if s.ctx.Err() != nil || !s.gateOK || s.ad == nil || s.ad.origin != "built-in" || s.ad.Adapter.Adapter != "pi" || r == nil ||
+		json.Unmarshal([]byte(r.rendered), &file) != nil || !file.Exclusive || file.Glob == "" {
+		return piSource{}, source.ErrNoEnd
+	}
+	return piSource{s.env, r.mapped.path, s.conv, source.Expand(file.Glob, s.env.Vars[source.VarHome])}, nil
+}
+
+func (t *PiTarget) anchor(ctx context.Context, p PiProcess) (source.PiAnchor, error) {
+	return boundedProbe(ctx, func(ctx context.Context) (source.PiAnchor, error) {
+		v, err := t.s.piSource()
+		if err != nil || !p.live(ctx, v.env) || v.conv != p.Native {
+			return source.PiAnchor{}, source.ErrNoEnd
+		}
+		if v.conv != "" {
+			m, err := t.s.e.SourceEnd(ctx, t.s.id)
+			if err != nil || m.Conversation != p.Native || m.Empty {
+				return source.PiAnchor{}, source.ErrNoEnd
+			}
+			return source.AnchorPi(v.env, v.path, m)
+		}
+		if v.path != "" {
+			return source.PiAnchor{}, source.ErrNoEnd
+		}
+		if p.LaunchFile != "" {
+			if ok, _ := filepath.Match(v.pattern, p.LaunchFile); !ok {
+				return source.PiAnchor{}, source.ErrNoEnd
+			}
+			m, err := new(source.FileHistory).TranscriptEnd(v.env, p.LaunchFile, harness.FileRead{})
+			if err != nil || m.MissingAt.IsZero() {
+				return source.PiAnchor{}, source.ErrNoEnd
+			}
+			m.Feed = "session"
+			return source.AnchorPi(v.env, p.LaunchFile, m)
+		}
+		// No known path. Require positive process attribution after the
+		// mark. Two Pis can start in the same folder at the same time.
+		paths, err := filepath.Glob(v.pattern)
+		if err != nil || len(paths) > source.MaxGlobFiles {
+			return source.PiAnchor{}, source.ErrNoEnd
+		}
+		if len(paths) > 0 {
+			held, err := v.env.Procs.Holders(ctx, paths)
+			if err != nil {
+				return source.PiAnchor{}, source.ErrNoEnd
+			}
+			for _, pids := range held {
+				if slices.Contains(pids, p.PID) {
+					return source.PiAnchor{}, source.ErrNoEnd
+				}
+			}
+		}
+		now := time.Now().UTC()
+		key := sha256.Sum256(fmt.Appendf(nil, "%s/%d/%d", v.env.SessionID, p.PID, p.Started.UnixNano()))
+		return source.PiAnchor{End: source.End{Identity: fmt.Sprintf("process-%x", key), Feed: "session", Empty: true, MissingAt: now}}, nil
+	})
+}
+
+// Intake performs no terminal I/O. It may run after releasing the pane.
+func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, text string) (source.PiIntake, error) {
+	return boundedProbe(ctx, func(ctx context.Context) (source.PiIntake, error) {
+		v, err := t.s.piSource()
+		if err != nil || !t.Current() || !p.live(ctx, v.env) || p.Native != a.Conversation {
+			return source.PiIntake{}, source.ErrNoEnd
+		}
+		if p.Native != "" && p.Native != v.conv {
+			return source.PiIntake{}, source.ErrNoEnd
+		}
+		path := v.path
+		if path == "" && v.conv == "" {
+			path = p.LaunchFile
+		}
+		if path == "" {
+			return source.PiIntake{}, source.ErrNoEnd
+		}
+		if a.FileKey == "" {
+			held, err := v.env.Procs.Holders(ctx, []string{path})
+			if err != nil || !slices.Equal(held[path], []int{p.PID}) {
+				return source.PiIntake{}, source.ErrNoEnd
+			}
+		}
+		end, err := new(source.FileHistory).TranscriptEnd(v.env, path, harness.FileRead{})
+		if err != nil {
+			return source.PiIntake{}, source.ErrNoEnd
+		}
+		end.Feed, end.Conversation = "session", v.conv
+		if p.Native != "" {
+			end, err = t.s.e.SourceEnd(ctx, t.s.id)
+			if err != nil {
+				return source.PiIntake{}, err
+			}
+		}
+		got, err := a.Intake(v.env, path, end, text)
+		after, check := t.s.piSource()
+		if err != nil || check != nil || !t.Current() || !p.live(ctx, v.env) || after.path != v.path || after.conv != v.conv {
+			return source.PiIntake{}, source.ErrNoEnd
+		}
+		return got, nil
+	})
+}
