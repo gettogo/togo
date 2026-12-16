@@ -66,9 +66,9 @@ func TestASnapshotSpansPagesThatShareACursor(t *testing.T) {
 		t.Fatalf("%d messages, want the 20 most recent", messages)
 	}
 	send(t, s, "late", "after the snapshot")
-	events := must[[]Event](t)(s.Follow(ctx, FollowRequest{After: cursor}))
-	if len(events) != 1 || events[0].Previous != cursor {
-		t.Fatalf("follow after the snapshot: %+v", events)
+	ev := must[*Event](t)(s.Follow(ctx, FollowRequest{After: cursor}))
+	if ev == nil || ev.Previous != cursor {
+		t.Fatalf("follow after the snapshot: %+v", ev)
 	}
 }
 

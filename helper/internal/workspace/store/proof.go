@@ -1,14 +1,13 @@
 package store
 
 import (
-	"database/sql"
 	"strconv"
 )
 
-// proofKey names one observation in one source. Each counts once: the
-// effect table holds it under a unique index.
+// proofKey names one observation in one source of one conversation. Each
+// counts once: the effect table holds it under a unique index.
 func proofKey(r Reading, position int64) string {
-	return r.Feed + "\x00" + r.Identity + "\x00" + strconv.FormatInt(position, 10)
+	return r.ConversationID + "\x00" + r.Feed + "\x00" + r.Identity + "\x00" + strconv.FormatInt(position, 10)
 }
 
 func (tx *wtx) proofUsed(key string) (bool, error) {
@@ -28,13 +27,22 @@ func (tx *wtx) candidates(r Reading, generation string, position int64, where st
 
 // proveInput settles the one prompt, or the one reply to a question, that
 // this evidence fits. Evidence that fits two sends settles neither, because
-// one line in a transcript cannot say which of two identical attempts it was.
+// one line in a transcript cannot say which of two identical attempts it
+// was. A reply must name its run, request and choice, and the request must
+// still be held by that answer: requests are recorded before evidence, so a
+// closure with another choice in the same reading has already released it.
 func (tx *wtx) proveInput(r Reading, generation string, ev Evidence) error {
 	key := proofKey(r, ev.Position)
 	if used, err := tx.proofUsed(key); err != nil || used {
 		return err
 	}
-	ids, err := tx.candidates(r, generation, ev.Position, `kind IN ('prompt', 'answer') AND correlation = ?`, ev.Correlation)
+	var ids []string
+	var err error
+	if ev.RequestNative == "" {
+		ids, err = tx.candidates(r, generation, ev.Position, `kind = 'prompt' AND correlation = ?`, ev.Correlation)
+	} else {
+		ids, err = tx.replyCandidates(r, generation, ev)
+	}
 	if err != nil || len(ids) != 1 {
 		return err
 	}
@@ -42,7 +50,7 @@ func (tx *wtx) proveInput(r Reading, generation string, ev Evidence) error {
 	if err != nil {
 		return err
 	}
-	if ev.MessageKey != "" {
+	if ev.MessageKey != "" && e.Kind == kindPrompt {
 		var taken bool
 		if err := tx.row(`SELECT EXISTS(SELECT 1 FROM message WHERE conversation = ? AND source_key = ?)`,
 			r.ConversationID, ev.MessageKey).Scan(&taken); err != nil {
@@ -56,18 +64,52 @@ func (tx *wtx) proveInput(r Reading, generation string, ev Evidence) error {
 			}
 		}
 	}
-	return tx.applyEffect(e, key)
+	return tx.applyEffect(e, key, "")
+}
+
+func (tx *wtx) replyCandidates(r Reading, generation string, ev Evidence) ([]string, error) {
+	request, err := tx.requestByNative(r.ConversationID, generation, ev.RunNative, ev.RequestNative)
+	if err == ErrNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ids, err := tx.candidates(r, generation, ev.Position, `kind = 'answer' AND request = ? AND correlation = ?`, request, ev.Correlation)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range ids {
+		e, err := tx.effect(id)
+		if err != nil {
+			return nil, err
+		}
+		p, err := decodePayload(e.Payload)
+		if err != nil {
+			return nil, err
+		}
+		var held bool
+		if err := tx.row(`SELECT EXISTS(SELECT 1 FROM request WHERE id = ? AND command = ? AND state IN ('claimed', 'uncertain'))`,
+			request, e.Command).Scan(&held); err != nil {
+			return nil, err
+		}
+		if held && p.ChoiceID == ev.ChoiceID {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 // applyEffect records proof. The message it sent is complete and the
 // request it answered is answered, in the same commit. A second attempt
 // nobody has claimed is withdrawn; one that may already have been typed is
 // flagged as a possible duplicate and waits for its own evidence.
-func (tx *wtx) applyEffect(e effectRow, key string) error {
+func (tx *wtx) applyEffect(e effectRow, key, reason string) error {
 	if _, err := tx.exec(`UPDATE effect SET state = 'applied', proof = ?, hold = '', blocking = '', rev = rev + 1 WHERE id = ?`, key, e.ID); err != nil {
 		return err
 	}
-	if err := tx.setCommand(e.Command, stateApplied, ""); err != nil {
+	if err := tx.setCommand(e.Command, stateApplied, reason); err != nil {
 		return err
 	}
 	switch e.Kind {
@@ -107,138 +149,56 @@ func (tx *wtx) applyEffect(e effectRow, key string) error {
 	return nil
 }
 
-// upsertRequest opens or closes a request named by its run. A closure that
-// carries a choice is the evidence for an answer: it settles the one answer
-// to this request with that same choice, claimed in this source before the
-// closure was read. Any answer still queued is withdrawn.
-func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) error {
-	run, err := tx.runID(r.ConversationID, u.RunNative)
+// settleStops runs when a run ends. A stop sent to it has done what it
+// asked: the run no longer runs. If the run ended some other way the stop
+// is still settled, with that said, so it never blocks the conversation.
+// A stop not yet sent is withdrawn.
+func (tx *wtx) settleStops(run, phase string) error {
+	reason := ""
+	if phase != "stopped" {
+		reason = reasonRunEnded
+	}
+	ids, err := tx.effectIDs(`kind = 'stop' AND run = ? AND state IN ('claimed', 'uncertain')`, run)
 	if err != nil {
 		return err
 	}
-	var id, state string
-	err = tx.row(`SELECT id, state FROM request WHERE run = ? AND native = ?`, run, u.Native).Scan(&id, &state)
-	if err == sql.ErrNoRows {
-		if u.State != "open" {
-			return nil
-		}
-		action, err := encodeJSON(u.Action)
+	for _, id := range ids {
+		e, err := tx.effect(id)
 		if err != nil {
 			return err
 		}
-		choices, err := encodeJSON(u.Choices)
-		if err != nil {
+		if err := tx.applyEffect(e, "run-ended\x00"+id, reason); err != nil {
 			return err
 		}
-		id = tx.s.opts.NewID()
-		if _, err := tx.exec(`INSERT INTO request(id, conversation, generation, run, native, question, action, choices,
-			state, mode, expires, rev) VALUES(?,?,?,?,?,?,?,?,'open',?,?,1)`, id, r.ConversationID, generation, run,
-			u.Native, u.Question, action, choices, u.ResponseMode, u.ExpiresAt); err != nil {
-			return err
-		}
-		tx.touch(kindRequest, id)
-		return nil
 	}
+	queued, err := tx.effectIDs(`kind = 'stop' AND run = ? AND state = 'queued'`, run)
 	if err != nil {
 		return err
 	}
-	if u.State == "open" {
-		// A request the store had stopped trusting is open after all.
-		if state == stateUncertain {
-			var command string
-			if err := tx.row(`SELECT command FROM request WHERE id = ?`, id).Scan(&command); err != nil {
-				return err
-			}
-			if command == "" {
-				return tx.setRequestState(id, "open", "")
-			}
+	for _, id := range queued {
+		if err := tx.withdrawEffect(id, reasonRunEnded); err != nil {
+			return err
 		}
-		return nil
 	}
-	return tx.closeRequest(r, generation, id, u)
+	return nil
 }
 
-func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) error {
-	owner := ""
-	if u.State == "answered" && u.ChoiceID != "" && r.Feed != "" && u.Position > 0 {
-		key := proofKey(r, u.Position) + "\x00" + id
-		used, err := tx.proofUsed(key)
+// settleStarts runs when a conversation is seen online. The agent appearing
+// under the generation a start created proves that start.
+func (tx *wtx) settleStarts(conversation, generation string) error {
+	ids, err := tx.effectIDs(`kind = 'start' AND conversation = ? AND generation = ? AND state IN ('claimed', 'uncertain')`,
+		conversation, generation)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		e, err := tx.effect(id)
 		if err != nil {
 			return err
 		}
-		ids, err := tx.candidates(r, generation, u.Position, `kind = 'answer' AND request = ?`, id)
-		if err != nil {
-			return err
-		}
-		var match []effectRow
-		for _, eid := range ids {
-			e, err := tx.effect(eid)
-			if err != nil {
-				return err
-			}
-			if p, err := decodePayload(e.Payload); err != nil {
-				return err
-			} else if p.ChoiceID == u.ChoiceID {
-				match = append(match, e)
-			}
-		}
-		if !used && len(match) == 1 {
-			if err := tx.applyEffect(match[0], key); err != nil {
-				return err
-			}
-			owner = match[0].Command
-		}
-	}
-	queued, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'queued'`, id)
-	if err != nil {
-		return err
-	}
-	for _, eid := range queued {
-		if err := tx.withdrawEffect(eid, reasonRequestClosed); err != nil {
+		if err := tx.applyEffect(e, "started\x00"+id, ""); err != nil {
 			return err
 		}
 	}
-	// The request names a command only when that command's answer is proven.
-	return tx.setRequestState(id, u.State, owner)
-}
-
-// upsertMessage adds a source entry, or replaces the one with the same key.
-func (tx *wtx) upsertMessage(conversation string, m SourceMessage) error {
-	item, err := encodeItem(m.Item)
-	if err != nil {
-		return err
-	}
-	var run, request string
-	if m.RunNative != "" {
-		if run, err = tx.runID(conversation, m.RunNative); err != nil && err != ErrNotFound {
-			return err
-		}
-		if m.RequestNative != "" && run != "" {
-			if err := tx.row(`SELECT id FROM request WHERE run = ? AND native = ?`, run, m.RequestNative).Scan(&request); err != nil && err != sql.ErrNoRows {
-				return err
-			}
-		}
-	}
-	var at int64
-	if !m.At.IsZero() {
-		at = m.At.UnixMilli()
-	}
-	var id string
-	err = tx.row(`SELECT id FROM message WHERE conversation = ? AND source_key = ?`, conversation, m.Key).Scan(&id)
-	if err == sql.ErrNoRows {
-		_, err = tx.addMessage(conversation, message{Author: m.Author, Body: m.Body, Item: item, Request: request,
-			State: m.State, Run: run, SourceKey: m.Key, At: at})
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	n, err := tx.exec(`UPDATE message SET body = ?, item = ?, request = ?, run = ?,
-		state = CASE WHEN command <> '' THEN state ELSE ? END, rev = rev + 1
-		WHERE id = ? AND (body <> ? OR item <> ? OR request <> ? OR run <> ? OR (command = '' AND state <> ?))`,
-		m.Body, item, request, run, m.State, id, m.Body, item, request, run, m.State)
-	if n > 0 {
-		tx.touch(kindMessage, id)
-	}
-	return err
+	return nil
 }

@@ -85,7 +85,7 @@ func TestRequestIDsAreOnlyUniqueWithinARun(t *testing.T) {
 	answer(t, s, "k3", q, "once")
 	claim(t, s, effectOf(t, s, "k3"), f, "q1")
 	f.read(t, 1, Reading{
-		Runs:     []RunUpdate{{Native: "u1", Phase: "completed", StartedAt: time1, EndedAt: time2}, {Native: "u2", Phase: "waiting", StartedAt: time2}},
+		Runs:     []RunUpdate{{Native: "u2", Phase: "waiting", StartedAt: time2}},
 		Requests: []RequestUpdate{{RunNative: "u2", Native: "q1", Question: "Again?", ResponseMode: "live", State: "open", Action: actionFor(), Choices: choicesFor()}},
 	})
 	var n int
@@ -196,12 +196,9 @@ func TestLateProofWithdrawsAnUnclaimedRetryAndCompletesTheMessage(t *testing.T) 
 	if st := messageState(t, s, original.MessageID); st != "complete" {
 		t.Fatalf("message %s", st)
 	}
-	events := must[[]Event](t)(s.Follow(ctx, FollowRequest{After: before}))
-	if len(events) != 1 {
-		t.Fatalf("%d batches, want one", len(events))
-	}
+	ev := must[*Event](t)(s.Follow(ctx, FollowRequest{After: before}))
 	kinds := map[string]int{}
-	for _, item := range events[0].Put {
+	for _, item := range ev.Put {
 		kinds[identity(item).Kind]++
 	}
 	if kinds["receipt"] != 2 || kinds["message"] != 1 {
@@ -317,7 +314,8 @@ func TestAReplyProvenAfterACrashAnswersItsQuestion(t *testing.T) {
 	s = reopen(t, s)
 	f.s = s
 	recovered(t, s)
-	f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "reply:once", Position: f.pos + 4}}})
+	f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "reply:once", Position: f.pos + 4,
+		RunNative: "u1", RequestNative: "q1", ChoiceID: "once"}}})
 	if st, _ := receipt(t, s, "k3"); st != "applied" {
 		t.Fatalf("reply after proof: %s", st)
 	}

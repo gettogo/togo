@@ -29,7 +29,6 @@ func TestTheClaimChecksForAnOpenRequestItself(t *testing.T) {
 		t.Fatalf("selected %d", len(work))
 	}
 	q := openRequest(t, f, "q1")
-	f.read(t, 0, Reading{Runs: []RunUpdate{{Native: "u1", Phase: "completed", StartedAt: time1, EndedAt: time2}}})
 	res := claim(t, s, work[0].EffectID, f, "hello")
 	if res.Claimed || res.Reason != "request_pending" {
 		t.Fatalf("claim %+v", res)

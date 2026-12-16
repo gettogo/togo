@@ -28,7 +28,23 @@ type wtx struct {
 	s       *Store
 	changed []ref
 	seen    map[ref]bool
+	bumped  map[string]bool
 	head    int64
+}
+
+// bumpConversation gives a conversation a new revision once per
+// transaction. Its actions and active run are derived from its requests
+// and runs, so any change to those is a change to the conversation too.
+func (tx *wtx) bumpConversation(id string) error {
+	if tx.bumped[id] {
+		return nil
+	}
+	tx.bumped[id] = true
+	if _, err := tx.exec(`UPDATE conversation SET rev = rev + 1 WHERE id = ?`, id); err != nil {
+		return err
+	}
+	tx.touch(kindConversation, id)
+	return nil
 }
 
 func (tx *wtx) touch(kind, id string) {
@@ -71,7 +87,7 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error, after ...func
 	if err != nil {
 		return unavailable("begin", err)
 	}
-	tx := &wtx{Tx: sqlTx, ctx: ctx, s: s, seen: map[ref]bool{}}
+	tx := &wtx{Tx: sqlTx, ctx: ctx, s: s, seen: map[ref]bool{}, bumped: map[string]bool{}}
 	if err := fn(tx); err != nil {
 		sqlTx.Rollback()
 		return unavailable("write", err)
@@ -101,9 +117,10 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error, after ...func
 }
 
 // appendEvent numbers batches without gaps and stores the names of the
-// records they changed, not copies: a follower always receives the current
-// complete record, which is never older than the one this batch made.
-// Old batches go once they are past the age or count limit.
+// records they changed, not copies. Follow reads the current state of every
+// record named after a cursor in one transaction, so what a follower gets
+// is always a consistent state. Old batches go once they are past the age
+// or count limit.
 func (s *Store) appendEvent(tx *wtx) error {
 	var head int64
 	if err := tx.row(`SELECT CAST(value AS INTEGER) FROM meta WHERE name = 'head'`).Scan(&head); err != nil && err != sql.ErrNoRows {

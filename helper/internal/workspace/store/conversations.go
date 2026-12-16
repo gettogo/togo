@@ -1,0 +1,151 @@
+package store
+
+import "database/sql"
+
+// upsertConversation creates a conversation the first time it is named.
+// A new generation means a new agent process: nothing queued for the old
+// one may reach it, a claim on the old one may have been typed, and
+// requests of the old one can no longer be answered.
+func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
+	id := r.ConversationID
+	status, err := encodeJSON(u.Status)
+	if err != nil {
+		return err
+	}
+	var generation string
+	err = tx.row(`SELECT generation FROM conversation WHERE id = ?`, id).Scan(&generation)
+	if err == sql.ErrNoRows {
+		if u.ProjectID == "" || u.Agent == "" || u.Generation == "" || u.Availability == "" || (u.Route != "terminal" && u.Route != "direct") {
+			return invalid("a new conversation needs project, agent, route, generation and availability")
+		}
+		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability, session,
+			status, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID, u.Title, u.Agent, u.Route,
+			u.Generation, u.Availability, u.SessionID, status, tx.now()); err != nil {
+			return err
+		}
+		if _, err := tx.exec(`INSERT INTO draft(conversation, text, rev) VALUES(?, '', 1)`, id); err != nil {
+			return err
+		}
+		tx.touch(kindConversation, id)
+		tx.touch(kindDraft, id)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if u.Generation != "" && u.Generation != generation {
+		if err := tx.endGeneration(r, generation); err != nil {
+			return err
+		}
+	}
+	n, err := tx.exec(`UPDATE conversation SET
+		title = CASE WHEN ? <> '' THEN ? ELSE title END,
+		generation = CASE WHEN ? <> '' THEN ? ELSE generation END,
+		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
+		session = CASE WHEN ? <> '' THEN ? ELSE session END,
+		status = CASE WHEN ? <> '' THEN ? ELSE status END,
+		active_run = CASE WHEN ? <> '' AND ? <> generation THEN '' ELSE active_run END,
+		rev = rev + 1
+		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
+			OR ? NOT IN ('', session) OR ? NOT IN ('', status))`,
+		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
+		status, status, u.Generation, u.Generation, id, u.Title, u.Generation, u.Availability, u.SessionID, status)
+	if n > 0 {
+		tx.touch(kindConversation, id)
+	}
+	return err
+}
+
+func (tx *wtx) endGeneration(r Reading, old string) error {
+	conversation := r.ConversationID
+	queued, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'queued'`, conversation, old)
+	if err != nil {
+		return err
+	}
+	for _, id := range queued {
+		if err := tx.withdrawEffect(id, reasonGeneration); err != nil {
+			return err
+		}
+	}
+	claimed, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'claimed'`, conversation, old)
+	if err != nil {
+		return err
+	}
+	for _, id := range claimed {
+		if err := tx.markUncertain(id, reasonDeliveryUnknown); err != nil {
+			return err
+		}
+	}
+	runs, err := tx.strings(`SELECT id FROM run WHERE conversation = ? AND generation = ? AND ended_at = 0`, conversation, old)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if _, err := tx.exec(`UPDATE run SET ended_at = ?, rev = rev + 1 WHERE id = ?`, tx.now(), run); err != nil {
+			return err
+		}
+		tx.touch(kindRun, run)
+		if err := tx.runEnded(r, old, run, "unknown"); err != nil {
+			return err
+		}
+	}
+	ids, err := tx.strings(`SELECT id FROM request WHERE conversation = ? AND generation = ? AND state IN `+pendingRequest, conversation, old)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := tx.closeRequest(r, old, id, RequestUpdate{State: "cancelled"}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runID finds a run by the agent's own ID within one generation: a new
+// agent process may number its runs from the start again.
+func (tx *wtx) runID(conversation, generation, native string) (string, error) {
+	var id string
+	err := tx.row(`SELECT id FROM run WHERE conversation = ? AND generation = ? AND native = ?`, conversation, generation, native).Scan(&id)
+	return id, notFound(err)
+}
+
+// upsertRun records a run of the current generation. A run with no end is
+// the conversation's active run; a run that ends takes its requests and
+// any stop sent to it along.
+func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) error {
+	conversation := r.ConversationID
+	var ended int64
+	if !u.EndedAt.IsZero() {
+		ended = u.EndedAt.UnixMilli()
+	}
+	id, err := tx.runID(conversation, generation, u.Native)
+	if err == ErrNotFound {
+		id = tx.s.opts.NewID()
+		_, err = tx.exec(`INSERT INTO run(id, conversation, native, generation, phase, reason, started_at, ended_at, rev)
+			VALUES(?,?,?,?,?,?,?,?,1)`, id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended)
+	} else if err == nil {
+		_, err = tx.exec(`UPDATE run SET phase = ?, reason = ?, ended_at = ?, rev = rev + 1 WHERE id = ?`, u.Phase, u.Reason, ended, id)
+	}
+	if err != nil {
+		return err
+	}
+	tx.touch(kindRun, id)
+	var n int64
+	if ended == 0 {
+		n, err = tx.exec(`UPDATE conversation SET active_run = ? WHERE id = ? AND active_run <> ?`, id, conversation, id)
+	} else {
+		n, err = tx.exec(`UPDATE conversation SET active_run = '' WHERE id = ? AND active_run = ?`, conversation, id)
+	}
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		if err := tx.bumpConversation(conversation); err != nil {
+			return err
+		}
+	}
+	if ended != 0 {
+		return tx.runEnded(r, generation, id, u.Phase)
+	}
+	return nil
+}

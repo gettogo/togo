@@ -23,6 +23,9 @@ var (
 	// ErrCursorExpired means events after the cursor are no longer kept, or
 	// the cursor belongs to another epoch. Read a new snapshot.
 	ErrCursorExpired = errors.New("cursor expired")
+	// ErrBatchTooLarge means the changes since a cursor do not fit the
+	// frame. The follower needs a new snapshot.
+	ErrBatchTooLarge = errors.New("batch over the frame limit")
 	// ErrPageExpired means a snapshot page token can no longer be honoured.
 	ErrPageExpired = errors.New("snapshot page expired")
 	// ErrNotFound means the record asked for does not exist.

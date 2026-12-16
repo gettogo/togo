@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // querier is a read transaction, a write transaction or the reader pool.
@@ -81,6 +82,30 @@ func (tx *wtx) request(id string) (requestRow, error) {
 	return scanRequest(tx.row(`SELECT `+requestCols+` FROM request WHERE id = ?`, id))
 }
 
+const reasonExpired = "expired"
+
+// requestGone says why a request can no longer take an answer although
+// nobody closed it: its deadline has passed, or it is a live request and
+// the run that asked is no longer the active one.
+func (tx *wtx) requestGone(r requestRow) (string, error) {
+	if r.Expires != "" {
+		deadline, err := time.Parse(time.RFC3339Nano, r.Expires)
+		if err != nil || !tx.s.opts.Now().Before(deadline) {
+			return reasonExpired, nil
+		}
+	}
+	if r.Mode == "live" {
+		var active string
+		if err := tx.row(`SELECT active_run FROM conversation WHERE id = ?`, r.Conversation).Scan(&active); err != nil {
+			return "", err
+		}
+		if active != r.Run {
+			return reasonRequestClosed, nil
+		}
+	}
+	return "", nil
+}
+
 func (r requestRow) hasChoice(id string) bool {
 	var choices []struct {
 		ID string `json:"id"`
@@ -120,6 +145,22 @@ func (tx *wtx) promptHold(conversation, mode string) (reason, blocking string, e
 	return "", "", nil
 }
 
+// nowBlock says why a "now" send cannot go at once: a pending request, or
+// other input in flight whose evidence it could be confused with. A "now"
+// send that cannot go is refused or withdrawn, never kept for later.
+func (tx *wtx) nowBlock(conversation string) (string, error) {
+	hold, _, err := tx.promptHold(conversation, "now")
+	if err != nil || hold != "" {
+		return hold, err
+	}
+	var busy bool
+	err = tx.row(`SELECT EXISTS(SELECT 1 FROM effect WHERE conversation = ? AND state = 'claimed')`, conversation).Scan(&busy)
+	if busy {
+		return reasonBusy, err
+	}
+	return "", err
+}
+
 // refreshHolds brings the hold of every queued prompt in a conversation up
 // to date. Holding and releasing changes the receipt's revision, so every
 // device sees why a message waits and when it stops waiting.
@@ -147,6 +188,12 @@ func (tx *wtx) refreshHolds(conversation string) error {
 		hold, blocking, err := tx.promptHold(conversation, h.mode)
 		if err != nil {
 			return err
+		}
+		if hold != "" && h.mode == "now" {
+			if err := tx.withdrawEffect(h.id, hold); err != nil {
+				return err
+			}
+			continue
 		}
 		if hold == h.hold && blocking == h.blocking {
 			continue

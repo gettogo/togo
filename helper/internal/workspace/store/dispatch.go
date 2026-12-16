@@ -45,9 +45,10 @@ const laneBusy = `EXISTS (SELECT 1 FROM effect b WHERE b.conversation = e.conver
 
 // Select returns up to limit effects that may be claimed now, at most one
 // per conversation. Within a conversation a stop goes first, then answers,
-// then prompts in order, each only if laneBusy allows it. Heads are chosen
-// per conversation before the limit applies, so a long held queue in one
-// conversation never delays another.
+// then prompts, a "now" prompt ahead of queued ones since it may not wait,
+// each only if laneBusy allows it. Heads are chosen per conversation before
+// the limit applies, so a long held queue in one conversation never delays
+// another.
 func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
 	tx, err := s.read.BeginTx(ctx, nil)
 	if err != nil {
@@ -80,7 +81,8 @@ func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
 		}
 		e, err := scanEffect(tx.QueryRowContext(ctx, `SELECT `+effectCols+` FROM effect e JOIN command c ON c.id = e.command
 			WHERE e.conversation = ? AND e.state = 'queued' AND e.hold = '' AND NOT `+laneBusy+`
-			ORDER BY CASE e.kind WHEN 'stop' THEN 0 WHEN 'answer' THEN 1 ELSE 2 END, e.seq LIMIT 1`, lane))
+			ORDER BY CASE e.kind WHEN 'stop' THEN 0 WHEN 'answer' THEN 1 ELSE 2 END,
+				CASE e.mode WHEN 'now' THEN 0 ELSE 1 END, e.seq LIMIT 1`, lane))
 		if err != nil {
 			if notFound(err) == ErrNotFound {
 				continue
@@ -149,7 +151,7 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 		}
 		if reason != "" {
 			res.Reason = reason
-			if final || (e.Mode == "now" && reason != reasonBusy) {
+			if final || e.Mode == "now" {
 				res.Withdrawn = true
 				return tx.withdrawEffect(e.ID, reason)
 			}
@@ -203,6 +205,9 @@ func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
 		}
 		if r.State != "claimed" || r.Command != e.Command || r.Run != e.Run || r.Generation != e.Generation {
 			return reasonRequestClosed, true, nil
+		}
+		if gone, err := tx.requestGone(r); err != nil || gone != "" {
+			return gone, true, err
 		}
 	case kindStop:
 		if active != e.Run {

@@ -91,10 +91,19 @@ func (tx *wtx) setMessageState(id, state, command string) error {
 func (tx *wtx) setRequestState(id, state, command string) error {
 	n, err := tx.exec(`UPDATE request SET state = ?, command = ?, rev = rev + 1
 		WHERE id = ? AND (state <> ? OR command <> ?)`, state, command, id, state, command)
-	if n > 0 {
-		tx.touch(kindRequest, id)
+	if err != nil || n == 0 {
+		return err
 	}
-	return err
+	return tx.requestChanged(id)
+}
+
+func (tx *wtx) requestChanged(id string) error {
+	tx.touch(kindRequest, id)
+	var conversation string
+	if err := tx.row(`SELECT conversation FROM request WHERE id = ?`, id).Scan(&conversation); err != nil {
+		return err
+	}
+	return tx.bumpConversation(conversation)
 }
 
 type effectRow struct {
@@ -192,8 +201,8 @@ func (tx *wtx) markUncertain(id, reason string) error {
 func (tx *wtx) requestFrom(id, command, from, to, owner string) error {
 	n, err := tx.exec(`UPDATE request SET state = ?, command = ?, rev = rev + 1
 		WHERE id = ? AND state = ? AND command = ?`, to, owner, id, from, command)
-	if n > 0 {
-		tx.touch(kindRequest, id)
+	if err != nil || n == 0 {
+		return err
 	}
-	return err
+	return tx.requestChanged(id)
 }

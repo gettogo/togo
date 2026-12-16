@@ -60,23 +60,25 @@ func kept(ctx context.Context, q querier, seq, h int64) (bool, error) {
 	return oldest.Valid && oldest.Int64 <= seq+1, nil
 }
 
-// FollowRequest reads batches after a cursor, up to Limit batches.
+// FollowRequest asks for everything after a cursor. MaxBytes, when set,
+// bounds the encoded records of the batch.
 type FollowRequest struct {
-	After  string
-	Limit  int
-	Inline int
+	After    string
+	MaxBytes int
+	Inline   int
 }
 
-// Follow returns the batches after a cursor, each with the current complete
-// records it names, oldest first. A cursor from another epoch, or older
-// than the kept batches, is ErrCursorExpired: read a new snapshot.
-func (s *Store) Follow(ctx context.Context, req FollowRequest) ([]workspace.Event, error) {
+// Follow returns one batch that brings a follower from its cursor to the
+// head: the current complete record of everything changed since, read in
+// one transaction, so every reference inside it resolves. It returns nil
+// when nothing has changed. A cursor from another epoch, or older than the
+// kept batches, is ErrCursorExpired. A batch over MaxBytes is
+// ErrBatchTooLarge, found while it is built and before the rest is read;
+// the follower then needs a new snapshot.
+func (s *Store) Follow(ctx context.Context, req FollowRequest) (*workspace.Event, error) {
 	after, ok := s.parseCursor(req.After)
 	if !ok {
 		return nil, ErrCursorExpired
-	}
-	if req.Limit <= 0 {
-		req.Limit = 100
 	}
 	tx, err := s.read.BeginTx(ctx, nil)
 	if err != nil {
@@ -93,47 +95,65 @@ func (s *Store) Follow(ctx context.Context, req FollowRequest) ([]workspace.Even
 		}
 		return nil, ErrCursorExpired
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT cursor, refs FROM event WHERE cursor > ? ORDER BY cursor LIMIT ?`, after, req.Limit)
+	if after == h {
+		return nil, nil
+	}
+	refs, err := changedSince(ctx, tx, after)
 	if err != nil {
-		return nil, unavailable("follow", err)
-	}
-	type batch struct {
-		seq  int64
-		refs string
-	}
-	var batches []batch
-	for rows.Next() {
-		var b batch
-		if err := rows.Scan(&b.seq, &b.refs); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		batches = append(batches, b)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]workspace.Event, 0, len(batches))
-	for _, b := range batches {
-		var refs [][2]string
-		if err := json.Unmarshal([]byte(b.refs), &refs); err != nil {
+	ev := &workspace.Event{Previous: s.cursor(after), Cursor: s.cursor(h), Put: workspace.Items{}, Remove: []workspace.Identity{}}
+	size := 0
+	for _, r := range refs {
+		item, err := loadItem(tx, ctx, r.Kind, r.ID, inlineOr(req.Inline))
+		if err == ErrNotFound {
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
-		ev := workspace.Event{Previous: s.cursor(b.seq - 1), Cursor: s.cursor(b.seq), Put: workspace.Items{}, Remove: []workspace.Identity{}}
-		for _, r := range refs {
-			item, err := loadItem(tx, ctx, r[0], r[1], inlineOr(req.Inline))
-			if err == ErrNotFound {
-				continue
-			}
+		if req.MaxBytes > 0 {
+			b, err := json.Marshal(item)
 			if err != nil {
 				return nil, err
 			}
-			ev.Put = append(ev.Put, item)
+			if size += len(b) + 1; size > req.MaxBytes {
+				return nil, ErrBatchTooLarge
+			}
 		}
-		out = append(out, ev)
+		ev.Put = append(ev.Put, item)
 	}
-	return out, nil
+	return ev, nil
+}
+
+// changedSince names every record changed after a cursor once, in the
+// order of its first change.
+func changedSince(ctx context.Context, tx *sql.Tx, after int64) ([]ref, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT refs FROM event WHERE cursor > ? ORDER BY cursor`, after)
+	if err != nil {
+		return nil, unavailable("follow", err)
+	}
+	defer rows.Close()
+	seen := map[ref]bool{}
+	var out []ref
+	for rows.Next() {
+		var b string
+		if err := rows.Scan(&b); err != nil {
+			return nil, err
+		}
+		var refs [][2]string
+		if err := json.Unmarshal([]byte(b), &refs); err != nil {
+			return nil, err
+		}
+		for _, r := range refs {
+			k := ref{r[0], r[1]}
+			if !seen[k] {
+				seen[k] = true
+				out = append(out, k)
+			}
+		}
+	}
+	return out, rows.Err()
 }
 
 func inlineOr(n int) int {

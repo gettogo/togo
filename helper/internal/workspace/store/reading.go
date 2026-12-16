@@ -18,13 +18,15 @@ type Reading struct {
 	Conversation   *ConversationUpdate
 	// Feed names the source within the conversation, Identity the file or
 	// stream behind it. A reading must start where the last one for the
-	// same identity ended; a new identity starts at 0.
-	Feed, Identity string
-	From, To       int64
-	Runs           []RunUpdate
-	Requests       []RequestUpdate
-	Evidence       []Evidence
-	Messages       []SourceMessage
+	// same identity ended. The first reading of a feed starts at 0, and so
+	// does the first reading of a new identity, which must name the
+	// identity it Replaces.
+	Feed, Identity, Replaces string
+	From, To                 int64
+	Runs                     []RunUpdate
+	Requests                 []RequestUpdate
+	Evidence                 []Evidence
+	Messages                 []SourceMessage
 }
 
 // RunUpdate reports a run by the source's own ID. A run with no end time
@@ -34,13 +36,16 @@ type RunUpdate struct {
 	StartedAt, EndedAt    time.Time
 }
 
-// Evidence says the agent took a prompt in: at Position in this reading's
-// source, under the same correlation the dispatcher gave when it claimed.
-// MessageKey, when set, is the source entry that shows the prompt.
+// Evidence says the agent took input in: at Position in this reading's
+// source, after From and at or before To, under the same correlation the
+// dispatcher gave when it claimed. MessageKey, when set, is the source
+// entry that shows the prompt. A reply to a question also names the run,
+// request and choice it answers; evidence without them proves only prompts.
 type Evidence struct {
-	Correlation string
-	Position    int64
-	MessageKey  string
+	Correlation                        string
+	Position                           int64
+	MessageKey                         string
+	RunNative, RequestNative, ChoiceID string
 }
 
 // RecordReading commits a reading as one transaction: the new source
@@ -53,13 +58,19 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 	}
 	return s.write(ctx, func(tx *wtx) error {
 		if r.Conversation != nil {
-			if err := tx.upsertConversation(r.ConversationID, *r.Conversation); err != nil {
+			if err := tx.upsertConversation(r, *r.Conversation); err != nil {
 				return err
 			}
 		}
-		var generation string
-		if err := tx.row(`SELECT generation FROM conversation WHERE id = ?`, r.ConversationID).Scan(&generation); err != nil {
+		var generation, availability string
+		if err := tx.row(`SELECT generation, availability FROM conversation WHERE id = ?`, r.ConversationID).
+			Scan(&generation, &availability); err != nil {
 			return notFound(err)
+		}
+		if availability == "online" {
+			if err := tx.settleStarts(r.ConversationID, generation); err != nil {
+				return err
+			}
 		}
 		if r.Feed != "" {
 			if err := tx.advanceSource(r); err != nil {
@@ -67,23 +78,17 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 			}
 		}
 		step("proof.source")
-		changed := false
 		for _, u := range r.Runs {
-			if err := tx.upsertRun(r.ConversationID, generation, u); err != nil {
+			if err := tx.upsertRun(r, generation, u); err != nil {
 				return err
 			}
-			changed = true
 		}
 		for _, u := range r.Requests {
 			if err := tx.upsertRequest(r, generation, u); err != nil {
 				return err
 			}
-			changed = true
 		}
 		step("proof.records")
-		if c := r.Conversation; c != nil && c.Availability != "" && !slices.Contains(availabilities, c.Availability) {
-			return invalid("conversation availability")
-		}
 		for _, ev := range r.Evidence {
 			if err := tx.proveInput(r, generation, ev); err != nil {
 				return err
@@ -91,15 +96,9 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		}
 		step("proof.settled")
 		for _, m := range r.Messages {
-			if err := tx.upsertMessage(r.ConversationID, m); err != nil {
+			if err := tx.upsertMessage(r.ConversationID, generation, m); err != nil {
 				return err
 			}
-		}
-		if changed {
-			if _, err := tx.exec(`UPDATE conversation SET rev = rev + 1 WHERE id = ?`, r.ConversationID); err != nil {
-				return err
-			}
-			tx.touch(kindConversation, r.ConversationID)
 		}
 		return tx.refreshHolds(r.ConversationID)
 	})
@@ -139,16 +138,29 @@ func (r Reading) check() error {
 			return invalid("run update needs a native ID, a known phase and a start time")
 		}
 	}
+	if c := r.Conversation; c != nil && c.Availability != "" && !slices.Contains(availabilities, c.Availability) {
+		return invalid("conversation availability")
+	}
+	within := func(p int64) bool { return r.From < p && p <= r.To }
 	for _, ev := range r.Evidence {
-		if ev.Correlation == "" || ev.Position <= 0 {
-			return invalid("evidence needs a correlation and a position")
+		if ev.Correlation == "" || !within(ev.Position) {
+			return invalid("evidence needs a correlation and a position inside the reading")
+		}
+		if ev.RequestNative != "" && (ev.RunNative == "" || ev.ChoiceID == "") {
+			return invalid("evidence for a reply names its run, request and choice")
+		}
+	}
+	for _, u := range r.Requests {
+		if u.Position != 0 && (r.Feed == "" || !within(u.Position)) {
+			return invalid("a request closure's position must lie inside the reading")
 		}
 	}
 	return nil
 }
 
-// advanceSource compares and sets the source position, so two readers of
-// one source, or a reading replayed after a crash, cannot both commit.
+// advanceSource compares and sets the source identity and position, so two
+// readers of one source, a reading replayed after a crash, or a reader still
+// on an old file cannot both commit.
 func (tx *wtx) advanceSource(r Reading) error {
 	var identity string
 	var position int64
@@ -156,145 +168,18 @@ func (tx *wtx) advanceSource(r Reading) error {
 		Scan(&identity, &position)
 	switch {
 	case err == sql.ErrNoRows:
+		if r.From != 0 || r.Replaces != "" {
+			return ErrStaleReading
+		}
 	case err != nil:
 		return err
 	case identity == r.Identity && position != r.From:
 		return ErrStaleReading
-	case identity != r.Identity && r.From != 0:
+	case identity != r.Identity && (r.From != 0 || r.Replaces != identity):
 		return ErrStaleReading
 	}
 	_, err = tx.exec(`INSERT INTO source(conversation, feed, identity, position) VALUES(?, ?, ?, ?)
 		ON CONFLICT(conversation, feed) DO UPDATE SET identity = excluded.identity, position = excluded.position`,
 		r.ConversationID, r.Feed, r.Identity, r.To)
-	return err
-}
-
-// upsertConversation creates a conversation the first time it is named.
-// A new generation means a new agent process: nothing queued for the old
-// one may reach it, a claim on the old one may have been typed, and
-// requests of the old one can no longer be answered.
-func (tx *wtx) upsertConversation(id string, u ConversationUpdate) error {
-	status, err := encodeJSON(u.Status)
-	if err != nil {
-		return err
-	}
-	var generation string
-	err = tx.row(`SELECT generation FROM conversation WHERE id = ?`, id).Scan(&generation)
-	if err == sql.ErrNoRows {
-		if u.ProjectID == "" || u.Agent == "" || u.Generation == "" || u.Availability == "" || (u.Route != "terminal" && u.Route != "direct") {
-			return invalid("a new conversation needs project, agent, route, generation and availability")
-		}
-		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability, session,
-			status, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID, u.Title, u.Agent, u.Route,
-			u.Generation, u.Availability, u.SessionID, status, tx.now()); err != nil {
-			return err
-		}
-		if _, err := tx.exec(`INSERT INTO draft(conversation, text, rev) VALUES(?, '', 1)`, id); err != nil {
-			return err
-		}
-		tx.touch(kindConversation, id)
-		tx.touch(kindDraft, id)
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if u.Generation != "" && u.Generation != generation {
-		if err := tx.endGeneration(id, generation); err != nil {
-			return err
-		}
-	}
-	n, err := tx.exec(`UPDATE conversation SET
-		title = CASE WHEN ? <> '' THEN ? ELSE title END,
-		generation = CASE WHEN ? <> '' THEN ? ELSE generation END,
-		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
-		session = CASE WHEN ? <> '' THEN ? ELSE session END,
-		status = CASE WHEN ? <> '' THEN ? ELSE status END,
-		active_run = CASE WHEN ? <> '' AND ? <> generation THEN '' ELSE active_run END,
-		rev = rev + 1
-		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
-			OR ? NOT IN ('', session) OR ? NOT IN ('', status))`,
-		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
-		status, status, u.Generation, u.Generation, id, u.Title, u.Generation, u.Availability, u.SessionID, status)
-	if n > 0 {
-		tx.touch(kindConversation, id)
-	}
-	return err
-}
-
-func (tx *wtx) endGeneration(conversation, old string) error {
-	queued, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'queued'`, conversation, old)
-	if err != nil {
-		return err
-	}
-	for _, id := range queued {
-		if err := tx.withdrawEffect(id, reasonGeneration); err != nil {
-			return err
-		}
-	}
-	claimed, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'claimed'`, conversation, old)
-	if err != nil {
-		return err
-	}
-	for _, id := range claimed {
-		if err := tx.markUncertain(id, reasonDeliveryUnknown); err != nil {
-			return err
-		}
-	}
-	ids, err := tx.strings(`SELECT id FROM request WHERE conversation = ? AND generation = ? AND state IN `+pendingRequest, conversation, old)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		var command string
-		if err := tx.row(`SELECT command FROM request WHERE id = ?`, id).Scan(&command); err != nil {
-			return err
-		}
-		if err := tx.setRequestState(id, "cancelled", command); err != nil {
-			return err
-		}
-	}
-	ended, err := tx.exec(`UPDATE run SET ended_at = ?, rev = rev + 1 WHERE conversation = ? AND generation = ? AND ended_at = 0`,
-		tx.now(), conversation, old)
-	if ended > 0 {
-		runs, err := tx.strings(`SELECT id FROM run WHERE conversation = ? AND generation = ?`, conversation, old)
-		if err != nil {
-			return err
-		}
-		for _, id := range runs {
-			tx.touch(kindRun, id)
-		}
-	}
-	return err
-}
-
-func (tx *wtx) runID(conversation, native string) (string, error) {
-	var id string
-	err := tx.row(`SELECT id FROM run WHERE conversation = ? AND native = ?`, conversation, native).Scan(&id)
-	return id, notFound(err)
-}
-
-func (tx *wtx) upsertRun(conversation, generation string, u RunUpdate) error {
-	var ended int64
-	if !u.EndedAt.IsZero() {
-		ended = u.EndedAt.UnixMilli()
-	}
-	id, err := tx.runID(conversation, u.Native)
-	if err == ErrNotFound {
-		id = tx.s.opts.NewID()
-		_, err = tx.exec(`INSERT INTO run(id, conversation, native, generation, phase, reason, started_at, ended_at, rev)
-			VALUES(?,?,?,?,?,?,?,?,1)`, id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended)
-	} else if err == nil {
-		_, err = tx.exec(`UPDATE run SET phase = ?, reason = ?, ended_at = ?, rev = rev + 1 WHERE id = ?`, u.Phase, u.Reason, ended, id)
-	}
-	if err != nil {
-		return err
-	}
-	tx.touch(kindRun, id)
-	if ended == 0 {
-		_, err = tx.exec(`UPDATE conversation SET active_run = ? WHERE id = ?`, id, conversation)
-	} else {
-		_, err = tx.exec(`UPDATE conversation SET active_run = '' WHERE id = ? AND active_run = ?`, conversation, id)
-	}
 	return err
 }

@@ -77,7 +77,7 @@ CREATE TABLE run(
   started_at INTEGER NOT NULL,
   ended_at INTEGER NOT NULL DEFAULT 0,
   rev INTEGER NOT NULL,
-  UNIQUE(conversation, native)) STRICT;
+  UNIQUE(conversation, generation, native)) STRICT;
 
 CREATE TABLE request(
   id TEXT PRIMARY KEY,

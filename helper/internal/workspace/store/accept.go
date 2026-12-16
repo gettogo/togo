@@ -194,7 +194,7 @@ func (s *Store) send(tx *wtx, c *command, in Send) error {
 		return tx.refuse(c, reasonEmpty, "")
 	}
 	if in.Mode == "now" {
-		if hold, _, err := tx.promptHold(in.ConversationID, in.Mode); err != nil || hold != "" {
+		if hold, err := tx.nowBlock(in.ConversationID); err != nil || hold != "" {
 			if err != nil {
 				return err
 			}
@@ -246,6 +246,12 @@ func (s *Store) answer(tx *wtx, c *command, in Answer) error {
 		return tx.refuse(c, reasonConflict, rev)
 	case !r.hasChoice(in.ChoiceID):
 		return tx.refuse(c, reasonUnknownChoice, "")
+	}
+	if gone, err := tx.requestGone(r); err != nil || gone != "" {
+		if err != nil {
+			return err
+		}
+		return tx.refuse(c, gone, rev)
 	}
 	if err := tx.setRequestState(r.ID, "claimed", c.ID); err != nil {
 		return err
