@@ -38,11 +38,26 @@ func (e *AskError) Error() string { return e.Msg }
 // left the screen (the engine keeps it with the question).
 type DoubtError struct{ Err error }
 
+// doubtAfterKeys is the one way out of a question driver: once a key may
+// have gone out, any error, and any read that failed on the way, which a
+// wait could have taken for the dialog having left, is a doubt.
+func doubtAfterKeys(err error, sent, lost bool) error {
+	switch {
+	case !sent:
+		return err
+	case err != nil:
+		return &DoubtError{err}
+	case lost:
+		return &DoubtError{&AskError{"The terminal could not be read after the answer; check it there"}}
+	}
+	return nil
+}
+
 func (e *DoubtError) Error() string { return e.Err.Error() }
 func (e *DoubtError) Unwrap() error { return e.Err }
 
-// textNotRecorded refuses words for a question whose free-text row has
-// not been recorded open: they could not be seen going into it.
+// textNotRecorded refuses words typed by keys: no dialog was seen to take
+// them for certain, so they are typed in the terminal.
 const textNotRecorded = "This question's typed answer can only be given in the terminal"
 
 // Waits of the key driver: how often the pane is read back and how long a
@@ -71,6 +86,11 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 		}
 	}
 	for _, a := range answers {
+		if a.Text != "" {
+			// Free text goes out by keys nowhere, Claude Code's own row
+			// included: the hook for the question takes it without a key.
+			return &AskError{textNotRecorded}
+		}
 		if strings.ContainsAny(a.Text, "\n\r") {
 			return &AskError{"A typed answer with a line break can only be sent from the terminal"}
 		}
@@ -95,16 +115,12 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 			s.ClosePhone(req)
 		}
 	}()
-	sent := false
-	defer func() {
-		if err != nil && sent {
-			err = &DoubtError{err}
-		}
-	}()
-	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent}
+	sent, lost := false, false
+	defer func() { err = doubtAfterKeys(err, sent, lost) }()
+	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent, lost: &lost}
 	var last detect.Ask
 	for i, a := range answers {
-		cur, ok := d.await(func(x detect.Ask) bool { return !x.Review && samePrompt(x.Prompt, a.Prompt) })
+		cur, ok := d.await(func(x detect.Ask) bool { return !x.Review && sameQuestion(x.Prompt, a.Prompt) })
 		if !ok {
 			if i == 0 {
 				return &AskError{"The question is not waiting at the terminal"}
@@ -141,11 +157,15 @@ type askDriver struct {
 	id     string
 	gen    uint64 // the pane's stop generation when the answer began
 	sent   *bool  // set once a key may have gone out
+	lost   *bool  // set once a read failed after a key
 }
 
 func (d askDriver) read() (detect.Ask, bool) {
 	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 	if err != nil {
+		if *d.sent {
+			*d.lost = true
+		}
 		return detect.Ask{}, false
 	}
 	return detect.ParseAsk(screen)
@@ -181,7 +201,7 @@ func (d askDriver) answer(cur detect.Ask, a AskAnswer) error {
 		if cur.TypeN == 0 {
 			return &AskError{"This question takes no typed answer"}
 		}
-		return d.words(cur, a.Text)
+		return &AskError{textNotRecorded}
 	}
 	if !a.Multi {
 		if len(a.Labels) != 1 {
@@ -244,86 +264,6 @@ func (d askDriver) gone(still func(detect.Ask) bool) error {
 		}
 		time.Sleep(askPoll)
 	}
-}
-
-// words types text into cur's own free-text row (field.go): opened from
-// closed, seen empty, then holding exactly the words, and Enter only then.
-func (d askDriver) words(cur detect.Ask, text string) error {
-	st, styled := d.s.cfg.Tmux.(styledTmux)
-	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
-	if err != nil || !styled || cur.Typing || cur.TypeLabel != claudePlaceholder {
-		// Already open, it may hold the desk's words; another dialog's row
-		// was not recorded open.
-		return &AskError{textNotRecorded}
-	}
-	if !typeable(text, "  ❯ "+strconv.Itoa(cur.TypeN)+". ", paneWidth(screen)) {
-		return &AskError{"These words would not fit on the row; type them in the terminal"}
-	}
-	mine := func(x detect.Ask) bool {
-		return !x.Review && x.Prompt == cur.Prompt && x.Typing && x.TypeN == cur.TypeN && sameAskChoices(x, cur)
-	}
-	if err := d.keys(false, strconv.Itoa(cur.TypeN)); err != nil {
-		return err
-	}
-	var open string
-	var row fieldRow
-	if !d.until(func() bool {
-		plain, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
-		x, ok := detect.ParseAsk(plain)
-		if err != nil || !ok || !mine(x) {
-			return false
-		}
-		r, ok := findRow(plain, cur.TypeN)
-		styledNow, err := st.CapturePaneStyled(d.ctx, d.target)
-		if !ok || err != nil || !emptyRow(styledNow, r) {
-			return false
-		}
-		open, row = plain, r
-		return true
-	}) {
-		return &AskError{"The text field did not open; finish in the terminal"}
-	}
-	if err := d.keys(true, text); err != nil {
-		return err
-	}
-	if !d.until(func() bool {
-		plain, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
-		if err != nil || !rowHolds(open, plain, row, text) {
-			return false
-		}
-		styledNow, err := st.CapturePaneStyled(d.ctx, d.target)
-		return err == nil && wordsRow(styledNow, row, text)
-	}) {
-		return &AskError{"The words did not show as typed in the field; finish in the terminal"}
-	}
-	return d.moved(cur, "Enter")
-}
-
-// until polls ok until it holds or the wait ends.
-func (d askDriver) until(ok func() bool) bool {
-	deadline := time.Now().Add(askWait)
-	for {
-		if ok() {
-			return true
-		}
-		if time.Now().After(deadline) || d.ctx.Err() != nil {
-			return false
-		}
-		time.Sleep(askPoll)
-	}
-}
-
-// sameAskChoices reports whether x lists the choices cur did, in order.
-func sameAskChoices(x, cur detect.Ask) bool {
-	if len(x.Options) != len(cur.Options) {
-		return false
-	}
-	for i := range x.Options {
-		if x.Options[i].N != cur.Options[i].N || x.Options[i].Label != cur.Options[i].Label {
-			return false
-		}
-	}
-	return true
 }
 
 // checks reports whether a's boxes are checked on rows and nowhere else.

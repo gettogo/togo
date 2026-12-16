@@ -197,6 +197,7 @@ func (d formDriver) formGone(open func() bool) error {
 		screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 		switch {
 		case err != nil:
+			d.lostRead()
 			absent = 0
 		case detect.FormOnScreen(screen):
 			absent = 0

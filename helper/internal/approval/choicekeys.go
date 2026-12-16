@@ -58,16 +58,19 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 			s.ClosePhone(req)
 		}
 	}()
-	sent := false
-	defer func() {
-		if err != nil && sent {
-			// A key went out: a doubt, kept with the question by the engine.
-			err = &DoubtError{err}
+	sent, lost := false, false
+	defer func() { err = doubtAfterKeys(err, sent, lost) }()
+	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent, lost: &lost}
+	for _, a := range answers {
+		if a.Text != "" {
+			// Free text goes out by keys nowhere: no selection list or form
+			// was seen to take words for certain. Nothing of the answer is
+			// typed; the words are typed in the terminal.
+			return &AskError{textNotRecorded}
 		}
-	}()
-	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent}
+	}
 	if d.form() {
-		fd, err := s.answerForm(held, sessionID, answers)
+		fd, err := s.answerForm(held, sessionID, answers, &sent, &lost)
 		if err != nil {
 			return err
 		}
@@ -80,16 +83,7 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 		if a.Keep {
 			return &AskError{"Answer every question"}
 		}
-		if a.Text != "" {
-			// Words go only where the empty field, its own row and cursor
-			// and how words look in it were all recorded (field.go). No
-			// selection list has that: Kimi's and OMP's fields were
-			// recorded empty, Vibe's and Cline's holding words without their
-			// empty state or styling, Copilot's and Crush's placeholder
-			// only. So none is typed into from away, and nothing of the
-			// answer is typed.
-			return &AskError{textNotRecorded}
-		}
+
 		if strings.ContainsAny(a.Text, "\n\r") {
 			return &AskError{"A typed answer with a line break can only be sent from the terminal"}
 		}
@@ -98,7 +92,7 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 		}
 	}
 	for i, a := range answers {
-		cur, ok := d.settled(func(c detect.Choice) bool { return !c.Review && samePrompt(c.Prompt, a.Prompt) })
+		cur, ok := d.settled(func(c detect.Choice) bool { return !c.Review && sameQuestion(c.Prompt, a.Prompt) })
 		if !ok {
 			if i == 0 {
 				return &AskError{"The question is not waiting at the terminal"}
@@ -130,8 +124,30 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 	}
 }
 
+// sameQuestion is the one comparison of a question on screen before a key
+// decides: its whole prompt, every word, not a first line or a prefix. A
+// pane that shows only part of it cannot show it is the same question.
+func sameQuestion(screen, prompt string) bool {
+	a, b := strings.ToLower(strings.Join(strings.Fields(screen), " ")), strings.ToLower(strings.Join(strings.Fields(prompt), " "))
+	return a != "" && a == b
+}
+
+// sameChoiceRows reports whether c lists the rows cur did, in order.
+func sameChoiceRows(c, cur detect.Choice) bool {
+	if len(c.Options) != len(cur.Options) {
+		return false
+	}
+	for i := range c.Options {
+		if c.Options[i].Label != cur.Options[i].Label || c.Options[i].Text != cur.Options[i].Text {
+			return false
+		}
+	}
+	return true
+}
+
 // samePrompt matches the question's prompt as the screen draws it, which
-// may be its first line when the pane wrapped it.
+// may be its first line when the pane wrapped it: whether the question
+// may still be there, never whether a key may go to it.
 func samePrompt(screen, prompt string) bool {
 	a, b := strings.ToLower(strings.Join(strings.Fields(screen), " ")), strings.ToLower(strings.Join(strings.Fields(prompt), " "))
 	if a == "" || b == "" {
@@ -147,6 +163,15 @@ type choiceDriver struct {
 	id     string
 	gen    uint64 // the pane's stop generation when the answer began
 	sent   *bool  // set once a key may have gone out
+	lost   *bool  // set once a read failed after a key
+}
+
+// lostRead notes a read that failed: after a key, it says nothing of the
+// dialog having left, and the answer ends in doubt.
+func (d choiceDriver) lostRead() {
+	if d.sent != nil && *d.sent && d.lost != nil {
+		*d.lost = true
+	}
 }
 
 // form waits up to askWait for a dialog and reports whether it is omp's
@@ -172,6 +197,7 @@ func (d choiceDriver) form() bool {
 func (d choiceDriver) read() (detect.Choice, bool) {
 	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 	if err != nil {
+		d.lostRead()
 		return detect.Choice{}, false
 	}
 	return detect.ParseChoice(screen)
@@ -181,6 +207,7 @@ func (d choiceDriver) read() (detect.Choice, bool) {
 func (d choiceDriver) waiting() bool {
 	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 	if err != nil {
+		d.lostRead()
 		return false
 	}
 	p, ok := detect.Detect(screen)
@@ -244,7 +271,9 @@ func (d choiceDriver) moveTo(cur detect.Choice, idx int) (detect.Choice, error) 
 		if key == "Up" {
 			want = cur.Cursor - 1
 		}
-		next, ok := d.await(func(c detect.Choice) bool { return samePrompt(c.Prompt, cur.Prompt) && c.Cursor == want })
+		next, ok := d.await(func(c detect.Choice) bool {
+			return sameQuestion(c.Prompt, cur.Prompt) && sameChoiceRows(c, cur) && c.Cursor == want
+		})
 		if !ok {
 			return cur, &AskError{"The cursor did not move; finish in the terminal"}
 		}
@@ -315,7 +344,7 @@ func (d choiceDriver) answer(cur detect.Choice, a AskAnswer) error {
 			}
 		}
 		next, ok := d.await(func(c detect.Choice) bool {
-			return samePrompt(c.Prompt, cur.Prompt) && len(c.Options) == len(cur.Options) && c.Options[i].Checked != o.Checked
+			return sameQuestion(c.Prompt, cur.Prompt) && sameChoiceRows(c, cur) && c.Options[i].Checked != o.Checked
 		})
 		if !ok {
 			return &AskError{"The choice did not stick; finish in the terminal"}

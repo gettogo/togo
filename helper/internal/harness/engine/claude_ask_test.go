@@ -140,3 +140,17 @@ func TestPlanQuestionAnswersThroughTheScreenPrompt(t *testing.T) {
 		t.Fatalf("answers %v", ap.answers)
 	}
 }
+
+// Words go out by keys nowhere, but a waiting hook takes them without a
+// key: from version 1, and under WithoutKeys as the workspace calls.
+func TestClaudeQuestionWordsStillReachAWaitingHook(t *testing.T) {
+	t.Parallel()
+	for i, ctx := range []context.Context{context.Background(), WithoutKeys(context.Background())} {
+		ap := &askApprovals{hookWaits: true}
+		e, s := askEngine(t, []string{"s_claudewords1", "s_claudewords2"}[i], ap)
+		res, err := e.answerClaudeQuestion(ctx, s, "toolu_1", map[string][]string{"q1": {"Teal please"}, "q2": {"opt1"}})
+		if err != nil || res.Result != harness.ResultApplied || ap.hook["Which color?"] != "Teal please" || ap.keyed != nil {
+			t.Fatalf("res %+v err %v hook %v keyed %v", res, err, ap.hook, ap.keyed)
+		}
+	}
+}

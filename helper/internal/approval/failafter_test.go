@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/api"
@@ -159,6 +160,86 @@ func TestASwappedScreenBeforeEachKeyStopsIt(t *testing.T) {
 			}
 			if done || len(tm.keys()) != k || doubt != (k > 0) {
 				t.Fatalf("%s %s, screen swapped before key %d: typed %v doubt %v keys %q", c.road, c.answer, k+1, done, doubt, tm.keys())
+			}
+		}
+	}
+}
+
+// failAfter wraps a pane whose k-th call after the first key fails.
+type failAfter struct {
+	Tmux
+	mu       sync.Mutex
+	keyed    bool
+	k, calls int
+}
+
+func (f *failAfter) fail() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.keyed {
+		return false
+	}
+	f.calls++
+	return f.calls == f.k
+}
+
+func (f *failAfter) CapturePane(ctx context.Context, tgt string) (string, error) {
+	if f.fail() {
+		return "", errors.New("tmux went away")
+	}
+	return f.Tmux.CapturePane(ctx, tgt)
+}
+
+func (f *failAfter) SendKeys(ctx context.Context, tgt string, lit bool, keys ...string) error {
+	if f.fail() {
+		return errors.New("tmux went away")
+	}
+	f.mu.Lock()
+	f.keyed = true
+	f.mu.Unlock()
+	return f.Tmux.SendKeys(ctx, tgt, lit, keys...)
+}
+
+// The question drivers the same way: each tmux call after the first key
+// fails in turn, a read as much as a key, and the answer ends in doubt,
+// never as taken, whatever a wait made of the failed read.
+func TestEveryFailureAfterTheFirstKeyOfAQuestionIsADoubt(t *testing.T) {
+	fastAsk(t)
+	drivers := map[string]func(Tmux) error{
+		"claude question": func(tm Tmux) error {
+			return New(Config{Tmux: tm, Pub: &fakePub{}}).AnswerAsk(context.Background(), sess,
+				[]AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}}})
+		},
+		"selection list": func(tm Tmux) error {
+			return New(Config{Tmux: tm, Pub: &fakePub{}}).AnswerChoice(context.Background(), sess,
+				[]AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}}})
+		},
+		"form": func(tm Tmux) error {
+			return New(Config{Tmux: tm, Pub: &fakePub{}}).AnswerChoice(context.Background(), sess,
+				[]AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Blue"}}, {Prompt: "Button text", Keep: true}})
+		},
+	}
+	panes := map[string]func() Tmux{
+		"claude question": func() Tmux { return newSim(simQ{"Which color?", false, []string{"Red", "Blue"}}) },
+		"selection list":  func() Tmux { return newChoiceSim(simQ{"Which color?", false, []string{"Red", "Blue"}}) },
+		"form":            func() Tmux { return colorFormKept() },
+	}
+	for name, answer := range drivers {
+		for k := 1; ; k++ {
+			f := &failAfter{Tmux: panes[name](), k: k}
+			err := answer(f)
+			if err == nil {
+				if k < 2 {
+					t.Fatalf("%s: only %d calls after the first key", name, k-1)
+				}
+				break
+			}
+			var de *DoubtError
+			if !errors.As(err, &de) {
+				t.Fatalf("%s, call %d after the first key fails: %v, want a doubt", name, k, err)
+			}
+			if k > 500 {
+				t.Fatalf("%s: never ends", name)
 			}
 		}
 	}

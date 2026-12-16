@@ -34,30 +34,18 @@ func answerErr(t *testing.T, err error) *AskError {
 	return ae
 }
 
+// Words go into no form from away: a field left as it is cannot be read
+// back as unchanged, so nothing of an answer with words is typed.
 func TestAnswerFormDrivesEveryFieldReadsItBackAndSubmits(t *testing.T) {
 	fastAsk(t)
 	sim := colorForm()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	text := "/Ship it — ñ 100%! (a|b)*;"
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		{Prompt: "Which color should the button be?", Labels: []string{"Green"}},
-		{Prompt: "Button text", Text: text},
+		{Prompt: "Button text", Text: "Ship it"},
 	})
-	if err != nil {
-		t.Fatalf("%v (keys %v)", err, sim.sent)
-	}
-	if !sim.closed || !sim.fields[0].checked[1] || sim.fields[1].value != text {
-		t.Fatalf("closed %v fields %+v %+v", sim.closed, sim.fields[0], sim.fields[1])
-	}
-	noComposerKeys(t, sim)
-	want := [][]string{
-		{"false", "Down"}, {"false", "Space"}, {"false", "Tab"}, {"true", text}, {"false", "Tab"}, // answer
-		{"false", "BTab"}, {"false", "BTab"}, {"false", "BTab"}, // back to the first field
-		{"false", "Tab"}, {"false", "Tab"}, // read back each field on the way to Submit
-		{"false", "Enter"},
-	}
-	if !reflect.DeepEqual(sim.sent, want) {
-		t.Fatalf("keys %v\nwant %v", sim.sent, want)
+	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
+		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
 }
 
@@ -65,26 +53,16 @@ func TestAnswerFormCheckBoxesDropdownOtherAndSkippedField(t *testing.T) {
 	fastAsk(t)
 	sim := &formSim{fields: []*simField{
 		{prompt: "Which platforms?", kind: "checkbox", opts: []string{"iOS", "macOS", "Linux"}, checked: map[int]bool{0: true}},
-		{prompt: "Region", kind: "select", opts: []string{"Europe", "United States"}, checked: map[int]bool{0: true}},
-		{prompt: "Notes", kind: "textarea"},
 		{prompt: "Which database?", kind: "radio", opts: []string{"Postgres", "SQLite"}, checked: map[int]bool{0: true}},
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		{Prompt: "Which platforms?", Multi: true, Labels: []string{"Linux"}, Text: "watchOS"},
-		{Prompt: "Region", Labels: []string{"United States"}},
-		{Prompt: "Notes", Keep: true}, // optional, left as it is
 		{Prompt: "Which database?", Text: "CockroachDB, 3 nodes"},
 	})
-	if err != nil {
-		t.Fatalf("%v (keys %v)", err, sim.sent)
+	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
+		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
-	f := sim.fields
-	if !sim.closed || !reflect.DeepEqual(f[0].checked, map[int]bool{0: false, 2: true}) || f[0].other != "watchOS" ||
-		sim.selected(f[1]) != 1 || f[2].value != "" || len(f[3].checked) != 0 || f[3].other != "CockroachDB, 3 nodes" {
-		t.Fatalf("closed %v: %+v %+v %+v %+v", sim.closed, f[0], f[1], f[2], f[3])
-	}
-	noComposerKeys(t, sim)
 }
 
 func TestAnswerFormRefusesBeforeAnyKey(t *testing.T) {
@@ -115,9 +93,6 @@ func TestAnswerFormRefusesBeforeAnyKey(t *testing.T) {
 	}
 }
 
-// Item 1: a field that holds text close to the answer is emptied and the
-// answer typed, and one that shows a placeholder equal to the answer is
-// typed into.
 func TestAnswerFormTypesUnlessTheFieldHoldsExactlyTheAnswer(t *testing.T) {
 	fastAsk(t)
 	sim := &formSim{fields: []*simField{
@@ -126,10 +101,9 @@ func TestAnswerFormTypesUnlessTheFieldHoldsExactlyTheAnswer(t *testing.T) {
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Prompt: "Version", Text: "v1.2 beta"}, {Prompt: "Tag", Text: "latest"}})
-	if err != nil || sim.fields[0].value != "v1.2 beta" || sim.fields[1].value != "latest" || !sim.closed {
-		t.Fatalf("err %v fields %+v %+v", err, sim.fields[0], sim.fields[1])
+	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
+		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
-	noComposerKeys(t, sim)
 }
 
 // Item 2: words typed into a check-box group's Other at the desk count as
@@ -147,46 +121,19 @@ func TestAnswerFormClearsOtherAndReadsBackTheRadio(t *testing.T) {
 	if sim.fields[0].other != "" || !sim.fields[0].checked[0] || !sim.closed {
 		t.Fatalf("%+v", sim.fields[0])
 	}
-	// The desk typed Other and then picked Red: Red is the answer, and the
-	// read-back agrees (omp's rule), so it is sent as it is.
-	sim = colorForm()
-	sim.fields[0].other, sim.fields[0].checked = "desk words", map[int]bool{0: true}
-	sim.fields[1].value = "Go"
-	st = New(Config{Tmux: sim, Pub: &fakePub{}})
-	if err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Text: "Go"},
-	}); err != nil || !sim.closed {
-		t.Fatalf("err %v closed %v", err, sim.closed)
-	}
-	sim = colorForm()
-	sim.keepPick = true
-	sim.fields[0].checked = map[int]bool{0: true}
-	st = New(Config{Tmux: sim, Pub: &fakePub{}})
-	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Text: "Teal"}, {Prompt: "Button text", Text: "Go"},
-	})
-	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "different answer") || sim.closed {
-		t.Fatalf("err %v closed %v", err, sim.closed)
-	}
 	noComposerKeys(t, sim)
 }
 
-// Item 3: typed words that never show are taken out only while their
-// field has the focus.
 func TestAnswerFormRemovesTypingThatDidNotShow(t *testing.T) {
 	fastAsk(t)
 	sim := colorForm()
-	sim.deaf = true
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		{Prompt: "Which color should the button be?", Labels: []string{"Red"}},
 		{Prompt: "Button text", Text: "Go"},
 	})
-	if answerErr(t, err); sim.closed {
-		t.Fatal("submitted")
-	}
-	if last := sim.sent[len(sim.sent)-1]; !reflect.DeepEqual(last, []string{"false", "End", "C-u"}) {
-		t.Fatalf("last keys %v, want the field emptied", last)
+	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
+		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
 }
 
@@ -194,13 +141,13 @@ func TestAnswerFormRemovesTypingThatDidNotShow(t *testing.T) {
 // answer. No key may follow it: they would go into omp's composer.
 func TestAnswerFormSendsNothingOnceTheDialogCloses(t *testing.T) {
 	fastAsk(t)
-	for n := 1; n <= 9; n++ {
-		sim := colorForm()
+	for n := 1; n <= 4; n++ {
+		sim := colorFormKept()
 		sim.closeAt = n
 		st := New(Config{Tmux: sim, Pub: &fakePub{}})
 		err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 			{Prompt: "Which color should the button be?", Labels: []string{"Blue"}},
-			{Prompt: "Button text", Text: "Go"},
+			{Prompt: "Button text", Keep: true},
 		})
 		answerErr(t, err)
 		noComposerKeys(t, sim)
@@ -224,15 +171,15 @@ func TestAnswerFormSaysWhenOmpKeepsTheFormOpen(t *testing.T) {
 // answer never came: not confirmed. Once it comes, taken.
 func TestAnswerFormWaitsForTheRecord(t *testing.T) {
 	fastAsk(t)
-	sim := colorForm()
+	sim := colorFormKept()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	answers := []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Text: "Go"}}
+	answers := []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Keep: true}}
 	checks := 0
 	err := st.AnswerChoiceOpen(context.Background(), sess, answers, func() bool { checks++; return true })
 	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "not recorded") || !sim.closed {
 		t.Fatalf("err %v", err)
 	}
-	sim = colorForm()
+	sim = colorFormKept()
 	st = New(Config{Tmux: sim, Pub: &fakePub{}})
 	checks = 0
 	if err := st.AnswerChoiceOpen(context.Background(), sess, answers, func() bool { checks++; return checks < 3 }); err != nil {
@@ -255,15 +202,15 @@ func TestAnswerFormChecksTheQuestionIsStillOpen(t *testing.T) {
 // The person at the desk moved to Submit first: the driver goes back.
 func TestAnswerFormGoesBackToAnEarlierField(t *testing.T) {
 	fastAsk(t)
-	sim := colorForm()
+	sim := colorFormKept()
 	sim.focus = len(sim.stops()) - 1
 	sim.fields[1].value = "old words"
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		{Prompt: "Which color should the button be?", Labels: []string{"Red"}},
-		{Prompt: "Button text", Text: "new words"},
+		{Prompt: "Button text", Keep: true},
 	})
-	if err != nil || !sim.closed || sim.fields[1].value != "new words" {
+	if err != nil || !sim.closed || sim.fields[1].value != "old words" {
 		t.Fatalf("err %v closed %v value %q keys %v", err, sim.closed, sim.fields[1].value, sim.sent)
 	}
 	noComposerKeys(t, sim)
@@ -284,7 +231,7 @@ func TestAnswerChoiceRefusesAKeptQuestion(t *testing.T) {
 // lock: its keys come after the whole answer, never between its keys.
 func TestAnswerFormAndAPromptDoNotInterleave(t *testing.T) {
 	fastAsk(t)
-	sim := colorForm()
+	sim := colorFormKept()
 	var once sync.Once
 	prompted := make(chan struct{})
 	sim.onKey = func() {
@@ -300,7 +247,7 @@ func TestAnswerFormAndAPromptDoNotInterleave(t *testing.T) {
 	}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Text: "Go"},
+		{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Keep: true},
 	})
 	<-prompted
 	if err != nil {
@@ -330,7 +277,7 @@ func TestAnswerFormSendsNothingAfterAStop(t *testing.T) {
 	}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Blue"}}, {Prompt: "Button text", Text: "Go"},
+		{Prompt: "Which color should the button be?", Labels: []string{"Blue"}}, {Prompt: "Button text", Keep: true},
 	})
 	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "stop") || len(sim.sent) != stopAt || sim.closed {
 		t.Fatalf("err %v, keys %v after the stop at %d", err, sim.sent, stopAt)

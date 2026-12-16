@@ -51,9 +51,9 @@ func TestAnswerChoiceLeavesAnotherRequestAlone(t *testing.T) {
 // and is not marked as the phone's.
 func TestFormAnswerDoesNotCloseAnApprovalThatOpensWhileConfirming(t *testing.T) {
 	fastAsk(t)
-	sim := colorForm()
+	sim := colorFormKept()
 	st, pub := newStore(t, sim)
-	answers := []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Text: "Go"}}
+	answers := []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Keep: true}}
 	opened, checks := false, 0
 	err := st.AnswerChoiceOpen(context.Background(), sess, answers, func() bool {
 		checks++

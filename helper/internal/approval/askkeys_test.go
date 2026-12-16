@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,9 +147,8 @@ func fastAsk(t *testing.T) {
 	t.Cleanup(func() { askPoll, askWait, askSettle, askRecordWait = poll, wait, settle, record })
 }
 
-// A dialog of Claude Code 2.1.319, whose free-text row was not recorded
-// open: the choices go, the words are not typed into it, and the stop
-// after keys is a doubt (asktext_test.go has the row recorded open).
+// Free text goes out by keys nowhere: an answer with words types nothing
+// at all (Claude Code's question hook takes words without a key).
 func TestAnswerAskTwoQuestionsWithMultiSelectAndText(t *testing.T) {
 	fastAsk(t)
 	sim := newSim(simQ{"Which color?", false, []string{"Red", "Blue"}}, simQ{"Which fruits (pick any)", true, []string{"Apple", "Pear", "Plum"}},
@@ -161,16 +159,9 @@ func TestAnswerAskTwoQuestionsWithMultiSelectAndText(t *testing.T) {
 		{Prompt: "Which fruits (pick any)", Multi: true, Labels: []string{"Apple", "Plum"}},
 		{Prompt: "Anything else?", Text: "Ship it"},
 	})
-	var de *DoubtError
-	if !errors.As(err, &de) || !strings.Contains(err.Error(), "terminal") {
-		t.Fatalf("err %v, want a doubt", err)
-	}
-	if sim.closed || sim.answers[0] != "Blue" || !reflect.DeepEqual(sim.checked[1], map[string]bool{"Apple": true, "Plum": true}) {
-		t.Fatalf("sim = %+v", sim)
-	}
-	want := [][]string{{"false", "2"}, {"false", "1"}, {"false", "3"}, {"false", "Tab"}}
-	if !reflect.DeepEqual(sim.sent, want) {
-		t.Fatalf("keys %v\nwant %v", sim.sent, want)
+	var ae *AskError
+	if !asAskError(err, &ae) || ae.Msg != textNotRecorded || len(sim.sent) != 0 {
+		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
 }
 
@@ -227,21 +218,17 @@ func asAskError(err error, target **AskError) bool {
 	return errors.As(err, target)
 }
 
-func TestAnswerAskMatchesAQuestionTheTerminalWrapped(t *testing.T) {
+// A question the dialog shows only in part, its first line of a wrapped
+// prompt, cannot show it is the same question: no key goes.
+func TestAnswerAskRefusesAQuestionShownOnlyInPart(t *testing.T) {
 	fastAsk(t)
 	sim := newSim(simQ{"Which database should the new service\nuse for its job queue?", false, []string{"Postgres", "Redis"}})
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerAsk(context.Background(), sess, []AskAnswer{
 		{Prompt: "Which database should the new service use for its job queue?", Labels: []string{"Redis"}},
 	})
-	if err != nil || !sim.closed || sim.answers[0] != "Redis" {
-		t.Fatalf("err %v sim %+v", err, sim)
-	}
-	// A different question that merely shares no prefix is still refused.
-	sim2 := newSim(simQ{"Which database should the new service\nuse?", false, []string{"Redis"}})
-	err = New(Config{Tmux: sim2, Pub: &fakePub{}}).AnswerAsk(context.Background(), sess, []AskAnswer{{Prompt: "Which cache?", Labels: []string{"Redis"}}})
-	if err == nil || len(sim2.sent) != 0 {
-		t.Fatalf("err %v sent %v", err, sim2.sent)
+	if err == nil || len(sim.sent) != 0 {
+		t.Fatalf("err %v sent %v", err, sim.sent)
 	}
 }
 
