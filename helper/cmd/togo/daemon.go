@@ -133,6 +133,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 					term.Attach(st)
 					delivery := c.Deliver(ctx, st, term)
 					workspace.AttachDelivery(st, delivery)
+					logger.Printf("daemon: workspace store opened, workspace stream offered")
 					mu.Lock()
 					terminals = term
 					stopDelivery = delivery.Close
