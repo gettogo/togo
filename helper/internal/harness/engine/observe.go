@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"encoding/json"
+
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -159,9 +161,28 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 		}
 	}
 	if e.cfg.Approvals != nil {
+		// An approval is the same prompt as a question item when the
+		// engine offered the question as it, linked them, or is about to.
+		linked := map[string]bool{}
+		for _, id := range s.needs.request {
+			linked[id] = true
+		}
+		for _, id := range s.needs.asked {
+			linked[id] = true
+		}
+		for _, id := range s.needs.relink {
+			linked[id] = true
+		}
+		opening := map[string]bool{}
+		for _, title := range s.needs.opening {
+			opening[title] = true
+		}
 		for _, a := range e.cfg.Approvals.Pending(s.id) {
 			it, ok := s.e.log.Get(s.id, "approval-"+a.RequestID)
-			if ok && it.Approval != nil && it.Approval.Owner != "" {
+			// An offer of a question still opening has no id yet in the
+			// engine's links, but is the question's all the same.
+			offer := a.Source == wire.SourceAsk && opening[a.Title]
+			if linked[a.RequestID] || offer || (ok && it.Approval != nil && it.Approval.Owner != "") {
 				w.Linked = append(w.Linked, a.RequestID)
 				continue
 			}
@@ -172,6 +193,20 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 			a := a
 			w.Requests = append(w.Requests, WaitingRequest{ID: a.RequestID, Item: it, Approval: &a})
 		}
+	}
+	// The items share what they point to with the chat's log, which the
+	// engine goes on changing once the lock is let go: the caller gets
+	// its own copy.
+	if len(w.Requests) > 0 {
+		b, err := json.Marshal(w.Requests)
+		if err != nil {
+			return Waiting{}, false
+		}
+		var own []WaitingRequest
+		if err := json.Unmarshal(b, &own); err != nil {
+			return Waiting{}, false
+		}
+		w.Requests = own
 	}
 	return w, true
 }
