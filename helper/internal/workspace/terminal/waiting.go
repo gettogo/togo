@@ -64,7 +64,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		}
 	}
 	switch {
-	case known && s.current != "" && (w.Generation != s.gen || ConversationID(host, s.id, w.Conversation) != s.current):
+	case known && s.current != "" && (w.Generation != s.gen || !t.shows(s, w.Conversation)):
 		// The record has not caught up with the chat this set belongs to:
 		// read again once it has.
 		s.dirty = true
@@ -210,4 +210,11 @@ func (c *conv) runEnded(native string) {
 			c.closeRequest(id, "cancelled")
 		}
 	}
+}
+
+// shows reports whether the session's current conversation is the one the
+// chat names (or, unnamed, the one it shows without a name).
+func (t *Terminal) shows(s *sessionState, native string) bool {
+	c := t.convs[s.current]
+	return c != nil && c.native == native
 }

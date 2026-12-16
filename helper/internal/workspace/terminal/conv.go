@@ -26,8 +26,9 @@ type conv struct {
 	// what it knows of it changed since.
 	created, dirty bool
 	// unidentified: the store did not hold the conversation, so it was
-	// created under the generation of a process not identified yet.
-	unidentified bool
+	// created under the generation of a process not identified yet;
+	// nameSent: the store was given the agent's name for it.
+	unidentified, nameSent bool
 
 	order   []string
 	pending map[string]store.SourceMessage

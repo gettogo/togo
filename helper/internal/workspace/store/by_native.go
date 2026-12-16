@@ -1,0 +1,29 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+// ConversationByNative finds the conversation that carries an agent's own
+// name for it, so a helper that started again finds the conversation it
+// named before instead of starting a second one. It returns this
+// session's conversation with the name, else one with the name that no
+// live agent serves (the one naming would merge into), else ErrNotFound.
+// A conversation merged into another is never returned. It only reads.
+func (s *Store) ConversationByNative(ctx context.Context, agent, native, session string) (string, error) {
+	if agent == "" || native == "" {
+		return "", ErrNotFound
+	}
+	var id string
+	err := s.read.QueryRowContext(ctx, `SELECT id FROM conversation WHERE agent = ? AND native = ? AND superseded_by = ''
+		AND (session = ? OR availability <> 'online')
+		ORDER BY CASE WHEN session = ? THEN 0 ELSE 1 END, rowid LIMIT 1`, agent, native, session, session).Scan(&id)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", ErrNotFound
+	case err != nil:
+		return "", unavailable("conversation by name", err)
+	}
+	return id, nil
+}

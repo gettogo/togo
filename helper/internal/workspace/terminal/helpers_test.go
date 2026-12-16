@@ -91,9 +91,6 @@ func newRig(t testing.TB, dir string, opt Options) *rig {
 		r.logs = append(r.logs, format)
 		r.mu.Unlock()
 	}
-	if opt.Unnamed == 0 {
-		opt.Unnamed = 50 * time.Millisecond
-	}
 	r.term = New(opt)
 	r.term.Attach(r.st)
 	return r

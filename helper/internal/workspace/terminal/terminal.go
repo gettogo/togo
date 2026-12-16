@@ -65,10 +65,6 @@ type Options struct {
 	// of one conversation waiting to be written; MaxInbox the items
 	// published and not yet taken in.
 	Page, MaxPending, MaxInbox int
-	// Unnamed is how long items of an agent that has not named its
-	// conversation wait for it to do so before they go to the session's
-	// own conversation.
-	Unnamed time.Duration
 	// Retry is the wait after the store could not be written.
 	Retry time.Duration
 	// CloseGrace is how long a request the session no longer waits on
@@ -141,9 +137,6 @@ func New(opt Options) *Terminal {
 	}
 	if opt.MaxInbox <= 0 {
 		opt.MaxInbox = 100000
-	}
-	if opt.Unnamed <= 0 {
-		opt.Unnamed = time.Minute
 	}
 	if opt.Retry <= 0 {
 		opt.Retry = 2 * time.Second

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -124,35 +125,55 @@ func TestRemovedIsFinal(t *testing.T) {
 	}
 }
 
-// A question asked before the agent names its conversation is in the
-// record at once, and a new start of the chat does not drop it; once
-// the conversation is named it moves there, closed visibly where it was.
-func TestQuestionBeforeTheConversationIsNamed(t *testing.T) {
+// A conversation the agent has not named yet is in the record at once,
+// with its question; when the agent names it, it keeps its id and the
+// question its id; a helper that starts again finds it by its name.
+func TestConversationNamedLater(t *testing.T) {
+	dir := t.TempDir()
 	l := &live{ok: true}
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, Unnamed: time.Hour})
-	defer r.close()
+	r := newRig(t, dir, Options{Waiting: l.waiting})
 	r.session("s1", "codex", "/p", 10)
 	q := question("q1", "t1")
 	l.set(true, engine.Waiting{Session: "s1", Requests: []engine.WaitingRequest{{ID: "q1", Item: q}}})
 	r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Mapped: true, Items: []harness.Item{q}})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	for len(openIn(read(t, r.st))) != 1 {
-		if ctx.Err() != nil {
-			t.Fatal("the question is not in the record before the conversation is named")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Generation: 1, Mapped: true,
-		Status: &harness.StatusBlock{Mode: "m"}})
-	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Generation: 1, Requests: []engine.WaitingRequest{{ID: "q1", Item: q}}})
-	r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Generation: 1, Mapped: true, Items: []harness.Item{q}})
-	time.Sleep(time.Second + 100*time.Millisecond)
 	r.flush()
-	st := read(t, r.st)
-	open := openIn(st)
-	if len(open) != 1 || st.requests[open[0]].ConversationID != ConversationID(host, "s1", "c") {
-		t.Fatalf("open after naming: %v", open)
+	before := read(t, r.st)
+	unnamed := ConversationID(host, "s1", "")
+	open := openIn(before)
+	if before.convs[unnamed] == nil || len(open) != 1 {
+		t.Fatalf("before the name: %d conversations, %d open", len(before.convs), len(open))
+	}
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{{ID: "q1", Item: q}}})
+	r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Mapped: true, Items: []harness.Item{q}})
+	r.flush()
+	after := read(t, r.st)
+	if len(after.convs) != 1 || after.convs[unnamed] == nil || fmt.Sprint(openIn(after)) != fmt.Sprint(open) {
+		t.Fatalf("after the name: %d conversations, open %v, was %v", len(after.convs), openIn(after), open)
+	}
+	r.close()
+
+	again := newRig(t, dir, Options{Waiting: l.waiting})
+	defer again.close()
+	again.session("s1", "codex", "/p", 10)
+	again.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Mapped: true, Restoring: true, Items: []harness.Item{q}})
+	again.flush()
+	if st := read(t, again.st); len(st.convs) != 1 || st.convs[unnamed] == nil || fmt.Sprint(openIn(st)) != fmt.Sprint(open) {
+		t.Fatalf("after a restart: %d conversations, open %v", len(st.convs), openIn(st))
+	}
+}
+
+// An empty new session is in the record at once, before anything is
+// published, so a person can open it and type the first prompt.
+func TestEmptySessionIsRecordedAtOnce(t *testing.T) {
+	l := &live{ok: true}
+	l.set(true, engine.Waiting{Session: "s1"})
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting})
+	defer r.close()
+	r.session("s1", "pi", "/p", 10)
+	r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "pi", Cwd: "/p", Status: "running", Managed: true})
+	r.flush()
+	if st := read(t, r.st); len(st.convs) != 1 || st.convs[ConversationID(host, "s1", "")] == nil {
+		t.Fatalf("%d conversations for an empty session", len(st.convs))
 	}
 }
 

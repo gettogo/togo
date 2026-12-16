@@ -55,6 +55,12 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 		}
 	}
 	if len(r.Messages) > 0 {
+		// The store takes a feed reading's agent process from the reading,
+		// else from the last reading of the feed. After a new process was
+		// stated in a reading without entries, the feed would still name
+		// the old one, whose readings the store sets apart: every reading
+		// with entries states the process it comes from.
+		r.Conversation = &u
 		r.Feed, r.Identity, r.Replaces = c.feed, c.identity, c.replaces
 		r.From, r.To = c.pos, c.pos+int64(len(r.Messages))
 	}
