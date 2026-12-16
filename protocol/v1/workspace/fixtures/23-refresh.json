@@ -1,0 +1,8 @@
+{
+  "description": "The cached revision lacks an earlier tail. Fetch the full record on mismatch.",
+  "frames": [
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p82","cursor":"p83","put":[],"remove":[],"append":[{"id":"rich13","previousRev":"2","rev":"3","offset":3,"text":"bc"}]}},
+    {"jsonrpc":"2.0","id":81,"method":"workspace.read","params":{"view":"message","conversationId":"c2","messageId":"rich13"}},
+    {"jsonrpc":"2.0","id":81,"result":{"cursor":"p84","items":[{"kind":"message","id":"rich13","rev":"4","conversationId":"c2","runId":"u2","position":"13","at":"2026-12-15T12:00:00Z","author":"agent","state":"complete","item":{"id":"i13","seq":16,"at":"2026-12-15T12:00:00Z","kind":"assistant","assistant":{"text":"Δabc","partial":false}}}]}}
+  ]
+}

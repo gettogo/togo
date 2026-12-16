@@ -1,0 +1,9 @@
+{
+  "description": "The consumed draft revision is stale. Return the current receipt before checking it again.",
+  "frames": [
+    {"jsonrpc":"2.0","id":70,"method":"workspace.command","params":{"commandId":"k2","op":"send","conversationId":"c1","generation":"g1","mode":"queue","draftRev":"d8"}},
+    {"jsonrpc":"2.0","id":70,"result":{"kind":"receipt","id":"k2","rev":"1","state":"accepted","messageId":"m9"}},
+    {"jsonrpc":"2.0","id":71,"method":"workspace.command","params":{"commandId":"k2","op":"send","conversationId":"c1","generation":"g1","mode":"queue","draftRev":"d8"}},
+    {"jsonrpc":"2.0","id":71,"result":{"kind":"receipt","id":"k2","rev":"2","state":"applied","messageId":"m9"}}
+  ]
+}

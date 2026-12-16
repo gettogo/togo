@@ -1,0 +1,13 @@
+{
+  "description": "A held prompt was released before a crash. One replacement wins by receipt revision.",
+  "frames": [
+    {"jsonrpc":"2.0","id":12,"method":"workspace.command","params":{"commandId":"k6","op":"send","conversationId":"c2","generation":"g2","mode":"queue","content":{"text":"Check the retry limit."}}},
+    {"jsonrpc":"2.0","id":12,"result":{"kind":"receipt","id":"k6","rev":"1","state":"accepted","messageId":"m10","holdReason":"request_pending","blockingRequestId":"q2"}},
+    {"jsonrpc":"2.0","id":13,"method":"workspace.read","params":{"view":"receipt","commandId":"k6"}},
+    {"jsonrpc":"2.0","id":13,"result":{"kind":"receipt","id":"k6","rev":"3","state":"uncertain","reason":"delivery_unknown","messageId":"m10"}},
+    {"jsonrpc":"2.0","id":14,"method":"workspace.command","params":{"commandId":"k7","op":"delivery.resolve","conversationId":"c2","generation":"g2","originalCommandId":"k6","receiptRev":"3","decision":"send_again"}},
+    {"jsonrpc":"2.0","id":14,"result":{"kind":"receipt","id":"k7","rev":"1","state":"accepted","originalCommandId":"k6","messageId":"m10"}},
+    {"jsonrpc":"2.0","id":15,"method":"workspace.command","params":{"commandId":"k8","op":"delivery.resolve","conversationId":"c2","generation":"g2","originalCommandId":"k6","receiptRev":"3","decision":"arrived"}},
+    {"jsonrpc":"2.0","id":15,"result":{"kind":"receipt","id":"k8","rev":"1","state":"refused","reason":"conflict","currentRev":"4","originalCommandId":"k6"}}
+  ]
+}

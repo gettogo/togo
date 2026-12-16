@@ -1,0 +1,7 @@
+{
+  "description": "A legacy client does not opt in. The helper leaves its capability list alone.",
+  "frames": [
+    {"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocol":1,"client":{"name":"phone","version":"2.0"},"capabilities":[]}},
+    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"helper":{"version":"2.0","os":"linux","arch":"amd64","hostname":"studio"},"capabilities":["session.v1","agents.v1","fs.v1","capture.v1"]}}
+  ]
+}

@@ -1,0 +1,53 @@
+# Workspace stream
+
+This optional extension uses the Protocol 1 frame limit and JSON-RPC envelopes. A client must offer `workspace.v1` in hello and see it returned. Repeat hello on a dedicated stream. Require the match there too, then open the workspace. Never send a workspace mutation over the legacy connection. A missing capability leaves the existing session protocol available.
+
+## Read and resume
+
+1. Call `workspace.open`. Bind the returned host and epoch to the verified connection. Apply the smaller negotiated frame size to the whole encoded envelope. Only use features and routes that both peers support.
+2. Read every snapshot page with `workspace.read`. Keep the selection fixed and return the opaque `next` as `page`. All pages share a cursor. Pending requests, outstanding receipts, recent messages and shared drafts are part of the same snapshot.
+3. Call `workspace.follow` with that cursor. Wait for acknowledgement. Apply each event's complete replacements and removals together with its cursor. Ignore exact replay. A predecessor mismatch or reset pauses writes until a new snapshot and receipt reconciliation.
+4. Message positions are positive integers up to 9223372036854775807, encoded as at most 19 decimal digits. Compare numerically without converting through floating point. IDs, revisions and cursors are opaque. `before` and `after` exclude the supplied message. Without an anchor, start at the newest or oldest end respectively.
+5. A message has inline `body` or a `bodyRef`. For the latter request `view: "body"` by message ID and revision. For a patch use change ID and revision. Join chunks in page order at one revision. Restart a stale read. Never enable a decision on partial data.
+
+## Write and recover
+
+Persist the intent and its command ID before submitting. Authenticate first and check that ID within the epoch before comparing mutable preconditions. Identical intent returns the current receipt. Reusing an ID with another intent must leave the original receipt untouched. A missing reply calls for a receipt read. Never substitute another send path.
+
+- A draft clear writes empty text at a new revision. A send consumes a specific draft revision or supplies inline content. A queued message may wait on an unanswered request. The receipt names that request until the target is safe.
+- A single answer owns the displayed request revision. Recheck the actual question, choice, scope and deadline at dispatch. Never translate a permission into text.
+- An accepted receipt acknowledges committed intent. Applied requires evidence of the requested effect. An uncertain receipt needs inspection. The decision `arrived` acknowledges the person's observation and leaves agent proof separate. `send_again` is a new attempt linked to the original command with the same frozen input. Require the original live decision and proof of non-consumption or native deduplication for any answer retry.
+- When late proof beats the replacement claim, withdraw the unsent attempt and retain both receipts. Otherwise flag a possible duplicate and reconcile each attempt separately.
+
+## Conflicts
+
+Only a negotiated stream may use these additional reasons under `-32006`.
+
+| Reason | Recovery |
+|---|---|
+| `command_id_reused` | Inspect the original receipt. Never overwrite it. |
+| `cursor_expired` | Restart the snapshot and follow sequence. |
+| `page_expired` | Discard partial pages and repeat the selection. |
+| `epoch_changed` | Reconnect and review outstanding local intents. Never replay into a different store history. |
+
+## Fixtures
+
+Each file holds ordered, unframed JSON objects. A trace can start on an already open stream or continue a preceding scenario. Match results by call ID, even with notifications between replies. The schema checks frame shapes. Authorization, correlation, feature negotiation, command identity and transactional effects require stateful checks. Examples 09 and 10 are alternative outcomes of the same race. The missing response in 03 is intentional.
+
+## Display the existing conversation
+
+For a harness entry, carry the full Protocol 1 `HarnessItem` in `message.item` instead of flattening it to a string. Keep its kind-specific body, parent, turn, anchor, images and source sequence. For plain authored text, including an untyped queued send, use `body` or a paged `bodyRef`. Supply exactly one of these three representations. Carry existing `HarnessStatus` in `conversation.status` when available, including model, mode, effort and usage. Preserve the engine's redaction and bounds before serialization. These include 64 KiB of item text, 4 KiB of tool output, 48 KiB per decoded inline image, 120 anchor runes and 200 title runes. Apply the negotiated frame bound as well.
+
+An approval or question message must include the workspace `requestId`. Retain native linkage inside the harness item. Only the corresponding complete, current request record can enable a choice. Never infer authorization or an answer from the rendered item, its disappearance or a partial update.
+
+Use Protocol 1 timestamps for `conversation.updatedAt`, `message.at`, `run.startedAt` and nullable `run.endedAt`. Use them for the Continue presentation, relative ages and elapsed time. Clock skew must never change message order, replay order, revision checks or command ownership.
+
+## Streaming and unreadable entries
+
+Coalesce partial text per message to at most one update per 250 ms. Flush the complete record immediately at completion, interruption or a change of shape. Snapshots and single-message reads always return full records. Emit `append` on events only for a growing streaming text body, assistant text or thinking text. Each tail names the message ID, exact previous revision, new revision, prior UTF-8 byte count in `offset` and nonempty text. Do not include the same ID in multiple parts of one batch. The workspace append replaces the legacy partial-tail encoding. Never nest `appendFrom` inside a full item.
+
+Ignore an already applied revision. Otherwise append only at the expected revision and byte offset, within the text bound. If any check fails or the base is missing, replace from `workspace.read` with `view: "message"`, conversation ID and message ID. Keep the batch pending until repaired or persist a repair marker with the cursor. A newer snapshot may supersede a pending repair. Do not append text twice or move the stream cursor to a point-read cursor.
+
+Decode each entry independently. On an unknown kind or damaged record, keep a local unreadable placeholder with every recoverable identity field, log only the index and persist the batch cursor with the good siblings. Replace the old value with the placeholder. An unreadable request disables all matching answers and never counts as answered. If identity cannot be recovered, disable affected decisions for the scope until refreshed. A corrupt envelope or broken cursor chain still requires stream recovery.
+
+Fixture 21 covers all twelve harness kinds. Fixtures 22 and 23 exercise a two-byte character and full-record recovery. The deliberately malformed input in `receive/mixed.json` is a receiver test, excluded from valid producer examples.

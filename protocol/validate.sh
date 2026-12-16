@@ -22,3 +22,10 @@ if [ -e "$1" ]; then
 		-r "$dir/v1/schema.json" \
 		-d "$dir/v1/fixtures/pending/*.json"
 fi
+
+# The workspace stream has ordered exchanges, including missing replies.
+w="$dir/v1/workspace"
+npx -y ajv-cli@5 validate --spec=draft2020 --strict=true --strict-types=false --all-errors \
+	-s "$w/fixture.schema.json" -r "$dir/v1/schema.json" \
+	-r "$w/record.schema.json" -r "$w/command.schema.json" -r "$w/workspace.schema.json" \
+	-d "$w/fixtures/*.json"

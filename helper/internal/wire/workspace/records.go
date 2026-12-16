@@ -1,0 +1,151 @@
+package workspace
+
+import (
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+)
+
+// Position stays a string in JSON, even beyond the exact range of a double.
+type Position string
+
+func (p Position) Number() (int64, error) {
+	if len(p) > 0 && len(p) <= 19 && p[0] != '+' {
+		if n, err := strconv.ParseInt(string(p), 10, 64); err == nil && n > 0 {
+			return n, nil
+		}
+	}
+	return 0, errors.New("invalid workspace message position")
+}
+
+// A revision belongs to this record alone. Compare it only for equality.
+type Identity struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Rev  string `json:"rev"`
+}
+
+type Action struct {
+	Kind    string `json:"kind"`
+	Target  string `json:"target"`
+	Command string `json:"command,omitempty"`
+}
+
+type Choice struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	AcceptsText *bool  `json:"acceptsText,omitempty"`
+}
+
+type Conversation struct {
+	UpdatedAt time.Time            `json:"updatedAt"`
+	Status    *harness.StatusBlock `json:"status,omitempty"`
+	Identity
+	ProjectID       string   `json:"projectId"`
+	Title           string   `json:"title"`
+	Agent           string   `json:"agent"`
+	Route           string   `json:"route"`
+	Generation      string   `json:"generation"`
+	Availability    string   `json:"availability"`
+	Actions         []string `json:"actions"`
+	SessionID       string   `json:"sessionId,omitempty"`
+	ActiveRunID     string   `json:"activeRunId,omitempty"`
+	LatestMessageID string   `json:"latestMessageId,omitempty"`
+	ReadThroughID   string   `json:"readThroughId,omitempty"`
+}
+
+type Draft struct {
+	Identity
+	ConversationID string    `json:"conversationId"`
+	Text           string    `json:"text"`
+	ReplyTo        string    `json:"replyTo,omitempty"`
+	AttachmentIDs  *[]string `json:"attachmentIds,omitempty"`
+}
+
+type Message struct {
+	At        time.Time     `json:"at"`
+	Item      *harness.Item `json:"item,omitempty"`
+	RequestID string        `json:"requestId,omitempty"`
+	Identity
+	ConversationID string    `json:"conversationId"`
+	Position       Position  `json:"position"`
+	Author         string    `json:"author"`
+	Body           *string   `json:"body,omitempty"`
+	BodyRef        string    `json:"bodyRef,omitempty"`
+	State          string    `json:"state"`
+	RunID          string    `json:"runId,omitempty"`
+	CommandID      string    `json:"commandId,omitempty"`
+	AttachmentIDs  *[]string `json:"attachmentIds,omitempty"`
+}
+
+type Run struct {
+	StartedAt time.Time  `json:"startedAt"`
+	EndedAt   *time.Time `json:"endedAt"`
+	Identity
+	ConversationID string `json:"conversationId"`
+	Generation     string `json:"generation"`
+	Phase          string `json:"phase"`
+	CauseMessageID string `json:"causeMessageId,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+}
+
+type Request struct {
+	Identity
+	ConversationID string   `json:"conversationId"`
+	Generation     string   `json:"generation"`
+	RunID          string   `json:"runId"`
+	Question       string   `json:"question"`
+	Action         Action   `json:"action"`
+	Choices        []Choice `json:"choices"`
+	State          string   `json:"state"`
+	ResponseMode   string   `json:"responseMode"`
+	ExpiresAt      string   `json:"expiresAt,omitempty"`
+	CommandID      string   `json:"commandId,omitempty"`
+}
+
+type Change struct {
+	Identity
+	ConversationID string `json:"conversationId"`
+	RunID          string `json:"runId"`
+	Base           string `json:"base"`
+	Head           string `json:"head"`
+	Path           string `json:"path"`
+	PatchRef       string `json:"patchRef"`
+}
+
+type Assignment struct {
+	Identity
+	ParentRunID         string `json:"parentRunId"`
+	ChildConversationID string `json:"childConversationId"`
+	Generation          string `json:"generation"`
+	State               string `json:"state"`
+	ChildRunID          string `json:"childRunId,omitempty"`
+	ResultMessageID     string `json:"resultMessageId,omitempty"`
+}
+
+// A receipt uses the command ID. A human resolution is independent of native proof.
+type Receipt struct {
+	Identity
+	State               string `json:"state"`
+	Reason              string `json:"reason,omitempty"`
+	CurrentRev          string `json:"currentRev,omitempty"`
+	ConversationID      string `json:"conversationId,omitempty"`
+	Generation          string `json:"generation,omitempty"`
+	RunID               string `json:"runId,omitempty"`
+	RequestID           string `json:"requestId,omitempty"`
+	MessageID           string `json:"messageId,omitempty"`
+	DraftID             string `json:"draftId,omitempty"`
+	HoldReason          string `json:"holdReason,omitempty"`
+	BlockingRequestID   string `json:"blockingRequestId,omitempty"`
+	OriginalCommandID   string `json:"originalCommandId,omitempty"`
+	Resolution          string `json:"resolution,omitempty"`
+	ResolutionCommandID string `json:"resolutionCommandId,omitempty"`
+}
+
+// Chunk belongs to one pinned patch or message body read.
+type Chunk struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+}

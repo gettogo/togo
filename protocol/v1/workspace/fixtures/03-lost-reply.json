@@ -1,0 +1,12 @@
+{
+  "description": "No response to call 4 arrived. Another device follows. Look up k2 before sending anything else.",
+  "frames": [
+    {"jsonrpc":"2.0","id":4,"method":"workspace.command","params":{"commandId":"k2","op":"send","conversationId":"c1","generation":"g1","mode":"queue","draftRev":"d8"}},
+    {"jsonrpc":"2.0","id":5,"method":"workspace.follow","params":{"after":"p40"}},
+    {"jsonrpc":"2.0","id":5,"result":{"after":"p40"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p40","cursor":"p41","put":[{"kind":"draft","id":"c1","rev":"d9","conversationId":"c1","text":""},{"kind":"message","id":"m9","rev":"1","conversationId":"c1","position":"009","author":"user","body":"Run the timeout test.","state":"queued","commandId":"k2","at":"2026-12-15T12:00:00Z"},{"kind":"receipt","id":"k2","rev":"1","state":"accepted","messageId":"m9"}],"remove":[]}},
+    {"jsonrpc":"2.0","id":6,"method":"workspace.read","params":{"view":"receipt","commandId":"k2"}},
+    {"jsonrpc":"2.0","id":6,"result":{"kind":"receipt","id":"k2","rev":"1","state":"accepted","messageId":"m9"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p41","cursor":"p42","put":[{"kind":"message","id":"m9","rev":"2","conversationId":"c1","position":"009","author":"user","body":"Run the timeout test.","state":"complete","commandId":"k2","at":"2026-12-15T12:00:00Z"},{"kind":"receipt","id":"k2","rev":"2","state":"applied","messageId":"m9"}],"remove":[]}}
+  ]
+}

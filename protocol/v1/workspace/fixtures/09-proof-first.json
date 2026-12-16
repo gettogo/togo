@@ -1,0 +1,6 @@
+{
+  "description": "Unique late evidence wins before replacement claim. Show both receipts and one message.",
+  "frames": [
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s10","cursor":"s11","put":[{"kind":"receipt","id":"k6","rev":"5","state":"applied","messageId":"m10","resolution":"send_again","resolutionCommandId":"k7"},{"kind":"receipt","id":"k7","rev":"2","state":"withdrawn","reason":"original_applied","messageId":"m10","originalCommandId":"k6"},{"kind":"message","id":"m10","rev":"4","conversationId":"c2","position":"9007199254740993","author":"user","body":"Check the retry limit.","state":"complete","commandId":"k6","at":"2026-12-15T12:00:00Z"}],"remove":[]}}
+  ]
+}

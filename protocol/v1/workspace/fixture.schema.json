@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:togo:protocol:v1:workspace:fixture",
+  "type": "object",
+  "properties": {
+    "description": {"type": "string", "minLength": 1},
+    "frames": {"type": "array", "items": {"$ref": "urn:togo:protocol:v1:workspace:workspace"}, "minItems": 1}
+  },
+  "required": ["description", "frames"],
+  "additionalProperties": false
+}

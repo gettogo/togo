@@ -1,0 +1,11 @@
+{
+  "description": "A changed payload under an existing ID cannot replace the first receipt.",
+  "frames": [
+    {"jsonrpc":"2.0","id":35,"method":"workspace.command","params":{"commandId":"k6","op":"send","conversationId":"c2","generation":"g2","mode":"queue","content":{"text":"Check the retry limit."}}},
+    {"jsonrpc":"2.0","id":35,"result":{"kind":"receipt","id":"k6","rev":"1","state":"accepted","messageId":"m10","holdReason":"request_pending","blockingRequestId":"q2"}},
+    {"jsonrpc":"2.0","id":36,"method":"workspace.command","params":{"commandId":"k6","op":"send","conversationId":"c2","generation":"g2","mode":"queue","content":{"text":"Other"}}},
+    {"jsonrpc":"2.0","id":36,"error":{"code":-32006,"message":"conflict","data":{"reason":"command_id_reused"}}},
+    {"jsonrpc":"2.0","id":37,"method":"workspace.read","params":{"view":"receipt","commandId":"k6"}},
+    {"jsonrpc":"2.0","id":37,"result":{"kind":"receipt","id":"k6","rev":"1","state":"accepted","messageId":"m10","holdReason":"request_pending","blockingRequestId":"q2"}}
+  ]
+}

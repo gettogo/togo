@@ -1,0 +1,255 @@
+package workspace
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+)
+
+type Item interface{ workspaceItem() }
+
+func (Identity) workspaceItem() {}
+func (Chunk) workspaceItem()    {}
+
+type Items []Item
+
+// Unreadable replaces the previous cached record, including any enabled
+// answer. It is local to the reader and never asserts a terminal state.
+type Unreadable struct {
+	Identity
+	Unreadable bool `json:"unreadable"`
+}
+
+// Decode each item independently so a future kind or broken entry cannot
+// strand the subscriber at the same cursor. Never log the input or payload.
+func (items *Items) UnmarshalJSON(data []byte) error {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		return errors.New("expected workspace items array")
+	}
+	decoded := make(Items, 0, len(raw))
+	for index, b := range raw {
+		var h Identity
+		// The decoder may recover two identity fields when the third is bad.
+		err := json.Unmarshal(b, &h)
+		var item Item
+		if err == nil {
+			item = decodeItem(h, b)
+		}
+		if item == nil {
+			slog.Warn("unreadable workspace item", "index", index)
+			item = &Unreadable{h, true}
+		}
+		decoded = append(decoded, item)
+	}
+	*items = decoded
+	return nil
+}
+
+func decodeItem(h Identity, b []byte) Item {
+	if h.Kind == "body" || h.Kind == "patch" {
+		var chunk Chunk
+		if json.Unmarshal(b, &chunk) == nil && hasFields(b, "text") {
+			return &chunk
+		}
+		return nil
+	}
+	if h.ID == "" || h.Rev == "" {
+		return nil
+	}
+	var item Item
+	switch h.Kind {
+	case "conversation":
+		item = &Conversation{}
+	case "draft":
+		item = &Draft{}
+	case "message":
+		item = &Message{}
+	case "run":
+		item = &Run{}
+	case "request":
+		item = &Request{}
+	case "change":
+		item = &Change{}
+	case "assignment":
+		item = &Assignment{}
+	case "receipt":
+		item = &Receipt{}
+	default:
+		return nil
+	}
+	if json.Unmarshal(b, item) != nil {
+		return nil
+	}
+	if !readable(item, b) {
+		return nil
+	}
+	return item
+}
+
+func hasFields(data []byte, keys ...string) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return false
+	}
+	for _, k := range keys {
+		if fields[k] == nil || string(fields[k]) == "null" {
+			return false
+		}
+	}
+	return true
+}
+
+func readable(item Item, data []byte) bool {
+	switch v := item.(type) {
+	case *Conversation:
+		return !v.UpdatedAt.IsZero() && v.ProjectID != "" && v.Agent != "" && v.Generation != "" && v.Actions != nil &&
+			(v.Route == "terminal" || v.Route == "direct") && v.Availability != "" && hasFields(data, "title")
+	case *Draft:
+		return v.ConversationID != "" && hasFields(data, "text")
+	case *Message:
+		if _, err := v.Position.Number(); err != nil || v.At.IsZero() || v.ConversationID == "" || v.Author == "" || v.State == "" {
+			return false
+		}
+		if v.Item != nil {
+			return v.Body == nil && v.BodyRef == "" && readableHarness(v)
+		}
+		return (v.Body != nil) != (v.BodyRef != "")
+	case *Run:
+		return !v.StartedAt.IsZero() && v.ConversationID != "" && v.Generation != "" && v.Phase != ""
+	case *Request:
+		return v.readable()
+	case *Change:
+		return v.ConversationID != "" && v.RunID != "" && v.Base != "" && v.Head != "" && v.Path != "" && v.PatchRef != ""
+	case *Assignment:
+		return v.ParentRunID != "" && v.ChildConversationID != "" && v.Generation != "" && v.State != ""
+	case *Receipt:
+		switch v.State {
+		case "uncertain", "refused":
+			return v.Reason != ""
+		case "accepted":
+			return (v.HoldReason == "request_pending") == (v.BlockingRequestID != "")
+		case "withdrawn", "applied":
+			return v.HoldReason == "" && v.BlockingRequestID == ""
+		}
+	}
+	return false
+}
+
+func (r Request) readable() bool {
+	if r.ConversationID == "" || r.Generation == "" || r.RunID == "" || strings.TrimSpace(r.Question) == "" ||
+		r.Action.Kind == "" || r.Action.Target == "" || len(r.Choices) == 0 {
+		return false
+	}
+	if r.Action.Kind == "command" && strings.TrimSpace(r.Action.Command) == "" {
+		return false
+	}
+	switch r.State {
+	case "open", "claimed", "answered", "expired", "cancelled", "uncertain":
+	default:
+		return false
+	}
+	if r.ResponseMode != "live" && r.ResponseMode != "message" {
+		return false
+	}
+	if r.ExpiresAt != "" {
+		if _, err := time.Parse(time.RFC3339Nano, r.ExpiresAt); err != nil {
+			return false
+		}
+	}
+	seen := make(map[string]bool, len(r.Choices))
+	for _, choice := range r.Choices {
+		if choice.ID == "" || strings.TrimSpace(choice.Label) == "" || seen[choice.ID] {
+			return false
+		}
+		seen[choice.ID] = true
+	}
+	return true
+}
+
+func readableHarness(m *Message) bool {
+	i := m.Item
+	if i.ID == "" || i.Seq <= 0 || i.At.IsZero() {
+		return false
+	}
+	switch i.Kind {
+	case harness.KindUser:
+		return i.User != nil && len(i.User.Text) <= harness.MaxItemText && validImages(i.User.Images)
+	case harness.KindThinking, harness.KindAssistant:
+		b := streamBody(i)
+		return b != nil && b.AppendFrom == nil && len(b.Text) <= harness.MaxItemText
+	case harness.KindTool:
+		return i.Tool != nil && i.Tool.CallID != "" && i.Tool.State != "" && i.Tool.Category != "" && len(i.Tool.Output) <= harness.MaxToolOutput && validImages(i.Tool.Images) && utf8.RuneCountInString(i.Tool.Title) <= harness.MaxTitle
+	case harness.KindTurn:
+		return i.Turn != nil && i.Turn.State != ""
+	case harness.KindApproval:
+		return i.Approval != nil && i.Approval.RequestID != "" && m.RequestID != ""
+	case harness.KindQuestion:
+		return i.Question != nil && len(i.Question.Questions) > 0 && m.RequestID != ""
+	case harness.KindPlan:
+		return i.Plan != nil
+	case harness.KindAgent:
+		return i.Agent != nil && i.Agent.State != ""
+	case harness.KindBackground:
+		return i.Background != nil && i.Background.State != ""
+	case harness.KindNotice:
+		return i.Notice != nil && i.Notice.Code != ""
+	case harness.KindShell:
+		return i.Shell != nil && i.Shell.State != ""
+	}
+	return false
+}
+
+func streamBody(i *harness.Item) *harness.TextBody {
+	switch i.Kind {
+	case harness.KindAssistant:
+		return i.Assistant
+	case harness.KindThinking:
+		return i.Thinking
+	}
+	return nil
+}
+
+// Apply extends a partial message only on an exact byte boundary. On false,
+// ignore a replay of the same rev, otherwise fetch the full message by ID.
+func (a Append) Apply(m *Message) bool {
+	if m == nil || m.State != "streaming" || a.ID == "" || a.ID != m.ID || a.PreviousRev == "" || a.PreviousRev != m.Rev ||
+		a.Rev == "" || a.Rev == m.Rev || a.Text == "" || !utf8.ValidString(a.Text) {
+		return false
+	}
+	dst := m.Body
+	if m.Item != nil {
+		b := streamBody(m.Item)
+		if b == nil || !b.Partial || b.AppendFrom != nil {
+			return false
+		}
+		dst = &b.Text
+	}
+	if dst == nil || len(*dst) != a.Offset || len(a.Text) > harness.MaxItemText-a.Offset {
+		return false
+	}
+	*dst += a.Text
+	m.Rev = a.Rev
+	return true
+}
+
+func validImages(images []harness.ImageRef) bool {
+	for _, image := range images {
+		if len(image.Data) > base64.RawURLEncoding.EncodedLen(harness.MaxInlineImage) {
+			return false
+		}
+		if _, err := base64.RawURLEncoding.DecodeString(image.Data); err != nil {
+			return false
+		}
+	}
+	return true
+}

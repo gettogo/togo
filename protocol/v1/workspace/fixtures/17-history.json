@@ -1,0 +1,11 @@
+{
+  "description": "Read history and a pinned patch. Removal identifies the exact record.",
+  "frames": [
+    {"jsonrpc":"2.0","id":40,"method":"workspace.read","params":{"view":"messages","conversationId":"c2","direction":"before","messageId":"m11"}},
+    {"jsonrpc":"2.0","id":40,"result":{"cursor":"p9","items":[{"kind":"message","id":"m10","rev":"4","conversationId":"c2","position":"9007199254740993","author":"user","body":"Check the retry limit.","state":"complete","commandId":"k6","at":"2026-12-15T12:00:00Z"}]}},
+    {"jsonrpc":"2.0","id":41,"method":"workspace.read","params":{"view":"patch","changeId":"diff","changeRev":"1"}},
+    {"jsonrpc":"2.0","id":41,"result":{"cursor":"p9","items":[{"kind":"patch","text":"+line\n"}]}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p9","cursor":"p10","put":[{"kind":"change","id":"diff","rev":"1","conversationId":"c2","runId":"u2","path":"a.go","base":"b","head":"h","patchRef":"digest"}],"remove":[]}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p10","cursor":"p11","put":[],"remove":[{"kind":"change","id":"diff","rev":"2"}]}}
+  ]
+}

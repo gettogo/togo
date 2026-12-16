@@ -208,6 +208,13 @@
                     "required": ["reason"],
                     "additionalProperties": false
                   },
+                  {
+                    "description": "Only on a stream that negotiated workspace.v1.",
+                    "type": "object",
+                    "properties": { "reason": { "enum": ["command_id_reused", "cursor_expired", "page_expired", "epoch_changed"] } },
+                    "required": ["reason"],
+                    "additionalProperties": false
+                  },
                   { "$ref": "#/$defs/GitConflictData" }
                 ]
               }
