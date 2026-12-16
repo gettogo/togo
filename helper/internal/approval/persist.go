@@ -208,7 +208,7 @@ func (s *Store) recheck(requestID string) {
 	case err != nil:
 		resolution = wire.ResolutionGone
 	case !shown || fingerprint == "" || fingerprint != p.Fingerprint:
-		resolution = wire.ResolutionDesk
+		resolution = replacedBy(e, p)
 	default:
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -266,5 +266,12 @@ func (p persistPub) Publish(kind string, id *string, payload any) {
 	p.inner.Publish(kind, id, payload)
 	if kind == wire.EventApprovalOpen || kind == wire.EventApprovalClosed {
 		p.s.saveLocked()
+	}
+}
+
+// logf logs a failure to keep the open approvals.
+func (s *Store) logf(format string, args ...any) {
+	if s.cfg.Logf != nil {
+		s.cfg.Logf(format, args...)
 	}
 }

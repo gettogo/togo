@@ -60,6 +60,12 @@ func (f *typedTmux) PasteText(context.Context, string, string) error {
 	return errors.New("no paste here")
 }
 
+func (f *typedTmux) show(screen string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.screen = screen
+}
+
 func (f *typedTmux) keys() [][]string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

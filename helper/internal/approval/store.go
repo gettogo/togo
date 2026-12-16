@@ -77,6 +77,7 @@ type entry struct {
 	// the prompt this approval answers asks about, as read off the screen
 	// (adopt.go).
 	hookSubject, shown *wire.Subject
+	edit               *wire.FileEdit // the change its dialog draws, as its hook named it
 }
 
 // notAnswerable is Approval.Answerable for a request the phone cannot
@@ -116,12 +117,6 @@ func New(cfg Config) *Store {
 		s.restore()
 	}
 	return s
-}
-
-func (s *Store) logf(format string, args ...any) {
-	if s.cfg.Logf != nil {
-		s.cfg.Logf(format, args...)
-	}
 }
 
 // lockFor returns the mutex serialising work on one session's pane.
@@ -198,7 +193,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		s.mu.Unlock()
 		return
 	case cur != nil:
-		s.closeLocked(cur, wire.ResolutionDesk)
+		s.closeLocked(cur, replacedBy(cur, p))
 	}
 	s.mu.Unlock()
 	a := s.base(ctx, sessionID, wire.SourceScreen)
@@ -215,9 +210,9 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		a.Answerable = notAnswerable()
 	}
 	withSubject(&a, p.Subject)
-	s.shownFor(sessionID, &a)
+	edit := s.shownFor(sessionID, &a)
 	opened := s.open(a, p.Fingerprint, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.shown = p.Subject })
+	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit = p.Subject, edit })
 }
 
 // PromptGone records that the prompt on a session's screen went away, which
@@ -312,7 +307,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	}
 	withSubject(&a, subject)
 	s.mu.Lock()
-	s.hookAskedLocked(sessionID, ev, fp, &a)
+	edit := s.hookAskedLocked(sessionID, ev, fp, &a)
 	if s.questionWaitingLocked(sessionID) {
 		// An AskUserQuestion hook is holding this prompt for the phone; its
 		// question item answers it, so no second request opens.
@@ -353,7 +348,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	}
 	s.mu.Unlock()
 	opened := s.open(a, fp, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown = ev.Data.Subject, shown })
+	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown, e.edit = ev.Data.Subject, shown, edit })
 	return opened
 }
 

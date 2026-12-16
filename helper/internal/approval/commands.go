@@ -52,20 +52,23 @@ func (s *Store) askedNow(sessionID string, a asked) {
 	}
 }
 
-// shownFor gives a, opening for sessionID, what its dialog shows.
-func (s *Store) shownFor(sessionID string, a *wire.Approval) {
+// shownFor gives a, opening for sessionID, what its dialog shows, and
+// returns the edit whose change it draws.
+func (s *Store) shownFor(sessionID string, a *wire.Approval) *wire.FileEdit {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a.Command = s.commandShownLocked(sessionID, *a)
-	a.Path, a.Change = s.changeShownLocked(sessionID, *a)
+	var edit *wire.FileEdit
+	a.Path, a.Change, edit = s.changeShownLocked(sessionID, *a)
+	return edit
 }
 
 // hookAskedLocked keeps what a permission hook named, and gives a,
 // opening with the prompt fp on screen, what its dialog shows. Callers
 // hold s.mu.
-func (s *Store) hookAskedLocked(sessionID string, ev wire.HookEvent, fp string, a *wire.Approval) {
+func (s *Store) hookAskedLocked(sessionID string, ev wire.HookEvent, fp string, a *wire.Approval) (edit *wire.FileEdit) {
 	if sessionID == "" {
-		return
+		return nil
 	}
 	if ev.Data.Input != "" {
 		s.rememberLocked(sessionID, asked{command: ev.Data.Input})
@@ -75,8 +78,9 @@ func (s *Store) hookAskedLocked(sessionID string, ev wire.HookEvent, fp string, 
 	}
 	if fp != "" {
 		a.Command = s.commandShownLocked(sessionID, *a)
-		a.Path, a.Change = s.changeShownLocked(sessionID, *a)
+		a.Path, a.Change, edit = s.changeShownLocked(sessionID, *a)
 	}
+	return edit
 }
 
 // rememberLocked keeps a for sessionID. Callers hold s.mu.
@@ -112,7 +116,7 @@ func (s *Store) takeCommandLocked(e *entry) bool {
 		return false
 	}
 	e.a.Command = s.commandShownLocked(*e.a.SessionID, e.a)
-	e.a.Path, e.a.Change = s.changeShownLocked(*e.a.SessionID, e.a)
+	e.a.Path, e.a.Change, e.edit = s.changeShownLocked(*e.a.SessionID, e.a)
 	return e.a.Command != "" || e.a.Change != ""
 }
 
@@ -137,10 +141,11 @@ func (s *Store) commandShownLocked(sessionID string, a wire.Approval) string {
 }
 
 // changeShownLocked is the file and the drawn change of the one recent
-// edit of sessionID that a's dialog shows whole, or "". Callers hold s.mu.
-func (s *Store) changeShownLocked(sessionID string, a wire.Approval) (path, change string) {
+// edit of sessionID that a's dialog shows whole, and that edit, or
+// nothing. Callers hold s.mu.
+func (s *Store) changeShownLocked(sessionID string, a wire.Approval) (path, change string, edit *wire.FileEdit) {
 	if a.Agent != "claude" || a.Snippet == "" || (a.Subject != nil && a.Subject.Kind == wire.SubjectCommand) {
-		return "", ""
+		return "", "", nil
 	}
 	for _, c := range s.recentLocked(sessionID) {
 		if c.edit == nil {
@@ -151,9 +156,39 @@ func (s *Store) changeShownLocked(sessionID string, a wire.Approval) (path, chan
 			continue
 		}
 		if change != "" {
-			return "", ""
+			return "", "", nil
 		}
-		path, change = c.edit.Path, drawn
+		path, change, edit = c.edit.Path, drawn, c.edit
 	}
-	return path, change
+	return path, change, edit
+}
+
+// redrawnLocked reports whether an edit announced after e opened, other
+// than the one e's dialog was tied to, draws the very same change: the
+// dialog on screen may be that one, and nothing tells them apart. Callers
+// hold s.mu.
+func (s *Store) redrawnLocked(e *entry) bool {
+	if e.edit == nil || e.a.SessionID == nil {
+		return false
+	}
+	for _, c := range s.recentLocked(*e.a.SessionID) {
+		if c.edit == nil || !c.at.After(e.a.CreatedAt) || *c.edit == *e.edit {
+			continue
+		}
+		if shown, drawn := detect.ClaudeEdit(e.a.Snippet, *c.edit); shown == detect.ShownWhole && drawn == e.a.Change {
+			return true
+		}
+	}
+	return false
+}
+
+// replacedBy is how cur ended when the prompt p replaced it on screen:
+// answered at the desk, or, for a request kept over a helper update whose
+// prompt had the fingerprint from before file dialogs counted their change,
+// gone, since which edit it stood for cannot be told.
+func replacedBy(cur *entry, p detect.Prompt) string {
+	if cur.restored && cur.fingerprint == detect.OldFingerprint(p) {
+		return wire.ResolutionGone
+	}
+	return wire.ResolutionDesk
 }

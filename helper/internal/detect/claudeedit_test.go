@@ -72,3 +72,27 @@ func TestClaudeEditTakesNoOtherEdit(t *testing.T) {
 		t.Error("a changed drawing taken for the edit")
 	}
 }
+
+// A file dialog's fingerprint covers its change, every space of it; any
+// other prompt's fingerprint is as it was.
+func TestAFileDialogFingerprintCoversItsChange(t *testing.T) {
+	screen, _ := recordedEdit(t, "ed1")
+	p, _ := Detect(screen)
+	q, _ := Detect(strings.Replace(screen, " 2 +BETA", " 2 +  BETA", 1))
+	r, _ := Detect(strings.Replace(screen, " 2 +BETA", " 2 +BETTER", 1))
+	if p.Fingerprint == q.Fingerprint || p.Fingerprint == r.Fingerprint || p.Fingerprint == OldFingerprint(p) {
+		t.Fatal("edits of one file share a fingerprint")
+	}
+	if OldFingerprint(p) != OldFingerprint(q) {
+		t.Fatal("the old fingerprint changed")
+	}
+	for _, path := range []string{"testdata/claude/real-bash-wrapped-path.txt", "testdata/claude/edit-permission.txt"} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, ok := Detect(string(b)); !ok || p.Fingerprint != OldFingerprint(p) {
+			t.Fatalf("%s: fingerprint changed", path)
+		}
+	}
+}

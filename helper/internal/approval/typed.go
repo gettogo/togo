@@ -145,7 +145,7 @@ func (s *Store) typedLocked(e *entry, t Typed) (fingerprint, label, why string) 
 	switch {
 	case e.a.Answerable != nil && !*e.a.Answerable:
 		return "", "", TypedTerminal
-	case e.fingerprint == "":
+	case e.fingerprint == "" || s.redrawnLocked(e):
 		return "", "", TypedPromptGone
 	case t.Asks == nil || t.Shows == nil || !t.Asks(e.a):
 		return "", "", TypedChanged

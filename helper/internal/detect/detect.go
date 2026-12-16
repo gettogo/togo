@@ -74,6 +74,9 @@ type Prompt struct {
 	// one of its questions or its review). The question item the
 	// transcript draws stands for the whole dialog.
 	Ask bool
+	// drawn is what a Claude Code file dialog draws of its change, which
+	// the fingerprint covers (drawn.go).
+	drawn string
 }
 
 // Detect inspects the last 40 non-empty lines of screen and reports the
@@ -163,6 +166,7 @@ func Detect(screen string) (Prompt, bool) {
 		p.Options[i].Label = truncate(p.Options[i].Label, wire.MaxOptionLabel)
 	}
 	p.Snippet = snippet(raw)
+	p.drawn = claudeDrawn(p, screen)
 	p.Fingerprint = fingerprint(p)
 	p.Ask = isAsk
 	return p, true
@@ -296,6 +300,14 @@ func fingerprint(p Prompt) string {
 	if s := p.Subject; s != nil {
 		h.Write([]byte{2})
 		h.Write([]byte(s.Kind + "\x00" + squash(s.Text)))
+	}
+	switch {
+	case strings.HasPrefix(p.drawn, exactDrawn):
+		h.Write([]byte{3})
+		h.Write([]byte(p.drawn))
+	case p.drawn != "":
+		h.Write([]byte{3})
+		h.Write([]byte(squash(p.drawn)))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

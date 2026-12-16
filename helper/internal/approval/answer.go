@@ -98,6 +98,13 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		}
 	}
 	defer unlockPane()
+	if s.redrawnLocked(e) {
+		// Another edit announced since draws the very same change: which
+		// one the dialog asks about cannot be told, so nothing is typed.
+		s.closeLocked(e, wire.ResolutionGone)
+		s.mu.Unlock()
+		return false, conflict(wire.ConflictPromptGone, "")
+	}
 	if err := s.checkOpenLocked(e); err != nil {
 		s.mu.Unlock()
 		return false, err
