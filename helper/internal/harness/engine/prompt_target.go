@@ -14,16 +14,30 @@ type PromptRoute interface {
 	Stop(context.Context, string) (harness.ActionResult, bool, error)
 }
 
-// PiTarget owns one installed endpoint until retirement or handback.
-type PiTarget struct {
+// PromptTarget owns one installed endpoint until retirement or handback.
+type PromptTarget struct {
 	s     *sess
 	token dispatchToken
 	route PromptRoute
 }
 
-func (e *Engine) BindPi(ctx context.Context, id string, route PromptRoute) (*PiTarget, error) {
+func (e *Engine) BindPi(ctx context.Context, id string, route PromptRoute) (*PromptTarget, error) {
+	return e.BindPrompt(ctx, id, "pi", route)
+}
+
+// BindPrompt pins the built-in adapter as well as the physical pane.
+// The session registry calls both versions of OpenCode "opencode".
+func (e *Engine) BindPrompt(ctx context.Context, id, agent string, route PromptRoute) (*PromptTarget, error) {
+	adapter := "pi"
+	switch agent {
+	case "pi":
+	case "opencode", "opencode2":
+		adapter = "opencode2"
+	default:
+		return nil, errNotSent
+	}
 	if route == nil || e.cfg.Typist == nil || e.cfg.Screen == nil {
-		return nil, errors.New("Pi prompt delivery unavailable")
+		return nil, errors.New("prompt delivery unavailable")
 	}
 	w := typingLock(id)
 	if !w.TryLock() {
@@ -50,47 +64,66 @@ func (e *Engine) BindPi(ctx context.Context, id string, route PromptRoute) (*PiT
 	if e.sessions[id] != s {
 		return nil, errNotSent
 	}
-	if s.ctx.Err() != nil || s.ad == nil || s.ad.origin != "built-in" || s.ad.Adapter.Adapter != "pi" || !s.gateOK || len(s.queue) != 0 {
+	if s.ctx.Err() != nil || s.ad == nil || s.ad.origin != "built-in" || s.ad.Adapter.Adapter != adapter || !s.gateOK || len(s.queue) != 0 {
 		return nil, harness.ErrBusy
 	}
 	targets.Lock()
 	defer targets.Unlock()
 	d := targetLocked(id)
-	if d.pi != nil || d.fence != nil {
+	if d.target != nil || d.fence != nil {
 		return nil, harness.ErrBusy
 	}
 	targets.next++
 	d.token = targets.next
-	t := &PiTarget{s: s, route: route, token: dispatchToken{id: id, token: d.token, endpoint: s.ctx}}
-	d.pi = t
+	t := &PromptTarget{s: s, route: route, token: dispatchToken{id: id, token: d.token, endpoint: s.ctx}}
+	d.target = t
 	return t, nil
 }
 
-func (s *sess) piRoute() PromptRoute {
+func (s *sess) promptRoute() PromptRoute {
 	targets.Lock()
 	defer targets.Unlock()
-	if d := targets.byID[s.id]; d != nil && d.pi != nil && d.pi.s == s {
-		return d.pi.route
+	if d := targets.byID[s.id]; d != nil && d.target != nil && d.target.s == s {
+		return d.target.route
 	}
 	return nil
 }
 
-func (t *PiTarget) Current() bool { return t.s.ctx.Err() == nil && t.token.owns(t.s.id) }
+// Ready checks first-launch identity before publishing the writer.
+// Once named, a running turn can accept queued input without a composer.
+func (t *PromptTarget) Ready(ctx context.Context, p PromptProcess) bool {
+	if !t.s.openCode2() {
+		return t.Current()
+	}
+	if _, ok := t.s.openCodeSource(ctx, p); !ok {
+		return false
+	}
+	if p.Native == "" {
+		screen, err := t.s.e.cfg.Screen(ctx, t.s.id)
+		home, empty, ok := openCodeEditor(screen)
+		if err != nil || !ok || !home || !empty {
+			return false
+		}
+	}
+	return t.Current()
+}
+
+func (t *PromptTarget) Current() bool { return t.s.ctx.Err() == nil && t.token.owns(t.s.id) }
 
 // Handback closes admission immediately. A writer inside Type still
 // fences this pane until it returns, even when its context has expired.
-func (t *PiTarget) Handback() {
+func (t *PromptTarget) Handback() {
 	targets.Lock()
 	defer targets.Unlock()
-	if d := targets.byID[t.s.id]; d != nil && d.pi == t {
+	if d := targets.byID[t.s.id]; d != nil && d.target == t {
 		targets.next++
 		d.token = targets.next
-		d.pi = nil
+		d.target = nil
 	}
 }
 
 func (s *sess) emptyAfterHandback(ctx context.Context, selected dispatchToken) bool {
-	if !s.piLine(ctx, "") {
+	if !s.promptLine(ctx, "") {
 		return false
 	}
 	targets.Lock()
@@ -103,7 +136,7 @@ func (s *sess) emptyAfterHandback(ctx context.Context, selected dispatchToken) b
 	return true
 }
 
-func (t *PiTarget) Interrupt(ctx context.Context) (harness.ActionResult, error) {
+func (t *PromptTarget) Interrupt(ctx context.Context) (harness.ActionResult, error) {
 	if !t.Current() {
 		return harness.ActionResult{}, errNotSent
 	}
@@ -112,7 +145,7 @@ func (t *PiTarget) Interrupt(ctx context.Context) (harness.ActionResult, error) 
 }
 
 // Project is a display item only. Nothing here starts a legacy drain.
-func (t *PiTarget) Project(id, text string, images []string, queued bool) harness.Item {
+func (t *PromptTarget) Project(id, text string, images []string, queued bool) harness.Item {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -127,13 +160,13 @@ func (t *PiTarget) Project(id, text string, images []string, queued bool) harnes
 
 // Reconcile removes a suspended legacy projection after its queued
 // effect was withdrawn during reattachment.
-func (t *PiTarget) Reconcile(id string) {
+func (t *PromptTarget) Reconcile(id string) {
 	if it, ok := t.s.e.log.Get(t.s.id, id); ok {
 		t.Withdraw(it)
 	}
 }
 
-func (t *PiTarget) Uncertain(id, text string) {
+func (t *PromptTarget) Uncertain(id, text string) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -147,10 +180,10 @@ func (t *PiTarget) Uncertain(id, text string) {
 		s.publishLocked([]harness.Item{it}, nil)
 	}
 	s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(),
-		Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: "Pi may already have this prompt. Check the terminal before sending it again. " + clipNotice(text)}}}, nil)
+		Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: "The agent may already have this prompt. Check the terminal before sending it again. " + clipNotice(text)}}}, nil)
 }
 
-func (t *PiTarget) Withdraw(it harness.Item) {
+func (t *PromptTarget) Withdraw(it harness.Item) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -164,7 +197,7 @@ func (t *PiTarget) Withdraw(it harness.Item) {
 }
 
 // NotSent explains a withdrawal to a legacy caller.
-func (t *PiTarget) NotSent(reason, text string) {
+func (t *PromptTarget) NotSent(reason, text string) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()

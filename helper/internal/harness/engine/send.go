@@ -26,11 +26,11 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 		return harness.SendResult{}, errNotSent
 	}
 	selected := ctx.Value(dispatchKey{}).(dispatchToken)
-	if selected.pi != nil {
-		if !selected.pi.Current() || selected.pi.s != s {
+	if selected.target != nil {
+		if !selected.target.Current() || selected.target.s != s {
 			return harness.SendResult{}, harness.ErrBusy
 		}
-		return selected.pi.route.Send(ctx, req)
+		return selected.target.route.Send(ctx, req)
 	}
 	if selected.fenced || selected.checkLine && !s.emptyAfterHandback(ctx, selected) {
 		return harness.SendResult{}, harness.ErrBusy

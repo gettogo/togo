@@ -104,8 +104,13 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 }
 
 // Evidence has its own cursor. The terminal projection counts mapped
-// entries while this reader proves a physical byte range.
-const proofFeed = "pi-prompt"
+// entries while the reader proves a byte range or a message after a cursor.
+func (l *Lane) proofFeed() string {
+	if l.initial.Agent == "pi" {
+		return "pi-prompt"
+	}
+	return "opencode2-prompt"
+}
 
 func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work) (harness.SendResult, error) {
 	process := b.process()
@@ -114,14 +119,14 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available)
 	}
 	correlation := fmt.Sprintf("%x", sha256.Sum256([]byte(w.Text)))
-	terminal := len(p.images) > 0 || !engine.PiText(w.Text)
+	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)
 	claimed := false
-	claim := func(a source.PiAnchor) error {
+	claim := func(a source.PromptAnchor) error {
 		proof, err := (reader{PID: process.PID, Started: process.Started, Anchor: a}).encode()
 		if err != nil {
 			return err
 		}
-		mark := store.Mark{Feed: proofFeed, Identity: a.Identity, Position: a.Size}
+		mark := store.Mark{Feed: l.proofFeed(), Identity: a.Identity, Position: a.Size}
 		if terminal {
 			proof = ""
 			mark = store.Mark{Feed: store.TerminalFeed, Identity: b.Generation}
@@ -154,7 +159,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			if ok, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return out.Result, cancelErr
 			} else if ok {
-				l.target.NotSent("Pi's chat record was unavailable. Nothing was sent.", w.Text)
+				l.target.NotSent("The chat record was unavailable. Nothing was sent.", w.Text)
 			}
 		}
 		return out.Result, err
@@ -216,12 +221,12 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, work: w, itemID: p.item.ID, correlation: correlation})
 }
 
-func (l *Lane) record(ctx context.Context, w store.Work, a source.PiAnchor, got source.PiIntake, correlation string) error {
-	cursor, err := l.ledger.ProofPosition(ctx, w.ConversationID, proofFeed)
+func (l *Lane) record(ctx context.Context, w store.Work, a source.PromptAnchor, got source.PromptIntake, correlation string) error {
+	cursor, err := l.ledger.ProofPosition(ctx, w.ConversationID, l.proofFeed())
 	if err != nil {
 		return err
 	}
-	r := store.Reading{ConversationID: w.ConversationID, Feed: proofFeed, Identity: a.Identity, To: got.Position,
+	r := store.Reading{ConversationID: w.ConversationID, Feed: l.proofFeed(), Identity: a.Identity, To: got.Position,
 		Evidence: []store.Evidence{{Position: got.Position, MessageKey: got.ID, Correlation: correlation}}}
 	if cursor.Identity == a.Identity {
 		r.From = cursor.Position

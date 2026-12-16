@@ -104,7 +104,7 @@ func (e *Engine) Act(ctx context.Context, req harness.ActionRequest) (harness.Ac
 		return e.terminalAct(ctx, s, req)
 	}
 	if req.Action == harness.ActionStop && req.Target != "" {
-		if route := s.piRoute(); route != nil {
+		if route := s.promptRoute(); route != nil {
 			if result, handled, err := route.Stop(ctx, req.Target); handled {
 				return result, err
 			}

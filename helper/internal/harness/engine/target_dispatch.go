@@ -11,8 +11,8 @@ import (
 // Every transfer and retirement invalidates the previous selection.
 type targetDispatcher struct {
 	writer    sync.Mutex
-	pi        *PiTarget
-	fence     *PiTarget
+	target    *PromptTarget
+	fence     *PromptTarget
 	checkLine bool
 	token     uint64
 	users     int // waiting or holding the writer
@@ -47,7 +47,7 @@ func retireTarget(id string) {
 	defer targets.Unlock()
 	if d := targets.byID[id]; d != nil {
 		d.token = 0
-		d.pi = nil
+		d.target = nil
 		if d.users == 0 {
 			delete(targets.byID, id)
 		}
@@ -109,7 +109,7 @@ type dispatchToken struct {
 	token             uint64
 	endpoint          context.Context
 	sameChat          func() bool
-	pi                *PiTarget
+	target            *PromptTarget
 	fenced, checkLine bool
 }
 
@@ -124,7 +124,7 @@ func (e *Engine) selectTarget(ctx context.Context, s *sess) (context.Context, bo
 	id := s.id
 	targets.Lock()
 	d := targetLocked(id)
-	selected := dispatchToken{id: id, token: d.token, endpoint: s.ctx, pi: d.pi, fenced: d.fence != nil, checkLine: d.checkLine}
+	selected := dispatchToken{id: id, token: d.token, endpoint: s.ctx, target: d.target, fenced: d.fence != nil, checkLine: d.checkLine}
 	targets.Unlock()
 	return context.WithValue(ctx, dispatchKey{}, selected), true
 }

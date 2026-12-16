@@ -82,7 +82,7 @@ func (s *Service) run() {
 func (s *Service) reconcile(rows []Ready) {
 	wanted := make(map[string]Ready)
 	for _, r := range rows {
-		if r.Agent == "pi" && r.ConversationID != "" && r.Generation != "" && r.SessionID != "" {
+		if supported(r.Agent) && r.ConversationID != "" && r.Generation != "" && r.SessionID != "" {
 			wanted[r.ConversationID] = r
 		}
 	}

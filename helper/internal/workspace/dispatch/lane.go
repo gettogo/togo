@@ -21,7 +21,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
-// Binding adds the Pi delivery checks to a live terminal binding.
+// Binding adds the delivery checks to a live terminal binding.
 type Binding struct {
 	terminal.Binding
 }
@@ -43,12 +43,12 @@ type Binder interface {
 	Bind(context.Context, string) (Binding, error)
 }
 
-func (b Binding) process() engine.PiProcess {
-	return engine.PiProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, Native: b.Native, LaunchFile: b.LaunchFile}
+func (b Binding) process() engine.PromptProcess {
+	return engine.PromptProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, Native: b.Native, LaunchFile: b.LaunchFile}
 }
 
 // Only text can be restored. Image paths never leave this process.
-// A prompt queued before Pi first names the chat has no native ID yet.
+// A prompt queued before the agent first names the chat has no native ID yet.
 func (b Binding) owner(named bool) string {
 	native := ""
 	if named {
@@ -58,8 +58,12 @@ func (b Binding) owner(named bool) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }
 
+func supported(agent string) bool {
+	return agent == "pi" || agent == "opencode" || agent == "opencode2"
+}
+
 func (b Binding) usable() bool {
-	return b.Complete && b.Agent == "pi" && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.PID > 0 && !b.Incarnation.Started.IsZero() && b.Actions["send"].Available
+	return b.Complete && supported(b.Agent) && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.PID > 0 && !b.Incarnation.Started.IsZero() && b.Actions["send"].Available
 }
 func (b Binding) idle() bool {
 	return b.ActiveRun == "" && len(b.OpenRequests) == 0 && !b.Unsure && b.Pending == 0
@@ -81,7 +85,7 @@ type Lane struct {
 	ledger    Ledger
 	bind      Binder
 	initial   Binding
-	target    *engine.PiTarget
+	target    *engine.PromptTarget
 	enabled   atomic.Bool
 	uncertain string
 	closed    chan struct{}
@@ -114,9 +118,13 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 		return nil, ErrUnavailable
 	}
 	l := &Lane{closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
-	l.target, err = e.BindPi(ctx, b.SessionID, l)
+	l.target, err = e.BindPrompt(ctx, b.SessionID, b.Agent, l)
 	if err != nil {
 		return nil, err
+	}
+	if !l.target.Ready(ctx, b.process()) {
+		l.target.Handback()
+		return nil, ErrUnavailable
 	}
 	pending, err := db.PendingPrompts(ctx, conversation)
 	if err != nil {
@@ -186,7 +194,7 @@ func (l *Lane) binding(ctx context.Context) (Binding, bool) {
 }
 
 func (a Binding) sameProcess(b Binding) bool {
-	return b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation
+	return b.Agent == a.Agent && b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation
 }
 
 func (l *Lane) lookup(id string) *projection {
