@@ -1,0 +1,110 @@
+import Foundation
+
+/// A single host and epoch. A durable checkpoint always includes both the records and
+/// the cursor, including any full-message reads still needed after an interrupted append.
+public struct WorkspaceCopy: Codable, Sendable {
+    public let hostId, epoch: String
+    public private(set) var cursor: String
+    public private(set) var records: [WorkspaceKey: WorkspaceRecord] = [:]
+    public private(set) var repairs: Set<String> = []
+    public private(set) var unidentified: [WorkspaceRecord] = []
+    public var incompleteScope: Bool { !unidentified.isEmpty }
+
+    init(hostId: String, epoch: String, cursor: String) {
+        self.hostId = hostId
+        self.epoch = epoch
+        self.cursor = cursor
+    }
+
+    public subscript(kind: String, id: String) -> WorkspaceRecord? {
+        records[WorkspaceKey(kind, id)]
+    }
+
+    public func messages(in conversation: String) -> [WorkspaceRecord] {
+        records.values.filter { $0.message?.conversationId == conversation }
+            .sorted { ($0.message?.order ?? 0) < ($1.message?.order ?? 0) }
+    }
+
+    mutating func include(_ page: WorkspacePage) throws {
+        guard !cursor.isEmpty, cursor == page.cursor else { throw WorkspaceError.invalidPage }
+        for record in page.items {
+            guard !record.id.isEmpty, !record.kind.isEmpty else {
+                if unidentified.count < 128 { unidentified.append(record) }
+                continue
+            }
+            guard records[record.key] == nil else { throw WorkspaceError.invalidPage }
+            records[record.key] = record
+        }
+    }
+
+    mutating func apply(_ event: WorkspaceEvent) throws {
+        guard !event.cursor.isEmpty else { throw WorkspaceError.resyncRequired }
+        if event.cursor == cursor { return }
+        guard event.previous == cursor else { throw WorkspaceError.resyncRequired }
+        var updated = self
+        var touched = Set<WorkspaceKey>()
+        for change in event.remove {
+            let key = WorkspaceKey(change.kind, change.id)
+            guard !key.kind.isEmpty, !key.id.isEmpty, !change.rev.isEmpty,
+                  touched.insert(key).inserted else { throw WorkspaceError.resyncRequired }
+            updated.records.removeValue(forKey: key)
+            if key.kind == "message" { updated.repairs.remove(key.id) }
+        }
+        for entry in event.put {
+            guard !entry.kind.isEmpty, !entry.id.isEmpty else {
+                if updated.unidentified.count < 128 { updated.unidentified.append(entry) }
+                continue
+            }
+            guard touched.insert(entry.key).inserted else { throw WorkspaceError.resyncRequired }
+            updated.records[entry.key] = entry
+            if entry.kind == "message" { updated.repairs.remove(entry.id) }
+        }
+        for delta in event.append ?? [] {
+            let key = WorkspaceKey("message", delta.id)
+            guard !delta.id.isEmpty, !delta.rev.isEmpty, !delta.previousRev.isEmpty,
+                  touched.insert(key).inserted else { throw WorkspaceError.resyncRequired }
+            guard var entry = updated.records[key], var message = entry.message else {
+                // With no conversation ID we cannot issue a scoped point read.
+                throw WorkspaceError.resyncRequired
+            }
+            if entry.rev == delta.rev { continue }
+            guard !updated.repairs.contains(delta.id), entry.rev == delta.previousRev,
+                  message.append(delta) else {
+                updated.repairs.insert(delta.id)
+                continue
+            }
+            entry.rev = delta.rev
+            entry.value = .message(message)
+            updated.records[key] = entry
+        }
+        updated.cursor = event.cursor
+        self = updated
+    }
+
+    mutating func repair(_ id: String, with page: WorkspacePage) throws {
+        guard repairs.contains(id) else { return }
+        guard page.next == nil, page.items.count == 1, let entry = page.items.first,
+              entry.id == id, let message = entry.message,
+              self["message", id]?.message?.conversationId == message.conversationId
+        else { throw WorkspaceError.invalidPage }
+        records[entry.key] = entry
+        repairs.remove(id)
+    }
+
+    mutating func observe(_ entry: WorkspaceRecord) {
+        records[entry.key] = entry
+    }
+
+    /// Validate the exact decision shown. The helper checks the live target again on dispatch.
+    func permitsAnswer(_ command: WorkspaceCommand) -> Bool {
+        guard !incompleteScope, let id = command.requestId, let entry = self["request", id],
+              entry.rev == command.requestRev, case .request(let q) = entry.value, q.state == "open",
+              command.conversationId == q.conversationId, command.generation == q.generation,
+              command.runId == q.runId, let choice = q.choices.first(where: { $0.id == command.choiceId }),
+              command.text == nil || choice.acceptsText == true,
+              case .conversation(let c) = self["conversation", q.conversationId]?.value,
+              c.actions.contains("answer"), c.generation == q.generation,
+              c.activeRunId == q.runId, c.availability == "online" else { return false }
+        return true
+    }
+}

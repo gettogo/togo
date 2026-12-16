@@ -55,7 +55,6 @@ public actor HelperClient {
         harnessSink.finish()
     }
 
-    /// The protocol this app speaks.
     public static let protocolVersion = 1
 
     /// A preflight only: failure after a call starts still has uncertain delivery.
@@ -64,15 +63,14 @@ public actor HelperClient {
     }
 
     public func hello(client: ClientInfo) async throws -> HelloResult {
-        let params = HelloParams(protocol: Self.protocolVersion, client: client, capabilities: [])
+        try await hello(client: client, offerWorkspace: false)
+    }
+
+    public func hello(client: ClientInfo, offerWorkspace: Bool) async throws -> HelloResult {
+        let offer = offerWorkspace ? ["workspace.v1"] : []
+        let params = HelloParams(protocol: Self.protocolVersion, client: client, capabilities: offer)
         let result: HelloResult = try await call(.hello, params)
-        guard result.protocol == Self.protocolVersion else {
-            // Shaped like the helper's own refusal: `supported` names what the other side speaks.
-            throw HelperError.rpc(RPCErrorObject(
-                code: RPCErrorCode.unsupportedVersion, message: "unsupported_version",
-                data: .object(["supported": .array([.number(Double(result.protocol))])])
-            ))
-        }
+        try result.checkProtocol()
         capabilities = Set(result.capabilities)
         return result
     }
