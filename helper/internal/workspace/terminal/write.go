@@ -128,23 +128,31 @@ func (c *conv) lose(n int) {
 // endLoading settles a history still loading when nothing more of it
 // will be read: the session was removed, its agent ended, or the chat
 // shows another conversation. Only the engine can say a history was read
-// to the end, and it did not: the record keeps what it held before, or,
-// when it held nothing, says the history was cut off. What was taken in
-// is still written.
+// to the end, and it did not. A record an earlier helper left partial or
+// unavailable keeps that, with its reason. One it left complete held all
+// there was then, not what the agent wrote while no helper ran: it is
+// unavailable, as is a history this process began to read and no record
+// said anything of. What was taken in is still written.
 func (c *conv) endLoading() {
-	switch {
-	case c.history != engine.HistoryLoading:
-	case c.recorded != "" && c.recorded != engine.HistoryLoading:
-		// A record an earlier process left loading says nothing.
-		c.history, c.historyReason, c.dirty = c.recorded, c.recordedReason, true
+	if c.history != engine.HistoryLoading {
+		return
+	}
+	c.dirty = true
+	switch c.recorded {
+	case engine.HistoryPartial, engine.HistoryUnavailable:
+		c.history, c.historyReason = c.recorded, c.recordedReason
+	case engine.HistoryComplete:
+		c.history, c.historyReason = engine.HistoryUnavailable, whyGap
 	default:
-		c.history, c.historyReason, c.dirty = engine.HistoryUnavailable, whyCut, true
+		c.history, c.historyReason = engine.HistoryUnavailable, whyCut
 	}
 }
 
-// whyCut is the reason given when reading a history stopped before the
-// engine read it to the end.
-const whyCut = "the earlier messages stopped loading before all of them were read"
+// Reasons a history was cut off, in fixed words: they reach clients.
+const (
+	whyCut = "the earlier messages stopped loading before all of them were read"
+	whyGap = "messages written while Togo was not running may be missing"
+)
 
 // whyBehind is the reason given when entries read were never recorded.
 const whyBehind = "older entries were not recorded: the workspace fell behind"
