@@ -23,10 +23,18 @@ func (l *Lane) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-l.closed:
+			return ErrUnavailable
 		case <-tick.C:
 		}
 		l.mu.Lock()
-		pending := len(l.items) > 0
+		pending := false
+		for _, p := range l.items {
+			if p.item.User != nil && p.item.User.Queued {
+				pending = true
+				break
+			}
+		}
 		l.mu.Unlock()
 		if !pending {
 			continue

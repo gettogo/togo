@@ -113,7 +113,7 @@ func (s *Store) apply(tx *wtx, c *command, in Intent, gate *Admission) error {
 	case Answer:
 		return s.answer(tx, c, in)
 	case Resolve:
-		return s.resolve(tx, c, in)
+		return s.resolve(tx, c, in, gate)
 	case Stop:
 		return s.stop(tx, c, in, gate)
 	case Advance:
@@ -227,7 +227,7 @@ func (s *Store) send(tx *wtx, c *command, in Send, gate *Admission) error {
 		c.Draft = in.ConversationID
 	}
 	if gate != nil && gate.CheckPrompt != nil {
-		if reason := gate.CheckPrompt(p.Text, p.AttachmentIDs); reason != "" {
+		if reason := gate.CheckPrompt(in.Mode, p.Text, p.AttachmentIDs); reason != "" {
 			return tx.refuse(c, reason, "")
 		}
 	}

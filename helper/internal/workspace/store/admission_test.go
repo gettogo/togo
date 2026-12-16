@@ -38,7 +38,7 @@ func TestAdmitChecksTheDraftBeforeClearingIt(t *testing.T) {
 	seedConversation(t, s, "c1")
 	must[Receipt](t)(s.Accept(ctx, "phone", "draft", DraftPut{ConversationID: "c1", Generation: "g1", DraftRev: "1", Text: "an image", AttachmentIDs: []string{"picture"}}))
 	in := Send{ConversationID: "c1", Generation: "g1", Mode: "now", DraftRev: "2"}
-	gate := Admission{CheckPrompt: func(text string, ids []string) string {
+	gate := Admission{CheckPrompt: func(_, text string, ids []string) string {
 		if text == "an image" && len(ids) == 1 {
 			return "No images."
 		}

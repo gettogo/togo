@@ -1,0 +1,200 @@
+package dispatch
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
+)
+
+// Ready is a hint. Only a fresh Bind can authorize a write.
+type Ready = terminal.Ready
+
+type Roster interface {
+	Online() []Ready
+	Changed() <-chan struct{}
+}
+
+type Service struct {
+	changed chan struct{}
+	boot    time.Time
+	ctx     context.Context
+	cancel  context.CancelFunc
+	db      *store.Store
+	bind    Binder
+	roster  Roster
+	engine  *engine.Engine
+	mu      sync.Mutex
+	lanes   map[string]*entry
+	stopped bool
+	wg      sync.WaitGroup
+}
+
+type entry struct {
+	since time.Time
+	Ready
+	cancel context.CancelFunc
+	lane   *Lane
+}
+
+// Start runs after recovery, only while the daemon offers a workspace.
+func Start(parent context.Context, db *store.Store, e *engine.Engine, binder Binder, roster Roster) *Service {
+	ctx, cancel := context.WithCancel(parent)
+	s := &Service{changed: make(chan struct{}), boot: time.Now(), ctx: ctx, cancel: cancel,
+		db: db, engine: e, bind: binder, roster: roster, lanes: make(map[string]*entry),
+	}
+	s.wg.Add(1)
+	go s.run()
+	return s
+}
+
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.stopped = true
+	s.cancel()
+	s.mu.Unlock()
+	s.wg.Wait()
+}
+
+func (s *Service) run() {
+	defer s.wg.Done()
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	for s.ctx.Err() == nil {
+		changed := s.roster.Changed()
+		s.reconcile(s.roster.Online())
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-changed:
+		case <-tick.C:
+		}
+	}
+}
+
+// Each worker follows a single generation. A slow probe on one machine
+// must not block a different terminal or the daemon's command path.
+func (s *Service) reconcile(rows []Ready) {
+	wanted := make(map[string]Ready)
+	for _, r := range rows {
+		if r.Agent == "pi" && r.ConversationID != "" && r.Generation != "" && r.SessionID != "" {
+			wanted[r.ConversationID] = r
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return
+	}
+	for id, x := range s.lanes {
+		if wanted[id] != x.Ready {
+			x.cancel()
+			delete(s.lanes, id)
+		}
+	}
+	for id, r := range wanted {
+		if s.lanes[id] != nil {
+			continue
+		}
+		ctx, cancel := context.WithCancel(s.ctx)
+		x := &entry{Ready: r, cancel: cancel, since: time.Now()}
+		s.lanes[id] = x
+		s.wg.Add(1)
+		go s.serve(ctx, x)
+	}
+}
+
+func (s *Service) serve(ctx context.Context, x *entry) {
+	defer s.wg.Done()
+	defer x.cancel()
+	for ctx.Err() == nil {
+		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+		l, err := Attach(probe, true, s.engine, s.db, s.bind, x.ConversationID)
+		cancel()
+		if err == nil {
+			s.mu.Lock()
+			keep := ctx.Err() == nil && x.Generation == l.initial.Generation && x.SessionID == l.initial.SessionID
+			if keep {
+				x.lane = l
+				close(s.changed)
+				s.changed = make(chan struct{})
+			}
+			s.mu.Unlock()
+			if keep {
+				_ = l.Run(ctx)
+				s.mu.Lock()
+				x.lane = nil
+				s.mu.Unlock()
+			} else {
+				l.Handback()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// After a restart the durable snapshot can arrive before the live
+// binding. Wait only for admission, never queue a "now" command here.
+func (s *Service) ready(ctx context.Context, id, generation string) *Lane {
+	deadline := s.boot.Add(3 * time.Second)
+	for {
+		s.mu.Lock()
+		x := s.lanes[id]
+		changed := s.changed
+		if s.stopped || s.ctx.Err() != nil || x != nil && x.Generation != generation {
+			s.mu.Unlock()
+			return nil
+		}
+		if x != nil {
+			deadline = x.since.Add(3 * time.Second)
+		}
+		if x != nil && x.lane != nil && x.lane.current() {
+			l := x.lane
+			s.mu.Unlock()
+			return l
+		}
+		s.mu.Unlock()
+		if time.Now().After(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.ctx.Done():
+			return nil
+		case <-time.After(time.Until(deadline)):
+			return nil
+		case <-changed:
+		}
+	}
+}
+
+// A write outlives the stream that submitted it. Stop all writers before
+// closing the store. A queued send may instead be taken by the drain.
+func (s *Service) write(l *Lane, p *projection, now bool) {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
+		defer cancel()
+		_, err := l.deliver(ctx, p)
+		if err != nil && now {
+			finish, done := context.WithTimeout(context.Background(), 3*time.Second)
+			defer done()
+			_, _ = l.withdraw(finish, p)
+		}
+	}()
+}

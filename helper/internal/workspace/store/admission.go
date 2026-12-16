@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -11,7 +12,7 @@ import (
 type Admission struct {
 	ConversationID, Generation string
 	Refuse                     string
-	CheckPrompt                func(text string, attachments []string) string
+	CheckPrompt                func(mode, text string, attachments []string) string
 	RunNative                  string
 }
 
