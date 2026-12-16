@@ -41,6 +41,8 @@ type conv struct {
 	pos                      int64
 	replays                  int
 	restoring                bool
+	// resumed: the store's current source was looked up in this process.
+	resumed bool
 	// turn is when the worker last wrote it, for taking turns.
 	turn uint64
 }

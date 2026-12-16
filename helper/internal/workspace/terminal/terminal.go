@@ -27,6 +27,7 @@ import (
 type Store interface {
 	HostID() string
 	RecordReading(ctx context.Context, r store.Reading) error
+	Sources(ctx context.Context, conversationID string) ([]store.SourceState, error)
 }
 
 // Options are the services a Terminal reads from. Nil functions leave out
