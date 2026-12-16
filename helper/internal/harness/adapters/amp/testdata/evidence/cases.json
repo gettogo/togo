@@ -1,0 +1,72 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/hooks.jsonl"
+  ],
+  "sent": "run the smoke test",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": 4,
+  "requestId": null,
+  "choice": null,
+  "sealedBy": null,
+  "provenance": "generated(hookstyle/testdata/amp.jsonl plugin-event shapes; the Togo plugin forwards session.start, agent.start, tool.result and agent.end (internal/hooks/amp.go:17-18))",
+  "agentVersion": "0.0.1794312042",
+  "why": "Observed: after the claim mark (the agent.end that closed the previous turn) a forwarded agent.start carries the claimed text and the agent.end that closes its turn follows it; a forwarded send means the text reached Amp's thread, which lives on ampcode.com with no local copy (amp/amp.go:1-6)."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/hooks.jsonl"
+  ],
+  "sent": "run the smoke test",
+  "claimAfter": 1,
+  "attempts": 2,
+  "proof": 2,
+  "requestId": null,
+  "choice": null,
+  "sealedBy": null,
+  "provenance": "generated(hookstyle/testdata/amp.jsonl plugin-event shapes; the Togo plugin forwards session.start, agent.start, tool.result and agent.end (internal/hooks/amp.go:17-18))",
+  "agentVersion": "0.0.1794312042",
+  "why": "Observed: one forwarded agent.start (message id 3; the id-1 forwarding a plugin gap swallows leaves no line) carries both attempts' text before the mark - which attempt Amp began cannot be told from one intake."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/hooks.jsonl"
+  ],
+  "sent": "run the smoke test",
+  "claimAfter": 1,
+  "attempts": 1,
+  "proof": null,
+  "requestId": null,
+  "choice": null,
+  "sealedBy": 2,
+  "provenance": "generated(hookstyle/testdata/amp.jsonl plugin-event shapes; the Togo plugin forwards session.start, agent.start, tool.result and agent.end (internal/hooks/amp.go:17-18))",
+  "agentVersion": "0.0.1794312042",
+  "why": "Observed: nothing forwarded between the session.start that seals the helper's gap and the next agent.start carrying different text (message id 5); a send the plugin never forwarded never reached Amp's thread."
+ },
+ {
+  "name": "approval-unsupported",
+  "kind": "approval",
+  "outcome": "unsupported",
+  "file": [],
+  "sent": null,
+  "claimAfter": null,
+  "attempts": 1,
+  "proof": null,
+  "requestId": null,
+  "choice": null,
+  "sealedBy": null,
+  "provenance": "none: Amp answers approvals on screen (amp/testdata/screens/real-perm-80.txt) and its plugin sees no approval event (amp/amp.yaml:6-8); the dialect has no answer shape (hookstyle/dialect.go:63-65)",
+  "agentVersion": "0.0.1794312042",
+  "why": "placeholder: no record anywhere says who answered an Amp approval; the pane is the only source."
+ }
+]

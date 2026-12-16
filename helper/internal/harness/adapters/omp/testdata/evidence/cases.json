@@ -1,0 +1,128 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/session.jsonl"
+  ],
+  "sent": "Run the parser test with -race.",
+  "claimAfter": "1a000004",
+  "attempts": 1,
+  "proof": "1a000005",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/session.jsonl and testdata/ask.jsonl>)",
+  "agentVersion": "18.16.0",
+  "why": "One send, one attempt, and the single user record carrying the text appears after the claim mark, so the send is proven taken."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/session.jsonl"
+  ],
+  "sent": "Run the parser test with -race.",
+  "claimAfter": "2a000004",
+  "attempts": 2,
+  "proof": "2a000005",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/session.jsonl and testdata/ask.jsonl>)",
+  "agentVersion": "18.16.0",
+  "why": "Two attempts of one text left exactly one matching user record after the claim mark, and nothing in the file ties that record to either attempt, so one observation confirms neither."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/session.jsonl"
+  ],
+  "sent": "Run the parser test with -race.",
+  "claimAfter": "3a000004",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "3a000005",
+  "provenance": "generated(<shapes from testdata/session.jsonl and testdata/ask.jsonl>)",
+  "agentVersion": "18.16.0",
+  "why": "The text never appears after the claim mark, and the later user record named by sealedBy is a uniquely identified later intake in the same session file, so the send was not taken."
+ },
+ {
+  "name": "approval-closed-as-sent",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-closed-as-sent/session.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "4a000005",
+  "attempts": 1,
+  "proof": "4a000006",
+  "requestId": "toolu_01evidenceAccepted0000000A",
+  "choice": "Green",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/ask.jsonl; the header and user/assistant records also from testdata/session.jsonl>)",
+  "agentVersion": "18.16.0",
+  "why": "The ask result naming tool call toolu_01evidenceAccepted0000000A records the choice Green, the same choice that was sent. It does not say who answered."
+ },
+ {
+  "name": "approval-ambiguous",
+  "kind": "approval",
+  "outcome": "ambiguous",
+  "file": [
+   "approval-ambiguous/session.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "5a000006",
+  "attempts": 2,
+  "proof": "5a000007",
+  "requestId": "toolu_01evidenceTwinTwo00000A",
+  "choice": "Green",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/ask.jsonl; the header, user record and the two-toolCall assistant shape also from testdata/session.jsonl>)",
+  "agentVersion": "18.16.0",
+  "why": "Two byte-identical ask calls share one recorded result, which answers the first, and two attempts of the same answer leave the request the case names open, so the result cannot be attributed to either attempt."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/session.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "6a000005",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "toolu_01evidenceNegative000000A",
+  "choice": "Green",
+  "sealedBy": "6a000008",
+  "provenance": "generated(<shapes from testdata/ask.jsonl; the cancelled-dialog result and the aborted reply follow its recorded cancel, the header and user records also from testdata/session.jsonl>)",
+  "agentVersion": "18.16.0",
+  "why": "The only tool result naming the request is a cancelled dialog with no selected option, and the later user record named by sealedBy seals the interval, so the answer was not taken."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/session.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "7a000005",
+  "attempts": 1,
+  "proof": "7a000006",
+  "requestId": "toolu_01evidenceOtherChoice00000A",
+  "choice": "Green",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/ask.jsonl; the header and user/assistant records also from testdata/session.jsonl>)",
+  "agentVersion": "18.16.0",
+  "why": "The human attempt chose Green but the ask result naming tool call toolu_01evidenceOtherChoice00000A records Blue, a different choice, so the record can never be read as the attempt's answer."
+ }
+]

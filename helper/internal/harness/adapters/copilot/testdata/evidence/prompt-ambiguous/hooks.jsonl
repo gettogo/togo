@@ -1,0 +1,4 @@
+{"event": "sessionStart", "payload": {"sessionId": "3b8e5d21-9c47-4f6a-b2d0-71ce93a5d804", "timestamp": 1794334700117, "cwd": "/Users/user/proj", "source": "new", "initialPrompt": "Fix the typo in README.md."}}
+{"event": "userPromptSubmitted", "payload": {"sessionId": "3b8e5d21-9c47-4f6a-b2d0-71ce93a5d804", "timestamp": 1794334700294, "cwd": "/Users/user/proj", "prompt": "Fix the typo in README.md."}}
+{"event": "agentStop", "payload": {"sessionId": "3b8e5d21-9c47-4f6a-b2d0-71ce93a5d804", "timestamp": 1794334702861, "cwd": "/Users/user/proj", "transcriptPath": "/Users/user/.copilot/session-state/3b8e5d21-9c47-4f6a-b2d0-71ce93a5d804/events.jsonl", "stopReason": "end_turn", "stop_hook_active": false}}
+{"event": "userPromptSubmitted", "payload": {"sessionId": "3b8e5d21-9c47-4f6a-b2d0-71ce93a5d804", "timestamp": 1794334918433, "cwd": "/Users/user/proj", "prompt": "Re-run the evidence check against the mapper."}}
