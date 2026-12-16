@@ -7,14 +7,19 @@ import (
 )
 
 // A question's choices are found on screen by their words, and two can
-// read the same. An answer then also says which it took, by its place
-// among the question's choices (AskAnswer.Picks), and the row at that
-// place is taken. When it does not say, nothing is typed: the words alone
-// would type the first.
+// read the same. So an answer carries the whole list of choices as the
+// person saw it, in its order (AskAnswer.Choices), and each pick's place
+// in it (AskAnswer.Picks). The list on screen must be that list, and the
+// row at the pick's place must carry its words; a list that differs is a
+// changed question, and nothing is typed. A list the screen shows only in
+// part cannot prove a place: it differs, and is refused. An answer that
+// gives no place types only a choice no other reads like.
 
-// twoAlike is why an answer is not typed when it does not say which of
-// two choices with the same words it took.
-const twoAlike = "Two choices read the same; answer it in the terminal"
+// Why an answer is not typed when its choice cannot be told for certain.
+const (
+	twoAlike       = "Two choices read the same; answer it in the terminal"
+	choicesChanged = "The question's choices changed; answer it in the terminal"
+)
 
 // pickRow finds the row of a's k-th label among a dialog's rows in order:
 // labels, with text rows marked. fold compares without case. A label no
@@ -38,20 +43,43 @@ func pickRow(labels []string, text []bool, fold bool, a AskAnswer, k int) (int, 
 			rows = append(rows, i)
 		}
 	}
-	switch {
-	case len(rows) == 0:
-		return -1, &AskError{"The terminal does not offer " + label}
-	case len(rows) == 1:
-		return rows[0], nil
-	}
-	if k < len(a.Picks) && a.Picks[k] > 0 && a.Picks[k] <= len(choices) {
-		for _, r := range rows {
-			if r == choices[a.Picks[k]-1] {
-				return r, nil
+	if len(a.Choices) > 0 {
+		// The whole list as the person saw it, in its order.
+		if len(a.Choices) != len(choices) {
+			return -1, &AskError{choicesChanged}
+		}
+		for i, c := range choices {
+			if !same(labels[c], a.Choices[i]) {
+				return -1, &AskError{choicesChanged}
 			}
 		}
 	}
+	if k < len(a.Picks) && a.Picks[k] > 0 {
+		// Its place and its words, both.
+		if p := a.Picks[k]; p <= len(choices) && same(labels[choices[p-1]], label) {
+			return choices[p-1], nil
+		}
+		return -1, &AskError{choicesChanged}
+	}
+	switch len(rows) {
+	case 0:
+		return -1, &AskError{"The terminal does not offer " + label}
+	case 1:
+		return rows[0], nil
+	}
 	return -1, &AskError{twoAlike}
+}
+
+// alikeChoices reports whether two of choices read the same.
+func alikeChoices(choices []string) bool {
+	seen := map[string]bool{}
+	for _, c := range choices {
+		if seen[normalise(c)] {
+			return true
+		}
+		seen[normalise(c)] = true
+	}
+	return false
 }
 
 // askRows finds the rows of every label of a in Claude Code's dialog.

@@ -17,10 +17,12 @@ type AskAnswer struct {
 	Prompt string
 	Multi  bool
 	Labels []string
-	// Picks is each label's place among the question's choices, from one:
-	// two choices can read the same (askpick.go). 0, or none, says nothing.
-	Picks []int
-	Text  string
+	// Choices is the question's whole list of choices as the person saw
+	// it, in order, and Picks each label's place in it, from one: two
+	// choices can read the same (askpick.go). Empty says nothing.
+	Choices []string
+	Picks   []int
+	Text    string
 	// Keep leaves an optional question as the dialog holds it: only omp's
 	// form takes it (answerForm); the other drivers refuse it.
 	Keep bool

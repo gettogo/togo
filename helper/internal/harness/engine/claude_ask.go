@@ -201,6 +201,10 @@ func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed [
 			return nil, nil, nil, invalidArgs("answer every question")
 		}
 		a := approval.AskAnswer{Prompt: qu.Prompt, Multi: qu.Multi}
+		for _, o := range qu.Options {
+			// The whole list as the person saw it, which the screen must show.
+			a.Choices = append(a.Choices, o.Label)
+		}
 		for _, v := range vals {
 			if label, ok := labelOf(qu, v); ok {
 				// Its place too: two choices can read the same.

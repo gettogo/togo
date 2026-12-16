@@ -276,6 +276,11 @@ func (d formDriver) dropdown(cur detect.Form, a AskAnswer) (detect.Form, error) 
 	if a.Text != "" || len(a.Labels) != 1 {
 		return cur, &AskError{"Pick one answer"}
 	}
+	if alikeChoices(a.Choices) {
+		// A dropdown shows one value at a time, by its words alone: two
+		// that read the same cannot be told apart there.
+		return cur, &AskError{twoAlike}
+	}
 	want := normalise(a.Labels[0])
 	for _, key := range []string{"Right", "Left"} {
 		for n := 0; n < maxFormMoves && normalise(cur.Value) != want; n++ {
