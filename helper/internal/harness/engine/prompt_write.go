@@ -155,8 +155,25 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 			t.undoPaste(ctx, p, text)
 		}
 	}()
-	if !t.awaitLine(ctx, text) || !valid() || !t.ready(ctx, p) || !s.promptLine(ctx, text) || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
+	canSubmit := func() bool {
+		return valid() && t.ready(ctx, p) && s.promptLine(ctx, text) && currentTarget(ctx, s.id) && !panelock.Stopped(ctx, s.id, 0)
+	}
+	if !t.awaitLine(ctx, text) || !canSubmit() {
 		return out, errNotTaken
+	}
+	if s.openCode2() {
+		screen, readErr := s.e.cfg.Screen(ctx, s.id)
+		if readErr != nil {
+			return out, errNotTaken
+		}
+		if openCodeSeparator(screen, text) {
+			if err = s.e.cfg.Typist.Keys(ctx, s.id, "BSpace"); err != nil {
+				return out, err
+			}
+			if !canSubmit() {
+				return out, errNotTaken
+			}
+		}
 	}
 	out.Attempted = true
 	if err = s.e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {

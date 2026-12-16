@@ -25,3 +25,24 @@ func TestOpenCodeEditor(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyRemoveOpenCodeSeparatorOnAnIsolatedPasteBadge(t *testing.T) {
+	const badge = "[Pasted ~1 lines]"
+	for _, tc := range []struct {
+		row, text string
+		want      bool
+	}{
+		{badge, "long paste", true},
+		{"[Pasted ~3 lines]", "one\ntwo\nthree", true},
+		{badge, badge, false},
+		{badge, "two\nlines", false},
+		{badge + " draft", "paste", false},
+		{"draft\n┃  " + badge, "paste", false},
+		{"draft", "paste", false},
+	} {
+		screen := "┃  " + badge + "\n\n┃\n┃  " + tc.row + "\n┃\n┃  Build · Stub Local\n╹▀▀▀▀"
+		if openCodeSeparator(screen, tc.text) != tc.want {
+			t.Errorf("row %q paste %q: want separator %v", tc.row, tc.text, tc.want)
+		}
+	}
+}

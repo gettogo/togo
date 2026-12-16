@@ -38,6 +38,11 @@ func (s *sess) openCodeSource(ctx context.Context, p PromptProcess) (harness.Env
 var openCodeFooter = regexp.MustCompile(`^┃\s+\S.* · \S`)
 
 func openCodeEditor(screen string) (home, empty, ok bool) {
+	home, empty, ok, _ = openCodeInput(screen)
+	return
+}
+
+func openCodeInput(screen string) (home, empty, ok bool, input string) {
 	if _, dialog := detect.Dialog(screen); dialog {
 		return
 	}
@@ -57,13 +62,21 @@ func openCodeEditor(screen string) (home, empty, ok bool) {
 			return
 		}
 		if top != i-3 {
-			return false, false, true
+			return false, false, true, ""
 		}
 		row := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rows[top+1]), "┃"))
 		placeholder := strings.HasPrefix(row, "Ask anything… ")
-		return placeholder, row == "" || placeholder, true
+		return placeholder, row == "" || placeholder, true, row
 	}
 	return
+}
+
+// OpenCode 2.2.5 adds a separator after a folded paste. It forwards
+// that space to the model too. Remove it only for the single badge
+// matching this paste, never for a literal badge or a line beside it.
+func openCodeSeparator(screen, text string) bool {
+	_, _, ok, row := openCodeInput(screen)
+	return ok && row != strings.TrimSpace(text) && row == fmt.Sprintf("[Pasted ~%d lines]", 1+strings.Count(text, "\n"))
 }
 
 func (s *sess) promptLine(ctx context.Context, want string) bool {
