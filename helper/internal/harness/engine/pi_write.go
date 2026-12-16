@@ -17,7 +17,13 @@ import (
 // several lines, be wrapped on screen, or be folded into a paste badge.
 func PiText(text string) bool {
 	clean := strings.TrimSpace(text)
-	return clean != "" && utf8.ValidString(text) && clean[0] != '/' && clean[0] != '!' &&
+	return PiInput(text) && clean[0] != '/' && clean[0] != '!'
+}
+
+// PiInput also permits commands with no transcript proof. They go
+// through the terminal writer and can only be reported as sent.
+func PiInput(text string) bool {
+	return strings.TrimSpace(text) != "" && utf8.ValidString(text) &&
 		strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' }) < 0
 }
 

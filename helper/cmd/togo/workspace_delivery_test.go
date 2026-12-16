@@ -136,21 +136,7 @@ and one more`
 		t.Fatal("restart replaced the active run")
 	}
 	stopID := "stop1"
-	stopRun := func() workspace.Receipt {
-		return commandPi(w, workspace.Command{Op: "stop", CommandID: stopID, ConversationID: c.ID, Generation: c.Generation, RunID: run.ID, RunRev: run.Rev})
-	}
-	stop := stopRun()
-	if stop.State == "refused" && stop.Reason == "conflict" {
-		// The resumed reader updated the run between snapshot and Stop.
-		// Refresh and stop only that same run at the revision now visible.
-		previous := run.ID
-		c, run = piChat(w, true)
-		if run.ID != previous || run.Rev != stop.CurrentRev {
-			t.Fatal("run changed during restart")
-		}
-		stopID = "stop2"
-		stop = stopRun()
-	}
+	stop := commandPi(w, workspace.Command{Op: "stop", CommandID: stopID, ConversationID: c.ID, Generation: c.Generation, RunID: run.ID, RunRev: run.Rev})
 	if stop.State != "accepted" {
 		t.Fatalf("stop %+v", stop)
 	}

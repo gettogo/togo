@@ -133,6 +133,7 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 		ended = u.EndedAt.UnixMilli()
 	}
 	id, err := tx.runID(conversation, generation, u.Native)
+	changed := true
 	switch {
 	case err == ErrNotFound:
 		id = tx.s.opts.NewID()
@@ -140,18 +141,26 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 			VALUES(?,?,?,?,?,?,?,?,1)`, id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended)
 	case err == nil:
 		var was int64
-		if err := tx.row(`SELECT ended_at FROM run WHERE id = ?`, id).Scan(&was); err != nil {
+		var phase, reason string
+		if err := tx.row(`SELECT ended_at, phase, reason FROM run WHERE id = ?`, id).Scan(&was, &phase, &reason); err != nil {
 			return "", false, err
 		}
 		if was != 0 {
 			return id, false, nil
 		}
-		_, err = tx.exec(`UPDATE run SET phase = ?, reason = ?, ended_at = ?, rev = rev + 1 WHERE id = ?`, u.Phase, u.Reason, ended, id)
+		// A restart replays live turns. Preserve the revision on a replay
+		// but still restore the pointer to the active run below.
+		changed = ended != 0 || phase != u.Phase || reason != u.Reason
+		if changed {
+			_, err = tx.exec(`UPDATE run SET phase = ?, reason = ?, ended_at = ?, rev = rev + 1 WHERE id = ?`, u.Phase, u.Reason, ended, id)
+		}
 	}
 	if err != nil {
 		return "", false, err
 	}
-	tx.touch(kindRun, id)
+	if changed {
+		tx.touch(kindRun, id)
+	}
 	var n int64
 	if ended == 0 {
 		n, err = tx.exec(`UPDATE conversation SET active_run = ? WHERE id = ? AND active_run <> ?`, id, conversation, id)

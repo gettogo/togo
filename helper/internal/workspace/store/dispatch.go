@@ -327,6 +327,9 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
 			}
+			if e.Kind == kindStop {
+				return tx.withdrawEffect(e.ID, reasonRunEnded)
+			}
 			if e.Mode == "now" || outcome == TerminalFailed {
 				// A "now" send that could not go is not kept for later.
 				return tx.withdrawEffect(e.ID, reasonNotSent)

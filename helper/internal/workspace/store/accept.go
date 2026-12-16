@@ -95,6 +95,9 @@ func (s *Store) admit(ctx context.Context, principal, commandID string, in Inten
 }
 
 func (s *Store) apply(tx *wtx, c *command, in Intent, gate *Admission) error {
+	if stop, ok := in.(Stop); ok {
+		return s.stop(tx, c, stop, gate)
+	}
 	if gate != nil && gate.Refuse != "" {
 		if gate.ConversationID != "" {
 			if ok, err := tx.conversationFor(c, gate.ConversationID, gate.Generation); !ok {
@@ -114,8 +117,6 @@ func (s *Store) apply(tx *wtx, c *command, in Intent, gate *Admission) error {
 		return s.answer(tx, c, in)
 	case Resolve:
 		return s.resolve(tx, c, in, gate)
-	case Stop:
-		return s.stop(tx, c, in, gate)
 	case Advance:
 		return s.advance(tx, c, in)
 	}
@@ -312,24 +313,27 @@ func (s *Store) stop(tx *wtx, c *command, in Stop, gate *Admission) error {
 		return err
 	}
 	c.Run = in.RunID
-	if refused, err := tx.refuseUnoffered(c, "stop"); refused || err != nil {
-		return err
-	}
-	var rev, ended int64
+	var ended int64
 	var conversation, active, native string
-	err := tx.row(`SELECT r.rev, r.ended_at, r.conversation, c.active_run, r.native FROM run r JOIN conversation c ON c.id = r.conversation
-		WHERE r.id = ?`, in.RunID).Scan(&rev, &ended, &conversation, &active, &native)
+	err := tx.row(`SELECT r.ended_at, r.conversation, c.active_run, r.native FROM run r JOIN conversation c ON c.id = r.conversation
+		WHERE r.id = ?`, in.RunID).Scan(&ended, &conversation, &active, &native)
 	if err == sql.ErrNoRows || (err == nil && conversation != in.ConversationID) {
 		return tx.refuse(c, reasonNotFound, "")
 	}
 	if err != nil {
 		return err
 	}
-	switch {
-	case strconv.FormatInt(rev, 10) != in.RunRev:
-		return tx.refuse(c, reasonConflict, strconv.FormatInt(rev, 10))
-	case ended != 0 || active != in.RunID || (gate != nil && native != gate.RunNative):
-		return tx.refuse(c, reasonRunEnded, "")
+	// The revision records what the person saw. Running and waiting
+	// are phases of the same run. Only its identity may authorize Stop.
+	if ended != 0 || active != in.RunID || (gate != nil && gate.Refuse == "" && native != gate.RunNative) {
+		c.State, c.Reason = stateApplied, reasonRunEnded
+		return tx.insertCommand(c)
+	}
+	if gate != nil && gate.Refuse != "" {
+		return tx.refuse(c, gate.Refuse, "")
+	}
+	if refused, err := tx.refuseUnoffered(c, "stop"); refused || err != nil {
+		return err
 	}
 	if err := tx.insertCommand(c); err != nil {
 		return err

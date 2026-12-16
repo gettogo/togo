@@ -146,7 +146,7 @@ func TestServiceRefusesUnsupportedWork(t *testing.T) {
 	ctx := t.Context()
 	for id, in := range map[string]store.Intent{
 		"attachment": store.Send{ConversationID: "chat", Generation: "g", Mode: "now", Content: &store.Content{Text: "hi", AttachmentIDs: []string{"image"}}},
-		"shell":      store.Send{ConversationID: "chat", Generation: "g", Mode: "now", Content: &store.Content{Text: "!echo hi"}},
+		"control":    store.Send{ConversationID: "chat", Generation: "g", Mode: "now", Content: &store.Content{Text: "bad\x00text"}},
 		"generation": store.Send{ConversationID: "chat", Generation: "old", Mode: "now", Content: &store.Content{Text: "old"}},
 		"answer":     store.Answer{ConversationID: "chat", Generation: "g", RunID: "r", RequestID: "q", RequestRev: "1", ChoiceID: "no"},
 		"start":      store.Start{ProjectID: "p", Agent: "pi", Route: "terminal"},

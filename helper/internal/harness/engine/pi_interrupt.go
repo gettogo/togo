@@ -3,39 +3,24 @@ package engine
 import (
 	"context"
 
-	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/panelock"
 )
 
 // InterruptRun targets the Pi process already holding this run. Do not
 // resolve the session again after claiming a stop: its new process could
 // already be running a different turn.
-func (t *PiTarget) InterruptRun(ctx context.Context, p PiProcess, valid func() bool, claim func() error) (attempted bool, err error) {
+func (t *PiTarget) InterruptRun(ctx context.Context, p PiProcess, valid func() bool) (attempted bool, err error) {
 	s := t.s
-	w := typingLock(s.id)
-	if !w.TryLock() {
-		return false, harness.ErrBusy
-	}
-	defer w.Unlock()
-	ctx, release, ok := panelock.TryAcquire(context.WithValue(ctx, dispatchKey{}, t.token), s.id)
-	if !ok {
-		return false, harness.ErrBusy
-	}
-	defer release()
-	ready := func() bool {
-		v, err := s.piSource()
-		return err == nil && v.conv == p.Native && p.live(ctx, v.env) && valid() && t.Current() && currentTarget(ctx, s.id)
-	}
-	if !ready() {
+	v, err := s.piSource()
+	if err != nil || v.conv != p.Native || !p.live(ctx, v.env) || !valid() || !t.Current() {
 		return false, errNotSent
 	}
-	if err := claim(); err != nil {
-		return false, err
-	}
-	if !ready() {
+	// Stop bypasses both locks. The existing writer must see the stop
+	// before it can send the next key, even for an in-memory typist.
+	panelock.Stop(s.id)
+	if !t.Current() {
 		return false, errNotSent
 	}
-	// The built-in Pi interrupt is a single Escape.
 	err = s.e.stopKeys(ctx, s, "Escape")
 	if err == nil {
 		s.mu.Lock()

@@ -61,7 +61,7 @@ func TestAdmitStopChecksTheAgentRunAndNeverRestartsIt(t *testing.T) {
 	id, rev := startRun(t, newFeed(s, "c1"))
 	in := Stop{ConversationID: "c1", Generation: "g1", RunID: id, RunRev: rev}
 	r, _, err := s.Admit(ctx, "phone", "one", in, Admission{RunNative: "other"})
-	if err != nil || r.State != "refused" {
+	if err != nil || r.State != "applied" || r.Reason != reasonRunEnded {
 		t.Fatalf("different run: %+v %v", r, err)
 	}
 	r, w, err := s.Admit(ctx, "phone", "two", in, Admission{RunNative: "u1"})
@@ -72,5 +72,17 @@ func TestAdmitStopChecksTheAgentRunAndNeverRestartsIt(t *testing.T) {
 	recovered(t, s)
 	if got, _ := receipt(t, s, "two"); got != "withdrawn" {
 		t.Fatalf("stop after restart: %s", got)
+	}
+}
+
+func TestReplayKeepsRunRevision(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	id, first := startRun(t, f)
+	same, again := startRun(t, f)
+	if id != same || first != again {
+		t.Fatalf("replay changed %s/%s to %s/%s", id, first, same, again)
 	}
 }

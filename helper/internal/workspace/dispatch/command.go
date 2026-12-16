@@ -5,14 +5,13 @@ import (
 	"errors"
 	"time"
 
-	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 const (
-	notReady     = "This conversation has no ready Pi terminal."
+	notReady     = "Messages cannot be sent from here yet."
 	notSupported = "This action is not available in the workspace yet."
 	busy         = "Pi is busy. Wait for it to finish or queue the prompt."
 )
@@ -47,8 +46,8 @@ func checkText(text string, attachments []string) string {
 	if len(attachments) > 0 {
 		return "Pi accepts text only here. Remove the attachments first."
 	}
-	if !engine.PiText(text) {
-		return "Send a plain text prompt. Use the terminal for commands."
+	if !engine.PiInput(text) {
+		return "Enter a prompt without control characters."
 	}
 	return ""
 }
@@ -114,63 +113,41 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 func (s *Service) stop(ctx context.Context, l *Lane, principal, id string, in store.Stop) (workspace.Receipt, error) {
 	gate := store.Admission{ConversationID: in.ConversationID, Generation: in.Generation}
 	b, ok := l.binding(ctx)
-	if !ok || !b.Actions["stop"].Available || b.ActiveRun == "" {
-		gate.Refuse = "This run cannot be stopped now."
+	if !ok || !b.Actions["stop"].Available {
+		gate.Refuse = "This run cannot be stopped from here yet."
 	}
 	gate.RunNative = b.ActiveRun
-	var r workspace.Receipt
-	var w store.Work
-	var admissionErr error
-	claimed := false
+	r, w, err := s.db.Admit(ctx, principal, id, in, gate)
+	if err != nil || w.EffectID == "" {
+		if err != nil && !errors.Is(err, store.ErrCommandReused) {
+			l.Handback()
+		}
+		return r, err
+	}
+	result, err := s.db.Claim(ctx, store.ClaimRequest{EffectID: w.EffectID, Correlation: id, Mark: store.Mark{Feed: store.TerminalFeed, Identity: b.Generation}})
+	if err != nil {
+		l.Handback()
+		return r, err
+	}
+	if !result.Claimed {
+		return r, nil
+	}
 	valid := func() bool {
 		next, ok := l.binding(ctx)
 		return ok && next.ActiveRun == b.ActiveRun && next.Actions["stop"].Available && next.process() == b.process()
 	}
-	claim := func() error {
-		r, w, admissionErr = s.db.Admit(ctx, principal, id, in, gate)
-		if admissionErr != nil || w.EffectID == "" {
-			return harness.ErrBusy
-		}
-		result, err := s.db.Claim(ctx, store.ClaimRequest{EffectID: w.EffectID, Correlation: id, Mark: store.Mark{Feed: store.TerminalFeed, Identity: b.Generation}})
+	attempted, err := l.target.InterruptRun(ctx, b.process(), valid)
+	outcome := store.NotSent
+	if attempted {
+		outcome = store.Sent
 		if err != nil {
-			admissionErr = err
-			return err
+			outcome = store.Ambiguous
 		}
-		claimed = result.Claimed
-		if !claimed {
-			return harness.ErrBusy
-		}
-		return nil
 	}
-	if gate.Refuse != "" {
-		r, _, err := s.db.Admit(ctx, principal, id, in, gate)
-		return r, err
-	}
-	attempted, err := l.target.InterruptRun(ctx, b.process(), valid, claim)
-	if admissionErr != nil {
-		if !errors.Is(admissionErr, store.ErrCommandReused) {
-			l.Handback()
-		}
-		return r, admissionErr
-	}
-	if r.ID == "" {
-		gate.Refuse = "The terminal changed before the run could be stopped."
-		r, _, err = s.db.Admit(ctx, principal, id, in, gate)
-		return r, err
-	}
-	if claimed {
-		outcome := store.NotSent
-		if attempted {
-			outcome = store.Sent
-			if err != nil {
-				outcome = store.Ambiguous
-			}
-		}
-		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		if err := s.db.RecordDispatch(finish, w.EffectID, outcome); err != nil {
-			l.Handback()
-		}
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := s.db.RecordDispatch(finish, w.EffectID, outcome); err != nil {
+		l.Handback()
 	}
 	return r, nil
 }
