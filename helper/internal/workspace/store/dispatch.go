@@ -18,7 +18,7 @@ type Work struct {
 	RequestNative, ChoiceID string
 	Text, ReplyTo           string
 	AttachmentIDs           []string
-	// Replaces names the command this one is a second attempt of.
+	// Replaces names the preceding attempt at this message.
 	Replaces string
 }
 
