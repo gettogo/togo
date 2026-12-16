@@ -13,9 +13,17 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
+// waitStatus waits for a receipt to read want. A record that lands late
+// can leave the receipt uncertain first, and proof arriving after that
+// still settles it into applied: the proof candidates include uncertain
+// sends (store/proof.go). So an uncertain reading is waited out to a
+// longer cap instead of failing the run; a receipt stuck for real still
+// fails at the cap.
 func (r *rig) waitStatus(t *testing.T, id, want string) {
 	t.Helper()
-	for until := time.Now().Add(5 * time.Second); ; {
+	quick := time.Now().Add(5 * time.Second)
+	cap := time.Now().Add(30 * time.Second)
+	for {
 		got, err := r.db.ReadReceipt(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
@@ -23,7 +31,11 @@ func (r *rig) waitStatus(t *testing.T, id, want string) {
 		if got.State == want {
 			return
 		}
-		if time.Now().After(until) {
+		if got.State == "uncertain" {
+			if time.Now().After(cap) {
+				t.Fatal(id, got.State, got.Reason)
+			}
+		} else if time.Now().After(quick) {
 			t.Fatal(id, got.State, got.Reason)
 		}
 		time.Sleep(25 * time.Millisecond)

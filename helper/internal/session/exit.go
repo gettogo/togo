@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/tmux"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -81,6 +83,29 @@ func (s *Service) AgentGone(ctx context.Context, id string) (bool, error) {
 		return false, notFoundOr(err, id)
 	}
 	return AgentGone(fg, s.TogoPath), nil
+}
+
+// waitGone reports whether the session's pane shows no agent running,
+// looking again every 100 ms for a second when it shows one: after the
+// agent exits, the pane's shell may run its start-up while holding the
+// terminal for a moment. Relaunch looks again for how long a real shell
+// start-up can hold the terminal, then acts on what it sees; a session
+// in that moment is treated as running, which is the honest answer, and
+// is retried on the next tap.
+func (s *Service) waitGone(ctx context.Context, id string) error {
+	for deadline := time.Now().Add(time.Second); ; {
+		gone, err := s.AgentGone(ctx, id)
+		if err != nil {
+			return err
+		}
+		if gone {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: %s", ErrRunning, id)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // AgentGone reports whether fg shows no agent running: the pane is dead,

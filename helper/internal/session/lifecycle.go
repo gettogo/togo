@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -32,12 +31,8 @@ func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	gone, err := s.AgentGone(ctx, id)
-	if err != nil {
+	if err := s.waitGone(ctx, id); err != nil {
 		return Session{}, err
-	}
-	if !gone {
-		return Session{}, fmt.Errorf("%w: %s", ErrRunning, id)
 	}
 	launch, err := s.relaunchCommand(ctx, sess)
 	if err != nil {
@@ -50,6 +45,11 @@ func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
 	launch = s.prepareRun(ctx, id, sess.Agent, dir, launch)
 	if err := s.setRunEnv(ctx, id, launch.Env); err != nil {
 		return Session{}, notFoundOr(err, id)
+	}
+	// The pane starts a fresh run: an exit it reported earlier is no
+	// longer its own.
+	if err := s.SaveExit(ctx, id, nil); err != nil {
+		return Session{}, err
 	}
 	if err := s.Tmux.RespawnPane(ctx, "="+id+":", dir, launchWrapper(s.shell(), s.TogoPath, launch)); err != nil {
 		return Session{}, notFoundOr(err, id)
@@ -100,6 +100,11 @@ func (s *Service) RelaunchWith(ctx context.Context, id string, argv []string) er
 	launch = s.prepareRun(ctx, id, sess.Agent, dir, launch)
 	if err := s.setRunEnv(ctx, id, launch.Env); err != nil {
 		return notFoundOr(err, id)
+	}
+	// The pane starts a fresh run: an exit it reported earlier is no
+	// longer its own.
+	if err := s.SaveExit(ctx, id, nil); err != nil {
+		return err
 	}
 	if err := s.Tmux.RespawnPane(ctx, "="+id+":", dir, launchWrapper(s.shell(), s.TogoPath, launch)); err != nil {
 		return notFoundOr(err, id)
