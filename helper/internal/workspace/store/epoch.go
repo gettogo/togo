@@ -75,6 +75,7 @@ func (s *Store) backupTo(ctx context.Context, path string) error {
 		return fmt.Errorf("backup: %w", err)
 	}
 	f.Close()
+	// A plain name is taken literally by VACUUM INTO, whatever it contains.
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
 		os.Remove(path)
 		return unavailable("backup", err)

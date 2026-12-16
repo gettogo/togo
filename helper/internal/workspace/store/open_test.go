@@ -130,3 +130,43 @@ func TestASecondWriterInAnotherProcessIsRefused(t *testing.T) {
 	}
 	s.Close()
 }
+
+// A folder name with URI syntax in it must name that folder and no other,
+// for the database, the read-only check, a backup and a restore.
+func TestAFolderNameWithURICharactersOpensThatFolder(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, `it's 100% ?mode=ro#x`)
+	opts, _ := testOptions(dir)
+	s, err := Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedConversation(t, s, "c1")
+	backup := filepath.Join(dir, `copy 50%?#'.db`)
+	if err := s.Backup(ctx, backup); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	for _, name := range []string{dbName, `copy 50%?#'.db`} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	entries, _ := os.ReadDir(root)
+	if len(entries) != 1 {
+		t.Fatalf("files outside the folder: %d entries in its parent", len(entries))
+	}
+	r, err := Restore(ctx, opts, backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := r.ReadReceipt(ctx, "none"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("read after restore: %v", err)
+	}
+	var n int
+	r.read.QueryRow(`SELECT COUNT(*) FROM conversation`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("restored %d conversations", n)
+	}
+}

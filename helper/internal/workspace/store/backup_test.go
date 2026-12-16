@@ -126,7 +126,7 @@ func TestAFullDiskAcceptsNothingAndKeepsReads(t *testing.T) {
 func TestALockedDatabaseRefusesWritesAndKeepsReads(t *testing.T) {
 	s, _ := openTest(t)
 	seedConversation(t, s, "c1")
-	other, err := sql.Open("sqlite", "file:"+filepath.Join(s.opts.Dir, dbName))
+	other, err := sql.Open("sqlite", fileURI(filepath.Join(s.opts.Dir, dbName)))
 	if err != nil {
 		t.Fatal(err)
 	}

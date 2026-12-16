@@ -147,7 +147,7 @@ func (s *Store) open(ctx context.Context) error {
 		return fmt.Errorf("%w: file version %d, helper knows %d", ErrNewerSchema, version, latestVersion())
 	}
 	busy := strconv.FormatInt(s.opts.BusyTimeout.Milliseconds(), 10)
-	base := "file:" + path + "?_pragma=busy_timeout(" + busy + ")&_pragma=foreign_keys(1)"
+	base := fileURI(path) + "?_pragma=busy_timeout(" + busy + ")&_pragma=foreign_keys(1)"
 	// On macOS fsync leaves data in the drive's cache, so a commit reported
 	// as durable could be lost to a power cut; fullfsync asks the drive to
 	// write it. Other systems ignore it.
@@ -257,4 +257,26 @@ func (s *Store) Close() error {
 		errs = append(errs, s.lock.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// fileURI names a file for SQLite as a URI, so query parameters can follow
+// it. Every byte outside the unreserved set is percent-encoded: a ? or #
+// in a folder name would otherwise end the path, and a % would start an
+// escape, and either would open some other file.
+func fileURI(path string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	b.WriteString("file:")
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', strings.IndexByte("/-._~", c) >= 0:
+			b.WriteByte(c)
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
 }

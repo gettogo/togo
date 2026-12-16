@@ -18,8 +18,8 @@ var migrations = []string{schemaV1}
 func latestVersion() int { return len(migrations) }
 
 // Times are Unix milliseconds. Revisions are per record and only compared
-// for equality outside this package. Every text column is NOT NULL with ”
-// meaning absent, so scans need no null handling.
+// for equality outside this package. Every text column is NOT NULL, and an
+// empty string means absent, so scans need no null handling.
 const schemaV1 = `
 CREATE TABLE meta(name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 
@@ -157,7 +157,7 @@ CREATE TABLE event(
 // schemaVersionOf reads the version without the pragmas Open sets, because
 // switching a newer file to WAL would already be an edit.
 func schemaVersionOf(ctx context.Context, path string) (int, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro")
 	if err != nil {
 		return 0, err
 	}
