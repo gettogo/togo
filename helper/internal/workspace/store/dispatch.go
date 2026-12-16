@@ -266,7 +266,7 @@ func (tx *wtx) claimBlock(e effectRow, liveStop bool) (reason string, final bool
 }
 
 // EditorFailure is visible on the receipt even after a reconnect.
-const EditorFailure = "Not sent. Pi's editor could not be confirmed before Enter. Check the input before trying again."
+const EditorFailure = "Not sent. The draft could not be confirmed before Enter. Check the input before trying again."
 
 // Outcome is what the dispatcher knows after trying to type or call.
 type Outcome int

@@ -43,8 +43,8 @@ func (t *PromptTarget) ready(ctx context.Context, p PromptProcess) bool {
 	return err == nil && v.conv == p.Native && p.live(ctx, v.env)
 }
 
-// Staged fences a possible paste. Attempted starts at Enter, or at
-// the combined terminal writer for input without transcript proof.
+// Staged fences a possible paste. Attempted starts at Enter, including
+// for commands without transcript proof.
 // Neither Enter nor the editor's release is a delivery receipt.
 type PromptWrite struct {
 	Anchor                      source.PromptAnchor
@@ -52,10 +52,10 @@ type PromptWrite struct {
 	Result                      harness.SendResult
 }
 
-func (t *PromptTarget) awaitLine(ctx context.Context, text string) bool {
+func (t *PromptTarget) awaitLine(ctx context.Context, check func() bool) bool {
 	deadline := time.Now().Add(time.Second)
 	for ctx.Err() == nil && t.Current() && !panelock.Stopped(ctx, t.s.id, 0) {
-		if t.s.promptLine(ctx, text) {
+		if check() {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -104,7 +104,7 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 		}
 		targets.Unlock()
 	}()
-	if !t.ready(ctx, p) || !s.promptLine(ctx, "") {
+	if s.e.heldNatively(s) != nil || !t.ready(ctx, p) || !s.promptEmpty(ctx) {
 		return out, harness.ErrBusy
 	}
 	if !terminal && s.claudeCode() {
@@ -129,7 +129,7 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	if err = claim(out.Anchor); err != nil {
 		return out, err
 	}
-	if !valid() || !t.ready(ctx, p) || !s.promptLine(ctx, "") || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
+	if !valid() || !t.ready(ctx, p) || !s.promptEmpty(ctx) || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
 		return out, errNotSent
 	}
 	s.mu.Lock()
@@ -146,49 +146,68 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 		}
 		out.Result, _ = s.sentLocked(gen, id, text, refs, nil)
 	}()
-	if terminal {
-		out.Attempted = true
-		// Lend just this drained head to the existing typed route. Its
-		// paneSeq borrows our lease and Stop can interrupt it as usual.
-		err = s.e.typePrompt(ctx, s, text, images)
-		out.Released = err == nil
-		return out, err
+	// Commands have no transcript proof but share the same checks before
+	// a key. A picture path may be pasted separately by its adapter.
+	insert := harness.InsertTogether
+	if im := s.ad.Images; im != nil {
+		insert = im.Insert
 	}
-	out.Staged = true
-	if err = s.e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
-		return out, err
-	}
-	// A failed Type does not prove who put matching text on screen.
-	defer func() {
-		if !out.Attempted && s.ad.Adapter.Adapter == "pi" {
-			t.undoPaste(ctx, p, text)
+	draft := ""
+	var proof pasteProof
+	canWrite := func() bool {
+		if !valid() {
+			// Only undo on withdrawal, never after observing a mismatch.
+			if s.ad.Adapter.Adapter == "pi" && proof.badge == "" && len(images) == 0 {
+				t.undoPaste(ctx, p, text, proof)
+			}
+			return false
 		}
-	}()
-	canSubmit := func() bool {
-		return valid() && t.ready(ctx, p) && s.promptLine(ctx, text) && currentTarget(ctx, s.id) && !panelock.Stopped(ctx, s.id, 0)
+		if !t.ready(ctx, p) {
+			return false
+		}
+		got, ok := s.readPaste(ctx, draft)
+		return ok && got == proof && currentTarget(ctx, s.id) && !panelock.Stopped(ctx, s.id, 0)
 	}
-	if !t.awaitLine(ctx, text) || !canSubmit() {
-		return out, errNotTaken
-	}
-	if s.openCode2() {
-		screen, readErr := s.e.cfg.Screen(ctx, s.id)
-		if readErr != nil {
+	s.e.menuKeyAt.Delete(s.id)
+	for i, step := range harness.Insertions(text, images, insert) {
+		if i > 0 && !canWrite() {
 			return out, errNotTaken
 		}
-		if openCodeSeparator(screen, text) {
-			if err = s.e.cfg.Typist.Keys(ctx, s.id, "BSpace"); err != nil {
-				return out, err
-			}
-			if !canSubmit() {
-				return out, errNotTaken
-			}
+		out.Staged = true
+		if err = s.e.cfg.Typist.Type(ctx, s.id, step.Text, false, false); err != nil {
+			return out, err
+		}
+		draft += step.Text
+		if !t.awaitLine(ctx, func() bool {
+			var matched bool
+			proof, matched = s.readPaste(ctx, draft)
+			return matched && (!s.openCode2() || proof.badge == "" || proof.separator)
+		}) {
+			return out, errNotTaken
+		}
+	}
+	if !canWrite() {
+		return out, errNotTaken
+	}
+	if proof.separator {
+		if err = s.e.cfg.Typist.Keys(ctx, s.id, "BSpace"); err != nil {
+			return out, err
+		}
+		proof.separator = false
+		if !t.awaitLine(ctx, func() bool {
+			got, ok := s.readPaste(ctx, draft)
+			return ok && got == proof
+		}) || !canWrite() {
+			return out, errNotTaken
 		}
 	}
 	out.Attempted = true
 	if err = s.e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
 		return out, err
 	}
-	out.Released = t.awaitLine(ctx, "")
+	// A command may open a menu in place of the editor. The receipt
+	// promises only that the keys went.
+	out.Released = terminal || t.awaitLine(ctx, func() bool { return s.promptEmpty(ctx) })
 	if !out.Released {
 		return out, errNotTaken
 	}
@@ -198,14 +217,14 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 // Pi records the entire bracketed paste as one undo step, including
 // newlines. Only undo under the original lease and on a complete match.
 // A Stop, a changed chat or process, or any hidden text vetoes cleanup.
-func (t *PromptTarget) undoPaste(ctx context.Context, p PromptProcess, text string) {
+func (t *PromptTarget) undoPaste(ctx context.Context, p PromptProcess, text string, proof pasteProof) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	if !t.ready(ctx, p) {
 		return
 	}
 	ed, ok := t.s.piEditor(ctx)
-	if !ok || !ed.matches(text) || !currentTarget(ctx, t.s.id) || panelock.Stopped(ctx, t.s.id, 0) {
+	if !ok || !ed.matches(text) || strings.Join(ed.rows, "\n") != proof.visible || !currentTarget(ctx, t.s.id) || panelock.Stopped(ctx, t.s.id, 0) {
 		return
 	}
 	_ = t.s.e.cfg.Typist.Keys(ctx, t.s.id, "C--")

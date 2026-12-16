@@ -95,7 +95,7 @@ func (a *OpenCode) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go watchSeed(ctx, a.Home, a.TogoSession, a.seed)
-	t := &term{out: a.Out, size: a.Size, model: "stand-in standin", cwd: a.Cwd, footer: openCodeComposer(a.Session == "")}
+	t := &term{out: a.Out, size: a.Size, model: "stand-in standin", cwd: a.Cwd, footer: openCodeComposer(a.Session == ""), badge: openCodeBadge}
 	banner := []string{"", "  opencode v" + reported.Read(a.Home, "opencode", OpenCodeVersion) + " (stand-in)", "",
 		"  Tip: type a prompt; ECHO, SLOW <n>, PRINT <n>, STORY [n], RUN: <command>, ASK <question> and EXIT script the reply", ""}
 	return runTUI(ctx, a.In, a.Out, t, banner, a.turn)

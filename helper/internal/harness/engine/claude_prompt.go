@@ -85,7 +85,6 @@ func (t *PromptTarget) claudeIntake(ctx context.Context, p PromptProcess, a sour
 }
 
 var claudeRule = regexp.MustCompile(`^─{10,}$`)
-var claudePaste = regexp.MustCompile(`^\[Pasted text #[0-9]+(?: \+[0-9]+ lines)?\]$`)
 
 // Look between the last two rules, never at a prompt echoed in output.
 // A dim suggestion is empty. Identical words drawn normally are a draft,
@@ -130,29 +129,6 @@ func claudeEditor(screen string) (string, bool) {
 		return body, true
 	}
 	return "", false
-}
-
-// A soft wrap may add line breaks on the screen. Every newline
-// we actually pasted must still be present at the right position.
-func claudeDraftMatches(body, want string) bool {
-	if body == "" {
-		return false
-	}
-	if body == want || claudePaste.MatchString(body) {
-		return true
-	}
-	for {
-		row, rest, more := strings.Cut(body, "\n")
-		tail, ok := strings.CutPrefix(want, row)
-		if !ok {
-			return false
-		}
-		if !more {
-			return tail == ""
-		}
-		want = strings.TrimPrefix(tail, "\n")
-		body = rest
-	}
 }
 
 func (s *sess) claudeLine(ctx context.Context) (string, bool) {

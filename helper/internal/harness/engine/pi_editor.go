@@ -55,24 +55,7 @@ func (ed piEditor) matches(text string) bool {
 	if ed.scrolled || text == "" || piBadge.MatchString(text) {
 		return false
 	}
-	for i, row := range ed.rows {
-		rest, ok := strings.CutPrefix(text, row)
-		if !ok {
-			return false
-		}
-		text = rest
-		if i < len(ed.rows)-1 {
-			switch {
-			case strings.HasPrefix(text, "\n"):
-				text = text[1:]
-			case row == "" || text == "":
-				return false
-			case strings.HasPrefix(text, " "):
-				text = text[1:]
-			}
-		}
-	}
-	return text == ""
+	return visiblePaste(strings.Join(ed.rows, "\n"), text)
 }
 
 func (s *sess) piEditor(ctx context.Context) (piEditor, bool) {
@@ -84,9 +67,4 @@ func (s *sess) piEditor(ctx context.Context) (piEditor, bool) {
 		return piEditor{}, false
 	}
 	return parsePiEditor(screen)
-}
-
-func (s *sess) piLine(ctx context.Context, want string) bool {
-	ed, ok := s.piEditor(ctx)
-	return ok && ed.empty() == (want == "")
 }

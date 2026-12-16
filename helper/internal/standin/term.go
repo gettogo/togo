@@ -19,6 +19,7 @@ type term struct {
 	cwd   string
 	// footer makes the rows under the output; nil is omp's (Footer).
 	footer func(cols int, model, cwd, typed string, busy bool) []string
+	badge  func(string) string
 	typed  string
 	busy   bool
 	drawn  int // footer height, cursor on its last row
@@ -49,6 +50,11 @@ func (t *term) draw() {
 	t.eraseFooter()
 	fmt.Fprint(t.out, strings.Join(rows, "\r\n"))
 	t.drawn = len(rows)
+	if t.badge != nil && strings.HasPrefix(t.typed, "[Pasted ~") {
+		// The cursor belongs to the input, including its trailing space.
+		fmt.Fprintf(t.out, "\r\x1b[%dA\x1b[%dC", len(rows)-2, 3+len([]rune(t.typed)))
+		t.drawn = 2
+	}
 }
 
 // show redraws the footer with the line's text and the working state.

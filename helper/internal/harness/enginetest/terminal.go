@@ -41,6 +41,9 @@ type Terminal struct {
 	hist   []string // lines scrolled off the screen's top (Output)
 	subs   []string
 	gone   bool // the pane's program ended: nothing reads input
+	// OnPaste draws an agent-specific paste, for instance a folded block.
+	// Called outside the lock after the text arrives and before Enter.
+	OnPaste func(text string)
 	// OnSubmit is the agent taking a submitted line, called outside the
 	// terminal's lock. Nil does nothing with it.
 	OnSubmit func(text string)
@@ -295,6 +298,9 @@ func (t *Terminal) Type(_ context.Context, _ string, text string, submit, _ bool
 	t.log = append(t.log, Input{At: time.Now(), Paste: text, Submit: submit})
 	t.mu.Unlock()
 	t.typeText(text)
+	if t.OnPaste != nil {
+		t.OnPaste(text)
+	}
 	if submit {
 		t.press("Enter", false)
 	}
