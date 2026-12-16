@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -336,7 +337,16 @@ func TestRecordedConversationsLoadAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What it offers is written once the session was described, which can
+	// come after its history.
 	before := read(t, r.st).convs[id]
+	for deadline := time.Now().Add(5 * time.Second); len(before.Actions) == 0; before = read(t, r.st).convs[id] {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing was offered before the restart")
+		}
+		time.Sleep(5 * time.Millisecond)
+		r.flush()
+	}
 	if before.History != engine.HistoryComplete {
 		t.Fatalf("history %q before the restart", before.History)
 	}
@@ -358,9 +368,17 @@ func TestRecordedConversationsLoadAfterARestart(t *testing.T) {
 		fmt.Sprint(after.Actions) != fmt.Sprint(before.Actions) {
 		t.Fatalf("the conversation changed while not placed: %+v, was %+v", after, before)
 	}
+	// Nothing serves it yet, so a stop waits for it rather than being
+	// refused for good.
+	if _, err := r.term.Bind(t.Context(), id); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("bound while not placed: %v", err)
+	}
 	named.Restoring = true
 	r.term.Published(named)
 	r.flush()
+	if b, err := r.term.Bind(t.Context(), id); err != nil || b.SessionID != "s1" {
+		t.Fatalf("not bound once shown: %+v %v", b, err)
+	}
 	if c := read(t, r.st).convs[id]; c.History != engine.HistoryComplete {
 		t.Fatalf("history %q once read again", c.History)
 	}

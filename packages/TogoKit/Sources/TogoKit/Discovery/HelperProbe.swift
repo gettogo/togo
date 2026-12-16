@@ -9,6 +9,8 @@ public struct HelperReport: Sendable, Equatable {
     public var mosh: Bool
     /// `uname -s`: "Darwin", "Linux".
     public var os: String?
+    /// `uname -m`: for example, "arm64" or "x86_64".
+    public var arch: String?
     /// The login was handled by Tailscale SSH rather than an OpenSSH server.
     public var tailscaleSSH: Bool
     /// The routes the helper reported; nil without a helper new enough to say.
@@ -18,13 +20,14 @@ public struct HelperReport: Sendable, Equatable {
 
     public init(
         helper: HelperPresence, path: String? = nil, tmux: String? = nil, mosh: Bool = false, os: String? = nil,
-        tailscaleSSH: Bool = false, routes: [HostRoute]? = nil, et: Bool = false
+        arch: String? = nil, tailscaleSSH: Bool = false, routes: [HostRoute]? = nil, et: Bool = false
     ) {
         self.helper = helper
         self.path = path
         self.tmux = tmux
         self.mosh = mosh
         self.os = os
+        self.arch = arch
         self.tailscaleSSH = tailscaleSSH
         self.routes = routes
         self.et = et
@@ -65,6 +68,7 @@ public enum HelperProbe {
         "if command -v mosh-server >/dev/null 2>&1; then echo mosh=yes; else echo mosh=no; fi",
         "if command -v etserver >/dev/null 2>&1; then echo et=yes; else echo et=no; fi",
         #"echo "os=$(uname -s)""#,
+        #"echo "arch=$(uname -m)""#,
         "p=$PPID",
         "n=0",
         #"while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 4 ]; do "#
@@ -92,19 +96,23 @@ public enum HelperProbe {
             tmux: values["tmux"].flatMap(nonEmpty),
             mosh: values["mosh"] == "yes",
             os: values["os"].flatMap(nonEmpty),
+            arch: values["arch"].flatMap(nonEmpty),
             tailscaleSSH: values["ssh"] == "tailscale",
             et: values["et"] == "yes"
         )
     }
 
-    /// The command a person pastes on the machine to install the helper. Systems the
-    /// release installer does not cover build it with Go instead.
-    public static func installCommand(os: String?) -> String {
-        switch os {
+    public static let installDocsURL = URL(string: "https://togoapp.dev/docs/install-helper/")!
+
+    /// The command a person pastes to install the helper. A known OS or architecture
+    /// outside the release installer's targets uses the installation docs instead.
+    public static func installCommand(os: String?, arch: String? = nil) -> String? {
+        if let arch, !["x86_64", "amd64", "arm64", "aarch64"].contains(arch) { return nil }
+        return switch os {
         case nil, "Darwin", "Linux":
             "curl -fsSL https://togoapp.dev/install.sh | sh"
         default:
-            "go install github.com/gettogo/togo/helper/cmd/togo@latest"
+            nil
         }
     }
 

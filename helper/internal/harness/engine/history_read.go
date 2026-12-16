@@ -71,7 +71,7 @@ func (s *sess) historyLocked() (state, reason string) {
 	if len(s.ad.feedOrder) == 0 {
 		return HistoryUnavailable, whyNoFeeds
 	}
-	if s.restoring || s.initialReplay != nil || s.held != nil || s.histGate.waiting != nil {
+	if s.restoring || s.held != nil || s.histGate.waiting != nil {
 		// A replay under way, or one the chat waits for: the agent's
 		// records read again from their start (a restart, a file cut or
 		// replaced) are loading as much as the first time.
@@ -93,6 +93,15 @@ func (s *sess) historyLocked() (state, reason string) {
 		case run.readErr != "":
 			return HistoryUnavailable, run.readErr
 		case !run.read:
+			return HistoryLoading, ""
+		}
+	}
+	if ir := s.initialReplay; ir != nil {
+		// A replay a version 1 chat waits for (initial_replay.go) is that
+		// feed's first read: once the feed said it delivered, or could not
+		// (above), the wait says nothing more. Only Open ends the wait, and
+		// the workspace never opens the chat.
+		if run := s.feeds[ir.feed]; run == nil || !run.read {
 			return HistoryLoading, ""
 		}
 	}

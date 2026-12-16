@@ -17,10 +17,12 @@ struct HelperProbeTests {
         tmux=tmux 3.5a
         mosh=yes
         os=Darwin
+        arch=arm64
         """
         let report = HelperProbe.parse(output)
         #expect(report == HelperReport(
-            helper: .present(version: "0.3.0"), path: "/Users/sam/.togo/bin/togo", tmux: "tmux 3.5a", mosh: true, os: "Darwin"
+            helper: .present(version: "0.3.0"), path: "/Users/sam/.togo/bin/togo", tmux: "tmux 3.5a",
+            mosh: true, os: "Darwin", arch: "arm64"
         ))
         #expect(report.tmuxSupported)
         #expect(!report.tailscaleSSH)
@@ -75,20 +77,30 @@ struct HelperProbeTests {
         #expect(argv == ["/bin/sh", "-c", script])
 
         let report = HelperProbe.parse(String(decoding: try run("/bin/sh", ["-c", HelperProbe.command]), as: UTF8.self))
-        let uname = String(decoding: try run("/bin/sh", ["-c", "uname -s"]), as: UTF8.self)
-        #expect(report.os == uname.trimmingCharacters(in: .whitespacesAndNewlines))
+        let os = String(decoding: try run("/bin/sh", ["-c", "uname -s"]), as: UTF8.self)
+        let arch = String(decoding: try run("/bin/sh", ["-c", "uname -m"]), as: UTF8.self)
+        #expect(report.os == os.trimmingCharacters(in: .whitespacesAndNewlines))
+        #expect(report.arch == arch.trimmingCharacters(in: .whitespacesAndNewlines))
         if let fish = ["/opt/homebrew/bin/fish", "/usr/local/bin/fish"].first(where: FileManager.default.isExecutableFile) {
             let viaFish = HelperProbe.parse(String(decoding: try run(fish, ["-c", HelperProbe.command]), as: UTF8.self))
             #expect(viaFish == report)
         }
     }
 
-    @Test func installCommandIsOneLine() {
-        for os in [nil, "Darwin", "Linux", "FreeBSD"] {
-            let command = HelperProbe.installCommand(os: os)
-            #expect(!command.isEmpty)
-            #expect(!command.contains("\n"))
-        }
+    @Test(arguments: [nil, "Darwin", "Linux"] as [String?])
+    func installCommandUsesTheSiteInstaller(os: String?) {
+        #expect(HelperProbe.installCommand(os: os) == "curl -fsSL https://togoapp.dev/install.sh | sh")
+    }
+
+    @Test(arguments: ["x86_64", "amd64", "arm64", "aarch64"])
+    func supportedArchitecturesUseTheSiteInstaller(arch: String) {
+        #expect(HelperProbe.installCommand(os: "Linux", arch: arch) == "curl -fsSL https://togoapp.dev/install.sh | sh")
+    }
+
+    @Test func unsupportedSystemsUseTheInstallDocs() {
+        #expect(HelperProbe.installCommand(os: "FreeBSD", arch: "amd64") == nil)
+        #expect(HelperProbe.installCommand(os: "Linux", arch: "riscv64") == nil)
+        #expect(HelperProbe.installDocsURL.absoluteString == "https://togoapp.dev/docs/install-helper/")
     }
 
     /// tmux missing or too old: a command to paste, by system. Homebrew on a Mac, apt where it is

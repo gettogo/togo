@@ -209,9 +209,10 @@ func (r *Runner) Watch(ctx context.Context, s harness.SourceSpec, env harness.En
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil && !connected {
+		if err != nil {
 			// The loop retries by itself: the engine is told, since a
-			// server never reached has nothing of its threads read.
+			// server never reached, or one that closes before its threads
+			// are read, has nothing of them read. Once read, it is ignored.
 			harness.ReadFailed(ctx, err)
 		}
 		if connected {
@@ -278,7 +279,8 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 		return false, err
 	}
 	read := func() { enqueue(feedMessage{read: true}) }
-	go r.attach(ctx, c, b, env, tr, push, read)
+	failed := func(err error) { harness.ReadFailed(ctx, err) }
+	go r.attach(ctx, c, b, env, tr, push, read, failed)
 	for {
 		select {
 		case <-ctx.Done():

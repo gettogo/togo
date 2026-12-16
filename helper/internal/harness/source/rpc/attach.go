@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,15 +51,21 @@ func readLimits(ctx context.Context, c *Conn, push func(Message)) {
 	push(Message{Method: methodLimitsUpdated, Params: res})
 }
 
+// errFirstRead is an attempt at the first read that did not finish: the
+// list did not answer, or a thread it named could not be joined yet.
+var errFirstRead = errors.New("rpc: the loaded threads could not be read yet")
+
 // attach runs the feed's call on a fresh connection.
-func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.Env, tr *threads, push func(Message), read func()) {
+func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.Env, tr *threads, push func(Message), read func(), failed func(error)) {
 	p := params(b.Params)
 	if b.Method != MethodResume {
 		res, err := c.Call(ctx, b.Method, p)
-		if err == nil {
-			push(callRecord(b.Method, res))
-			read()
+		if err != nil {
+			failed(err)
+			return
 		}
+		push(callRecord(b.Method, res))
+		read()
 		return
 	}
 	go readLimits(ctx, c, push)
@@ -68,6 +75,7 @@ func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.En
 				read()
 				return
 			}
+			failed(errFirstRead)
 			if !r.sleep(ctx, c, r.Poll) {
 				return
 			}
@@ -79,22 +87,44 @@ func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.En
 	// first, whatever order the server lists threads in: the chat names
 	// it at once and does not start over when it comes later.
 	followed := source.LoadFollowed(env, FollowedThread)
-	first := true
+	// first are the threads of the first list that answered, until each
+	// is joined or no longer listed: then the first read is delivered.
+	var first map[string]bool
+	done := false
 	for {
 		ids, ok := loaded(ctx, c)
 		if ok {
 			tr.listed(ids)
+		}
+		if ok && first == nil && !done {
+			first = map[string]bool{}
+			for _, id := range ids {
+				first[id] = true
+			}
 		}
 		for _, id := range followedFirst(ids, followed) {
 			if !joined[id] && r.resume(ctx, c, id, tr.late(id), tr, push) {
 				joined[id] = true
 			}
 		}
-		if ok && first {
-			// The threads loaded when the feed began are joined, an empty
-			// list included: what they held is on its way, ahead of this.
-			first = false
-			read()
+		if !done {
+			for id := range first {
+				if joined[id] || (ok && !slices.Contains(ids, id)) {
+					delete(first, id)
+				}
+			}
+			switch {
+			case first != nil && len(first) == 0:
+				// The threads loaded when the feed began are joined, an
+				// empty list included: what they held is on its way,
+				// ahead of this.
+				done = true
+				read()
+			default:
+				// No list yet, or a listed thread not joined yet (its
+				// rollout not ready): an attempt at the first read failed.
+				failed(errFirstRead)
+			}
 		}
 		if !r.sleep(ctx, c, r.Poll) {
 			return
@@ -168,13 +198,23 @@ func loaded(ctx context.Context, c *Conn) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
+	return loadedList(res)
+}
+
+// loadedList reads a list answer. Only a data field that is an array is
+// an answer: null or a missing field says nothing about what is loaded.
+func loadedList(res json.RawMessage) ([]string, bool) {
 	var out struct {
-		Data []string `json:"data"`
+		Data json.RawMessage `json:"data"`
 	}
-	if json.Unmarshal(res, &out) != nil {
+	if json.Unmarshal(res, &out) != nil || !bytes.HasPrefix(bytes.TrimSpace(out.Data), []byte("[")) {
 		return nil, false
 	}
-	return out.Data, true
+	var ids []string
+	if json.Unmarshal(out.Data, &ids) != nil {
+		return nil, false
+	}
+	return ids, true
 }
 
 // maxCarried bounds one carried option value.
