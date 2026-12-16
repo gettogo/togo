@@ -10,5 +10,12 @@ func asShown(q engine.Question) engine.Question {
 	q.Prompt = "Run the tests?"
 	q.Options = []harness.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}}
 	q.AllowText = true
+	q.Count, q.Answerable = 1, true
+	return q
+}
+
+// withForm is q as a form of count questions.
+func withForm(q engine.Question, count int, multi, answerable bool) engine.Question {
+	q.Count, q.Multi, q.Answerable = count, multi, answerable
 	return q
 }

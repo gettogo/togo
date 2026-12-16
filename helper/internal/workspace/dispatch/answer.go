@@ -335,7 +335,11 @@ func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 	for _, o := range q.Options {
 		want = append(want, workspace.Choice{ID: o.ID, Label: cmp.Or(o.Label, o.ID)})
 	}
-	return q.Prompt == asked.Question && sameChoices(want, q.AllowText || len(q.Options) == 0, asked.Choices)
+	// The whole form: one answer is for a form of one question with one
+	// choice to take, which is all the request shows. A form that gained a
+	// question, or now takes several choices, is another form.
+	return q.Count == 1 && !q.Multi && q.Answerable && q.Prompt == asked.Question &&
+		sameChoices(want, q.AllowText || len(q.Options) == 0, asked.Choices)
 }
 
 // shownApproval is shownQuestion for an approval the approval store holds.

@@ -92,6 +92,13 @@ type Question struct {
 	Prompt    string
 	Options   []harness.Choice
 	AllowText bool
+	// Count is how many questions the item asks, Multi whether its first
+	// takes several choices, and Answerable whether the adapter takes an
+	// answer to it from here: one answer is only for a one-question form
+	// that takes one choice.
+	Count      int
+	Multi      bool
+	Answerable bool
 }
 
 // QuestionAt reads the question item target of session. The caller holds
@@ -112,7 +119,8 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	}
 	first := it.Question.Questions[0]
 	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: e.questionPrint(s, target),
-		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText}
+		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
+		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable}
 	if e.answeredHere(s, target) {
 		q.Answered = true
 	}

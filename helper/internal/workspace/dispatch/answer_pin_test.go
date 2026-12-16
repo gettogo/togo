@@ -91,3 +91,23 @@ func TestTheLastLookChecksTheQuestionIsStillOpen(t *testing.T) {
 		t.Fatalf("%d answers reached the agent", n)
 	}
 }
+
+// The form gains a second question, or takes several choices, or no
+// longer takes an answer from here, before the store has caught up: the
+// one answer the person gave is for none of these.
+func TestAnAnswerIsOnlyForTheWholeFormShown(t *testing.T) {
+	for name, change := range map[string]func(engine.Question) engine.Question{
+		"second question": func(q engine.Question) engine.Question { return withForm(q, 2, false, true) },
+		"several choices": func(q engine.Question) engine.Question { return withForm(q, 1, true, true) },
+		"not answerable":  func(q engine.Question) engine.Question { return withForm(q, 1, false, false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAnswerRig(t, "live")
+			r.agent.q = change(r.agent.q)
+			r.answer(t, "k3", "once")
+			if n := r.agent.sent(); n != 0 {
+				t.Fatalf("%d answers reached the agent", n)
+			}
+		})
+	}
+}
