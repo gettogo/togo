@@ -135,11 +135,21 @@ func TestRecordFollowsWhatTheSessionWaitsOn(t *testing.T) {
 				case 7:
 					name = "a read fails"
 					failing.Store(true)
-					before := a.recordQuestions()
 					hub("running")
 					time.Sleep(closeGrace + 200*time.Millisecond)
-					if after := a.recordQuestions(); fmt.Sprint(after) != fmt.Sprint(before) {
-						t.Fatalf("a failed read changed the record from %q to %q", before, after)
+					// What the session still waits on stays open in the
+					// record however long the reads fail; only the agent's
+					// own closures (an ask that timed out) may close one.
+					live, _ := a.liveQuestions()
+					rec := map[string]int{}
+					for _, q := range a.recordQuestions() {
+						rec[q]++
+					}
+					for _, q := range live {
+						if rec[q] == 0 {
+							t.Fatalf("a failed read closed %q, which the session still waits on", q)
+						}
+						rec[q]--
 					}
 					failing.Store(false)
 					hub("running")
