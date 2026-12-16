@@ -104,6 +104,14 @@ type Handlers struct {
 	// last (question.go).
 	asking map[string]bool
 	asks   map[string][]askNote
+	// named marks sessions whose PreToolUse hook named an ask to this
+	// helper; doubt holds, per session, the hashes of questions two asks
+	// were named alike for, and untiedUntil when a note pushed out for
+	// room would have ended: no ask of the session is named until then
+	// (question.go).
+	named       map[string]bool
+	doubt       map[string]map[uint64]time.Time
+	untiedUntil map[string]time.Time
 	// DoneGrace holds a Stop hook's "finished" this long; work in the
 	// meantime (Claude hands a turn to a background subagent and fires
 	// Stop on the way) drops it. Zero sends at once.

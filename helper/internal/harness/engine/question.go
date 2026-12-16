@@ -18,7 +18,7 @@ import (
 // is ever sent to another request: a missing or answered item, no
 // matching request, or two that both match all fail.
 func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, answers map[string][]string) (harness.ActionResult, error) {
-	item, res, err := e.openQuestion(s, target)
+	item, res, err := e.openQuestion(ctx, s, target)
 	if item == nil {
 		return res, err
 	}

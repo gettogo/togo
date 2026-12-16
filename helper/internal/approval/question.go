@@ -2,10 +2,12 @@ package approval
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/harness/redact"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -15,27 +17,30 @@ import (
 type questionWait struct {
 	session string
 	prompts []string
-	ch      chan map[string]string
+	ch      chan []string
 	// tool is the agent's own id of the ask the hook waits for, when the
 	// hook said it; since is when the hook began to wait.
 	tool  string
 	since time.Time
+	// asked is prompts as the agent's records carry them, redacted: what
+	// an answer names its questions by.
+	asked []string
 }
 
 // WaitQuestion blocks until AnswerQuestion delivers answers for these
 // question prompts in this session, or ctx ends (the hook timed out or was
 // killed because the question was answered at the desk). A newer wait for
 // the same questions replaces an older one, whose call returns false.
-func (s *Store) WaitQuestion(ctx context.Context, sessionID string, prompts []string) (map[string]string, bool) {
+func (s *Store) WaitQuestion(ctx context.Context, sessionID string, prompts []string) ([]string, bool) {
 	return s.WaitQuestionFor(ctx, sessionID, prompts, "")
 }
 
 // WaitQuestionFor is WaitQuestion for the one ask tool, Claude's tool_use
 // id of the question, when the hooks named it: only an answer to that very
 // ask reaches it.
-func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) (map[string]string, bool) {
-	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan map[string]string, 1),
-		tool: tool, since: s.cfg.Clock()}
+func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) ([]string, bool) {
+	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan []string, 1),
+		tool: tool, since: s.cfg.Clock(), asked: RedactPrompts(prompts)}
 	s.mu.Lock()
 	for id, old := range s.questions {
 		if old.session == sessionID && slices.Equal(old.prompts, prompts) {
@@ -66,11 +71,18 @@ func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts [
 // waiting on exactly these prompts in this session. It reports false when
 // no hook waits for them, so the caller answers another way.
 func (s *Store) AnswerQuestion(sessionID string, prompts []string, answers map[string]string) bool {
+	if alike(prompts) {
+		return false
+	}
+	choices := make([]string, len(prompts))
+	for i, p := range prompts {
+		choices[i] = answers[p]
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, w := range s.questions {
 		if w.session == sessionID && slices.Equal(w.prompts, prompts) {
-			w.ch <- answers
+			w.ch <- choices
 			delete(s.questions, id)
 			return true
 		}
@@ -78,25 +90,18 @@ func (s *Store) AnswerQuestion(sessionID string, prompts []string, answers map[s
 	return false
 }
 
-// AnswerQuestionTaken is AnswerQuestion that also reports whether the hook
-// took the answers: the acknowledgement of this very answer. A hook that
-// timed out as the answers came was waiting but did not take them.
-func (s *Store) AnswerQuestionTaken(sessionID string, prompts []string, answers map[string]string) (waiting, taken bool) {
-	s.mu.Lock()
-	var w *questionWait
-	for id, q := range s.questions {
-		if q.session == sessionID && slices.Equal(q.prompts, prompts) {
-			w = q
-			w.ch <- answers
-			delete(s.questions, id)
-			break
+// alike reports two questions of one form with the same text: Claude's
+// answer format names an answer by the question's text, so it cannot tell
+// them apart.
+func alike(prompts []string) bool {
+	seen := map[string]bool{}
+	for _, p := range prompts {
+		if seen[p] {
+			return true
 		}
+		seen[p] = true
 	}
-	s.mu.Unlock()
-	if w == nil {
-		return false, false
-	}
-	return true, drained(func() int { return len(w.ch) })
+	return false
 }
 
 // QuestionWaiting reports whether a hook holds a question in the session.
@@ -171,50 +176,87 @@ func (s *Store) screenRequestFor(ctx context.Context, sessionID string) string {
 	return ""
 }
 
-// AnswerQuestionFor hands answers to the hook waiting on the ask the
-// person saw, question item target, which the engine first saw at seen. A
-// hook that named its ask takes the answer only if that is target. One
-// that did not takes it only as the one hook waiting on these prompts, and
-// waiting since before the item was seen; another ask with the same
-// prompts, asked again after the person's was answered at the desk, never
-// does. waiting reports that a hook took the answers into its hand, taken
-// (with wait) that it read them, and other that a hook waits on these
-// prompts for another ask, or one that cannot be told apart, so nothing
-// was handed over.
-func (s *Store) AnswerQuestionFor(sessionID, target string, seen time.Time, prompts []string, answers map[string]string, wait bool) (waiting, taken, other bool) {
+// Untied is the ask a question hook waits for when which ask it stands
+// for cannot be told: two named alike, or a name pushed out for room. No
+// answer reaches it.
+const Untied = "\x00untied"
+
+// AnswerQuestionFor hands choices, one per question in their order, to
+// the hook waiting on the ask the
+// person saw, question item target. A hook that names its ask takes the
+// answer only if that is target; one waiting Untied never. A hook without a
+// name, from a session that never named an ask to this helper, takes it
+// only from version 1 and only as the one hook waiting on these prompts;
+// the workspace never answers it. waiting reports that a hook took the
+// answers into its hand, taken (for the workspace) that it read them, and
+// other that a hook waits on these prompts that this answer may not reach.
+func (s *Store) AnswerQuestionFor(sessionID, target string, prompts, choices []string, workspace bool) (waiting, taken, other bool) {
+	if len(choices) != len(prompts) {
+		return false, false, false
+	}
 	s.mu.Lock()
-	var named, unnamed []uint64
+	var match []uint64
+	pick := uint64(0)
 	for id, q := range s.questions {
-		if q.session != sessionID || !slices.Equal(q.prompts, prompts) {
+		// Like with like: the item's questions are redacted, as Claude's
+		// record is; the hook's are as Claude asked them.
+		if q.session != sessionID || !slices.Equal(q.asked, prompts) {
 			continue
 		}
-		if q.tool != "" {
-			named = append(named, id)
-		} else {
-			unnamed = append(unnamed, id)
+		match = append(match, id)
+		if q.tool != "" && q.tool == target {
+			pick = id
 		}
 	}
-	pick := uint64(0)
-	switch {
-	case len(named) > 0:
-		for _, id := range named {
-			if s.questions[id].tool == target {
-				pick = id
-			}
-		}
-	case len(unnamed) == 1 && !seen.IsZero() && !s.questions[unnamed[0]].since.After(seen):
-		pick = unnamed[0]
+	if pick == 0 && !workspace && len(match) == 1 && s.questions[match[0]].tool == "" {
+		pick = match[0]
+	}
+	if pick != 0 && alike(s.questions[pick].prompts) {
+		// Two of Claude's own questions read the same: refused whole.
+		pick = 0
 	}
 	if pick == 0 {
 		s.mu.Unlock()
-		return false, false, len(named)+len(unnamed) > 0
+		return false, false, len(match) > 0
 	}
 	w := s.questions[pick]
-	w.ch <- answers
+	// In the order of the questions, never by their text: the hook puts
+	// them under Claude's own wording, one for one.
+	w.ch <- slices.Clone(choices)
 	delete(s.questions, pick)
 	s.mu.Unlock()
-	if !wait {
+	if !workspace {
 		return true, false, false
 	}
 	return true, drained(func() int { return len(w.ch) }), false
+}
+
+// RedactPrompts is prompts as an AskUserQuestion call's payload and the
+// agent's record carry them once redacted: a token, a key or a password in
+// an address rewritten the same way. Only for matching; nothing unredacted
+// is kept with it.
+func RedactPrompts(prompts []string) []string {
+	qs := make([]map[string]string, len(prompts))
+	for i, p := range prompts {
+		qs[i] = map[string]string{"question": p}
+	}
+	raw, err := json.Marshal(map[string]any{"tool_input": map[string]any{"questions": qs}})
+	if err != nil {
+		return slices.Clone(prompts)
+	}
+	var out struct {
+		ToolInput struct {
+			Questions []struct {
+				Question string `json:"question"`
+			} `json:"questions"`
+		} `json:"tool_input"`
+	}
+	if json.Unmarshal(redact.JSON(raw), &out) != nil || len(out.ToolInput.Questions) != len(prompts) {
+		return slices.Clone(prompts)
+	}
+	red := make([]string, len(prompts))
+	for i, q := range out.ToolInput.Questions {
+		red[i] = q.Question
+	}
+	return red
 }
