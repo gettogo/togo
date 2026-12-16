@@ -180,6 +180,10 @@ type queued struct {
 }
 
 type feedRun struct {
+	mapped      mappedSource
+	sampling    bool
+	fileHistory source.FileHistory // used only by the current sampler
+
 	name     string
 	rendered string
 	cancel   context.CancelFunc
@@ -735,6 +739,7 @@ func (s *sess) recordLocked(mapper string, rec harness.Record) {
 	} else {
 		s.followedLocked() // before publishing: the record's items are the new conversation's
 	}
+	s.mappedLocked(rec)
 	s.keepHookLocked(rec, pre, replayMark(m))
 	s.liveAt = s.e.cfg.Now()
 	s.noteLiveRunLocked(items)

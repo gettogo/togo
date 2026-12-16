@@ -224,6 +224,7 @@ func (t *tail) poll(emit func(harness.Record)) error {
 		return err
 	}
 	defer fh.Close()
+	ends := []int64{}
 	var recs []json.RawMessage
 	var header []json.RawMessage // the file's leading records, kept when the replay is cut
 	replaying := t.replay
@@ -276,7 +277,9 @@ func (t *tail) poll(emit func(harness.Record)) error {
 		if t.lines {
 			recs = append(recs, lineRecord(data[:i]))
 		} else {
-			recs = append(recs, Records(data[:i], 1<<30)...)
+			var batch []json.RawMessage
+			batch, ends = jsonLines(data[:i], ends, t.offset-int64(len(data)))
+			recs = append(recs, batch...)
 		}
 		t.pending = append([]byte(nil), data[i+1:]...)
 	}
@@ -297,11 +300,19 @@ func (t *tail) poll(emit func(harness.Record)) error {
 	}
 	now := time.Now()
 	if replaying && len(recs) > 0 {
-		emit(harness.Record{Source: t.name, At: now, Replay: recs, File: t.path})
+		rec := harness.Record{Source: t.name, At: now, Replay: recs, File: t.path}
+		if len(ends) > 0 {
+			rec.FileRead = harness.FileRead{Info: st, Offset: ends[len(ends)-1]}
+		}
+		emit(rec)
 		return nil
 	}
-	for _, r := range recs {
-		emit(harness.Record{Source: t.name, At: now, Data: r, File: t.path})
+	for i, r := range recs {
+		rec := harness.Record{Source: t.name, At: now, Data: r, File: t.path}
+		if len(ends) >= len(recs) {
+			rec.FileRead = harness.FileRead{Info: st, Offset: ends[len(ends)-len(recs)+i]}
+		}
+		emit(rec)
 	}
 	return nil
 }
