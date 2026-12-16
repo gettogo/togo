@@ -110,9 +110,9 @@ jobs:
   replay:
     name: Recorded sessions replay
     # Every recorded agent session replayed through the app's state (the Swift package the app is
-    # built on). No simulator: the package builds and tests on macOS. It needs macOS 26 and
-    # Swift 6.2, so the runner is named, not "latest". The rest of the package's suites drive a
-    # real tmux server and an SSH server and are not run here.
+    # built on), and the workspace client's tests. No simulator: the package builds and tests on
+    # macOS. It needs macOS 26 and Swift 6.2, so the runner is named, not "latest". The rest of
+    # the package's suites drive a real tmux server and an SSH server and are not run here.
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -120,7 +120,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Replay the recorded sessions
+      - name: Replay the recorded sessions and test the workspace client
         run: make ci-replay-test
 
   relay:
