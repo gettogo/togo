@@ -81,14 +81,26 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	}
 	// The record says it was answered: no call or reply goes, whichever
 	// way the adapter answers. The hook and keys ways look again inside.
-	if e.answeredHere(s, req.Target) || e.recordedAnswered(s, req.Target) {
+	// One read of the item decides: answered already, asked anew since the
+	// answer was pinned, and what the answer goes to.
+	era := e.answerEra(s)
+	s.mu.Lock()
+	it, found := e.log.Get(s.id, req.Target)
+	s.mu.Unlock()
+	print := ""
+	if found {
+		print = printOf(it)
+	}
+	if e.answeredHereAs(s, req.Target, print) || found && it.Question != nil && len(it.Question.Answered) > 0 {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
+	}
+	if pin := pinnedTo(ctx); pin != "" && pin != print {
+		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	// What the answer goes to is taken before it goes: a question asked
 	// anew, or another endpoint, while the call is under way is not the
 	// one it answered.
-	era, print := e.answerEra(s), e.questionPrint(s, req.Target)
 	s.mu.Lock()
 	if s.answering == nil {
 		s.answering = map[string]bool{}
@@ -117,8 +129,13 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 // for the question target as it is now, and forgets one that no longer
 // does.
 func (e *Engine) answeredHere(s *sess, target string) bool {
+	return e.answeredHereAs(s, target, e.questionPrint(s, target))
+}
+
+// answeredHereAs is answeredHere for the question as print, read once by
+// the caller.
+func (e *Engine) answeredHereAs(s *sess, target, print string) bool {
 	era := e.answerEra(s)
-	print := e.questionPrint(s, target)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.answered[target]
@@ -147,13 +164,18 @@ func (s *sess) answeredSeenLocked(it harness.Item) {
 	}
 }
 
-// recordedAnswered reports a question item target the agent's record shows
-// answered.
-func (e *Engine) recordedAnswered(s *sess, target string) bool {
-	s.mu.Lock()
-	it, ok := e.log.Get(s.id, target)
-	s.mu.Unlock()
-	return ok && it.Question != nil && len(it.Question.Answered) > 0
+// printOf is questionPrint of an item already read.
+func printOf(it harness.Item) string {
+	var asked any = it.Approval
+	if q := it.Question; q != nil {
+		asked = q.Questions
+	}
+	b, _ := json.Marshal(struct {
+		Kind  string
+		At    time.Time
+		Asked any
+	}{it.Kind, it.At, asked})
+	return string(b)
 }
 
 // questionPrint identifies what the item target asks now, apart from
@@ -167,14 +189,5 @@ func (e *Engine) questionPrint(s *sess, target string) string {
 	if !ok {
 		return ""
 	}
-	var asked any = it.Approval
-	if q := it.Question; q != nil {
-		asked = q.Questions
-	}
-	b, _ := json.Marshal(struct {
-		Kind  string
-		At    time.Time
-		Asked any
-	}{it.Kind, it.At, asked})
-	return string(b)
+	return printOf(it)
 }
