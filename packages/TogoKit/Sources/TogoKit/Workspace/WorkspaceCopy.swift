@@ -6,6 +6,7 @@ public struct WorkspaceCopy: Codable, Sendable {
     public let hostId, epoch: String
     public private(set) var cursor: String
     public private(set) var records: [WorkspaceKey: WorkspaceRecord] = [:]
+    var selection: WorkspaceSelection?
     private var completed: [WorkspaceKey] = []
     public private(set) var repairs: Set<String> = []
     public private(set) var unidentified: [WorkspaceRecord] = []
@@ -24,15 +25,16 @@ public struct WorkspaceCopy: Codable, Sendable {
     /// Return a current preview only when the conversation names a message
     /// we have locally. A page of history may end anywhere.
     public func currentMessage(in conversation: String) -> WorkspaceRecord? {
-        guard case .conversation(let chat) = self["conversation", conversation]?.value,
-              let id = chat.latestMessageId, !repairs.contains(id),
-              let entry = self["message", id], entry.message?.conversationId == conversation else { return nil }
+        let target = destination(conversation)
+        guard let id = self.conversation(target)?.latestMessageId, !repairs.contains(id),
+              let entry = self["message", id], entry.message?.conversationId == target else { return nil }
         return entry
     }
 
     /// Recorded rows in order, including the prefix available while loading.
     public func messages(in conversation: String) -> [WorkspaceRecord] {
-        records.values.filter { $0.message?.conversationId == conversation }
+        let id = destination(conversation)
+        return records.values.filter { $0.message?.conversationId == id }
             .sorted { ($0.message?.order ?? 0) < ($1.message?.order ?? 0) }
     }
 

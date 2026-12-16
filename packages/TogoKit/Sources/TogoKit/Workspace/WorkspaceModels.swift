@@ -161,10 +161,14 @@ public struct WorkspaceReceipt: Codable, Sendable {
     }
     public let state: State
     public let conversationId, generation, reason, currentRev, runId, requestId, messageId, draftId: String?
-    public let originalCommandId, resolutionCommandId, resolution, holdReason, blockingRequestId: String?
-    public let supersededBy: String?
+    public let originalCommandId, resolutionCommandId, resolution, holdReason, blockingRequestId, supersededBy: String?
 
     var valid: Bool {
+        if reason == "conversation_merged" || supersededBy != nil {
+            guard state == .refused, reason == "conversation_merged",
+                  let supersededBy, !supersededBy.isEmpty, conversationId?.isEmpty == false,
+                  supersededBy != conversationId else { return false }
+        }
         if state == .settled, !["closed_as_sent", "closed_otherwise", "closed_unknown"].contains(reason ?? "") {
             return false
         }
