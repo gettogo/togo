@@ -60,11 +60,38 @@ func main() {
 		}
 		must(enc.Encode(map[string]any{"type": "message", "id": fmt.Sprint(seq), "parentId": parent, "timestamp": stamp(), "message": msg}))
 	}
-	entry("user", "desk", "")
-	entry("assistant", "ready", "stop")
+	// A .pi-test file in the folder sets what a test needs: "quiet" starts
+	// with no prompt at all, "fill=N" first writes about N bytes of past
+	// turns, and "ask" shows a question on the screen and waits there.
+	mode, _ := os.ReadFile(".pi-test")
+	var fill int
+	for _, word := range strings.Fields(string(mode)) {
+		if n, ok := strings.CutPrefix(word, "fill="); ok {
+			fmt.Sscan(n, &fill)
+		}
+	}
+	for {
+		st, err := f.Stat()
+		must(err)
+		if st.Size() >= int64(fill) {
+			break
+		}
+		entry("user", fmt.Sprint("earlier question ", seq), "")
+		entry("assistant", strings.Repeat("an earlier answer ", 60), "stop")
+	}
+	if !strings.Contains(string(mode), "quiet") {
+		entry("user", "desk", "")
+		entry("assistant", "ready", "stop")
+	}
 	cmd := exec.Command("stty", "raw", "-echo")
 	cmd.Stdin = os.Stdin
 	must(cmd.Run())
+	if strings.Contains(string(mode), "ask") {
+		fmt.Print("\033[2J\033[H$ ./deploy.sh staging\r\nBuilding release bundle... done\r\nUploading 14 files to staging\r\nOverwrite existing release v2.3.1? [y/n]")
+		for {
+			time.Sleep(time.Hour)
+		}
+	}
 	screen("")
 	in := bufio.NewReader(os.Stdin)
 	var pending string
