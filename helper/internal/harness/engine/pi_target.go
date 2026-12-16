@@ -36,13 +36,20 @@ func (e *Engine) BindPi(ctx context.Context, id string, route PromptRoute) (*PiT
 	}
 	defer release()
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	s := e.sessions[id]
+	e.mu.Unlock()
 	if s == nil {
 		return nil, errNotSent
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Endpoint replacement takes the session first. Recheck ownership
+	// under both locks before publishing a route for this session.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.sessions[id] != s {
+		return nil, errNotSent
+	}
 	if s.ctx.Err() != nil || s.ad == nil || s.ad.origin != "built-in" || s.ad.Adapter.Adapter != "pi" || !s.gateOK || len(s.queue) != 0 {
 		return nil, harness.ErrBusy
 	}
