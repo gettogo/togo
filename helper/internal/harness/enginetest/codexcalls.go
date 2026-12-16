@@ -178,7 +178,13 @@ func (s *CodexServer) answer(c *codexConn, m codexWire) (any, int, string) {
 		}
 		return limits, 0, ""
 	case "thread/loaded/list":
-		return map[string]any{"data": s.Loaded()}, 0, ""
+		// No thread loaded is an empty list, as the server answers it, not
+		// null: the feed takes null for no answer.
+		loaded := s.Loaded()
+		if loaded == nil {
+			loaded = []string{}
+		}
+		return map[string]any{"data": loaded}, 0, ""
 	case "thread/resume":
 		// The result and the subscription are one step under the lock:
 		// the thread's next message reaches the client after its result.
