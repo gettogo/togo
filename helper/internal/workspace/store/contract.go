@@ -28,6 +28,10 @@ type ConversationUpdate struct {
 	// agent's adapter can do it now and why not. Nil keeps what was
 	// declared before; a conversation never declared offers nothing.
 	Actions map[string]Offer
+	// History says how far the conversation's history is read: loading,
+	// complete, or unavailable with HistoryReason. Empty keeps what was
+	// said before.
+	History, HistoryReason string
 }
 
 // Offer is one action as a source declares it.
@@ -71,6 +75,7 @@ var (
 	messageStates  = []string{"queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"}
 	runPhases      = []string{"starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "unknown"}
 	availabilities = []string{"online", "offline", "ended", "unknown"}
+	histories      = []string{"loading", "complete", "unavailable"}
 )
 
 // IntentFrom turns a wire command into the intent for Accept. It checks
@@ -220,11 +225,11 @@ func loadConversation(q querier, ctx context.Context, id string) (workspace.Item
 	var status, offered, superseded string
 	var answerable, held bool
 	err := q.QueryRowContext(ctx, `SELECT project, title, agent, route, generation, availability, session, status,
-		active_run, latest_message, read_through, updated_at, rev, offered, superseded_by,
+		active_run, latest_message, read_through, updated_at, rev, offered, superseded_by, history, history_reason,
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'),
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state IN `+pendingRequest+`)
 		FROM conversation v WHERE id = ?`, id).Scan(&c.ProjectID, &c.Title, &c.Agent, &c.Route, &c.Generation,
-		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered, &superseded,
+		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered, &superseded, &c.History, &c.HistoryReason,
 		&answerable, &held)
 	if err != nil {
 		return nil, notFound(err)

@@ -25,8 +25,9 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
 		}
 		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability, session,
-			status, offered, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID, u.Title, u.Agent, u.Route,
-			u.Generation, u.Availability, u.SessionID, status, offered, tx.now()); err != nil {
+			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
+			u.Title, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
+			tx.now()); err != nil {
 			return err
 		}
 		if _, err := tx.exec(`INSERT INTO draft(conversation, text, rev) VALUES(?, '', 1)`, id); err != nil {
@@ -52,12 +53,16 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		status = CASE WHEN ? <> '' THEN ? ELSE status END,
 		offered = CASE WHEN ? <> '' THEN ? WHEN ? <> '' AND ? <> generation THEN '' ELSE offered END,
 		active_run = CASE WHEN ? <> '' AND ? <> generation THEN '' ELSE active_run END,
+		history_reason = CASE WHEN ? <> '' THEN ? ELSE history_reason END,
+		history = CASE WHEN ? <> '' THEN ? ELSE history END,
 		rev = rev + 1
 		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
-			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered))`,
+			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered)
+			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason))`,
 		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
-		status, status, offered, offered, u.Generation, u.Generation, u.Generation, u.Generation, id, u.Title, u.Generation, u.Availability,
-		u.SessionID, status, offered)
+		status, status, offered, offered, u.Generation, u.Generation, u.Generation, u.Generation,
+		u.History, u.HistoryReason, u.History, u.History,
+		id, u.Title, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
 	if n > 0 {
 		tx.touch(kindConversation, id)
 	}
