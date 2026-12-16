@@ -33,6 +33,11 @@ type Config struct {
 	Daemon *Daemon
 	// Logf receives diagnostics. Nil drops them.
 	Logf func(format string, args ...any)
+	// Drain, when set, runs once the daemon stops accepting connections and
+	// before it closes the ones it serves, so what is still owed to them
+	// (a commit's reply, the events up to it) reaches them. It must be
+	// bounded: the connections wait for it.
+	Drain func()
 	// Finish, when set, runs once Run has stopped serving (the socket is
 	// closed and every connection has ended) and before it lets go of the
 	// lock and the pid file: what the daemon still writes on its way out
@@ -117,10 +122,16 @@ func Run(ctx context.Context, cfg Config) error {
 	)
 	// closed is set before the listener closes, so the accept loop never
 	// mistakes a shutdown for an accept failure.
+	var drainOnce sync.Once
 	shutdown := func() {
 		mu.Lock()
 		closed = true
 		ln.Close()
+		mu.Unlock()
+		if cfg.Drain != nil {
+			drainOnce.Do(cfg.Drain)
+		}
+		mu.Lock()
 		for c := range conns {
 			c.Close()
 		}

@@ -22,6 +22,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/sockd"
 	"github.com/gettogo/togo/helper/internal/state"
 	"github.com/gettogo/togo/helper/internal/wire"
+	wsrpc "github.com/gettogo/togo/helper/internal/workspace/rpc"
 )
 
 func init() {
@@ -68,6 +69,13 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	info.Concurrent = daemon.Concurrent
+	// The workspace stream is offered only while its store is open, and
+	// only when switched on: until something delivers work to agents a
+	// real install has no conversations in it.
+	workspace := wsrpc.New(wsrpc.Options{Logf: logger.Printf})
+	if workspaceOn() {
+		info.Optional = append(info.Optional, workspace.Optional())
+	}
 	exe, err := executable()
 	if err != nil {
 		return fail(stderr, err)
@@ -109,10 +117,25 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			mu.Lock()
 			built, finish = c, stop
 			mu.Unlock()
-			return c.Handler(), nil
+			if workspaceOn() {
+				if st, err := openWorkspace(ctx, home); err != nil {
+					logger.Printf("daemon: workspace unavailable: %s", workspaceProblem(err))
+				} else {
+					workspace.Attach(st)
+				}
+			}
+			return workspace.Wrap(c.Handler()), nil
 		},
 		Info: info,
 		Logf: logger.Printf,
+		// Commands already committing answer, and followers receive every
+		// commit, before the streams close; their cursors stay good for
+		// the next daemon, which keeps the store's epoch.
+		Drain: func() {
+			ctx, cancel := context.WithTimeout(context.Background(), workspaceDrainWait)
+			defer cancel()
+			workspace.Shutdown(ctx)
+		},
 		// No connection is served any more, and the lock is still held:
 		// the accepted hooks are read and stored and the open approvals
 		// written before another daemon can start.
@@ -123,6 +146,11 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			mu.Unlock()
 			if f != nil {
 				f(hurry)
+			}
+			// No stream is served any more and the daemon lock is still
+			// held, so the next daemon finds the store closed.
+			if err := workspace.Close(); err != nil {
+				logger.Printf("daemon: closing the workspace store failed")
 			}
 		},
 	})
