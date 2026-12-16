@@ -273,7 +273,21 @@ func (t *Terminal) recorded(ctx context.Context, s *sessionState) bool {
 	if _, err := rd.NativeOf(ctx, ConversationID(st.HostID(), s.id, "")); !errors.Is(err, store.ErrNotFound) {
 		return true
 	}
-	return len(s.online) > 0
+	return len(t.stillOnline(s)) > 0
+}
+
+// stillOnline is what the record had online in the session when this
+// process took it in (knowRecorded), less the conversations another
+// session has taken up since: those are that session's now, and nothing
+// done for this one may count or change them.
+func (t *Terminal) stillOnline(s *sessionState) []store.Online {
+	var out []store.Online
+	for _, o := range s.online {
+		if c := t.convs[o.ID]; c == nil || c.session == s.id {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // keepOpen makes sure a live request is open in c, on a run that is still

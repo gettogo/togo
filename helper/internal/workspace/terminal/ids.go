@@ -249,7 +249,7 @@ func (t *Terminal) namedShown(ctx context.Context, s *sessionState) bool {
 		return false
 	}
 	// Not known yet: it cannot be told, so the chat is held.
-	return !s.recordKnown || slices.ContainsFunc(s.online, func(o store.Online) bool { return o.Native != "" })
+	return !s.recordKnown || slices.ContainsFunc(t.stillOnline(s), func(o store.Online) bool { return o.Native != "" })
 }
 
 // unnamedShown is the unnamed conversation the store has online in the
@@ -385,7 +385,7 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 		return
 	}
 	s.left = true
-	for _, o := range s.online {
+	for _, o := range t.stillOnline(s) {
 		if o.ID == shown {
 			continue
 		}
