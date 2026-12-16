@@ -14,6 +14,8 @@ import (
 type streamGate struct {
 	held    chan struct{} // nil when not held; closed by ReleaseStreams
 	waiting int
+	refuse  int // dials still to be answered with refuseStatus
+	status  int
 }
 
 // streamHoldLimit bounds how long a held stream waits.
@@ -26,6 +28,25 @@ func (s *APIServer) HoldStreams() {
 	if s.gate.held == nil {
 		s.gate.held = make(chan struct{})
 	}
+}
+
+// RefuseStreams answers the next n dials of a stream with status, as a
+// server that listens before its stream route works.
+func (s *APIServer) RefuseStreams(status, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gate.refuse, s.gate.status = n, status
+}
+
+// streamRefused is the status to refuse this dial with, or 0.
+func (s *APIServer) streamRefused() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gate.refuse == 0 {
+		return 0
+	}
+	s.gate.refuse--
+	return s.gate.status
 }
 
 // ReleaseStreams lets the held streams begin.

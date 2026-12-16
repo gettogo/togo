@@ -12,9 +12,9 @@ import "time"
 // nor been refused is read once it has: one read after the stream covers
 // a start, a relaunch and a helper restart.
 //
-// A chat must not stay empty because its stream never connects: after
-// historyHold the past is read anyway, and once more if the stream
-// connects later. A stream that drops and comes back is not read for.
+// A chat must not stay empty because its stream never connects: when a
+// dial is refused, or after historyHold, the past is read anyway, and once
+// more if the stream connects later. A stream that drops and comes back is not read for.
 
 // historyHold is how long a read of the past waits for its stream. The
 // stream dials at once and again 0.5, 1.5 and 3.5 s later (httpsrc
@@ -26,8 +26,9 @@ const historyHold = 4 * time.Second
 // historyGate is the read of the past waiting for its stream.
 type historyGate struct {
 	waiting *pastRead
-	// early: the read began, after historyHold, before the stream
-	// connected; it is made again once when the stream does.
+	// early: the read began before the stream connected, after historyHold
+	// or because a dial was refused; it is made again once when the stream
+	// connects.
 	early bool
 }
 
@@ -37,7 +38,11 @@ type pastRead struct{ mapper, feed string }
 // connects or is refused, at most historyHold. It reports whether it did.
 func (s *sess) putOffPastLocked(mapper, feed string) bool {
 	run := s.feeds[feed]
-	if run == nil || !run.stream || run.opened || run.refused {
+	if run == nil || !run.stream || run.opened {
+		return false
+	}
+	if run.refused {
+		s.histGate.early = true // the next dial may still connect
 		return false
 	}
 	if s.histGate.waiting != nil {
@@ -64,6 +69,7 @@ func (s *sess) putOffPastLocked(mapper, feed string) bool {
 func (s *sess) streamAnsweredLocked(run *feedRun) {
 	if w := s.histGate.waiting; w != nil && w.feed == run.name {
 		s.histGate.waiting = nil
+		s.histGate.early = !run.opened
 		s.readPastLocked(w.mapper, w.feed, true)
 		return
 	}

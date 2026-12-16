@@ -293,6 +293,10 @@ func (s *APIServer) stream(w http.ResponseWriter, r *http.Request) int {
 		w.WriteHeader(http.StatusInternalServerError)
 		return http.StatusInternalServerError
 	}
+	if status := s.streamRefused(); status != 0 {
+		w.WriteHeader(status)
+		return status
+	}
 	if !s.waitStreamGate(r.Context()) {
 		return 499
 	}
