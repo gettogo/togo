@@ -155,10 +155,16 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 	if w.Conversation == "" {
 		w.Conversation, w.Named = st["harness_session"], false
 	}
-	for id := range s.needs.open {
-		if it, ok := s.e.log.Get(s.id, id); ok && it.Question != nil {
-			w.Requests = append(w.Requests, WaitingRequest{ID: id, Item: it})
+	for id, q := range s.needs.open {
+		it, ok := s.e.log.Get(s.id, id)
+		if !ok || it.Question == nil {
+			// Its item fell out of the chat's bounded log, but the agent
+			// still waits on it: it is given an item from what the engine
+			// keeps of it, so the set stays complete.
+			q := q
+			it = harness.Item{ID: id, Kind: harness.KindQuestion, Question: &q}
 		}
+		w.Requests = append(w.Requests, WaitingRequest{ID: id, Item: it})
 	}
 	if e.cfg.Approvals != nil {
 		// An approval is the same prompt as a question item when the
