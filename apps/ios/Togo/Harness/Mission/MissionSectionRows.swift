@@ -328,10 +328,8 @@ struct MissionNeedsRow: View {
         }
     }
 
-    /// Mission control steps aside and the terminal shows the request's prompt, where the
-    /// item has a place there.
-    private func terminalAction(_ item: HarnessItem) -> (() -> Void)? {
-        guard item.anchor != nil, store.has(HarnessCapability.anchors) else { return nil }
+    /// Step aside for the terminal, even without a scrollback anchor.
+    private func terminalAction(_ item: HarnessItem) -> () -> Void {
         return { [store, showTerminal] in
             showTerminal()
             Task { await store.showInTerminal(item) }

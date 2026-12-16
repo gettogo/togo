@@ -12,9 +12,10 @@ import (
 //
 // While a conversation's past is read, the stream's records are held and
 // mapped when the read ends (history.go), so a record that came may not be
-// seen yet. A wait does not end during the first such read it sees; it
-// never waits through a second one, and both waits of one send together
-// end at confirmCap. A read is bounded by historyTimeout, and it maps the
+// seen yet. A wait does not end during the first such read it sees, nor
+// during the read made again because the stream connected while it ran
+// (history_stream.go); it never waits through another one, and both waits
+// of one send together end at confirmCap. A read is bounded by historyTimeout, and it maps the
 // held records under the lock it ends under, so the next look after it
 // sees the record.
 
@@ -25,10 +26,13 @@ import (
 const confirmCap = recordWait + historyTimeout
 
 // confirmFloor is the least a wait for the agent to confirm something lasts
-// when tests scale the engine's waits down. Such a wait ends as soon as the
-// confirmation comes; scaled to a quarter second, a test machine under load
-// missed one the agent had made (a prompt reported not taken). At full
-// scale it changes nothing.
+// when tests scale the engine's waits down: its record of a prompt, the
+// idle a stop waits for, a mode that changed, a line that let go of what
+// was typed, a dialog that closed. Such a wait ends as soon as the
+// confirmation comes, and when it does not come the user is told the
+// action failed. Scaled to a quarter second, a test machine under load
+// missed confirmations the agent had made (a prompt reported not taken, a
+// stop reported as still working). At full scale it changes nothing.
 const confirmFloor = 2 * time.Second
 
 // confirmWait is d scaled, but no shorter than confirmFloor or d itself.

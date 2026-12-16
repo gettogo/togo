@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -20,9 +19,6 @@ var (
 	drainAfter = 5 * time.Second
 )
 
-// draining marks sessions with a drain in progress.
-var draining sync.Map // session id -> struct{}
-
 // drainQueue types the oldest queued prompt once the agent is idle. One
 // drain runs per session at a time and types one prompt: that prompt
 // starts a turn, and the turn's end (or a later check) drains the next, so
@@ -32,10 +28,10 @@ var draining sync.Map // session id -> struct{}
 // it was already sent. A prompt that cannot be typed goes back to the
 // front.
 func (e *Engine) drainQueue(s *sess) {
-	if _, busy := draining.LoadOrStore(s.id, struct{}{}); busy {
+	if !s.draining.CompareAndSwap(false, true) {
 		return
 	}
-	defer draining.Delete(s.id)
+	defer s.draining.Store(false)
 	for {
 		if s.ctx.Err() != nil || s.queueLen() == 0 {
 			return
@@ -97,7 +93,7 @@ func (e *Engine) typeNext(s *sess) bool {
 	}
 	e.heldWhy.Delete(s.id)
 	s.mu.Lock()
-	if len(s.queue) == 0 {
+	if len(s.queue) == 0 || s.ctx.Err() != nil || s.queueConv != "" {
 		s.mu.Unlock()
 		return false
 	}
@@ -193,6 +189,37 @@ func (s *sess) markSentLocked(id string) {
 	s.sent[id] = true
 }
 
+// checkCarriedQueue bounds the wait for a new endpoint to identify
+// the chat. Never leave an item marked queued with no way to drain.
+func (s *sess) checkCarriedQueue() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() == nil && s.queueConv != "" && s.ad != nil {
+		s.withdrawUnconfirmedLocked()
+	}
+}
+
+func (s *sess) withdrawUnconfirmedLocked() {
+	s.withdrawQueueLocked()
+	s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(),
+		Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused",
+			Text: "The agent restarted and the conversation could not be confirmed. Waiting prompts were not sent."}}}, nil)
+}
+
+// A cancellation can look up the old endpoint before the handoff and
+// reach the queue afterwards. Follow the item to the replacement once.
+func (e *Engine) takeBack(ctx context.Context, s *sess, id string) (bool, bool, error) {
+	queued, sent := e.dropQueued(s, id)
+	if !queued && !sent && s.ctx.Err() != nil {
+		next, err := e.served(ctx, s.id)
+		if err != nil {
+			return false, false, err
+		}
+		queued, sent = e.dropQueued(next, id)
+	}
+	return queued, sent, nil
+}
+
 // dropQueued removes a queued prompt the user cancelled, by its item id.
 // queued is false when id names no queued prompt; sent is true when it
 // named one that was already typed.
@@ -204,6 +231,9 @@ func (e *Engine) dropQueued(s *sess, id string) (queued, sent bool) {
 			continue
 		}
 		s.queue = append(s.queue[:i:i], s.queue[i+1:]...)
+		if len(s.queue) == 0 {
+			s.queueConv = ""
+		}
 		// Resent withdrawn, so open chats drop it and a reopen never shows it.
 		it := q.item
 		if it.User != nil {

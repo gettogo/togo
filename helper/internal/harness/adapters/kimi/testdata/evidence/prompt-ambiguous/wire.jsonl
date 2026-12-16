@@ -1,0 +1,9 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1796100900000}
+{"type":"profile.bind","agentId":"main","modelAlias":"kimi-code/k3","thinkingEffort":"high","time":1796100900002}
+{"type":"permission.set_mode","agentId":"main","mode":"yolo","time":1796100900004}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"Fix the flaky evidence test in wire_test.go"}],"origin":{"kind":"user"},"promptId":"msg_01M7E0BDF2EF33H4C5D6E7F8","turnId":0,"time":1796100955902}
+{"turnId":0,"queueItemId":"msg_01M7E0BDF2EF33H4C5D6E7F8","type":"agent.turn.started","time":1796100955900,"kind":"event"}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"step.begin","stepUuid":"91ce4a08-2b7f-4d36-a9c1-5e8f0b2d7a63"},"time":1796100955950}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","stepUuid":"91ce4a08-2b7f-4d36-a9c1-5e8f0b2d7a63","part":{"type":"text","text":"The fixture is shared between the two subtests; I will give each its own."}},"time":1796100958100}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"step.end","finishReason":"end_turn"},"time":1796100958120}
+{"type":"turn.ended","agentId":"main","turnId":0,"reason":"completed","time":1796100958130}

@@ -359,9 +359,8 @@ struct ChatView: View {
         return { Task { await store.recoverTerminalRequest(item) } }
     }
 
-    /// "Show in terminal" for an item that has a place there.
-    private func terminalAction(_ item: HarnessItem) -> (() -> Void)? {
-        guard canShow(item) else { return nil }
+    /// A request without a scrollback anchor still opens the live terminal.
+    private func terminalAction(_ item: HarnessItem) -> () -> Void {
         return { Task { await store.showInTerminal(item) } }
     }
 

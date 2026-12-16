@@ -22,6 +22,10 @@ const (
 	resetCursorExpired = "cursor_expired"
 )
 
+// idleHook, when set by a test, runs as a follower that has delivered
+// everything is about to wait.
+var idleHook func()
+
 // follower delivers one stream's subscription. It pulls from the store at
 // its own cursor rather than being pushed to, so it holds at most one
 // batch, never larger than a frame, and a client that reads slowly only receives later, larger
@@ -208,11 +212,18 @@ func (f *follower) run() {
 		if ev != nil {
 			continue
 		}
+		if idleHook != nil {
+			idleHook()
+		}
 		select {
 		case <-changed:
 		case <-f.drain:
-			// Everything committed has been delivered.
-			return
+			// A commit may have come since the read; it goes out first.
+			select {
+			case <-changed:
+			default:
+				return
+			}
 		case <-f.stop:
 			return
 		case <-f.conn.Done():

@@ -38,7 +38,7 @@ func (e *Engine) idleNow(s *sess) bool {
 // waitIdle waits until the session has been idle for idleSettle, at most
 // idleWait; past that it is ErrBusy.
 func (e *Engine) waitIdle(ctx context.Context, s *sess) error {
-	deadline := time.Now().Add(e.scaled(idleWait))
+	deadline := time.Now().Add(e.confirmWait(idleWait))
 	var since time.Time
 	for {
 		if e.idleNow(s) {
