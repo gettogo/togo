@@ -286,10 +286,5 @@ func (t *Terminal) allIdle() bool {
 			return false
 		}
 	}
-	for _, s := range t.sessions {
-		if len(s.unnamed) > 0 {
-			return false
-		}
-	}
 	return true
 }
