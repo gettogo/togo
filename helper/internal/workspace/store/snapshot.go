@@ -43,7 +43,7 @@ var snapshotSections = []struct {
 		UNION SELECT run FROM request WHERE state IN ` + pendingRequest + `
 		UNION SELECT (SELECT id FROM run WHERE conversation = c.id AND ended_at <> 0
 			ORDER BY ended_at DESC, started_at DESC, id DESC LIMIT 1) FROM conversation c
-	) WHERE id > ? ORDER BY id LIMIT 64`},
+	) WHERE id > ? AND id IN (SELECT id FROM run) ORDER BY id LIMIT 64`},
 	{kindRequest, `SELECT id FROM request WHERE id > ? AND state IN ` + pendingRequest + ` ORDER BY id LIMIT 64`},
 	{kindReceipt, `SELECT id FROM command WHERE id > ? AND state IN ('accepted', 'uncertain') ORDER BY id LIMIT 64`},
 	{kindMessage, ""},

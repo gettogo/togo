@@ -162,3 +162,25 @@ func TestLearningAProjectNameUpdatesEveryChatInIt(t *testing.T) {
 		t.Fatal("an update replaced the project name")
 	}
 }
+
+func TestSnapshotKeepsOtherRecordsWhenAnActiveRunIsMissing(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	seedConversation(t, s, "c2")
+	if err := s.write(ctx, func(tx *wtx) error {
+		_, err := tx.exec(`UPDATE conversation SET active_run = 'gone' WHERE id = 'c1'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ := readAll(t, s, SnapshotRequest{})
+	for _, key := range []string{"conversation/c1", "conversation/c2", "draft/c1", "draft/c2"} {
+		if items[key] == nil {
+			t.Errorf("a missing run hid %s", key)
+		}
+	}
+	if items["run/gone"] != nil {
+		t.Fatal("snapshot invented a missing run")
+	}
+}
