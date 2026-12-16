@@ -462,3 +462,50 @@ func TestAnAnswerAfterACrashIsLeftToThePerson(t *testing.T) {
 		t.Fatalf("%d answers reached the agent", n)
 	}
 }
+
+// The question changes after the claim, keeping its choice ids: the answer
+// the person gave to the old one never reaches the new one. The same for
+// the question item the agent shows, and for another agent process.
+func TestAQuestionChangedAfterTheClaimIsNotAnswered(t *testing.T) {
+	for name, change := range map[string]func(r *answerRig){
+		"record": func(r *answerRig) {
+			if err := r.db.RecordReading(context.Background(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{{
+				RunNative: "u1", Native: "q1", Question: "Delete the build folder?", ResponseMode: "live", State: "open",
+				Action:  workspace.Action{Kind: "command", Target: "shop", Command: "rm -r build"},
+				Choices: []workspace.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}}}}}); err != nil {
+				panic(err)
+			}
+		},
+		"item": func(r *answerRig) {
+			r.agent.mu.Lock()
+			r.agent.q.Print = "asked again"
+			r.agent.mu.Unlock()
+		},
+		"process": func(r *answerRig) {
+			r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
+				Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{},
+				Incarnation: terminal.Incarnation{PID: 42, Started: time.Unix(5, 0)}}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAnswerRig(t, "live")
+			r.svc.beforeCall = func() { change(r) }
+			r.answer(t, "k3", "once")
+			wantState(t, r.receipt(t, "k3"), "withdrawn", requestChanged)
+			if n := r.agent.sent(); n != 0 {
+				t.Fatalf("%d answers reached the agent", n)
+			}
+		})
+	}
+}
+
+// The answer goes to the question item pinned at admission.
+func TestTheCallCarriesThePinnedQuestion(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	r.agent.q.First = "pinned"
+	r.agent.affirms = true
+	r.answer(t, "k3", "once")
+	if got := string(r.agent.calls[0].Args["answers"]); got != `{"pinned":["once"]}` {
+		t.Fatalf("answers %s", got)
+	}
+}

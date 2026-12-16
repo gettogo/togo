@@ -82,6 +82,9 @@ type Question struct {
 	// answer; Answered is set when an answer was recorded, or this
 	// process already sent one to the question as it is now.
 	Open, Answered bool
+	// Print identifies what the item asks, and when it was asked: an
+	// answer pinned to one print is never sent to another.
+	Print string
 }
 
 // QuestionAt reads the question item target of session. The caller holds
@@ -100,7 +103,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return Question{}, false
 	}
-	q := Question{First: it.Question.Questions[0].ID, Open: len(it.Question.Answered) == 0}
+	q := Question{First: it.Question.Questions[0].ID, Open: len(it.Question.Answered) == 0, Print: e.questionPrint(s, target)}
 	if e.answeredHere(s, target) {
 		q.Answered = true
 	}

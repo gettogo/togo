@@ -95,13 +95,31 @@ func (tx *wtx) acknowledge(e effectRow) error {
 	return tx.applyEffect(e, "ack\x00"+e.ID, "")
 }
 
-// unclaim returns a claimed answer to the queue, so withdrawEffect can take
-// it back: nothing went out.
+// unclaim returns an answer this process claimed to the queue, so
+// withdrawEffect can take it back: nothing went out. One the store put in
+// doubt meanwhile, because its request changed, is taken back too: this
+// process knows it was never sent, unless a person has decided on it.
 func (tx *wtx) unclaim(e effectRow) error {
-	if e.State != stateClaimed {
+	switch e.State {
+	case stateClaimed:
+	case stateUncertain:
+		var resolution string
+		if err := tx.row(`SELECT resolution FROM command WHERE id = ?`, e.Command).Scan(&resolution); err != nil || resolution != "" {
+			return err
+		}
+	default:
 		return nil
 	}
 	_, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', mark_identity = '',
 		mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID)
 	return err
+}
+
+// AnswerHeld reports whether an answer this process claimed still stands
+// as claimed: not put in doubt, and its request not changed since.
+func (s *Store) AnswerHeld(ctx context.Context, effectID string) (bool, error) {
+	var held bool
+	err := s.read.QueryRowContext(ctx, `SELECT state = 'claimed' AND stale = 0 AND incarnation = ? FROM effect WHERE id = ? AND kind = 'answer'`,
+		s.incarnation, effectID).Scan(&held)
+	return held, notFound(err)
 }

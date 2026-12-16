@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"slices"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/api"
@@ -15,6 +17,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 // An answer goes the way version 1 sends it, through the same functions
@@ -84,12 +87,23 @@ func (s *Service) answerWays() (Approvals, Answerer) {
 	return s.approvals, s.answerer
 }
 
-// target is a request as the agent and the approval store name it.
+// target is a request as the agent and the approval store name it, and
+// what the person saw of it, pinned when the answer is admitted: the
+// answer goes to that and nothing else.
 type target struct {
 	session, generation, native, linked, expires string
+	conversation                                 string
 	// approval is set for a request the approval store holds itself.
 	approval bool
 	affirms  bool
+	// asked is the request as the store held it; incarnation the agent
+	// process; seen the approval as the store holds it; first and print
+	// the question item: its first question and what it asks.
+	asked       store.OpenRequest
+	incarnation terminal.Incarnation
+	seen        wire.Approval
+	first       string
+	print       string
 }
 
 func (s *Service) answer(ctx context.Context, principal, id string, in store.Answer) (workspace.Receipt, error) {
@@ -118,7 +132,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		return refuse(ctx, answerBusy)
 	}
 	defer release()
-	if why := stillOpen(locked, t, apr, eng); why != "" {
+	if why := pin(locked, &t, apr, eng); why != "" {
 		return refuse(ctx, why)
 	}
 	r, w, err := s.db.Admit(locked, principal, id, in, gate)
@@ -144,7 +158,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		s.beforeCall()
 	}
 	// The last look, after the claim and right before the reply goes.
-	if why := stillOpen(locked, t, apr, eng); why != "" {
+	if why := s.unchanged(locked, t, w.EffectID, apr, eng); why != "" {
 		outcome := store.AnswerNotSent
 		if why == answeredElsewhere {
 			outcome = store.AnswerElsewhere
@@ -193,7 +207,8 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 			return target{}, answerText
 		}
 	}
-	t := target{session: b.SessionID, generation: b.Generation, native: o.Native, linked: o.Linked, expires: o.ExpiresAt}
+	t := target{session: b.SessionID, generation: b.Generation, native: o.Native, linked: o.Linked, expires: o.ExpiresAt,
+		conversation: in.ConversationID, asked: *o, incarnation: b.Incarnation}
 	if a, ok := apr.Waiting(o.Native); ok {
 		if a.Source != wire.SourceAsk {
 			return target{}, answerTyped
@@ -250,6 +265,67 @@ func stillOpen(ctx context.Context, t target, apr Approvals, eng Answerer) strin
 	return ""
 }
 
+// pin looks at the request under the answer lock and keeps what it is
+// now, which the last look compares.
+func pin(ctx context.Context, t *target, apr Approvals, eng Answerer) string {
+	if why := stillOpen(ctx, *t, apr, eng); why != "" {
+		return why
+	}
+	if t.approval {
+		t.seen, _ = apr.Waiting(t.native)
+		return ""
+	}
+	q, _ := eng.QuestionAt(ctx, t.session, t.native)
+	t.first, t.print = q.First, q.Print
+	return ""
+}
+
+// unchanged is the last look before the answer goes: the claim still
+// stands, the agent process, the request in the store, the approval and the
+// question item are what was pinned. Anything else is another question,
+// which this answer never reaches.
+func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Approvals, eng Answerer) string {
+	if why := stillOpen(ctx, t, apr, eng); why != "" {
+		return why
+	}
+	if held, err := s.db.AnswerHeld(ctx, effect); err != nil || !held {
+		return requestChanged
+	}
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	b, err := s.bind.Bind(probe, t.conversation)
+	if err != nil || b.SessionID != t.session || b.Generation != t.generation || b.Incarnation != t.incarnation ||
+		b.Availability != "online" || !slices.Contains(b.OpenRequests, t.native) || b.Unanswerable[t.native] != "" {
+		return requestChanged
+	}
+	open, err := s.db.OpenRequests(ctx, t.session)
+	if err != nil {
+		return requestChanged
+	}
+	i := slices.IndexFunc(open, func(o store.OpenRequest) bool { return o.ID == t.asked.ID })
+	if i < 0 || !sameRequest(open[i], t.asked) {
+		return requestChanged
+	}
+	if t.approval {
+		if a, ok := apr.Waiting(t.native); !ok || !reflect.DeepEqual(a, t.seen) {
+			return requestChanged
+		}
+		return ""
+	}
+	if q, ok := eng.QuestionAt(ctx, t.session, t.native); !ok || q.Print != t.print || q.First != t.first {
+		return requestChanged
+	}
+	return ""
+}
+
+// sameRequest compares what a person sees of a request: its question,
+// target, choices and their labels, deadline and how it is answered.
+func sameRequest(a, b store.OpenRequest) bool {
+	return a.Native == b.Native && a.RunNative == b.RunNative && a.Generation == b.Generation && a.Question == b.Question &&
+		a.ResponseMode == b.ResponseMode && a.ExpiresAt == b.ExpiresAt && a.Linked == b.Linked &&
+		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
+}
+
 func ended(apr Approvals, id string) string {
 	if e, ok := apr.Ended(id); ok && (e.Resolution == wire.ResolutionPhone || e.Resolution == wire.ResolutionDesk) {
 		return answeredElsewhere
@@ -277,7 +353,7 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 		}
 		return failed(err)
 	}
-	answers, err := json.Marshal(map[string][]string{firstQuestion(ctx, t, eng): {w.ChoiceID}})
+	answers, err := json.Marshal(map[string][]string{t.first: {w.ChoiceID}})
 	if err != nil {
 		return store.AnswerNotSent, ""
 	}
@@ -303,11 +379,6 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 	}
 	// A server that refused, or a call that timed out: it cannot be told.
 	return store.AnswerAmbiguous, ""
-}
-
-func firstQuestion(ctx context.Context, t target, eng Answerer) string {
-	q, _ := eng.QuestionAt(ctx, t.session, t.native)
-	return q.First
 }
 
 // failed reads an error from a version 1 answer path: refusals that sent
