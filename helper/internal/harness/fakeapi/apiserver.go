@@ -57,6 +57,7 @@ type APIServer struct {
 	// journal and once a stream is counted in Streams.
 	midRead, opened func()
 	streams         map[chan struct{}]bool
+	gate            streamGate // held streams (streamgate.go)
 	calls           []APICall
 	hist            historyGate // a held messages route (historygate.go)
 	fail            []failRule
@@ -152,24 +153,6 @@ func (s *APIServer) Port() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.port
-}
-
-// DropStreams ends every open stream, as a network drop: the helper's feed
-// reconnects, and what is written meanwhile is not sent to it.
-func (s *APIServer) DropStreams() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for c := range s.streams {
-		close(c)
-		delete(s.streams, c)
-	}
-}
-
-// Streams is how many streams are open.
-func (s *APIServer) Streams() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.streams)
 }
 
 // Fail makes the next n requests whose path starts with prefix answer
@@ -309,6 +292,13 @@ func (s *APIServer) stream(w http.ResponseWriter, r *http.Request) int {
 	if !ok {
 		w.WriteHeader(http.StatusInternalServerError)
 		return http.StatusInternalServerError
+	}
+	if status := s.streamRefused(); status != 0 {
+		w.WriteHeader(status)
+		return status
+	}
+	if !s.waitStreamGate(r.Context()) {
+		return 499
 	}
 	done := make(chan struct{})
 	// Where the stream starts is fixed before it is counted in Streams: a

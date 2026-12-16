@@ -12,9 +12,10 @@ import (
 //
 // While a conversation's past is read, the stream's records are held and
 // mapped when the read ends (history.go), so a record that came may not be
-// seen yet. A wait does not end during the first such read it sees; it
-// never waits through a second one, and both waits of one send together
-// end at confirmCap. A read is bounded by historyTimeout, and it maps the
+// seen yet. A wait does not end during the first such read it sees, nor
+// during the read made again because the stream connected while it ran
+// (history_stream.go); it never waits through another one, and both waits
+// of one send together end at confirmCap. A read is bounded by historyTimeout, and it maps the
 // held records under the lock it ends under, so the next look after it
 // sees the record.
 

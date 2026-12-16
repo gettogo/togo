@@ -42,6 +42,10 @@ var conversationID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 type heldRecords struct {
 	feed string
 	recs []harness.Record
+	// again says the feed's stream connected while a read begun before it
+	// ran: it may have missed what was written before the connection
+	// (history_stream.go).
+	again bool
 }
 
 // heldForHistoryLocked keeps back a live record of the feed whose past is
@@ -59,6 +63,12 @@ func (s *sess) heldForHistoryLocked(rec harness.Record) bool {
 // wantHistoryLocked starts loading the past of the conversation the chat
 // shows, once per conversation.
 func (s *sess) wantHistoryLocked(mapper, feed string) {
+	s.readPastLocked(mapper, feed, false)
+}
+
+// readPastLocked is wantHistoryLocked; now says not to wait for the feed's
+// stream (history_stream.go).
+func (s *sess) readPastLocked(mapper, feed string, now bool) {
 	f, ok := s.ad.Feeds[feed]
 	// A chat that does not know its conversation yet reads the one it
 	// showed before: the agent that was relaunched may be silent until it
@@ -69,6 +79,9 @@ func (s *sess) wantHistoryLocked(mapper, feed string) {
 		conv = s.resume
 	}
 	if !ok || f.History == nil || conv == "" || s.hydrated == conv || s.held != nil {
+		return
+	}
+	if !now && s.putOffPastLocked(mapper, feed) {
 		return
 	}
 	s.hydrated = conv
@@ -115,8 +128,8 @@ func (s *sess) resumeHistory() {
 	}
 	for _, name := range s.ad.feedOrder {
 		if f := s.ad.Feeds[name]; f.History != nil {
-			s.hydrated, s.resume = conv, conv
-			s.loadHistoryLocked(f.Mapper, name, conv)
+			s.resume = conv
+			s.wantHistoryLocked(f.Mapper, name)
 			return
 		}
 	}
@@ -186,6 +199,9 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	// Held records are mapped as they would have been, after the past.
 	for _, rec := range heldOf(held) {
 		s.recordLocked(mapper, rec)
+	}
+	if err == nil && !moved && s.readAgainLocked(held, mapper, feed, conv, gen) {
+		return
 	}
 	if err == nil && !moved {
 		e.refreshMissionSources(s)

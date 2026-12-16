@@ -1,6 +1,7 @@
 package generic
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,75 @@ func TestRelaunchSlowListen(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRelaunchStreamLate: an API agent (OpenCode 1.x, Kilo Code) is started
+// again; the helper reads the conversation's past at once, but the event
+// stream connects only after a prompt sent from the phone was taken and
+// recorded (its first dial came before the agent listened, the next after
+// a backoff). The stream starts at the moment it connects, so the record
+// of the prompt is only in the past, which was read before it was written.
+// The send must still be confirmed, once, and not reported as not taken.
+func TestRelaunchStreamLate(t *testing.T) {
+	for _, agent := range []string{"opencode", "kilo"} {
+		t.Run(agent, func(t *testing.T) { relaunchStreamLate(t, agent, false) })
+		// The server listens before its stream route works: the first dial
+		// is answered with an error, which lets the past be read, and the
+		// next one connects.
+		t.Run(agent+" refuses first", func(t *testing.T) { relaunchStreamLate(t, agent, true) })
+	}
+}
+
+func relaunchStreamLate(t *testing.T, agent string, refuse bool) {
+	t.Parallel()
+	lv := start(t, agent)
+	r := lv.r
+	lv.idle()
+	r.Exit()
+	api := r.API()
+	reads := len(api.HistoryReads())
+	recorded := make(chan struct{}, 1)
+	take := r.Term.OnSubmit
+	r.Term.OnSubmit = func(text string) {
+		take(text)
+		recorded <- struct{}{}
+	}
+	if refuse {
+		api.RefuseStreams(http.StatusServiceUnavailable, 1)
+	}
+	api.HoldStreams()
+	r.Relaunch()
+	r.SetHubStatus("idle")
+	eventually(t, 30*time.Second, "the past read while the stream waits", func() bool {
+		return len(api.HistoryReads()) > reads && api.StreamsWaiting() > 0
+	})
+	const text = "After the late stream"
+	sent := make(chan error, 1)
+	go func() {
+		_, err := r.Send(text, harness.SendNow)
+		sent <- err
+	}()
+	select {
+	case <-recorded:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the agent was not given the prompt")
+	}
+	api.ReleaseStreams()
+	select {
+	case err := <-sent:
+		if err != nil {
+			t.Fatalf("send after the relaunch: %v", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the send did not return")
+	}
+	st := r.SettleUntil(30*time.Second, func(st enginetest.State) bool { return sentFromPhone(st, text) == 1 })
+	if n := sentFromPhone(st, text); n != 1 {
+		t.Errorf("the prompt is shown %d times as sent from the phone", n)
+	}
+	if n := countSubmitted(r, text); n != 1 {
+		t.Errorf("the agent was given the prompt %d times", n)
 	}
 }
 
