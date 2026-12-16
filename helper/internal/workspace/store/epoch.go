@@ -3,9 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 )
 
 // step lets a test stop the process at a named point between the parts of a
@@ -81,72 +79,4 @@ func (s *Store) backupTo(ctx context.Context, path string) error {
 		return unavailable("backup", err)
 	}
 	return nil
-}
-
-// Restore replaces the workspace with a backup and opens it under a new
-// epoch before anything else can read it, so no client mistakes the old
-// history for the current one. The backup file itself is not changed.
-func Restore(ctx context.Context, opts Options, backup string) (*Store, error) {
-	version, err := schemaVersionOf(ctx, backup)
-	if err != nil {
-		return nil, fmt.Errorf("restore: read backup: %w", err)
-	}
-	if version > latestVersion() {
-		return nil, fmt.Errorf("%w: backup version %d", ErrNewerSchema, version)
-	}
-	if opts, err = prepare(opts); err != nil {
-		return nil, err
-	}
-	lock, err := takeLock(filepath.Join(opts.Dir, lockName))
-	if err != nil {
-		return nil, err
-	}
-	path := filepath.Join(opts.Dir, dbName)
-	if err := copyInto(backup, path); err != nil {
-		lock.Close()
-		return nil, fmt.Errorf("restore: %w", err)
-	}
-	// The lock record names the replaced history, so the first start sees a
-	// different epoch and begins a new one.
-	if err := lock.Truncate(0); err != nil {
-		lock.Close()
-		return nil, fmt.Errorf("restore: %w", err)
-	}
-	if _, err := lock.WriteAt([]byte("restored 0\n"), 0); err != nil {
-		lock.Close()
-		return nil, fmt.Errorf("restore: %w", err)
-	}
-	return openLocked(ctx, opts, lock)
-}
-
-// copyInto writes src beside dst and renames it into place, after removing
-// the old file's log so SQLite cannot replay it into the restored copy.
-func copyInto(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	tmp := dst + ".restore"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	out.Close()
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.Remove(dst + suffix); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-	}
-	return os.Rename(tmp, dst)
 }

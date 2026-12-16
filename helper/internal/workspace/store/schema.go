@@ -173,7 +173,13 @@ func schemaVersionOf(ctx context.Context, path string) (int, error) {
 // already holds data is copied first, with SQLite's own VACUUM INTO and not
 // a byte copy of a live file.
 func (s *Store) migrate(ctx context.Context, from int) error {
-	if from > 0 && from < latestVersion() {
+	return s.migrateFile(ctx, from, true)
+}
+
+// migrateFile runs the migrations. A staged restore needs no copy first:
+// the backup it came from is left as it was.
+func (s *Store) migrateFile(ctx context.Context, from int, copyFirst bool) error {
+	if copyFirst && from > 0 && from < latestVersion() {
 		copyPath := filepath.Join(s.opts.Dir, dbName+".v"+strconv.Itoa(from)+".bak")
 		if _, err := os.Stat(copyPath); err == nil {
 			copyPath += "." + s.opts.Now().UTC().Format("20060102T150405")

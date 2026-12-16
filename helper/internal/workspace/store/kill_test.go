@@ -6,8 +6,10 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -29,22 +31,37 @@ const (
 // random IDs would.
 func childOptions(dir string) Options {
 	opts, _ := testOptions(dir)
-	var n int64
 	pid := os.Getpid()
-	opts.NewID = func() string { n++; return fmt.Sprintf("p%d-%d", pid, n) }
+	opts.NewID = func() string { return fmt.Sprintf("p%d-%d", pid, childIDs.Add(1)) }
 	return opts
 }
+
+// childIDs is shared by every store a process opens, as random IDs would be.
+var childIDs atomic.Int64
 
 func TestKillChild(t *testing.T) {
 	dir := os.Getenv(envKillDir)
 	if dir == "" {
 		t.Skip("run by the kill tests")
 	}
+	point, arg := os.Getenv(envKillPoint), os.Getenv(envKillArg)
+	if os.Getenv(envKillOp) == "restore" {
+		// No open first: closing a store folds its log in, and the restore
+		// must cope with a log a crash left behind.
+		stepHook = func(name string) {
+			if name == point {
+				syscall.Kill(os.Getpid(), syscall.SIGKILL)
+				select {}
+			}
+		}
+		_, err := Restore(ctx, childOptions(dir), arg)
+		fmt.Fprintln(os.Stderr, "returned:", err)
+		os.Exit(0)
+	}
 	s, err := Open(ctx, childOptions(dir))
 	if err != nil {
 		os.Exit(3)
 	}
-	point, arg := os.Getenv(envKillPoint), os.Getenv(envKillArg)
 	arm := func() {
 		stepHook = func(name string) {
 			if name == point {
@@ -72,6 +89,9 @@ func TestKillChild(t *testing.T) {
 		arm()
 		_, opErr = s.Accept(ctx, "phone", "k7", Resolve{ConversationID: "c1", Generation: "g1", OriginalCommandID: "k1",
 			ReceiptRev: arg, Decision: "send_again"})
+	case "walcommit":
+		arm()
+		_, opErr = s.Accept(ctx, "phone", "k3", Send{ConversationID: "c1", Generation: "g1", Mode: "queue", Content: &Content{Text: "only in the log"}})
 	case "busy":
 		s.Recover(ctx)
 		busyLoop(s)
@@ -288,4 +308,50 @@ func TestRandomKillsLeaveAConsistentFile(t *testing.T) {
 	s.read.QueryRow(`SELECT COUNT(*), SUM(state = 'applied'), SUM(state = 'uncertain') FROM command WHERE op IN ('send', 'delivery.resolve')`).
 		Scan(&sends, &applied, &uncertain)
 	t.Logf("seed %d: %d random kills, %d sends and retries, %d applied, %d uncertain", seed, rounds, sends, applied, uncertain)
+}
+
+// A restore killed at any step leaves either the old history whole,
+// including commits only its log held, or the restored copy under a new
+// epoch with nothing it had queued selectable. Never the copy under the
+// old epoch.
+func TestARestoreKilledAtAnyStepLeavesOneHistory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts child processes")
+	}
+	for _, point := range []string{"restore.staged", "restore.checkpointed", "restore.renamed", "committed"} {
+		dir := t.TempDir()
+		backup := filepath.Join(t.TempDir(), "copy.db")
+		s := must[*Store](t)(Open(ctx, childOptions(dir)))
+		recovered(t, s)
+		seedConversation(t, s, "c1")
+		f := newFeed(s, "c1")
+		send(t, s, "k1", "go")
+		must[struct{}](t)(struct{}{}, s.Backup(ctx, backup))
+		claim(t, s, effectOf(t, s, "k1"), f, "go")
+		f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "go", Position: 5}}})
+		epoch := s.Epoch()
+		s.Close()
+		runChild(t, dir, "walcommit", "committed", "", 0)
+		runChild(t, dir, "restore", point, backup, 0)
+		s = must[*Store](t)(Open(ctx, childOptions(dir)))
+		recovered(t, s)
+		consistent(t, s)
+		if _, err := os.Stat(filepath.Join(dir, dbName+stagedSuffix)); !os.IsNotExist(err) {
+			t.Fatalf("%s: a staged copy survived the next open", point)
+		}
+		_, logged := s.ReadReceipt(ctx, "k3")
+		k1, _ := receipt(t, s, "k1")
+		// The first commit in a restore is the staged copy's, before the rename.
+		restored := point == "restore.renamed"
+		switch {
+		case !restored && (s.Epoch() != epoch || logged != nil || k1 != "applied"):
+			t.Fatalf("%s: old history changed: epoch kept %v, logged commit %v, k1 %s", point, s.Epoch() == epoch, logged, k1)
+		case restored && (s.Epoch() == epoch || logged == nil || k1 != "withdrawn"):
+			t.Fatalf("%s: restored copy: new epoch %v, logged commit present %v, k1 %s", point, s.Epoch() != epoch, logged == nil, k1)
+		}
+		if work := must[[]Work](t)(s.Select(ctx, 10)); restored && len(work) != 0 {
+			t.Fatalf("%s: restored work is selectable: %+v", point, work)
+		}
+		s.Close()
+	}
 }

@@ -28,6 +28,7 @@ type wtx struct {
 	s       *Store
 	changed []ref
 	seen    map[ref]bool
+	head    int64
 }
 
 func (tx *wtx) touch(kind, id string) {
@@ -90,6 +91,9 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error, after ...func
 	for _, f := range after {
 		f()
 	}
+	if tx.head > 0 {
+		s.writeLockRecord(tx.head, false)
+	}
 	if len(tx.changed) > 0 {
 		s.wake()
 	}
@@ -121,6 +125,7 @@ func (s *Store) appendEvent(tx *wtx) error {
 	if err := tx.setMeta("head", strconv.FormatInt(head, 10)); err != nil {
 		return err
 	}
+	tx.head = head
 	_, err = tx.exec(`DELETE FROM event WHERE cursor <= ? OR at < ?`, head-s.opts.MaxEvents, now-s.opts.Retention.Milliseconds())
 	return err
 }

@@ -52,9 +52,7 @@ func TestAFileRolledBackUnderneathGetsANewEpoch(t *testing.T) {
 	s = reopen(t, s)
 	epoch, opts := s.Epoch(), s.opts
 	s.Close()
-	if err := copyInto(backup, filepath.Join(opts.Dir, dbName)); err != nil {
-		t.Fatal(err)
-	}
+	putBack(t, backup, filepath.Join(opts.Dir, dbName))
 	s2 := must[*Store](t)(Open(ctx, opts))
 	defer s2.Close()
 	if s2.Epoch() == epoch {
@@ -149,5 +147,43 @@ func TestALockedDatabaseRefusesWritesAndKeepsReads(t *testing.T) {
 	conn.ExecContext(ctx, `ROLLBACK`)
 	if _, err := s.Accept(ctx, "p", "k1", put); err != nil {
 		t.Fatalf("write after the lock was released: %v", err)
+	}
+}
+
+// putBack copies a file over the stopped store by hand, the way a person
+// restoring from another backup tool would.
+func putBack(t *testing.T, src, dst string) {
+	t.Helper()
+	for _, suffix := range []string{"-wal", "-shm"} {
+		os.Remove(dst + suffix)
+	}
+	if err := copyFile(src, dst); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A file put back by hand from a copy taken earlier in the same run of the
+// helper is still noticed, by its older newest batch.
+func TestAFilePutBackFromTheSameRunGetsANewEpoch(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	send(t, s, "k1", "go")
+	backup := filepath.Join(t.TempDir(), "copy.db")
+	must[struct{}](t)(struct{}{}, s.Backup(ctx, backup))
+	claim(t, s, effectOf(t, s, "k1"), f, "go")
+	f.read(t, 1, Reading{Evidence: []Evidence{{Correlation: "go", Position: 1}}})
+	epoch, opts := s.Epoch(), s.opts
+	s.Close()
+	putBack(t, backup, filepath.Join(opts.Dir, dbName))
+	s2 := must[*Store](t)(Open(ctx, opts))
+	defer s2.Close()
+	recovered(t, s2)
+	if s2.Epoch() == epoch {
+		t.Fatal("a file put back from the same run kept its epoch")
+	}
+	if work := must[[]Work](t)(s2.Select(ctx, 10)); len(work) != 0 {
+		t.Fatalf("an applied send is selectable again: %+v", work)
 	}
 }

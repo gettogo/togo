@@ -128,6 +128,10 @@ func takeLock(path string) (*os.File, error) {
 
 func (s *Store) open(ctx context.Context) error {
 	path := filepath.Join(s.opts.Dir, dbName)
+	// A staged copy left by an interrupted restore was never the live file.
+	if err := os.Remove(path + stagedSuffix); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("workspace file: %w", err)
+	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return fmt.Errorf("workspace file: %w", err)
@@ -168,11 +172,12 @@ func (s *Store) open(ctx context.Context) error {
 }
 
 // begin reads or creates the identity, opens a new incarnation and records
-// it beside the lock. A file whose epoch or incarnation is behind that
-// record was restored or rolled back underneath us, so it gets a new epoch
-// and its outstanding work is set aside.
+// it beside the lock. A file whose epoch, incarnation or newest batch is
+// behind that record was restored or rolled back underneath us, so it gets
+// a new epoch and its outstanding work is set aside.
 func (s *Store) begin(ctx context.Context) error {
-	seenEpoch, seenInc := s.readLockRecord()
+	seen := s.readLockRecord()
+	var head int64
 	return s.write(ctx, func(tx *wtx) error {
 		meta, err := readMeta(tx)
 		if err != nil {
@@ -180,6 +185,7 @@ func (s *Store) begin(ctx context.Context) error {
 		}
 		s.hostID, s.epoch = meta["host"], meta["epoch"]
 		s.incarnation, _ = strconv.ParseInt(meta["incarnation"], 10, 64)
+		head, _ = strconv.ParseInt(meta["head"], 10, 64)
 		if s.hostID == "" {
 			if s.hostID = s.opts.HostID; s.hostID == "" {
 				s.hostID = s.opts.NewID()
@@ -188,7 +194,8 @@ func (s *Store) begin(ctx context.Context) error {
 				return err
 			}
 		}
-		rolledBack := seenEpoch != "" && s.epoch != "" && (seenEpoch != s.epoch || s.incarnation < seenInc)
+		behind := s.incarnation < seen.incarnation || (s.incarnation == seen.incarnation && head < seen.head)
+		rolledBack := seen.epoch != "" && s.epoch != "" && (seen.epoch != s.epoch || behind)
 		if s.epoch == "" || rolledBack {
 			if err := s.newEpoch(tx); err != nil {
 				return err
@@ -196,7 +203,7 @@ func (s *Store) begin(ctx context.Context) error {
 		}
 		s.incarnation++
 		return tx.setMeta("incarnation", strconv.FormatInt(s.incarnation, 10))
-	}, s.writeLockRecord)
+	}, func() { s.writeLockRecord(head, true) })
 }
 
 func readMeta(tx *wtx) (map[string]string, error) {
@@ -216,23 +223,42 @@ func readMeta(tx *wtx) (map[string]string, error) {
 	return meta, rows.Err()
 }
 
-func (s *Store) readLockRecord() (string, int64) {
-	b := make([]byte, 256)
-	n, _ := s.lock.ReadAt(b, 0)
-	fields := strings.Fields(string(b[:n]))
-	if len(fields) != 2 {
-		return "", 0
-	}
-	inc, _ := strconv.ParseInt(fields[1], 10, 64)
-	return fields[0], inc
+type lockRecord struct {
+	epoch             string
+	incarnation, head int64
 }
 
-// writeLockRecord runs after the commit; a crash before it only means the
-// next start sees an older incarnation in the record, which is no rollback.
-func (s *Store) writeLockRecord() {
-	rec := s.epoch + " " + strconv.FormatInt(s.incarnation, 10) + "\n"
-	if s.lock.Truncate(0) == nil {
-		s.lock.WriteAt([]byte(rec), 0)
+func (s *Store) readLockRecord() lockRecord {
+	b := make([]byte, lockRecordSize)
+	n, _ := s.lock.ReadAt(b, 0)
+	fields := strings.Fields(string(b[:n]))
+	if len(fields) != 3 {
+		return lockRecord{}
+	}
+	inc, _ := strconv.ParseInt(fields[1], 10, 64)
+	head, _ := strconv.ParseInt(fields[2], 10, 64)
+	return lockRecord{fields[0], inc, head}
+}
+
+// lockRecordSize is fixed, so each write replaces the whole record in place.
+const lockRecordSize = 128
+
+// writeLockRecord notes the epoch, incarnation and newest batch beside the
+// lock after a commit. It runs after the commit, so the record is never
+// ahead of the file: a crash before it is written is never taken for a
+// rollback. Only the record at start is flushed; the others survive a
+// crash of the process, which is what they are for.
+func (s *Store) writeLockRecord(head int64, flush bool) {
+	if s.lock == nil {
+		return
+	}
+	rec := fmt.Sprintf("%s %d %d", s.epoch, s.incarnation, head)
+	if len(rec) >= lockRecordSize {
+		return
+	}
+	b := []byte(rec + strings.Repeat(" ", lockRecordSize-1-len(rec)) + "\n")
+	s.lock.WriteAt(b, 0)
+	if flush {
 		s.lock.Sync()
 	}
 }
