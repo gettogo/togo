@@ -165,7 +165,7 @@ func (r Request) readable() bool {
 	default:
 		return false
 	}
-	if r.ResponseMode != "live" && r.ResponseMode != "message" {
+	if r.ResponseMode != "live" && r.ResponseMode != "message" && r.ResponseMode != "terminal" {
 		return false
 	}
 	if r.ExpiresAt != "" {

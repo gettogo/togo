@@ -134,7 +134,7 @@
           "uniqueItems": true
         },
         "state": {"enum": ["open", "claimed", "answered", "expired", "cancelled", "uncertain"]},
-        "responseMode": {"enum": ["live", "message"]},
+        "responseMode": {"enum": ["live", "message", "terminal"]},
         "expiresAt": {"type": "string", "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?Z$"},
         "commandId": {"type": "string", "minLength": 1},
         "outcome": {"$ref": "#/$defs/Outcome"}

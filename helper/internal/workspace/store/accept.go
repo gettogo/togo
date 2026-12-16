@@ -101,6 +101,9 @@ func (s *Store) apply(tx *wtx, c *command, in Intent, gate *Admission) error {
 	if stop, ok := in.(Stop); ok {
 		return s.stop(tx, c, stop, gate)
 	}
+	if a, ok := in.(Answer); ok {
+		return s.answer(tx, c, a, gate)
+	}
 	if gate != nil && gate.Refuse != "" {
 		if gate.ConversationID != "" {
 			if ok, err := tx.conversationFor(c, gate.ConversationID, gate.Generation); !ok {
@@ -116,8 +119,6 @@ func (s *Store) apply(tx *wtx, c *command, in Intent, gate *Admission) error {
 		return s.draftPut(tx, c, in)
 	case Send:
 		return s.send(tx, c, in, gate)
-	case Answer:
-		return s.answer(tx, c, in)
 	case Resolve:
 		return s.resolve(tx, c, in, gate)
 	case Advance:
@@ -269,15 +270,14 @@ func (s *Store) send(tx *wtx, c *command, in Send, gate *Admission) error {
 }
 
 // answer claims the request for this command alone. A second answer to the
-// same request is refused, whatever its choice.
-func (s *Store) answer(tx *wtx, c *command, in Answer) error {
+// same request is refused, whatever its choice. What the store knows of
+// the request decides first; then whether the conversation offers answers;
+// then the caller's look at the live request (gate).
+func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
 		return err
 	}
 	c.Run, c.Request = in.RunID, in.RequestID
-	if refused, err := tx.refuseUnoffered(c, "answer"); refused || err != nil {
-		return err
-	}
 	r, err := tx.request(in.RequestID)
 	if err == ErrNotFound || (err == nil && (r.Conversation != in.ConversationID || r.Run != in.RunID)) {
 		return tx.refuse(c, reasonNotFound, "")
@@ -293,6 +293,8 @@ func (s *Store) answer(tx *wtx, c *command, in Answer) error {
 		return tx.refuse(c, reasonRequestClosed, rev)
 	case rev != in.RequestRev:
 		return tx.refuse(c, reasonConflict, rev)
+	case r.Mode == "terminal":
+		return tx.refuse(c, reasonTerminalOnly, rev)
 	case !r.hasChoice(in.ChoiceID):
 		return tx.refuse(c, reasonUnknownChoice, "")
 	}
@@ -301,6 +303,12 @@ func (s *Store) answer(tx *wtx, c *command, in Answer) error {
 			return err
 		}
 		return tx.refuse(c, gone, rev)
+	}
+	if refused, err := tx.refuseUnoffered(c, "answer"); refused || err != nil {
+		return err
+	}
+	if gate != nil && gate.Refuse != "" {
+		return tx.refuse(c, gate.Refuse, rev)
 	}
 	if err := tx.setRequestState(r.ID, "claimed", c.ID); err != nil {
 		return err

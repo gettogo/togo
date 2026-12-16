@@ -73,7 +73,7 @@ type RequestUpdate struct {
 var (
 	requestStates  = []string{"open", "claimed", "answered", "expired", "cancelled", "uncertain"}
 	decisions      = []string{"allowed", "denied", "answered"}
-	responseModes  = []string{"live", "message"}
+	responseModes  = []string{"live", "message", "terminal"}
 	messageStates  = []string{"queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"}
 	runPhases      = []string{"starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "unknown"}
 	availabilities = []string{"online", "offline", "ended", "unknown"}
