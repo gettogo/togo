@@ -246,7 +246,7 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 			}
 		}
 	}
-	if !l.current() {
+	if !l.current() && !errors.Is(err, errEditor) {
 		return r, out, ErrUncertain
 	}
 	latest, readErr := l.ledger.ReadReceipt(ctx, id)

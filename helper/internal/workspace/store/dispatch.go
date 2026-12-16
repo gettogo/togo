@@ -265,6 +265,9 @@ func (tx *wtx) claimBlock(e effectRow, liveStop bool) (reason string, final bool
 	return "", false, nil
 }
 
+// EditorFailure is visible on the receipt even after a reconnect.
+const EditorFailure = "Not sent. Pi's editor could not be confirmed before Enter. Check the input before trying again."
+
 // Outcome is what the dispatcher knows after trying to type or call.
 type Outcome int
 
@@ -280,6 +283,9 @@ const (
 	// an operation with no agent receipt, such as a slash command.
 	TerminalSent
 	TerminalFailed
+	// EditorFailed means a claimed prompt stopped before Enter.
+	// Do not paste it a second time, even for a queued send.
+	EditorFailed
 )
 
 const TerminalFeed = "terminal-input"
@@ -325,13 +331,16 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
-		case NotSent, TerminalFailed:
+		case NotSent, TerminalFailed, EditorFailed:
 			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', payload=json_remove(payload,'$.proof'),
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
 			}
 			if e.Kind == kindStop {
 				return tx.withdrawEffect(e.ID, reasonRunEnded)
+			}
+			if outcome == EditorFailed {
+				return tx.withdrawEffect(e.ID, EditorFailure)
 			}
 			if e.Mode == "now" || outcome == TerminalFailed {
 				// A "now" send that could not go is not kept for later.

@@ -14,6 +14,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
+var errEditor = errors.New(store.EditorFailure)
+
 // Run drains only this target. Other lanes and Stop never wait on it.
 func (l *Lane) Run(ctx context.Context) error {
 	defer l.Handback()
@@ -39,7 +41,7 @@ func (l *Lane) Run(ctx context.Context) error {
 		if !pending {
 			continue
 		}
-		if err := l.Step(ctx); err != nil && !errors.Is(err, harness.ErrBusy) && !errors.Is(err, source.ErrNoEnd) && !errors.Is(err, ErrUncertain) {
+		if err := l.Step(ctx); err != nil && !errors.Is(err, harness.ErrBusy) && !errors.Is(err, source.ErrNoEnd) && !errors.Is(err, ErrUncertain) && !errors.Is(err, errEditor) {
 			return err
 		}
 	}
@@ -160,6 +162,16 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	// A dropped RPC cannot leave a reusable claim after a possible write.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
+	if !terminal && !out.Attempted && (out.Staged || !l.current()) {
+		if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, store.EditorFailed); saveErr != nil {
+			l.Handback()
+			return out.Result, saveErr
+		}
+		l.forget(p.item.ID)
+		l.target.Withdraw(p.item)
+		l.target.NotSent(errEditor.Error(), w.Text)
+		return out.Result, errEditor
+	}
 	if !l.current() {
 		return out.Result, ErrUncertain
 	}

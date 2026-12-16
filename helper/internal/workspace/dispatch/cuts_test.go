@@ -130,8 +130,8 @@ func TestAfterPasteFencesEvenLegacyEnter(t *testing.T) {
 			r.lane.Handback()
 		}
 	}
-	_, _, err := r.lane.Submit(ctx, "user", "x", "now", "staged")
-	if !errors.Is(err, ErrUncertain) || r.Term.Line() != "staged" {
+	receipt, _, err := r.lane.Submit(ctx, "user", "x", "now", "staged")
+	if receipt.State != "withdrawn" || receipt.Reason != store.EditorFailure || !errors.Is(err, errEditor) || r.Term.Line() != "staged" {
 		t.Fatal(err, r.Term.Log())
 	}
 	fresh := harness.SendRequest{Session: r.ID, Text: "fresh", Mode: "now"}
@@ -309,7 +309,7 @@ func TestHandbackDuringClaimFencesFreshInput(t *testing.T) {
 			t.Fatal("writer not fenced", err)
 		}
 	}
-	if err := send("claimed"); !errors.Is(err, ErrUncertain) {
+	if err := send("claimed"); !errors.Is(err, errEditor) {
 		t.Fatal(err)
 	}
 	if err := send("after"); err != nil {
@@ -317,5 +317,40 @@ func TestHandbackDuringClaimFencesFreshInput(t *testing.T) {
 	}
 	if !slices.Equal(r.Term.Submitted(), []string{"after"}) {
 		t.Fatal(r.Term.Submitted())
+	}
+}
+
+func TestFailedBeforeEnterWithdrawsWithoutRetryingThePaste(t *testing.T) {
+	for _, mode := range []string{"now", "queue"} {
+		for _, extra := range []string{"", " desk"} {
+			r := newRig(t, false, nil)
+			ctx := t.Context()
+			r.bind.check = func() {
+				if r.Term.Line() == "mine" {
+					r.bind.check = nil
+					r.bind.b.Pending = 1
+					if extra != "" {
+						if err := r.Term.TypeKeys(ctx, r.ID, extra); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			receipt, _, err := r.lane.Submit(ctx, "user", "x", mode, "mine")
+			if !errors.Is(err, errEditor) || receipt.State != "withdrawn" || receipt.Reason != store.EditorFailure {
+				t.Fatal(mode, receipt, err)
+			}
+			r.bind.b.Pending = 0
+			_ = r.lane.Step(ctx)
+			want := ""
+			if extra != "" {
+				want = "mine" + extra
+			} else if !slices.Equal(r.Term.KeysSent(), []string{"C--"}) {
+				t.Fatal("expected Pi undo", r.Term.KeysSent())
+			}
+			if len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 1 || r.Term.Line() != want {
+				t.Fatal(mode, r.Term.Line(), r.Term.Log())
+			}
+		}
 	}
 }

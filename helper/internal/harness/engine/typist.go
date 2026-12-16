@@ -78,6 +78,10 @@ func (t SessionTypist) Keys(ctx context.Context, id string, keys ...string) erro
 		return err
 	}
 	for _, k := range keys {
+		// Undo is private to the fenced Pi writer, never an adapter key.
+		if k == "C--" && len(keys) == 1 && ownsPiPaste(ctx, id) {
+			continue
+		}
 		if !spec.AllowedKeys[k] && !spec.StopKeys[k] && !spec.InputKeys[k] && !spec.MenuKeys[k] && !spec.MenuChord(k) {
 			return errors.New("harness: key not allowed")
 		}
