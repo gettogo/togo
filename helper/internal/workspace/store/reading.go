@@ -81,7 +81,7 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		}
 		step("proof.records")
 		for _, ev := range r.Evidence {
-			if err := tx.provePrompt(r, generation, ev); err != nil {
+			if err := tx.proveInput(r, generation, ev); err != nil {
 				return err
 			}
 		}

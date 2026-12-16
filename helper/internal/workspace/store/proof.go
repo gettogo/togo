@@ -26,15 +26,15 @@ func (tx *wtx) candidates(r Reading, generation string, position int64, where st
 		AND mark_feed = ? AND mark_identity = ? AND mark_position < ? AND `+where, args...)
 }
 
-// provePrompt settles the one prompt this evidence fits. Evidence that fits
-// two sends settles neither, because one line in a transcript cannot say
-// which of two identical attempts it was.
-func (tx *wtx) provePrompt(r Reading, generation string, ev Evidence) error {
+// proveInput settles the one prompt, or the one reply to a question, that
+// this evidence fits. Evidence that fits two sends settles neither, because
+// one line in a transcript cannot say which of two identical attempts it was.
+func (tx *wtx) proveInput(r Reading, generation string, ev Evidence) error {
 	key := proofKey(r, ev.Position)
 	if used, err := tx.proofUsed(key); err != nil || used {
 		return err
 	}
-	ids, err := tx.candidates(r, generation, ev.Position, `kind = 'prompt' AND correlation = ?`, ev.Correlation)
+	ids, err := tx.candidates(r, generation, ev.Position, `kind IN ('prompt', 'answer') AND correlation = ?`, ev.Correlation)
 	if err != nil || len(ids) != 1 {
 		return err
 	}

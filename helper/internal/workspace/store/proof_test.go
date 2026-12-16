@@ -297,3 +297,31 @@ func TestATranscriptCopyOfAProvenPromptReplacesOurs(t *testing.T) {
 		t.Fatalf("%d messages, want the one prompt", n)
 	}
 }
+
+// A question answered by a reply is settled by the transcript line that
+// shows the reply, and that closes the question too, even after a crash.
+func TestAReplyProvenAfterACrashAnswersItsQuestion(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	f.read(t, 1, Reading{
+		Runs: []RunUpdate{{Native: "u1", Phase: "waiting", StartedAt: time1}},
+		Requests: []RequestUpdate{{RunNative: "u1", Native: "q1", Question: "Which branch?", ResponseMode: "message",
+			State: "open", Action: actionFor(), Choices: choicesFor()}},
+	})
+	var q string
+	s.read.QueryRow(`SELECT id FROM request WHERE native = 'q1'`).Scan(&q)
+	answer(t, s, "k3", q, "once")
+	claim(t, s, effectOf(t, s, "k3"), f, "reply:once")
+	s = reopen(t, s)
+	f.s = s
+	recovered(t, s)
+	f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "reply:once", Position: f.pos + 4}}})
+	if st, _ := receipt(t, s, "k3"); st != "applied" {
+		t.Fatalf("reply after proof: %s", st)
+	}
+	if state, owner := requestState(t, s, q); state != "answered" || owner != "k3" {
+		t.Fatalf("question %s by %q", state, owner)
+	}
+}
