@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -49,6 +50,26 @@ func TestAnOfflineDaemonRetiresTheOldQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only the first attempt to retire the live queues fails. Other
+	// tmux clients, including the legacy writer, work throughout.
+	real, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(os.Getenv("HOME"), "bin")
+	if err := os.Symlink(real, filepath.Join(bin, "real-tmux")); err != nil {
+		t.Fatal(err)
+	}
+	const wrapper = `#!/bin/sh
+case " $* " in
+  *" set-option -s @togo_legacy "*)
+    if mkdir "$HOME/first-retirement" 2>/dev/null; then exit 1; fi ;;
+esac
+exec "$HOME/bin/real-tmux" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(wrapper), 0700); err != nil {
+		t.Fatal(err)
+	}
 	runWorkspaceDaemon(t, home, true)
 	conn, err := sockd.Dial(t.Context(), daemon.SocketPath(home))
 	if err != nil {
@@ -65,6 +86,16 @@ func TestAnOfflineDaemonRetiresTheOldQueue(t *testing.T) {
 	legacy.must("harness.describe", map[string]string{"id": id}, nil)
 	legacy.must("harness.send", harness.SendRequest{Session: id, Mode: "now", Text: "version one"}, nil)
 	awaitPiKeystroke(t, "enter", piHash("version one"))
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(25 * time.Millisecond) {
+		log, _ := os.ReadFile(filepath.Join(home, "log", "daemon.log"))
+		if bytes.Count(log, []byte("could not retire workspace queues")) == 1 &&
+			bytes.Count(log, []byte("retired workspace queues after retry")) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("expected one retirement failure and one recovery in the daemon log")
+		}
+	}
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
