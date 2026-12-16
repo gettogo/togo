@@ -1,0 +1,36 @@
+{
+  "data": [
+    {
+      "id": "msg_000000000602a7b8c9d0e1f206",
+      "time": {
+        "created": 1795303000800
+      },
+      "type": "assistant",
+      "model": {
+        "id": "qwen3.8-27b",
+        "providerID": "local"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV",
+          "name": "shell",
+          "state": {
+            "status": "running",
+            "input": {
+              "command": "echo hi > a.txt"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "msg_000000000601a7b8c9d0e1f206",
+      "time": {
+        "created": 1795303000400
+      },
+      "text": "Use the shell tool to run exactly: echo hi > a.txt. Do nothing else.",
+      "type": "user"
+    }
+  ]
+}

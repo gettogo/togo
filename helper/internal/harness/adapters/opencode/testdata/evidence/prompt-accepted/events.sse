@@ -1,0 +1,45 @@
+data: {"id": "evt_000000000100e1e2e3e4e5e601", "created": 1795300000200, "type": "session.created", "data": {"sessionID": "ses_000000000100e5e486a146dff", "title": "togo-evidence", "location": {"directory": "/Users/user/proj"}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000101e1e2e3e4e5e601", "created": 1795300000400, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_000000000101a1b2c3d4e5f601", "sessionID": "ses_000000000100e5e486a146dff", "item": {"type": "user", "payload": {"text": "Step one: reply with the color red."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000102e1e2e3e4e5e601", "created": 1795300000600, "type": "session.execution.started", "data": {"sessionID": "ses_000000000100e5e486a146dff"}}
+
+
+data: {"id": "evt_000000000103e1e2e3e4e5e601", "created": 1795300000800, "type": "session.step.started", "data": {"sessionID": "ses_000000000100e5e486a146dff", "agent": "build", "model": {"id": "qwen3.8-27b", "providerID": "local"}, "assistantMessageID": "msg_000000000102a1b2c3d4e5f601"}}
+
+
+data: {"id": "evt_000000000104e1e2e3e4e5e601", "created": 1795300001000, "type": "session.step.ended", "data": {"sessionID": "ses_000000000100e5e486a146dff", "assistantMessageID": "msg_000000000102a1b2c3d4e5f601", "tokens": {"input": 120, "output": 8, "reasoning": 0, "cache": {"read": 0, "write": 0}}}}
+
+
+data: {"id": "evt_000000000105e1e2e3e4e5e601", "created": 1795300001200, "type": "session.execution.succeeded", "data": {"sessionID": "ses_000000000100e5e486a146dff"}}
+
+
+data: {"id": "evt_000000000106e1e2e3e4e5e601", "created": 1795300031400, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_000000000103a1b2c3d4e5f601", "sessionID": "ses_000000000100e5e486a146dff", "item": {"type": "user", "payload": {"text": "Reply with exactly ACK_ONE and nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000107e1e2e3e4e5e601", "created": 1795300031600, "type": "session.execution.started", "data": {"sessionID": "ses_000000000100e5e486a146dff"}}
+
+
+data: {"id": "evt_000000000108e1e2e3e4e5e601", "created": 1795300031800, "type": "session.step.started", "data": {"sessionID": "ses_000000000100e5e486a146dff", "agent": "build", "model": {"id": "qwen3.8-27b", "providerID": "local"}, "assistantMessageID": "msg_000000000104a1b2c3d4e5f601"}}
+
+
+data: {"id": "evt_000000000109e1e2e3e4e5e601", "created": 1795300032000, "type": "session.text.started", "data": {"sessionID": "ses_000000000100e5e486a146dff", "assistantMessageID": "msg_000000000104a1b2c3d4e5f601", "ordinal": 0}}
+
+
+data: {"id": "evt_00000000010ae1e2e3e4e5e601", "created": 1795300032200, "type": "session.text.ended", "data": {"sessionID": "ses_000000000100e5e486a146dff", "assistantMessageID": "msg_000000000104a1b2c3d4e5f601", "ordinal": 0, "text": "ACK_ONE"}}
+
+
+data: {"id": "evt_00000000010be1e2e3e4e5e601", "created": 1795300032400, "type": "session.step.ended", "data": {"sessionID": "ses_000000000100e5e486a146dff", "assistantMessageID": "msg_000000000104a1b2c3d4e5f601", "tokens": {"input": 120, "output": 8, "reasoning": 0, "cache": {"read": 0, "write": 0}}}}
+
+
+data: {"id": "evt_00000000010ce1e2e3e4e5e601", "created": 1795300032600, "type": "session.execution.succeeded", "data": {"sessionID": "ses_000000000100e5e486a146dff"}}
+
+
+data: {"id": "evt_00000000010de1e2e3e4e5e601", "created": 1795300062800, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_000000000105a1b2c3d4e5f601", "sessionID": "ses_000000000100e5e486a146dff", "item": {"type": "user", "payload": {"text": "Reply with exactly SEAL_TWO and nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_00000000010ee1e2e3e4e5e601", "created": 1795300063000, "type": "session.execution.started", "data": {"sessionID": "ses_000000000100e5e486a146dff"}}
+
+

@@ -1,0 +1,128 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/db-rows.jsonl"
+  ],
+  "sent": "Fix the failing test in parser.go",
+  "claimAfter": 1,
+  "attempts": 1,
+  "proof": "10a00001-0000-4000-8000-000000000001",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
+  "agentVersion": "0.100.0",
+  "why": "One send, one attempt, and the single user row carrying the text appears after the claim mark, so the send is proven taken."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/db-rows.jsonl"
+  ],
+  "sent": "Run the parser test with -race.",
+  "claimAfter": "20a00002-0000-4000-8000-000000000002",
+  "attempts": 2,
+  "proof": "20a00002-0000-4000-8000-000000000003",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
+  "agentVersion": "0.100.0",
+  "why": "Two attempts of one text left exactly one matching user row after the claim mark, and no record ties that row to either attempt, so one observation confirms neither."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/db-rows.jsonl"
+  ],
+  "sent": "Run the parser test with -race.",
+  "claimAfter": "30a00003-0000-4000-8000-000000000002",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "30a00003-0000-4000-8000-000000000003",
+  "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
+  "agentVersion": "0.100.0",
+  "why": "The text never appears after the claim mark, and the later user row named by sealedBy seals the interval, so the send was not taken."
+ },
+ {
+  "name": "approval-accepted",
+  "kind": "approval",
+  "outcome": "accepted",
+  "file": [
+   "approval-accepted/db-rows.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "40a00004-0000-4000-8000-000000000002",
+  "attempts": 1,
+  "proof": "40a00004-0000-4000-8000-000000000003",
+  "requestId": "eSdiVeXdvmAfjtIHjCYbUmEPffqHa1hO",
+  "choice": "Green",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
+  "agentVersion": "0.100.0",
+  "why": "The tool result naming request eSdiVeXdvmAfjtIHjCYbUmEPffqHa1hO records the choice Green, the same choice the human attempt sent, so the answer is proven taken."
+ },
+ {
+  "name": "approval-ambiguous",
+  "kind": "approval",
+  "outcome": "ambiguous",
+  "file": [
+   "approval-ambiguous/db-rows.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "50a00005-0000-4000-8000-000000000002",
+  "attempts": 2,
+  "proof": "50a00005-0000-4000-8000-000000000004",
+  "requestId": "qB2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e",
+  "choice": "Green",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
+  "agentVersion": "0.100.0",
+  "why": "Two attempts of the same answer left one recorded result, naming the first of two byte-identical requests, so the answer cannot be attributed to either attempt."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/db-rows.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "60a00006-0000-4000-8000-000000000002",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "qC3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f",
+  "choice": "Green",
+  "sealedBy": "60a00006-0000-4000-8000-000000000003",
+  "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
+  "agentVersion": "0.100.0",
+  "why": "No tool result ever names request qC3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f before the later user row named by sealedBy seals the interval, so the answer was not taken."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/db-rows.jsonl"
+  ],
+  "sent": "Green",
+  "claimAfter": "70a00007-0000-4000-8000-000000000002",
+  "attempts": 1,
+  "proof": "70a00007-0000-4000-8000-000000000003",
+  "requestId": "qD4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a",
+  "choice": "Green",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
+  "agentVersion": "0.100.0",
+  "why": "The human attempt chose Green but the tool result naming request qD4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a records Blue, a different choice, so the record can never be read as the attempt's answer."
+ }
+]

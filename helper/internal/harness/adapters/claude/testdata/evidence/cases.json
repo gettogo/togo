@@ -1,0 +1,154 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/hooks.jsonl",
+   "prompt-accepted/transcript.jsonl"
+  ],
+  "sent": "run the evidence check",
+  "claimAfter": "1d0a4c62-8f31-4b70-95e2-77a0c3d18b03",
+  "attempts": 1,
+  "proof": "1d0a4c62-8f31-4b70-95e2-77a0c3d18b04",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(claude/testdata/transcript-basic.jsonl entry shapes and testdata/ask-two-questions-hooks.jsonl hook envelope)",
+  "agentVersion": "2.1.329",
+  "why": "the transcript carries the sent text on a typed user entry right after the claim mark, with the matching prompt-submitted hook."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/hooks.jsonl",
+   "prompt-ambiguous/transcript.jsonl"
+  ],
+  "sent": "run the evidence check",
+  "claimAfter": "2e4b7d90-5a61-4c83-b9d7-18f0a2c6e403",
+  "attempts": 2,
+  "proof": "2e4b7d90-5a61-4c83-b9d7-18f0a2c6e404",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(claude/testdata/transcript-basic.jsonl and ask-two-questions-hooks.jsonl shapes)",
+  "agentVersion": "2.1.329",
+  "why": "two attempts typed the same text but the transcript holds exactly one matching entry and nothing ties an entry to a send."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/hooks.jsonl",
+   "prompt-negative/transcript.jsonl"
+  ],
+  "sent": "run the evidence check",
+  "claimAfter": "5c7e1a34-90b2-4d65-8f18-3a92d6b4f703",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "5c7e1a34-90b2-4d65-8f18-3a92d6b4f704",
+  "provenance": "generated(claude/testdata/transcript-basic.jsonl shapes)",
+  "agentVersion": "2.1.329",
+  "why": "no entry after the claim mark carries the text until a later unrelated prompt seals the window; assuming the transcript is complete and the pane held nothing unsent."
+ },
+ {
+  "name": "approval-allowed-failed",
+  "kind": "approval",
+  "outcome": "accepted",
+  "file": [
+   "approval-allowed-failed/hooks.jsonl",
+   "approval-allowed-failed/transcript.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "8a1c4f72-63d9-4e08-b5a1-92e7d0c3b802",
+  "attempts": 1,
+  "proof": "8a1c4f72-63d9-4e08-b5a1-92e7d0c3b803",
+  "requestId": "toolu_01Vq7Kd93mA7vq2Lx8Rt4N",
+  "choice": "Allow",
+  "sealedBy": null,
+  "provenance": "generated(claude/testdata/transcript-basic.jsonl tool shapes with a non-zero command result in the style of transcript-real.jsonl)",
+  "agentVersion": "2.1.329",
+  "why": "the command exited non-zero, but the transcript shows the named request ran and returned ordinary output, which is the recorded shape of an allowed call."
+ },
+ {
+  "name": "approval-accepted",
+  "kind": "approval",
+  "outcome": "accepted",
+  "file": [
+   "approval-accepted/hooks.jsonl",
+   "approval-accepted/transcript.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "8a1c4f72-63d9-4e08-b5a1-92e7d0c3b802",
+  "attempts": 1,
+  "proof": "8a1c4f72-63d9-4e08-b5a1-92e7d0c3b803",
+  "requestId": "toolu_01Vq7Kd93mA7vq2Lx8Rt4N",
+  "choice": "Allow",
+  "sealedBy": null,
+  "provenance": "generated(claude/testdata/transcript-basic.jsonl tool shapes and transcript-real.jsonl tool results)",
+  "agentVersion": "2.1.329",
+  "why": "the transcript closes exactly the named request with a plain tool result, the recorded form of an allowed call."
+ },
+ {
+  "name": "approval-ambiguous",
+  "kind": "approval",
+  "outcome": "ambiguous",
+  "file": [
+   "approval-ambiguous/hooks.jsonl",
+   "approval-ambiguous/transcript.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "b3d6a901-47f2-4c58-9e30-6a81d2c5f902",
+  "attempts": 2,
+  "proof": "b3d6a901-47f2-4c58-9e30-6a81d2c5f904",
+  "requestId": "toolu_01Vq7Kd93mA7vq2Lx8Rt4N",
+  "choice": "Allow",
+  "sealedBy": null,
+  "provenance": "generated(claude/testdata/transcript-basic.jsonl and transcript-interrupt.jsonl shapes)",
+  "agentVersion": "2.1.329",
+  "why": "the only recorded result names a different call, so it cannot say which of two attempts answered the request we name."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/hooks.jsonl",
+   "approval-negative/transcript.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "d90f2b58-13a6-47c4-8b95-2c68e1a7f402",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "toolu_01Vq7Kd93mA7vq2Lx8Rt4N",
+  "choice": "Allow",
+  "sealedBy": "d90f2b58-13a6-47c4-8b95-2c68e1a7f403",
+  "provenance": "generated(claude/testdata/transcript-basic.jsonl and transcript-continued.jsonl queue-operation shape)",
+  "agentVersion": "2.1.329",
+  "why": "no record names the request until the sealing prompt proves the window closed; assuming the transcript is complete."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/hooks.jsonl",
+   "approval-other-choice/transcript.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "8a1c4f72-63d9-4e08-b5a1-92e7d0c3b802",
+  "attempts": 1,
+  "proof": "8a1c4f72-63d9-4e08-b5a1-92e7d0c3b803",
+  "requestId": "toolu_01Vq7Kd93mA7vq2Lx8Rt4N",
+  "choice": "Allow",
+  "sealedBy": null,
+  "provenance": "generated(claude/testdata/transcript-interrupt.jsonl rejected-call shape; the completion records a running call would write were removed)",
+  "agentVersion": "2.1.329",
+  "why": "the transcript records the named request as rejected although the answer we sent allowed it, so it must never count as delivered."
+ }
+]

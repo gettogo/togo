@@ -1,0 +1,144 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/feed.jsonl"
+  ],
+  "sent": "Reply with exactly CODEX_ACK and nothing else.",
+  "claimAfter": 1,
+  "attempts": 1,
+  "proof": "u-acc",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated \u2014 shapes pinned by testdata/appserver-turn.jsonl (thread/resume result, turn/started, item/started and item/completed userMessage, turn/completed) and the sessiongen codex message builders; fields kept to what the codex.appserver mapper parses, none invented.",
+  "agentVersion": ">=0.144 <0.168 (adapter range); shapes checked at 0.144.1 and 0.167.0",
+  "why": "Observed: after the claim mark a new turn starts on the same thread and userMessage item u-acc carries the claimed text verbatim, uniquely tied to that thread and the same connection, so the prompt arrived."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/feed.jsonl"
+  ],
+  "sent": "Reply with exactly CODEX_AMB and nothing else.",
+  "claimAfter": 1,
+  "attempts": 2,
+  "proof": "u-amb",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated \u2014 shapes pinned by testdata/appserver-turn.jsonl (thread/resume result, turn/started, item/started and item/completed userMessage, turn/completed) and the sessiongen codex message builders; fields kept to what the codex.appserver mapper parses.",
+  "agentVersion": ">=0.144 <0.168 (adapter range); shapes checked at 0.144.1 and 0.167.0",
+  "why": "Observed: two attempts of one text share the single userMessage item u-amb between the claim mark and the turn's completion, and prompts are typed with no send-side id, so one match cannot be attributed to either attempt."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/feed.jsonl"
+  ],
+  "sent": "Reply with exactly CODEX_NEG and nothing else.",
+  "claimAfter": 1,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "u-seal",
+  "provenance": "generated \u2014 shapes pinned by testdata/appserver-turn.jsonl (thread/resume result, turn/started, item/started and item/completed userMessage, turn/completed) and the sessiongen codex message builders; fields kept to what the codex.appserver mapper parses.",
+  "agentVersion": ">=0.144 <0.168 (adapter range); shapes checked at 0.144.1 and 0.167.0",
+  "why": "Observed: no record between the claim mark and the sealing intake u-seal (same thread, same connection, later) carries the claimed text, assuming the feed is lossless and in order, the terminal input was fenced and drained before the claim, and the editor was clean \u2014 guarantees the agent source cannot show itself."
+ },
+ {
+  "name": "approval-accepted",
+  "kind": "approval",
+  "outcome": "accepted",
+  "file": [
+   "approval-accepted/feed.jsonl"
+  ],
+  "sent": "accept",
+  "claimAfter": 4,
+  "attempts": 1,
+  "proof": "call_ok",
+  "requestId": "3",
+  "choice": "accept",
+  "sealedBy": null,
+  "provenance": "generated \u2014 shapes pinned by testdata/appserver-turn.jsonl (commandExecution item records, requestApproval, serverRequest/resolved) and testdata/appserver-0167.jsonl (0.167 requestApproval and resolved) with the thread/resume from the recorded turn capture; fields kept to what the codex.appserver mapper parses.",
+  "agentVersion": ">=0.144 <0.168 (adapter range); shapes checked at 0.144.1 and 0.167.0",
+  "why": "the command the request held completes after the mark, so it was allowed; serverRequest/resolved only says the request was closed, not with which choice."
+ },
+ {
+  "name": "approval-ambiguous",
+  "kind": "approval",
+  "outcome": "ambiguous",
+  "file": [
+   "approval-ambiguous/feed.jsonl"
+  ],
+  "sent": "accept",
+  "claimAfter": 3,
+  "attempts": 2,
+  "proof": "3",
+  "requestId": "3",
+  "choice": "accept",
+  "sealedBy": null,
+  "provenance": "generated \u2014 shapes pinned by testdata/appserver-turn.jsonl (commandExecution item records, requestApproval, serverRequest/resolved) and testdata/appserver-0167.jsonl (0.167 requestApproval and resolved); the absent requestApproval is the scenario's point, not an invented shape \u2014 server requests live per connection and a thread/resume replay does not carry them.",
+  "agentVersion": ">=0.144 <0.168 (adapter range); shapes checked at 0.144.1 and 0.167.0",
+  "why": "Observed: one serverRequest/resolved for request 3 arrives while no requestApproval record for request 3 is in the material and two answer attempts share it, so the request identity and the attempt are both untied."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/feed.jsonl"
+  ],
+  "sent": "accept",
+  "claimAfter": 4,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "3",
+  "choice": "accept",
+  "sealedBy": "u-seal",
+  "provenance": "generated \u2014 shapes pinned by testdata/appserver-turn.jsonl (commandExecution item records, requestApproval, serverRequest/resolved) and testdata/appserver-0167.jsonl (0.167 requestApproval and resolved); the interrupted turn/completed follows the recorded turn object's status field.",
+  "agentVersion": ">=0.144 <0.168 (adapter range); shapes checked at 0.144.1 and 0.167.0",
+  "why": "Observed: requestApproval 3 opens for call_neg and no serverRequest/resolved names request 3 before the sealing intake u-seal (same thread, same connection, later), assuming the feed is lossless and no answer arrived at the desk unobserved \u2014 the turn ends interrupted without a resolved, so a request can die with its turn unrecorded."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/feed.jsonl"
+  ],
+  "sent": "accept",
+  "claimAfter": 4,
+  "attempts": 1,
+  "proof": "call_oc",
+  "requestId": "3",
+  "choice": "accept",
+  "sealedBy": null,
+  "provenance": "generated \u2014 shapes pinned by testdata/appserver-turn.jsonl (commandExecution item records, requestApproval, serverRequest/resolved) and testdata/appserver-0167.jsonl (0.167 requestApproval and resolved); the declined command status follows the mapper's own item status mapping.",
+  "agentVersion": ">=0.144 <0.168 (adapter range); shapes checked at 0.144.1 and 0.167.0",
+  "why": "the command the request held completes as declined although the answer we sent accepted it; serverRequest/resolved alone would not show that."
+ },
+ {
+  "name": "approval-unsupported",
+  "kind": "approval",
+  "outcome": "unsupported",
+  "file": [],
+  "sent": null,
+  "claimAfter": null,
+  "attempts": 1,
+  "proof": null,
+  "requestId": null,
+  "choice": null,
+  "sealedBy": null,
+  "provenance": "none: codex answers on screen only while the appserver feed is live, and no record of a desk answer is stored",
+  "agentVersion": null,
+  "why": "placeholder: nothing on disk records who answered a codex approval once the feed went cold."
+ }
+]

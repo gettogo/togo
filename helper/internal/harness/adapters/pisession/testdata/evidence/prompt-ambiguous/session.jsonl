@@ -1,0 +1,7 @@
+{"type":"session","version":3,"id":"019b6f14-7c30-7b26-8f41-a2d7c9e0b518","timestamp":"2026-12-14T09:15:02.412Z","cwd":"/Users/user/proj"}
+{"type":"model_change","id":"7d2c41a9","parentId":null,"timestamp":"2026-12-14T09:15:02.438Z","provider":"anthropic","modelId":"claude-sonnet-4-5"}
+{"type":"thinking_level_change","id":"b18e60f3","parentId":"7d2c41a9","timestamp":"2026-12-14T09:15:02.438Z","thinkingLevel":"medium"}
+{"type":"message","id":"4a90c7e2","parentId":"b18e60f3","timestamp":"2026-12-14T09:15:20.104Z","message":{"role":"user","content":"Show the last test failure.","timestamp":1797239720104}}
+{"type":"message","id":"e51b3d88","parentId":"4a90c7e2","timestamp":"2026-12-14T09:15:23.771Z","message":{"role":"assistant","content":[{"type":"text","text":"The failure is in TestParse."}],"provider":"anthropic","model":"claude-sonnet-4-5","stopReason":"stop","timestamp":1797239723771}}
+{"type":"message","id":"c27fa04d","parentId":"e51b3d88","timestamp":"2026-12-14T09:15:55.902Z","message":{"role":"user","content":[{"type":"text","text":"Run the parser test with -race."}],"timestamp":1797239755902}}
+{"type":"message","id":"8b64e1f7","parentId":"c27fa04d","timestamp":"2026-12-14T09:15:59.310Z","message":{"role":"assistant","content":[{"type":"text","text":"Running it now."}],"provider":"anthropic","model":"claude-sonnet-4-5","stopReason":"stop","timestamp":1797239759310}}
