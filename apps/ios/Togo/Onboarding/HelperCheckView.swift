@@ -144,7 +144,7 @@ struct HelperCheckView: View {
 
     private var missing: some View {
         let outdated = if case .outdated = report.helper { true } else { false }
-        let install = HelperProbe.installCommand(os: report.os)
+        let install = HelperProbe.installCommand(os: report.os, arch: report.arch)
         return OnboardingStep(
             title: outdated
                 ? String(localized: "onboard.helper.outdated.title", defaultValue: "Update the Togo Helper")
@@ -164,14 +164,22 @@ struct HelperCheckView: View {
                 benefit(String(localized: "onboard.helper.adds.requests", defaultValue: "Approvals from here, the Lock Screen or your Watch"), "checkmark.bubble")
                 benefit(String(localized: "onboard.helper.adds.notifications", defaultValue: "Notifications when an agent needs you"), "bell")
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(outdated
-                    ? String(localized: "onboard.helper.update", defaultValue: "To update it, run this on \(machine):")
-                    : String(localized: "onboard.helper.install", defaultValue: "To install it, run this on \(machine):"))
-                    .font(.subheadline)
-                    .foregroundStyle(Color.togoMute)
-                CopyableText(text: install)
-                copyButton(install)
+            if let install {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(outdated
+                        ? String(localized: "onboard.helper.update", defaultValue: "To update it, run this on \(machine):")
+                        : String(localized: "onboard.helper.install", defaultValue: "To install it, run this on \(machine):"))
+                        .font(.subheadline)
+                        .foregroundStyle(Color.togoMute)
+                    CopyableText(text: install)
+                    copyButton(install)
+                }
+            } else {
+                Link(
+                    String(localized: "onboard.helper.installDocs", defaultValue: "Read the helper installation instructions"),
+                    destination: HelperProbe.installDocsURL
+                )
+                .buttonStyle(.secondary(.fit))
             }
             VStack(alignment: .leading, spacing: 14) { machineLines }
             notes

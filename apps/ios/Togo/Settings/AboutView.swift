@@ -2,9 +2,9 @@ import SwiftUI
 import TogoKit
 
 struct AboutView: View {
-    static let sourceURL = URL(string: "https://github.com/gettogo/togo")!
+    static let sourceURL = IssueLink.sourceURL
     static let privacyURL = URL(string: "https://togoapp.dev/privacy/")!
-    static let supportURL = URL(string: "https://togoapp.dev/support/")!
+    static let supportURL = IssueLink.supportURL
 
     let appVersion: String
     let settings: AppSettings
@@ -27,7 +27,7 @@ struct AboutView: View {
                 Link(destination: Self.sourceURL) {
                     LabeledContent(settingsText("settings.about.source", "Source code")) {
                         HStack(spacing: 6) {
-                            Text(verbatim: "github.com/gettogo/togo")
+                            Text(verbatim: "togoapp.dev/source")
                                 .foregroundStyle(Color.togoMute)
                             Image(systemName: "arrow.up.forward")
                                 .font(.footnote.weight(.semibold))
