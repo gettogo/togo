@@ -39,6 +39,9 @@ type sessionState struct {
 	// is set once the session's first conversation took a name.
 	names      map[string]string
 	namedFirst bool
+	// held are batches of a chat not yet placed in a conversation (see
+	// unplaced in ids.go).
+	held []engine.Published
 	// desc is the engine's last description of the session, asked for off
 	// the worker; it says what the conversation can offer.
 	desc             harness.Descriptor
@@ -245,68 +248,12 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	}
 	s.restoring = p.Restoring
 	c := t.moveTo(ctx, host, s, p.Conversation, p.Named, p.Generation)
-	c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
-}
-
-// moveTo makes native the conversation the session's terminal shows. The
-// one it showed before keeps its history and goes offline: the terminal
-// shows another, so its open requests can no longer be answered there.
-func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, native string, named bool, gen uint64) *conv {
-	id := t.convID(ctx, host, s, native, gen)
-	s.gen = gen
-	if c := t.convs[id]; s.current == id && c != nil {
-		// The conversation it showed unnamed took its name in place, also
-		// one a restart found again by its name: it is now known for
-		// certain, and offers what that allows.
-		if native != "" && c.native == "" {
-			c.native, c.dirty = native, true
-		}
-		if named && !c.named {
-			c.named, c.dirty = true, true
-		}
-		return c
-	}
-	if old := t.convs[s.current]; old != nil {
-		old.closeOpen()
-		if old.availability == "online" {
-			old.availability, old.dirty = "offline", true
-		}
-	}
-	s.current = id
-	t.describe(ctx, s)
-	c := t.convs[id]
 	if c == nil {
-		c = newConv(id, s.id, native, t.feed)
-		t.convs[id] = c
+		t.hold(ctx, host, s, p)
+		return
 	}
-	if c.session != s.id {
-		// The agent's conversation was taken up in another terminal: it
-		// belongs to this session now, and the one it left shows nothing
-		// until its own agent publishes again.
-		if prev := t.sessions[c.session]; prev != nil {
-			if prev.current == id {
-				prev.current = ""
-			}
-			for n, v := range prev.names {
-				if v == id {
-					delete(prev.names, n)
-				}
-			}
-		}
-		c.session = s.id
-	}
-	c.named, c.dirty = named, true
-	if native != "" {
-		c.native = native
-	}
-	c.agent = t.agentOf(s)
-	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
-	c.gen = generation(s.id, s.inc)
-	c.availability = "online"
-	if s.ended {
-		c.availability = "ended"
-	}
-	return c
+	t.release(s, c)
+	c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
 }
 
 // describe learns the session's folder, name and agent process once.

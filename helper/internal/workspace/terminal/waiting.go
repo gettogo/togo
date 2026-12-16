@@ -93,8 +93,15 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	case s.current == "" && (known || len(own) > 0):
 		// A live request appears at once, before the agent names its
 		// conversation or when the engine does not serve the session, in
-		// the session's own conversation.
-		t.moveTo(ctx, host, s, "", false, w.Generation)
+		// the session's own conversation, or in one of its own when which
+		// conversation the chat is cannot be told yet.
+		if c := t.moveTo(ctx, host, s, "", false, w.Generation); c != nil {
+			t.release(s, c)
+		} else if id := t.holding(s, w, own); id != "" {
+			t.release(s, t.show(ctx, s, id, "", false, w.Generation))
+		} else if len(w.Requests) > 0 || len(own) > 0 {
+			t.place(ctx, host, s, w.Generation)
+		}
 	}
 	// With nothing live and no conversation shown yet, c is nil and only
 	// closing is left to do: what an earlier process left open is closed

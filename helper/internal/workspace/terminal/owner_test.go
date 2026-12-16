@@ -1,7 +1,11 @@
 package terminal
 
 import (
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
@@ -77,5 +81,65 @@ func TestALateNameAlreadyTakenKeepsTheOpenQuestion(t *testing.T) {
 	into, err := r.st.Current(t.Context(), ConversationID(host, "s2", ""))
 	if err != nil || into != old || len(now) != 1 || now[0] != first[0] {
 		t.Fatalf("provisional points to the older one: %v (%v); open %v, was %v", into == old, err, now, first)
+	}
+}
+
+// After a restart the chat shows blank before the agent names it. Named
+// as another chat, it is a conversation of its own with all its entries,
+// offers what it can, and the first conversation stays as it was; named
+// as the first one, it simply goes on there.
+func TestABlankChatAfterARestartIsPlacedByItsName(t *testing.T) {
+	for _, tc := range []struct {
+		name, native string
+		convs        int
+	}{{"another name", "second", 2}, {"the same name", "first", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			opt := Options{Describe: describe("pi", false)}
+			r := newRig(t, dir, opt)
+			r.session("s1", "pi", "/w", 4)
+			pub := func(native string, items ...harness.Item) {
+				r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: native, Named: native != "", Mapped: true,
+					Status: &harness.StatusBlock{Model: "m"}, Items: items})
+				r.flush()
+			}
+			pub("")
+			pub("first", harness.Item{ID: "old", Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: "old"}})
+			base := ConversationID(host, "s1", "")
+			r.close()
+			r = newRig(t, dir, opt)
+			defer func() { r.close() }()
+			r.session("s1", "pi", "/w", 4)
+			pub("", harness.Item{ID: "blank", Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: "blank"}})
+			if b, err := r.term.Bind(t.Context(), base); err == nil && b.Complete {
+				t.Fatalf("a blank chat is bound as the first conversation: %+v", b)
+			}
+			if got := len(read(t, r.st).messages[base]); got != 1 {
+				t.Fatalf("%d entries written under the first conversation while the chat was blank", got)
+			}
+			pub(tc.native, harness.Item{ID: "new", Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: "new"}})
+			id, err := r.st.ConversationByNative(t.Context(), "pi", tc.native, "s1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var send bool
+			for deadline := time.Now().Add(5 * time.Second); !send && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				r.flush()
+				send = slices.Contains(read(t, r.st).convs[id].Actions, "send")
+			}
+			st := read(t, r.st)
+			live := 0
+			for _, c := range st.convs {
+				if c.SupersededBy == "" {
+					live++
+				}
+			}
+			if live != tc.convs || !send || len(st.messages[id]) < 2 {
+				t.Fatalf("%d conversations, send offered %v, %d entries in %s", live, send, len(st.messages[id]), tc.native)
+			}
+			if first, err := r.st.ConversationByNative(t.Context(), "pi", "first", "s1"); err != nil || first != base {
+				t.Fatalf("the first conversation lost its name: %q %v", first, err)
+			}
+		})
 	}
 }

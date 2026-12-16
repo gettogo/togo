@@ -4,8 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strconv"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // derive makes an id from parts that do not change for the thing it
@@ -85,6 +90,14 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 			if id, err := rd.UnnamedShown(ctx, s.id); err == nil {
 				return id
 			}
+		}
+		if t.baseNamed(ctx, base) {
+			if cur == nil {
+				return ""
+			}
+			// Another chat of this process was shown: this one is new.
+			s.namedFirst = true
+			return derive("tc-", host, s.id, "unnamed", t.feed, strconv.FormatUint(gen, 10))
 		}
 		return base
 	case cur != nil && cur.native == native:
@@ -196,4 +209,167 @@ func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
 			}
 		}
 	}
+}
+
+// An unnamed chat after a restart may be the first conversation, its name
+// only not read yet, or a new chat. When the first conversation already
+// has a name, which it is cannot be told until the agent names the chat:
+// it is unplaced. Nothing is written under the named conversation and
+// nothing is offered meanwhile; the chat's batches are held, and a live
+// request opens at once in a conversation of its own (place). Once
+// named, the chat goes on under its name, or in the provisional one,
+// which the store merges into the named one if the name is the same.
+
+// baseNamed reports whether the session's first conversation has a name
+// in the store. When the store cannot say, it is taken as named: the chat
+// is then held rather than written under another conversation.
+func (t *Terminal) baseNamed(ctx context.Context, base string) bool {
+	rd, ok := t.store().(interface {
+		NativeOf(ctx context.Context, id string) (string, error)
+	})
+	if !ok {
+		return false
+	}
+	native, err := rd.NativeOf(ctx, base)
+	switch {
+	case err == nil:
+		return native != ""
+	case errors.Is(err, store.ErrNotFound):
+		return false
+	}
+	return true
+}
+
+// heldMax bounds the batches held for an unplaced chat; past it the chat
+// is placed in a conversation of its own.
+const heldMax = 256
+
+// hold keeps a batch of an unplaced chat until it is placed.
+func (t *Terminal) hold(ctx context.Context, host string, s *sessionState, p engine.Published) {
+	s.held = append(s.held, p)
+	if len(s.held) > heldMax {
+		t.place(ctx, host, s, p.Generation)
+	}
+}
+
+// place gives an unplaced chat a conversation of its own. The first
+// conversation is shown no longer, so it goes offline, which also lets
+// the store merge the two if the chat turns out to be it.
+func (t *Terminal) place(ctx context.Context, host string, s *sessionState, gen uint64) *conv {
+	base := ConversationID(host, s.id, "")
+	b := t.convs[base]
+	if b == nil {
+		b = newConv(base, s.id, "", t.feed)
+		b.created = true
+		t.convs[base] = b
+	}
+	if b.availability != "offline" {
+		b.availability, b.dirty = "offline", true
+	}
+	s.namedFirst = true
+	c := t.moveTo(ctx, host, s, "", false, gen)
+	t.release(s, c)
+	return c
+}
+
+// holding finds the conversation of this session that already holds one
+// of the requests an unplaced chat waits on: the agent's own record then
+// says which conversation the chat is.
+func (t *Terminal) holding(s *sessionState, w engine.Waiting, own []wire.Approval) string {
+	ids := map[string]bool{}
+	for _, q := range w.Requests {
+		ids[q.ID] = true
+	}
+	for _, a := range own {
+		ids[a.RequestID] = true
+	}
+	for _, c := range t.convs {
+		if c.session != s.id {
+			continue
+		}
+		for id, e := range c.reqs {
+			if ids[id] && !e.closed {
+				return c.id
+			}
+		}
+	}
+	return ""
+}
+
+// release applies what was held for the chat now placed in c.
+func (t *Terminal) release(s *sessionState, c *conv) {
+	for _, p := range s.held {
+		c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
+	}
+	s.held = nil
+}
+
+// moveTo makes native the conversation the session's terminal shows. The
+// one it showed before keeps its history and goes offline: the terminal
+// shows another, so its open requests can no longer be answered there.
+func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, native string, named bool, gen uint64) *conv {
+	id := t.convID(ctx, host, s, native, gen)
+	if id == "" {
+		// Which conversation this is cannot be told yet (unplaced).
+		return nil
+	}
+	return t.show(ctx, s, id, native, named, gen)
+}
+
+// show makes id the conversation the session's terminal shows.
+func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string, named bool, gen uint64) *conv {
+	s.gen = gen
+	if c := t.convs[id]; s.current == id && c != nil {
+		// The conversation it showed unnamed took its name in place, also
+		// one a restart found again by its name: it is now known for
+		// certain, and offers what that allows.
+		if native != "" && c.native == "" {
+			c.native, c.dirty = native, true
+		}
+		if named && !c.named {
+			c.named, c.dirty = true, true
+		}
+		return c
+	}
+	if old := t.convs[s.current]; old != nil {
+		old.closeOpen()
+		if old.availability == "online" {
+			old.availability, old.dirty = "offline", true
+		}
+	}
+	s.current = id
+	t.describe(ctx, s)
+	c := t.convs[id]
+	if c == nil {
+		c = newConv(id, s.id, native, t.feed)
+		t.convs[id] = c
+	}
+	if c.session != s.id {
+		// The agent's conversation was taken up in another terminal: it
+		// belongs to this session now, and the one it left shows nothing
+		// until its own agent publishes again.
+		if prev := t.sessions[c.session]; prev != nil {
+			if prev.current == id {
+				prev.current = ""
+			}
+			for n, v := range prev.names {
+				if v == id {
+					delete(prev.names, n)
+				}
+			}
+		}
+		c.session = s.id
+	}
+	c.named, c.dirty = named, true
+	if native != "" {
+		c.native = native
+	}
+	c.agent = t.agentOf(s)
+	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
+	c.gen = generation(s.id, s.inc)
+	c.availability = "online"
+	if s.ended {
+		c.availability = "ended"
+	}
+	return c
 }

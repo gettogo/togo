@@ -44,3 +44,17 @@ func (s *Store) UnnamedShown(ctx context.Context, session string) (string, error
 	}
 	return id, nil
 }
+
+// NativeOf returns the agent's own name recorded for a conversation, ""
+// while it has none, or ErrNotFound. It only reads.
+func (s *Store) NativeOf(ctx context.Context, id string) (string, error) {
+	var native string
+	err := s.read.QueryRowContext(ctx, `SELECT native FROM conversation WHERE id = ?`, id).Scan(&native)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", ErrNotFound
+	case err != nil:
+		return "", unavailable("conversation name", err)
+	}
+	return native, nil
+}
