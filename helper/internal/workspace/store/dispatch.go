@@ -112,6 +112,8 @@ type ClaimRequest struct {
 	EffectID    string
 	Mark        Mark
 	Correlation string
+	// Proof is an opaque, path-free anchor for a resumable source reader.
+	Proof string
 }
 
 // ClaimResult says whether the effect is now claimed. When it is not,
@@ -160,6 +162,14 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 				return tx.withdrawEffect(e.ID, reason)
 			}
 			return tx.refreshHolds(e.Conversation)
+		}
+		if req.Proof != "" {
+			if e.Kind != kindPrompt {
+				return invalid("only prompts support a saved proof reader")
+			}
+			if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.proof',?) WHERE id=?`, req.Proof, e.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.exec(`UPDATE effect SET state = 'claimed', incarnation = ?, claimed_at = ?, mark_feed = ?,
 			mark_identity = ?, mark_position = ?, correlation = ?, rev = rev + 1 WHERE id = ?`, s.incarnation, tx.now(),
@@ -266,10 +276,18 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 			return nil
 		}
 		switch outcome {
+		case Sent:
+			p, err := decodePayload(e.Payload)
+			if err != nil {
+				return err
+			}
+			if p.Proof != "" {
+				return tx.setCommand(e.Command, stateAccepted, AwaitingAgent)
+			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
 		case NotSent:
-			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '',
+			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', payload=json_remove(payload,'$.proof'),
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
 			}
@@ -285,12 +303,19 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 
 // Recover runs once after Open, after the caller has fenced or drained any
 // writer that outlived the last process and read every source to its end.
-// Every claim left by an earlier process becomes uncertain: it may or may
+// Unconfirmed claims left by an earlier process become uncertain: it may or may
 // not have been typed, and only evidence or the person can say which.
 // Only work explicitly queued for later survives to be checked again.
 func (s *Store) Recover(ctx context.Context) (int, error) {
 	n := 0
 	err := s.write(ctx, func(tx *wtx) error {
+		// A confirmed editor release resumes only the evidence reader.
+		// Never put it back in the queue, including after another restart.
+		if _, err := tx.exec(`UPDATE effect SET incarnation=? WHERE state='claimed'
+ AND incarnation < ? AND kind='prompt' AND json_extract(payload,'$.proof') <> ''
+ AND command IN (SELECT id FROM command WHERE reason=?)`, s.incarnation, s.incarnation, AwaitingAgent); err != nil {
+			return err
+		}
 		ids, err := tx.effectIDs(`state = 'claimed' AND incarnation < ?`, s.incarnation)
 		if err != nil {
 			return err

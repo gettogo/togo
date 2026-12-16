@@ -80,6 +80,13 @@ func TestKillChild(t *testing.T) {
 		s.Recover(ctx)
 		arm()
 		_, opErr = s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello"})
+	case "await":
+		s.Recover(ctx)
+		if _, err := s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello", Proof: "anchor"}); err != nil {
+			t.Fatal(err)
+		}
+		arm()
+		opErr = s.RecordDispatch(ctx, arg, Sent)
 	case "withdraw":
 		arm()
 		_, opErr = s.WithdrawPrompt(ctx, arg)
@@ -220,7 +227,7 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 		return dir, ""
 	}
 	send(t, s, "k1", "hello")
-	if op == "claim" || op == "withdraw" {
+	if op == "claim" || op == "await" || op == "withdraw" {
 		return dir, effectOf(t, s, "k1")
 	}
 	claim(t, s, effectOf(t, s, "k1"), f, "hello")
@@ -233,6 +240,7 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 }
 
 var killPoints = map[string][]string{
+	"await":       {"commit", "committed"},
 	"withdraw":    {"commit", "committed"},
 	"recover-now": {"commit", "committed"},
 	"accept":      {"accept.lookup", "accept.written", "commit", "committed"},
@@ -248,12 +256,21 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 		t.Skip("starts child processes")
 	}
 	kills := 0
-	for _, op := range []string{"accept", "claim", "proof", "resolve", "withdraw", "recover-now"} {
+	for _, op := range []string{"accept", "claim", "await", "proof", "resolve", "withdraw", "recover-now"} {
 		for _, point := range killPoints[op] {
 			dir, arg := killSetup(t, op)
 			runChild(t, dir, op, point, arg, 0)
 			kills++
 			s := must[*Store](t)(Open(ctx, childOptions(dir)))
+			if op == "await" {
+				recovered(t, s)
+				r := must[Receipt](t)(s.ReadReceipt(ctx, "k1"))
+				if (r.Reason == AwaitingAgent) != (point == "committed") || len(must[[]Work](t)(s.Select(ctx, 10))) != 0 {
+					t.Fatal(point, r.State, r.Reason)
+				}
+				s.Close()
+				continue
+			}
 			if op == "withdraw" || op == "recover-now" {
 				want := map[bool]string{true: "withdrawn", false: "queued"}[point == "committed"]
 				if got := effectState(t, s, "k1"); got != want {

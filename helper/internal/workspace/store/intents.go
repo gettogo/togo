@@ -160,6 +160,7 @@ func intentHash(principal string, in Intent) (string, error) {
 
 // payload is the frozen input of an effect. A second attempt reuses it as is.
 type payload struct {
+	Proof         string   `json:"proof,omitempty"`
 	Text          string   `json:"text,omitempty"`
 	ReplyTo       string   `json:"replyTo,omitempty"`
 	AttachmentIDs []string `json:"attachmentIds,omitempty"`
