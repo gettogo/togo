@@ -46,7 +46,7 @@ func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, ans
 	for _, st := range steps {
 		a, ok := requestFor(pending, st.q)
 		if !ok {
-			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is not waiting at the terminal"}, nil
+			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is not waiting at the terminal", Reason: harness.ReasonClosed}, nil
 		}
 		raw, ok := decisionFor(st.q, st.chosen, a)
 		if !ok {

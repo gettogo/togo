@@ -101,7 +101,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 		return Question{}, false
 	}
 	q := Question{First: it.Question.Questions[0].ID, Open: len(it.Question.Answered) == 0}
-	if was, ok := answeredHere.Load(s.id + "\x00" + target); ok && was == e.questionPrint(s, target) {
+	if e.answeredHere(s, target) {
 		q.Answered = true
 	}
 	if !q.Open {

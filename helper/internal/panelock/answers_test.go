@@ -61,3 +61,19 @@ func TestAnAnswerIsNotHeldBehindThePane(t *testing.T) {
 	typed()
 	release()
 }
+
+// A caller whose context never ends still stops waiting.
+func TestTheWaitForTheAnswerLockEndsByItself(t *testing.T) {
+	const id = "s_answerlock4"
+	old := AnswerWait
+	AnswerWait = 30 * time.Millisecond
+	defer func() { AnswerWait = old }()
+	_, release, err := AcquireAnswers(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, _, err := AcquireAnswers(context.Background(), id); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a wait with no deadline: %v, want ErrBusy", err)
+	}
+}

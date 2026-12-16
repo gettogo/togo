@@ -295,10 +295,10 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 	case harness.ResultFallback:
 		return store.AnswerNotSent, ""
 	}
-	switch res.Message {
-	case "The question was already answered":
+	switch res.Reason {
+	case harness.ReasonAnswered:
 		return store.AnswerElsewhere, ""
-	case "The question is no longer open":
+	case harness.ReasonClosed:
 		return store.AnswerNotSent, requestClosed
 	}
 	// A server that refused, or a call that timed out: it cannot be told.

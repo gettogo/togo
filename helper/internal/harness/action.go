@@ -69,7 +69,18 @@ type ActionResult struct {
 	// Acknowledged says, for an answer, that the agent's hook or server
 	// took this very answer. Never sent.
 	Acknowledged bool `json:"-"`
+	// Reason says, for an answer that failed, why in a word a caller can
+	// rely on whatever Message says. Never sent.
+	Reason string `json:"-"`
 }
+
+// Reasons an answer did not go out.
+const (
+	// ReasonAnswered: the question was already answered.
+	ReasonAnswered = "answered"
+	// ReasonClosed: the question is no longer open.
+	ReasonClosed = "closed"
+)
 
 // Send modes.
 const (

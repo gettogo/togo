@@ -47,6 +47,7 @@ func (s *sess) publishLocked(items []harness.Item, ops []harness.Op) {
 		if it.ID == "" || it.Kind == "" {
 			continue
 		}
+		s.answeredSeenLocked(it)
 		if !s.restoring && (it.Parent != "" || it.Kind == harness.KindAgent) {
 			s.agentAt = now
 		}

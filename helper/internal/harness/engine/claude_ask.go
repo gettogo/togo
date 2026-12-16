@@ -197,10 +197,10 @@ func (e *Engine) openQuestion(s *sess, target string) (*harness.QuestionBody, ha
 	it, ok := e.log.Get(s.id, target)
 	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
-		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open"}, nil
+		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
 	}
 	if len(it.Question.Answered) > 0 {
-		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered"}, nil
+		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered", Reason: harness.ReasonAnswered}, nil
 	}
 	return it.Question, harness.ActionResult{}, nil
 }

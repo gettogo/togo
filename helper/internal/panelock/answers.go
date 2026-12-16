@@ -3,6 +3,7 @@ package panelock
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // The answer lock lets one answer at a time reach a session, whichever way
@@ -18,6 +19,12 @@ type answersKey struct{ id string }
 
 var answerSlots sync.Map // id -> chan struct{}
 
+// AnswerWait is the longest a caller waits for the answer lock, whatever
+// its context allows: a request with no deadline (a reply from the Lock
+// Screen handed on by the engine) must not wait for ever behind an answer
+// that hangs. It covers a typed answer read back step by step.
+var AnswerWait = 30 * time.Second
+
 func answerSlot(id string) chan struct{} {
 	v, ok := answerSlots.Load(id)
 	if !ok {
@@ -26,8 +33,8 @@ func answerSlot(id string) chan struct{} {
 	return v.(chan struct{})
 }
 
-// AcquireAnswers takes the answer lock of session id for as long as ctx's
-// request waits, and returns a context that holds it: called again with
+// AcquireAnswers takes the answer lock of session id, waiting as long as
+// ctx's request waits and at most AnswerWait, and returns a context that holds it: called again with
 // that context it passes at once. ErrBusy means another answer kept it
 // until the request gave up; nothing was sent.
 func AcquireAnswers(ctx context.Context, id string) (context.Context, func(), error) {
@@ -35,9 +42,13 @@ func AcquireAnswers(ctx context.Context, id string) (context.Context, func(), er
 		return ctx, func() {}, nil
 	}
 	slot := answerSlot(id)
+	t := time.NewTimer(AnswerWait)
+	defer t.Stop()
 	select {
 	case slot <- struct{}{}:
 	case <-ctx.Done():
+		return ctx, func() {}, ErrBusy
+	case <-t.C:
 		return ctx, func() {}, ErrBusy
 	}
 	if ctx.Err() != nil {
