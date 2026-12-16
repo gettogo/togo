@@ -5,20 +5,23 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/tmux"
 )
 
+// shown is a screen as a plain and a styled capture read it.
+type shown struct{ plain, styled string }
+
 // askPane shows recorded screens of Claude Code 2.1.347's question
-// dialog: after the free-text row's digit, open, or the screen of after.
+// dialog, plain and styled: closed, then open after the row's digit, then
+// with the words after they are typed, then gone after Enter.
 type askPane struct {
-	mu     sync.Mutex
-	screen string
-	open   string // what the digit 3 shows
-	words  string // what the words show, when set
-	sent   [][]string
+	mu                 sync.Mutex
+	now, open, typedIn shown
+	sent               [][]string
 }
 
 func (p *askPane) ListSessions(context.Context) ([]tmux.SessionInfo, error) { return nil, nil }
@@ -26,7 +29,12 @@ func (p *askPane) PasteText(context.Context, string, string) error          { re
 func (p *askPane) CapturePane(context.Context, string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.screen, nil
+	return p.now.plain, nil
+}
+func (p *askPane) CapturePaneStyled(context.Context, string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.now.styled, nil
 }
 func (p *askPane) SendKeys(_ context.Context, _ string, _ bool, keys ...string) error {
 	p.mu.Lock()
@@ -34,66 +42,87 @@ func (p *askPane) SendKeys(_ context.Context, _ string, _ bool, keys ...string) 
 	p.sent = append(p.sent, keys)
 	switch {
 	case len(keys) == 1 && keys[0] == "3":
-		p.screen = p.open
+		p.now = p.open
 	case len(keys) == 1 && keys[0] == "Enter":
-		p.screen = "$ "
-	case p.words != "":
-		p.screen = p.words
+		p.now = shown{"$ ", "$ "}
+	default:
+		p.now = p.typedIn
 	}
 	return nil
 }
 
-func askScreen(t *testing.T, name string) string {
+func askFile(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "detect", "testdata", "claude", "ask", name+".txt"))
+	b, err := os.ReadFile(filepath.Join("..", "detect", "testdata", "claude", "ask", name))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(b)
 }
 
-// The free-text row's digit went out and the screen shows something else
-// than this question's row opened: the words are not typed.
-func TestWordsGoOnlyIntoTheQuestionsOwnOpenedRow(t *testing.T) {
+// askShown reads recorded screen name, its row's words replaced by words
+// when given: the desk recording holds "Type something else" typed.
+func askShown(t *testing.T, name, words string) shown {
+	s := shown{askFile(t, name+".txt"), askFile(t, name+".ansi")}
+	if words != "" {
+		s.plain = strings.Replace(s.plain, "3. Type something else", "3. "+words, 1)
+		s.styled = strings.Replace(s.styled, "Type something else", words, 1)
+	}
+	return s
+}
+
+func answerWords(t *testing.T, p *askPane, words string) error {
 	fastAsk(t)
-	b, err := os.ReadFile(filepath.Join("..", "detect", "testdata", "claude", "ask-single.txt"))
-	if err != nil {
+	st := New(Config{Tmux: p, Pub: &fakePub{}})
+	return st.AnswerAsk(context.Background(), sess, []AskAnswer{{Prompt: "Which color do you prefer?", Text: words}})
+}
+
+// As recorded: the digit opens the row, the words show in it exactly, and
+// only then Enter goes.
+func TestWordsGoIntoTheRecordedOpenRow(t *testing.T) {
+	p := &askPane{now: askShown(t, "ask2", ""), open: askShown(t, "ask2-3", ""), typedIn: askShown(t, "ask2-desk", "teal please")}
+	if err := answerWords(t, p, "teal please"); err != nil {
 		t.Fatal(err)
 	}
-	for _, screen := range []string{askScreen(t, "ask1"), string(b)} {
-		pane := &askPane{screen: screen, open: "$ "}
-		st := New(Config{Tmux: pane, Pub: &fakePub{}})
-		err := st.AnswerAsk(context.Background(), sess, []AskAnswer{{Prompt: "Which color do you prefer?", Text: "teal please"}})
-		if err == nil {
-			t.Fatal("answered")
-		}
-		for _, k := range pane.sent {
-			if len(k) == 1 && k[0] == "teal please" {
-				t.Fatalf("words typed into another screen: %q", pane.sent)
-			}
+	if len(p.sent) != 3 || p.sent[1][0] != "teal please" || p.sent[2][0] != "Enter" {
+		t.Fatalf("sent %q", p.sent)
+	}
+}
+
+// Anything but this question's own row, open and empty, after the digit,
+// and the words are not typed; anything but the row holding exactly the
+// words, on one row, and Enter does not go. Both stops are a doubt.
+func TestWordsGoOnlyIntoTheQuestionsOwnOpenedRow(t *testing.T) {
+	open, holding := askShown(t, "ask2-3", ""), askShown(t, "ask2-desk", "teal please")
+	for name, c := range map[string]struct {
+		open, typedIn shown
+		keys          int
+	}{
+		"another screen":                 {shown{"$ ", "$ "}, holding, 1},
+		"the desk's words, not dim":      {askShown(t, "ask2-desk", ""), holding, 1},
+		"words that only begin the same": {askShown(t, "ask2-desk", "Type something else entirely"), holding, 1},
+		"two spaces":                     {open, askShown(t, "ask2-desk", "teal  please"), 2},
+		"a row under them":               {open, shown{holding.plain + "\n       more", holding.styled + "\n       more"}, 2},
+		"another screen after":           {open, shown{"$ teal please", "$ teal please"}, 2},
+	} {
+		p := &askPane{now: askShown(t, "ask2", ""), open: c.open, typedIn: c.typedIn}
+		err := answerWords(t, p, "teal please")
+		var de *DoubtError
+		if !errors.As(err, &de) || len(p.sent) != c.keys {
+			t.Fatalf("%s: err %v, sent %q", name, err, p.sent)
 		}
 	}
 }
 
-// Claude Code 2.1.347 as recorded: the digit opens the row, the words
-// show in it, and only then Enter goes. An answer that stopped after a
-// key is a doubt.
-func TestWordsGoIntoTheRecordedOpenRow(t *testing.T) {
-	fastAsk(t)
-	pane := &askPane{screen: askScreen(t, "ask1"), open: askScreen(t, "ask1-3"), words: askScreen(t, "ask1-words")}
-	st := New(Config{Tmux: pane, Pub: &fakePub{}})
-	if err := st.AnswerAsk(context.Background(), sess, []AskAnswer{{Prompt: "Which color do you prefer?", Text: "teal please"}}); err != nil {
+// A dialog whose row was not recorded open, as Claude Code 2.1.319's,
+// gets no key at all.
+func TestWordsGoIntoNoUnrecordedRow(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "detect", "testdata", "claude", "ask-single.txt"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [][]string{{"3"}, {"teal please"}, {"Enter"}}; len(pane.sent) != 3 || pane.sent[1][0] != want[1][0] || pane.sent[2][0] != "Enter" {
-		t.Fatalf("sent %q", pane.sent)
-	}
-
-	pane = &askPane{screen: askScreen(t, "ask1"), open: "$ "}
-	st = New(Config{Tmux: pane, Pub: &fakePub{}})
-	err := st.AnswerAsk(context.Background(), sess, []AskAnswer{{Prompt: "Which color do you prefer?", Text: "teal please"}})
-	var de *DoubtError
-	if !errors.As(err, &de) {
-		t.Fatalf("err %v, want a doubt", err)
+	p := &askPane{now: shown{string(b), string(b)}, open: askShown(t, "ask2-3", "")}
+	if err := answerWords(t, p, "teal please"); err == nil || len(p.sent) != 0 {
+		t.Fatalf("err %v, sent %q", err, p.sent)
 	}
 }

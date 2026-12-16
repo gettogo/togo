@@ -181,32 +181,7 @@ func (d askDriver) answer(cur detect.Ask, a AskAnswer) error {
 		if cur.TypeN == 0 {
 			return &AskError{"This question takes no typed answer"}
 		}
-		if cur.TypeLabel != "Type something else" {
-			// Only Claude Code 2.1.347's row was recorded open for words
-			// (detect/testdata/claude/ask); another is not opened from
-			// away.
-			return &AskError{textNotRecorded}
-		}
-		// The words go only into this question's own row, seen open and
-		// selected and empty, and Enter only once it holds them.
-		mine := func(x detect.Ask) bool {
-			return !x.Review && x.Prompt == cur.Prompt && x.Typing && x.TypeN == cur.TypeN && sameAskChoices(x, cur)
-		}
-		if !cur.Typing {
-			if err := d.keys(false, strconv.Itoa(cur.TypeN)); err != nil {
-				return err
-			}
-		}
-		if _, ok := d.await(func(x detect.Ask) bool { return mine(x) && x.Typed == "" }); !ok {
-			return &AskError{"The text field did not open; finish in the terminal"}
-		}
-		if err := d.keys(true, a.Text); err != nil {
-			return err
-		}
-		if _, ok := d.await(func(x detect.Ask) bool { return mine(x) && normalise(x.Typed) == normalise(a.Text) }); !ok {
-			return &AskError{"The words did not show in the field; finish in the terminal"}
-		}
-		return d.moved(cur, "Enter")
+		return d.words(cur, a.Text)
 	}
 	if !a.Multi {
 		if len(a.Labels) != 1 {
@@ -266,6 +241,73 @@ func (d askDriver) gone(still func(detect.Ask) bool) error {
 		}
 		if time.Now().After(deadline) || d.ctx.Err() != nil {
 			return &AskError{"The dialog is still open; check the terminal"}
+		}
+		time.Sleep(askPoll)
+	}
+}
+
+// words types text into cur's own free-text row (field.go): opened from
+// closed, seen empty, then holding exactly the words, and Enter only then.
+func (d askDriver) words(cur detect.Ask, text string) error {
+	st, styled := d.s.cfg.Tmux.(styledTmux)
+	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
+	if err != nil || !styled || cur.Typing || cur.TypeLabel != claudePlaceholder {
+		// Already open, it may hold the desk's words; another dialog's row
+		// was not recorded open.
+		return &AskError{textNotRecorded}
+	}
+	if !typeable(text, "  ❯ "+strconv.Itoa(cur.TypeN)+". ", paneWidth(screen)) {
+		return &AskError{"These words would not fit on the row; type them in the terminal"}
+	}
+	mine := func(x detect.Ask) bool {
+		return !x.Review && x.Prompt == cur.Prompt && x.Typing && x.TypeN == cur.TypeN && sameAskChoices(x, cur)
+	}
+	if err := d.keys(false, strconv.Itoa(cur.TypeN)); err != nil {
+		return err
+	}
+	var open string
+	var row fieldRow
+	if !d.until(func() bool {
+		plain, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
+		x, ok := detect.ParseAsk(plain)
+		if err != nil || !ok || !mine(x) {
+			return false
+		}
+		r, ok := findRow(plain, cur.TypeN)
+		styledNow, err := st.CapturePaneStyled(d.ctx, d.target)
+		if !ok || err != nil || !emptyRow(styledNow, r) {
+			return false
+		}
+		open, row = plain, r
+		return true
+	}) {
+		return &AskError{"The text field did not open; finish in the terminal"}
+	}
+	if err := d.keys(true, text); err != nil {
+		return err
+	}
+	if !d.until(func() bool {
+		plain, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
+		if err != nil || !rowHolds(open, plain, row, text) {
+			return false
+		}
+		styledNow, err := st.CapturePaneStyled(d.ctx, d.target)
+		return err == nil && wordsRow(styledNow, row, text)
+	}) {
+		return &AskError{"The words did not show as typed in the field; finish in the terminal"}
+	}
+	return d.moved(cur, "Enter")
+}
+
+// until polls ok until it holds or the wait ends.
+func (d askDriver) until(ok func() bool) bool {
+	deadline := time.Now().Add(askWait)
+	for {
+		if ok() {
+			return true
+		}
+		if time.Now().After(deadline) || d.ctx.Err() != nil {
+			return false
 		}
 		time.Sleep(askPoll)
 	}
