@@ -171,3 +171,15 @@ func TestClaudeCommandNeverTakesAnotherCommand(t *testing.T) {
 		t.Fatalf("only %d screens accepted: the test proves little", accepted)
 	}
 }
+
+// A "don't ask again" option that wraps over five lines in a pane of 40
+// columns is still read as one option.
+func TestALongWrappedOptionInANarrowPane(t *testing.T) {
+	for _, name := range []string{"y30", "y31", "y32", "y33"} {
+		p, ok := Detect(recordedWrapped(t)[name][0])
+		if !ok || len(p.Options) != 4 || !strings.HasPrefix(p.Options[1].Label, "Yes, and don't ask again for touch b * and touch") ||
+			p.Options[3].Label != "No" {
+			t.Fatalf("%s: %v %+v", name, ok, p.Options)
+		}
+	}
+}
