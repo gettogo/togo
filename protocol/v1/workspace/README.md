@@ -61,3 +61,9 @@ Ignore an already applied revision. Otherwise append only at the expected revisi
 Decode each entry independently. On an unknown kind or damaged record, keep a local unreadable placeholder with every recoverable identity field, log only the index and persist the batch cursor with the good siblings. Replace the old value with the placeholder. An unreadable request disables all matching answers and never counts as answered. If identity cannot be recovered, disable affected decisions for the scope until refreshed. A corrupt envelope or broken cursor chain still requires stream recovery.
 
 Fixture 21 covers all twelve harness kinds. Fixtures 22 and 23 exercise a two-byte character and full-record recovery. The deliberately malformed input in `receive/mixed.json` is a receiver test, excluded from valid producer examples.
+
+### Message delivery
+
+- A slash or shell command can leave no transcript entry. After a successful terminal submission, return a final `settled` receipt with `reason: sent_only` and the message ID (fixture 31). Enter alone cannot prove agent intake. A retry reads the receipt without typing again. A crash before recording the result leaves the claim uncertain.
+- Restore an unclaimed queue only with the same live agent, conversation, generation and continuous ownership of input. Returning input to version 1 after storage loss retires that ownership. On recovery withdraw the unclaimed messages visibly. Keep an unproven claim uncertain.
+- Stop targets a specific run. No queued send depends on that run. Leave the queue in order for the next safe opportunity. A replay or a late Stop for an ended run cannot interrupt its successor.

@@ -308,10 +308,10 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 				return invalid("terminal result without a terminal claim")
 			}
 			if outcome == TerminalSent {
-				if _, err := tx.exec(`UPDATE effect SET state='applied',hold='',blocking='',rev=rev+1 WHERE id=?`, e.ID); err != nil {
+				if _, err := tx.exec(`UPDATE effect SET state='settled',hold='',blocking='',rev=rev+1 WHERE id=?`, e.ID); err != nil {
 					return err
 				}
-				if err := tx.setCommand(e.Command, stateApplied, "sent"); err != nil {
+				if err := tx.setCommand(e.Command, stateSettled, "sent_only"); err != nil {
 					return err
 				}
 				return tx.setMessageState(e.Message, "complete", e.Command)

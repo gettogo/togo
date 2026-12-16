@@ -237,7 +237,7 @@
         "kind": {"const": "receipt"},
         "id": {"type": "string", "minLength": 1},
         "rev": {"type": "string", "minLength": 1},
-        "state": {"enum": ["accepted", "applied", "refused", "withdrawn", "uncertain"]},
+        "state": {"enum": ["accepted", "applied", "refused", "withdrawn", "uncertain", "settled"]},
         "conversationId": {"type": "string", "minLength": 1},
         "generation": {"type": "string", "minLength": 1},
         "reason": {"type": "string", "minLength": 1},
@@ -268,6 +268,17 @@
         {
           "if": {"properties": {"state": {"enum": ["refused", "uncertain"]}}, "required": ["state"]},
           "then": {"properties": {"reason": true}, "required": ["reason"]}
+        },
+        {
+          "if": {"properties": {"state": {"const": "settled"}}, "required": ["state"]},
+          "then": {"properties": {"reason": {"enum": ["closed_as_sent", "closed_otherwise", "closed_unknown", "sent_only"]}}, "required": ["reason"]}
+        },
+        {
+          "if": {"properties": {"reason": {"const": "sent_only"}}, "required": ["reason"]},
+          "then": {
+            "properties": {"state": {"const": "settled"}, "messageId": true, "requestId": false},
+            "required": ["messageId"]
+          }
         },
         {
           "if": {"properties": {"holdReason": {"const": "request_pending"}}, "required": ["holdReason"]},

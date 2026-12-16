@@ -212,7 +212,7 @@ func consistent(t *testing.T, s *Store) {
 	}
 	defer rows.Close()
 	want := map[string][]string{"queued": {"accepted"}, "applied": {"applied"}, "uncertain": {"uncertain"},
-		"withdrawn": {"withdrawn"}, "claimed": nil}
+		"withdrawn": {"withdrawn"}, "settled": {"settled"}, "claimed": nil}
 	for rows.Next() {
 		var id, receipt, effect string
 		rows.Scan(&id, &receipt, &effect)
@@ -308,7 +308,11 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 				recovered(t, s)
 				want := "uncertain"
 				if point == "committed" {
-					want = map[string]string{"terminal-sent": "applied", "terminal-failed": "withdrawn"}[op]
+					want = map[string]string{"terminal-sent": "settled", "terminal-failed": "withdrawn"}[op]
+				}
+				r := must[Receipt](t)(s.ReadReceipt(ctx, "k1"))
+				if r.State != want || (r.Reason == "sent_only") != (want == "settled") || len(must[[]Work](t)(s.Select(ctx, 10))) != 0 {
+					t.Fatal(op, point, r)
 				}
 				if got := effectState(t, s, "k1"); got != want {
 					t.Fatal(op, point, got, want)

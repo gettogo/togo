@@ -167,7 +167,7 @@ public struct WorkspaceAssignment: Codable, Sendable {
 public struct WorkspaceReceipt: Codable, Sendable {
     public enum State: String, Codable, Sendable {
         case accepted, applied, refused, withdrawn, uncertain
-        /// The request closed without an acknowledgement of this command.
+        /// The command ended without proof that the agent accepted it.
         case settled
     }
     public let state: State
@@ -180,7 +180,9 @@ public struct WorkspaceReceipt: Codable, Sendable {
                   let supersededBy, !supersededBy.isEmpty, conversationId?.isEmpty == false,
                   supersededBy != conversationId else { return false }
         }
-        if state == .settled, !["closed_as_sent", "closed_otherwise", "closed_unknown"].contains(reason ?? "") {
+        if reason == "sent_only" {
+            guard state == .settled, messageId?.isEmpty == false, requestId == nil else { return false }
+        } else if state == .settled, !["closed_as_sent", "closed_otherwise", "closed_unknown"].contains(reason ?? "") {
             return false
         }
         if state == .uncertain || state == .refused, reason?.isEmpty != false { return false }

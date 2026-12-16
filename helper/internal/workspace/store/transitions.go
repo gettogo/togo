@@ -29,6 +29,7 @@ const (
 	stateQueued    = "queued"
 	stateClaimed   = "claimed"
 	stateApplied   = "applied"
+	stateSettled   = "settled"
 	stateUncertain = "uncertain"
 	stateWithdrawn = "withdrawn"
 	stateAccepted  = "accepted"

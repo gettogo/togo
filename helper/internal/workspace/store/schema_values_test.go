@@ -43,7 +43,7 @@ func schemaEnums(t *testing.T) map[string][]string {
 // writable lists every value this package can put in an enumerated field,
 // either its own constants or the sets it accepts from sources.
 var writable = map[string][]string{
-	"Receipt.state":             {stateAccepted, stateApplied, stateUncertain, stateWithdrawn, stateRefused},
+	"Receipt.state":             {stateAccepted, stateApplied, stateUncertain, stateWithdrawn, stateRefused, stateSettled},
 	"Receipt.holdReason":        {reasonRequestPending, reasonBusy},
 	"Receipt.resolution":        {"arrived", "send_again"},
 	"Request.state":             requestStates,

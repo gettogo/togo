@@ -172,7 +172,11 @@ func TestTerminalHeadReturnsToPiProof(t *testing.T) {
 	}
 	for _, id := range []string{"first", "slash", "shell", "last"} {
 		rec, err := r.db.ReadReceipt(ctx, id)
-		if err != nil || rec.State != "applied" || (rec.Reason == "sent") != (id == "slash" || id == "shell") {
+		want := "applied"
+		if id == "slash" || id == "shell" {
+			want = "settled"
+		}
+		if err != nil || rec.State != want || (rec.Reason == "sent_only") != (want == "settled") {
 			t.Fatal(id, rec.State, rec.Reason, err)
 		}
 	}
