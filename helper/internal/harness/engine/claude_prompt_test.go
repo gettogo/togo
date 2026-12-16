@@ -27,7 +27,7 @@ func TestClaudeEditor(t *testing.T) {
 		}
 	}
 	const rule = "────────────────────\n"
-	for _, body := range []string{"", "Try again", "try the edit again", "a ", "one\n  two", "[Pasted text #1]"} {
+	for _, body := range []string{"", "Try again", "try the edit again", "a ", "a ❯\u00a0b", "one\n  two", "[Pasted text #1]"} {
 		got, ok := claudeEditor(rule + "❯ " + body + "\x1b[7m \x1b[0m\n" + rule)
 		if !ok || got != strings.ReplaceAll(body, "\n  ", "\n") {
 			t.Errorf("%q: %q %t", body, got, ok)
@@ -41,9 +41,9 @@ func TestClaudeDraftMatches(t *testing.T) {
 		body string
 		ok   bool
 	}{
-		{text, true}, {"one \ntwo\nthr\nee", true}, {"one twothree", false}, {"one two\nthree ", false}, {"", false}, {"[Pasted text #1]", true}, {"[Pasted text #1]edited", false},
+		{text, true}, {"one \ntwo\nthr\nee", true}, {"one twothree", false}, {"one two\nthree ", false}, {"", false}, {"[Pasted text #1]", false}, {"[Pasted text #1]edited", false},
 	} {
-		if claudeDraftMatches(tc.body, text) != tc.ok {
+		if _, ok := pasteMatches("claude", tc.body, text); ok != tc.ok {
 			t.Errorf("unexpected match for %q", tc.body)
 		}
 	}

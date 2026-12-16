@@ -268,8 +268,8 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 		at = m.At.UnixMilli()
 	}
 	var id string
-	var firstProjection bool
-	err = tx.row(`SELECT id, command <> '' AND item = '' FROM message WHERE conversation = ? AND source_key = ?`, conversation, m.Key).Scan(&id, &firstProjection)
+	var firstProjection, fromPhone bool
+	err = tx.row(`SELECT id, command <> '' AND item = '', command <> '' FROM message WHERE conversation = ? AND source_key = ?`, conversation, m.Key).Scan(&id, &firstProjection, &fromPhone)
 	if err == sql.ErrNoRows && m.Author == "user" && m.Item != nil && m.Item.User != nil && m.Item.ID != "" && m.Item.ID != m.Key {
 		// The terminal mapper can arrive before the proof reader. Reuse
 		// the actual phone item, without settling the command or matching
@@ -282,7 +282,7 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 			return linkErr
 		}
 		if n == 1 {
-			id, err, firstProjection = m.Item.ID, nil, true
+			id, err, firstProjection, fromPhone = m.Item.ID, nil, true, true
 			step("projection.linked")
 		}
 	}
@@ -293,6 +293,12 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 	}
 	if err != nil {
 		return err
+	}
+	if fromPhone && m.Author == "user" {
+		item, err = tx.phoneSpelling(id, item)
+		if err != nil {
+			return err
+		}
 	}
 	// The command reserved a row when queued. Only its first transcript
 	// item knows the actual order, whether proof or the mapper came first.

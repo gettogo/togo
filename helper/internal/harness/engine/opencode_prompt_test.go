@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestOpenCodeEditor(t *testing.T) {
 	const foot = "┃\n┃  Build · Stub Local\n╹▀▀▀▀▀▀▀\n"
@@ -32,7 +35,7 @@ func TestOnlyRemoveOpenCodeSeparatorOnAnIsolatedPasteBadge(t *testing.T) {
 		row, text string
 		want      bool
 	}{
-		{badge, "long paste", true},
+		{badge, strings.Repeat("a", 151), true}, {badge, "long paste", false},
 		{"[Pasted ~3 lines]", "one\ntwo\nthree", true},
 		{badge, badge, false},
 		{badge, "two\nlines", false},
@@ -41,7 +44,9 @@ func TestOnlyRemoveOpenCodeSeparatorOnAnIsolatedPasteBadge(t *testing.T) {
 		{"draft", "paste", false},
 	} {
 		screen := "┃  " + badge + "\n\n┃\n┃  " + tc.row + "\n┃\n┃  Build · Stub Local\n╹▀▀▀▀"
-		if openCodeSeparator(screen, tc.text) != tc.want {
+		_, _, _, body, _ := openCodeInput(screen)
+		proof, ok := pasteMatches("opencode2", body, tc.text)
+		if (ok && proof.separator) != tc.want {
 			t.Errorf("row %q paste %q: want separator %v", tc.row, tc.text, tc.want)
 		}
 	}

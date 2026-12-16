@@ -143,7 +143,7 @@ func (t *PromptTarget) Handback() {
 }
 
 func (s *sess) emptyAfterHandback(ctx context.Context, selected dispatchToken) bool {
-	if !s.promptLine(ctx, "") {
+	if !s.promptEmpty(ctx) {
 		return false
 	}
 	targets.Lock()

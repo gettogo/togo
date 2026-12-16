@@ -371,8 +371,8 @@ func TestFailedBeforeEnterWithdrawsWithoutRetryingThePaste(t *testing.T) {
 			want := ""
 			if extra != "" {
 				want = "mine" + extra
-			} else if !slices.Equal(r.Term.KeysSent(), []string{"C--"}) {
-				t.Fatal("expected Pi undo", r.Term.KeysSent())
+			} else if !slices.Equal(r.Term.KeysSent(), []string{"C-u"}) {
+				t.Fatal("expected Pi line clear", r.Term.KeysSent())
 			}
 			if len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 1 || r.Term.Line() != want {
 				t.Fatal(mode, r.Term.Line(), r.Term.Log())

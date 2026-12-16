@@ -185,6 +185,8 @@ and one more`
 	if !slices.Equal(got, want) {
 		t.Fatalf("history has %d prompts, want %d in order", len(got), len(want))
 	}
+	// Pi trims the final space. The workspace above keeps it.
+	want[2] = strings.TrimSpace(long)
 	if n := checkPiFile(t, want); n != 1 {
 		t.Fatalf("Pi recorded %d interrupts, want only the original Stop", n)
 	}
