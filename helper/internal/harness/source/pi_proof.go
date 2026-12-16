@@ -13,29 +13,31 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 )
 
-// ErrPiPending means the agent has not yet written the end of this turn.
+// ErrPromptPending means the agent has not yet written the end of this turn.
 // Elapsed time alone never establishes a failed delivery.
-var ErrPiPending = errors.New("waiting for Pi's record")
+var ErrPromptPending = errors.New("waiting for the agent record")
 
-// PiAnchor travels with the durable claim. It contains no local path.
-type PiAnchor struct {
+// PromptAnchor travels with the durable claim. It contains no local path.
+type PromptAnchor struct {
 	End
 	Prefix [32]byte
 }
 
-func AnchorPi(env harness.Env, path string, end End) (PiAnchor, error) {
-	a := PiAnchor{End: end}
+type PiAnchor = PromptAnchor
+
+func AnchorPi(env harness.Env, path string, end End) (PromptAnchor, error) {
+	a := PromptAnchor{End: end}
 	if !end.MissingAt.IsZero() {
 		return a, nil
 	}
 	f, st, err := openPi(env, path, end)
 	if err != nil {
-		return PiAnchor{}, err
+		return PromptAnchor{}, err
 	}
 	defer f.Close()
 	sum, err := prefixHash(f, end.Size)
 	if err != nil || !unchanged(f.Name(), st) {
-		return PiAnchor{}, ErrNoEnd
+		return PromptAnchor{}, ErrNoEnd
 	}
 	a.Prefix = sum
 	return a, nil
@@ -64,28 +66,28 @@ func openPi(env harness.Env, path string, end End) (*os.File, os.FileInfo, error
 	return f, st, nil
 }
 
-type PiIntake struct {
+type PromptIntake struct {
 	ID, Native string
 	Position   int64
 }
 
-func (a PiAnchor) Intake(env harness.Env, path string, end End, text string) (PiIntake, error) {
+func (a PromptAnchor) Intake(env harness.Env, path string, end End, text string) (PromptIntake, error) {
 	if end.Feed != a.Feed || end.Size < a.Size || a.Size < 0 || text == "" {
-		return PiIntake{}, ErrNoEnd
+		return PromptIntake{}, ErrNoEnd
 	}
 	if a.MissingAt.IsZero() {
 		if end.Identity != a.Identity || end.Conversation != a.Conversation || end.FileKey != a.FileKey {
-			return PiIntake{}, ErrNoEnd
+			return PromptIntake{}, ErrNoEnd
 		}
 	} else if !end.Born.After(a.MissingAt) || (a.FileKey != "" && end.FileKey != a.FileKey) {
-		return PiIntake{}, ErrNoEnd
+		return PromptIntake{}, ErrNoEnd
 	}
 	if end.Size == a.Size || end.Size != end.Position {
-		return PiIntake{}, ErrPiPending
+		return PromptIntake{}, ErrPromptPending
 	}
 	f, st, err := openPi(env, path, end)
 	if err != nil {
-		return PiIntake{}, err
+		return PromptIntake{}, err
 	}
 	defer f.Close()
 	// Scan only the header and new records. Even a very long history costs
@@ -97,15 +99,15 @@ func (a PiAnchor) Intake(env harness.Env, path string, end End, text string) (Pi
 		Version       int
 	}
 	if err != nil || json.Unmarshal(line, &h) != nil || h.Type != "session" || h.ID == "" || h.Version != 3 || h.Cwd != env.Cwd || end.Conversation != "" && end.Conversation != h.ID {
-		return PiIntake{}, ErrNoEnd
+		return PromptIntake{}, ErrNoEnd
 	}
 	at := max(int64(len(line)), a.Size)
 	if at > end.Size {
-		return PiIntake{}, ErrNoEnd
+		return PromptIntake{}, ErrNoEnd
 	}
 	scan := bufio.NewScanner(io.NewSectionReader(f, at, end.Size-at))
 	scan.Buffer(nil, MaxFileRead)
-	found := PiIntake{Native: h.ID}
+	found := PromptIntake{Native: h.ID}
 	partial := a.Position < a.Size
 	for scan.Scan() {
 		raw := scan.Bytes()
@@ -123,46 +125,46 @@ func (a PiAnchor) Intake(env harness.Env, path string, end End, text string) (Pi
 			}
 		}
 		if !utf8.Valid(raw) || json.Unmarshal(raw, &e) != nil || e.Type == "" || e.ID == "" || e.Type == "session" {
-			return PiIntake{}, ErrNoEnd
+			return PromptIntake{}, ErrNoEnd
 		}
 		if e.Type != "message" {
 			continue
 		}
 		switch e.Message.Role {
 		case "":
-			return PiIntake{}, ErrNoEnd
+			return PromptIntake{}, ErrNoEnd
 		case "user":
 			if found.ID != "" || !exactPiText(e.Message.Content, text) {
-				return PiIntake{}, ErrNoEnd
+				return PromptIntake{}, ErrNoEnd
 			}
 			found.ID, found.Position = e.ID, at
 		case "assistant":
 			if found.ID == "" && e.Message.StopReason != "" && e.Message.StopReason != "toolUse" {
-				return PiIntake{}, ErrNoEnd
+				return PromptIntake{}, ErrNoEnd
 			}
 		}
 	}
 	if scan.Err() != nil || at != end.Size {
-		return PiIntake{}, ErrNoEnd
+		return PromptIntake{}, ErrNoEnd
 	}
 	if a.Size > 0 {
 		sum, err := prefixHash(f, a.Size)
 		if err != nil || sum != a.Prefix {
-			return PiIntake{}, ErrNoEnd
+			return PromptIntake{}, ErrNoEnd
 		}
 		if found.ID != "" && oldPiID(f, a.Size, found.ID) {
-			return PiIntake{}, ErrNoEnd
+			return PromptIntake{}, ErrNoEnd
 		}
 	}
 	now, err := os.Stat(f.Name())
 	if err != nil || !os.SameFile(st, now) {
-		return PiIntake{}, ErrNoEnd
+		return PromptIntake{}, ErrNoEnd
 	}
 	if st.Size() != end.Size || now.Size() != end.Size || !now.ModTime().Equal(st.ModTime()) {
-		return PiIntake{}, ErrPiPending
+		return PromptIntake{}, ErrPromptPending
 	}
 	if found.ID == "" {
-		return PiIntake{}, ErrPiPending
+		return PromptIntake{}, ErrPromptPending
 	}
 	return found, nil
 }

@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
@@ -12,14 +13,16 @@ import (
 
 // Ready is a hint. Only a fresh Bind can authorize a write.
 type Ready = terminal.Ready
+type Writer = terminal.Writer
 
 type Roster interface {
 	Online() []Ready
-	PiWriter(Ready) func()
+	Writer(Ready, *Writer) func()
 	Changed() <-chan struct{}
 }
 
 type Service struct {
+	viewers atomic.Int32
 	changed chan struct{}
 	boot    time.Time
 	ctx     context.Context
@@ -53,6 +56,19 @@ func Start(parent context.Context, db *store.Store, e *engine.Engine, binder Bin
 	return s
 }
 
+// WorkspaceOpened counts only connections that actually opened the
+// workspace. A legacy connection or a hello alone does not watch offers.
+func (s *Service) WorkspaceOpened(done <-chan struct{}) {
+	s.viewers.Add(1)
+	go func() {
+		select {
+		case <-done:
+		case <-s.ctx.Done():
+		}
+		s.viewers.Add(-1)
+	}()
+}
+
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.stopped = true
@@ -82,7 +98,7 @@ func (s *Service) run() {
 func (s *Service) reconcile(rows []Ready) {
 	wanted := make(map[string]Ready)
 	for _, r := range rows {
-		if r.Agent == "pi" && r.ConversationID != "" && r.Generation != "" && r.SessionID != "" {
+		if RequiresWriter(r.Agent) && r.ConversationID != "" && r.Generation != "" && r.SessionID != "" {
 			wanted[r.ConversationID] = r
 		}
 	}
@@ -112,7 +128,9 @@ func (s *Service) reconcile(rows []Ready) {
 func (s *Service) serve(ctx context.Context, x *entry) {
 	defer s.wg.Done()
 	defer x.cancel()
+	delay := time.Second
 	for ctx.Err() == nil {
+		changed := s.roster.Changed()
 		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 		l, err := Attach(probe, true, s.engine, s.db, s.bind, x.ConversationID)
 		cancel()
@@ -127,9 +145,8 @@ func (s *Service) serve(ctx context.Context, x *entry) {
 			}
 			s.mu.Unlock()
 			if keep {
-				release := s.roster.PiWriter(x.Ready)
-				_ = l.Run(ctx)
-				release()
+				_ = l.run(ctx, s, x.Ready)
+				delay = time.Second
 				s.mu.Lock()
 				x.lane = nil
 				s.mu.Unlock()
@@ -140,7 +157,10 @@ func (s *Service) serve(ctx context.Context, x *entry) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Second):
+		case <-changed:
+			delay = time.Second
+		case <-time.After(delay):
+			delay = min(delay*2, 8*time.Second)
 		}
 	}
 }
@@ -197,6 +217,7 @@ func (s *Service) write(l *Lane, p *projection, now bool) {
 		defer cancel()
 		_, err := l.deliver(ctx, p)
 		if err != nil && now {
+			l.recheck.Store(true)
 			finish, done := context.WithTimeout(context.Background(), 3*time.Second)
 			defer done()
 			_, _ = l.withdraw(finish, p)

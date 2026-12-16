@@ -13,7 +13,7 @@ import (
 const (
 	notReady     = "Messages cannot be sent from here yet."
 	notSupported = "This action is not available in the workspace yet."
-	busy         = "Pi is busy. Wait for it to finish or queue the prompt."
+	busy         = "The agent is busy. Wait for it to finish or queue the prompt."
 )
 
 // Command returns the first committed receipt. Further transitions belong
@@ -41,9 +41,9 @@ func (s *Service) Command(ctx context.Context, principal, id string, in store.In
 
 func checkText(text string, attachments []string) string {
 	if len(attachments) > 0 {
-		return "Pi accepts text only here. Remove the attachments first."
+		return "The workspace accepts text only here. Remove the attachments first."
 	}
-	if !engine.PiInput(text) {
+	if !engine.PromptInput(text) {
 		return "Enter a prompt without control characters."
 	}
 	return ""
@@ -65,11 +65,17 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		l.mu.Lock()
 		n := len(l.items)
 		l.mu.Unlock()
+		var block string
+		if ok && mode == "now" && n == 0 && b.idle() {
+			block = l.editorBlock(ctx)
+		}
 		switch {
 		case !ok:
 			gate.Refuse = notReady
 		case mode != "" && l.held(ctx):
 			gate.Refuse = ErrUncertain.Error()
+		case block != "":
+			gate.Refuse = block
 		case n >= engine.MaxQueued:
 			gate.Refuse = "The prompt queue is full."
 		default:
@@ -82,7 +88,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 					return busy
 				}
 				if m == "queue" && !b.Actions["queue"].Available {
-					return "Pi cannot queue this prompt."
+					return "The agent cannot queue this prompt."
 				}
 				return checkText(text, attachments)
 			}
@@ -96,6 +102,9 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		return r, err
 	}
 	if w.EffectID == "" {
+		if l != nil && mode == "now" && r.State == "refused" {
+			l.recheck.Store(true)
+		}
 		return r, nil
 	}
 	now := w.Mode == "now"

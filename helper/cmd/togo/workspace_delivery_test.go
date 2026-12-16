@@ -312,3 +312,64 @@ func testWorkspacePiFirstPrompt(t *testing.T, first string) {
 	}
 	checkPiFile(t, []string{"hold"})
 }
+
+// A draft at the desk blocks only Send. The queued prompt and the draft
+// both survive the helper, and clearing the line releases the queue.
+func TestWorkspacePiDraftAcrossRestart(t *testing.T) {
+	home := piHome(t)
+	start := func() *wsClient {
+		runWorkspaceDaemon(t, home, true)
+		awaitWorkspace(t, home)
+		return dialWorkspace(t, home)
+	}
+	w := start()
+	var sess struct{ ID string }
+	w.must("session.create", wire.SessionCreateParams{Agent: "pi", Cwd: os.Getenv("HOME"), Muted: true}, &sess)
+	c, _ := piChat(w, false)
+	keys := func(key string) {
+		t.Helper()
+		if err := exec.Command("tmux", "-L", os.Getenv("TOGO_TMUX_LABEL"), "send-keys", "-t", "="+sess.ID+":", key).Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actions := func(want ...string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			var page workspace.Page
+			w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot"}, &page)
+			for _, item := range page.Items {
+				if chat, ok := item.(*workspace.Conversation); ok && chat.ID == c.ID && chat.Generation == c.Generation && slices.Equal(chat.Actions, want) {
+					return
+				}
+			}
+		}
+		t.Fatal("missing actions", want)
+	}
+	send := func(id, mode string) workspace.Receipt {
+		return commandPi(w, workspace.Command{Op: "send", CommandID: id, ConversationID: c.ID, Generation: c.Generation, Mode: mode, Content: &workspace.Content{Text: id}})
+	}
+	keys("draft")
+	actions("queue")
+	if r := send("later", "queue"); r.State != "accepted" {
+		t.Fatal(r.State, r.Reason)
+	}
+	if err := syscall.Kill(daemonPID(t, home), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	waitDaemonGone(t, home)
+	w = start()
+	actions("queue")
+	if r := send("blocked", "now"); r.State != "refused" || r.Reason != "There is unsent text in the terminal." {
+		t.Fatal(r.State, r.Reason)
+	}
+	waitPiReceipt(w, "later", "accepted")
+	screen, err := exec.Command("tmux", "-L", os.Getenv("TOGO_TMUX_LABEL"), "capture-pane", "-p", "-t", "="+sess.ID+":").Output()
+	if err != nil || !bytes.Contains(screen, []byte("draft")) {
+		t.Fatal("the draft did not survive the restart")
+	}
+	checkPiFile(t, []string{"desk"})
+	keys("C-u")
+	waitPiReceipt(w, "later", "applied")
+	actions("queue", "send")
+	checkPiFile(t, []string{"desk", "later"})
+}
