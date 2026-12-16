@@ -252,20 +252,10 @@ func (t *Terminal) hold(ctx context.Context, host string, s *sessionState, p eng
 	}
 }
 
-// place gives an unplaced chat a conversation of its own. The first
-// conversation is shown no longer, so it goes offline, which also lets
-// the store merge the two if the chat turns out to be it.
+// place gives an unplaced chat a conversation of its own. The one the
+// session was recorded on goes offline (leave), which also lets the store
+// merge the two if the chat turns out to be it.
 func (t *Terminal) place(ctx context.Context, host string, s *sessionState, gen uint64) *conv {
-	base := ConversationID(host, s.id, "")
-	b := t.convs[base]
-	if b == nil {
-		b = newConv(base, s.id, "", t.feed)
-		b.created = true
-		t.convs[base] = b
-	}
-	if b.availability != "offline" {
-		b.availability, b.dirty = "offline", true
-	}
 	s.namedFirst = true
 	c := t.moveTo(ctx, host, s, "", false, gen)
 	t.release(s, c)
@@ -316,8 +306,45 @@ func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, nat
 	return t.show(ctx, s, id, native, named, gen)
 }
 
+// leave takes offline what the store still has online in the session from
+// before this process, except the conversation shown now: the switch away
+// from it was never seen. It runs until the store could be asked once.
+func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
+	if s.left {
+		return
+	}
+	rd, ok := t.store().(interface {
+		OnlineOf(ctx context.Context, session string) ([]string, error)
+	})
+	if !ok {
+		return
+	}
+	ids, err := rd.OnlineOf(ctx, s.id)
+	if err != nil {
+		return
+	}
+	s.left = true
+	for _, id := range ids {
+		if id == shown {
+			continue
+		}
+		c := t.convs[id]
+		if c == nil {
+			c = newConv(id, s.id, "", t.feed)
+			c.created = true
+			t.convs[id] = c
+		}
+		// One taken up in another terminal meanwhile is that session's.
+		if c.session == s.id {
+			c.closeOpen()
+			c.availability, c.dirty = "offline", true
+		}
+	}
+}
+
 // show makes id the conversation the session's terminal shows.
 func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string, named bool, gen uint64) *conv {
+	t.leave(ctx, s, id)
 	s.gen = gen
 	if c := t.convs[id]; s.current == id && c != nil {
 		// The conversation it showed unnamed took its name in place, also
