@@ -148,12 +148,19 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 			}
 			read = false
 		}
+		if len(evs) > 0 {
+			t.announce()
+		}
 		c := t.next()
 		if c == nil {
 			return t.wait
 		}
 		if err := t.write(ctx, st, host, c); err != nil {
 			return t.opt.Retry
+		}
+		if c.idle() {
+			// Caught up: its binding may be ready now.
+			t.announce()
 		}
 		// Bind is answered between readings, never after a whole import.
 		select {
