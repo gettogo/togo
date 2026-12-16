@@ -314,25 +314,27 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 		return
 	}
 	rd, ok := t.store().(interface {
-		OnlineOf(ctx context.Context, session string) ([]string, error)
+		OnlineOf(ctx context.Context, session string) ([]store.Online, error)
 	})
 	if !ok {
 		return
 	}
-	ids, err := rd.OnlineOf(ctx, s.id)
+	online, err := rd.OnlineOf(ctx, s.id)
 	if err != nil {
 		return
 	}
 	s.left = true
-	for _, id := range ids {
-		if id == shown {
+	for _, o := range online {
+		if o.ID == shown {
 			continue
 		}
-		c := t.convs[id]
+		c := t.convs[o.ID]
 		if c == nil {
-			c = newConv(id, s.id, "", t.feed)
-			c.created = true
-			t.convs[id] = c
+			// With its agent and name, another terminal that resumes it in
+			// the same moment takes up this one, before the store is told.
+			c = newConv(o.ID, s.id, o.Native, t.feed)
+			c.agent, c.created, c.nameSent = o.Agent, true, true
+			t.convs[o.ID] = c
 		}
 		// One taken up in another terminal meanwhile is that session's.
 		if c.session == s.id {
