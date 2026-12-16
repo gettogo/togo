@@ -111,3 +111,46 @@ func TestAnAnswerIsOnlyForTheWholeFormShown(t *testing.T) {
 		})
 	}
 }
+
+// lastLook is the engine whose question reads open once after the claim
+// and closed from then on; it remembers what its last read said.
+type lastLook struct {
+	seqAgent
+	lastOpen bool
+	calledOn []bool
+}
+
+func (a *lastLook) QuestionAt(ctx context.Context, session, target string) (engine.Question, bool) {
+	q, ok := a.seqAgent.QuestionAt(ctx, session, target)
+	a.mu.Lock()
+	a.lastOpen = ok && q.Open && !q.Answered
+	a.mu.Unlock()
+	return q, ok
+}
+
+// The call goes only right after a read that found the question open: a
+// read that found it closed is never followed by the call.
+func TestTheCallFollowsOnlyAReadThatFoundTheQuestionOpen(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	seen := askedWhen(asShown(engine.Question{First: "0", Open: true, Print: "seen"}), askedAt)
+	closed := seen
+	closed.Open, closed.Answered = false, true
+	agent := &lastLook{seqAgent: seqAgent{fakeAgent: r.agent, reads: []engine.Question{seen}}}
+	r.svc.beforeCall = func() {
+		agent.mu.Lock()
+		agent.reads, agent.n = []engine.Question{seen, closed}, 0
+		agent.mu.Unlock()
+	}
+	r.agent.act = func() {
+		agent.mu.Lock()
+		agent.calledOn = append(agent.calledOn, agent.lastOpen)
+		agent.mu.Unlock()
+	}
+	r.svc.SetAnswers(r.apr, agent)
+	r.answer(t, "k3", "once")
+	for _, open := range agent.calledOn {
+		if !open {
+			t.Fatal("the call followed a read that found the question closed")
+		}
+	}
+}
