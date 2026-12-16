@@ -14,6 +14,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
+	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
@@ -95,6 +96,9 @@ func (e *Engine) Act(ctx context.Context, req harness.ActionRequest) (harness.Ac
 	s, err := e.served(ctx, req.Session)
 	if err != nil {
 		return harness.ActionResult{}, err
+	}
+	if req.Action == harness.ActionAnswer && !panelock.HoldsAnswers(ctx, s.id) {
+		return e.answerLocked(ctx, s, req)
 	}
 	if strings.HasPrefix(req.Action, terminalPrefix) {
 		// The same limits on arguments as every other action.

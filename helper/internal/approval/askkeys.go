@@ -61,6 +61,12 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 			return &AskError{"Type that answer in the terminal: a typed answer to a pick-any question can't be sent"}
 		}
 	}
+	// The session's answer lock first, then the pane: never the other way.
+	ctx, done, err := panelock.AcquireAnswers(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	ctx, release, err := panelock.Acquire(ctx, sessionID)
 	if err != nil {
 		return err

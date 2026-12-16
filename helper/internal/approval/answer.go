@@ -52,6 +52,15 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	if !ok {
 		return ErrUnknown
 	}
+	if e.a.SessionID != nil {
+		// One answer at a time per session, from here, the engine or the
+		// workspace, before the pane and the store's own lock.
+		var done func()
+		if ctx, done, err = panelock.AcquireAnswers(ctx, *e.a.SessionID); err != nil {
+			return err
+		}
+		defer done()
+	}
 	held, unlockPane, err := s.lockAnswer(ctx, e)
 	if err != nil {
 		return err
