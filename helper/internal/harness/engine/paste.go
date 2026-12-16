@@ -17,11 +17,11 @@ import (
 type pasteProof struct {
 	visible, badge string
 	separator      bool
+	column         int
 }
 
-// visiblePaste compares the whole input, allowing soft breaks between
-// rows. tmux drops a space at a word wrap. A newline in the input must
-// still occur where a row ended.
+// tmux omits trailing spaces on every row. Match all visible spaces
+// exactly. At a soft break keep any indentation drawn on the next row.
 func visiblePaste(body, text string) bool {
 	if text == "" || body == "" {
 		return false
@@ -32,18 +32,21 @@ func visiblePaste(body, text string) bool {
 		if !ok {
 			return false
 		}
+		trimmed := strings.TrimLeft(tail, " ")
 		if !more {
-			return tail == ""
+			return trimmed == ""
 		}
-		switch {
-		case strings.HasPrefix(tail, "\n"):
-			tail = tail[1:]
-		case row == "" || tail == "":
-			return false
-		case strings.HasPrefix(tail, " ") && !strings.HasPrefix(rest, " "):
-			tail = tail[1:]
+		if after, hard := strings.CutPrefix(trimmed, "\n"); hard {
+			text = after
+		} else {
+			indent := len(rest) - len(strings.TrimLeft(rest, " "))
+			missing := len(tail) - len(trimmed) - indent
+			if missing < 0 || row == "" && missing == 0 || tail == "" {
+				return false
+			}
+			text = tail[missing:]
 		}
-		body, text = rest, tail
+		body = rest
 	}
 }
 
@@ -69,6 +72,7 @@ func pasteMatches(agent, body, text string) (pasteProof, bool) {
 	if text == "" {
 		return pasteProof{}, false
 	}
+	text = editorText(agent, text)
 	breaks := strings.Count(text, "\n")
 	m := numberedPaste.FindStringSubmatch(body)
 	switch agent {
@@ -85,7 +89,7 @@ func pasteMatches(agent, body, text string) (pasteProof, bool) {
 		if m == nil || m[1] != "Pasted text" {
 			break
 		}
-		if breaks < 3 && pasteLength(text) <= 800 {
+		if !claudeFolds(text) {
 			return pasteProof{}, false
 		}
 		suffix := ""
@@ -97,11 +101,12 @@ func pasteMatches(agent, body, text string) (pasteProof, bool) {
 		return pasteProof{badge: body}, m[2] == suffix
 	case "opencode2":
 		if !openCodeBadge.MatchString(body) {
+			text = strings.ReplaceAll(text, "\t", "  ")
 			break
 		}
-		trimmed := strings.TrimSpace(text)
+		trimmed, folded := openCodeFold(text)
 		lines := 1 + strings.Count(trimmed, "\n")
-		ok := (lines > 2 || pasteLength(trimmed) > 150) && body == fmt.Sprintf("[Pasted ~%d lines]", lines)
+		ok := folded && body == fmt.Sprintf("[Pasted ~%d lines]", lines)
 		return pasteProof{badge: body, separator: true}, ok
 	}
 	// A literal spelling of a badge is indistinguishable from a real
@@ -114,16 +119,18 @@ func pasteMatches(agent, body, text string) (pasteProof, bool) {
 func (s *sess) readPaste(ctx context.Context, text string) (pasteProof, bool) {
 	switch {
 	case s.claudeCode():
-		if body, ok := s.claudeLine(ctx); ok {
-			return pasteMatches("claude", body, text)
+		if body, last, ok := s.claudeRows(ctx); ok {
+			return s.matchRows(ctx, "claude", body, text, last, 2)
 		}
 	case s.openCode2():
 		screen, err := s.e.cfg.Screen(ctx, s.id)
-		_, empty, ok, body := openCodeInput(screen)
+		_, empty, ok, body, last := openCodeInput(screen)
 		if err != nil || !ok || empty {
 			break
 		}
-		proof, ok := pasteMatches("opencode2", body, text)
+		rows := strings.Split(screen, "\n")
+		start := strings.Index(rows[last], "┃") + 3
+		proof, ok := s.matchRows(ctx, "opencode2", body, text, last, start)
 		if !ok || !proof.separator {
 			return proof, ok
 		}
@@ -137,8 +144,7 @@ func (s *sess) readPaste(ctx context.Context, text string) (pasteProof, bool) {
 			break
 		}
 		x, y, shown, err := s.e.cfg.Cursor(ctx, s.id)
-		rows := strings.Split(screen, "\n")
-		if err != nil || !shown || y < 0 || y+2 >= len(rows) || !strings.HasSuffix(rows[y], "┃  "+body) || !openCodeFooter.MatchString(strings.TrimSpace(rows[y+2])) {
+		if err != nil || !shown || y != last {
 			break
 		}
 		switch x - utf8.RuneCountInString(rows[y]) {
@@ -150,8 +156,42 @@ func (s *sess) readPaste(ctx context.Context, text string) (pasteProof, bool) {
 		}
 	default:
 		if ed, ok := s.piEditor(ctx); ok && !ed.scrolled {
-			return pasteMatches("pi", strings.Join(ed.rows, "\n"), text)
+			return s.matchRows(ctx, "pi", strings.Join(ed.rows, "\n"), text, ed.last, 0)
 		}
 	}
 	return pasteProof{}, false
+}
+
+// A real cursor on the last input row distinguishes a missing space from
+// one dropped by tmux. Pi and Claude hide the hardware cursor but park it
+// at the insertion point. Some terminals leave it on the footer instead.
+func (s *sess) matchRows(ctx context.Context, agent, body, text string, last, start int) (pasteProof, bool) {
+	proof, ok := pasteMatches(agent, body, text)
+	if !ok || proof.separator || s.e.cfg.Cursor == nil {
+		return proof, ok
+	}
+	x, y, _, err := s.e.cfg.Cursor(ctx, s.id)
+	if err != nil {
+		return pasteProof{}, false
+	}
+	if y != last {
+		return proof, true
+	}
+	proof.column = x + 1
+	row := body[strings.LastIndexByte(body, '\n')+1:]
+	n, known := cells(row)
+	if !known {
+		// A wide or combining character may use a different number of
+		// cells. Pin the column but do not guess its width.
+		return proof, true
+	}
+	spaces := 0
+	if proof.badge == "" {
+		drawn := editorText(agent, text)
+		if agent == "opencode2" {
+			drawn = strings.ReplaceAll(drawn, "\t", "  ")
+		}
+		spaces = len(drawn) - len(strings.TrimRight(drawn, " "))
+	}
+	return proof, x == start+n+spaces
 }

@@ -11,6 +11,7 @@ import (
 type piEditor struct {
 	rows     []string
 	scrolled bool
+	last     int
 }
 
 var piBorder = regexp.MustCompile(`^(?:─{10,}|─── ([↑↓]) [1-9][0-9]* more(?: ─*)?)$`)
@@ -40,7 +41,7 @@ func parsePiEditor(screen string) (piEditor, bool) {
 		if top[1] == "↓" {
 			return piEditor{}, false
 		}
-		return piEditor{rows[i+1 : n-3], top[1] != "" || bottom[1] != ""}, true
+		return piEditor{rows[i+1 : n-3], top[1] != "" || bottom[1] != "", n - 4}, true
 	}
 	return piEditor{}, false
 }

@@ -44,7 +44,7 @@ func TestOnlyRemoveOpenCodeSeparatorOnAnIsolatedPasteBadge(t *testing.T) {
 		{"draft", "paste", false},
 	} {
 		screen := "┃  " + badge + "\n\n┃\n┃  " + tc.row + "\n┃\n┃  Build · Stub Local\n╹▀▀▀▀"
-		_, _, _, body := openCodeInput(screen)
+		_, _, _, body, _ := openCodeInput(screen)
 		proof, ok := pasteMatches("opencode2", body, tc.text)
 		if (ok && proof.separator) != tc.want {
 			t.Errorf("row %q paste %q: want separator %v", tc.row, tc.text, tc.want)

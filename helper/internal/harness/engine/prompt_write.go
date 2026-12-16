@@ -157,7 +157,7 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	canWrite := func() bool {
 		if !valid() {
 			// Only undo on withdrawal, never after observing a mismatch.
-			if s.ad.Adapter.Adapter == "pi" && proof.badge == "" && len(images) == 0 {
+			if proof.badge == "" && len(images) == 0 {
 				t.undoPaste(ctx, p, text, proof)
 			}
 			return false
@@ -214,8 +214,9 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	return out, nil
 }
 
-// Pi records the entire bracketed paste as one undo step, including
-// newlines. Only undo under the original lease and on a complete match.
+// Pi and Claude undo a bracketed paste as one step. OpenCode clears
+// the whole nonempty input with Ctrl+C (Ctrl+U leaves earlier lines).
+// Only clean up under the original lease and on a complete visible match.
 // A Stop, a changed chat or process, or any hidden text vetoes cleanup.
 func (t *PromptTarget) undoPaste(ctx context.Context, p PromptProcess, text string, proof pasteProof) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
@@ -223,15 +224,22 @@ func (t *PromptTarget) undoPaste(ctx context.Context, p PromptProcess, text stri
 	if !t.ready(ctx, p) {
 		return
 	}
-	ed, ok := t.s.piEditor(ctx)
-	if !ok || !ed.matches(text) || strings.Join(ed.rows, "\n") != proof.visible || !currentTarget(ctx, t.s.id) || panelock.Stopped(ctx, t.s.id, 0) {
+	if proof.visible == "" || proof.badge != "" || piBadge.MatchString(text) {
 		return
 	}
-	_ = t.s.e.cfg.Typist.Keys(ctx, t.s.id, "C--")
+	key := "C--"
+	if t.s.openCode2() {
+		key = "C-c"
+	}
+	got, ok := t.s.readPaste(ctx, text)
+	if !ok || got != proof || !currentTarget(ctx, t.s.id) || panelock.Stopped(ctx, t.s.id, 0) {
+		return
+	}
+	_ = t.s.e.cfg.Typist.Keys(ctx, t.s.id, key)
 }
 
 // The generic key allow list does not expose undo to adapters.
-func ownsPiPaste(ctx context.Context, id string) bool {
+func ownsPaste(ctx context.Context, id string) bool {
 	token, ok := ctx.Value(dispatchKey{}).(dispatchToken)
 	if !ok || token.id != id {
 		return false

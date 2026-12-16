@@ -257,6 +257,7 @@ func main() {
 				}
 			}
 			pending = strings.ReplaceAll(strings.TrimSuffix(data, "\033"), "\r", "\n")
+			pending = strings.ReplaceAll(pending, "\t", "    ")
 			logEvent("paste", pending)
 			if holdPaste {
 				// The paste is in and logged, but the input line never
@@ -281,7 +282,8 @@ func main() {
 			screen(shown)
 		case '\r':
 			logEvent("enter", pending)
-			held := pending
+			// Like the live editor, write the trimmed text to the transcript.
+			held := strings.TrimSpace(pending)
 			pending = ""
 			screen("")
 			if holdRecord {

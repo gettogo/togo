@@ -2,9 +2,7 @@ package dispatch
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"math"
 	"time"
 
@@ -235,7 +233,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		next, ok := l.binding(ctx)
 		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available)
 	}
-	correlation := fmt.Sprintf("%x", sha256.Sum256([]byte(w.Text)))
+	correlation := store.PromptCorrelation(l.target.RecordedText(w.Text))
 	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)
 	claimed := false
 	claim := func(a source.PromptAnchor) error {

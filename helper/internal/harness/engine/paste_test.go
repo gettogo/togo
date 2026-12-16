@@ -62,10 +62,10 @@ func TestPasteProofReadsVisibleText(t *testing.T) {
 		{"café\ntwo", "café two", true},
 		{"café\ntwo", "café\ntwo", true},
 		{"café two", "café\ntwo", false},
-		{"café\ntwo", "café  two", false},
+		{"café\ntwo", "café  two", true},
 		{"café\ntwo", "café three", false},
 		{"first\n\nlast", "first\n\nlast", true},
-		{"draft", "draft ", false},
+		{"draft", "draft ", true},
 		{"same first\nother", "same first\nsecond", false},
 	} {
 		if visiblePaste(tc.body, tc.text) != tc.ok {

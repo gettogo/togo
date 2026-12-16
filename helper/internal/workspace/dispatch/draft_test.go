@@ -1,12 +1,15 @@
 package dispatch
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
@@ -149,6 +152,81 @@ func TestDraftReplacedByAnotherNumberedPaste(t *testing.T) {
 			rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", strings.Repeat("x", 1010))
 			if !errors.Is(err, errEditor) || rec.State != "withdrawn" || len(r.Term.KeysSent()) != 0 || r.Term.Line() != next {
 				t.Fatal(rec.State, err, r.Term.KeysSent(), r.Term.Line())
+			}
+		})
+	}
+}
+
+// Pi and Claude drop a trailing space in the record. OpenCode keeps it.
+// The phone still owns exactly the text it sent, including the space.
+func TestRecordedDraftWithTrailingSpace(t *testing.T) {
+	for _, agent := range []string{"pi", "claude", "opencode"} {
+		t.Run(agent, func(t *testing.T) {
+			var r *rig
+			const original = "fix the test "
+			record := "fix the test"
+			switch agent {
+			case "pi":
+				r = newRig(t, false, nil)
+			case "claude":
+				r = claudeRig(t, false)
+			case "opencode":
+				r = openCodeRig(t, new(cut))
+				record = original
+			}
+			save := r.Term.OnSubmit
+			r.Term.OnSubmit = func(text string) {
+				if text != original {
+					t.Errorf("pasted %q", text)
+				}
+				// Two prompts which the agent records identically must
+				// compete for the same proof, even if their drafts differ.
+				pending, err := r.db.PendingPrompts(t.Context(), "chat")
+				want := fmt.Sprintf("%x", sha256.Sum256([]byte(record)))
+				if err != nil || len(pending) != 1 || pending[0].Correlation != want || pending[0].Text != original {
+					t.Errorf("claim must keep draft and correlate on record: %v", err)
+				}
+				save(record)
+			}
+			rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", original)
+			if err != nil {
+				t.Fatal(rec.State, err, r.Term.KeysSent())
+			}
+			r.waitStatus(t, "one", "applied")
+			page, err := r.db.Snapshot(t.Context(), store.SnapshotRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range page.Items {
+				if msg, ok := item.(*workspace.Message); ok && msg.CommandID == "one" && msg.Body != nil && *msg.Body == original {
+					return
+				}
+			}
+			t.Fatal("original text missing from snapshot")
+		})
+	}
+}
+
+func TestWithdrawalClearsOnlyTheUnchangedVisibleDraft(t *testing.T) {
+	for _, agent := range []string{"claude", "opencode"} {
+		t.Run(agent, func(t *testing.T) {
+			var r *rig
+			key := "C--"
+			if agent == "claude" {
+				r = claudeRig(t, false)
+			} else {
+				r = openCodeRig(t, new(cut))
+				key = "C-c"
+			}
+			r.bind.check = func() {
+				if r.Term.Line() == "mine" {
+					r.bind.check = nil
+					r.bind.b.Pending = 1
+				}
+			}
+			rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", "mine")
+			if !errors.Is(err, errEditor) || rec.State != "withdrawn" || r.Term.Line() != "" || !slices.Equal(r.Term.KeysSent(), []string{key}) {
+				t.Fatal(rec.State, err, r.Term.Line(), r.Term.KeysSent())
 			}
 		})
 	}

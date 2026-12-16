@@ -78,8 +78,8 @@ func (t SessionTypist) Keys(ctx context.Context, id string, keys ...string) erro
 		return err
 	}
 	for _, k := range keys {
-		// Undo is private to the fenced Pi writer, never an adapter key.
-		if k == "C--" && len(keys) == 1 && ownsPiPaste(ctx, id) {
+		// Undo is private to the fenced prompt writer, never an adapter key.
+		if k == "C--" && len(keys) == 1 && ownsPaste(ctx, id) {
 			continue
 		}
 		if !spec.AllowedKeys[k] && !spec.StopKeys[k] && !spec.InputKeys[k] && !spec.MenuKeys[k] && !spec.MenuChord(k) {

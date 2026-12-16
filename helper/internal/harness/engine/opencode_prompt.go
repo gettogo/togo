@@ -38,11 +38,11 @@ func (s *sess) openCodeSource(ctx context.Context, p PromptProcess) (harness.Env
 var openCodeFooter = regexp.MustCompile(`^┃\s+\S.* · \S`)
 
 func openCodeEditor(screen string) (home, empty, ok bool) {
-	home, empty, ok, _ = openCodeInput(screen)
+	home, empty, ok, _, _ = openCodeInput(screen)
 	return
 }
 
-func openCodeInput(screen string) (home, empty, ok bool, input string) {
+func openCodeInput(screen string) (home, empty, ok bool, input string, last int) {
 	if _, dialog := detect.Dialog(screen); dialog {
 		return
 	}
@@ -68,13 +68,13 @@ func openCodeInput(screen string) (home, empty, ok bool, input string) {
 			if line == "┃" {
 				row = ""
 			} else if !ok {
-				return false, false, false, ""
+				return false, false, false, "", 0
 			}
 			body = append(body, row)
 		}
 		input = strings.Join(body, "\n")
 		placeholder := len(body) == 1 && strings.HasPrefix(input, "Ask anything… ")
-		return placeholder, input == "" || placeholder, true, input
+		return placeholder, input == "" || placeholder, true, input, i - 2
 	}
 	return
 }

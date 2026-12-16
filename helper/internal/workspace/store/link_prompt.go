@@ -1,8 +1,13 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+
+	"github.com/gettogo/togo/helper/internal/harness"
 )
 
 var errKeyTaken = errors.New("the source entry already belongs to another prompt")
@@ -34,6 +39,10 @@ func (tx *wtx) linkPrompt(e effectRow, key string) error {
 	}
 	if owner != "" || author != "user" {
 		return errKeyTaken
+	}
+	item, err = tx.phoneSpelling(e.Message, item)
+	if err != nil {
+		return err
 	}
 	if _, err := tx.exec(`DELETE FROM message WHERE id=?`, old); err != nil {
 		return err
@@ -78,4 +87,44 @@ func (tx *wtx) replaceMessageReferences(conv, old, id string) error {
 		}
 	}
 	return nil
+}
+
+// PromptCorrelation groups claims by the exact text the agent will record.
+func PromptCorrelation(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// phoneSpelling keeps a proven message's metadata and order but displays
+// the sender's own text. Never replace a redaction or another revision:
+// only restore when the mapped text matches the claim byte for byte.
+func (tx *wtx) phoneSpelling(id, item string) (string, error) {
+	if item == "" {
+		return item, nil
+	}
+	var it harness.Item
+	if err := json.Unmarshal([]byte(item), &it); err != nil {
+		return "", err
+	}
+	if it.User == nil {
+		return item, nil
+	}
+	var raw string
+	err := tx.row(`SELECT e.payload FROM effect e JOIN message m ON m.command=e.command
+	 WHERE m.id=? AND e.kind='prompt' AND e.correlation=?`, id, PromptCorrelation(it.User.Text)).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return item, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	p, err := decodePayload(raw)
+	if err != nil {
+		return "", err
+	}
+	if p.Text == it.User.Text {
+		return item, nil
+	}
+	it.User.Text = p.Text
+	return encodeItem(&it)
 }

@@ -27,7 +27,7 @@ func TestClaudeEditor(t *testing.T) {
 		}
 	}
 	const rule = "────────────────────\n"
-	for _, body := range []string{"", "Try again", "try the edit again", "a ", "one\n  two", "[Pasted text #1]"} {
+	for _, body := range []string{"", "Try again", "try the edit again", "a ", "a ❯\u00a0b", "one\n  two", "[Pasted text #1]"} {
 		got, ok := claudeEditor(rule + "❯ " + body + "\x1b[7m \x1b[0m\n" + rule)
 		if !ok || got != strings.ReplaceAll(body, "\n  ", "\n") {
 			t.Errorf("%q: %q %t", body, got, ok)

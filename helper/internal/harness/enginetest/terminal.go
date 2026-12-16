@@ -401,6 +401,11 @@ func (t *Terminal) press(key string, literal bool) {
 		}
 		return
 	case "Escape", "C-c":
+		if t.agent == "opencode" && key == "C-c" && t.input != "" {
+			t.input, t.edited = "", true
+			t.mu.Unlock()
+			return
+		}
 		on := t.OnInterrupt
 		t.mu.Unlock()
 		if on != nil {
