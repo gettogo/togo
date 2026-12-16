@@ -87,6 +87,12 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 			delete(c.pending, m.Key)
 		}
 		c.order = c.order[taken:]
+		if len(c.pending) == 0 && len(sent) > 0 {
+			// A map keeps the room it grew to: once a long history is
+			// written, a fresh one lets that room go, and the keys left
+			// in order name nothing.
+			c.pending, c.order = map[string]store.SourceMessage{}, nil
+		}
 		if len(sent) > 0 {
 			c.pos, c.replaces = r.To, ""
 		}
