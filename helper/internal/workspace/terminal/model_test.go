@@ -161,7 +161,7 @@ func runModel(t *testing.T, seed int64, steps int) {
 		n++
 		var name string
 		newProcess := false
-		switch rng.Intn(12) {
+		switch rng.Intn(14) {
 		case 0, 1:
 			name = "question"
 			q := question(fmt.Sprint("q", n), "turn")
@@ -285,6 +285,42 @@ func runModel(t *testing.T, seed int64, steps int) {
 			w.mu.Unlock()
 			r.term.SessionChanged(session.Session{ID: old, Agent: "codex", Cwd: "/w", Status: "ended", Managed: true})
 			r.session(w.current, "codex", "/w", w.pid)
+			publish()
+		case 12, 13:
+			// After a restart the chat shows blank before the agent names
+			// it: a new chat with another name, or the same one.
+			w.mu.Lock()
+			named := w.native != ""
+			was := w.native
+			w.mu.Unlock()
+			if !named {
+				name = "tick"
+				break
+			}
+			same := rng.Intn(2) == 0
+			r.close()
+			r = newRig(t, dir, opts)
+			w.mu.Lock()
+			r.session(w.current, "codex", "/w", w.pid)
+			w.native = ""
+			if !same {
+				names[was] = w.chat
+				w.chat = fmt.Sprint("chat", n)
+				w.questions, w.approvals, w.linked = map[string]harness.Item{}, map[string]wire.Approval{}, map[string]string{}
+			}
+			w.mu.Unlock()
+			publish()
+			tick()
+			modelAgrees(t, r, w, fail, ids, chatConv, false)
+			w.mu.Lock()
+			if same {
+				name = "restart, blank, the same name"
+				w.native = was
+			} else {
+				name = "restart, blank, another name"
+				w.native = fmt.Sprint("n", n)
+			}
+			w.mu.Unlock()
 			publish()
 		case 11:
 			name = "long history"

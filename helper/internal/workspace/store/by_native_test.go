@@ -39,4 +39,13 @@ func TestConversationByNative(t *testing.T) {
 	if id, err := s.UnnamedShown(ctx, "s1"); err != nil || id != "unnamed" {
 		t.Fatalf("the unnamed one shown: %q %v", id, err)
 	}
+	if n, err := s.NativeOf(ctx, "mine"); err != nil || n != "n2" {
+		t.Fatalf("name of a named one: %q %v", n, err)
+	}
+	if n, err := s.NativeOf(ctx, "unnamed"); err != nil || n != "" {
+		t.Fatalf("name of an unnamed one: %q %v", n, err)
+	}
+	if _, err := s.NativeOf(ctx, "missing"); err != ErrNotFound {
+		t.Fatalf("name of a missing one: %v", err)
+	}
 }
