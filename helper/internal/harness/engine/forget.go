@@ -27,7 +27,6 @@ func (e *Engine) Forget(id string) {
 	e.dropRelaunch(id)
 	unlock()
 	typing.Delete(id)
-	draining.Delete(id)
 }
 
 // Unload stops serving a session and drops what the engine holds of it in
@@ -39,7 +38,6 @@ func (e *Engine) Unload(id string) {
 	e.convCarry.take(id)
 	e.dropRelaunch(id)
 	typing.Delete(id)
-	draining.Delete(id)
 }
 
 func (e *Engine) unload(id string) *sess {
@@ -47,6 +45,7 @@ func (e *Engine) unload(id string) *sess {
 	e.mu.Lock()
 	s, ok := e.sessions[id]
 	delete(e.sessions, id)
+	delete(e.carried, id)
 	e.mu.Unlock()
 	if ok {
 		s.stop()

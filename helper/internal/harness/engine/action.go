@@ -105,7 +105,11 @@ func (e *Engine) Act(ctx context.Context, req harness.ActionRequest) (harness.Ac
 	}
 	if req.Action == harness.ActionStop && req.Target != "" {
 		// Stop on a queued prompt cancels it before it is typed.
-		if queued, sent := e.dropQueued(s, req.Target); queued {
+		queued, sent, err := e.takeBack(ctx, s, req.Target)
+		if err != nil {
+			return harness.ActionResult{}, err
+		}
+		if queued {
 			return harness.ActionResult{Result: harness.ResultApplied}, nil
 		} else if sent {
 			return harness.ActionResult{Result: harness.ResultFailed, Message: "The prompt was already sent"}, nil

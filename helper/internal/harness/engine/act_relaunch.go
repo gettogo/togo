@@ -63,7 +63,9 @@ group:
 	e.forgetConversation(s.id)
 	s.relaunching.Store(true)
 	defer s.relaunching.Store(false)
-	if err := e.cfg.Relaunch(ctx, s.id, argv); err != nil {
+	err := e.cfg.Relaunch(ctx, s.id, argv)
+	replace := s.restartPending.Swap(false)
+	if err != nil {
 		e.dropRelaunch(s.id)
 		if had {
 			e.noteRelaunch(s.id, prev)
@@ -92,6 +94,9 @@ group:
 	// and feeds that follow the conversation move with it.
 	s.afterRecordLocked()
 	s.mu.Unlock()
+	if replace {
+		e.replaceEndpoint(s)
+	}
 	return harness.ActionResult{Result: harness.ResultRelaunched}, nil
 }
 
