@@ -2,7 +2,6 @@ package release
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,69 +10,63 @@ import (
 	"testing"
 )
 
-// noticesFixture compiles a tiny program that links gopkg.in/yaml.v3 with
-// the real go toolchain, and returns the binary plus the module directory a
-// go list -m resolution runs in. yaml.v3 is in the module cache on every
-// machine that builds the helper, so the build needs no network.
-func noticesFixture(t *testing.T) (bin, dir string) {
+// Build against the helper's own go.mod and go.sum. The helper links
+// uuid on every target and uuid has no module requirements of its own.
+func noticesFixture(t *testing.T, c Config, pin string) (bin, version string) {
 	t.Helper()
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		t.Fatal("no go toolchain on PATH")
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.go")
+	const program = `package main
+
+import "github.com/google/uuid"
+
+func main() { println(uuid.NewString()) }
+`
+	if err := os.WriteFile(src, []byte(program), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	dir = t.TempDir()
-	files := map[string]string{
-		"go.mod":  "module noticestest\n\ngo 1.26.0\n\ntoolchain go1.26.10\n\nrequire gopkg.in/yaml.v3 v3.0.1\n",
-		"main.go": "package main\n\nimport (\n\t\"gopkg.in/yaml.v3\"\n)\n\nfunc main() {\n\t_ = yaml.NewDecoder(nil)\n}\n",
-	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), c.goBin(), args...)
+		cmd.Dir = c.ModuleDir
+		cmd.Env = buildEnv(os.Environ(), hostTarget(), c.SourceDateEpoch, pin)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, out)
 		}
+		return strings.TrimSpace(string(out))
 	}
 	bin = filepath.Join(dir, "tiny")
-	// -mod=mod lets the commands write go.sum from the module cache;
-	// GONOSUMDB=* GOPROXY=off keeps both off the network. The warm go
-	// list first records the module graph in go.sum, which the build
-	// alone would not.
-	env := append(os.Environ(), "GOFLAGS=-mod=mod", "GONOSUMDB=*", "GOPROXY=off")
-	for _, args := range [][]string{{"list", "-m", "all"}, {"build", "-o", bin, "."}} {
-		cmd := exec.Command(goBin, args...)
-		cmd.Dir = dir
-		cmd.Env = env
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go %s: %v\n%s", args, err, out)
-		}
-	}
-	return bin, dir
+	run("build", "-mod=readonly", "-o", bin, src)
+	return bin, run("list", "-m", "-f", "{{.Version}}", "github.com/google/uuid")
 }
 
 func hostTarget() Target { return Target{runtime.GOOS, runtime.GOARCH} }
-
-func yamlModule(t *testing.T, mods []LinkedModule) LinkedModule {
-	t.Helper()
-	for _, m := range mods {
-		if m.Path == "gopkg.in/yaml.v3" && m.Version == "v3.0.1" {
-			return m
-		}
-	}
-	t.Fatalf("go list did not resolve gopkg.in/yaml.v3 v3.0.1 from %+v", mods)
-	return LinkedModule{}
-}
 
 // TestNoticesRenderRealBinary links a real module into a tiny binary and
 // checks that its build info resolves, the rendered text holds the module
 // and its licence, carries no host paths, and is stable across runs.
 func TestNoticesRenderRealBinary(t *testing.T) {
-	bin, dir := noticesFixture(t)
-	c := Config{ModuleDir: dir, SourceDateEpoch: 1700000000}
-	ctx := context.Background()
+	t.Setenv("GOPROXY", "off")
+	c := Config{ModuleDir: "../..", SourceDateEpoch: 1700000000}
+	pin, err := Toolchain(c.ModuleDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, version := noticesFixture(t, c, pin)
+	ctx := t.Context()
 
 	mods, err := LinkedModules(ctx, c, hostTarget(), bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	yamlModule(t, mods)
+	if len(mods) != 1 || mods[0].Path != "github.com/google/uuid" || mods[0].Version != version {
+		t.Fatalf("linked modules = %+v, want github.com/google/uuid %s", mods, version)
+	}
+	licence, err := os.ReadFile(filepath.Join(mods[0].Dir, "LICENSE"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var texts [][]byte
 	for range 2 {
@@ -88,9 +81,8 @@ func TestNoticesRenderRealBinary(t *testing.T) {
 	}
 	text := string(texts[0])
 	for _, want := range []string{
-		"Go go1.26.10\nLICENSE\n", "The Go Authors",
-		"module gopkg.in/yaml.v3 v3.0.1\nLICENSE\n",
-		"Permission is hereby granted", // yaml.v3's MIT licence text
+		"Go " + pin + "\nLICENSE\n", "The Go Authors",
+		"module github.com/google/uuid " + version + "\nLICENSE\n" + string(licence),
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("notices lack %q:\n%s", want, text)
@@ -98,7 +90,7 @@ func TestNoticesRenderRealBinary(t *testing.T) {
 	}
 	// The text is content-addressed from module path, version and licence
 	// bytes only: no host paths, no timestamps, no build settings.
-	if strings.Contains(text, dir) || strings.Contains(text, os.TempDir()) {
+	if strings.Contains(text, mods[0].Dir) || strings.Contains(text, os.TempDir()) {
 		t.Errorf("notices carry a host path:\n%s", text)
 	}
 }
@@ -134,14 +126,14 @@ func TestGoNoticeRequiresTheToolchainsLicense(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "NOTICE"), []byte("another file"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := goNotice(dir, "go1.26.10"); err == nil || !strings.Contains(err.Error(), "LICENSE") {
+	if _, err := goNotice(dir, "go1.2.3"); err == nil || !strings.Contains(err.Error(), "LICENSE") {
 		t.Fatalf("missing Go licence: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("Go terms"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := goNotice(dir, "go1.26.10")
-	if err != nil || string(got) != "Go go1.26.10\nLICENSE\nGo terms\n" {
+	got, err := goNotice(dir, "go1.2.3")
+	if err != nil || string(got) != "Go go1.2.3\nLICENSE\nGo terms\n" {
 		t.Fatalf("Go notice = %q, %v", got, err)
 	}
 }

@@ -27,13 +27,19 @@ func TestUsage(t *testing.T) {
 	}
 }
 
-func fixtureRepo(t *testing.T) string {
+func fixtureRepo(t *testing.T) (dir, pin string) {
 	t.Helper()
-	dir := t.TempDir()
+	// The notices step asks the real toolchain for GOROOT, including
+	// when the build itself runs through fakeGo.
+	pin, err := release.Toolchain("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("MIT"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mod := "module example.com/m\n\ngo 1.26.0\n\ntoolchain go1.26.10\n"
+	mod := "module example.com/m\n\ngo 1.22\n\ntoolchain " + pin + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +54,7 @@ func fixtureRepo(t *testing.T) string {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	return dir
+	return dir, pin
 }
 
 // smallGoBinary compiles a dependency-free main package with the real go
@@ -63,15 +69,11 @@ func smallGoBinary(t *testing.T) string {
 		t.Fatal("no go toolchain on PATH")
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module tiny\n\ngo 1.26.0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "tiny")
-	cmd := exec.Command(goBin, "build", "-o", out, ".")
-	cmd.Dir = dir
+	cmd := exec.Command(goBin, "build", "-mod=readonly", "-o", out, filepath.Join(dir, "main.go"))
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, b)
 	}
@@ -100,9 +102,9 @@ cp '` + bin + `' "$out"
 }
 
 func TestBuildWritesAllTargets(t *testing.T) {
-	repo := fixtureRepo(t)
+	repo, pin := fixtureRepo(t)
 	log := filepath.Join(t.TempDir(), "argv.log")
-	fake := fakeGo(t, log, "go1.26.10")
+	fake := fakeGo(t, log, pin)
 	dist := filepath.Join(t.TempDir(), "dist")
 	var out, errb bytes.Buffer
 	code := run([]string{"build", "--version", "v1.2.3", "--out", dist, "--module-dir", repo, "--go", fake}, &out, &errb)
@@ -121,7 +123,7 @@ func TestBuildWritesAllTargets(t *testing.T) {
 	for i, tg := range release.Targets {
 		l := lines[i]
 		for _, want := range []string{
-			tg.OS + " " + tg.Arch + " cgo=0 goflags=[] toolchain=go1.26.10 sde=" + epoch,
+			tg.OS + " " + tg.Arch + " cgo=0 goflags=[] toolchain=" + pin + " sde=" + epoch,
 			" build ", "-trimpath", "-buildvcs=false", "-mod=readonly",
 			"-ldflags -s -w -buildid= -X github.com/gettogo/togo/helper/internal/version.Version=v1.2.3",
 			"./cmd/togo",
@@ -139,7 +141,7 @@ func TestBuildWritesAllTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"version": "v1.2.3"`, `"goVersion": "go1.26.10"`, `"linux/arm64"`, `"darwin/amd64"`, testGit(t, repo, "rev-parse", "HEAD")} {
+	for _, want := range []string{`"version": "v1.2.3"`, `"goVersion": "` + pin + `"`, `"linux/arm64"`, `"darwin/amd64"`, testGit(t, repo, "rev-parse", "HEAD")} {
 		if !strings.Contains(string(info), want) {
 			t.Errorf("BUILDINFO.json lacks %q:\n%s", want, info)
 		}
@@ -196,12 +198,12 @@ func testGit(t *testing.T, dir string, args ...string) string {
 }
 
 func TestBuildRejectsToolchainMismatch(t *testing.T) {
-	repo := fixtureRepo(t)
+	repo, pin := fixtureRepo(t)
 	log := filepath.Join(t.TempDir(), "argv.log")
-	fake := fakeGo(t, log, "go1.26.0")
+	fake := fakeGo(t, log, "go1.0")
 	var out, errb bytes.Buffer
 	code := run([]string{"build", "--version", "v1.2.3", "--out", t.TempDir(), "--module-dir", repo, "--go", fake}, &out, &errb)
-	if code == 0 || !strings.Contains(errb.String(), "go.mod pins go1.26.10") {
+	if code == 0 || !strings.Contains(errb.String(), "go.mod pins "+pin) {
 		t.Fatalf("code = %d, stderr = %q", code, errb.String())
 	}
 	if _, err := os.Stat(log); err == nil {
@@ -210,11 +212,11 @@ func TestBuildRejectsToolchainMismatch(t *testing.T) {
 }
 
 func TestBuildRefusesDirtyTreeAndMarksDevBuilds(t *testing.T) {
-	repo := fixtureRepo(t)
+	repo, pin := fixtureRepo(t)
 	if err := os.WriteFile(filepath.Join(repo, "LICENSE"), []byte("changed"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	fake := fakeGo(t, filepath.Join(t.TempDir(), "argv.log"), "go1.26.10")
+	fake := fakeGo(t, filepath.Join(t.TempDir(), "argv.log"), pin)
 	dist := filepath.Join(t.TempDir(), "dist")
 	var out, errb bytes.Buffer
 	base := []string{"build", "--version", "v1.2.3", "--out", dist, "--module-dir", repo, "--go", fake}
@@ -245,7 +247,7 @@ func TestBuildRefusesDirtyTreeAndMarksDevBuilds(t *testing.T) {
 }
 
 func TestArchivePacksGivenBinary(t *testing.T) {
-	repo := fixtureRepo(t)
+	repo, _ := fixtureRepo(t)
 	bin := smallGoBinary(t)
 	dist := t.TempDir()
 	var out, errb bytes.Buffer

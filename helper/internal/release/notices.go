@@ -67,7 +67,7 @@ func LinkedModules(ctx context.Context, c Config, t Target, binPath string) ([]L
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	dirs, err := moduleDirs(ctx, c, t)
+	dirs, err := moduleDirs(ctx, c, t, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -82,14 +82,18 @@ func LinkedModules(ctx context.Context, c Config, t Target, binPath string) ([]L
 	return mods, nil
 }
 
-// moduleDirs runs go list -m once in c.ModuleDir and maps "path version" to
-// the module's source directory.
-func moduleDirs(ctx context.Context, c Config, t Target) (map[moduleKey]string, error) {
+// Ask only for the linked modules. Listing the entire graph can require
+// downloads for other modules' tests, even after the helper was built.
+func moduleDirs(ctx context.Context, c Config, t Target, keys []moduleKey) (map[moduleKey]string, error) {
 	pin, err := Toolchain(c.ModuleDir)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, c.goBin(), "list", "-m", "-f", "{{.Path}} {{.Version}} {{.Dir}}", "all")
+	args := []string{"list", "-m", "-f", "{{.Path}} {{.Version}} {{.Dir}}", "--"}
+	for _, k := range keys {
+		args = append(args, k.path)
+	}
+	cmd := exec.CommandContext(ctx, c.goBin(), args...)
 	cmd.Dir = c.ModuleDir
 	cmd.Env = buildEnv(os.Environ(), t, c.SourceDateEpoch, pin)
 	out, err := cmd.CombinedOutput()
