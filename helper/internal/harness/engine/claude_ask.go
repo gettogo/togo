@@ -21,7 +21,29 @@ const untied = "The question waiting cannot be told apart from another one. Answ
 // questionHookFor delivers answers only to the hook of the one ask target,
 // and says whether it took them (approval.Store.AnswerQuestionFor).
 type questionHookFor interface {
-	AnswerQuestionFor(sessionID, target string, prompts []string, answers map[string]string, workspace bool) (waiting, taken, other bool)
+	AnswerQuestionFor(sessionID, target string, prompts, choices []string, workspace bool) (waiting, taken, other bool)
+}
+
+// byPrompt is choices keyed by question text, for a hook store that only
+// takes that; it stands only when no two questions read the same.
+func byPrompt(prompts, choices []string) map[string]string {
+	m := make(map[string]string, len(prompts))
+	for i, p := range prompts {
+		m[p] = choices[i]
+	}
+	return m
+}
+
+// sameText reports two questions reading the same.
+func sameText(prompts []string) bool {
+	seen := map[string]bool{}
+	for _, p := range prompts {
+		if seen[p] {
+			return true
+		}
+		seen[p] = true
+	}
+	return false
 }
 
 // askKeyer answers Claude Code's question dialog with keys.
@@ -77,8 +99,13 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 			// one: nothing is handed over, and no keys go into its dialog.
 			return harness.ActionResult{Result: harness.ResultFailed, Message: untied, Reason: harness.ReasonUntied}, nil
 		}
-	} else if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, texts) {
+	} else if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, byPrompt(prompts, texts)) {
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
+	}
+	if sameText(prompts) {
+		// Questions that read the same cannot be told apart on the screen
+		// either: no keys are typed into the form.
+		return harness.ActionResult{Result: harness.ResultFailed, Message: untied, Reason: harness.ReasonUntied}, nil
 	}
 	if withoutKeys(ctx) {
 		return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
@@ -100,9 +127,13 @@ func (e *Engine) answerScreenQuestion(ctx context.Context, s *sess, target strin
 	if q == nil {
 		return res, err
 	}
-	keyed, _, _, err := keyedAnswers(q, answers)
+	keyed, prompts, _, err := keyedAnswers(q, answers)
 	if err != nil {
 		return harness.ActionResult{}, err
+	}
+	if sameText(prompts) {
+		// Which question a key goes to cannot be told on the screen.
+		return harness.ActionResult{Result: harness.ResultFailed, Message: untied, Reason: harness.ReasonUntied}, nil
 	}
 	// Still open once the pane is ours: an answer that waited behind
 	// another device's is not typed into a follow-up asking the same.
@@ -157,8 +188,7 @@ func takesText(q *harness.QuestionBody) bool {
 // questions and turns them into one AskAnswer per question: the labels
 // chosen, or typed text where the question takes it. Every question must
 // be answered; a single-choice question takes one answer.
-func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed []approval.AskAnswer, prompts []string, texts map[string]string, err error) {
-	texts = map[string]string{}
+func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed []approval.AskAnswer, prompts []string, texts []string, err error) {
 	for _, qu := range q.Questions {
 		vals := nonEmpty(answers[qu.ID])
 		if len(vals) == 0 && qu.Required != nil && !*qu.Required {
@@ -184,7 +214,9 @@ func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed [
 			return nil, nil, nil, invalidArgs("a single-choice question takes one answer")
 		}
 		prompts = append(prompts, qu.Prompt)
-		texts[qu.Prompt] = strings.Join(append(a.Labels, nonEmpty([]string{a.Text})...), ", ")
+		// In the order of the questions, never by their text: two may read
+		// alike once redacted, or even as asked.
+		texts = append(texts, strings.Join(append(a.Labels, nonEmpty([]string{a.Text})...), ", "))
 		keyed = append(keyed, a)
 	}
 	return keyed, prompts, texts, nil

@@ -15,13 +15,13 @@ import (
 // QuestionWaiter is the part of the approvals store that holds a Claude
 // AskUserQuestion hook until the phone answers its question item.
 type QuestionWaiter interface {
-	WaitQuestion(ctx context.Context, sessionID string, prompts []string) (map[string]string, bool)
+	WaitQuestion(ctx context.Context, sessionID string, prompts []string) ([]string, bool)
 }
 
 // QuestionWaiterFor holds the hook for one ask, named by Claude's own
 // tool_use id, so that only an answer to that ask reaches it.
 type QuestionWaiterFor interface {
-	WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) (map[string]string, bool)
+	WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) ([]string, bool)
 }
 
 // question serves local.question: it blocks until the question item is
@@ -54,18 +54,29 @@ func (h *Handlers) question(ctx context.Context, raw json.RawMessage) (any, erro
 	if !ok || (h.Reach != nil && !h.Reach(p.SessionID)) {
 		return wire.QuestionResult{Reason: wire.AskTimeout}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec)*time.Second)
-	defer cancel()
-	var answers map[string]string
-	if f, named := w.(QuestionWaiterFor); named {
-		answers, ok = f.WaitQuestionFor(ctx, id, p.Questions, h.takeAsk(id, p.Questions, approval.Untied))
-	} else {
-		answers, ok = w.WaitQuestion(ctx, id, p.Questions)
-	}
-	if !ok {
+	if sameTwice(p.Questions) {
+		// Claude's answer names a question by its text: two alike in one
+		// form cannot be told apart, so the form is left to the terminal.
 		return wire.QuestionResult{Reason: wire.AskTimeout}, nil
 	}
-	return wire.QuestionResult{Answers: answers, Reason: wire.AskAnswered}, nil
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec)*time.Second)
+	defer cancel()
+	var choices []string
+	if f, named := w.(QuestionWaiterFor); named {
+		choices, ok = f.WaitQuestionFor(ctx, id, p.Questions, h.takeAsk(id, p.Questions, approval.Untied))
+	} else {
+		choices, ok = w.WaitQuestion(ctx, id, p.Questions)
+	}
+	if !ok || len(choices) != len(p.Questions) {
+		return wire.QuestionResult{Reason: wire.AskTimeout}, nil
+	}
+	// Under Claude's own wording, one for one by position, and in order
+	// for the hook that writes them so.
+	answers := make(map[string]string, len(choices))
+	for i, q := range p.Questions {
+		answers[q] = choices[i]
+	}
+	return wire.QuestionResult{Answers: answers, Choices: choices, Reason: wire.AskAnswered}, nil
 }
 
 // askTool is Claude Code's question tool. While it runs, Claude's own
@@ -270,4 +281,16 @@ func (h *Handlers) setAsksLocked(id string, notes []askNote) {
 		h.asks = map[string][]askNote{}
 	}
 	h.asks[id] = notes
+}
+
+// sameTwice reports two questions with the same text.
+func sameTwice(prompts []string) bool {
+	seen := map[string]bool{}
+	for _, p := range prompts {
+		if seen[p] {
+			return true
+		}
+		seen[p] = true
+	}
+	return false
 }

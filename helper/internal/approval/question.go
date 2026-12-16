@@ -17,7 +17,7 @@ import (
 type questionWait struct {
 	session string
 	prompts []string
-	ch      chan map[string]string
+	ch      chan []string
 	// tool is the agent's own id of the ask the hook waits for, when the
 	// hook said it; since is when the hook began to wait.
 	tool  string
@@ -31,15 +31,15 @@ type questionWait struct {
 // question prompts in this session, or ctx ends (the hook timed out or was
 // killed because the question was answered at the desk). A newer wait for
 // the same questions replaces an older one, whose call returns false.
-func (s *Store) WaitQuestion(ctx context.Context, sessionID string, prompts []string) (map[string]string, bool) {
+func (s *Store) WaitQuestion(ctx context.Context, sessionID string, prompts []string) ([]string, bool) {
 	return s.WaitQuestionFor(ctx, sessionID, prompts, "")
 }
 
 // WaitQuestionFor is WaitQuestion for the one ask tool, Claude's tool_use
 // id of the question, when the hooks named it: only an answer to that very
 // ask reaches it.
-func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) (map[string]string, bool) {
-	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan map[string]string, 1),
+func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) ([]string, bool) {
+	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan []string, 1),
 		tool: tool, since: s.cfg.Clock(), asked: RedactPrompts(prompts)}
 	s.mu.Lock()
 	for id, old := range s.questions {
@@ -71,11 +71,18 @@ func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts [
 // waiting on exactly these prompts in this session. It reports false when
 // no hook waits for them, so the caller answers another way.
 func (s *Store) AnswerQuestion(sessionID string, prompts []string, answers map[string]string) bool {
+	if alike(prompts) {
+		return false
+	}
+	choices := make([]string, len(prompts))
+	for i, p := range prompts {
+		choices[i] = answers[p]
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, w := range s.questions {
 		if w.session == sessionID && slices.Equal(w.prompts, prompts) {
-			w.ch <- answers
+			w.ch <- choices
 			delete(s.questions, id)
 			return true
 		}
@@ -83,25 +90,18 @@ func (s *Store) AnswerQuestion(sessionID string, prompts []string, answers map[s
 	return false
 }
 
-// AnswerQuestionTaken is AnswerQuestion that also reports whether the hook
-// took the answers: the acknowledgement of this very answer. A hook that
-// timed out as the answers came was waiting but did not take them.
-func (s *Store) AnswerQuestionTaken(sessionID string, prompts []string, answers map[string]string) (waiting, taken bool) {
-	s.mu.Lock()
-	var w *questionWait
-	for id, q := range s.questions {
-		if q.session == sessionID && slices.Equal(q.prompts, prompts) {
-			w = q
-			w.ch <- answers
-			delete(s.questions, id)
-			break
+// alike reports two questions of one form with the same text: Claude's
+// answer format names an answer by the question's text, so it cannot tell
+// them apart.
+func alike(prompts []string) bool {
+	seen := map[string]bool{}
+	for _, p := range prompts {
+		if seen[p] {
+			return true
 		}
+		seen[p] = true
 	}
-	s.mu.Unlock()
-	if w == nil {
-		return false, false
-	}
-	return true, drained(func() int { return len(w.ch) })
+	return false
 }
 
 // QuestionWaiting reports whether a hook holds a question in the session.
@@ -181,7 +181,8 @@ func (s *Store) screenRequestFor(ctx context.Context, sessionID string) string {
 // answer reaches it.
 const Untied = "\x00untied"
 
-// AnswerQuestionFor hands answers to the hook waiting on the ask the
+// AnswerQuestionFor hands choices, one per question in their order, to
+// the hook waiting on the ask the
 // person saw, question item target. A hook that names its ask takes the
 // answer only if that is target; one waiting Untied never. A hook without a
 // name, from a session that never named an ask to this helper, takes it
@@ -189,7 +190,10 @@ const Untied = "\x00untied"
 // the workspace never answers it. waiting reports that a hook took the
 // answers into its hand, taken (for the workspace) that it read them, and
 // other that a hook waits on these prompts that this answer may not reach.
-func (s *Store) AnswerQuestionFor(sessionID, target string, prompts []string, answers map[string]string, workspace bool) (waiting, taken, other bool) {
+func (s *Store) AnswerQuestionFor(sessionID, target string, prompts, choices []string, workspace bool) (waiting, taken, other bool) {
+	if len(choices) != len(prompts) {
+		return false, false, false
+	}
 	s.mu.Lock()
 	var match []uint64
 	pick := uint64(0)
@@ -207,18 +211,18 @@ func (s *Store) AnswerQuestionFor(sessionID, target string, prompts []string, an
 	if pick == 0 && !workspace && len(match) == 1 && s.questions[match[0]].tool == "" {
 		pick = match[0]
 	}
+	if pick != 0 && alike(s.questions[pick].prompts) {
+		// Two of Claude's own questions read the same: refused whole.
+		pick = 0
+	}
 	if pick == 0 {
 		s.mu.Unlock()
 		return false, false, len(match) > 0
 	}
 	w := s.questions[pick]
-	// The hook hands Claude the answers under the questions as it asked
-	// them, one for one.
-	out := make(map[string]string, len(answers))
-	for i, p := range prompts {
-		out[w.prompts[i]] = answers[p]
-	}
-	w.ch <- out
+	// In the order of the questions, never by their text: the hook puts
+	// them under Claude's own wording, one for one.
+	w.ch <- slices.Clone(choices)
 	delete(s.questions, pick)
 	s.mu.Unlock()
 	if !workspace {

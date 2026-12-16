@@ -23,5 +23,9 @@ type QuestionParams struct {
 // text; it is nil on timeout.
 type QuestionResult struct {
 	Answers map[string]string `json:"answers,omitempty"`
-	Reason  string            `json:"reason"`
+	// Choices are the same answers in the order of the questions, one for
+	// one: what the hook writes under Claude's own wording by position,
+	// since two questions may read alike to everyone but Claude.
+	Choices []string `json:"choices,omitempty"`
+	Reason  string   `json:"reason"`
 }

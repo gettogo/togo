@@ -16,12 +16,12 @@ type namedApprovals struct {
 	tools []string
 }
 
-func (n *namedApprovals) WaitQuestion(context.Context, string, []string) (map[string]string, bool) {
+func (n *namedApprovals) WaitQuestion(context.Context, string, []string) ([]string, bool) {
 	n.tools = append(n.tools, "?")
 	return nil, false
 }
 
-func (n *namedApprovals) WaitQuestionFor(_ context.Context, _ string, _ []string, tool string) (map[string]string, bool) {
+func (n *namedApprovals) WaitQuestionFor(_ context.Context, _ string, _ []string, tool string) ([]string, bool) {
 	n.tools = append(n.tools, tool)
 	return nil, false
 }

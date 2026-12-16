@@ -49,9 +49,9 @@ func hookEngine(t *testing.T, id string) (*Engine, *approval.Store) {
 
 // hookFor waits on the question's prompt as a Claude hook does, and says
 // what it took.
-func hookFor(t *testing.T, apr *approval.Store, id string, wait func(context.Context) (map[string]string, bool)) <-chan map[string]string {
+func hookFor(t *testing.T, apr *approval.Store, id string, wait func(context.Context) ([]string, bool)) <-chan []string {
 	t.Helper()
-	got := make(chan map[string]string, 1)
+	got := make(chan []string, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
@@ -89,7 +89,7 @@ func TestAnAnswerToOneAskNeverReachesAnother(t *testing.T) {
 	const id = "s_hookident1"
 	e, apr := hookEngine(t, id)
 	time.Sleep(5 * time.Millisecond)
-	b := hookFor(t, apr, id, func(ctx context.Context) (map[string]string, bool) {
+	b := hookFor(t, apr, id, func(ctx context.Context) ([]string, bool) {
 		return apr.WaitQuestion(ctx, id, []string{"Overwrite?"})
 	})
 	res := answerAFrom(t, WithoutKeys(context.Background()), e, id)
@@ -110,7 +110,7 @@ func TestAnAnswerToOneAskNeverReachesAnother(t *testing.T) {
 func TestAHookNamedForItsAskTakesItsAnswer(t *testing.T) {
 	const id = "s_hookident2"
 	e, apr := hookEngine(t, id)
-	other := hookFor(t, apr, id, func(ctx context.Context) (map[string]string, bool) {
+	other := hookFor(t, apr, id, func(ctx context.Context) ([]string, bool) {
 		return apr.WaitQuestionFor(ctx, id, []string{"Overwrite?"}, "toolu_B")
 	})
 	if res := answerA(t, e, id); res.Result == harness.ResultApplied {
@@ -127,13 +127,13 @@ func TestAHookNamedForItsAskTakesItsAnswer(t *testing.T) {
 	const id2 = "s_hookident3"
 	e2, apr2 := hookEngine(t, id2)
 	time.Sleep(5 * time.Millisecond)
-	mine := hookFor(t, apr2, id2, func(ctx context.Context) (map[string]string, bool) {
+	mine := hookFor(t, apr2, id2, func(ctx context.Context) ([]string, bool) {
 		return apr2.WaitQuestionFor(ctx, id2, []string{"Overwrite?"}, "toolu_A")
 	})
 	if res := answerA(t, e2, id2); res.Result != harness.ResultApplied {
 		t.Fatalf("answer %+v", res)
 	}
-	if got := <-mine; got["Overwrite?"] != "Yes" {
+	if got := <-mine; len(got) != 1 || got[0] != "Yes" {
 		t.Fatalf("A's hook took %v", got)
 	}
 }
@@ -142,7 +142,7 @@ func TestAHookNamedForItsAskTakesItsAnswer(t *testing.T) {
 // them in the time it is given.
 type slowHook struct{ fakeApprovals }
 
-func (*slowHook) AnswerQuestionFor(string, string, []string, map[string]string, bool) (bool, bool, bool) {
+func (*slowHook) AnswerQuestionFor(string, string, []string, []string, bool) (bool, bool, bool) {
 	return true, false, false
 }
 
@@ -173,5 +173,39 @@ func TestAnAnswerHandedToASlowHookIsNotNotSent(t *testing.T) {
 	}
 	if res.Result != harness.ResultFailed || res.Reason != "" {
 		t.Fatalf("answer %+v, want a failure that says nothing about whether it went", res)
+	}
+}
+
+// A form whose questions read the same cannot be answered by keys either:
+// which question a key goes to cannot be told. Nothing is typed.
+func TestAFormWithQuestionsAlikeIsNotTyped(t *testing.T) {
+	const id = "s_hookalike1"
+	ask := &countingAsk{}
+	home := t.TempDir()
+	e := New(Config{
+		Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakeask", Managed: true, Cwd: home, Command: []string{"fakeask"}}},
+		Typist:   &seqPane{}, Marker: &fakeMarker{}, Home: home, Approvals: ask,
+		LoginPath: func(context.Context) string { return "/bin:/usr/bin" },
+		Log:       &Log{NewEpoch: func() string { return "e1" }},
+		Scale:     0.1,
+	})
+	t.Cleanup(func() { e.Forget(id) })
+	s, err := e.served(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := question("toolu_A", asked, false)
+	it.Question.Questions = append(it.Question.Questions, it.Question.Questions[0])
+	it.Question.Questions[1].ID = "b"
+	s.mu.Lock()
+	s.publishLocked([]harness.Item{it}, nil)
+	s.mu.Unlock()
+	res, err := e.Act(context.Background(), harness.ActionRequest{Session: id, Action: harness.ActionAnswer, Target: "toolu_A",
+		Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"],"b":["n"]}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Result == harness.ResultApplied || ask.sent != 0 {
+		t.Fatalf("answer %+v, typed %d", res, ask.sent)
 	}
 }
