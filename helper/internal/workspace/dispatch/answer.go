@@ -516,8 +516,7 @@ func sendTyped(ctx context.Context, t target, w store.Work, apr Approvals) (stor
 	}
 	typing, cancel := context.WithTimeout(context.WithoutCancel(ctx), typedWait)
 	defer cancel()
-	end, why := apr.AnswerTyped(typing, approval.Typed{RequestID: t.native, N: n,
-		Asks: func(a wire.Approval) bool { return reflect.DeepEqual(a, t.seen) && terminal.SameApproval(t.asked, a) },
+	end, why := apr.AnswerTyped(typing, approval.Typed{RequestID: t.native, N: n, Asks: asksAsSeen(t),
 		Shows: func(p detect.Prompt, screen string) bool {
 			return terminal.ShowsAsked(t.agent, t.asked, p, screen)
 		}})
@@ -532,6 +531,13 @@ func sendTyped(ctx context.Context, t target, w store.Work, apr Approvals) (stor
 		return store.AnswerElsewhere, ""
 	}
 	return store.AnswerNotSent, why
+}
+
+// asksAsSeen is what an approval must be at each key of a typed answer:
+// the whole approval the look before it pinned, every field of it, and
+// the request the person saw. A field is never left out of it by name.
+func asksAsSeen(t target) func(wire.Approval) bool {
+	return func(a wire.Approval) bool { return reflect.DeepEqual(a, t.seen) && terminal.SameApproval(t.asked, a) }
 }
 
 // failed reads an error from a version 1 answer path: refusals that sent
