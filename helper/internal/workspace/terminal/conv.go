@@ -60,7 +60,7 @@ type conv struct {
 	// until a session shows it or leaves it.
 	readBack bool
 	// historyOnly: of a conversation not placed yet, only its history is
-	// written (loadingRecorded); recorded is the history the record held
+	// written (knowRecorded); recorded is the history the record held
 	// before, which stands again if nothing of it is read.
 	historyOnly              bool
 	recorded, recordedReason string
