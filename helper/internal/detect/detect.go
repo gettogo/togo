@@ -77,6 +77,9 @@ type Prompt struct {
 	// drawn is what a Claude Code file dialog draws of its change, which
 	// the fingerprint covers (drawn.go).
 	drawn string
+	// region is what a prompt with no subject draws from its question to
+	// its first choice (region.go).
+	region string
 }
 
 // Detect inspects the last 40 non-empty lines of screen and reports the
@@ -167,6 +170,9 @@ func Detect(screen string) (Prompt, bool) {
 	}
 	p.Snippet = snippet(raw)
 	p.drawn = claudeDrawn(p, screen)
+	if p.Subject == nil {
+		p.region = promptRegion(screen, p)
+	}
 	p.Fingerprint = fingerprint(p)
 	p.Ask = isAsk
 	return p, true

@@ -87,7 +87,7 @@ func TestAVersionOneAnswerNeedsTheCommandWithItsSpaces(t *testing.T) {
 
 // A pane resized between the request and the answer still gets the
 // answer: the same prompt recorded at two widths, for every agent with
-// such a pair whose prompt names what it asks about.
+// such a pair whose drawing stays the same.
 func TestAResizedPromptIsStillAnswered(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"amp/real-approval-80", "amp/real-approval-47"},
@@ -95,6 +95,11 @@ func TestAResizedPromptIsStillAnswered(t *testing.T) {
 		{"cline/real-permission-command", "cline/real-permission-command-47col"},
 		{"droid/real-permission-command-80x24", "droid/real-permission-command-47"},
 		{"aider/real-model-warning-url", "aider/real-model-warning-url-47col"},
+		{"auggie/real-perm-80", "auggie/real-perm-47"},
+		{"droid/real-permission-create-80x24", "droid/real-permission-create-47"},
+		{"copilot/real-run-command-repo-80x24", "copilot/real-run-command-repo-47col"},
+		{"cursor/real-plan-ready", "cursor/real-plan-ready-47"},
+		{"crush/real-init-question", "crush/real-init-question-47col"},
 	} {
 		for _, order := range [][2]string{pair, {pair[1], pair[0]}} {
 			read := func(name string) string {
@@ -106,7 +111,7 @@ func TestAResizedPromptIsStillAnswered(t *testing.T) {
 			}
 			first, second := read(order[0]), read(order[1])
 			p, _ := detect.Detect(first)
-			if p.Subject == nil || detect.Drawn(p.Snippet, p) == "" {
+			if detect.Drawn(p.Snippet, p) == "" {
 				t.Fatalf("%s names nothing to compare", order[0])
 			}
 			tm := &typedTmux{screen: first}
