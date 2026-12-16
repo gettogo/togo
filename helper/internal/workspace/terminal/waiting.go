@@ -46,9 +46,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	if t.opt.Pending != nil {
 		pending, read = t.opt.Pending(s.id)
 	}
-	if !known && s.current == "" && s.listed && t.recorded(ctx, s) {
-		t.loadingRecorded(ctx, s)
-	} else if !known && s.current == "" && s.listed {
+	if !known && s.current == "" && s.listed && !t.recorded(ctx, s) {
 		// A session Togo manages whose agent runs, with nothing in the
 		// record yet, appears at once, its history loading, before the
 		// engine serves it. One the record holds is there already: which
@@ -168,20 +166,29 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	}
 }
 
-// loadingRecorded says once that the conversations the record has online
-// in the session are loading: what the agent wrote while no helper ran is
-// not read yet. Which of them the chat shows is left to its records, and
-// nothing else of them changes until then.
-func (t *Terminal) loadingRecorded(ctx context.Context, s *sessionState) {
+// knowRecorded takes in, once per session and before anything of it is
+// handled, the conversations the record has online in it from before this
+// process. Those with a recorded history are loading: what the agent
+// wrote while no helper ran is not read yet. Which of them the chat shows
+// is left to its records. A session removed or ended, or whose chat
+// moved on, before that was known has them settled now, so none is left
+// online, or complete, or loading with nobody to read it. It reports
+// false when the store could not be read: the worker asks again soon.
+func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
+	if s.recordKnown {
+		return true
+	}
 	rd, ok := t.store().(onlineReader)
-	if !ok || s.loadingSaid {
-		return
+	if !ok {
+		s.recordKnown = true
+		return true
 	}
 	online, err := rd.OnlineOf(ctx, s.id)
 	if err != nil {
-		return
+		t.soon(t.opt.Retry)
+		return false
 	}
-	s.loadingSaid = true
+	s.recordKnown = true
 	for _, o := range online {
 		c := t.convs[o.ID]
 		if c == nil {
@@ -196,6 +203,15 @@ func (t *Terminal) loadingRecorded(ctx context.Context, s *sessionState) {
 		c.recorded, c.recordedReason = o.History, o.HistoryReason
 		c.historyOnly, c.history, c.historyReason, c.dirty = true, engine.HistoryLoading, "", true
 	}
+	switch {
+	case s.removed:
+		t.removeConvs(s.id)
+	case s.ended:
+		t.endConvs(s.id)
+	case s.current != "":
+		t.leave(ctx, s, s.current)
+	}
+	return true
 }
 
 // recorded reports whether the store holds a conversation of the

@@ -2,13 +2,16 @@ package terminal
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // A history is complete in the record only when the engine said it read to
@@ -126,5 +129,122 @@ func TestACutAfterARestartIsNeverComplete(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// flakyOnline is a store whose list of online conversations cannot be
+// read until it is told it can.
+type flakyOnline struct {
+	*store.Store
+	mu   sync.Mutex
+	fail bool
+}
+
+func (f *flakyOnline) OnlineOf(ctx context.Context, session string) ([]store.Online, error) {
+	f.mu.Lock()
+	fail := f.fail
+	f.mu.Unlock()
+	if fail {
+		return nil, errors.New("the store cannot be read")
+	}
+	return f.Store.OnlineOf(ctx, session)
+}
+
+// A cut that comes before anything of the session was read after a
+// restart: the chat moved on, the session removed or its agent ended,
+// while the first listing of sessions still runs. What the record had
+// online is taken in first, so none of it is left complete or loading
+// with nobody to read it, and a removed session is not left online. A
+// placeholder for a session with nothing recorded is settled when its
+// agent ends before the engine serves it. The engine's own progress
+// afterwards still counts, up to complete. A store that cannot say what
+// it had online leaves nothing complete either: it is asked again.
+func TestACutBeforeLoadingIsNeverComplete(t *testing.T) {
+	for _, cut := range []string{"ended", "moved", "removed", "placeholder", "unreadable"} {
+		t.Run(cut, func(t *testing.T) {
+			dir := t.TempDir()
+			opt := Options{Page: 2, Retry: 20 * time.Millisecond, Describe: describe("pi", false),
+				Sessions: func(context.Context) ([]string, error) { return []string{"s1"}, nil },
+				Pending:  func(string) ([]wire.Approval, bool) { return nil, true }}
+			id := ""
+			if cut != "placeholder" {
+				r := newRig(t, dir, opt)
+				r.session("s1", "pi", "/w", 10)
+				p := loading("s1", old(3, 0)...)
+				p.History = engine.HistoryComplete
+				r.term.Published(p)
+				r.flush()
+				var err error
+				if id, err = r.st.ConversationByNative(t.Context(), "pi", "n1", "s1"); err != nil {
+					t.Fatal(err)
+				}
+				r.close()
+			}
+			listing, resume := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			opt.Sessions = func(context.Context) ([]string, error) {
+				once.Do(func() { close(listing) })
+				<-resume
+				return []string{"s1"}, nil
+			}
+			r := newRig(t, dir, opt)
+			defer r.close()
+			flaky := &flakyOnline{Store: r.st, fail: cut == "unreadable"}
+			r.term.Attach(flaky)
+			r.session("s1", "pi", "/w", 10)
+			<-listing
+			end := func() {
+				r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "pi", Cwd: "/w", Status: "ended", Managed: true})
+			}
+			switch cut {
+			case "ended":
+				end()
+			case "moved":
+				m := loading("s1", old(1, 9)...)
+				m.Conversation, m.History = "n2", engine.HistoryComplete
+				r.term.Published(m)
+			case "removed", "unreadable":
+				r.term.SessionRemoved("s1")
+			}
+			close(resume)
+			r.flush()
+			if cut == "placeholder" {
+				id = r.shown("s1")
+				end()
+				r.flush()
+			}
+			if cut == "unreadable" {
+				if c := read(t, r.st).convs[id]; c.History == engine.HistoryComplete && c.Availability == "ended" {
+					t.Fatal("settled from a record that could not be read")
+				}
+				flaky.mu.Lock()
+				flaky.fail = false
+				flaky.mu.Unlock()
+				for deadline := time.Now().Add(5 * time.Second); read(t, r.st).convs[id].Availability != "ended"; time.Sleep(10 * time.Millisecond) {
+					if r.flush(); time.Now().After(deadline) {
+						t.Fatal("the removed session stayed online once the store could be read")
+					}
+				}
+			}
+			c := read(t, r.st).convs[id]
+			if c == nil {
+				t.Fatal("no conversation")
+			}
+			if c.History == engine.HistoryComplete || c.History == engine.HistoryLoading || c.HistoryReason == "" {
+				t.Fatalf("after %s: %s %q (%q), want settled with a reason", cut, c.Availability, c.History, c.HistoryReason)
+			}
+			if cut != "moved" && c.Availability != "ended" {
+				t.Fatalf("the conversation of a session %s is %s", cut, c.Availability)
+			}
+			if cut == "ended" {
+				// The engine reading on still counts.
+				p := engine.Published{Session: "s1", Adapter: "pi", Conversation: "n1", Named: true, History: engine.HistoryComplete}
+				r.term.Published(p)
+				r.flush()
+				if c := read(t, r.st).convs[id]; c.History != engine.HistoryComplete {
+					t.Fatalf("the engine read to the end, the record says %q", c.History)
+				}
+			}
+		})
 	}
 }
