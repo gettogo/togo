@@ -62,6 +62,7 @@ coverage-matrix:
 
 ci-scripts-test:
 	scripts/ci/install-agents-test.sh
+	python3 -B scripts/test_prepare_protobuf.py
 
 # Reproducible helper release assets in dist/. VERSION is required, e.g.
 # VERSION=v1.0.0. ALLOW_DIRTY=1 makes a development build: it is marked dirty

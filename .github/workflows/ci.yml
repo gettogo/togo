@@ -19,7 +19,7 @@ jobs:
       - name: Check action pins
         run: scripts/check-actions-pinned.sh
 
-      - name: Test the nightly checks' installer
+      - name: Test the agent installer and protobuf preparation
         run: make ci-scripts-test
 
   lint-test:
