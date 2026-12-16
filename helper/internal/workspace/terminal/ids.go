@@ -396,6 +396,8 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 		}
 		// One taken up in another terminal meanwhile is that session's.
 		if c.session == s.id {
+			c.readBack, c.historyOnly = false, false
+			c.endLoading() // the chat shows another: nothing more of it is read
 			c.closeOpen()
 			c.availability, c.dirty = "offline", true
 		}
@@ -423,11 +425,9 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		if old.availability == "online" {
 			old.availability, old.dirty = "offline", true
 		}
-		if old.history == engine.HistoryLoading {
-			// The chat moved past it: whatever of it there was to read
-			// was read before the move.
-			old.history, old.dirty = engine.HistoryComplete, true
-		}
+		// The chat moved past it: whatever of it there was to read was
+		// read before the move.
+		old.endLoading()
 	}
 	s.current = id
 	t.describe(ctx, s)
@@ -452,7 +452,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		}
 		c.session = s.id
 	}
-	c.named, c.dirty = named, true
+	c.named, c.dirty, c.readBack, c.historyOnly = named, true, false, false
 	if native != "" {
 		c.native = native
 	}

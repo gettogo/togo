@@ -46,7 +46,7 @@ func (t *Terminal) recoverOpen(ctx context.Context, rd openReader, s *sessionSta
 		c := t.convs[q.ConversationID]
 		if c == nil {
 			c = newConv(q.ConversationID, s.id, "", t.feed)
-			c.created, c.availability = true, "offline"
+			c.created, c.availability, c.readBack = true, "offline", true
 			t.convs[q.ConversationID] = c
 		}
 		if e := c.reqs[q.Native]; e != nil && !e.closed {

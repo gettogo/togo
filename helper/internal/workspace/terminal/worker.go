@@ -50,8 +50,9 @@ type sessionState struct {
 	described        bool
 	describing       bool
 	describedVersion string
-	// listed: Togo manages the session (Options.Sessions).
-	listed bool
+	// listed: Togo manages the session (Options.Sessions); loadingSaid:
+	// its recorded conversations were said to be loading.
+	listed, loadingSaid bool
 }
 
 func (t *Terminal) run(ctx context.Context) {
@@ -206,6 +207,8 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 		s.removed = true
 		for _, c := range t.convs {
 			if c.session == ev.removed {
+				c.historyOnly = false
+				c.endLoading()
 				c.closeOpen()
 				if c.availability != "ended" {
 					c.availability, c.dirty = "ended", true
@@ -313,6 +316,12 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	s.ended = info.Status == "ended" || info.Status == "failed"
 	if !s.ended {
 		t.reidentify(ctx, s)
+	} else {
+		for _, c := range t.convs {
+			if c.session == s.id && c.historyOnly {
+				c.endLoading()
+			}
+		}
 	}
 	c := t.convs[s.current]
 	if c == nil {
@@ -383,6 +392,11 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		// A process not identified yet is not a new generation: the stored
 		// one stays, and nothing of it is ended for a lookup that failed.
 		u.Generation = ""
+	}
+	if c.historyOnly {
+		// Recorded by an earlier process and not placed yet: only how far
+		// its history is read is said of it (loadingRecorded).
+		u = store.ConversationUpdate{}
 	}
 	if c.native != "" && !c.nameSent {
 		u.Native = c.native

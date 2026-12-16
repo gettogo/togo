@@ -55,6 +55,13 @@ type conv struct {
 	resumed, reread bool
 	// turn is when the worker last wrote it, for taking turns.
 	turn uint64
+	// readBack: only its open requests are known, read back from the
+	// store (recover.go); what the store holds of it otherwise stands
+	// until a session shows it or leaves it.
+	readBack bool
+	// historyOnly: of a conversation not placed yet, only its history is
+	// written (loadingRecorded).
+	historyOnly bool
 	// history is how far the engine has read the conversation's history,
 	// with why it cannot be (engine.HistoryLoading and the rest); empty
 	// for one no session shows in this process.

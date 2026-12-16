@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -226,17 +227,25 @@ func TestAChatNamedWhileNoHelperRanKeepsItsConversation(t *testing.T) {
 		name       string
 		blank      bool
 		pid, convs int
-	}{{"the same process", false, 4, 1}, {"another process", false, 5, 2},
-		{"the same process, blank first", true, 4, 1}, {"another process, blank first", true, 5, 2}} {
+		// listed: the session is listed, and shown before the engine
+		// serves it; the engine then names the chat in a later generation.
+		listed bool
+	}{{"the same process", false, 4, 1, false}, {"another process", false, 5, 2, false},
+		{"the same process, blank first", true, 4, 1, false}, {"another process, blank first", true, 5, 2, false},
+		{"the same process, listed", false, 4, 1, true}, {"another process, listed", false, 5, 2, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			l := &live{}
 			opt := Options{Describe: describe("pi", false), Waiting: l.waiting}
+			if tc.listed {
+				opt.Sessions = func(context.Context) ([]string, error) { return []string{"s1"}, nil }
+			}
 			r := newRig(t, dir, opt)
 			r.session("s1", "pi", "/w", 4)
+			var gen uint64
 			pub := func(native string) {
-				l.set(true, engine.Waiting{Conversation: native, Named: native != "", Requests: []engine.WaitingRequest{{ID: "q", Item: question("q", "turn")}}})
-				r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: native, Named: native != "", Mapped: true,
+				l.set(true, engine.Waiting{Conversation: native, Named: native != "", Generation: gen, Requests: []engine.WaitingRequest{{ID: "q", Item: question("q", "turn")}}})
+				r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: native, Named: native != "", Mapped: true, Generation: gen,
 					Status: &harness.StatusBlock{Model: "m"}, Items: []harness.Item{{ID: "a", Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: "a"}}, question("q", "turn")}})
 				r.flush()
 			}
@@ -245,9 +254,15 @@ func TestAChatNamedWhileNoHelperRanKeepsItsConversation(t *testing.T) {
 			before := read(t, r.st)
 			asked := openIn(before)
 			r.close()
+			if tc.listed {
+				// Not served yet: what the session waits on cannot be told.
+				l.set(false, engine.Waiting{})
+				gen = 1
+			}
 			r = newRig(t, dir, opt)
 			defer func() { r.close() }()
 			r.session("s1", "pi", "/w", tc.pid)
+			r.flush()
 			if tc.blank {
 				pub("")
 			}

@@ -110,6 +110,14 @@ func (c *conv) historyAfter(taken int) (string, string) {
 	return c.history, c.historyReason
 }
 
+// endLoading settles a history still loading when nothing more of it
+// will be read: its agent ended, or the chat shows another conversation.
+func (c *conv) endLoading() {
+	if c.history == engine.HistoryLoading {
+		c.history, c.dirty = engine.HistoryComplete, true
+	}
+}
+
 // whyBehind is the reason given when entries read were never recorded.
 const whyBehind = "older entries were not recorded: the workspace fell behind"
 

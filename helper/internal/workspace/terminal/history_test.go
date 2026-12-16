@@ -297,3 +297,50 @@ func modelHistoryAgrees(r *rig, w *world, st state, fail func(string, ...any)) {
 		fail("conversation %s says %q once its history was read", shown, got)
 	}
 }
+
+// After a restart the conversations the record has online in a listed
+// session say loading until the engine reads them, and nothing else of
+// them changes meanwhile: which one the chat shows is not decided.
+func TestRecordedConversationsLoadAfterARestart(t *testing.T) {
+	dir := t.TempDir()
+	opt := Options{Describe: describe("pi", false), Sessions: func(context.Context) ([]string, error) { return []string{"s1"}, nil },
+		Pending: func(string) ([]wire.Approval, bool) { return nil, true }}
+	r := newRig(t, dir, opt)
+	r.session("s1", "pi", "/w", 4)
+	named := engine.Published{Session: "s1", Adapter: "pi", Conversation: "n1", Named: true, Mapped: true,
+		Items: old(3, 0), History: engine.HistoryComplete}
+	r.term.Published(named)
+	r.flush()
+	id, err := r.st.ConversationByNative(t.Context(), "pi", "n1", "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := read(t, r.st).convs[id]
+	if before.History != engine.HistoryComplete {
+		t.Fatalf("history %q before the restart", before.History)
+	}
+	r.close()
+	r = newRig(t, dir, opt)
+	defer func() { r.close() }()
+	r.session("s1", "pi", "/w", 4)
+	var after *workspace.Conversation
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		r.flush()
+		if after = read(t, r.st).convs[id]; after.History == engine.HistoryLoading {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("history %q after the restart, want loading", after.History)
+		}
+	}
+	if after.Availability != before.Availability || after.Generation != before.Generation || after.Title != before.Title ||
+		fmt.Sprint(after.Actions) != fmt.Sprint(before.Actions) {
+		t.Fatalf("the conversation changed while not placed: %+v, was %+v", after, before)
+	}
+	named.Restoring = true
+	r.term.Published(named)
+	r.flush()
+	if c := read(t, r.st).convs[id]; c.History != engine.HistoryComplete {
+		t.Fatalf("history %q once read again", c.History)
+	}
+}

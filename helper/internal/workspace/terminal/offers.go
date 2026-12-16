@@ -68,7 +68,7 @@ func (t *Terminal) serves(c *conv, action string) bool {
 // checkOffers marks the conversation to be written when what it offers
 // is not what was last written. Worker only.
 func (t *Terminal) checkOffers(c *conv) {
-	if c.dirty || !c.created {
+	if c.dirty || !c.created || c.readBack {
 		return
 	}
 	if !maps.Equal(t.offersOf(c), c.offered) {
