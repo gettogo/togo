@@ -208,3 +208,27 @@ func TestTwoQuestionsAlikeOnceRedactedStayUntied(t *testing.T) {
 		}
 	}
 }
+
+// Round after round of more asks than notes are kept, each left to end:
+// nothing of them stays behind, and the next ask is named as usual.
+func TestOverflowLeavesNothingBehind(t *testing.T) {
+	h, _ := pairing()
+	now := time.Unix(10000, 0)
+	h.Clock = func() time.Time { return now }
+	for i := range 30 {
+		for j := range maxAskNotes + 1 {
+			tool := "ask" + string(rune('A'+i)) + string(rune('a'+j))
+			claudePre(t, h, tool, "Run "+tool+"?")
+		}
+		now = now.Add(askNoteLife + time.Second)
+	}
+	claudePre(t, h, "last", "Last question?")
+	if ask := h.takeAsk(sid, []string{"Last question?"}, approval.Untied); ask != "last" {
+		t.Fatalf("the next ask waits for %q", ask)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.doubt) != 0 || len(h.untiedUntil) != 0 {
+		t.Fatalf("held %d doubts and %d untied times after they ended", len(h.doubt), len(h.untiedUntil))
+	}
+}

@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"encoding/json"
+	"hash/fnv"
 	"slices"
 	"strings"
 	"time"
@@ -136,9 +137,14 @@ func (h *Handlers) noteAsk(id string, payload json.RawMessage) {
 	notes := append(h.liveAsksLocked(id), n)
 	if over := len(notes) - maxAskNotes; over > 0 {
 		// A note pushed out for room still stands for a dialog that may
-		// wait: its questions stay untied until it would have ended.
+		// wait: no ask of the session is named until it would have ended.
+		if h.untiedUntil == nil {
+			h.untiedUntil = map[string]time.Time{}
+		}
 		for _, gone := range notes[:over] {
-			h.doubtLocked(id, strings.Join(gone.prompts, "\x00"), gone.at.Add(askNoteLife))
+			if until := gone.at.Add(askNoteLife); until.After(h.untiedUntil[id]) {
+				h.untiedUntil[id] = until
+			}
 		}
 		notes = notes[over:]
 	}
@@ -159,16 +165,12 @@ func (h *Handlers) takeAsk(id string, prompts []string, untied string) string {
 	// The notes hold the questions redacted, as the payload came: the
 	// hook's are matched the same way, and kept no further.
 	prompts = approval.RedactPrompts(prompts)
-	key := strings.Join(prompts, "\x00")
-	now := h.now()
-	if until, ok := h.doubt[id][key]; ok {
-		if now.Before(until) {
-			return untied
-		}
-		delete(h.doubt[id], key)
-		if len(h.doubt[id]) == 0 {
-			delete(h.doubt, id)
-		}
+	key := promptsHash(prompts)
+	if _, ok := h.untiedUntil[id]; ok {
+		return untied
+	}
+	if _, ok := h.doubt[id][key]; ok {
+		return untied
 	}
 	var fits []int
 	for i, n := range notes {
@@ -191,18 +193,28 @@ func (h *Handlers) takeAsk(id string, prompts []string, untied string) string {
 	return ""
 }
 
-// doubtLocked marks the prompts key of session id untied until then.
-// Callers hold h.mu.
-func (h *Handlers) doubtLocked(id, key string, until time.Time) {
+// doubtLocked marks the questions hashed key of session id untied until
+// then. Callers hold h.mu.
+func (h *Handlers) doubtLocked(id string, key uint64, until time.Time) {
 	if h.doubt == nil {
-		h.doubt = map[string]map[string]time.Time{}
+		h.doubt = map[string]map[uint64]time.Time{}
 	}
 	if h.doubt[id] == nil {
-		h.doubt[id] = map[string]time.Time{}
+		h.doubt[id] = map[uint64]time.Time{}
 	}
 	if until.After(h.doubt[id][key]) {
 		h.doubt[id][key] = until
 	}
+}
+
+// promptsHash stands for a list of questions where comparing is enough.
+func promptsHash(prompts []string) uint64 {
+	f := fnv.New64a()
+	for _, p := range prompts {
+		f.Write([]byte(p))
+		f.Write([]byte{0})
+	}
+	return f.Sum64()
 }
 
 // askDone forgets the ask a call that ended named, or all of the session's
@@ -213,6 +225,7 @@ func (h *Handlers) askDone(id string, payload json.RawMessage, ended bool) {
 	if ended {
 		delete(h.asks, id)
 		delete(h.doubt, id)
+		delete(h.untiedUntil, id)
 		delete(h.named, id)
 		return
 	}
@@ -229,6 +242,19 @@ func (h *Handlers) askDone(id string, payload json.RawMessage, ended bool) {
 // waiting hook. Callers hold h.mu.
 func (h *Handlers) liveAsksLocked(id string) []askNote {
 	now := h.now()
+	// What ended goes whenever the notes are touched: doubts and the
+	// untied time as much as the notes.
+	for key, until := range h.doubt[id] {
+		if !now.Before(until) {
+			delete(h.doubt[id], key)
+		}
+	}
+	if len(h.doubt[id]) == 0 {
+		delete(h.doubt, id)
+	}
+	if until, ok := h.untiedUntil[id]; ok && !now.Before(until) {
+		delete(h.untiedUntil, id)
+	}
 	notes := slices.DeleteFunc(h.asks[id], func(n askNote) bool { return now.Sub(n.at) >= askNoteLife })
 	h.setAsksLocked(id, notes)
 	return notes
