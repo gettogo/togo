@@ -31,3 +31,12 @@ func (m *Mapper) errorNotice(at time.Time, turn string, p payload, fallback stri
 	}
 	return harness.Item{ID: fmt.Sprintf("hook-notice-%d-%d", at.UnixMilli(), m.n), TurnID: turn, Kind: harness.KindNotice, At: at, Notice: body}
 }
+
+// A before-hook does not guarantee completion. Droid can still block
+// manual compaction. Use the hook time so replay finds the same row.
+func compactionRequested(at time.Time) []harness.Item {
+	return []harness.Item{{
+		ID: fmt.Sprintf("hook-compacted-%d", at.UnixMilli()), Kind: harness.KindNotice, At: at,
+		Notice: &harness.NoticeBody{Level: "info", Code: harness.NoticeCompacted, Text: "Compaction requested"},
+	}}
+}
