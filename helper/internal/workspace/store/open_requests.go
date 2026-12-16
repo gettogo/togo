@@ -19,6 +19,9 @@ type OpenRequest struct {
 	// Linked is the approval the request's question stands for at the
 	// terminal, as its message names it: the same prompt, not another.
 	Linked string
+	// AskedAt is when the agent asked it, as the item of its message says;
+	// "" when no message names it.
+	AskedAt string
 }
 
 // OpenRequests returns every request still waiting for an answer in the
@@ -28,6 +31,8 @@ func (s *Store) OpenRequests(ctx context.Context, session string) ([]OpenRequest
 	rows, err := s.read.QueryContext(ctx, `SELECT q.conversation, q.id, q.generation, r.native, q.native, q.question,
 		q.mode, q.expires, q.action, q.choices,
 		COALESCE((SELECT json_extract(m.item, '$.question.requestId') FROM message m WHERE m.conversation = q.conversation AND m.request = q.id
+			AND m.item <> '' LIMIT 1), ''),
+		COALESCE((SELECT json_extract(m.item, '$.at') FROM message m WHERE m.conversation = q.conversation AND m.request = q.id
 			AND m.item <> '' LIMIT 1), '') FROM request q JOIN run r ON r.id = q.run
 		JOIN conversation c ON c.id = q.conversation
 		WHERE c.session = ? AND c.superseded_by = '' AND q.state IN `+pendingRequest+` ORDER BY q.rowid`, session)
@@ -40,7 +45,7 @@ func (s *Store) OpenRequests(ctx context.Context, session string) ([]OpenRequest
 		var o OpenRequest
 		var action, choices string
 		if err := rows.Scan(&o.ConversationID, &o.ID, &o.Generation, &o.RunNative, &o.Native, &o.Question,
-			&o.ResponseMode, &o.ExpiresAt, &action, &choices, &o.Linked); err != nil {
+			&o.ResponseMode, &o.ExpiresAt, &action, &choices, &o.Linked, &o.AskedAt); err != nil {
 			return nil, unavailable("open requests", err)
 		}
 		if err := json.Unmarshal([]byte(action), &o.Action); err != nil {

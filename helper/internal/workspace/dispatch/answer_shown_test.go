@@ -1,6 +1,8 @@
 package dispatch
 
 import (
+	"time"
+
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 )
@@ -17,5 +19,11 @@ func asShown(q engine.Question) engine.Question {
 // withForm is q as a form of count questions.
 func withForm(q engine.Question, count int, multi, answerable bool) engine.Question {
 	q.Count, q.Multi, q.Answerable = count, multi, answerable
+	return q
+}
+
+// askedWhen is q asked at at.
+func askedWhen(q engine.Question, at time.Time) engine.Question {
+	q.At = at
 	return q
 }

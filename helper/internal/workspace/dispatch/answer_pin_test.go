@@ -34,8 +34,8 @@ func (a *seqAgent) QuestionAt(ctx context.Context, session, _ string) (engine.Qu
 // was admitted for is the first, and it never goes to the second.
 func TestThePinIsWhatThePersonSaw(t *testing.T) {
 	r := newAnswerRig(t, "live")
-	seen := asShown(engine.Question{First: "0", Open: true, Print: "seen"})
-	other := asShown(engine.Question{First: "different", Open: true, Print: "other"})
+	seen := askedWhen(asShown(engine.Question{First: "0", Open: true, Print: "seen"}), askedAt)
+	other := askedWhen(asShown(engine.Question{First: "different", Open: true, Print: "other"}), askedAt)
 	agent := &seqAgent{fakeAgent: r.agent, reads: []engine.Question{seen, other}}
 	r.svc.SetAnswers(r.apr, agent)
 	r.answer(t, "k3", "once")
@@ -54,7 +54,7 @@ func TestAQuestionNotTheOneShownIsNotAnswered(t *testing.T) {
 			return q
 		}(),
 		"label": func() engine.Question {
-			q := asShown(engine.Question{First: "0", Open: true})
+			q := askedWhen(asShown(engine.Question{First: "0", Open: true}), askedAt)
 			q.Options = []harness.Choice{{ID: "once", Label: "Always"}, {ID: "deny", Label: "Deny"}}
 			return q
 		}(),
@@ -74,7 +74,7 @@ func TestAQuestionNotTheOneShownIsNotAnswered(t *testing.T) {
 // first question and print: nothing goes.
 func TestTheLastLookChecksTheQuestionIsStillOpen(t *testing.T) {
 	r := newAnswerRig(t, "live")
-	seen := asShown(engine.Question{First: "0", Open: true, Print: "seen"})
+	seen := askedWhen(asShown(engine.Question{First: "0", Open: true, Print: "seen"}), askedAt)
 	closed := seen
 	closed.Open, closed.Answered = false, true
 	agent := &seqAgent{fakeAgent: r.agent, reads: []engine.Question{seen}}

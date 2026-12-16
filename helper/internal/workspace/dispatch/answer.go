@@ -204,6 +204,10 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 	switch {
 	case o == nil:
 		return target{}, requestClosed
+	case o.Generation != b.Generation:
+		// The agent process the request was recorded under is not the
+		// one the conversation is bound to now: its generation names it.
+		return target{}, requestChanged
 	case o.ResponseMode == "terminal":
 		return target{}, "terminal_only"
 	case b.Unanswerable[o.Native] != "":
@@ -321,7 +325,7 @@ func pin(ctx context.Context, t *target, apr Approvals, eng Answerer) string {
 		t.seen = a
 		return ""
 	}
-	if !shownQuestion(q, t.asked) {
+	if !shownQuestion(q, t.asked) || !askedThen(q, t.asked) {
 		return requestChanged
 	}
 	t.first, t.print = q.First, q.Print
@@ -340,6 +344,15 @@ func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 	// question, or now takes several choices, is another form.
 	return q.Count == 1 && !q.Multi && q.Answerable && q.Prompt == asked.Question &&
 		sameChoices(want, q.AllowText || len(q.Options) == 0, asked.Choices)
+}
+
+// askedThen reports whether question item q was asked when the request
+// the person saw was: the same question asked again under the same id,
+// before the store has caught up, is another ask. Without a time recorded
+// it cannot be told, and nothing is sent.
+func askedThen(q engine.Question, asked store.OpenRequest) bool {
+	at, err := time.Parse(time.RFC3339Nano, asked.AskedAt)
+	return err == nil && !q.At.IsZero() && q.At.Equal(at)
 }
 
 // shownApproval is shownQuestion for an approval the approval store holds.

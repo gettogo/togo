@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
@@ -99,6 +100,10 @@ type Question struct {
 	Count      int
 	Multi      bool
 	Answerable bool
+	// At is when the agent asked it: the same question asked again under
+	// the same id, as Codex's request numbers start over in a new process,
+	// is asked at another time.
+	At time.Time
 }
 
 // QuestionAt reads the question item target of session. The caller holds
@@ -120,7 +125,8 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	first := it.Question.Questions[0]
 	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: e.questionPrint(s, target),
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
-		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable}
+		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
+		At: it.At}
 	if e.answeredHere(s, target) {
 		q.Answered = true
 	}

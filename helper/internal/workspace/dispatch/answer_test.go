@@ -146,7 +146,7 @@ func newAnswerRigFor(t *testing.T, mode string, choices []workspace.Choice) *ans
 		t.Fatal(err)
 	}
 	r := &answerRig{db: db, opts: opts, roster: &testRoster{},
-		agent: &fakeAgent{way: engine.AnswerByCall, found: true, q: asShown(engine.Question{First: "0", Open: true}), result: harness.ActionResult{Result: harness.ResultApplied}},
+		agent: &fakeAgent{way: engine.AnswerByCall, found: true, q: askedWhen(asShown(engine.Question{First: "0", Open: true}), askedAt), result: harness.ActionResult{Result: harness.ResultApplied}},
 		apr:   &fakeApprovals{waiting: map[string]wire.Approval{}, ended: map[string]approval.Ending{}}}
 	t.Cleanup(func() { r.db.Close() })
 	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p", Title: "Test",
@@ -159,6 +159,7 @@ func newAnswerRigFor(t *testing.T, mode string, choices []workspace.Choice) *ans
 	}); err != nil {
 		t.Fatal(err)
 	}
+	r.recordAsked(t)
 	r.request = r.find(t, "q1")
 	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
 		Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{}}})
