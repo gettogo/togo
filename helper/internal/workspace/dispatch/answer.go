@@ -139,8 +139,6 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 	if err != nil || w.EffectID == "" {
 		return r, err
 	}
-	finish, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer done()
 	res, err := s.db.Claim(locked, store.ClaimRequest{EffectID: w.EffectID, Correlation: id,
 		Mark: store.Mark{Feed: answerFeed, Identity: t.generation}})
 	if err != nil {
@@ -150,7 +148,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 	}
 	if !res.Claimed {
 		if !res.Withdrawn {
-			err = s.db.RecordAnswer(finish, w.EffectID, store.AnswerNotSent, res.Reason)
+			err = s.record(ctx, w.EffectID, store.AnswerNotSent, res.Reason)
 		}
 		return r, err
 	}
@@ -163,7 +161,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		if why == answeredElsewhere {
 			outcome = store.AnswerElsewhere
 		}
-		return r, s.db.RecordAnswer(finish, w.EffectID, outcome, why)
+		return r, s.record(ctx, w.EffectID, outcome, why)
 	}
 	outcome, why := send(locked, t, w, apr, eng)
 	if (outcome == store.AnswerAcknowledged || outcome == store.AnswerSent) && t.linked != "" {
@@ -171,7 +169,16 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		// a late answer there learns that it lost.
 		apr.ClosePhone(t.linked)
 	}
-	return r, s.db.RecordAnswer(finish, w.EffectID, outcome, why)
+	return r, s.record(ctx, w.EffectID, outcome, why)
+}
+
+// record writes what came of an answer. Its time starts here, not before
+// the call: an acknowledgement that took long must still be written, even
+// when the client that sent the command has gone.
+func (s *Service) record(ctx context.Context, effect string, outcome store.AnswerOutcome, why string) error {
+	finish, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer done()
+	return s.db.RecordAnswer(finish, effect, outcome, why)
 }
 
 // target finds what the request is in the agent and the approval store,

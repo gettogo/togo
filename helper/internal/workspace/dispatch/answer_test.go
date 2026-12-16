@@ -507,3 +507,13 @@ func TestTheCallCarriesThePinnedQuestion(t *testing.T) {
 		t.Fatalf("answers %s", got)
 	}
 }
+
+// An acknowledgement that takes longer than the time given to write it is
+// still written: that time starts when the call has ended.
+func TestASlowAcknowledgementIsStillRecorded(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	r.agent.affirms = true
+	r.agent.act = func() { time.Sleep(3250 * time.Millisecond) }
+	r.answer(t, "k3", "once")
+	wantState(t, r.receipt(t, "k3"), "applied", "")
+}
