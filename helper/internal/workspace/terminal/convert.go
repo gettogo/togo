@@ -24,6 +24,10 @@ const textChoice = "text"
 // can only be answered in the terminal, and no answer is sent for it.
 const terminalChoice = "terminal"
 
+// terminalOnly is the response mode of a request only the terminal can
+// answer.
+const terminalOnly = "terminal"
+
 // runOf reads a turn of the main conversation as a run. Subagents' turns
 // are not the conversation's runs: a stop or an answer goes to the agent
 // the terminal shows.
@@ -107,8 +111,13 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		if a.ExpiresAt != nil {
 			open.ExpiresAt = a.ExpiresAt.UTC().Format(time.RFC3339Nano)
 		}
-		if a.Answerable != nil && !*a.Answerable {
+		switch {
+		case a.Answerable != nil && !*a.Answerable:
 			r.unanswerable = "the terminal does not take an answer from here yet"
+		case a.Source != wire.SourceAsk:
+			// Answered with keys typed into the agent's dialog, which
+			// only version 1 does yet; nothing waits for a reply.
+			r.unanswerable = "it is answered with keys in the terminal, which the workspace does not type yet"
 		}
 	}
 	if open.Question == "" {
@@ -122,6 +131,7 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 			return request{}, false
 		}
 		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
+		open.ResponseMode = terminalOnly
 		r.unanswerable = "it can only be answered in the terminal"
 	}
 	r.updates = []store.RequestUpdate{open}
@@ -187,6 +197,10 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 		r.unanswerable = "it takes several choices; answer it in the terminal"
 	case q.Answerable != nil && !*q.Answerable:
 		r.unanswerable = "the agent takes no answer to it from here"
+	}
+	if r.unanswerable != "" {
+		// Nothing about it changes on its own: only the terminal answers it.
+		open.ResponseMode = terminalOnly
 	}
 	r.updates = []store.RequestUpdate{open}
 	if len(q.Answered) > 0 {

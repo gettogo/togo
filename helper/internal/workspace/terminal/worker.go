@@ -256,7 +256,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		// Only how far the history is read, before the agent's records
 		// named a conversation (a restart reads them again): it is said
 		// of the one the session shows, which it does not move from.
-		c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
+		c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
 		return
 	}
 	if (p.Restoring && !s.restoring) || (s.current != "" && p.Generation != s.gen) {
@@ -271,7 +271,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		return
 	}
 	t.release(s, c)
-	c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
+	c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
 }
 
 // describe learns the session's folder, name and agent process once.
@@ -444,6 +444,14 @@ const keepOpened = 1024
 // lookup is what an approval asks: from the approval store while it is
 // pending, else as it asked when it opened, so one that opened and closed
 // before it was read as pending is still recorded with how it ended.
+// ended is how an approval Togo answered ended, as the approval store kept it.
+func (t *Terminal) ended(id string) (decision, choice string) {
+	if t.opt.Ended == nil {
+		return "", ""
+	}
+	return t.opt.Ended(id)
+}
+
 func (t *Terminal) lookup(session, id string) (wire.Approval, bool) {
 	if t.opt.Approval != nil {
 		if a, ok := t.opt.Approval(session, id); ok {

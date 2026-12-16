@@ -54,6 +54,10 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 			return wire.Approval{}, false
 		},
 		Pending: func(id string) ([]wire.Approval, bool) { return c.Approvals.Pending(id), true },
+		Ended: func(id string) (string, string) {
+			e, _ := c.Approvals.Ended(id)
+			return e.Decision, e.Choice
+		},
 		Sessions: func(ctx context.Context) ([]string, error) {
 			list, err := svc.List(ctx)
 			var ids []string

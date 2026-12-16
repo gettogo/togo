@@ -65,7 +65,9 @@ func TestBindingSaysWhatEachAgentGives(t *testing.T) {
 			if !b.Incarnation.Known() || b.Generation == "" || b.Feed == "" || b.Source == "" || b.Read == 0 || b.Pending != 0 {
 				t.Fatalf("binding parts %+v", b)
 			}
-			if a := b.Actions["answer"]; a.Available != (w.answer && w.identity == "agent") || (!a.Available && a.Reason == "") {
+			// Nothing waits for an answer: none is offered, and an agent
+			// that could answer says that is why.
+			if a := b.Actions["answer"]; a.Available || a.Reason == "" || (w.answer && w.identity == "agent") != (a.Reason == "nothing waits for an answer") {
 				t.Fatalf("answer %+v", a)
 			}
 		})
@@ -138,10 +140,14 @@ func TestNewerAgentsAreServed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, a := range []string{"send", "stop", "answer"} {
+			for _, a := range []string{"send", "stop"} {
 				if b.Actions[a].Available != tc.serve {
 					t.Fatalf("%s: %+v", a, b.Actions[a])
 				}
+			}
+			// Nothing waits for an answer, so none is offered either way.
+			if a := b.Actions["answer"]; a.Available || (a.Reason == "nothing waits for an answer") != tc.serve {
+				t.Fatalf("answer: %+v", a)
 			}
 			if (b.Unchecked != "") != tc.serve {
 				t.Fatalf("unchecked note %q", b.Unchecked)

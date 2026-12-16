@@ -292,7 +292,7 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 		okA, _ := has(harness.CapNeedsApprovals)
 		okQ, _ := has(harness.CapNeedsQuestions)
 		if okA || okQ {
-			out["answer"] = Action{Available: true}
+			out["answer"] = answerable(b)
 		} else {
 			out["answer"] = Action{Reason: b.Agent + " asks nothing the adapter can answer from here"}
 		}
@@ -303,6 +303,20 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 		}
 	}
 	return out
+}
+
+// answerable offers an answer only while a request waits that can be
+// answered from here; otherwise it says why not, in the words of the one
+// request that waits when there is one.
+func answerable(b Binding) Action {
+	why := "nothing waits for an answer"
+	for _, n := range b.OpenRequests {
+		if b.Unanswerable[n] == "" {
+			return Action{Available: true}
+		}
+		why = b.Unanswerable[n]
+	}
+	return Action{Reason: why}
 }
 
 // allIdle reports whether every conversation is written. Worker only.

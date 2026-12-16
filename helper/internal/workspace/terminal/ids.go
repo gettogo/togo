@@ -339,7 +339,7 @@ func (t *Terminal) holding(s *sessionState, w engine.Waiting, own []wire.Approva
 // release applies what was held for the chat now placed in c.
 func (t *Terminal) release(s *sessionState, c *conv) {
 	for _, p := range s.held {
-		c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
+		c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
 	}
 	s.held = nil
 }

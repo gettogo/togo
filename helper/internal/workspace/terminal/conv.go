@@ -97,12 +97,16 @@ func newConv(id, session, native, feed string) *conv {
 		unanswerable: map[string]string{}, missing: map[string]time.Time{}, availability: "online"}
 }
 
-// approvalLookup returns what the approval store holds for a request.
-type approvalLookup func(session, requestID string) (wire.Approval, bool)
+// approvals is what the approval store says of a request: what it holds
+// open, and how one ended that Togo answered.
+type approvals interface {
+	lookup(session, requestID string) (wire.Approval, bool)
+	ended(requestID string) (decision, choice string)
+}
 
 // apply takes in one published batch. logf reports a request that came
 // without the run it belongs to.
-func (c *conv) apply(p engine.Published, lookup approvalLookup, max int, logf func(string, ...any)) {
+func (c *conv) apply(p engine.Published, src approvals, max int, logf func(string, ...any)) {
 	if p.Restoring && !c.restoring && c.pos > 0 {
 		// The agent's records are read again from their start: a new
 		// identity, so nothing written under the old one is credited to it.
@@ -135,10 +139,7 @@ func (c *conv) apply(p engine.Published, lookup approvalLookup, max int, logf fu
 			if it.Approval.Owner != "" {
 				continue // its question item is this same prompt
 			}
-			a, known := wire.Approval{}, false
-			if lookup != nil {
-				a, known = lookup(c.session, it.Approval.RequestID)
-			}
+			a, known := src.lookup(c.session, it.Approval.RequestID)
 			var prior *store.RequestUpdate
 			if e := c.reqs[it.Approval.RequestID]; e != nil {
 				prior = &e.open
@@ -153,6 +154,10 @@ func (c *conv) apply(p engine.Published, lookup approvalLookup, max int, logf fu
 				// A closed approval nothing is known of any more is left as
 				// the store has it.
 				continue
+			}
+			if last := &r.updates[len(r.updates)-1]; last.State == "answered" && it.Approval.Resolved == wire.ResolutionPhone {
+				// Answered from here: the approval store kept what was chosen.
+				last.Decision, last.ChoiceID = src.ended(it.Approval.RequestID)
 			}
 			run := c.setRequest(r, it, logf)
 			m := messageOf(it, key, r.updates[0].Native)
