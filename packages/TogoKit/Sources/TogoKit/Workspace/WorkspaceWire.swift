@@ -106,10 +106,29 @@ extension HelloResult {
     /// Use the same refusal shape on the primary and dedicated channels.
     func checkProtocol() throws {
         guard self.protocol == HelperClient.protocolVersion else {
+            // Shaped like the helper's own refusal: `supported` names what the other side speaks.
             throw HelperError.rpc(RPCErrorObject(
                 code: RPCErrorCode.unsupportedVersion, message: "unsupported_version",
                 data: .object(["supported": .array([.number(Double(self.protocol))])])
             ))
         }
+    }
+}
+
+extension WorkspaceCommand {
+    /// A missing reply only fences work that could repeat or overwrite it.
+    func conflicts(with pending: WorkspaceCommand) -> Bool {
+        if commandId == pending.commandId { return true }
+        if op == .stop { return false }
+        if op == .start {
+            return pending.op == .start && projectId == pending.projectId
+                && agent == pending.agent && route == pending.route
+        }
+        guard conversationId == pending.conversationId, generation == pending.generation else { return false }
+        if let requestId { return requestId == pending.requestId }
+        if let originalCommandId { return originalCommandId == pending.originalCommandId }
+        let consumesDraft = op == .draft || draftRev != nil
+        if consumesDraft && (pending.op == .draft || pending.draftRev != nil) { return true }
+        return op == .send && (pending.op == .send || pending.decision == "send_again")
     }
 }

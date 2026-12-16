@@ -6,6 +6,7 @@ public struct WorkspaceCopy: Codable, Sendable {
     public let hostId, epoch: String
     public private(set) var cursor: String
     public private(set) var records: [WorkspaceKey: WorkspaceRecord] = [:]
+    private var completed: [WorkspaceKey] = []
     public private(set) var repairs: Set<String> = []
     public private(set) var unidentified: [WorkspaceRecord] = []
     public var incompleteScope: Bool { !unidentified.isEmpty }
@@ -33,7 +34,7 @@ public struct WorkspaceCopy: Codable, Sendable {
                 continue
             }
             guard records[record.key] == nil else { throw WorkspaceError.invalidPage }
-            records[record.key] = record
+            observe(record)
         }
     }
 
@@ -56,7 +57,7 @@ public struct WorkspaceCopy: Codable, Sendable {
                 continue
             }
             guard touched.insert(entry.key).inserted else { throw WorkspaceError.resyncRequired }
-            updated.records[entry.key] = entry
+            updated.observe(entry)
             if entry.kind == "message" { updated.repairs.remove(entry.id) }
         }
         for delta in event.append ?? [] {
@@ -77,6 +78,8 @@ public struct WorkspaceCopy: Codable, Sendable {
             entry.value = .message(message)
             updated.records[key] = entry
         }
+        let newMessages = Set(event.put.compactMap { records[$0.key] == nil ? $0.message?.conversationId : nil })
+        if !newMessages.isEmpty { updated.trimHistory(in: newMessages) }
         updated.cursor = event.cursor
         self = updated
     }
@@ -91,8 +94,39 @@ public struct WorkspaceCopy: Codable, Sendable {
         repairs.remove(id)
     }
 
+    // Older messages remain available through workspace.read. A point repair
+    // cannot be needed once its message leaves the local window.
+    mutating func trimHistory(in conversations: Set<String>? = nil) {
+        var windows = [String: [(WorkspaceKey, Int64)]]()
+        for (key, record) in records {
+            guard let message = record.message, let position = message.order,
+                  conversations?.contains(message.conversationId) != false else { continue }
+            windows[message.conversationId, default: []].append((key, position))
+        }
+        for window in windows.values where window.count > 100 {
+            for (key, _) in window.sorted(by: { $0.1 > $1.1 }).dropFirst(100) {
+                records.removeValue(forKey: key)
+                repairs.remove(key.id)
+            }
+        }
+    }
+
     mutating func observe(_ entry: WorkspaceRecord) {
         records[entry.key] = entry
+        // Keep active decisions and unresolved receipts. Closed work only
+        // needs a short recent window. Older receipts can be read by ID.
+        guard entry.kind != "message" else { return }
+        completed.removeAll { $0 == entry.key }
+        let settled: Bool
+        switch entry.value {
+        case .run(let run): settled = run.endedAt != nil
+        case .request(let request): settled = ["answered", "expired", "cancelled"].contains(request.state)
+        case .receipt(let receipt): settled = [.applied, .withdrawn, .refused].contains(receipt.state)
+        default: settled = false
+        }
+        guard settled else { return }
+        completed.append(entry.key)
+        if completed.count > 500 { records.removeValue(forKey: completed.removeFirst()) }
     }
 
     /// Validate the exact decision shown. The helper checks the live target again on dispatch.

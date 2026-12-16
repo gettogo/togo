@@ -1,6 +1,6 @@
 import Foundation
 
-/// One instance and one file per verified machine and principal. Supply a fresh
+/// One instance and one cache location per verified machine and principal. Supply a fresh
 /// dedicated channel on reconnect. This client never calls a session send method.
 public actor WorkspaceClient {
     public enum Phase: Sendable, Equatable {
@@ -10,18 +10,25 @@ public actor WorkspaceClient {
         public let hostId, epoch: String
         public let command: WorkspaceCommand
     }
-    fileprivate struct Checkpoint: Codable {
-        let scope: String
+    fileprivate struct Checkpoint {
         var copy: WorkspaceCopy?
         var pending: [String: Outstanding] = [:]
         var needsSnapshot = false
     }
 
-    private let file: URL
+    private let disk: WorkspaceDisk
+    public let recoveredFiles: [URL]
+    public private(set) var saveFailed = false
+    private(set) var checkpointWrites = 0
+    private(set) var checkpointBytes = 0
+    private var scheduledSave: Task<Void, Never>?
+    private var dirty = false
+    private var journalDirty = false
+    private var inFlight = Set<String>()
     private let timeout: Duration
     private var saved: Checkpoint
     private var pipe: WorkspacePipe?
-    private var busy = false
+    private var connecting = false
     private var maintenance: Task<Void, Never>?
     /// Single-consumer invalidations. Read the current copy and phase on each
     /// wake, so a slow reader can skip wakeups without losing any records.
@@ -37,60 +44,78 @@ public actor WorkspaceClient {
 
     public init(file: URL, scope: String, timeout: Duration = .seconds(30)) throws {
         guard !scope.isEmpty else { throw WorkspaceError.wrongHost }
-        self.file = file
         self.timeout = timeout
-        if FileManager.default.fileExists(atPath: file.path) {
-            let disk = try JSONDecoder().decode(Checkpoint.self, from: Data(contentsOf: file))
-            guard disk.scope == scope else { throw WorkspaceError.wrongHost }
-            saved = disk
-        } else {
-            saved = Checkpoint(scope: scope)
-        }
+        disk = WorkspaceDisk(file: file, scope: scope)
+        let (snapshot, journal, recovered) = try disk.load()
+        recoveredFiles = recovered
+        saved = Checkpoint(copy: snapshot?.copy, pending: journal,
+                           needsSnapshot: snapshot?.needsSnapshot ?? true)
     }
 
     deinit {
+        scheduledSave?.cancel()
         notifications.continuation.finish()
         maintenance?.cancel()
         if let pipe { Task { await pipe.finish() } }
     }
 
-    private func commit(_ next: Checkpoint) throws {
-        let bytes = try JSONEncoder().encode(next)
-        #if os(macOS)
-        // macOS command line clients lack the iOS data protection entitlement.
-        // Publish a private file atomically, including on the first write.
-        let stage = file.deletingLastPathComponent().appending(path: UUID().uuidString)
-        guard FileManager.default.createFile(atPath: stage.path, contents: bytes,
-                                             attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
+    /// Call when the app enters the background. An unsuccessful save leaves the
+    /// previous consistent cursor on disk, so reconnect can replay from it.
+    public func flush() {
+        scheduledSave?.cancel()
+        scheduledSave = nil
+        guard dirty || journalDirty else { return }
+        do {
+            if dirty {
+                checkpointBytes += try disk.save(copy: saved.copy, needsSnapshot: saved.needsSnapshot)
+                checkpointWrites += 1
+                dirty = false
+            }
+            if journalDirty {
+                try disk.saveIntents(saved.pending)
+                journalDirty = false
+            }
+            saveFailed = false
+        } catch {
+            saveFailed = true
         }
-        if rename(stage.path, file.path) != 0 {
-            let code = errno
-            try? FileManager.default.removeItem(at: stage)
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-        }
-        #else
-        try bytes.write(to: file, options: [.atomic, .completeFileProtection])
-        #endif
+        notifications.continuation.yield(())
+    }
+
+    private func commit(_ next: Checkpoint) {
+        if saved.pending.keys != next.pending.keys { journalDirty = true }
         saved = next
+        dirty = true
+        notifications.continuation.yield(())
+        guard scheduledSave == nil else { return }
+        scheduledSave = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            await self?.flush()
+        }
+    }
+
+    private func commitIntents(_ next: Checkpoint) throws {
+        try disk.saveIntents(next.pending)
+        saved.pending = next.pending
+        journalDirty = false
         notifications.continuation.yield(())
     }
 
     public func connect(_ channel: any ExecChannel, client: ClientInfo, offered: [String],
                         features: [String] = []) async throws {
-        guard !busy, pipe == nil else { throw WorkspaceError.busy }
+        guard !connecting, pipe == nil else { throw WorkspaceError.busy }
         guard offered.contains("workspace.v1") else {
             await channel.close()
             throw WorkspaceError.unsupported
         }
-        busy = true
-        defer { release() }
+        connecting = true
+        defer { connecting = false; scheduleRepairs() }
         let connection = WorkspacePipe(channel, timeout: timeout)
         pipe = connection
         phase = .connecting
         await connection.start(owner: self)
         do {
-            let greeting = HelloParams(protocol: 1, client: client, capabilities: ["workspace.v1"])
+            let greeting = HelloParams(protocol: HelperClient.protocolVersion, client: client, capabilities: ["workspace.v1"])
             let hello = try await connection.call("hello", greeting, as: HelloResult.self)
             try hello.checkProtocol()
             guard hello.capabilities.contains("workspace.v1") else {
@@ -124,7 +149,7 @@ public actor WorkspaceClient {
                     next.copy = snapshot
                     next.needsSnapshot = false
                     for entry in snapshot.records.values { next.confirm(entry) }
-                    try commit(next)
+                    commit(next)
                 }
                 for intent in outstanding where intent.hostId == host.hostId && intent.epoch == host.epoch {
                     do {
@@ -159,7 +184,9 @@ public actor WorkspaceClient {
             read.page = token
         } while true
         guard let snapshot else { throw WorkspaceError.invalidPage }
-        return snapshot
+        var retained = snapshot
+        retained.trimHistory()
+        return retained
     }
 
     private func check(_ connection: WorkspacePipe) throws {
@@ -167,7 +194,7 @@ public actor WorkspaceClient {
     }
 
     public func close() async {
-        guard let connection = pipe else { return }
+        guard let connection = pipe else { flush(); return }
         ended(connection, error: WorkspaceError.disconnected)
         await connection.finish()
     }
@@ -179,6 +206,7 @@ public actor WorkspaceClient {
         pipe = nil
         negotiated = nil
         phase = saved.needsSnapshot ? .needsSnapshot : .offline
+        flush()
     }
 
     func reset(from connection: WorkspacePipe, purge: Bool) throws {
@@ -190,7 +218,8 @@ public actor WorkspaceClient {
             next.copy = nil
             next.pending.removeAll()
         }
-        try commit(next)
+        commit(next)
+        flush()
     }
 
     func receive(_ event: WorkspaceEvent, from connection: WorkspacePipe) throws {
@@ -205,24 +234,18 @@ public actor WorkspaceClient {
             throw error
         }
         for entry in event.put { next.confirm(entry) }
-        try commit(next)
+        commit(next)
         if phase == .review && saved.pending.isEmpty { phase = .following }
         scheduleRepairs()
     }
 
-    private func release() {
-        busy = false
-        scheduleRepairs()
-    }
-
     private func scheduleRepairs() {
-        guard !busy, let pipe, maintenance == nil, saved.copy?.repairs.isEmpty == false else { return }
-        busy = true
+        guard !connecting, let pipe, maintenance == nil, saved.copy?.repairs.isEmpty == false else { return }
         maintenance = Task { [weak self] in await self?.repairMessages(pipe) }
     }
 
     private func repairMessages(_ connection: WorkspacePipe) async {
-        defer { maintenance = nil; release() }
+        defer { if pipe === connection { maintenance = nil } }
         do {
             while let id = saved.copy?.repairs.first {
                 guard let message = saved.copy?["message", id]?.message else { throw WorkspaceError.invalidPage }
@@ -231,10 +254,11 @@ public actor WorkspaceClient {
                 try check(connection)
                 var next = saved
                 try next.copy?.repair(id, with: page)
-                try commit(next)
+                commit(next)
             }
         } catch {
-            do { try reset(from: connection, purge: false) } catch { phase = .needsSnapshot }
+            guard pipe === connection else { return }
+            try? reset(from: connection, purge: false)
             await connection.finish(error)
         }
     }
@@ -257,34 +281,32 @@ public actor WorkspaceClient {
         var next = saved
         next.copy?.observe(entry)
         next.confirm(entry)
-        try commit(next)
+        commit(next)
         if phase == .review && saved.pending.isEmpty { phase = .following }
         return entry
     }
 
     public func receipt(_ id: String) async throws -> WorkspaceRecord {
         guard let pipe, phase == .following || phase == .review else { throw WorkspaceError.disconnected }
-        guard !busy else { throw WorkspaceError.busy }
-        busy = true
-        defer { release() }
         return try await lookup(id, pipe)
     }
 
     /// Discard the local reminder only after reviewing the old intent.
     /// No remote command is sent or cancelled.
     public func acknowledgeMissing(_ id: String) throws {
-        guard phase == .review, !busy, saved.pending[id] != nil else { throw WorkspaceError.reviewRequired }
+        guard phase == .review, !inFlight.contains(id), saved.pending[id] != nil else { throw WorkspaceError.reviewRequired }
         var next = saved
         next.pending[id] = nil
-        try commit(next)
+        try commitIntents(next)
         if next.pending.isEmpty { phase = .following }
     }
 
     @discardableResult
     public func submit(_ command: WorkspaceCommand) async throws -> WorkspaceRecord {
         guard let pipe, let host = negotiated, let copy = saved.copy else { throw WorkspaceError.disconnected }
-        guard !busy else { throw WorkspaceError.busy }
-        guard phase == .following, saved.pending.isEmpty else { throw WorkspaceError.reviewRequired }
+        guard phase == .following || phase == .review else { throw WorkspaceError.disconnected }
+        guard !saved.pending.values.contains(where: { command.conflicts(with: $0.command) })
+        else { throw WorkspaceError.reviewRequired }
         try command.validate()
         guard copy["receipt", command.commandId] == nil, command.attachmentIds?.isEmpty != false,
               command.content?.attachmentIds?.isEmpty != false else { throw WorkspaceError.invalidCommand }
@@ -319,19 +341,19 @@ public actor WorkspaceClient {
             default: break
             }
         }
-        busy = true
-        defer { release() }
         var next = saved
         next.pending[command.commandId] = Outstanding(hostId: host.hostId, epoch: host.epoch, command: command)
-        try commit(next)
+        try commitIntents(next)
+        inFlight.insert(command.commandId)
+        defer { inFlight.remove(command.commandId) }
         do {
             let result = try await pipe.call("workspace.command", command, as: WorkspaceRecord.self)
             return try record(result, id: command.commandId, before: nil, on: pipe)
         } catch {
-            if error is FrameError {
+            if error is FrameError || error as? WorkspaceError == .busy {
                 var next = saved
                 next.pending[command.commandId] = nil
-                try commit(next)
+                try commitIntents(next)
             }
             if self.pipe === pipe && phase == .following && !saved.pending.isEmpty { phase = .review }
             throw error
@@ -358,9 +380,6 @@ extension WorkspaceClient {
             throw WorkspaceError.invalidPage
         }
         guard let pipe, phase == .following || phase == .review else { throw WorkspaceError.disconnected }
-        guard !busy else { throw WorkspaceError.busy }
-        busy = true
-        defer { release() }
         let params = WorkspaceRead(view: "messages", conversationId: conversationId, messageId: anchor,
                                    direction: direction.rawValue, page: page)
         let result = try await pipe.call("workspace.read", params, as: WorkspacePage.self)
@@ -381,11 +400,8 @@ extension WorkspaceClient {
 
     private func text(_ selection: WorkspaceRead) async throws -> String {
         guard let pipe, phase == .following || phase == .review else { throw WorkspaceError.disconnected }
-        guard !busy else { throw WorkspaceError.busy }
         guard (selection.messageId ?? selection.changeId)?.isEmpty == false,
               (selection.messageRev ?? selection.changeRev)?.isEmpty == false else { throw WorkspaceError.invalidPage }
-        busy = true
-        defer { release() }
         for attempt in 0...1 {
             var params = selection
             var cursor: String?

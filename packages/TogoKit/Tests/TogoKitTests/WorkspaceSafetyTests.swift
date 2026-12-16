@@ -5,7 +5,7 @@ import Testing
 extension WorkspaceClientTests {
     @Test func changedEpochFencesTheLiveStream() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = try WorkspacePeer([hello, opened, empty, followed, fixtureResponse("12-epoch", 1)])
         try await client.connect(peer, client: name, offered: capabilities)
@@ -16,7 +16,7 @@ extension WorkspaceClientTests {
 
     @Test func changedScopeRemovesLocalDecisionsBeforeReconnect() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = try WorkspacePeer([hello, opened, fixtureResponse("07-snapshot", 1),
                                       fixtureResponse("07-snapshot", 3), fixtureResponse("07-snapshot", 5)])
@@ -87,8 +87,7 @@ extension WorkspaceClientTests {
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = WorkspacePeer([hello, opened, empty, followed])
         try await client.connect(peer, client: name, offered: capabilities)
-        try FileManager.default.removeItem(at: url)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: url.appendingPathExtension("intents"), withIntermediateDirectories: false)
         let cmd = try WorkspaceFixtures.decode(WorkspaceCommand.self, WorkspaceFixtures.frames("18-mutations")[0], key: "params")
         await #expect(throws: (any Error).self) { try await client.submit(cmd) }
         #expect(await peer.calls.count == 4)

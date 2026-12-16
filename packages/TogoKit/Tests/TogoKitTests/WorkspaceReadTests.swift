@@ -5,7 +5,7 @@ import Testing
 extension WorkspaceClientTests {
     @Test func pageReadsNeverAdvanceTheStream() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = try WorkspacePeer([hello, opened, empty, followed,
                                       fixtureResponse("17-history", 1), fixtureResponse("17-history", 3),
@@ -27,7 +27,7 @@ extension WorkspaceClientTests {
 
     @Test func expiredSnapshotDropsUnfinishedPages() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = try WorkspacePeer([hello, opened, fixtureResponse("07-snapshot", 1),
                                       fixtureResponse("16-page-expired", 1), empty, followed])
@@ -40,7 +40,7 @@ extension WorkspaceClientTests {
 
     @Test func oversizedCommandStopsBeforeTheWrite() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let small = opened.replacingOccurrences(of: "1048576", with: "256")
         let peer = WorkspacePeer([hello, small, empty, followed])

@@ -22,7 +22,7 @@ extension WorkspaceClientTests {
 
     @Test func expiredCursorRequiresANewSnapshotBeforeFollowing() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = WorkspacePeer([hello, opened, empty, followed])
         try await client.connect(peer, client: name, offered: capabilities)
@@ -37,7 +37,7 @@ extension WorkspaceClientTests {
 
     @Test func newEpochQuarantinesTheOldIntent() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         try await client.connect(WorkspacePeer([hello, opened, empty, followed]), client: name, offered: capabilities)
         let cmd = try WorkspaceFixtures.decode(WorkspaceCommand.self, WorkspaceFixtures.frames("18-mutations")[0], key: "params")
@@ -58,7 +58,7 @@ extension WorkspaceClientTests {
 
     @Test func secondPageAndLivePermissionAreCheckedTogether() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = try WorkspacePeer([hello, opened, fixtureResponse("07-snapshot", 1),
                                       fixtureResponse("07-snapshot", 3), fixtureResponse("07-snapshot", 5)])
@@ -81,7 +81,7 @@ extension WorkspaceClientTests {
 
     @Test func aGapStopsCommandsAndRequiresFreshRead() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let peer = WorkspacePeer([hello, opened, empty, followed])
         try await client.connect(peer, client: name, offered: capabilities)
@@ -99,7 +99,7 @@ extension WorkspaceClientTests {
 
     @Test func interleavedEventsRepairFromTheMessageView() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let client = try WorkspaceClient(file: url, scope: "paired")
         let page = empty.replacingOccurrences(of: "p1", with: "p80")
         let ack = followed.replacingOccurrences(of: "p1", with: "p80")

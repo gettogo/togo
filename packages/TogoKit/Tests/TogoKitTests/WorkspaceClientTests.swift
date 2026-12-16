@@ -18,6 +18,7 @@ actor WorkspacePeer: ExecChannel {
         requests.append(body)
         guard !responses.isEmpty else { incoming.finish(); return }
         let response = responses.removeFirst()
+        if response == "hold" { return }
         let encoded = try Frame.encode(Data("{\"jsonrpc\":\"2.0\",\"id\":\(id),\(response)}".utf8))
         _ = await incoming.write(encoded.prefix(3))
         _ = await incoming.write(encoded.dropFirst(3))
@@ -36,9 +37,14 @@ struct WorkspaceClientTests {
 
     func file() -> URL { FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
 
+    func clean(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: url.appendingPathExtension("intents"))
+    }
+
     @Test func lostReplyReopensByReceiptWithoutSendingAgain() async throws {
         let url = file()
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { clean(url) }
         let first = try WorkspaceClient(file: url, scope: "paired")
         let peer = WorkspacePeer([hello, opened, empty, followed])
         try await first.connect(peer, client: name, offered: capabilities)

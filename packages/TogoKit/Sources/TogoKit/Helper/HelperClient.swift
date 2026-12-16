@@ -55,8 +55,8 @@ public actor HelperClient {
         harnessSink.finish()
     }
 
+    /// The protocol this app speaks.
     public static let protocolVersion = 1
-
     /// A preflight only: failure after a call starts still has uncertain delivery.
     public var canAnswerRequests: Bool {
         !isClosed && capabilities?.contains(Capability.approvals) == true

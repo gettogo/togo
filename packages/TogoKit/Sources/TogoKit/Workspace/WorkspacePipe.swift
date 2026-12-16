@@ -1,7 +1,8 @@
 import Foundation
 
 /// One reader and one writer per dedicated exec channel. Backpressure comes from
-/// awaiting each event commit and allowing just one outstanding request.
+/// awaiting each event commit and bounding outstanding requests. The writer
+/// preserves order, while replies can arrive in any order.
 actor WorkspacePipe {
     private struct Header: Decodable {
         let jsonrpc: String
@@ -21,11 +22,11 @@ actor WorkspacePipe {
 
     private let channel: any ExecChannel
     private let timeout: Duration
-    private let outgoing = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    private let outgoing = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingOldest(64))
     private var reader: Task<Void, Never>?
     private var writer: Task<Void, Never>?
     private var nextID = 1
-    private var pending: Waiter?
+    private var pending: [Int: Waiter] = [:]
     private var following = false
     private var ended = false
     private var limit = Frame.maxSize
@@ -77,7 +78,9 @@ actor WorkspacePipe {
         _ method: String, _ params: P, as: T.Type
     ) async throws -> T {
         guard !ended else { throw WorkspaceError.disconnected }
-        guard pending == nil else { throw WorkspaceError.busy }
+        // Leave space for a decision or interrupt even with many history reads.
+        let urgent = (params as? WorkspaceCommand).map { $0.op == .stop || $0.op == .answer } ?? false
+        guard pending.count < (urgent ? 64 : 60) else { throw WorkspaceError.busy }
         try Task.checkCancellation()
         let id = nextID
         nextID += 1
@@ -90,10 +93,10 @@ actor WorkspacePipe {
                     do { try await Task.sleep(for: timeout) } catch { return }
                     await self?.cancel(id, error: WorkspaceError.timedOut)
                 }
-                pending = Waiter(id: id, after: (params as? WorkspaceFollow)?.after,
+                pending[id] = Waiter(id: id, after: (params as? WorkspaceFollow)?.after,
                                  continuation: continuation, deadline: deadline)
                 if case .enqueued = outgoing.continuation.yield(frame) { return }
-                resume(.failure(WorkspaceError.disconnected))
+                resume(id, .failure(WorkspaceError.busy))
             }
         } onCancel: {
             Task { await self.cancel(id, error: CancellationError()) }
@@ -102,7 +105,7 @@ actor WorkspacePipe {
     }
 
     private func cancel(_ id: Int, error: any Error) async {
-        guard pending?.id == id else { return }
+        guard pending[id] != nil else { return }
         await finish(error)
     }
 
@@ -122,27 +125,26 @@ actor WorkspacePipe {
             try await owner.receive(event, from: self)
             return
         }
-        guard let pending, header.id == pending.id else { throw WorkspaceError.invalidFrame }
+        guard let id = header.id, let waiter = pending[id] else { throw WorkspaceError.invalidFrame }
         if let error = header.error {
             if error.code == RPCErrorCode.conflict && error.reason == "epoch_changed" {
                 try await owner?.reset(from: self, purge: false)
                 await finish(error)
                 return
             }
-            resume(.failure(error))
+            resume(id, .failure(error))
             return
         }
-        if let after = pending.after {
+        if let after = waiter.after {
             guard try decoder.decode(Response<WorkspaceFollow>.self, from: data).result.after == after
             else { throw WorkspaceError.invalidFrame }
             following = true
         }
-        resume(.success(data))
+        resume(id, .success(data))
     }
 
-    private func resume(_ result: Result<Data, any Error>) {
-        let waiter = pending
-        pending = nil
+    private func resume(_ id: Int, _ result: Result<Data, any Error>) {
+        let waiter = pending.removeValue(forKey: id)
         waiter?.deadline.cancel()
         waiter?.continuation.resume(with: result)
     }
@@ -153,7 +155,7 @@ actor WorkspacePipe {
         outgoing.continuation.finish()
         reader?.cancel()
         writer?.cancel()
-        resume(.failure(error))
+        for id in Array(pending.keys) { resume(id, .failure(error)) }
         await owner?.ended(self, error: error)
         await channel.close()
     }
