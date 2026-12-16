@@ -44,7 +44,7 @@ func schemaEnums(t *testing.T) map[string][]string {
 // either its own constants or the sets it accepts from sources.
 var writable = map[string][]string{
 	"Receipt.state":             {stateAccepted, stateApplied, stateUncertain, stateWithdrawn, stateRefused, stateSettled},
-	"Receipt.holdReason":        {reasonRequestPending, reasonBusy},
+	"Receipt.holdReason":        {reasonRequestPending, reasonBusy, reasonDeliveryUnknown, reasonInputUnavailable},
 	"Receipt.resolution":        {"arrived", "send_again"},
 	"Request.state":             requestStates,
 	"Request.responseMode":      responseModes,

@@ -6,6 +6,7 @@ import "database/sql"
 // never echo the input.
 const (
 	reasonDeliveryUnknown   = "delivery_unknown"
+	reasonInputUnavailable  = "input_unavailable"
 	reasonPossibleDuplicate = "possible_duplicate"
 	reasonOriginalApplied   = "original_applied"
 	reasonConflict          = "conflict"
@@ -192,7 +193,10 @@ func (tx *wtx) markUncertain(id, reason string) error {
 	}
 	switch e.Kind {
 	case kindPrompt:
-		return tx.setMessageState(e.Message, stateUncertain, e.Command)
+		if err := tx.setMessageState(e.Message, stateUncertain, e.Command); err != nil {
+			return err
+		}
+		return tx.refreshHolds(e.Conversation)
 	case kindAnswer:
 		return tx.requestFrom(e.Request, e.Command, "claimed", "uncertain", e.Command)
 	}

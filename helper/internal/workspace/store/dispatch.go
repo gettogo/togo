@@ -18,7 +18,7 @@ type Work struct {
 	RequestNative, ChoiceID string
 	Text, ReplyTo           string
 	AttachmentIDs           []string
-	// Replaces names the command this one is a second attempt of.
+	// Replaces names the preceding attempt at this message.
 	Replaces string
 }
 
@@ -327,7 +327,10 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 				if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.released',json('true')) WHERE id=?`, e.ID); err != nil {
 					return err
 				}
-				return tx.setCommand(e.Command, stateAccepted, AwaitingAgent)
+				if err := tx.setCommand(e.Command, stateAccepted, AwaitingAgent); err != nil {
+					return err
+				}
+				return tx.refreshHolds(e.Conversation)
 			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)

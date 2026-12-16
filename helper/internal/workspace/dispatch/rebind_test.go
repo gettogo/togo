@@ -187,3 +187,64 @@ func TestLateProofAfterUncertain(t *testing.T) {
 		}
 	}
 }
+
+// A retry has its own receipt but still comes before a later phone prompt.
+func TestRetryDrainsBeforeTheNextPhoneMessageAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t, false, nil)
+	r.bind.b.ActiveRun = "busy"
+	if _, _, err := r.lane.Submit(ctx, "owner", "a", "queue", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Engine.Send(ctx, harness.SendRequest{Session: r.ID, Mode: "queue", Text: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	r.lane.Handback()
+	work, err := r.db.Select(ctx, 1)
+	if err != nil || len(work) != 1 || work[0].CommandID != "a" {
+		t.Fatal(work, err)
+	}
+	id := work[0].EffectID
+	claim, err := r.db.Claim(ctx, store.ClaimRequest{EffectID: id, Mark: store.Mark{Feed: "previous", Identity: "old"}, Correlation: "first"})
+	if err != nil || !claim.Claimed {
+		t.Fatal(claim, err)
+	}
+	if err := r.db.RecordDispatch(ctx, id, store.Ambiguous); err != nil {
+		t.Fatal(err)
+	}
+	prior, err := r.db.ReadReceipt(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := r.db.Accept(ctx, "owner", "retry", store.Resolve{ConversationID: "chat", Generation: "g", OriginalCommandID: "a", ReceiptRev: prior.Rev, Decision: "send_again"})
+	if err != nil || again.State != "accepted" {
+		t.Fatal(again, err)
+	}
+	if err := r.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r.db, err = store.Open(ctx, r.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.db.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.bind.b.ActiveRun = ""
+	lane, err := Attach(ctx, true, r.Engine, r.db, r.bind, "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lane.Handback()
+	for i := range 2 {
+		if err := lane.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			r.waitStatus(t, "retry", "applied")
+		}
+	}
+	if got := r.Term.Submitted(); !slices.Equal(got, []string{"first", "second"}) {
+		t.Fatal(got)
+	}
+}

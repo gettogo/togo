@@ -131,12 +131,30 @@ func (tx *wtx) promptHold(conversation, mode string) (reason, blocking string, e
 		return "", "", err
 	}
 	if mode == "queue" {
-		var active string
-		if err := tx.row(`SELECT active_run FROM conversation WHERE id = ?`, conversation).Scan(&active); err != nil {
+		var active, availability, offered string
+		var unproven bool
+		err := tx.row(`SELECT active_run, availability, offered,
+			EXISTS(SELECT 1 FROM effect e JOIN command c ON c.id = e.command
+				WHERE e.conversation = v.id AND e.generation = v.generation AND e.kind = 'prompt'
+				AND e.state IN ('claimed','uncertain') AND c.resolution = ''
+				AND (e.state = 'uncertain' OR c.reason = ?))
+			FROM conversation v WHERE v.id = ?`, AwaitingAgent, conversation).Scan(&active, &availability, &offered, &unproven)
+		if err != nil {
 			return "", "", err
+		}
+		if unproven {
+			return reasonDeliveryUnknown, "", nil
 		}
 		if active != "" {
 			return reasonBusy, "", nil
+		}
+		// A desk draft disables Send while Queue stays available. A menu
+		// or a missing writer can withhold both. Follow the actual offers,
+		// never the displayed reason text.
+		actions := decodeOffers(offered)
+		send, declared := actions["send"]
+		if availability != "online" || !actions["queue"].Available || (declared && !send.Available) {
+			return reasonInputUnavailable, "", nil
 		}
 	}
 	return "", "", nil
@@ -195,6 +213,8 @@ func (tx *wtx) refreshHolds(conversation string) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	var hold, blocking string
+	checked := false
 	for _, h := range all {
 		if h.mode == "now" {
 			reason, err := tx.nowBlock(conversation, h.id)
@@ -208,9 +228,12 @@ func (tx *wtx) refreshHolds(conversation string) error {
 			}
 			continue
 		}
-		hold, blocking, err := tx.promptHold(conversation, h.mode)
-		if err != nil {
-			return err
+		if !checked {
+			hold, blocking, err = tx.promptHold(conversation, h.mode)
+			if err != nil {
+				return err
+			}
+			checked = true
 		}
 		if hold == h.hold && blocking == h.blocking {
 			continue

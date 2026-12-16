@@ -118,10 +118,21 @@ func (tx *wtx) applyEffect(e effectRow, key, reason string) error {
 		}
 	}
 	step("proof.applied")
-	if e.Replaces != "" {
+	if e.Kind != kindPrompt {
 		return nil
 	}
-	retries, err := tx.effectIDs(`command IN (SELECT id FROM command WHERE replaces = ?)`, e.Command)
+	// Follow only successful send_again links. The active attempt
+	// may be several replacements ahead of the one just proven.
+	// Leave intermediate receipts and their decisions intact.
+	retries, err := tx.effectIDs(`command IN (
+		WITH RECURSIVE attempts(id, resolution, next) AS (
+			SELECT id, resolution, resolution_command FROM command WHERE id = ?
+			UNION ALL
+			SELECT c.id, c.resolution, c.resolution_command FROM attempts a JOIN command c ON c.id = a.next
+			WHERE a.resolution = 'send_again'
+		)
+		SELECT id FROM attempts WHERE resolution = '' AND id <> ?
+	)`, e.Command, e.Command)
 	if err != nil {
 		return err
 	}
