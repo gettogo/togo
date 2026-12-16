@@ -79,6 +79,18 @@ public struct WorkspaceRequest: Codable, Sendable {
     public let commandId: String?
     public let outcome: Outcome?
 
+    /// A conversation can offer answers for a different request on the same run.
+    /// Keep the recorded choices for display and outcome matching.
+    public var answerChoices: [Choice] {
+        guard state == "open", responseMode == "live" || responseMode == "message" else { return [] }
+        return choices
+    }
+
+    /// The same reason as a refusal from the helper, available before submission.
+    public var answerRestrictionReason: String? {
+        state == "open" && responseMode == "terminal" ? "terminal_only" : nil
+    }
+
     var valid: Bool {
         if let outcome {
             guard state == "answered" else { return false }
@@ -89,7 +101,7 @@ public struct WorkspaceRequest: Codable, Sendable {
             && (action.kind != "command" || action.command?.isEmpty == false)
             && !choices.isEmpty && choices.allSatisfy { !$0.id.isEmpty && !$0.label.isEmpty }
             && Set(choices.map(\.id)).count == choices.count
-            && ["live", "message"].contains(responseMode)
+            && ["live", "message", "terminal"].contains(responseMode)
             && ["open", "claimed", "answered", "expired", "cancelled", "uncertain"].contains(state)
     }
 }
