@@ -107,7 +107,7 @@ func (e *Engine) typeOverSuggestion(ctx context.Context, s *sess, text string) e
 	if err := e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(e.scaled(submitWait))
+	deadline := time.Now().Add(e.confirmWait(submitWait))
 	for {
 		cur, ok := e.inputRaw(ctx, s)
 		if ok && holds(cur, text) {

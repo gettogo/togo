@@ -3,10 +3,12 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
@@ -100,6 +102,12 @@ func TestSQLiteURI(t *testing.T) {
 func TestSQLiteWatchSkipsUnchangedDatabase(t *testing.T) {
 	p, env := sqliteDB(t, `create table m(id integer primary key, at integer, v text);
 		insert into m(at, v) values (10, 'a');`)
+	// Written a while ago: past stampGrain, so an unchanged signature
+	// means no write.
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(p, old, old); err != nil {
+		t.Fatal(err)
+	}
 	q := spec.SQLite{Path: p, Query: "select id, at, v from m where at >= :cursor order by at", Cursor: "at", Key: "id"}
 	w := &sqliteWatch{q: q, path: p, name: "db", seen: map[string]string{}}
 	var got int
@@ -133,5 +141,52 @@ func TestSQLiteWatchFailsPlainlyWithoutProgram(t *testing.T) {
 	err := w.poll(context.Background(), env, func(harness.Record) {})
 	if err == nil || strings.Contains(err.Error(), "no such file") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A row changed in place leaves the database the same size. Where the file
+// system stamps writes with a coarse clock (Linux takes the time of the
+// last timer tick; some file systems keep whole seconds), a write just
+// after a query can carry the same modification time as the one before
+// it, and the database looks unchanged. That write must still be read at
+// the next poll, not after sqliteRecheck: it can be the end of a turn
+// that a stop waits for.
+func TestSQLiteWatchReadsWriteWithSameStamp(t *testing.T) {
+	p, env := sqliteDB(t, `pragma journal_mode=wal; create table m(id integer primary key, at integer, v text);
+		insert into m(at, v) values (10, 'running');`)
+	q := spec.SQLite{Path: p, Query: "select id, at, v from m where at >= :cursor order by at", Cursor: "at", Key: "id"}
+	w := &sqliteWatch{q: q, path: p, name: "db", seen: map[string]string{}}
+	var got []string
+	emit := func(r harness.Record) {
+		for _, raw := range r.Replay {
+			got = append(got, string(raw))
+		}
+		if r.Data != nil {
+			got = append(got, string(r.Data))
+		}
+	}
+	stamps := map[string]time.Time{}
+	for _, f := range []string{p, p + "-wal"} {
+		if st, err := os.Stat(f); err == nil {
+			stamps[f] = st.ModTime()
+		}
+	}
+	if err := w.poll(context.Background(), env, emit); err != nil || len(got) != 1 {
+		t.Fatalf("first poll: %v %v", got, err)
+	}
+	if out, err := exec.Command("sqlite3", p, "update m set v = 'done' where id = 1;").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	// The write lands in the same clock tick as the one before it.
+	for f, at := range stamps {
+		if err := os.Chtimes(f, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.poll(context.Background(), env, emit); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !strings.Contains(got[1], "done") {
+		t.Fatalf("the change written with the same stamp was not read: %v", got)
 	}
 }

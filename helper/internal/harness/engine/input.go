@@ -337,7 +337,7 @@ func (e *Engine) confirmSubmit(ctx context.Context, s *sess, text string) error 
 // login box) counts as submitted; for a command, a line holding anything
 // does not.
 func (e *Engine) waitSubmitted(ctx context.Context, s *sess, text string) bool {
-	deadline := time.Now().Add(e.scaled(submitWait))
+	deadline := time.Now().Add(e.confirmWait(submitWait))
 	command := isCommand(text)
 	for {
 		cur, ok := e.inputNow(ctx, s)
