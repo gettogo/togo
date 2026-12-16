@@ -104,3 +104,69 @@ func TestAQuestionHookTakingTheAnswersIsAcknowledged(t *testing.T) {
 		t.Fatalf("waiting %v, taken %v", waiting, taken)
 	}
 }
+
+// Until the asker took the reply, the approval names no choice, though it
+// is closed: a closing read meanwhile cannot claim one. Version 1 returns
+// at once all the same.
+func TestNoChoiceIsNamedBeforeTheReplyIsTaken(t *testing.T) {
+	for _, workspace := range []bool{true, false} {
+		st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
+		a, asked := openDeploy(t, st, "s_endbefore")
+		done := make(chan bool, 1)
+		start := time.Now()
+		go func() {
+			if workspace {
+				taken, _ := st.AnswerTaken(context.Background(), a.RequestID, "option:1", wire.ByPhone)
+				done <- taken
+				return
+			}
+			_ = st.Answer(context.Background(), a.RequestID, "option:1", wire.ByPhone)
+			done <- false
+		}()
+		for {
+			if e, ok := st.Ended(a.RequestID); ok {
+				if e.Decision != "" || e.Choice != "" {
+					t.Fatalf("closed with %+v before the reply was taken", e)
+				}
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if !workspace {
+			<-done
+			if time.Since(start) > time.Second {
+				t.Fatal("version 1 waited for the asker")
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		if e, _ := st.Ended(a.RequestID); e.Decision != "" {
+			t.Fatalf("closed with %+v before the reply was taken", e)
+		}
+		if got := <-asked; got != "Allow" {
+			t.Fatalf("asker got %q", got)
+		}
+		if workspace && !<-done {
+			t.Fatal("not taken")
+		}
+		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if e, _ := st.Ended(a.RequestID); e.Decision == "allowed" && e.Choice == "1" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the taken reply's choice was not kept")
+			}
+		}
+	}
+}
+
+// A typed answer proves no choice: the approval closes without one.
+func TestATypedAnswerNamesNoChoice(t *testing.T) {
+	st, _, p, a := openOnStub(t)
+	if err := st.Answer(context.Background(), a.RequestID, "approve", wire.ByPhone); err != nil {
+		t.Fatal(err)
+	}
+	p.waitKeys(t, "1")
+	if e, ok := st.Ended(a.RequestID); !ok || e != (Ending{Resolution: wire.ResolutionPhone}) {
+		t.Fatalf("ended %+v %v", e, ok)
+	}
+}

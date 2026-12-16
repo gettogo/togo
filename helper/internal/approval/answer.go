@@ -115,21 +115,26 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		ch := e.ask
 		e.ask <- answerFor(e, d, opt)
 		e.ask = nil
-		endedLocked(e, d, opt)
 		s.closeLocked(e, by)
 		s.mu.Unlock()
+		// What it decided is kept only once the asker took the reply: a
+		// closing read before then names no choice. Waited for outside the
+		// lock, which an asker giving up at this moment needs to expire its
+		// ask. Version 1 returns at once, as it always did.
+		took := func() bool {
+			if !drained(func() int { return len(ch) }) {
+				return false
+			}
+			s.mu.Lock()
+			endedLocked(e, d, opt)
+			s.mu.Unlock()
+			return true
+		}
 		if !wait {
+			go took()
 			return false, nil
 		}
-		// Waited for outside the lock, which an asker giving up at this
-		// moment needs to expire its ask.
-		if taken = drained(func() int { return len(ch) }); !taken {
-			// Nobody took it: it decided nothing.
-			s.mu.Lock()
-			e.decision, e.choice = "", ""
-			s.mu.Unlock()
-		}
-		return taken, nil
+		return took(), nil
 	}
 	a, fp := e.a, e.fingerprint
 	s.mu.Unlock()
@@ -146,9 +151,8 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		}
 		return false, err
 	}
-	s.mu.Lock()
-	endedLocked(e, d, opt)
-	s.mu.Unlock()
+	// Typed keys and a dialog gone from the screen prove no choice: the
+	// approval closes without one.
 	s.closeIfPending(e, by)
 	return false, nil
 }
