@@ -1,0 +1,128 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/history.md"
+  ],
+  "sent": "run the evidence check",
+  "claimAfter": 7,
+  "attempts": 1,
+  "proof": 8,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(aider/testdata/chat.history.md prompt and quote line shapes)",
+  "agentVersion": "0.86.2",
+  "why": "a single #### prompt line carrying the text appears right after the claim mark and no other does."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/history.md"
+  ],
+  "sent": "run the evidence check",
+  "claimAfter": 7,
+  "attempts": 2,
+  "proof": 8,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(aider/testdata/chat.history.md prompt line shape)",
+  "agentVersion": "0.86.2",
+  "why": "two attempts typed the same text but the history holds exactly one matching prompt line, so it cannot say which attempt wrote it."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/history.md"
+  ],
+  "sent": "run the evidence check",
+  "claimAfter": 7,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": 8,
+  "provenance": "generated(aider/testdata/chat.history.md prompt line shape)",
+  "agentVersion": "0.86.2",
+  "why": "no prompt line after the claim mark carries the text until a later unrelated prompt seals the window; assuming the history lost nothing and the pane held nothing unsent."
+ },
+ {
+  "name": "approval-closed-as-sent",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-accepted/history.md"
+  ],
+  "sent": "y",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": 4,
+  "requestId": "Run shell command? (Y)es/(N)o [Yes]:",
+  "choice": "y",
+  "sealedBy": null,
+  "provenance": "generated(aider/testdata/chat.history.md and real-confirm-groups.history.md confirmation echo shapes)",
+  "agentVersion": "0.86.2",
+  "why": "the echoed confirmation line for the request records the answer y we sent, and the run that follows shows the command ran."
+ },
+ {
+  "name": "approval-closed-as-sent-two-attempts",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-ambiguous/history.md"
+  ],
+  "sent": "y",
+  "claimAfter": 3,
+  "attempts": 2,
+  "proof": 4,
+  "requestId": "Run shell command? (Y)es/(N)o [Yes]:",
+  "choice": "y",
+  "sealedBy": null,
+  "provenance": "generated(aider/testdata/chat.history.md and real-confirm-groups.history.md confirmation echo shapes)",
+  "agentVersion": "0.86.2",
+  "why": "two attempts answered the request y but the history echoes one confirmation line with the answer, so it cannot say which attempt wrote it."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/history.md"
+  ],
+  "sent": "y",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "Run shell command? (Y)es/(N)o [Yes]:",
+  "choice": "y",
+  "sealedBy": 8,
+  "provenance": "generated(aider/testdata/chat.history.md and real-confirm-groups.history.md confirmation echo shapes)",
+  "agentVersion": "0.86.2",
+  "why": "no line after the claim mark echoes the request's answer until a later prompt seals the window; assuming the history lost nothing and the pane held nothing unsent."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/history.md"
+  ],
+  "sent": "y",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": 4,
+  "requestId": "Run shell command? (Y)es/(N)o [Yes]:",
+  "choice": "y",
+  "sealedBy": null,
+  "provenance": "generated(aider/testdata/chat.history.md and real-confirm-groups.history.md confirmation echo shapes with the answered-No form)",
+  "agentVersion": "0.86.2",
+  "why": "the echoed confirmation line records the answer n although the answer we sent allowed it, so it must never count as delivered."
+ }
+]

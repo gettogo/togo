@@ -1,0 +1,128 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/session.jsonl"
+  ],
+  "sent": "Use the bash tool to run: cat a.txt. Then reply with just the file contents.",
+  "claimAfter": 1,
+  "attempts": 1,
+  "proof": "user-turn-e7625568e7604aa7572a9af30a425266-1",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "recorded(vibe/testdata/journal-tool.jsonl, first four records copied verbatim as a trim)",
+  "agentVersion": "3.1.0",
+  "why": "the sent text appears as the very next user entry after the claim mark in the same session's journal and its turn is answered."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/session.jsonl"
+  ],
+  "sent": "Run the evidence check against the mapper.",
+  "claimAfter": 1,
+  "attempts": 2,
+  "proof": "rs-6b2f9c41d8a03e17",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(vibe/testdata/journal-tool.jsonl)",
+  "agentVersion": "3.1.0",
+  "why": "two attempts of one send share the frozen text and the journal's single matching user entry carries no field naming either attempt, so one match confirms neither."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/session.jsonl"
+  ],
+  "sent": "Run the evidence check against the mapper.",
+  "claimAfter": 1,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "rs-a35e70c92b4d1f68",
+  "provenance": "generated(vibe/testdata/journal-tool.jsonl)",
+  "agentVersion": "3.1.0",
+  "why": "no record between the mark and the uniquely identified later intake in the same session carries the sent text, given lossless journaling, the session's own process holding the journal, drained input and a clean editor."
+ },
+ {
+  "name": "approval-closed-as-sent",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-accepted/session.jsonl"
+  ],
+  "sent": "Allow once",
+  "claimAfter": 7,
+  "attempts": 1,
+  "proof": "approval-f01jIrolGbyT9W6ZUPlV1tlwT9zi0Rhl-5744f85d",
+  "requestId": "approval-f01jIrolGbyT9W6ZUPlV1tlwT9zi0Rhl-5744f85d",
+  "choice": "Allow once",
+  "sealedBy": null,
+  "provenance": "recorded(vibe/testdata/journal-approval.jsonl)",
+  "agentVersion": "3.1.0",
+  "why": "the resolved callback names the registered request's own id with the decision Vibe recorded. It does not say who answered."
+ },
+ {
+  "name": "approval-ambiguous",
+  "kind": "approval",
+  "outcome": "ambiguous",
+  "file": [
+   "approval-ambiguous/session.jsonl"
+  ],
+  "sent": "Allow once",
+  "claimAfter": 5,
+  "attempts": 2,
+  "proof": "approval-Kd8sWq3nZv7Lp2Xc5Rb9Ye1TgH4uJ6MmQw-9b2e5c14",
+  "requestId": "approval-Qm4tVnZx7pLd2Ks9WcE1hRb6YgT3uJ0FfQz-4a1c9b72",
+  "choice": "Allow once",
+  "sealedBy": null,
+  "provenance": "generated(vibe/testdata/journal-approval.jsonl, vibe/testdata/journal-approval-deny.jsonl)",
+  "agentVersion": "3.1.0",
+  "why": "the one resolved callback names the re-issued request, not the one the answer named, so the answer text is present while the request identity is not tied."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/session.jsonl"
+  ],
+  "sent": "Allow once",
+  "claimAfter": 5,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "approval-Vz5tQn8mKd3Wp7Xc2Rb6Ye4TgH1uJ9LlRt-7c3a1f08",
+  "choice": "Allow once",
+  "sealedBy": "rs-b60d3f914a27c8e5",
+  "provenance": "generated(vibe/testdata/journal-approval.jsonl)",
+  "agentVersion": "3.1.0",
+  "why": "no callback_resolved names the request, the turn's envelope closes it with nothing, and a uniquely identified later intake in the same session seals the interval."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/session.jsonl"
+  ],
+  "sent": "Allow once",
+  "claimAfter": 5,
+  "attempts": 1,
+  "proof": "approval-Ht6wQp9rKz4Vn8Xc3Rb7Yd5UgJ2iL0Ms-2e9d4b61",
+  "requestId": "approval-Ht6wQp9rKz4Vn8Xc3Rb7Yd5UgJ2iL0Ms-2e9d4b61",
+  "choice": "Allow once",
+  "sealedBy": null,
+  "provenance": "generated(vibe/testdata/journal-approval.jsonl, vibe/testdata/journal-approval-deny.jsonl)",
+  "agentVersion": "3.1.0",
+  "why": "the request the answer named is closed, but the decision Vibe journaled for it is deny, not the allow once the attempt sent."
+ }
+]

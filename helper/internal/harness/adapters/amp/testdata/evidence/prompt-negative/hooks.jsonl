@@ -1,0 +1,3 @@
+{"event":"session.start","payload":{"thread":{"id":"T-0001"}}}
+{"event":"agent.start","payload":{"thread":{"id":"T-0001"},"message":"explain the parser","id":5}}
+{"event":"agent.end","payload":{"thread":{"id":"T-0001"},"message":"explain the parser","id":5,"status":"done","last":"three passes."}}
