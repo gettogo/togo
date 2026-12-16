@@ -355,3 +355,25 @@ func TestProjectedPromptIsOneRowBeforeItIsProven(t *testing.T) {
 		t.Fatal("the desk copy must remain separate", n, err)
 	}
 }
+
+// The same words were sent before and proven. They are sent again, but
+// the agent never got them. The file is replaced and replays the old
+// line: a line from before the send must not prove it.
+func TestProbeOldLineMustNotProveANewSend(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	claimSent(t, s, f, "k1", "hello")
+	if err := f.try(12, Reading{Evidence: []Evidence{{Correlation: "hello", Position: f.pos + 5}}}); err != nil {
+		t.Fatal(err)
+	}
+	claimSent(t, s, f, "k2", "hello")
+	f.file, f.pos = "f2", 0
+	if err := f.try(12, Reading{Replaces: "f1", Evidence: []Evidence{{Correlation: "hello", Position: 5}}}); err != nil {
+		t.Fatal(err)
+	}
+	if st, why := receipt(t, s, "k2"); st == "applied" {
+		t.Fatalf("a line from before the send proved it: %s (%s)", st, why)
+	}
+}
