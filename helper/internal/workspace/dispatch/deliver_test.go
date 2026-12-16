@@ -20,6 +20,7 @@ import (
 )
 
 type binding struct {
+	testQueueTokens
 	b     Binding
 	check func()
 }

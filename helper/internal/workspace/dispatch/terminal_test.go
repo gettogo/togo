@@ -53,7 +53,7 @@ func TestPiThroughTerminalBinding(t *testing.T) {
 			t.Fatalf("no ready binding: %v, %q, pending %d, send %q", err, b.Reason, b.Pending, b.Actions["send"].Reason)
 		}
 	}
-	binder := TerminalBinder{Terminal: watcher}
+	binder := TerminalBinder{QueueTokens: r.bind, Terminal: watcher}
 	lane, err := Attach(ctx, true, r.Engine, r.db, binder, id)
 	if err != nil {
 		t.Fatal(err)

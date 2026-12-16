@@ -148,6 +148,14 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 					mu.Unlock()
 				}
 			}
+			if stopDelivery == nil {
+				// No workspace writer will own these terminals this time.
+				probe, cancel := context.WithTimeout(ctx, time.Second)
+				if err := c.API.Sessions.Tmux.RetireQueues(probe); err != nil {
+					logger.Printf("daemon: could not retire workspace queues: %v", err)
+				}
+				cancel()
+			}
 			return workspace.Wrap(c.Handler()), nil
 		},
 		Info: info,

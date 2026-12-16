@@ -36,7 +36,7 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 			term := offerTerminal(b, adapter)
 			term.Attach(r.db)
 			defer term.Close()
-			svc := Start(ctx, r.db, r.Engine, TerminalBinder{Terminal: term}, term)
+			svc := Start(ctx, r.db, r.Engine, TerminalBinder{QueueTokens: r.bind, Terminal: term}, term)
 			defer svc.Close()
 			publish := func(id, native string, active bool) string {
 				p := engine.Published{Session: id, Adapter: id, Conversation: native, Named: true, Mapped: true, Status: &harness.StatusBlock{Model: "stub"}}

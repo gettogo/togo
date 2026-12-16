@@ -188,7 +188,7 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 	}
 	heads, err := l.ledger.Select(ctx, math.MaxInt)
 	if err != nil {
-		l.Handback()
+		l.storageFailure(err)
 		return none, err
 	}
 	for _, w := range heads {
@@ -250,7 +250,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		}
 		result, err := l.ledger.Claim(ctx, store.ClaimRequest{Proof: proof, EffectID: w.EffectID, Mark: mark, Correlation: correlation})
 		if err != nil {
-			l.Handback()
+			l.storageFailure(err)
 			return err
 		}
 		if !result.Claimed {
@@ -286,7 +286,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	defer cancel()
 	if !terminal && !out.Attempted && (out.Staged || !l.current()) {
 		if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, store.EditorFailed); saveErr != nil {
-			l.Handback()
+			l.storageFailure(saveErr)
 			return out.Result, saveErr
 		}
 		l.forget(p.item.ID)
@@ -311,7 +311,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		}
 	}
 	if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, outcome); saveErr != nil {
-		l.Handback()
+		l.storageFailure(saveErr)
 		return out.Result, ErrUncertain
 	}
 	if !out.Attempted {

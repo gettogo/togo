@@ -86,7 +86,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 			gate.Refuse = "The prompt queue is full."
 		default:
 			if send, yes := in.(store.Send); yes && mode == "queue" {
-				send.QueueOwner = b.owner(true)
+				send.QueueOwner = b.owner(l.queueToken, true)
 				in = send
 			}
 			gate.CheckPrompt = func(m, text string, attachments []string) string {
@@ -103,7 +103,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 	r, w, err := s.db.Admit(ctx, principal, id, in, gate)
 	if err != nil {
 		if l != nil && !errors.Is(err, store.ErrCommandReused) {
-			l.Handback()
+			l.storageFailure(err)
 		}
 		return r, err
 	}

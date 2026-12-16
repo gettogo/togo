@@ -15,6 +15,7 @@ import (
 )
 
 type testRoster struct {
+	testQueueTokens
 	mu      sync.Mutex
 	row     Binding
 	changed chan struct{}

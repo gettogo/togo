@@ -12,5 +12,5 @@ import (
 func (c *Components) Deliver(ctx context.Context, db *store.Store, t *terminal.Terminal) *dispatch.Service {
 	sessions := c.API.Sessions
 	sessions.EnablePiLaunchFiles()
-	return dispatch.Start(ctx, db, c.Harness, dispatch.TerminalBinder{Terminal: t, ServeFirst: c.ServeFirst}, t)
+	return dispatch.Start(ctx, db, c.Harness, dispatch.TerminalBinder{QueueTokens: sessions.Tmux, Terminal: t, ServeFirst: c.ServeFirst}, t)
 }
