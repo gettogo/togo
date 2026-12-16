@@ -13,12 +13,14 @@ import (
 // The rule every key into an approval's dialog follows, from version 1
 // and from the workspace alike:
 //
-//   - Words are typed only where the field empty, its own row and cursor,
-//     and how words look in it were recorded (askkeys.go, field.go).
+//   - No words are typed into an approval's dialog: they are typed in the
+//     terminal.
 //   - A key goes only to the request its answer is pinned to: a capture
 //     taken under the pane lease shows that very request, and the store
 //     still holds it as pinned, checked again right before each key.
-//   - Words go only into an input field seen open for that request.
+//   - Before the first key the request is saved as in doubt, on disk;
+//     a helper that dies between two keys comes back with it in doubt.
+//     When that save fails, no key goes.
 //   - From the first key that may have gone out, the answer ends typed
 //     only when a capture shows the dialog gone. Every other way out, a
 //     failed capture, a stop, a cancelled wait or a timeout included, is
@@ -30,6 +32,7 @@ import (
 
 // keyed is one answer to type and the request it is pinned to.
 type keyed struct {
+	e           *entry
 	session, fp string
 	// shows reports whether a capture shows the pinned request; still
 	// whether the store holds it as pinned. Both before every key.
@@ -46,6 +49,7 @@ var (
 	errChanged      = errors.New("approval: the request changed before the key")
 	errFieldUnknown = errors.New("approval: the input field for the words cannot be told on screen")
 	errNoCapture    = errors.New("approval: the pane could not be read")
+	errNotKept      = errors.New("approval: the request could not be saved before its first key")
 )
 
 // typeKeys types k and says how far it went: TypedNone with why when not
@@ -56,9 +60,16 @@ func (s *Store) typeKeys(ctx context.Context, k keyed) (end TypedEnd, why string
 	err = t.run()
 	switch {
 	case err == nil:
+		s.keyingDone(k.e, false)
 		return TypedTaken, "", nil
 	case t.sent:
+		// Keys went out and were not seen taken: the doubt saved before
+		// the first key stays, for good.
+		s.keyingDone(k.e, true)
 		return TypedDoubt, "", err
+	}
+	s.keyingDone(k.e, false)
+	switch {
 	case errors.Is(err, errPromptGone):
 		return TypedNone, TypedPromptGone, err
 	case errors.Is(err, errNoOption):
@@ -118,8 +129,52 @@ func (t *typist) key(literal bool, keys ...string) error {
 	if !t.k.still() {
 		return errChanged
 	}
+	if !t.sent {
+		if err := t.s.keyingOn(t.ctx, t.k.e); err != nil {
+			return fmt.Errorf("%w: %w", errNotKept, err)
+		}
+	}
 	t.sent = true
 	return t.s.cfg.Tmux.SendKeys(t.ctx, t.tgt, literal, keys...)
+}
+
+// keyingOn saves e as in doubt before its first key, and waits for the
+// disk: a helper that dies between two keys must not type them again
+// after a restart. A request that is not kept over a restart needs no
+// save.
+func (s *Store) keyingOn(ctx context.Context, e *entry) error {
+	if e == nil {
+		return nil
+	}
+	s.mu.Lock()
+	e.keying = true
+	if !keepable(e) {
+		s.mu.Unlock()
+		return nil
+	}
+	b, ok := s.keptLocked()
+	s.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return s.saver.putWait(ctx, s.cfg.Path, b)
+}
+
+// keyingDone ends the typing of e's keys: in doubt for good when doubt
+// is set, else as before (a request seen taken closes, and one no key
+// went to is answered again).
+func (s *Store) keyingDone(e *entry, doubt bool) {
+	if e == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !e.keying && !doubt {
+		return
+	}
+	e.keying = false
+	e.doubt = e.doubt || doubt
+	s.saveLocked()
 }
 
 func (t *typist) run() error {

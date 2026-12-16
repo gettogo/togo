@@ -87,14 +87,6 @@ var errNoOption = errors.New("approval: the chosen option is not on screen")
 // after and over a restart, until its dialog leaves the screen and the
 // request closes; a person answers it in the terminal.
 
-// doubted marks e in doubt and keeps that for a restart.
-func (s *Store) doubted(e *entry) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e.doubt = true
-	s.saveLocked()
-}
-
 // unconfirmed is version 1's refusal of an answer whose keys did not take,
 // which tells a person to look at the terminal.
 func unconfirmed() error {
@@ -136,16 +128,14 @@ func (s *Store) AnswerTyped(ctx context.Context, t Typed) (TypedEnd, string) {
 	}
 	// What the person saw is compared whole before each key, not only at
 	// the first (keys.go).
-	end, why, _ := s.typeKeys(held, keyed{session: session, fp: fp, shows: t.Shows,
+	end, why, _ := s.typeKeys(held, keyed{e: e, session: session, fp: fp, shows: t.Shows,
 		still: func() bool { return s.stillPinned(e, t.Asks) }, opt: &wire.Option{N: t.N, Label: label}})
 	switch end {
 	case TypedTaken:
 		s.closeIfPending(e, wire.ResolutionPhone)
-	case TypedDoubt:
-		// The request stays open, as version 1 leaves it: the person
-		// decides what happened, and nothing is typed for it again.
-		s.doubted(e)
 	}
+	// A doubt was kept with the request by typeKeys: it stays open, as
+	// version 1 leaves it, and nothing is typed for it again.
 	return end, why
 }
 

@@ -80,6 +80,7 @@ type entry struct {
 	edit               *wire.FileEdit // the change its dialog draws, as its hook named it
 	drawn              string         // what it asks about, as drawn (drawn.go)
 	doubt              bool           // keys went out and were not seen taken (typed.go)
+	keying             bool           // a key may be on its way; saved as a doubt (keys.go)
 	alike              bool           // another announced command or edit draws the same (commands.go)
 }
 

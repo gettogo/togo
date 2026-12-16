@@ -1,6 +1,17 @@
 package approval
 
-import "sync"
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+// keepWait bounds how long a first key waits for its doubt on disk: a
+// stalled disk refuses the answer rather than hold the pane.
+var keepWait = 5 * time.Second
+
+var errSlowDisk = errors.New("approval: the disk did not take the request in time")
 
 // saver writes the open approvals from one goroutine, keeping only the
 // latest version, so no caller waits for the disk while holding the
@@ -15,6 +26,9 @@ type saver struct {
 	latest  []byte
 	waiting bool // latest is not written yet
 	busy    bool // the writing goroutine runs
+	written uint64
+	failed  error // the last write's error, nil when it succeeded
+	ver     uint64
 }
 
 func newSaver(logf func(string, ...any)) *saver {
@@ -30,23 +44,58 @@ func (v *saver) put(path string, b []byte) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.put1(path, b)
+}
+
+func (v *saver) put1(path string, b []byte) uint64 {
+	v.ver++
 	v.path, v.latest, v.waiting = path, b, true
 	if !v.busy {
 		v.busy = true
 		go v.run()
+	}
+	return v.ver
+}
+
+// putWait writes b and waits for it, or a later version, on disk, for
+// keepWait at most.
+func (v *saver) putWait(ctx context.Context, path string, b []byte) error {
+	v.mu.Lock()
+	ver := v.put1(path, b)
+	v.mu.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		v.mu.Lock()
+		for v.written < ver {
+			v.idle.Wait()
+		}
+		err := v.failed
+		v.mu.Unlock()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(keepWait):
+		return errSlowDisk
 	}
 }
 
 func (v *saver) run() {
 	v.mu.Lock()
 	for v.waiting {
-		path, b, write := v.path, v.latest, v.write
+		path, b, write, ver := v.path, v.latest, v.write, v.ver
 		v.waiting = false
 		v.mu.Unlock()
-		if err := write(path, b); err != nil {
+		err := write(path, b)
+		if err != nil {
 			v.logf("approval: the open requests could not be kept for a restart: %v", err)
 		}
 		v.mu.Lock()
+		v.written, v.failed = ver, err
+		v.idle.Broadcast()
 	}
 	v.busy = false
 	v.idle.Broadcast()

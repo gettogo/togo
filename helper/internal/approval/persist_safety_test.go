@@ -152,8 +152,13 @@ func TestRestoredOptionsComeFromTheScreen(t *testing.T) {
 	})
 }
 
-// A write that stalls on the disk holds up no answer.
+// A write that stalls on the disk holds up no answer for long: the doubt
+// a first key needs on disk does not get there, so the answer is refused
+// with no key.
 func TestStalledWriteDoesNotBlockAnswers(t *testing.T) {
+	old := keepWait
+	keepWait = 200 * time.Millisecond
+	t.Cleanup(func() { keepWait = old })
 	path := keptPath(t)
 	f := &fakeTmux{screen: menu}
 	st := kept(t, Config{Tmux: f, Pub: &fakePub{}, Path: path})
@@ -172,15 +177,18 @@ func TestStalledWriteDoesNotBlockAnswers(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
+		if err == nil || len(f.sent) != 0 {
+			t.Fatalf("err %v, keys %v", err, f.sent)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("an answer waited for the disk")
 	}
 	close(release)
 	st.Flush()
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("the last version was not written: %v", err)
+	// No key went out: the request is kept, and not in doubt.
+	var in persisted
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &in) != nil || len(in.Approvals) != 1 || in.Approvals[0].Doubt {
+		t.Fatalf("the last version was not written: %v %s", err, b)
 	}
 }

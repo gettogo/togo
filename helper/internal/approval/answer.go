@@ -154,7 +154,7 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		s.closeIfPending(e, wire.ResolutionGone)
 		return false, conflict(wire.ConflictPromptGone, "")
 	}
-	end, why, err := s.typeKeys(held, keyed{session: *a.SessionID, fp: fp,
+	end, why, err := s.typeKeys(held, keyed{e: e, session: *a.SessionID, fp: fp,
 		shows: func(_ detect.Prompt, screen string) bool { return same(screen) },
 		still: func() bool { return s.stillPinned(e, nil) },
 		opt:   opt, words: d.Kind == wire.DecisionText, text: d.Text})
@@ -166,8 +166,7 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		return false, nil
 	case end == TypedDoubt:
 		// The request stays open for the desk, but in doubt: the keys may
-		// still be read, so none are typed for it again.
-		s.doubted(e)
+		// still be read, so none are typed for it again (typeKeys kept it).
 		return false, unconfirmed()
 	case why == TypedPromptGone, why == TypedNoOption, why == TypedChanged:
 		s.closeIfPending(e, wire.ResolutionGone)
