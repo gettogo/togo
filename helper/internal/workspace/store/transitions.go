@@ -29,11 +29,12 @@ const (
 	stateQueued    = "queued"
 	stateClaimed   = "claimed"
 	stateApplied   = "applied"
-	stateSettled   = "settled"
 	stateUncertain = "uncertain"
 	stateWithdrawn = "withdrawn"
 	stateAccepted  = "accepted"
 	stateRefused   = "refused"
+	// The command ended without proof of agent intake.
+	stateSettled = "settled"
 )
 
 // Request states. Open, claimed and uncertain requests are pending: a

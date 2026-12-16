@@ -145,6 +145,11 @@ func loadReceipt(q querier, ctx context.Context, id string) (workspace.Receipt, 
 		return r, ErrNotFound
 	}
 	r.Kind, r.Rev = kindReceipt, rev(n)
+	// Earlier stores called a successful terminal write applied/sent.
+	// Replaying those IDs must not imply new evidence or schedule work.
+	if r.State == stateApplied && r.Reason == "sent" && r.MessageID != "" {
+		r.State, r.Reason = stateSettled, "sent_only"
+	}
 	if r.State == stateRefused && r.Reason == reasonMerged {
 		if r.SupersededBy, err = currentOf(q, ctx, r.ConversationID); err != nil {
 			return r, err
