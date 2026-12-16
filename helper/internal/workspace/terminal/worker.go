@@ -41,7 +41,6 @@ type sessionState struct {
 	desc             harness.Descriptor
 	described        bool
 	describing       bool
-	describedAt      time.Time
 	describedVersion string
 }
 
@@ -94,6 +93,9 @@ func (t *Terminal) listSessions(ctx context.Context) {
 	}
 	for _, s := range t.sessions {
 		s.dirty = true
+		if c := t.convs[s.current]; c != nil {
+			t.refreshDescription(ctx, s, c.version, true)
+		}
 	}
 }
 
@@ -143,6 +145,9 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 				if s.dirty {
 					t.reconcile(ctx, host, s)
 				}
+			}
+			for _, c := range t.convs {
+				t.checkOffers(c)
 			}
 			read = false
 		}
@@ -234,74 +239,23 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
 }
 
-// convID is the conversation a session's chat is recorded in. One the
-// agent has not named yet is recorded at once and keeps its id when it
-// takes its name. A named one is found again by its name: this session's
-// own, else one no live agent serves, as the store would merge it into.
-func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, native string, gen uint64) string {
-	cur := t.convs[s.current]
-	same := cur != nil && s.gen == gen
-	switch {
-	case native == "" && same && cur.native == "":
-		return cur.id
-	case native == "" && s.namedFirst:
-		// The session's first conversation took a name; a later one not
-		// named yet gets an id of its own.
-		return derive("tc-", host, s.id, "unnamed", t.feed, strconv.FormatUint(gen, 10))
-	case native == "":
-		return ConversationID(host, s.id, "")
-	case cur != nil && cur.native == native:
-		return cur.id
-	case s.names[native] != "":
-		return s.names[native]
-	}
-	if rd, ok := t.store().(byNative); ok {
-		if id, err := rd.ConversationByNative(ctx, t.agentOf(s), native, s.id); err == nil {
-			s.names[native] = id
-			return id
-		}
-	}
-	if same && cur.native == "" {
-		// The chat names the conversation it showed: same id, now named.
-		cur.native, cur.dirty = native, true
-		s.names[native] = cur.id
-		if cur.id == ConversationID(host, s.id, "") {
-			s.namedFirst = true
-		}
-		return cur.id
-	}
-	return ConversationID(host, s.id, native)
-}
-
-// byNative is the store's read of a conversation by its agent's name.
-type byNative interface {
-	ConversationByNative(ctx context.Context, agent, native, session string) (string, error)
-}
-
-func (t *Terminal) store() Store {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.st
-}
-
-func (t *Terminal) agentOf(s *sessionState) string {
-	if s.known && s.info.Agent != "" {
-		return s.info.Agent
-	}
-	if s.agent != "" {
-		return s.agent
-	}
-	return "terminal"
-}
-
 // moveTo makes native the conversation the session's terminal shows. The
 // one it showed before keeps its history and goes offline: the terminal
 // shows another, so its open requests can no longer be answered there.
 func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, native string, named bool, gen uint64) *conv {
 	id := t.convID(ctx, host, s, native, gen)
 	s.gen = gen
-	if s.current == id {
-		return t.convs[id]
+	if c := t.convs[id]; s.current == id && c != nil {
+		// The conversation it showed unnamed took its name in place, also
+		// one a restart found again by its name: it is now known for
+		// certain, and offers what that allows.
+		if native != "" && c.native == "" {
+			c.native, c.dirty = native, true
+		}
+		if named && !c.named {
+			c.named, c.dirty = true, true
+		}
+		return c
 	}
 	if old := t.convs[s.current]; old != nil {
 		old.closeOpen()
@@ -450,6 +404,9 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 	switch {
 	case err == nil:
 		commit()
+		if r.Conversation != nil {
+			c.offered = u.Actions
+		}
 		if r.Conversation != nil && u.Native != "" {
 			c.nameSent = true
 			t.followMerge(ctx, st, c)
@@ -492,45 +449,4 @@ func (t *Terminal) lookup(session, id string) (wire.Approval, bool) {
 	}
 	a, ok := t.opened[id]
 	return a, ok
-}
-
-// followMerge follows a conversation the store merged into an older one
-// with the same name when it was named: what this process knows of it
-// goes on under the older id.
-func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
-	cur, ok := st.(interface {
-		Current(ctx context.Context, id string) (string, error)
-	})
-	if !ok {
-		return
-	}
-	id, err := cur.Current(ctx, c.id)
-	if err != nil || id == c.id {
-		return
-	}
-	old := c.id
-	if into := t.convs[id]; into != nil {
-		// The older one is held here too: it takes what was not written.
-		for _, k := range c.order {
-			if m, ok := c.pending[k]; ok {
-				into.putMessage(m, t.opt.MaxPending, t.opt.Logf)
-			}
-		}
-		into.availability, into.dirty = c.availability, true
-		c = into
-	} else {
-		c.id = id
-		t.convs[id] = c
-	}
-	delete(t.convs, old)
-	if s := t.sessions[c.session]; s != nil {
-		if s.current == old {
-			s.current = id
-		}
-		for n, v := range s.names {
-			if v == old {
-				s.names[n] = id
-			}
-		}
-	}
 }
