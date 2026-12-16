@@ -186,9 +186,7 @@ func (s *Service) record(ctx context.Context, effect string, outcome store.Answe
 // target finds what the request is in the agent and the approval store,
 // and why it cannot be answered from here, if it cannot.
 func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, eng Answerer) (target, string) {
-	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	b, err := s.bind.Bind(probe, in.ConversationID)
+	b, err := s.bindAnswer(ctx, in.ConversationID)
 	if err != nil || b.ConversationID != in.ConversationID || b.SessionID == "" || b.Generation != in.Generation ||
 		b.Availability != "online" || apr == nil || eng == nil {
 		return target{}, answerNotReady
@@ -239,6 +237,31 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 	}
 	t.affirms = affirms
 	return t, ""
+}
+
+// bindAnswer binds the conversation. Right after a helper restart one is
+// only read back from the store until its session shows it again, which
+// takes moments: an answer then waits a little, as Stop does, instead of
+// being refused while the agent waits on it.
+func (s *Service) bindAnswer(ctx context.Context, id string) (Binding, error) {
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		changed := s.roster.Changed()
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		b, err := s.bind.Bind(probe, id)
+		cancel()
+		if !errors.Is(err, terminal.ErrUnknown) || time.Now().After(deadline) {
+			return b, err
+		}
+		select {
+		case <-ctx.Done():
+			return b, err
+		case <-s.ctx.Done():
+			return b, err
+		case <-changed:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // stillOpen looks, under the session's answer lock, at what the agent and
