@@ -32,7 +32,7 @@
         "latestMessageId": {"type": "string", "minLength": 1},
         "readThroughId": {"type": "string", "minLength": 1},
         "supersededBy": {"type": "string", "minLength": 1},
-        "history": {"enum": ["loading", "complete", "unavailable"]},
+        "history": {"enum": ["loading", "complete", "partial", "unavailable"]},
         "historyReason": {"type": "string", "minLength": 1}
       },
       "required": [

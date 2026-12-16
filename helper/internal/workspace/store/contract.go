@@ -29,8 +29,8 @@ type ConversationUpdate struct {
 	// declared before; a conversation never declared offers nothing.
 	Actions map[string]Offer
 	// History says how far the conversation's history is read: loading,
-	// complete, or unavailable with HistoryReason. Empty keeps what was
-	// said before.
+	// complete, partial, or unavailable with HistoryReason. Empty keeps
+	// what was said before.
 	History, HistoryReason string
 }
 
@@ -75,7 +75,7 @@ var (
 	messageStates  = []string{"queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"}
 	runPhases      = []string{"starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "unknown"}
 	availabilities = []string{"online", "offline", "ended", "unknown"}
-	histories      = []string{"loading", "complete", "unavailable"}
+	histories      = []string{"loading", "complete", "partial", "unavailable"}
 )
 
 // IntentFrom turns a wire command into the intent for Accept. It checks

@@ -8,7 +8,9 @@ import (
 )
 
 // How far a session's history is read, for an observer that records the
-// conversation (the workspace). A record made while the agent's past is
+// conversation (the workspace). Partial: all of it that is read is
+// published, and the agent's own record holds older entries (a replay
+// cut at its bound, a past read in pages that stopped). A record made while the agent's past is
 // still being read holds only its beginning, and must not pass for all of
 // it: the history is loading until every feed has delivered its first
 // read, the conversation's past has been read where it is read apart
@@ -23,6 +25,7 @@ import (
 const (
 	HistoryLoading     = "loading"
 	HistoryComplete    = "complete"
+	HistoryPartial     = "partial"
 	HistoryUnavailable = "unavailable"
 )
 
@@ -107,6 +110,14 @@ func (s *sess) historyLocked() (state, reason string) {
 	}
 	if conv != "" && s.hydrated == conv && s.histFailed == conv && s.histFails >= historyRetries {
 		return HistoryUnavailable, whyPastFails
+	}
+	if conv != "" && s.histPartial == conv {
+		return HistoryPartial, ""
+	}
+	for _, run := range s.feeds {
+		if run.cutGen == s.convGen+1 {
+			return HistoryPartial, ""
+		}
 	}
 	return HistoryComplete, ""
 }

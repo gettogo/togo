@@ -19,9 +19,17 @@ func (s *sess) restore(ctx context.Context, mapper string, rec harness.Record) {
 		s.finishInitialReplayLocked(rec.Source)
 		return
 	}
-	s.restoreLocked(ctx, mapper, rec)
-	if run := s.feeds[rec.Source]; run != nil && !run.past {
-		s.feedReadLocked(run)
+	from := s.restoreLocked(ctx, mapper, rec)
+	if run := s.feeds[rec.Source]; run != nil {
+		// A cut replay leaves older records of the conversation it began
+		// with in the agent's record; one that moved on shows another.
+		run.cutGen = 0
+		if rec.Cut && from == 0 {
+			run.cutGen = s.convGen + 1
+		}
+		if !run.past {
+			s.feedReadLocked(run)
+		}
 	}
 	// A Codex resume of a subagent can arrive before the main thread.
 	if ctx.Err() == nil && (rec.Source != "appserver" || s.conv != "") {

@@ -95,16 +95,16 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 }
 
 // historyAfter is how far the record holds the conversation's history
-// once a reading took the first taken entries waiting: complete only when
-// the engine read all of it and nothing read is still waiting, so the
-// last old entry is in the record before it says so.
+// once a reading took the first taken entries waiting: complete (or
+// partial) only when the engine read all it reads and nothing read is
+// still waiting, so the last old entry is in the record before it says so.
 func (c *conv) historyAfter(taken int) (string, string) {
 	switch {
 	case c.dropped > 0:
 		return engine.HistoryUnavailable, whyBehind
 	case c.history == "":
 		return "", ""
-	case c.history == engine.HistoryComplete && taken < len(c.order):
+	case (c.history == engine.HistoryComplete || c.history == engine.HistoryPartial) && taken < len(c.order):
 		return engine.HistoryLoading, ""
 	}
 	return c.history, c.historyReason

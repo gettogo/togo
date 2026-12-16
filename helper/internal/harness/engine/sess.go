@@ -72,6 +72,8 @@ type sess struct {
 	histFailed  string
 	histFails   int
 	histNoticed string
+	// histPartial is the conversation whose past was read only in part.
+	histPartial string
 	// starting serialises starting the harness's session for a setting
 	// picked before the first prompt (startSession).
 	starting   sync.Mutex
@@ -226,6 +228,9 @@ type feedRun struct {
 	// runner says when its first read is delivered (readsPast).
 	read, past bool
 	readErr    string
+	// cutGen is one more than the chat's convGen when the feed's last
+	// replay was cut (harness.Record.Cut), else 0.
+	cutGen uint64
 }
 
 func newSess(e *Engine, info session.Session) *sess {

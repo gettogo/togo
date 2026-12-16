@@ -180,6 +180,12 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 		} else {
 			say = partial // a first page with nothing in it that still names an older one
 		}
+		// What an observer records is every entry published, whatever the
+		// chat's log keeps: only older entries left unread make it partial.
+		s.histPartial = ""
+		if partial {
+			s.histPartial = conv
+		}
 	}
 	// Said in fixed words, as an ordinary item after the replay: it gets
 	// the next number like any other, so a chat that reconnects by number

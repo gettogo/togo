@@ -109,6 +109,27 @@ func TestHistoryIsCompleteOnlyOnceRecorded(t *testing.T) {
 	if c := read(t, r.st).convs[id]; c.History != engine.HistoryComplete || c.HistoryReason != "" {
 		t.Fatalf("history %q (%q), want complete once read", c.History, c.HistoryReason)
 	}
+
+	// Read again, cut at the replay's bound: partial, and only once the
+	// last entry read is recorded.
+	w.mu.Lock()
+	w.seen = nil
+	w.mu.Unlock()
+	r.term.Published(loading("s1", old(10, 30)...))
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "n1", Named: true, History: engine.HistoryPartial})
+	r.flush()
+	entries = 0
+	w.mu.Lock()
+	for i, x := range w.seen {
+		entries += x.entries
+		if x.history == engine.HistoryPartial && entries != 10 {
+			t.Fatalf("reading %d says partial with %d of 10 entries recorded", i, entries)
+		}
+	}
+	w.mu.Unlock()
+	if c := read(t, r.st).convs[id]; c.History != engine.HistoryPartial || c.HistoryReason != "" {
+		t.Fatalf("history %q (%q), want partial", c.History, c.HistoryReason)
+	}
 }
 
 // A session Togo manages appears at once with the approval it waits on,

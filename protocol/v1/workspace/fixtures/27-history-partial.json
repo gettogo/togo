@@ -1,0 +1,8 @@
+{
+  "description": "A long session's history is read: the helper reads its last records, which are all recorded, and the agent's own record holds older ones, so the conversation says partial and a client says the older entries are in the terminal. A source found later turns it back to loading until it is read.",
+  "frames": [
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"t1","cursor":"t2","put":[{"kind":"conversation","id":"c8","rev":"1","generation":"g8","projectId":"p","title":"api","agent":"pi","route":"terminal","availability":"online","actions":[],"sessionId":"s8","updatedAt":"2026-12-16T10:00:00Z","history":"loading"}],"remove":[]}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"t2","cursor":"t3","put":[{"kind":"conversation","id":"c8","rev":"2","generation":"g8","projectId":"p","title":"api","agent":"pi","route":"terminal","availability":"online","actions":[],"sessionId":"s8","latestMessageId":"m8","updatedAt":"2026-12-16T10:00:01Z","history":"partial"},{"kind":"message","id":"m8","rev":"1","conversationId":"c8","position":"1","author":"agent","state":"complete","at":"2026-12-16T09:58:00Z","body":"Done: the tests pass."}],"remove":[]}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"t3","cursor":"t4","put":[{"kind":"conversation","id":"c8","rev":"3","generation":"g8","projectId":"p","title":"api","agent":"pi","route":"terminal","availability":"online","actions":[],"sessionId":"s8","latestMessageId":"m8","updatedAt":"2026-12-16T10:00:05Z","history":"loading"}],"remove":[]}}
+  ]
+}

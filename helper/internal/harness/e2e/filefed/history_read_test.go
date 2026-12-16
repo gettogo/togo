@@ -68,6 +68,28 @@ func TestUnreadableHistoryRecovers(t *testing.T) {
 	}
 }
 
+// A Pi session longer than a replay reads is recorded from its last
+// records: everything read, and older ones in the agent's file, so its
+// history is partial, not complete.
+func TestACutReplayIsAPartialHistory(t *testing.T) {
+	t.Parallel()
+	e := support.NewEnv(t, 10*time.Minute)
+	turns := make([]sessiongen.Turn, 1200)
+	for i := range turns {
+		turns[i] = sessiongen.Turn{Say: 3}
+	}
+	if _, err := sessiongen.Write(e.Home, &sessiongen.Pi{}, sessiongen.Script{Seed: 31, Start: e.Start, Cwd: e.Cwd, Turns: turns}); err != nil {
+		t.Fatal(err)
+	}
+	h := &historyOf{}
+	e.RigMod(t, "pi", func(o *enginetest.Options) {
+		o.PanePIDs = support.ProcsOf(t)
+		o.Observer = h
+		o.NoRedact = true
+	})
+	support.Eventually(t, 30*time.Second, "the history to be partial", func() bool { return h.is(engine.HistoryPartial) })
+}
+
 // A session with no file yet has nothing to read: its history is complete
 // at once, not loading for ever.
 func TestNoFileIsAHistoryRead(t *testing.T) {

@@ -229,7 +229,7 @@ func (t *tail) poll(emit func(harness.Record)) error {
 	ends := []int64{}
 	var recs []json.RawMessage
 	var header []json.RawMessage // the file's leading records, kept when the replay is cut
-	replaying := t.replay
+	replaying, cut := t.replay, false
 	if t.replay {
 		t.replay = false
 		// Replay at most the last MaxFileRead bytes, then the last
@@ -243,6 +243,7 @@ func (t *tail) poll(emit func(harness.Record)) error {
 					start, skip = end, false // inside the header: after it, once
 				}
 			}
+			cut = skip // bytes before start are not read
 			t.offset, t.skip = start, skip
 		}
 	}
@@ -291,18 +292,18 @@ func (t *tail) poll(emit func(harness.Record)) error {
 			recs = recs[len(header):]
 		}
 		if len(recs) > MaxRecords {
-			recs = recs[len(recs)-MaxRecords:]
+			recs, cut = recs[len(recs)-MaxRecords:], true
 		}
 	}
 	if replaying && header != nil && len(recs) > 0 {
 		if over := len(recs) + len(header) - MaxRecords; over > 0 {
-			recs = recs[over:]
+			recs, cut = recs[over:], true
 		}
 		recs = append(append([]json.RawMessage(nil), header...), recs...)
 	}
 	now := time.Now()
 	if replaying && len(recs) > 0 {
-		rec := harness.Record{Source: t.name, At: now, Replay: recs, File: t.path}
+		rec := harness.Record{Source: t.name, At: now, Replay: recs, File: t.path, Cut: cut}
 		if len(ends) > 0 {
 			rec.FileRead = harness.FileRead{Info: st, Offset: ends[len(ends)-1]}
 		}

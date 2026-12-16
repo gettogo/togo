@@ -6,8 +6,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
-// A conversation says how far its history is read: loading, complete, or
-// unavailable with a reason; a reading without it keeps what was said,
+// A conversation says how far its history is read: loading, complete,
+// partial, or unavailable with a reason, and may go back to loading; a reading without it keeps what was said,
 // and one that says unavailable without a reason, or a reason without
 // unavailable, is refused.
 func TestConversationHistoryState(t *testing.T) {
@@ -31,6 +31,8 @@ func TestConversationHistoryState(t *testing.T) {
 		{"", "", "loading", ""},
 		{"unavailable", "the file could not be read", "unavailable", "the file could not be read"},
 		{"complete", "", "complete", ""},
+		{"partial", "", "partial", ""},
+		{"loading", "", "loading", ""},
 	} {
 		if err := put(step.history, step.reason); err != nil {
 			t.Fatal(err)
@@ -39,7 +41,7 @@ func TestConversationHistoryState(t *testing.T) {
 			t.Fatalf("after %q: %q %q", step.history, h, r)
 		}
 	}
-	for _, bad := range [][2]string{{"unavailable", ""}, {"complete", "why"}, {"partly", ""}} {
+	for _, bad := range [][2]string{{"unavailable", ""}, {"complete", "why"}, {"partial", "why"}, {"partly", ""}} {
 		if err := put(bad[0], bad[1]); err == nil {
 			t.Fatalf("history %q with reason %q was taken", bad[0], bad[1])
 		}
