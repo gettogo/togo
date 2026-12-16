@@ -325,3 +325,23 @@ func TestWhatChangesDuringTheCallIsNotMarkedAnswered(t *testing.T) {
 		})
 	}
 }
+
+// The question closes while the workspace holds the answer lock: the call
+// to the agent's server is not made, as the hook's way already is not.
+func TestACallToAClosedQuestionIsNotMade(t *testing.T) {
+	r := newMemoryRig(t, "call", "s_memfence1")
+	ctx, release, err := panelock.AcquireAnswers(context.Background(), r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	r.publish(question(r.target, asked, true))
+	res, err := r.e.Act(WithoutKeys(ctx), harness.ActionRequest{Session: r.id, Action: harness.ActionAnswer, Target: r.target,
+		Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Result == harness.ResultApplied || r.sent() != 0 {
+		t.Fatalf("answer %+v, sent %d", res, r.sent())
+	}
+}

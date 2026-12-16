@@ -348,9 +348,6 @@ func sameChoices(want []workspace.Choice, text bool, asked []workspace.Choice) b
 // question item are what was pinned. Anything else is another question,
 // which this answer never reaches.
 func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Approvals, eng Answerer) string {
-	if why := stillOpen(ctx, t, apr, eng); why != "" {
-		return why
-	}
 	if held, err := s.db.AnswerHeld(ctx, effect); err != nil || !held {
 		return requestChanged
 	}
@@ -369,13 +366,15 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 	if i < 0 || !sameRequest(open[i], t.asked) {
 		return requestChanged
 	}
-	if t.approval {
-		if a, ok := apr.Waiting(t.native); !ok || !reflect.DeepEqual(a, t.seen) {
-			return requestChanged
-		}
-		return ""
-	}
-	if q, ok := eng.QuestionAt(ctx, t.session, t.native); !ok || q.Print != t.print || q.First != t.first {
+	// Last, one look at the request itself, right before the call: open,
+	// unanswered and the very one pinned, all from the same read.
+	why, q, a := observe(ctx, t, apr, eng)
+	switch {
+	case why != "":
+		return why
+	case t.approval && !reflect.DeepEqual(a, t.seen):
+		return requestChanged
+	case !t.approval && (q.Print != t.print || q.First != t.first):
 		return requestChanged
 	}
 	return ""

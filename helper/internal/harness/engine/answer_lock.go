@@ -79,7 +79,9 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	if _, err := checkArgs(req.Args); err != nil {
 		return harness.ActionResult{}, err
 	}
-	if e.answeredHere(s, req.Target) {
+	// The record says it was answered: no call or reply goes, whichever
+	// way the adapter answers. The hook and keys ways look again inside.
+	if e.answeredHere(s, req.Target) || e.recordedAnswered(s, req.Target) {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
 	}
@@ -143,6 +145,15 @@ func (s *sess) answeredSeenLocked(it harness.Item) {
 		// under the id afterwards was asked again.
 		s.answering[it.ID] = true
 	}
+}
+
+// recordedAnswered reports a question item target the agent's record shows
+// answered.
+func (e *Engine) recordedAnswered(s *sess, target string) bool {
+	s.mu.Lock()
+	it, ok := e.log.Get(s.id, target)
+	s.mu.Unlock()
+	return ok && it.Question != nil && len(it.Question.Answered) > 0
 }
 
 // questionPrint identifies what the item target asks now, apart from

@@ -69,3 +69,25 @@ func TestAQuestionNotTheOneShownIsNotAnswered(t *testing.T) {
 		})
 	}
 }
+
+// The last look before the call finds the question closed, with the same
+// first question and print: nothing goes.
+func TestTheLastLookChecksTheQuestionIsStillOpen(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	seen := asShown(engine.Question{First: "0", Open: true, Print: "seen"})
+	closed := seen
+	closed.Open, closed.Answered = false, true
+	agent := &seqAgent{fakeAgent: r.agent, reads: []engine.Question{seen}}
+	r.svc.beforeCall = func() {
+		agent.mu.Lock()
+		agent.reads = []engine.Question{closed}
+		agent.n = 0
+		agent.mu.Unlock()
+	}
+	r.svc.SetAnswers(r.apr, agent)
+	r.answer(t, "k3", "once")
+	wantState(t, r.receipt(t, "k3"), "refused", answeredElsewhere)
+	if n := r.agent.sent(); n != 0 {
+		t.Fatalf("%d answers reached the agent", n)
+	}
+}
