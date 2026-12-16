@@ -131,3 +131,45 @@ func TestAnAgentReportingAgainAfterAMergeStealsNothing(t *testing.T) {
 		t.Fatalf("a later reading of the returning agent went to %q, want %q", conv, own)
 	}
 }
+
+// The returning agent's status and its transcript come in readings of
+// their own, as a terminal reader sends them, in either order. Both follow
+// it to its own conversation; neither lands in the one served now.
+func TestAReturningAgentsStatusAndTranscriptFollowItInEitherOrder(t *testing.T) {
+	for _, statusFirst := range []bool{true, false} {
+		s, _ := openTest(t)
+		recovered(t, s)
+		f1, _ := liveWithQuestion(t, s, "c1", "g1", "real")
+		f1.read(t, 0, Reading{Conversation: &ConversationUpdate{Availability: "offline"}})
+		f2, _ := liveWithQuestion(t, s, "c2", "g2", "")
+		f2.read(t, 1, Reading{Conversation: &ConversationUpdate{Native: "real"}})
+		status := func() {
+			if err := s.RecordReading(ctx, Reading{ConversationID: "c1",
+				Conversation: &ConversationUpdate{Availability: "online", Generation: "g1"}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		transcript := func() {
+			f1.read(t, 1, Reading{Messages: []SourceMessage{{Key: "m-again", Author: "agent", State: "complete", Body: "back"}}})
+		}
+		if statusFirst {
+			status()
+			transcript()
+		} else {
+			transcript()
+			status()
+		}
+		var conv string
+		s.read.QueryRow(`SELECT conversation FROM message WHERE source_key = 'm-again'`).Scan(&conv)
+		if conv == "" || conv == "c1" || conv == "c2" {
+			t.Fatalf("status first %v: the returning agent's entry went to %q", statusFirst, conv)
+		}
+		if c := conversationRecord(t, s, conv); c.Generation != "g1" || c.Availability != "online" {
+			t.Fatalf("status first %v: the returning agent's conversation %+v", statusFirst, c)
+		}
+		if c := conversationRecord(t, s, "c1"); c.Generation != "g2" {
+			t.Fatalf("status first %v: the served conversation %+v", statusFirst, c)
+		}
+		s.Close()
+	}
+}

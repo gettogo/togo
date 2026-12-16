@@ -11,6 +11,9 @@ type SourceState struct {
 	Feed, Identity string
 	Position       int64
 	Current        bool
+	// Generation is the agent process the source was read from. A feed
+	// belongs to one process; another process starts a feed of its own.
+	Generation string
 }
 
 // Sources returns every source recorded for a conversation, oldest first:
@@ -18,7 +21,7 @@ type SourceState struct {
 // starting again can carry on the current source instead of opening a new
 // one, and delivery can tell after a crash how far the record goes.
 func (s *Store) Sources(ctx context.Context, conversationID string) ([]SourceState, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT s.feed, s.identity, s.position,
+	rows, err := s.read.QueryContext(ctx, `SELECT s.feed, s.identity, s.position, s.generation,
 		s.generation = c.generation AND s.serial = (SELECT MAX(serial) FROM source WHERE conversation = s.conversation)
 		FROM source s JOIN conversation c ON c.id = s.conversation WHERE s.conversation = ? ORDER BY s.serial`, conversationID)
 	if err != nil {
@@ -28,7 +31,7 @@ func (s *Store) Sources(ctx context.Context, conversationID string) ([]SourceSta
 	var out []SourceState
 	for rows.Next() {
 		var src SourceState
-		if err := rows.Scan(&src.Feed, &src.Identity, &src.Position, &src.Current); err != nil {
+		if err := rows.Scan(&src.Feed, &src.Identity, &src.Position, &src.Generation, &src.Current); err != nil {
 			return nil, err
 		}
 		out = append(out, src)

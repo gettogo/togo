@@ -50,13 +50,13 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
 		session = CASE WHEN ? <> '' THEN ? ELSE session END,
 		status = CASE WHEN ? <> '' THEN ? ELSE status END,
-		offered = CASE WHEN ? <> '' THEN ? ELSE offered END,
+		offered = CASE WHEN ? <> '' THEN ? WHEN ? <> '' AND ? <> generation THEN '' ELSE offered END,
 		active_run = CASE WHEN ? <> '' AND ? <> generation THEN '' ELSE active_run END,
 		rev = rev + 1
 		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
 			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered))`,
 		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
-		status, status, offered, offered, u.Generation, u.Generation, id, u.Title, u.Generation, u.Availability,
+		status, status, offered, offered, u.Generation, u.Generation, u.Generation, u.Generation, id, u.Title, u.Generation, u.Availability,
 		u.SessionID, status, offered)
 	if n > 0 {
 		tx.touch(kindConversation, id)
