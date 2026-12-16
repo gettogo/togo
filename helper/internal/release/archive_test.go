@@ -39,7 +39,7 @@ func TestArchiveIsByteStable(t *testing.T) {
 		old := syscall.Umask([]int{0o022, 0o077}[i])
 		bin, lic := archiveInputs(t, mt)
 		c.OutDir = t.TempDir()
-		path, err := Archive(c, tgt, bin, lic)
+		path, err := Archive(c, tgt, bin, lic, []byte("notices\n"))
 		syscall.Umask(old)
 		if err != nil {
 			t.Fatal(err)
@@ -61,7 +61,7 @@ func TestArchiveIsByteStable(t *testing.T) {
 func TestArchiveEntries(t *testing.T) {
 	bin, lic := archiveInputs(t, time.Now())
 	c := Config{Version: "v1.2.3", SourceDateEpoch: 1700000000, OutDir: t.TempDir()}
-	path, err := Archive(c, Target{"darwin", "arm64"}, bin, lic)
+	path, err := Archive(c, Target{"darwin", "arm64"}, bin, lic, []byte("notices\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestArchiveEntries(t *testing.T) {
 			t.Errorf("%s mtime = %v", h.Name, h.ModTime)
 		}
 	}
-	if len(order) != 2 || order[0] != "LICENSE" || order[1] != "togo" {
+	if len(order) != 3 || order[0] != "LICENSE" || order[1] != NoticesName || order[2] != "togo" {
 		t.Fatalf("entries = %v", order)
 	}
 	if got["togo"].mode != 0o755 || got["togo"].body != "binary" {
@@ -110,5 +110,8 @@ func TestArchiveEntries(t *testing.T) {
 	}
 	if got["LICENSE"].mode != 0o644 || got["LICENSE"].body != "license" {
 		t.Errorf("LICENSE = %+v", got["LICENSE"])
+	}
+	if got[NoticesName].mode != 0o644 || got[NoticesName].body != "notices\n" {
+		t.Errorf("%s = %+v", NoticesName, got[NoticesName])
 	}
 }

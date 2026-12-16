@@ -16,9 +16,13 @@ func (c Config) ArchiveName(t Target) string {
 }
 
 // Archive writes the release archive for t into OutDir. It holds the binary
-// as togo and the license as LICENSE, with fixed modes, owners and times, so
-// equal inputs give equal bytes.
-func Archive(c Config, t Target, binPath, licensePath string) (string, error) {
+// as togo, the license as LICENSE and the dependency notices as
+// THIRD_PARTY_NOTICES, with fixed modes, owners and times, so equal inputs
+// give equal bytes.
+func Archive(c Config, t Target, binPath, licensePath string, notices []byte) (string, error) {
+	if notices == nil {
+		notices = []byte{} // an archive member may be empty
+	}
 	if err := os.MkdirAll(c.OutDir, 0o755); err != nil {
 		return "", err
 	}
@@ -28,8 +32,9 @@ func Archive(c Config, t Target, binPath, licensePath string) (string, error) {
 		return "", err
 	}
 	if err := writeArchive(f, c.SourceDateEpoch, []entry{
-		{"LICENSE", licensePath, 0o644},
-		{"togo", binPath, 0o755},
+		{"LICENSE", licensePath, 0o644, nil},
+		{NoticesName, "", 0o644, notices},
+		{"togo", binPath, 0o755, nil},
 	}); err != nil {
 		f.Close()
 		os.Remove(path)
@@ -45,6 +50,8 @@ func Archive(c Config, t Target, binPath, licensePath string) (string, error) {
 type entry struct {
 	name, src string
 	mode      int64
+	// data is the member's body when it comes from memory rather than src.
+	data []byte
 }
 
 // writeArchive expects entries already sorted by name.
@@ -54,9 +61,13 @@ func writeArchive(f *os.File, epoch int64, entries []entry) error {
 	tw := tar.NewWriter(zw)
 	mtime := time.Unix(epoch, 0).UTC()
 	for _, e := range entries {
-		data, err := os.ReadFile(e.src)
-		if err != nil {
-			return err
+		data := e.data
+		if data == nil {
+			var err error
+			data, err = os.ReadFile(e.src)
+			if err != nil {
+				return err
+			}
 		}
 		h := &tar.Header{
 			Typeflag: tar.TypeReg,

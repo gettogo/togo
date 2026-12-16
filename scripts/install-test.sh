@@ -170,6 +170,13 @@ make_release v1.0.0 trusted
 make_release v0.9.0 trusted
 TEST_KEY="$(cat "$W/keys/trusted.b64")"
 
+# The notices file the v1.0.0 archives carry, for the installed-file checks.
+mkdir -p "$W/notices"
+for t in "${TARGETS[@]}"; do
+  tar -xzOf "$W/rel/v1.0.0/togo_1.0.0_${t%/*}_${t#*/}.tar.gz" THIRD_PARTY_NOTICES \
+    >"$W/notices/v1.0.0_${t%/*}_${t#*/}"
+done
+
 # The fixtures must verify with the Go verifier the release tools use.
 TOGO_RELEASE_TEST=1 "$W/tools/togo-release" verify --version v1.0.0 --pub "$W/keys/trusted.pub" "$W/rel/v1.0.0" >/dev/null ||
   die "fixture release does not verify with togo-release verify"

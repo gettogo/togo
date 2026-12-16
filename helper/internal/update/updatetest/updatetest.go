@@ -166,10 +166,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Archive packs binary as togo, next to a LICENSE, like a release archive.
+// Archive packs binary as togo, next to a LICENSE and THIRD_PARTY_NOTICES,
+// like a release archive.
 func Archive(t testing.TB, binary []byte) []byte {
 	t.Helper()
-	return ArchiveEntries(t, map[string][]byte{"LICENSE": []byte("license\n"), "togo": binary})
+	return ArchiveEntries(t, map[string][]byte{
+		"LICENSE":           []byte("license\n"),
+		release.NoticesName: []byte("module example.com/dep v1.0.0\nlicence text\n"),
+		"togo":              binary,
+	})
 }
 
 // ArchiveEntries packs regular files in name order.
@@ -178,7 +183,7 @@ func ArchiveEntries(t testing.TB, files map[string][]byte) []byte {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
-	for _, name := range []string{"LICENSE", "togo"} {
+	for _, name := range []string{"LICENSE", release.NoticesName, "togo"} {
 		data, ok := files[name]
 		if !ok {
 			continue

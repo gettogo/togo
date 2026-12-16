@@ -162,9 +162,10 @@ case_installs_fresh() {
   run_install -- --dir "$C/dir"
   expect_code 0
   expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
+  expect_same "$C/dir/THIRD_PARTY_NOTICES" "$W/notices/v1.0.0_${HOST_OS}_$HOST_ARCH"
   expect_tail "togo v1.0.0 ($HOST_OS/$HOST_ARCH)"
   expect_short
-  [ "$(ls -A "$C/dir")" = togo ] || fail_msg "install directory holds $(ls -A "$C/dir" | tr '\n' ' ')"
+  [ "$(ls -A "$C/dir" | tr '\n' ' ')" = "THIRD_PARTY_NOTICES togo " ] || fail_msg "install directory holds $(ls -A "$C/dir" | tr '\n' ' ')"
   grep -q "/latest" "$WWW/requests.log" || fail_msg "latest release was not looked up"
 }
 
@@ -177,7 +178,7 @@ case_upgrades_existing_atomically() {
   expect_same "$C/dir/togo" "$W/bins/v1.0.0_${HOST_OS}_$HOST_ARCH"
   # Replaced by rename: the old inode still holds the old binary.
   expect_same "$C/old-link" "$W/bins/v0.9.0_${HOST_OS}_$HOST_ARCH"
-  [ "$(ls -A "$C/dir")" = togo ] || fail_msg "install directory holds $(ls -A "$C/dir" | tr '\n' ' ')"
+  [ "$(ls -A "$C/dir" | tr '\n' ' ')" = "THIRD_PARTY_NOTICES togo " ] || fail_msg "install directory holds $(ls -A "$C/dir" | tr '\n' ' ')"
 }
 
 case_refuses_tampered_archive() {
