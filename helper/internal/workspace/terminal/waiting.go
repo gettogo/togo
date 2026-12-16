@@ -189,9 +189,11 @@ func (t *Terminal) loadingRecorded(ctx context.Context, s *sessionState) {
 			c.created, c.readBack = true, true
 			t.convs[o.ID] = c
 		}
-		if !c.readBack || c.session != s.id {
+		if !c.readBack || c.session != s.id || o.History == "" {
+			// A record that never said how far it was read says nothing now.
 			continue
 		}
+		c.recorded, c.recordedReason = o.History, o.HistoryReason
 		c.historyOnly, c.history, c.historyReason, c.dirty = true, engine.HistoryLoading, "", true
 	}
 }

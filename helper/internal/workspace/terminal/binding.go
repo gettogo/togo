@@ -133,7 +133,8 @@ func (t *Terminal) currentBinding(ctx context.Context, conversationID string) (B
 	if err := t.ask(ctx, func() {
 		defer close(done)
 		c := t.convs[conversationID]
-		if c == nil {
+		if c == nil || c.readBack {
+			// Read back from the store only: no session shows it yet.
 			return
 		}
 		found = true

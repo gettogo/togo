@@ -27,9 +27,6 @@ func (s *sess) restore(ctx context.Context, mapper string, rec harness.Record) {
 		if rec.Cut && from == 0 {
 			run.cutGen = s.convGen + 1
 		}
-		if !run.past {
-			s.feedReadLocked(run)
-		}
 	}
 	// A Codex resume of a subagent can arrive before the main thread.
 	if ctx.Err() == nil && (rec.Source != "appserver" || s.conv != "") {

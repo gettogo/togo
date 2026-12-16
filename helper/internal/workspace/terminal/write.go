@@ -110,10 +110,25 @@ func (c *conv) historyAfter(taken int) (string, string) {
 	return c.history, c.historyReason
 }
 
+// lose counts entries of the conversation that were never taken in: its
+// history in the record has a gap, so it is not complete.
+func (c *conv) lose(n int) {
+	if n > 0 {
+		c.dropped += n
+		c.dirty = true
+	}
+}
+
 // endLoading settles a history still loading when nothing more of it
 // will be read: its agent ended, or the chat shows another conversation.
+// One read in this process up to the move is complete; one this process
+// never read keeps what the record held before.
 func (c *conv) endLoading() {
-	if c.history == engine.HistoryLoading {
+	switch {
+	case c.history != engine.HistoryLoading:
+	case c.historyOnly:
+		c.history, c.historyReason, c.dirty = c.recorded, c.recordedReason, true
+	default:
 		c.history, c.dirty = engine.HistoryComplete, true
 	}
 }

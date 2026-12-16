@@ -236,6 +236,9 @@ type feedRun struct {
 	// runner says when its first read is delivered (readsPast).
 	read, past bool
 	readErr    string
+	// tries counts the attempts to reach the source that failed before
+	// it was ever read (harness.ReadFailed).
+	tries int
 	// cutGen is one more than the chat's convGen when the feed's last
 	// replay was cut (harness.Record.Cut), else 0.
 	cutGen uint64
@@ -653,14 +656,17 @@ func (s *sess) syncFeedsLocked() {
 		}
 		ctx, cancel := context.WithCancel(s.ctx)
 		run = &feedRun{name: name, rendered: string(rendered), cancel: cancel, stream: kindOf(f.Kinds) == spec.KindSSE}
-		run.past = readsPast(kindOf(f.Kinds), f.History != nil)
-		// A replay the chat waits for (an app-server's resumed thread) is
-		// that feed's first read.
-		run.read = !run.past && (s.initialReplay == nil || s.initialReplay.feed != name)
+		run.past = readsPast(kindOf(f.Kinds))
+		run.read = !run.past
 		r := run
 		ctx = harness.WithFirstRead(ctx, func() {
 			s.mu.Lock()
 			s.feedReadLocked(r)
+			s.mu.Unlock()
+		})
+		ctx = harness.WithReadFailed(ctx, func(error) {
+			s.mu.Lock()
+			s.feedTriedLocked(r)
 			s.mu.Unlock()
 		})
 		if run.stream {
@@ -670,7 +676,9 @@ func (s *sess) syncFeedsLocked() {
 				r.opened = r.opened || !r.refused
 				if s.feeds[r.name] == r {
 					s.streamAnsweredLocked(r)
-					s.feedReadLocked(r)
+					if r.opened {
+						s.feedReadLocked(r) // the agent is reached
+					}
 				}
 				s.mu.Unlock()
 			})
@@ -690,6 +698,9 @@ func (s *sess) runFeed(ctx context.Context, run *feedRun, spec harness.SourceSpe
 	r, ok := harness.LookupRunner(spec.Kind)
 	if !ok {
 		return
+	}
+	if f := s.e.cfg.BeforeFeed; f != nil {
+		f(ctx, s.id, spec.Name, spec.Kind)
 	}
 	backoff := time.Second
 	for {
@@ -791,8 +802,8 @@ func (s *sess) record(ctx context.Context, mapper string, rec harness.Record) {
 	}
 	if run := s.feeds[rec.Source]; run != nil {
 		run.live = true
-		if !run.past || run.stream {
-			s.feedReadLocked(run) // the agent is reached
+		if run.stream {
+			s.feedReadLocked(run) // an event: the stream is open
 		}
 	}
 	if s.heldForHistoryLocked(rec) {
