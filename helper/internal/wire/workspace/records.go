@@ -54,6 +54,10 @@ type Conversation struct {
 	ActiveRunID     string   `json:"activeRunId,omitempty"`
 	LatestMessageID string   `json:"latestMessageId,omitempty"`
 	ReadThroughID   string   `json:"readThroughId,omitempty"`
+	// SupersededBy names the conversation this one was merged into. The
+	// record stays so a client holding its id can follow it; it offers
+	// nothing, and a command naming it is refused with conversation_merged.
+	SupersededBy string `json:"supersededBy,omitempty"`
 }
 
 type Draft struct {
@@ -142,6 +146,9 @@ type Receipt struct {
 	OriginalCommandID   string `json:"originalCommandId,omitempty"`
 	Resolution          string `json:"resolution,omitempty"`
 	ResolutionCommandID string `json:"resolutionCommandId,omitempty"`
+	// SupersededBy, on a receipt refused with conversation_merged, names
+	// the conversation to repeat the command in, as a new command.
+	SupersededBy string `json:"supersededBy,omitempty"`
 }
 
 // Chunk belongs to one pinned patch or message body read.

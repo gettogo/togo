@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1}
+var migrations = []string{schemaV1, schemaV2, schemaV3}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -155,6 +155,34 @@ CREATE TABLE event(
   refs TEXT NOT NULL) STRICT;
 `
 
+// Version 2 keeps, for each source, the generation it was read under and
+// the order sources were written in, so delivery can tell the current one;
+// and for each conversation the actions its source declared, with reasons.
+const schemaV2 = `
+ALTER TABLE source ADD COLUMN generation TEXT NOT NULL DEFAULT '';
+ALTER TABLE source ADD COLUMN serial INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversation ADD COLUMN offered TEXT NOT NULL DEFAULT '';
+`
+
+// Version 3 keeps the agent's own name for each conversation, the
+// conversation one was merged into, the agent processes known to be over,
+// and the conversation an agent reporting again after its end was given.
+// Names are not unique: two live agents may serve one conversation.
+const schemaV3 = `
+ALTER TABLE conversation ADD COLUMN native TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN superseded_by TEXT NOT NULL DEFAULT '';
+CREATE INDEX conversation_native ON conversation(agent, native) WHERE native <> '';
+CREATE TABLE generation_end(
+  conversation TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  PRIMARY KEY(conversation, generation)) STRICT;
+CREATE TABLE split(
+  conversation TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  target TEXT NOT NULL REFERENCES conversation(id),
+  PRIMARY KEY(conversation, generation)) STRICT;
+`
+
 // schemaVersionOf reads the version without the pragmas Open sets, because
 // switching a newer file to WAL would already be an edit.
 func schemaVersionOf(ctx context.Context, path string) (int, error) {
@@ -208,3 +236,6 @@ func (s *Store) migrateFile(ctx context.Context, from int, copyFirst bool) error
 	}
 	return nil
 }
+
+// SchemaVersion is the newest layout this helper writes.
+func SchemaVersion() int { return latestVersion() }

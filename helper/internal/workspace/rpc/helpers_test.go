@@ -68,7 +68,9 @@ func (f *fixture) info() jsonrpc.HelperInfo {
 func (f *fixture) conversation(id string) string {
 	f.t.Helper()
 	err := f.db.RecordReading(context.Background(), store.Reading{ConversationID: id, Conversation: &store.ConversationUpdate{
-		ProjectID: "p", Title: "Checkout", Agent: "pi", Route: "terminal", Generation: "g-" + id, Availability: "online"}})
+		ProjectID: "p", Title: "Checkout", Agent: "pi", Route: "terminal", Generation: "g-" + id, Availability: "online",
+		Actions: map[string]store.Offer{"send": {Available: true}, "queue": {Available: true}, "answer": {Available: true},
+			"stop": {Available: true}}}})
 	if err != nil {
 		f.t.Fatal(err)
 	}

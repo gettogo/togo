@@ -40,6 +40,8 @@ type Send struct {
 	ConversationID, Generation, Mode string
 	DraftRev                         string
 	Content                          *Content
+	// QueueOwner is a local binding stamp, never part of client input or command identity.
+	QueueOwner string `json:"-"`
 }
 
 // Content is the inline text of a send.
@@ -160,6 +162,9 @@ func intentHash(principal string, in Intent) (string, error) {
 
 // payload is the frozen input of an effect. A second attempt reuses it as is.
 type payload struct {
+	QueueOwner    string   `json:"queueOwner,omitempty"`
+	Released      bool     `json:"released,omitempty"`
+	Proof         string   `json:"proof,omitempty"`
 	Text          string   `json:"text,omitempty"`
 	ReplyTo       string   `json:"replyTo,omitempty"`
 	AttachmentIDs []string `json:"attachmentIds,omitempty"`

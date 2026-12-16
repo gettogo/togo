@@ -1,0 +1,211 @@
+package dispatch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/harness/source"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
+)
+
+// A saved reader cannot invoke the typist. FileKey, not the launch
+// path, identifies a file Pi had yet to create at claim time.
+type reader struct {
+	Anchor              source.PiAnchor
+	PID                 int
+	Started             time.Time
+	work                store.Work
+	itemID, correlation string
+}
+
+func (r reader) encode() (string, error) {
+	b, err := json.Marshal(r)
+	return string(b), err
+}
+
+func (l *Lane) resume(p store.PendingPrompt) error {
+	var r reader
+	if !p.Released || json.Unmarshal([]byte(p.Proof), &r) != nil || r.Anchor.Identity == "" {
+		return harness.ErrBusy
+	}
+	r.work = store.Work{EffectID: p.EffectID, CommandID: p.CommandID, Generation: p.Generation, ConversationID: l.initial.ConversationID, Text: p.Text}
+	r.itemID, r.correlation = p.MessageID, p.Correlation
+	l.writing.Lock()
+	defer l.writing.Unlock()
+	l.watch(r)
+	return nil
+}
+
+// Look once before returning a receipt. If Pi is still working, continue
+// independently of the RPC and of the terminal writer. The reader never
+// expires solely because the model took a long time to answer.
+func (l *Lane) watch(r reader) error {
+	pending, err := l.observe(r)
+	if !pending {
+		return err
+	}
+	go func() {
+		delay := 100 * time.Millisecond
+		for l.enabled.Load() {
+			select {
+			case <-l.closed:
+				return
+			case <-time.After(delay):
+			}
+			// Applying the receipt opens the queue in SQLite before
+			// the lane adopts Pi's first conversation ID. Keep those
+			// two steps together without taking the pane lease.
+			l.writing.Lock()
+			more, _ := l.observe(r)
+			l.writing.Unlock()
+			if !more {
+				return
+			}
+			delay = min(2*delay, time.Second)
+			l.mu.Lock()
+			if l.uncertain == r.work.CommandID {
+				delay = 3 * time.Second
+			}
+			l.mu.Unlock()
+		}
+	}()
+	return err
+}
+
+// Only positive evidence can retire a reader. A lagging mapper, a failed
+// pane read and a temporarily unknown process are not identity changes.
+func (l *Lane) inspect(ctx context.Context, r reader) (b Binding, changed, ready bool) {
+	b, err := l.bind.Bind(ctx, l.initial.ConversationID)
+	if err != nil {
+		return Binding{}, false, false
+	}
+	i := b.Incarnation
+	changed = b.Availability == "ended" || b.SessionID != "" && b.SessionID != l.initial.SessionID ||
+		b.ConversationID != "" && b.ConversationID != r.work.ConversationID ||
+		b.Generation != "" && b.Generation != r.work.Generation ||
+		i.PID > 0 && i.PID != r.PID || !i.Started.IsZero() && !i.Started.Equal(r.Started) ||
+		b.Native != "" && r.Anchor.Conversation != "" && b.Native != r.Anchor.Conversation
+	ready = !changed && b.Availability == "online" && b.Generation == r.work.Generation && b.SessionID == l.initial.SessionID &&
+		b.ConversationID == r.work.ConversationID && i.PID == r.PID && i.Started.Equal(r.Started)
+	return b, changed, ready
+}
+
+func (l *Lane) observe(r reader) (bool, error) {
+	if !l.enabled.Load() {
+		return false, ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	prior, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
+	if err != nil {
+		return true, nil
+	}
+	if prior.State == "applied" || prior.Resolution != "" || prior.State == "withdrawn" {
+		// A deliberate retry shares the message id, not the effect.
+		l.mu.Lock()
+		if p := l.items[r.itemID]; p != nil && p.effect == r.work.EffectID {
+			delete(l.items, r.itemID)
+		}
+		l.mu.Unlock()
+		return false, nil
+	}
+	b, changed, ready := l.inspect(ctx, r)
+	if changed || !l.target.Current() {
+		return l.doubt(ctx, r, false)
+	}
+	if !ready {
+		return true, nil
+	}
+	process := engine.PiProcess{PID: r.PID, Started: r.Started, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
+	got, err := l.target.Intake(ctx, process, r.Anchor, r.work.Text)
+	if errors.Is(err, source.ErrPiPending) || errors.Is(err, context.DeadlineExceeded) {
+		return true, nil
+	}
+	after, changed, ready := l.inspect(ctx, r)
+	if changed {
+		return l.doubt(ctx, r, false)
+	}
+	if !ready {
+		return true, nil
+	}
+	if err != nil {
+		return l.doubt(ctx, r, true)
+	}
+	if after.Native != "" && after.Native != got.Native {
+		return l.doubt(ctx, r, false)
+	}
+	if err := l.record(ctx, r.work, r.Anchor, got, r.correlation); err != nil {
+		if errors.Is(err, store.ErrStaleReading) {
+			return l.doubt(ctx, r, true)
+		}
+		l.Handback()
+		return false, ErrUncertain
+	}
+	status, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
+	if err != nil {
+		return true, nil
+	}
+	if status.State != "applied" {
+		return l.doubt(ctx, r, true)
+	}
+	l.mu.Lock()
+	l.native = got.Native
+	delete(l.items, r.itemID)
+	l.mu.Unlock()
+	return false, nil
+}
+
+// A contradictory reading deserves a notice once. Keep checking at a
+// lower frequency while the same process and chat can still prove it.
+func (l *Lane) doubt(ctx context.Context, r reader, again bool) (bool, error) {
+	if !l.enabled.Load() {
+		return false, ErrUnavailable
+	}
+	l.mu.Lock()
+	notified := l.uncertain == r.work.CommandID
+	l.mu.Unlock()
+	if !notified {
+		if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
+			l.Handback()
+			return false, ErrUncertain
+		}
+		l.unproven(r.work.CommandID, r.itemID, r.work.Text)
+	}
+	return again, ErrUncertain
+}
+
+func (l *Lane) unproven(command, id, text string) {
+	l.mu.Lock()
+	l.uncertain = command
+	delete(l.items, id)
+	l.mu.Unlock()
+	l.target.Uncertain(id, text)
+}
+
+// A manual resolution or a later unique reading releases the lane.
+func (l *Lane) held(ctx context.Context) bool {
+	l.mu.Lock()
+	id := l.uncertain
+	l.mu.Unlock()
+	if id == "" {
+		return false
+	}
+	r, err := l.ledger.ReadReceipt(ctx, id)
+	if err != nil {
+		l.Handback()
+		return true
+	}
+	if r.State != "applied" && r.Resolution == "" {
+		return true
+	}
+	l.mu.Lock()
+	if l.uncertain == id {
+		l.uncertain = ""
+	}
+	l.mu.Unlock()
+	return false
+}

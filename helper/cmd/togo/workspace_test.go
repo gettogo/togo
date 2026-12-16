@@ -114,7 +114,7 @@ func TestTheDaemonOffersTheWorkspaceOnlyWhenSwitchedOn(t *testing.T) {
 	if legacyOn := rawHello(t, home, helloRequest); !bytes.Equal(legacyOn, legacyOff) {
 		t.Errorf("a version 1 hello changed:\n got %s\nwant %s", legacyOn, legacyOff)
 	}
-	if c := workspaceDoctorCheck(context.Background(), home); c.Status != doctor.StatusOK || c.Version != "1" || !strings.Contains(c.Detail, "the daemon serves it") {
+	if c := workspaceDoctorCheck(context.Background(), home); c.Status != doctor.StatusOK || c.Version != strconv.Itoa(store.SchemaVersion()) || !strings.Contains(c.Detail, "the daemon serves it") {
 		t.Errorf("doctor with the workspace served = %+v", c)
 	}
 }
@@ -258,7 +258,8 @@ func seedConversation(t *testing.T, home, id string) workspace.Receipt {
 	}
 	defer st.Close()
 	err = st.RecordReading(context.Background(), store.Reading{ConversationID: id, Conversation: &store.ConversationUpdate{
-		ProjectID: "p", Title: "Checkout", Agent: "pi", Route: "terminal", Generation: "g-" + id, Availability: "online"}})
+		ProjectID: "p", Title: "Checkout", Agent: "pi", Route: "terminal", Generation: "g-" + id, Availability: "online",
+		Actions: map[string]store.Offer{"send": {Available: true}, "queue": {Available: true}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,8 @@ func TestAClientGoneMidCommandLeavesTheDaemonServing(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		raw := b.reply(b.send(wire.MethodWorkspaceRead, workspace.Read{View: "receipt", CommandID: "g2"}))
-		if bytes.Contains(raw, []byte(`"state":"accepted"`)) {
+		// A seeded conversation has no terminal. Even this refusal must commit.
+		if bytes.Contains(raw, []byte(`"state":"refused"`)) && bytes.Contains(raw, []byte("cannot be sent from here yet")) {
 			break
 		}
 		if !bytes.Contains(raw, []byte(`"code":-32001`)) || time.Now().After(deadline) {
@@ -425,7 +427,7 @@ func TestDoctorDescribesTheWorkspaceStore(t *testing.T) {
 	}
 	st.Close()
 	c = workspaceDoctorCheck(context.Background(), home)
-	if c.Version != "1" || !strings.Contains(c.Detail, c.Path) || !strings.Contains(c.Detail, "schema 1") ||
+	if v := strconv.Itoa(store.SchemaVersion()); c.Version != v || !strings.Contains(c.Detail, c.Path) || !strings.Contains(c.Detail, "schema "+v) ||
 		!strings.Contains(c.Detail, "the daemon is not running") {
 		t.Errorf("closed store = %+v", c)
 	}

@@ -34,8 +34,16 @@ type sess struct {
 
 	mu sync.Mutex
 	// restoring suppresses intermediate history notifications under mu.
-	restoring     bool
-	initialReplay *initialReplay
+	restoring bool
+	// restoreMark shares a lazy pane reading across one history snapshot.
+	restoreMark func() (harness.Anchor, bool)
+	// fromAgent is set while the items being published are the mappers'
+	// reading of the agent's own records (observe.go).
+	fromAgent bool
+	// fromApprovals is set while the approval store's items are published,
+	// fromNotice while the dialog guard's note is.
+	fromApprovals, fromNotice bool
+	initialReplay             *initialReplay
 	// conv is the conversation the chat shows, as the mappers named it,
 	// and convGen counts the times the chat started over for another one
 	// (see conversation.go).
@@ -758,7 +766,7 @@ func (s *sess) recordLocked(mapper string, rec harness.Record) {
 	s.noteLiveRunLocked(items)
 	s.liftMaskLocked(mapper, m, items)
 	s.warnPlanLocked(m)
-	s.publishLocked(items, ops)
+	s.publishMappedLocked(items, ops)
 	if s.needs.hint {
 		s.hookFiredLocked()
 	}

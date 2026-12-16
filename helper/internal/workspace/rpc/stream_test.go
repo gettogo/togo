@@ -209,6 +209,37 @@ func TestOnlyAnOfferedRouteStarts(t *testing.T) {
 	}
 }
 
+// Only an offered action is accepted, refused otherwise with words a
+// person can read; a command accepted while it was offered keeps its
+// receipt after the agent has ended.
+func TestOnlyAnOfferedActionIsAccepted(t *testing.T) {
+	f := newFixture(t)
+	gen := f.conversation("c1")
+	c := f.open(1 << 20)
+	queue := workspace.Command{CommandID: "k1", Op: "send", ConversationID: "c1", Generation: gen, Mode: "queue",
+		Content: &workspace.Content{Text: "go"}}
+	var first workspace.Receipt
+	c.call("workspace.command", queue).ok(t, &first)
+	if first.State != "accepted" {
+		t.Fatalf("offered queue = %+v", first)
+	}
+	if err := f.db.RecordReading(context.Background(), store.Reading{ConversationID: "c1",
+		Conversation: &store.ConversationUpdate{Availability: "ended"}}); err != nil {
+		t.Fatal(err)
+	}
+	var refused workspace.Receipt
+	c.call("workspace.command", workspace.Command{CommandID: "k2", Op: "send", ConversationID: "c1", Generation: gen,
+		Mode: "queue", Content: &workspace.Content{Text: "again"}}).ok(t, &refused)
+	if refused.State != "refused" || refused.Reason != "the agent has ended" {
+		t.Errorf("send to an ended agent = %+v", refused)
+	}
+	var again workspace.Receipt
+	c.call("workspace.command", queue).ok(t, &again)
+	if again != first {
+		t.Errorf("retry = %+v, want %+v", again, first)
+	}
+}
+
 // Open, read and follow take exactly the fields the contract names.
 func TestOpenReadAndFollowRefuseMissingAndNullFields(t *testing.T) {
 	f := newFixture(t)

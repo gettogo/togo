@@ -39,6 +39,18 @@ func childOptions(dir string) Options {
 // childIDs is shared by every store a process opens, as random IDs would be.
 var childIDs atomic.Int64
 
+// The signal can still be pending when Kill returns. An empty select
+// then lets the runtime exit for deadlock before the kernel delivers it.
+// Keep a timer live until delivery. The parent only accepts SIGKILL.
+func killChild() {
+	if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(4)
+	}
+	time.Sleep(5 * time.Second)
+	os.Exit(5)
+}
+
 func TestKillChild(t *testing.T) {
 	dir := os.Getenv(envKillDir)
 	if dir == "" {
@@ -50,8 +62,7 @@ func TestKillChild(t *testing.T) {
 		// must cope with a log a crash left behind.
 		stepHook = func(name string) {
 			if name == point {
-				syscall.Kill(os.Getpid(), syscall.SIGKILL)
-				select {}
+				killChild()
 			}
 		}
 		_, err := Restore(ctx, childOptions(dir), arg)
@@ -65,9 +76,7 @@ func TestKillChild(t *testing.T) {
 	arm := func() {
 		stepHook = func(name string) {
 			if name == point {
-				// The signal goes to the process, not this thread: wait for it here.
-				syscall.Kill(os.Getpid(), syscall.SIGKILL)
-				select {}
+				killChild()
 			}
 		}
 	}
@@ -80,6 +89,33 @@ func TestKillChild(t *testing.T) {
 		s.Recover(ctx)
 		arm()
 		_, opErr = s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello"})
+	case "terminal-sent", "terminal-failed":
+		s.Recover(ctx)
+		if _, err := s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{TerminalFeed, "generation", 0}, Correlation: "terminal"}); err != nil {
+			t.Fatal(err)
+		}
+		arm()
+		outcome := TerminalSent
+		if os.Getenv(envKillOp) == "terminal-failed" {
+			outcome = TerminalFailed
+		}
+		opErr = s.RecordDispatch(ctx, arg, outcome)
+	case "await":
+		s.Recover(ctx)
+		if _, err := s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello", Proof: "anchor"}); err != nil {
+			t.Fatal(err)
+		}
+		arm()
+		opErr = s.RecordDispatch(ctx, arg, Sent)
+	case "withdraw":
+		arm()
+		_, opErr = s.WithdrawPrompt(ctx, arg)
+	case "recover-now":
+		arm()
+		_, opErr = s.Recover(ctx)
+	case "projection", "late-proof":
+		arm()
+		opErr = s.RecordReading(ctx, projectionReading(os.Getenv(envKillOp), arg))
 	case "proof":
 		arm()
 		opErr = s.RecordReading(ctx, Reading{ConversationID: "c1", Feed: "transcript", Identity: "f1", From: 10, To: 20,
@@ -92,6 +128,16 @@ func TestKillChild(t *testing.T) {
 	case "walcommit":
 		arm()
 		_, opErr = s.Accept(ctx, "phone", "k3", Send{ConversationID: "c1", Generation: "g1", Mode: "queue", Content: &Content{Text: "only in the log"}})
+	case "move":
+		arm()
+		opErr = s.RecordReading(ctx, Reading{ConversationID: "c1", Feed: "transcript", Identity: "f1", From: 20, To: 30,
+			Runs: []RunUpdate{{Native: "u1", Phase: "completed", StartedAt: time1, EndedAt: time2},
+				{Native: "q1-run", Phase: "waiting", StartedAt: time2}},
+			Requests: []RequestUpdate{{RunNative: "q1-run", MovedFrom: "u1", Native: "q1", Question: "Run the tests?",
+				ResponseMode: "live", State: "open", Action: actionFor(), Choices: choicesFor()}}})
+	case "merge":
+		arm()
+		opErr = s.RecordReading(ctx, Reading{ConversationID: "c1", Conversation: &ConversationUpdate{Native: "real"}})
 	case "busy":
 		s.Recover(ctx)
 		busyLoop(s)
@@ -209,12 +255,22 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 	if op == "accept" {
 		return dir, ""
 	}
+	if op == "recover-now" {
+		nowSend(t, s, "k1")
+		return dir, ""
+	}
 	send(t, s, "k1", "hello")
-	if op == "claim" {
+	if op == "terminal-sent" || op == "terminal-failed" || op == "claim" || op == "await" || op == "withdraw" {
 		return dir, effectOf(t, s, "k1")
 	}
 	claim(t, s, effectOf(t, s, "k1"), f, "hello")
 	s.RecordDispatch(ctx, effectOf(t, s, "k1"), Sent)
+	if op == "projection" || op == "late-proof" {
+		if op == "late-proof" {
+			f.read(t, 10, Reading{Messages: []SourceMessage{mappedPrompt("")}})
+		}
+		return dir, must[Receipt](t)(s.ReadReceipt(ctx, "k1")).MessageID
+	}
 	if op == "proof" {
 		return dir, ""
 	}
@@ -223,10 +279,16 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 }
 
 var killPoints = map[string][]string{
-	"accept":  {"accept.lookup", "accept.written", "commit", "committed"},
-	"claim":   {"claim.loaded", "claim.written", "commit", "committed"},
-	"proof":   {"proof.source", "proof.records", "proof.applied", "proof.settled", "commit", "committed"},
-	"resolve": {"accept.lookup", "resolve.original", "accept.written", "commit", "committed"},
+	"projection":    {"proof.source", "projection.linked", "commit", "committed"},
+	"late-proof":    {"proof.source", "proof.removed", "proof.applied", "commit", "committed"},
+	"terminal-sent": {"commit", "committed"}, "terminal-failed": {"commit", "committed"},
+	"await":       {"commit", "committed"},
+	"withdraw":    {"commit", "committed"},
+	"recover-now": {"commit", "committed"},
+	"accept":      {"accept.lookup", "accept.written", "commit", "committed"},
+	"claim":       {"claim.loaded", "claim.written", "commit", "committed"},
+	"proof":       {"proof.source", "proof.records", "proof.applied", "proof.settled", "commit", "committed"},
+	"resolve":     {"accept.lookup", "resolve.original", "accept.written", "commit", "committed"},
 }
 
 // Each operation is killed at every step, and the file afterwards holds
@@ -236,13 +298,45 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 		t.Skip("starts child processes")
 	}
 	kills := 0
-	for _, op := range []string{"accept", "claim", "proof", "resolve"} {
+	for _, op := range []string{"projection", "late-proof", "accept", "claim", "await", "terminal-sent", "terminal-failed", "proof", "resolve", "withdraw", "recover-now"} {
 		for _, point := range killPoints[op] {
 			dir, arg := killSetup(t, op)
 			runChild(t, dir, op, point, arg, 0)
 			kills++
 			s := must[*Store](t)(Open(ctx, childOptions(dir)))
+			if op == "terminal-sent" || op == "terminal-failed" {
+				recovered(t, s)
+				want := "uncertain"
+				if point == "committed" {
+					want = map[string]string{"terminal-sent": "applied", "terminal-failed": "withdrawn"}[op]
+				}
+				if got := effectState(t, s, "k1"); got != want {
+					t.Fatal(op, point, got, want)
+				}
+				consistent(t, s)
+				s.Close()
+				continue
+			}
+			if op == "await" {
+				recovered(t, s)
+				r := must[Receipt](t)(s.ReadReceipt(ctx, "k1"))
+				if (r.Reason == AwaitingAgent) != (point == "committed") || len(must[[]Work](t)(s.Select(ctx, 10))) != 0 {
+					t.Fatal(point, r.State, r.Reason)
+				}
+				s.Close()
+				continue
+			}
+			if op == "withdraw" || op == "recover-now" {
+				want := map[bool]string{true: "withdrawn", false: "queued"}[point == "committed"]
+				if got := effectState(t, s, "k1"); got != want {
+					t.Fatalf("%s killed at %s: %s, want %s", op, point, got, want)
+				}
+				consistent(t, s)
+			}
 			recovered(t, s)
+			if op == "recover-now" && effectState(t, s, "k1") != "withdrawn" {
+				t.Fatal("now revived after restart")
+			}
 			consistent(t, s)
 			committed := point == "committed"
 			switch op {
@@ -262,6 +356,8 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 				if st := effectState(t, s, "k1"); st != want {
 					t.Fatalf("claim killed at %s: %s, want %s", point, st, want)
 				}
+			case "projection", "late-proof":
+				checkProjectionCut(t, s, op, arg, committed)
 			case "proof":
 				var pos int64
 				s.read.QueryRow(`SELECT position FROM source`).Scan(&pos)

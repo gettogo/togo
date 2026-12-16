@@ -7,12 +7,15 @@ import (
 )
 
 // A dispatcher belongs to a physical session across conversations.
-// The legacy engine owns it today. Its token changes on retirement,
-// even if the session ID is reused.
+// The legacy engine owns it unless a workspace route is installed.
+// Every transfer and retirement invalidates the previous selection.
 type targetDispatcher struct {
-	writer sync.Mutex
-	token  uint64
-	users  int // waiting or holding the writer
+	writer    sync.Mutex
+	pi        *PiTarget
+	fence     *PiTarget
+	checkLine bool
+	token     uint64
+	users     int // waiting or holding the writer
 }
 
 // Hold the registry only to select, retire or pin a target. In particular
@@ -44,6 +47,7 @@ func retireTarget(id string) {
 	defer targets.Unlock()
 	if d := targets.byID[id]; d != nil {
 		d.token = 0
+		d.pi = nil
 		if d.users == 0 {
 			delete(targets.byID, id)
 		}
@@ -101,10 +105,12 @@ func (w *targetWriter) Unlock() {
 type dispatchKey struct{}
 
 type dispatchToken struct {
-	id       string
-	token    uint64
-	endpoint context.Context
-	sameChat func() bool
+	id                string
+	token             uint64
+	endpoint          context.Context
+	sameChat          func() bool
+	pi                *PiTarget
+	fenced, checkLine bool
 }
 
 // Select while the session is still installed. A caller holding a stale
@@ -117,9 +123,10 @@ func (e *Engine) selectTarget(ctx context.Context, s *sess) (context.Context, bo
 	}
 	id := s.id
 	targets.Lock()
-	token := targetLocked(id).token
+	d := targetLocked(id)
+	selected := dispatchToken{id: id, token: d.token, endpoint: s.ctx, pi: d.pi, fenced: d.fence != nil, checkLine: d.checkLine}
 	targets.Unlock()
-	return context.WithValue(ctx, dispatchKey{}, dispatchToken{id: id, token: token, endpoint: s.ctx}), true
+	return context.WithValue(ctx, dispatchKey{}, selected), true
 }
 
 func currentTarget(ctx context.Context, id string) bool {

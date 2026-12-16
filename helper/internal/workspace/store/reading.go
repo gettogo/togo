@@ -58,9 +58,19 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		return err
 	}
 	return s.write(ctx, func(tx *wtx) error {
+		if err := tx.route(&r); err != nil {
+			return err
+		}
 		if r.Conversation != nil {
 			if err := tx.upsertConversation(r, *r.Conversation); err != nil {
 				return err
+			}
+			if r.Conversation.Native != "" {
+				winner, err := tx.nameConversation(r.ConversationID, r.Conversation.Native)
+				if err != nil {
+					return err
+				}
+				r.ConversationID = winner
 			}
 		}
 		var generation, availability string
@@ -144,6 +154,9 @@ func (r Reading) check() error {
 		if u.RunNative == "" || u.Native == "" || !slices.Contains([]string{"open", "answered", "expired", "cancelled"}, u.State) {
 			return invalid("request update needs a run, a native ID and a known state")
 		}
+		if u.MovedFrom != "" && (u.State != "open" || u.MovedFrom == u.RunNative) {
+			return invalid("only an open request moves, and to another run")
+		}
 		if u.State == "open" && !slices.Contains(responseModes, u.ResponseMode) {
 			return invalid("an open request needs a known response mode")
 		}
@@ -193,9 +206,11 @@ func (tx *wtx) advanceSource(r Reading) error {
 	case identity != r.Identity && (r.From != 0 || r.Replaces != identity):
 		return ErrStaleReading
 	}
-	_, err = tx.exec(`INSERT INTO source(conversation, feed, identity, position) VALUES(?, ?, ?, ?)
-		ON CONFLICT(conversation, feed) DO UPDATE SET identity = excluded.identity, position = excluded.position`,
-		r.ConversationID, r.Feed, r.Identity, r.To)
+	_, err = tx.exec(`INSERT INTO source(conversation, feed, identity, position, generation, serial)
+		VALUES(?, ?, ?, ?, (SELECT generation FROM conversation WHERE id = ?), (SELECT COALESCE(MAX(serial), 0) + 1 FROM source))
+		ON CONFLICT(conversation, feed) DO UPDATE SET identity = excluded.identity, position = excluded.position,
+			generation = excluded.generation, serial = excluded.serial`,
+		r.ConversationID, r.Feed, r.Identity, r.To, r.ConversationID)
 	return err
 }
 
@@ -216,11 +231,16 @@ func runsInOrder(runs []RunUpdate) []RunUpdate {
 	return out
 }
 
-// requestsInOrder puts openings first, then answers, then other closures,
+// requestsInOrder puts moves first, then openings, then answers, then
+// other closures,
 // so a request opened and closed in one reading ends the same way
 // whatever order they were listed in.
 func requestsInOrder(requests []RequestUpdate) []RequestUpdate {
 	rank := func(u RequestUpdate) int {
+		switch {
+		case u.MovedFrom != "":
+			return -1
+		}
 		switch u.State {
 		case "open":
 			return 0

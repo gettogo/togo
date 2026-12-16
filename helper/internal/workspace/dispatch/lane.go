@@ -1,0 +1,368 @@
+// Package dispatch delivers workspace prompts to an explicitly bound
+// terminal. The store owns the queue. Each target has its own writer.
+package dispatch
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
+
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
+)
+
+// Binding adds the Pi delivery checks to a live terminal binding.
+type Binding struct {
+	terminal.Binding
+}
+
+// TerminalBinder reads the current terminal projection on every check.
+type TerminalBinder struct {
+	Terminal *terminal.Terminal
+}
+
+func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
+	b, err := t.Terminal.Bind(ctx, id)
+	if err != nil {
+		return Binding{}, err
+	}
+	return Binding{Binding: b}, nil
+}
+
+type Binder interface {
+	Bind(context.Context, string) (Binding, error)
+}
+
+func (b Binding) process() engine.PiProcess {
+	return engine.PiProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, Native: b.Native, LaunchFile: b.LaunchFile}
+}
+
+// Only text can be restored. Image paths never leave this process.
+// A prompt queued before Pi first names the chat has no native ID yet.
+func (b Binding) owner(named bool) string {
+	native := ""
+	if named {
+		native = b.Native
+	}
+	key := fmt.Sprintf("%q/%q/%q/%d/%d/%q", b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, b.Incarnation.Started.UnixNano(), native)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
+func (b Binding) usable() bool {
+	return b.Complete && b.Agent == "pi" && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.PID > 0 && !b.Incarnation.Started.IsZero() && b.Actions["send"].Available
+}
+func (b Binding) idle() bool {
+	return b.ActiveRun == "" && len(b.OpenRequests) == 0 && !b.Unsure && b.Pending == 0
+}
+
+type Ledger interface {
+	Accept(context.Context, string, string, store.Intent) (workspace.Receipt, error)
+	ReadReceipt(context.Context, string) (workspace.Receipt, error)
+	PendingPrompts(context.Context, string) ([]store.PendingPrompt, error)
+	WithdrawPrompt(context.Context, string) (bool, error)
+	Select(context.Context, int) ([]store.Work, error)
+	Claim(context.Context, store.ClaimRequest) (store.ClaimResult, error)
+	RecordDispatch(context.Context, string, store.Outcome) error
+	ProofPosition(context.Context, string, string) (store.Mark, error)
+	RecordReading(context.Context, store.Reading) error
+}
+
+type Lane struct {
+	ledger    Ledger
+	bind      Binder
+	initial   Binding
+	target    *engine.PiTarget
+	enabled   atomic.Bool
+	uncertain string
+	closed    chan struct{}
+	native    string
+	admit     sync.Mutex
+	writing   sync.Mutex
+	mu        sync.Mutex
+	items     map[string]*projection
+}
+type projection struct {
+	item    harness.Item
+	images  []string
+	effect  string
+	stopped atomic.Bool
+}
+
+var (
+	ErrUnavailable = errors.New("workspace prompt delivery unavailable")
+	ErrUncertain   = errors.New("prompt delivery uncertain, check the terminal before sending again")
+)
+
+// Attach follows store recovery. A waiting prompt must still belong to
+// this exact agent process and conversation before we may take it back.
+func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Binder, conversation string) (*Lane, error) {
+	if !on || db == nil || binder == nil || e == nil || conversation == "" {
+		return nil, ErrUnavailable
+	}
+	b, err := binder.Bind(ctx, conversation)
+	if err != nil || b.ConversationID != conversation || !b.usable() {
+		return nil, ErrUnavailable
+	}
+	l := &Lane{closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
+	l.target, err = e.BindPi(ctx, b.SessionID, l)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := db.PendingPrompts(ctx, conversation)
+	if err != nil {
+		l.target.Handback()
+		return nil, err
+	}
+	for _, p := range pending {
+		if p.State != "queued" {
+			if p.State == "uncertain" {
+				l.uncertain = p.CommandID
+				continue
+			}
+			if !p.Released {
+				l.target.Handback()
+				return nil, harness.ErrBusy
+			}
+			continue
+		}
+		if p.Mode == "queue" && p.Generation == b.Generation && (p.QueueOwner == b.owner(true) || p.QueueOwner == b.owner(false)) {
+			item := l.target.Project(p.MessageID, p.Text, nil, true)
+			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID}
+			continue
+		}
+		ok, err := db.WithdrawPrompt(ctx, p.EffectID)
+		if err != nil || !ok {
+			l.target.Handback()
+			return nil, ErrUnavailable
+		}
+		l.target.Reconcile(p.MessageID)
+		l.target.NotSent("The queued prompt could not be restored. Nothing was sent.", p.Text)
+	}
+	l.enabled.Store(true)
+	for _, p := range pending {
+		if p.Released && p.State != "queued" {
+			if err := l.resume(p); err != nil {
+				l.Handback()
+				return nil, err
+			}
+		}
+	}
+	return l, nil
+}
+
+// Handback needs no successful store operation. An in-flight writer
+// retains the pane but its next live check will fail.
+func (l *Lane) Handback() {
+	if l.enabled.Swap(false) {
+		close(l.closed)
+		l.target.Handback()
+	}
+}
+
+func (l *Lane) current() bool { return l.enabled.Load() && l.target.Current() }
+func (l *Lane) binding(ctx context.Context) (Binding, bool) {
+	if !l.current() {
+		return Binding{}, false
+	}
+	a := l.initial
+	b, err := l.bind.Bind(ctx, a.ConversationID)
+	l.mu.Lock()
+	native := l.native
+	l.mu.Unlock()
+	if b.Native == "" && native != "" && a.Native == "" {
+		b.Native = native
+	}
+	return b, err == nil && b.usable() && a.sameProcess(b) && (native == "" || native == b.Native) && l.current()
+}
+
+func (a Binding) sameProcess(b Binding) bool {
+	return b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation
+}
+
+func (l *Lane) lookup(id string) *projection {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.items[id]
+}
+func (l *Lane) forget(id string) {
+	l.mu.Lock()
+	delete(l.items, id)
+	l.mu.Unlock()
+}
+
+// Send preserves harness.send's immediate result and queued item ID.
+func (l *Lane) Send(ctx context.Context, r harness.SendRequest) (harness.SendResult, error) {
+	if r.Session != l.initial.SessionID || harness.ValidateImagePaths(r.Images) != nil {
+		return harness.SendResult{}, ErrUnavailable
+	}
+	_, result, err := l.submit(ctx, "phone", rand.Text(), r.Mode, r.Text, r.Images)
+	return result, err
+}
+
+// Submit accepts inline text. The caller supplies the
+// authenticated principal and original command id on every retry.
+func (l *Lane) Submit(ctx context.Context, principal, id, mode, text string) (workspace.Receipt, harness.SendResult, error) {
+	return l.submit(ctx, principal, id, mode, text, nil)
+}
+
+func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, images []string) (workspace.Receipt, harness.SendResult, error) {
+	var out harness.SendResult
+	if (strings.TrimSpace(text) == "" && len(images) == 0) || (mode != "now" && mode != "queue") {
+		return workspace.Receipt{}, out, ErrUnavailable
+	}
+	r, p, err := l.accept(ctx, principal, id, mode, text, images)
+	if err != nil || p == nil {
+		return r, out, err
+	}
+	out.Item = p.item
+	if mode == "queue" {
+		// The idle head goes immediately. If held or behind another
+		// command, only Run may try it when its turn comes.
+		var sent harness.SendResult
+		sent, err = l.deliver(ctx, p)
+		if errors.Is(err, harness.ErrBusy) {
+			return r, out, nil
+		}
+		if err == nil {
+			out = sent
+		}
+	} else {
+		out, err = l.deliver(ctx, p)
+		if err != nil && l.current() {
+			if _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+				return r, out, cancelErr
+			}
+		}
+	}
+	if !l.current() && !errors.Is(err, errEditor) {
+		return r, out, ErrUncertain
+	}
+	latest, readErr := l.ledger.ReadReceipt(ctx, id)
+	if readErr != nil {
+		l.Handback()
+		return r, out, readErr
+	}
+	return latest, out, err
+}
+
+func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, images []string) (workspace.Receipt, *projection, error) {
+	if mode == "now" {
+		if !l.admit.TryLock() {
+			return workspace.Receipt{}, nil, harness.ErrBusy
+		}
+	} else {
+		l.admit.Lock()
+	}
+	defer l.admit.Unlock()
+	if !l.current() {
+		return workspace.Receipt{}, nil, ErrUnavailable
+	}
+	// Local image paths stay in the legacy projection, not on the wire.
+	body := text
+	if body == "" && len(images) > 0 {
+		body = "Image"
+	}
+	in := store.Send{ConversationID: l.initial.ConversationID, Generation: l.initial.Generation, Mode: mode, Content: &store.Content{Text: body}}
+	// An idempotent replay must not be turned into a second attempt.
+	if _, err := l.ledger.ReadReceipt(ctx, id); err == nil {
+		r, err := l.ledger.Accept(ctx, principal, id, in)
+		if err != nil && !errors.Is(err, store.ErrCommandReused) {
+			l.Handback()
+		}
+		return r, nil, err
+	} else if !errors.Is(err, store.ErrNotFound) {
+		l.Handback()
+		return workspace.Receipt{}, nil, err
+	}
+	b, ok := l.binding(ctx)
+	if !ok || mode == "queue" && !b.Actions["queue"].Available {
+		return workspace.Receipt{}, nil, ErrUnavailable
+	}
+	l.mu.Lock()
+	n := len(l.items)
+	l.mu.Unlock()
+	if l.held(ctx) {
+		return workspace.Receipt{}, nil, ErrUncertain
+	}
+	if n >= engine.MaxQueued || mode == "now" && (n > 0 || !b.idle()) {
+		return workspace.Receipt{}, nil, harness.ErrBusy
+	}
+	if mode == "queue" && len(images) == 0 {
+		in.QueueOwner = b.owner(true)
+	}
+	r, err := l.ledger.Accept(ctx, principal, id, in)
+	if err != nil {
+		if !errors.Is(err, store.ErrCommandReused) {
+			l.Handback()
+		}
+		return r, nil, err
+	}
+	if r.State != "accepted" {
+		return r, nil, harness.ErrBusy
+	}
+	pending, err := l.ledger.PendingPrompts(ctx, b.ConversationID)
+	if err != nil || !l.current() {
+		l.Handback()
+		return r, nil, ErrUncertain
+	}
+	for _, q := range pending {
+		if q.CommandID == id && q.State == "queued" {
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID}
+			l.mu.Lock()
+			l.items[p.item.ID] = p
+			l.mu.Unlock()
+			return r, p, nil
+		}
+	}
+	return r, nil, ErrUncertain
+}
+
+func (l *Lane) withdraw(ctx context.Context, p *projection) (bool, error) {
+	ok, err := l.ledger.WithdrawPrompt(ctx, p.effect)
+	if err != nil {
+		l.Handback()
+		return false, err
+	}
+	if ok {
+		l.target.Withdraw(p.item)
+		l.forget(p.item.ID)
+	}
+	return ok, nil
+}
+
+// Stop competes directly with the claim. It never waits for the writer.
+func (l *Lane) Stop(ctx context.Context, id string) (harness.ActionResult, bool, error) {
+	if !l.enabled.Load() {
+		return harness.ActionResult{}, false, nil
+	}
+	p := l.lookup(id)
+	if p == nil {
+		return harness.ActionResult{}, false, nil
+	}
+	if !l.current() {
+		return harness.ActionResult{}, true, ErrUncertain
+	}
+	p.stopped.Store(true)
+	ok, err := l.withdraw(ctx, p)
+	if err != nil {
+		return harness.ActionResult{}, true, err
+	}
+	if ok {
+		return harness.ActionResult{Result: harness.ResultApplied}, true, nil
+	}
+	if _, ok := l.binding(ctx); !ok || l.lookup(id) != p {
+		return harness.ActionResult{Result: harness.ResultFailed, Message: "The prompt already left the queue"}, true, nil
+	}
+	result, err := l.target.Interrupt(ctx)
+	return result, true, err
+}

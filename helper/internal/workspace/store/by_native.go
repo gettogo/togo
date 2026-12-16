@@ -1,0 +1,88 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+// ConversationByNative finds the conversation that carries an agent's own
+// name for it, so a helper that started again finds the conversation it
+// named before instead of starting a second one. It returns this
+// session's conversation with the name, else one with the name that no
+// live agent serves (the one naming would merge into), else ErrNotFound.
+// A conversation merged into another is never returned. It only reads.
+func (s *Store) ConversationByNative(ctx context.Context, agent, native, session string) (string, error) {
+	if agent == "" || native == "" {
+		return "", ErrNotFound
+	}
+	var id string
+	err := s.read.QueryRowContext(ctx, `SELECT id FROM conversation WHERE agent = ? AND native = ? AND superseded_by = ''
+		AND (session = ? OR availability <> 'online')
+		ORDER BY CASE WHEN session = ? THEN 0 ELSE 1 END, rowid LIMIT 1`, agent, native, session, session).Scan(&id)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", ErrNotFound
+	case err != nil:
+		return "", unavailable("conversation by name", err)
+	}
+	return id, nil
+}
+
+// UnnamedShown finds the conversation a session showed last while its
+// agent had not named it, among those still online, and the generation it
+// was recorded under, so a helper that started again carries on an
+// unnamed chat where it was recorded. It returns ErrNotFound when there
+// is none. It only reads.
+func (s *Store) UnnamedShown(ctx context.Context, session string) (id, generation string, err error) {
+	err = s.read.QueryRowContext(ctx, `SELECT id, generation FROM conversation WHERE session = ? AND native = '' AND superseded_by = ''
+		AND availability = 'online' ORDER BY updated_at DESC, rowid DESC LIMIT 1`, session).Scan(&id, &generation)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", "", ErrNotFound
+	case err != nil:
+		return "", "", unavailable("unnamed conversation", err)
+	}
+	return id, generation, nil
+}
+
+// NativeOf returns the agent's own name recorded for a conversation, ""
+// while it has none, or ErrNotFound. It only reads.
+func (s *Store) NativeOf(ctx context.Context, id string) (string, error) {
+	var native string
+	err := s.read.QueryRowContext(ctx, `SELECT native FROM conversation WHERE id = ?`, id).Scan(&native)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", ErrNotFound
+	case err != nil:
+		return "", unavailable("conversation name", err)
+	}
+	return native, nil
+}
+
+// Online is a conversation recorded as online: its id, its agent and the
+// agent's own name for it.
+type Online struct{ ID, Agent, Native string }
+
+// OnlineOf lists the conversations recorded as online in a session, so a
+// helper that started again can tell the one its terminal shows from one
+// it has left meanwhile. It only reads.
+func (s *Store) OnlineOf(ctx context.Context, session string) ([]Online, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT id, agent, native FROM conversation WHERE session = ? AND superseded_by = ''
+		AND availability = 'online' ORDER BY rowid`, session)
+	if err != nil {
+		return nil, unavailable("online conversations", err)
+	}
+	defer rows.Close()
+	var out []Online
+	for rows.Next() {
+		var o Online
+		if err := rows.Scan(&o.ID, &o.Agent, &o.Native); err != nil {
+			return nil, unavailable("online conversations", err)
+		}
+		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, unavailable("online conversations", err)
+	}
+	return out, nil
+}

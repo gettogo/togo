@@ -1,0 +1,81 @@
+package daemon
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/session"
+)
+
+// Every running managed session is served, the most recently active
+// first, a few at a time; one that never finishes starting holds up no
+// other; ended and unmanaged ones are left alone; a kick serves one
+// created later.
+func TestServeLoopServesEveryRunningSession(t *testing.T) {
+	now := time.Now()
+	sessions := []session.Session{
+		{ID: "old", Managed: true, Status: "running", CreatedAt: now.Add(-time.Hour)},
+		{ID: "busy", Managed: true, Status: "running", CreatedAt: now.Add(-2 * time.Hour), ActivityHistory: []float64{0, 0.9}},
+		{ID: "stuck", Managed: true, Status: "running", CreatedAt: now},
+		{ID: "ended", Managed: true, Status: "ended", CreatedAt: now},
+		{ID: "mine", Managed: false, Status: "running", CreatedAt: now},
+	}
+	for i := 0; i < 20; i++ {
+		sessions = append(sessions, session.Session{ID: "idle" + string(rune('a'+i)), Managed: true, Status: "running",
+			CreatedAt: now.Add(-time.Duration(i+3) * time.Hour)})
+	}
+	var mu sync.Mutex
+	list := sessions
+	served := map[string]int{}
+	release := make(chan struct{})
+	serve := func(id string) {
+		if id == "stuck" {
+			<-release
+		}
+		mu.Lock()
+		served[id]++
+		mu.Unlock()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	kick := make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		serveLoop(ctx, func(context.Context) ([]session.Session, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]session.Session(nil), list...), nil
+		}, serve, kick, time.Hour)
+	}()
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			mu.Lock()
+			good := ok()
+			mu.Unlock()
+			if good {
+				return
+			}
+		}
+		t.Fatalf("%s: served %v", what, served)
+	}
+	wait("every running session but the stuck one", func() bool { return len(served) == 22 })
+	if served["ended"] != 0 || served["mine"] != 0 {
+		t.Fatalf("served %v", served)
+	}
+	// Starts are handed out in this order; they run side by side.
+	if first := byActivity(sessions); first[0].ID != "busy" || first[1].ID != "stuck" || first[2].ID != "old" {
+		t.Fatalf("order %s %s %s", first[0].ID, first[1].ID, first[2].ID)
+	}
+	mu.Lock()
+	list = append(list, session.Session{ID: "new", Managed: true, Status: "running", CreatedAt: now})
+	mu.Unlock()
+	kick <- struct{}{}
+	wait("a session created later", func() bool { return served["new"] == 1 })
+	close(release)
+	wait("the stuck one once it starts", func() bool { return served["stuck"] == 1 })
+	cancel()
+	<-done
+}

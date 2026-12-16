@@ -23,6 +23,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/state"
 	"github.com/gettogo/togo/helper/internal/wire"
 	wsrpc "github.com/gettogo/togo/helper/internal/workspace/rpc"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 func init() {
@@ -70,8 +71,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	info.Concurrent = daemon.Concurrent
 	// The workspace stream is offered only while its store is open, and
-	// only when switched on: until something delivers work to agents a
-	// real install has no conversations in it.
+	// only when switched on.
 	workspace := wsrpc.New(wsrpc.Options{Logf: logger.Printf})
 	if workspaceOn() {
 		info.Optional = append(info.Optional, workspace.Optional())
@@ -88,10 +88,12 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	// shut down here rather than left to its own goroutine: the hold and
 	// any disablesleep must be released on SIGINT and SIGTERM.
 	var (
-		mu        sync.Mutex
-		built     *daemon.Components
-		finish    func(hurry <-chan struct{})
-		finishing atomic.Bool
+		mu           sync.Mutex
+		built        *daemon.Components
+		finish       func(hurry <-chan struct{})
+		finishing    atomic.Bool
+		terminals    *terminal.Terminal
+		stopDelivery func()
 	)
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -113,6 +115,12 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 				return nil, err
 			}
 			d.SetPending(c.PendingApprovals)
+			// Watching starts before any session is served, so the store
+			// gets every session's chat from its start.
+			var term *terminal.Terminal
+			if workspaceOn() {
+				term = c.WatchTerminals()
+			}
 			stop := c.Start(ctx)
 			mu.Lock()
 			built, finish = c, stop
@@ -120,8 +128,15 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			if workspaceOn() {
 				if st, err := openWorkspace(ctx, home); err != nil {
 					logger.Printf("daemon: workspace unavailable: %s", workspaceProblem(err))
+					c.StopWatchingTerminals(term)
 				} else {
-					workspace.Attach(st)
+					term.Attach(st)
+					delivery := c.Deliver(ctx, st, term)
+					workspace.AttachDelivery(st, delivery)
+					mu.Lock()
+					terminals = term
+					stopDelivery = delivery.Close
+					mu.Unlock()
 				}
 			}
 			return workspace.Wrap(c.Handler()), nil
@@ -142,8 +157,17 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Finish: func() {
 			finishing.Store(true)
 			mu.Lock()
-			f := finish
+			f, term, c, stop := finish, terminals, built, stopDelivery
 			mu.Unlock()
+			if stop != nil {
+				stop()
+			}
+			// Stop the watcher before the remaining services: what stopping the services closes is
+			// not the agents' word. What it has not written yet is read again
+			// from the agents' records by the next daemon.
+			if term != nil {
+				c.StopWatchingTerminals(term)
+			}
 			if f != nil {
 				f(hurry)
 			}
