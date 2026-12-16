@@ -2,7 +2,10 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -164,18 +167,83 @@ func (s *sess) answeredSeenLocked(it harness.Item) {
 	}
 }
 
-// printOf is questionPrint of an item already read.
+// printOf is questionPrint of an item already read: its kind, id and the
+// time it was asked, and everything its question or approval holds, every
+// field walked by reflection, so a field added later is in it by itself.
+// The answered flag is left out on purpose: whether it was answered is
+// looked at on its own, and an answer recorded must not make the same
+// question another one.
 func printOf(it harness.Item) string {
-	var asked any = it.Approval
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%s|%s|", it.Kind, it.ID, it.At.UTC().Format(time.RFC3339Nano))
 	if q := it.Question; q != nil {
-		asked = q.Questions
+		c := *q
+		c.Answered = nil
+		printValue(&b, reflect.ValueOf(c))
+	} else {
+		printValue(&b, reflect.ValueOf(it.Approval))
 	}
-	b, _ := json.Marshal(struct {
-		Kind  string
-		At    time.Time
-		Asked any
-	}{it.Kind, it.At, asked})
-	return string(b)
+	return b.String()
+}
+
+// printValue writes v with every field, followed through pointers, slices
+// and maps in a fixed order.
+func printValue(b *strings.Builder, v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Invalid:
+		b.WriteString("nil")
+	case reflect.Pointer, reflect.Interface:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		b.WriteString("&")
+		printValue(b, v.Elem())
+	case reflect.Struct:
+		if t, ok := v.Interface().(time.Time); ok {
+			b.WriteString(t.UTC().Format(time.RFC3339Nano))
+			return
+		}
+		b.WriteString("{")
+		for i := range v.NumField() {
+			if !v.Type().Field(i).IsExported() {
+				continue
+			}
+			fmt.Fprintf(b, "%s:", v.Type().Field(i).Name)
+			printValue(b, v.Field(i))
+			b.WriteString(";")
+		}
+		b.WriteString("}")
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		b.WriteString("[")
+		for i := range v.Len() {
+			printValue(b, v.Index(i))
+			b.WriteString(",")
+		}
+		b.WriteString("]")
+	case reflect.Map:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j]) })
+		b.WriteString("map[")
+		for _, k := range keys {
+			fmt.Fprintf(b, "%q:", fmt.Sprint(k))
+			printValue(b, v.MapIndex(k))
+			b.WriteString(",")
+		}
+		b.WriteString("]")
+	case reflect.String:
+		fmt.Fprintf(b, "%q", v.String())
+	default:
+		fmt.Fprint(b, v.Interface())
+	}
 }
 
 // questionPrint identifies what the item target asks now, apart from
