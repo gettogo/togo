@@ -9,7 +9,37 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/gettogo/togo/helper/internal/release"
 )
+
+// TestExtractIgnoresNoticesMember: release archives carry a
+// THIRD_PARTY_NOTICES member beside LICENSE and togo; extract must skip it
+// and copy only the binary.
+func TestExtractIgnoresNoticesMember(t *testing.T) {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, f := range []struct{ name, body string }{
+		{"LICENSE", "license\n"},
+		{release.NoticesName, "module example.com/dep v1.0.0\nlicence text\n"},
+		{"togo", "binary"},
+	} {
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: f.name, Size: int64(len(f.body)), Mode: 0o644}); err != nil {
+			t.Fatal(err)
+		}
+		tw.Write([]byte(f.body))
+	}
+	tw.Close()
+	zw.Close()
+	var got bytes.Buffer
+	if err := extract(buf.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.String() != "binary" {
+		t.Errorf("extracted %q, want the binary alone", got.String())
+	}
+}
 
 func togoArchive(t *testing.T, binary []byte) []byte {
 	t.Helper()

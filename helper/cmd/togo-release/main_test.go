@@ -51,10 +51,39 @@ func fixtureRepo(t *testing.T) string {
 	return dir
 }
 
+// smallGoBinary compiles a dependency-free main package with the real go
+// toolchain. The fake go installs its copy as the built binary, and the
+// notices step reads the binary's embedded build info, which a shell-script
+// stand-in would not carry; a dependency-free module keeps the linked set
+// empty, so the notices step needs no go list run and stays hermetic.
+func smallGoBinary(t *testing.T) string {
+	t.Helper()
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal("no go toolchain on PATH")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module tiny\n\ngo 1.26.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "tiny")
+	cmd := exec.Command(goBin, "build", "-o", out, ".")
+	cmd.Dir = dir
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, b)
+	}
+	return out
+}
+
 func fakeGo(t *testing.T, log, goVersion string) string {
 	t.Helper()
+	bin := smallGoBinary(t)
 	fake := filepath.Join(t.TempDir(), "go")
 	script := `#!/bin/sh
+if [ "$1" = env ] && [ "$2" = GOROOT ]; then exec go env GOROOT; fi
 if [ "$1" = env ]; then echo ` + goVersion + `; exit 0; fi
 echo "$GOOS $GOARCH cgo=$CGO_ENABLED goflags=[$GOFLAGS] toolchain=$GOTOOLCHAIN sde=$SOURCE_DATE_EPOCH $*" >> ` + log + `
 while [ $# -gt 0 ]; do
@@ -62,7 +91,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 mkdir -p "$(dirname "$out")"
-echo "bin $GOOS $GOARCH" > "$out"
+cp '` + bin + `' "$out"
 `
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -217,10 +246,7 @@ func TestBuildRefusesDirtyTreeAndMarksDevBuilds(t *testing.T) {
 
 func TestArchivePacksGivenBinary(t *testing.T) {
 	repo := fixtureRepo(t)
-	bin := filepath.Join(t.TempDir(), "togo")
-	if err := os.WriteFile(bin, []byte("signed"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	bin := smallGoBinary(t)
 	dist := t.TempDir()
 	var out, errb bytes.Buffer
 	args := []string{"archive", "--version", "v1.2.3", "--target", "darwin/arm64", "--binary", bin, "--out", dist, "--module-dir", repo}

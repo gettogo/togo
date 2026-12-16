@@ -5,7 +5,7 @@
 # byte as it was.
 
 CASES=(
-  installs_fresh upgrades_existing_atomically
+  installs_fresh installs_old_layout upgrades_existing_atomically
   refuses_tampered_archive refuses_tampered_sums refuses_other_key
   refuses_old_version_comment refuses_rewritten_comment refuses_truncated_download refuses_missing_sig
   refuses_http_redirect refuses_env_override_on_remote_url uses_second_host_when_first_is_gone takes_the_newest_latest_of_both_hosts refuses_when_neither_host_announces_a_version passes_over_a_host_that_redirects_to_http uses_second_host_when_first_lacks_a_file refuses_when_no_host_has_the_release refuses_second_host_override_on_remote_url
@@ -166,6 +166,15 @@ case_installs_fresh() {
   expect_short
   [ "$(ls -A "$C/dir")" = togo ] || fail_msg "install directory holds $(ls -A "$C/dir" | tr '\n' ' ')"
   grep -q "/latest" "$WWW/requests.log" || fail_msg "latest release was not looked up"
+}
+
+case_installs_old_layout() {
+  tools default
+  publish v0.9.0
+  run_install -- --version v0.9.0 --dir "$C/dir"
+  expect_code 0
+  expect_same "$C/dir/togo" "$W/bins/v0.9.0_${HOST_OS}_$HOST_ARCH"
+  expect_tail "togo v0.9.0 ($HOST_OS/$HOST_ARCH)"
 }
 
 case_upgrades_existing_atomically() {
