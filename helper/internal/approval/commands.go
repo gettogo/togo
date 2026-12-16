@@ -115,8 +115,13 @@ func (s *Store) takeCommandLocked(e *entry) bool {
 	if e.a.SessionID == nil || e.fingerprint == "" {
 		return false
 	}
-	e.a.Command = s.commandShownLocked(*e.a.SessionID, e.a)
-	e.a.Path, e.a.Change, e.edit = s.changeShownLocked(*e.a.SessionID, e.a)
+	// What is known stays when no hook names it again, as after a restart.
+	if c := s.commandShownLocked(*e.a.SessionID, e.a); c != "" {
+		e.a.Command = c
+	}
+	if path, change, edit := s.changeShownLocked(*e.a.SessionID, e.a); change != "" {
+		e.a.Path, e.a.Change, e.edit = path, change, edit
+	}
 	return e.a.Command != "" || e.a.Change != ""
 }
 

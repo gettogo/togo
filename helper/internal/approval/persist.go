@@ -31,8 +31,10 @@ import (
 //
 // Kept per approval: its id, session, agent, bib, source, title, detail,
 // subject and options as the phone was sent them, whether it can be
-// answered, its times, and the fingerprint of its prompt. Not kept: the
-// screen snippet (read again from the screen), sign-in steps (read again
+// answered, its times, and the fingerprint of its prompt; what it asks
+// about as drawn, whether earlier keys left it in doubt, and what the
+// agent's hook named for it. Not kept: the screen snippet (read again
+// from the screen), sign-in steps (read again
 // as new requests, answered in the app), asks (their caller's connection
 // ends with the helper) and anything the phone typed.
 //
@@ -65,6 +67,14 @@ type persistOf struct {
 	Drawn string `json:"drawn,omitempty"`
 	// Doubt is set once keys went out and were not seen taken (typed.go).
 	Doubt bool `json:"doubt,omitempty"`
+	// Command, or Path, Change and Edit, are what the agent's hook named
+	// for the dialog (commands.go): a command without anything shaped like
+	// a key or token, a change as drawn and the sums of its edit. Kept so
+	// the request is answered over a restart without a new hook.
+	Command string         `json:"command,omitempty"`
+	Path    string         `json:"path,omitempty"`
+	Change  string         `json:"change,omitempty"`
+	Edit    *wire.FileEdit `json:"edit,omitempty"`
 }
 
 // keepable reports whether e is kept across a restart.
@@ -85,7 +95,8 @@ func (s *Store) saveLocked() {
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt})
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt,
+			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
 	}
 	var b []byte
 	if len(out.Approvals) > 0 {
@@ -175,7 +186,8 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt}
+		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, edit: p.Edit}
+		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e
 		s.expireAfterLocked(e.a.RequestID, e, 0)
