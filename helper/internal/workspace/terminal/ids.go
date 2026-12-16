@@ -363,6 +363,11 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		if old.availability == "online" {
 			old.availability, old.dirty = "offline", true
 		}
+		if old.history == engine.HistoryLoading {
+			// The chat moved past it: whatever of it there was to read
+			// was read before the move.
+			old.history, old.dirty = engine.HistoryComplete, true
+		}
 	}
 	s.current = id
 	t.describe(ctx, s)
@@ -397,6 +402,11 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	c.availability = "online"
 	if s.ended {
 		c.availability = "ended"
+	}
+	if c.history == "" {
+		// Shown before the engine said how far it read: nothing says
+		// its history is all there yet.
+		c.history = engine.HistoryLoading
 	}
 	return c
 }

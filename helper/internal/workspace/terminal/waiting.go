@@ -51,6 +51,16 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	if t.opt.Pending != nil {
 		pending, read = t.opt.Pending(s.id)
 	}
+	if !known && s.current == "" && s.listed {
+		// A session Togo manages whose agent runs appears at once, its
+		// history loading, before the engine serves it; unless which
+		// conversation it shows cannot be told yet (unplaced, in ids.go).
+		if t.describe(ctx, s); !s.ended {
+			if c := t.moveTo(ctx, host, s, "", false, s.gen); c != nil {
+				t.release(s, c)
+			}
+		}
+	}
 	if !known && !read {
 		s.unknown = true
 		return

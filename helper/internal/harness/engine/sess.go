@@ -189,8 +189,9 @@ type sess struct {
 	hooks        *hookStore
 	hookReplayed map[string]bool
 	// histSaid is how far the history was read when the observer was last
-	// told (history_read.go).
+	// told (history_read.go); begun is set once the session is served.
 	histSaid string
+	begun    atomic.Bool
 }
 
 type queued struct {
@@ -270,9 +271,18 @@ func (s *sess) missionCaps() []string {
 
 // begin starts the adapter once.
 func (s *sess) begin() {
+	s.begun.Store(true)
 	if s.ad != nil {
 		s.once.Do(func() { go s.start() })
+		return
 	}
+	// Nothing of an agent without an adapter is read: an observer is told
+	// so once.
+	s.once.Do(func() {
+		s.mu.Lock()
+		s.historyChangedLocked()
+		s.mu.Unlock()
+	})
 }
 
 // gateRetries are the pauses before asking a version command again after

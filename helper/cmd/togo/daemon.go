@@ -71,8 +71,14 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	info.Concurrent = daemon.Concurrent
 	// The workspace stream is offered only while its store is open, and
-	// only when switched on.
-	workspace := wsrpc.New(wsrpc.Options{Logf: logger.Printf})
+	// only when switched on. A conversation a client reads has its
+	// history read before the others.
+	var readFirst atomic.Pointer[func(string)]
+	workspace := wsrpc.New(wsrpc.Options{Logf: logger.Printf, OnRead: func(id string) {
+		if f := readFirst.Load(); f != nil {
+			(*f)(id)
+		}
+	}})
 	if workspaceOn() {
 		info.Optional = append(info.Optional, workspace.Optional())
 	}
@@ -131,6 +137,8 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 					c.StopWatchingTerminals(term)
 				} else {
 					term.Attach(st)
+					first := func(id string) { c.ReadFirst(term, id) }
+					readFirst.Store(&first)
 					delivery := c.Deliver(ctx, st, term)
 					workspace.AttachDelivery(st, delivery)
 					mu.Lock()

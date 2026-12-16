@@ -68,12 +68,16 @@ type Options struct {
 	// Routes are the agents and routes the host can deliver to. Empty
 	// until something delivers work.
 	Routes []workspace.Route
+	// OnRead, when set, is told the conversation whose messages a client
+	// reads, so its history is read before others. It must not block.
+	OnRead func(conversationID string)
 }
 
 // Server serves the workspace to every negotiated stream of one daemon.
 type Server struct {
 	logf   func(format string, args ...any)
 	routes []workspace.Route
+	onRead func(conversationID string)
 
 	mu        sync.Mutex
 	st        *store.Store
@@ -94,7 +98,7 @@ func New(o Options) *Server {
 	if routes == nil {
 		routes = []workspace.Route{}
 	}
-	return &Server{logf: logf, routes: routes, streams: map[*jsonrpc.Conn]*stream{}}
+	return &Server{logf: logf, routes: routes, onRead: o.OnRead, streams: map[*jsonrpc.Conn]*stream{}}
 }
 
 // Attach serves st from now on. Streams opened on an earlier store answer

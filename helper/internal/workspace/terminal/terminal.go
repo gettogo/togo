@@ -190,7 +190,7 @@ func (t *Terminal) Published(p engine.Published) {
 	case !p.Mapped:
 		p.Items = nil
 	}
-	if len(p.Items) == 0 && p.Status == nil {
+	if len(p.Items) == 0 && p.Status == nil && p.History == "" {
 		return
 	}
 	var err error
@@ -246,6 +246,13 @@ func (t *Terminal) logLost() {
 	t.mu.Unlock()
 	for session, n := range lost {
 		t.opt.Logf("terminal: %s: %d entries were not taken in; the workspace is behind", session, n)
+		if s := t.sessions[session]; s != nil {
+			if c := t.convs[s.current]; c != nil {
+				// Its history in the record has a gap: it is not complete.
+				c.dropped += n
+				c.dirty = true
+			}
+		}
 	}
 }
 
@@ -385,6 +392,27 @@ func (t *Terminal) Flush(ctx context.Context) error {
 			return ctx.Err()
 		case <-time.After(5 * time.Millisecond):
 		}
+	}
+}
+
+// SessionOf names the session that shows the conversation, as this
+// process knows it; false when none does.
+func (t *Terminal) SessionOf(ctx context.Context, conversationID string) (string, bool) {
+	ch := make(chan string, 1)
+	if t.ask(ctx, func() {
+		id := ""
+		if c := t.convs[conversationID]; c != nil {
+			id = c.session
+		}
+		ch <- id
+	}) != nil {
+		return "", false
+	}
+	select {
+	case id := <-ch:
+		return id, id != ""
+	case <-ctx.Done():
+		return "", false
 	}
 }
 

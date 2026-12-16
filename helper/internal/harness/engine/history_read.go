@@ -171,7 +171,7 @@ func (s *sess) feedFailedLocked(run *feedRun, missing bool) {
 // published: everything read before it has reached the observer already.
 func (s *sess) historyChangedLocked() {
 	box := s.e.observer.Load()
-	if box == nil || s.ad == nil {
+	if box == nil {
 		return
 	}
 	state, reason := s.historyLocked()
@@ -179,12 +179,15 @@ func (s *sess) historyChangedLocked() {
 		return
 	}
 	s.histSaid = state + "\x00" + reason
-	st, _ := s.mapperStateLocked()
-	conv, named := st[StateConversation], true
-	if conv == "" {
-		conv, named = st["harness_session"], false
+	adapter, conv, named := "", "", false
+	if s.ad != nil {
+		st, _ := s.mapperStateLocked()
+		adapter, conv, named = s.ad.Adapter.Adapter, st[StateConversation], true
+		if conv == "" {
+			conv, named = st["harness_session"], false
+		}
 	}
-	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
+	box.o.Published(Published{Session: s.id, Adapter: adapter, Version: s.version,
 		Conversation: conv, Named: named, Generation: s.convGen, Restoring: s.restoring, History: state, HistoryReason: reason})
 }
 
@@ -201,6 +204,15 @@ func (e *Engine) HistoryRead(id string) (state, reason string, ok bool) {
 	defer s.mu.Unlock()
 	state, reason = s.historyLocked()
 	return state, reason, true
+}
+
+// Serving reports whether the engine serves the session already: asking
+// it for the session's description then starts nothing.
+func (e *Engine) Serving(id string) bool {
+	e.mu.Lock()
+	s, ok := e.sessions[id]
+	e.mu.Unlock()
+	return ok && s.begun.Load()
 }
 
 // ServeRead serves the session and waits until its history is read, or

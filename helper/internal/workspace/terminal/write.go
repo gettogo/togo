@@ -3,6 +3,7 @@ package terminal
 import (
 	"encoding/json"
 
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
@@ -64,6 +65,11 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 		r.Feed, r.Identity, r.Replaces = c.feed, c.identity, c.replaces
 		r.From, r.To = c.pos, c.pos+int64(len(r.Messages))
 	}
+	if r.Conversation != nil {
+		h := *r.Conversation
+		h.History, h.HistoryReason = c.historyAfter(taken)
+		r.Conversation = &h
+	}
 	sent := r.Messages
 	return r, func() {
 		c.created, c.dirty = true, false
@@ -87,6 +93,25 @@ func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, c
 		c.pruneRuns()
 	}
 }
+
+// historyAfter is how far the record holds the conversation's history
+// once a reading took the first taken entries waiting: complete only when
+// the engine read all of it and nothing read is still waiting, so the
+// last old entry is in the record before it says so.
+func (c *conv) historyAfter(taken int) (string, string) {
+	switch {
+	case c.dropped > 0:
+		return engine.HistoryUnavailable, whyBehind
+	case c.history == "":
+		return "", ""
+	case c.history == engine.HistoryComplete && taken < len(c.order):
+		return engine.HistoryLoading, ""
+	}
+	return c.history, c.historyReason
+}
+
+// whyBehind is the reason given when entries read were never recorded.
+const whyBehind = "older entries were not recorded: the workspace fell behind"
 
 // pruneRuns forgets runs and requests that ended and were written, past
 // keepRuns each, so a long session does not keep every turn it ever had.

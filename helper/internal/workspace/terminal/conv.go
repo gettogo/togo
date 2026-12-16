@@ -55,6 +55,10 @@ type conv struct {
 	resumed, reread bool
 	// turn is when the worker last wrote it, for taking turns.
 	turn uint64
+	// history is how far the engine has read the conversation's history,
+	// with why it cannot be (engine.HistoryLoading and the rest); empty
+	// for one no session shows in this process.
+	history, historyReason string
 }
 
 type runEntry struct {
@@ -100,6 +104,9 @@ func (c *conv) apply(p engine.Published, lookup approvalLookup, max int, logf fu
 	}
 	c.restoring = p.Restoring
 	c.reread = c.reread || p.Restoring
+	if p.History != "" && (p.History != c.history || p.HistoryReason != c.historyReason) {
+		c.history, c.historyReason, c.dirty = p.History, p.HistoryReason, true
+	}
 	if p.Status != nil {
 		st := *p.Status
 		c.status, c.dirty = &st, true

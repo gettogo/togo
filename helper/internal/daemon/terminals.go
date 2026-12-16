@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/procs"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -17,7 +19,14 @@ import (
 func (c *Components) WatchTerminals() *terminal.Terminal {
 	svc := c.API.Sessions
 	t := terminal.New(terminal.Options{
-		Describe:        c.Harness.Describe,
+		// Describing a session would serve it: one waiting for its turn
+		// to be read (serveAll) is not described, and offers nothing yet.
+		Describe: func(ctx context.Context, id string) (harness.Descriptor, error) {
+			if !c.Harness.Serving(id) {
+				return harness.Descriptor{}, errNotServed
+			}
+			return c.Harness.Describe(ctx, id)
+		},
 		RequirePiWriter: true,
 		PiLaunchFile:    svc.PiLaunchFile,
 		PiLaunchEnd:     c.Harness.PiLaunchEnd,
@@ -58,10 +67,27 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 	})
 	c.Harness.SetObserver(t)
 	c.Hub.OnEvent(t.Observe)
-	// Each start is bounded by the engine's own wait (Delivered).
-	c.stopServing = c.serveAll(c.Harness.Delivered)
+	c.stopServing = c.serveAll(func(id string) {
+		ctx, cancel := context.WithTimeout(context.Background(), serveReadWait)
+		defer cancel()
+		c.Harness.ServeRead(ctx, id)
+	})
 	return t
 }
+
+// ReadFirst has the engine read the history of the conversation a client
+// reads before the others still waiting. It never waits for that.
+func (c *Components) ReadFirst(t *terminal.Terminal, conversationID string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if id, ok := t.SessionOf(ctx, conversationID); ok {
+			c.ServeFirst(id)
+		}
+	}()
+}
+
+var errNotServed = errors.New("the session is not served yet")
 
 // StopWatchingTerminals undoes WatchTerminals: the engine stops copying
 // what it publishes and the watcher ends.

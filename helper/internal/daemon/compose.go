@@ -119,8 +119,9 @@ type Components struct {
 	followups  chan string
 	stopMarker string
 	// stopServing stops serving every session (serve_all.go); nil while
-	// the workspace is off.
+	// the workspace is off. serveFirst takes a session a client reads.
 	stopServing func()
+	serveFirst  chan string
 }
 
 // Compose wires every service around base, whose Sessions must be set, and

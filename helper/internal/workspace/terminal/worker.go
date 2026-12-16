@@ -50,6 +50,8 @@ type sessionState struct {
 	described        bool
 	describing       bool
 	describedVersion string
+	// listed: Togo manages the session (Options.Sessions).
+	listed bool
 }
 
 func (t *Terminal) run(ctx context.Context) {
@@ -95,7 +97,7 @@ func (t *Terminal) listSessions(ctx context.Context) {
 	if t.opt.Sessions != nil {
 		if ids, err := t.opt.Sessions(ctx); err == nil {
 			for _, id := range ids {
-				t.sessionFor(id)
+				t.sessionFor(id).listed = true
 			}
 		}
 	}
@@ -243,6 +245,13 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		return
 	}
 	s.agent, s.dirty = p.Adapter, true
+	if c := t.convs[s.current]; c != nil && p.Conversation == "" && len(p.Items) == 0 && p.Status == nil {
+		// Only how far the history is read, before the agent's records
+		// named a conversation (a restart reads them again): it is said
+		// of the one the session shows, which it does not move from.
+		c.apply(p, t.lookup, t.opt.MaxPending, t.opt.Logf)
+		return
+	}
 	if (p.Restoring && !s.restoring) || (s.current != "" && p.Generation != s.gen) {
 		// The engine started the session's run again: it may be another
 		// process.

@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"maps"
 	"math/rand"
+	"os"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/session"
@@ -80,7 +82,7 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 				rng := rand.New(rand.NewSource(int64(n*sequences + seq)))
 				for step := 0; step < steps; step++ {
 					var name string
-					switch rng.Intn(10) {
+					switch rng.Intn(11) {
 					case 0, 1:
 						// It expires on its own after two seconds, so one a
 						// restart cut off from its answer ends too.
@@ -139,6 +141,14 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 						time.Sleep(60 * time.Millisecond)
 						a.blind.Store(false)
 						hub("running")
+					case 10:
+						// The agent's file replaced by a copy: the engine
+						// reads it again from its start, loading while
+						// approvals stay open, and complete after.
+						name = "still loading"
+						reread(t, l.Mains[len(l.Mains)-1])
+						a.agrees(fmt.Sprintf("sequence %d step %d, %s", seq, step, name))
+						a.readThrough(name)
 					case 8:
 						// A restart costs seconds: one sequence of each rig has one;
 						// the seeded sequences restart more.
@@ -154,6 +164,37 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// reread replaces the file by a copy of itself, as a sync tool does: a
+// follower reads it again from its start.
+func reread(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".copy", b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".copy", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readThrough waits until the conversation the session shows says its
+// history is complete again.
+func (a *approvalRun) readThrough(step string) {
+	a.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(25 * time.Millisecond) {
+		a.w.flush()
+		for _, c := range read(a.t, a.w.st).convs {
+			if c.SessionID == a.er.ID && c.Availability == "online" && c.SupersededBy == "" && c.History == engine.HistoryComplete {
+				return
+			}
+		}
+	}
+	a.t.Fatalf("after %s the history never became complete again", step)
 }
 
 // Found by the short sequences: after the agent was relaunched in place,
