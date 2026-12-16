@@ -64,13 +64,26 @@ public struct WorkspaceRequest: Codable, Sendable {
         public let id, label: String
         public let acceptsText: Bool?
     }
+    /// What the agent recorded. Permission scope requires an explicit choice.
+    public struct Outcome: Codable, Sendable {
+        public enum Decision: String, Codable, Sendable {
+            case allowed, denied, answered
+        }
+        public let decision: Decision
+        public let choiceId: String?
+    }
     public let conversationId, generation, runId, question, state, responseMode: String
     public let action: Action
     public let choices: [Choice]
     public let expiresAt: WireDate?
     public let commandId: String?
+    public let outcome: Outcome?
 
     var valid: Bool {
+        if let outcome {
+            guard state == "answered" else { return false }
+            if let id = outcome.choiceId, !choices.contains(where: { $0.id == id }) { return false }
+        }
         let fields = [conversationId, generation, runId, question, action.kind, action.target]
         return fields.allSatisfy { !$0.isEmpty }
             && (action.kind != "command" || action.command?.isEmpty == false)
@@ -143,6 +156,8 @@ public struct WorkspaceAssignment: Codable, Sendable {
 public struct WorkspaceReceipt: Codable, Sendable {
     public enum State: String, Codable, Sendable {
         case accepted, applied, refused, withdrawn, uncertain
+        /// The request closed without an acknowledgement of this command.
+        case settled
     }
     public let state: State
     public let conversationId, generation, reason, currentRev, runId, requestId, messageId, draftId: String?
@@ -150,6 +165,9 @@ public struct WorkspaceReceipt: Codable, Sendable {
     public let supersededBy: String?
 
     var valid: Bool {
+        if state == .settled, !["closed_as_sent", "closed_otherwise", "closed_unknown"].contains(reason ?? "") {
+            return false
+        }
         if state == .uncertain || state == .refused, reason?.isEmpty != false { return false }
         if (resolution == nil) != (resolutionCommandId == nil) { return false }
         if let resolution, !["arrived", "send_again"].contains(resolution) { return false }

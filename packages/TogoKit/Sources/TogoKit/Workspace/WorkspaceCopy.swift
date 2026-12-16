@@ -131,7 +131,7 @@ public struct WorkspaceCopy: Codable, Sendable {
         switch entry.value {
         case .run(let run): settled = run.endedAt != nil
         case .request(let request): settled = ["answered", "expired", "cancelled"].contains(request.state)
-        case .receipt(let receipt): settled = [.applied, .withdrawn, .refused].contains(receipt.state)
+        case .receipt(let receipt): settled = [.applied, .settled, .withdrawn, .refused].contains(receipt.state)
         default: settled = false
         }
         guard settled else { return }
