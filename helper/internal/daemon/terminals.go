@@ -38,6 +38,17 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 			}
 			return wire.Approval{}, false
 		},
+		Pending: func(id string) ([]wire.Approval, bool) { return c.Approvals.Pending(id), true },
+		Sessions: func(ctx context.Context) ([]string, error) {
+			list, err := svc.List(ctx)
+			var ids []string
+			for _, s := range list {
+				if s.Managed {
+					ids = append(ids, s.ID)
+				}
+			}
+			return ids, err
+		},
 		Waiting: c.Harness.Waiting,
 		Logf:    c.logf,
 	})
