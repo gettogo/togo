@@ -143,3 +143,68 @@ func TestTheNamedAskTakesItsAnswer(t *testing.T) {
 		}
 	}
 }
+
+// redactedLikeTheRecord is prompts as Claude's record and its PreToolUse
+// payload carry them once redacted: the form the engine shows and pins.
+func redactedLikeTheRecord(prompts ...string) []string {
+	var qs []map[string]string
+	for _, p := range prompts {
+		qs = append(qs, map[string]string{"question": p})
+	}
+	raw, _ := json.Marshal(map[string]any{"tool_input": map[string]any{"questions": qs}})
+	var out struct {
+		ToolInput struct {
+			Questions []struct {
+				Question string `json:"question"`
+			} `json:"questions"`
+		} `json:"tool_input"`
+	}
+	_ = json.Unmarshal(redact.JSON(raw), &out)
+	var red []string
+	for _, q := range out.ToolInput.Questions {
+		red = append(red, q.Question)
+	}
+	return red
+}
+
+const tokenQuestion = "Is ghp_1234567890abcdefghijklmnopqrstuvwxyzAB the token to rotate?"
+
+// A question whose text redaction rewrites is answered by its name, from
+// version 1 and the workspace: the hook gets the answer under the very
+// question Claude asked.
+func TestARedactedQuestionIsAnsweredByItsName(t *testing.T) {
+	red := redactedLikeTheRecord(tokenQuestion)
+	if red[0] == tokenQuestion {
+		t.Fatal("the question is not one redaction rewrites")
+	}
+	for _, workspace := range []bool{false, true} {
+		h, apr := pairing()
+		claudePre(t, h, "toolu_A", tokenQuestion)
+		d := claudeQuestion(t, h, apr, tokenQuestion)
+		answerTo(apr, "toolu_A", red, map[string]string{red[0]: "Yes"}, workspace)
+		if got := d.took(); got[tokenQuestion] != "Yes" {
+			t.Fatalf("workspace %v: took %v", workspace, got)
+		}
+	}
+}
+
+// Two questions that differ only where redaction rewrites them are alike
+// for the pairing: neither is named, and an answer to one never reaches
+// the other.
+func TestTwoQuestionsAlikeOnceRedactedStayUntied(t *testing.T) {
+	other := "Is ghp_ZYXWVUTSRQPONMLKJIHGFEDCBA0987654321ab the token to rotate?"
+	if red := redactedLikeTheRecord(tokenQuestion, other); red[0] != red[1] {
+		t.Fatal("the two do not become alike")
+	}
+	for _, workspace := range []bool{false, true} {
+		h, apr := pairing()
+		claudePre(t, h, "toolu_A", tokenQuestion)
+		claudePre(t, h, "toolu_B", other)
+		a := claudeQuestion(t, h, apr, tokenQuestion)
+		red := redactedLikeTheRecord(other)
+		answerTo(apr, "toolu_B", red, map[string]string{red[0]: "No"}, workspace)
+		if got := a.took(); got != nil {
+			t.Fatalf("workspace %v: the answer to B reached A's dialog: %v", workspace, got)
+		}
+	}
+}

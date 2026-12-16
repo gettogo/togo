@@ -2,10 +2,12 @@ package approval
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/harness/redact"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -20,6 +22,9 @@ type questionWait struct {
 	// hook said it; since is when the hook began to wait.
 	tool  string
 	since time.Time
+	// asked is prompts as the agent's records carry them, redacted: what
+	// an answer names its questions by.
+	asked []string
 }
 
 // WaitQuestion blocks until AnswerQuestion delivers answers for these
@@ -35,7 +40,7 @@ func (s *Store) WaitQuestion(ctx context.Context, sessionID string, prompts []st
 // ask reaches it.
 func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) (map[string]string, bool) {
 	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan map[string]string, 1),
-		tool: tool, since: s.cfg.Clock()}
+		tool: tool, since: s.cfg.Clock(), asked: RedactPrompts(prompts)}
 	s.mu.Lock()
 	for id, old := range s.questions {
 		if old.session == sessionID && slices.Equal(old.prompts, prompts) {
@@ -189,7 +194,9 @@ func (s *Store) AnswerQuestionFor(sessionID, target string, prompts []string, an
 	var match []uint64
 	pick := uint64(0)
 	for id, q := range s.questions {
-		if q.session != sessionID || !slices.Equal(q.prompts, prompts) {
+		// Like with like: the item's questions are redacted, as Claude's
+		// record is; the hook's are as Claude asked them.
+		if q.session != sessionID || !slices.Equal(q.asked, prompts) {
 			continue
 		}
 		match = append(match, id)
@@ -205,11 +212,47 @@ func (s *Store) AnswerQuestionFor(sessionID, target string, prompts []string, an
 		return false, false, len(match) > 0
 	}
 	w := s.questions[pick]
-	w.ch <- answers
+	// The hook hands Claude the answers under the questions as it asked
+	// them, one for one.
+	out := make(map[string]string, len(answers))
+	for i, p := range prompts {
+		out[w.prompts[i]] = answers[p]
+	}
+	w.ch <- out
 	delete(s.questions, pick)
 	s.mu.Unlock()
 	if !workspace {
 		return true, false, false
 	}
 	return true, drained(func() int { return len(w.ch) }), false
+}
+
+// RedactPrompts is prompts as an AskUserQuestion call's payload and the
+// agent's record carry them once redacted: a token, a key or a password in
+// an address rewritten the same way. Only for matching; nothing unredacted
+// is kept with it.
+func RedactPrompts(prompts []string) []string {
+	qs := make([]map[string]string, len(prompts))
+	for i, p := range prompts {
+		qs[i] = map[string]string{"question": p}
+	}
+	raw, err := json.Marshal(map[string]any{"tool_input": map[string]any{"questions": qs}})
+	if err != nil {
+		return slices.Clone(prompts)
+	}
+	var out struct {
+		ToolInput struct {
+			Questions []struct {
+				Question string `json:"question"`
+			} `json:"questions"`
+		} `json:"tool_input"`
+	}
+	if json.Unmarshal(redact.JSON(raw), &out) != nil || len(out.ToolInput.Questions) != len(prompts) {
+		return slices.Clone(prompts)
+	}
+	red := make([]string, len(prompts))
+	for i, q := range out.ToolInput.Questions {
+		red[i] = q.Question
+	}
+	return red
 }

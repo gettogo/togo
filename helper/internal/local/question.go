@@ -156,6 +156,9 @@ func (h *Handlers) takeAsk(id string, prompts []string, untied string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	notes := h.liveAsksLocked(id)
+	// The notes hold the questions redacted, as the payload came: the
+	// hook's are matched the same way, and kept no further.
+	prompts = approval.RedactPrompts(prompts)
 	key := strings.Join(prompts, "\x00")
 	now := h.now()
 	if until, ok := h.doubt[id][key]; ok {
