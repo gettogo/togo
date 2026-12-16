@@ -433,8 +433,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		if old.availability == "online" {
 			old.availability, old.dirty = "offline", true
 		}
-		// The chat moved past it: whatever of it there was to read was
-		// read before the move.
+		// The chat moved past it: nothing more of it is read here.
 		old.endLoading()
 	}
 	s.current = id

@@ -126,18 +126,25 @@ func (c *conv) lose(n int) {
 }
 
 // endLoading settles a history still loading when nothing more of it
-// will be read: its agent ended, or the chat shows another conversation.
-// One read in this process up to the move is complete; one this process
-// never read keeps what the record held before.
+// will be read: the session was removed, its agent ended, or the chat
+// shows another conversation. Only the engine can say a history was read
+// to the end, and it did not: the record keeps what it held before, or,
+// when it held nothing, says the history was cut off. What was taken in
+// is still written.
 func (c *conv) endLoading() {
 	switch {
 	case c.history != engine.HistoryLoading:
-	case c.historyOnly:
+	case c.recorded != "" && c.recorded != engine.HistoryLoading:
+		// A record an earlier process left loading says nothing.
 		c.history, c.historyReason, c.dirty = c.recorded, c.recordedReason, true
 	default:
-		c.history, c.dirty = engine.HistoryComplete, true
+		c.history, c.historyReason, c.dirty = engine.HistoryUnavailable, whyCut, true
 	}
 }
+
+// whyCut is the reason given when reading a history stopped before the
+// engine read it to the end.
+const whyCut = "the earlier messages stopped loading before all of them were read"
 
 // whyBehind is the reason given when entries read were never recorded.
 const whyBehind = "older entries were not recorded: the workspace fell behind"
