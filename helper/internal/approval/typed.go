@@ -199,8 +199,8 @@ func (s *Store) typeOption(ctx context.Context, id, fp string, n int, label stri
 	if err != nil {
 		return false, err
 	}
-	if n := len(keys); n > 1 && movesOnly(keys[:n-1]) {
-		if sent, err := s.sendTyped(ctx, id, keys[:n-1]...); err != nil {
+	if m := len(keys); m > 1 && movesOnly(keys[:m-1]) {
+		if sent, err := s.sendTyped(ctx, id, keys[:m-1]...); err != nil {
 			return sent, err
 		}
 		// From here on keys went: whatever fails is a doubt.
