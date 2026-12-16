@@ -1,0 +1,275 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// Work is one effect the dispatcher may try. Its input was frozen when the
+// command was accepted.
+type Work struct {
+	EffectID, CommandID, ConversationID, Generation string
+	// Kind is prompt, answer, stop or start. Mode is now or queue for a prompt.
+	Kind, Mode string
+	// RunID and RequestID name the target of an answer or a stop.
+	RunID, RequestID string
+	// RequestNative is the agent's own ID for the request an answer is for.
+	RequestNative, ChoiceID string
+	Text, ReplyTo           string
+	AttachmentIDs           []string
+	// Replaces names the command this one is a second attempt of.
+	Replaces string
+}
+
+func decodePayload(s string) (payload, error) {
+	var p payload
+	err := json.Unmarshal([]byte(s), &p)
+	return p, err
+}
+
+func (e effectRow) work() (Work, error) {
+	p, err := decodePayload(e.Payload)
+	return Work{EffectID: e.ID, CommandID: e.Command, ConversationID: e.Conversation, Generation: e.Generation,
+		Kind: e.Kind, Mode: e.Mode, RunID: e.Run, RequestID: e.Request, RequestNative: p.RequestNative,
+		ChoiceID: p.ChoiceID, Text: p.Text, ReplyTo: p.ReplyTo, AttachmentIDs: p.AttachmentIDs, Replaces: e.Replaces}, err
+}
+
+// Select returns up to limit effects that may be claimed now, at most one
+// per conversation. Each conversation is a lane: a lane with work in flight
+// is skipped, and within a lane a stop goes first, then answers, then
+// prompts in order. Heads are chosen per lane before the limit applies, so
+// a long held queue in one conversation never delays another.
+func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
+	tx, err := s.read.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, unavailable("select", err)
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT e.conversation FROM effect e JOIN conversation v ON v.id = e.conversation
+		WHERE e.state = 'queued' AND v.availability <> 'offline'
+		AND NOT EXISTS (SELECT 1 FROM effect b WHERE b.conversation = e.conversation AND b.state = 'claimed')
+		GROUP BY e.conversation ORDER BY MIN(e.seq)`)
+	if err != nil {
+		return nil, unavailable("select", err)
+	}
+	var lanes []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		lanes = append(lanes, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []Work
+	for _, lane := range lanes {
+		if len(out) >= limit {
+			break
+		}
+		e, err := scanEffect(tx.QueryRowContext(ctx, `SELECT `+effectCols+` FROM effect e JOIN command c ON c.id = e.command
+			WHERE e.conversation = ? AND e.state = 'queued' AND e.hold = ''
+			ORDER BY CASE e.kind WHEN 'stop' THEN 0 WHEN 'answer' THEN 1 ELSE 2 END, e.seq LIMIT 1`, lane))
+		if err != nil {
+			if notFound(err) == ErrNotFound {
+				continue
+			}
+			return nil, err
+		}
+		w, err := e.work()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+// Mark is where a source ended when work was claimed: the file or stream
+// identity and the position of its actual end, not how far the store has
+// read. Evidence counts only if it comes after the mark.
+type Mark struct {
+	Feed, Identity string
+	Position       int64
+}
+
+// ClaimRequest asks to dispatch one effect. Correlation is the key under
+// which the adapter will report evidence of this effect.
+type ClaimRequest struct {
+	EffectID    string
+	Mark        Mark
+	Correlation string
+}
+
+// ClaimResult says whether the effect is now claimed. When it is not,
+// Reason says why; Withdrawn means it will never be dispatched.
+type ClaimResult struct {
+	Claimed   bool
+	Withdrawn bool
+	Reason    string
+	Work      Work
+}
+
+// Claim re-checks everything in one transaction and records the claim with
+// its evidence mark. The caller holds the target's lock from before Claim
+// until dispatch ends, types or calls only after Claim returns Claimed, and
+// takes one last look at the live target first.
+func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error) {
+	if !s.recovered.Load() {
+		return ClaimResult{}, ErrNotRecovered
+	}
+	if req.EffectID == "" || req.Correlation == "" || req.Mark.Feed == "" || req.Mark.Identity == "" {
+		return ClaimResult{}, invalid("a claim needs an effect, a correlation and a source mark")
+	}
+	var res ClaimResult
+	err := s.write(ctx, func(tx *wtx) error {
+		e, err := tx.effect(req.EffectID)
+		if err != nil {
+			return err
+		}
+		step("claim.loaded")
+		if e.State != stateQueued {
+			res.Reason = "not_queued"
+			return nil
+		}
+		reason, final, err := tx.claimBlock(e)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			res.Reason = reason
+			if final || (e.Mode == "now" && reason != "busy") {
+				res.Withdrawn = true
+				return tx.withdrawEffect(e.ID, reason)
+			}
+			return tx.refreshHolds(e.Conversation)
+		}
+		if _, err := tx.exec(`UPDATE effect SET state = 'claimed', incarnation = ?, claimed_at = ?, mark_feed = ?,
+			mark_identity = ?, mark_position = ?, correlation = ?, rev = rev + 1 WHERE id = ?`, s.incarnation, tx.now(),
+			req.Mark.Feed, req.Mark.Identity, req.Mark.Position, req.Correlation, e.ID); err != nil {
+			return err
+		}
+		step("claim.written")
+		res.Claimed = true
+		res.Work, err = e.work()
+		return err
+	})
+	return res, err
+}
+
+// claimBlock reports why an effect may not be claimed now. final means the
+// reason cannot pass, so the effect is withdrawn rather than kept.
+func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
+	var generation, availability, active string
+	if err := tx.row(`SELECT generation, availability, active_run FROM conversation WHERE id = ?`, e.Conversation).
+		Scan(&generation, &availability, &active); err != nil {
+		return "", false, err
+	}
+	if generation != e.Generation {
+		return reasonGeneration, true, nil
+	}
+	var busy bool
+	if err := tx.row(`SELECT EXISTS(SELECT 1 FROM effect WHERE conversation = ? AND state = 'claimed')`, e.Conversation).Scan(&busy); err != nil {
+		return "", false, err
+	}
+	if busy {
+		return "busy", false, nil
+	}
+	if availability == "offline" {
+		return "offline", false, nil
+	}
+	switch e.Kind {
+	case kindPrompt:
+		hold, _, err := tx.promptHold(e.Conversation, e.Mode)
+		return hold, false, err
+	case kindAnswer:
+		r, err := tx.request(e.Request)
+		if err == ErrNotFound {
+			return reasonRequestClosed, true, nil
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if r.State != "claimed" || r.Command != e.Command || r.Run != e.Run || r.Generation != e.Generation {
+			return reasonRequestClosed, true, nil
+		}
+	case kindStop:
+		if active != e.Run {
+			return reasonRunEnded, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// Outcome is what the dispatcher knows after trying to type or call.
+type Outcome int
+
+const (
+	// NotSent means the dispatcher can prove nothing reached the target.
+	NotSent Outcome = iota
+	// Sent means the write completed; proof is still to come from a source.
+	Sent
+	// Ambiguous means a write may have happened: a timeout, a partial write
+	// or an error after the target had the input.
+	Ambiguous
+)
+
+// RecordDispatch records the outcome of a claim made by this process. A
+// claim left by an earlier process is never put back. If this commit
+// fails, the effect stays claimed, its lane stays busy, and the next start
+// finds it uncertain.
+func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Outcome) error {
+	return s.write(ctx, func(tx *wtx) error {
+		e, err := tx.effect(effectID)
+		if err != nil {
+			return err
+		}
+		if e.State != stateClaimed || e.Incarnation != s.incarnation {
+			return nil
+		}
+		switch outcome {
+		case Ambiguous:
+			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
+		case NotSent:
+			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '',
+				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
+				return err
+			}
+			if e.Mode == "now" {
+				// A "now" send that could not go is not kept for later.
+				return tx.withdrawEffect(e.ID, reasonNotSent)
+			}
+			return tx.refreshHolds(e.Conversation)
+		}
+		return nil
+	})
+}
+
+// Recover runs once after Open, after the caller has fenced or drained any
+// writer that outlived the last process and read every source to its end.
+// Every claim left by an earlier process becomes uncertain: it may or may
+// not have been typed, and only evidence or the person can say which.
+// Queued work stays queued and is checked again when claimed.
+func (s *Store) Recover(ctx context.Context) (int, error) {
+	n := 0
+	err := s.write(ctx, func(tx *wtx) error {
+		ids, err := tx.effectIDs(`state = 'claimed' AND incarnation < ?`, s.incarnation)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := tx.markUncertain(id, reasonDeliveryUnknown); err != nil {
+				return err
+			}
+		}
+		n = len(ids)
+		return nil
+	})
+	if err == nil {
+		s.recovered.Store(true)
+	}
+	return n, err
+}

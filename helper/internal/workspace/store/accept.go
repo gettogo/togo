@@ -1,0 +1,311 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strconv"
+
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+)
+
+// command is one receipt row while it is being written.
+type command struct {
+	ID, Principal, Op, Intent, State, Reason, CurrentRev             string
+	Conversation, Generation, Run, Request, Message, Draft, Replaces string
+	Resolution, ResolutionCommand                                    string
+}
+
+func (tx *wtx) insertCommand(c *command) error {
+	_, err := tx.exec(`INSERT INTO command(id, principal, op, intent, state, reason, current_rev, conversation,
+		generation, run, request, message, draft, replaces, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+		c.ID, c.Principal, c.Op, c.Intent, c.State, c.Reason, c.CurrentRev, c.Conversation, c.Generation,
+		c.Run, c.Request, c.Message, c.Draft, c.Replaces)
+	if err == nil {
+		tx.touch(kindReceipt, c.ID)
+	}
+	return err
+}
+
+// refuse stores a refusal under a fresh command ID, so asking again with
+// the same ID returns the same answer instead of trying again.
+func (tx *wtx) refuse(c *command, reason, currentRev string) error {
+	c.State, c.Reason, c.CurrentRev = stateRefused, reason, currentRev
+	return tx.insertCommand(c)
+}
+
+// Accept records a command once. The command ID is looked up before any
+// condition that can change: the same intent returns the current receipt,
+// another intent is ErrCommandReused and writes nothing. A new command is
+// checked, applied or refused in one transaction with its receipt and event.
+// The caller authenticates and scopes the principal first.
+func (s *Store) Accept(ctx context.Context, principal, commandID string, in Intent) (workspace.Receipt, error) {
+	if commandID == "" || principal == "" || in == nil {
+		return workspace.Receipt{}, invalid("a command needs an ID, a principal and an intent")
+	}
+	if err := in.check(); err != nil {
+		return workspace.Receipt{}, err
+	}
+	hash, err := intentHash(principal, in)
+	if err != nil {
+		return workspace.Receipt{}, invalid("intent")
+	}
+	var receipt workspace.Receipt
+	err = s.write(ctx, func(tx *wtx) error {
+		var stored string
+		err := tx.row(`SELECT intent FROM command WHERE id = ?`, commandID).Scan(&stored)
+		step("accept.lookup")
+		switch {
+		case err == nil && stored != hash:
+			return ErrCommandReused
+		case err == nil:
+		case err != sql.ErrNoRows:
+			return err
+		default:
+			c := &command{ID: commandID, Principal: principal, Op: in.op(), Intent: hash, State: stateAccepted}
+			if err := s.apply(tx, c, in); err != nil {
+				return err
+			}
+			step("accept.written")
+		}
+		receipt, err = loadReceipt(tx.Tx, tx.ctx, commandID)
+		return err
+	})
+	return receipt, err
+}
+
+func (s *Store) apply(tx *wtx, c *command, in Intent) error {
+	switch in := in.(type) {
+	case Start:
+		return s.startConversation(tx, c, in)
+	case DraftPut:
+		return s.draftPut(tx, c, in)
+	case Send:
+		return s.send(tx, c, in)
+	case Answer:
+		return s.answer(tx, c, in)
+	case Resolve:
+		return s.resolve(tx, c, in)
+	case Stop:
+		return s.stop(tx, c, in)
+	case Advance:
+		return s.advance(tx, c, in)
+	}
+	return invalid("unknown operation")
+}
+
+// conversationFor checks the generation the client saw. It returns false
+// after storing a refusal.
+func (tx *wtx) conversationFor(c *command, id, generation string) (bool, error) {
+	c.Conversation = id
+	var current string
+	err := tx.row(`SELECT generation FROM conversation WHERE id = ?`, id).Scan(&current)
+	if err == sql.ErrNoRows {
+		return false, tx.refuse(c, reasonNotFound, "")
+	}
+	if err != nil {
+		return false, err
+	}
+	c.Generation = current
+	if current != generation {
+		return false, tx.refuse(c, reasonGeneration, current)
+	}
+	return true, nil
+}
+
+func (tx *wtx) newEffect(c *command, kind, mode, run, request string, p payload) error {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	var seq int64
+	if err := tx.row(`SELECT COALESCE(MAX(seq), 0) + 1 FROM effect`).Scan(&seq); err != nil {
+		return err
+	}
+	_, err = tx.exec(`INSERT INTO effect(id, command, conversation, generation, run, request, kind, mode, payload,
+		state, seq, rev) VALUES(?,?,?,?,?,?,?,?,?,'queued',?,1)`,
+		tx.s.opts.NewID(), c.ID, c.Conversation, c.Generation, run, request, kind, mode, string(b), seq)
+	return err
+}
+
+func (s *Store) startConversation(tx *wtx, c *command, in Start) error {
+	c.Conversation, c.Generation = s.opts.NewID(), s.opts.NewID()
+	now := tx.now()
+	if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability,
+		updated_at, rev) VALUES(?,?,'',?,?,?,'starting',?,1)`, c.Conversation, in.ProjectID, in.Agent, in.Route, c.Generation, now); err != nil {
+		return err
+	}
+	if _, err := tx.exec(`INSERT INTO draft(conversation, text, rev) VALUES(?, '', 1)`, c.Conversation); err != nil {
+		return err
+	}
+	tx.touch(kindConversation, c.Conversation)
+	tx.touch(kindDraft, c.Conversation)
+	if err := tx.insertCommand(c); err != nil {
+		return err
+	}
+	return tx.newEffect(c, kindStart, "", "", "", payload{})
+}
+
+func (s *Store) draftPut(tx *wtx, c *command, in DraftPut) error {
+	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
+		return err
+	}
+	c.Draft = in.ConversationID
+	var rev int64
+	if err := tx.row(`SELECT rev FROM draft WHERE conversation = ?`, in.ConversationID).Scan(&rev); err != nil {
+		return err
+	}
+	if strconv.FormatInt(rev, 10) != in.DraftRev {
+		return tx.refuse(c, reasonConflict, strconv.FormatInt(rev, 10))
+	}
+	if _, err := tx.exec(`UPDATE draft SET text = ?, reply_to = ?, attachments = ?, rev = rev + 1 WHERE conversation = ?`,
+		in.Text, in.ReplyTo, joinIDs(in.AttachmentIDs), in.ConversationID); err != nil {
+		return err
+	}
+	tx.touch(kindDraft, in.ConversationID)
+	c.State = stateApplied
+	return tx.insertCommand(c)
+}
+
+// send freezes the text it will type. With a draft revision it sends that
+// revision's text and nothing else; a newer draft refuses the send and is
+// kept for the person to look at.
+func (s *Store) send(tx *wtx, c *command, in Send) error {
+	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
+		return err
+	}
+	var p payload
+	if in.Content != nil {
+		p = payload{Text: in.Content.Text, ReplyTo: in.Content.ReplyTo, AttachmentIDs: in.Content.AttachmentIDs}
+	} else {
+		var rev int64
+		var attachments string
+		if err := tx.row(`SELECT text, reply_to, attachments, rev FROM draft WHERE conversation = ?`, in.ConversationID).
+			Scan(&p.Text, &p.ReplyTo, &attachments, &rev); err != nil {
+			return err
+		}
+		if strconv.FormatInt(rev, 10) != in.DraftRev {
+			return tx.refuse(c, reasonConflict, strconv.FormatInt(rev, 10))
+		}
+		p.AttachmentIDs = splitIDs(attachments)
+		c.Draft = in.ConversationID
+	}
+	if p.Text == "" && len(p.AttachmentIDs) == 0 {
+		return tx.refuse(c, reasonEmpty, "")
+	}
+	if in.Mode == "now" {
+		if hold, _, err := tx.promptHold(in.ConversationID, in.Mode); err != nil || hold != "" {
+			if err != nil {
+				return err
+			}
+			return tx.refuse(c, hold, "")
+		}
+	}
+	if c.Draft != "" {
+		if _, err := tx.exec(`UPDATE draft SET text = '', reply_to = '', attachments = '', rev = rev + 1 WHERE conversation = ?`, c.Draft); err != nil {
+			return err
+		}
+		tx.touch(kindDraft, c.Draft)
+	}
+	id, err := tx.addMessage(in.ConversationID, message{Author: "user", Body: p.Text, State: stateQueued,
+		Command: c.ID, ReplyTo: p.ReplyTo, Attachments: joinIDs(p.AttachmentIDs)})
+	if err != nil {
+		return err
+	}
+	c.Message = id
+	if err := tx.insertCommand(c); err != nil {
+		return err
+	}
+	if err := tx.newEffect(c, kindPrompt, in.Mode, "", "", p); err != nil {
+		return err
+	}
+	return tx.refreshHolds(in.ConversationID)
+}
+
+// answer claims the request for this command alone. A second answer to the
+// same request is refused, whatever its choice.
+func (s *Store) answer(tx *wtx, c *command, in Answer) error {
+	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
+		return err
+	}
+	c.Run, c.Request = in.RunID, in.RequestID
+	r, err := tx.request(in.RequestID)
+	if err == ErrNotFound || (err == nil && (r.Conversation != in.ConversationID || r.Run != in.RunID)) {
+		return tx.refuse(c, reasonNotFound, "")
+	}
+	if err != nil {
+		return err
+	}
+	rev := strconv.FormatInt(r.Rev, 10)
+	switch {
+	case r.State == "claimed":
+		return tx.refuse(c, reasonAlreadyClaimed, rev)
+	case r.State != "open" || r.Generation != c.Generation:
+		return tx.refuse(c, reasonRequestClosed, rev)
+	case rev != in.RequestRev:
+		return tx.refuse(c, reasonConflict, rev)
+	case !r.hasChoice(in.ChoiceID):
+		return tx.refuse(c, reasonUnknownChoice, "")
+	}
+	if err := tx.setRequestState(r.ID, "claimed", c.ID); err != nil {
+		return err
+	}
+	if err := tx.insertCommand(c); err != nil {
+		return err
+	}
+	return tx.newEffect(c, kindAnswer, "", r.Run, r.ID, payload{Text: in.Text, RequestNative: r.Native, ChoiceID: in.ChoiceID})
+}
+
+func (s *Store) stop(tx *wtx, c *command, in Stop) error {
+	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
+		return err
+	}
+	c.Run = in.RunID
+	var rev, ended int64
+	var conversation, active string
+	err := tx.row(`SELECT r.rev, r.ended_at, r.conversation, c.active_run FROM run r JOIN conversation c ON c.id = r.conversation
+		WHERE r.id = ?`, in.RunID).Scan(&rev, &ended, &conversation, &active)
+	if err == sql.ErrNoRows || (err == nil && conversation != in.ConversationID) {
+		return tx.refuse(c, reasonNotFound, "")
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case strconv.FormatInt(rev, 10) != in.RunRev:
+		return tx.refuse(c, reasonConflict, strconv.FormatInt(rev, 10))
+	case ended != 0 || active != in.RunID:
+		return tx.refuse(c, reasonRunEnded, "")
+	}
+	if err := tx.insertCommand(c); err != nil {
+		return err
+	}
+	return tx.newEffect(c, kindStop, "now", in.RunID, "", payload{})
+}
+
+// advance never moves the read marker backwards, so two devices reading at
+// different speeds cannot undo each other.
+func (s *Store) advance(tx *wtx, c *command, in Advance) error {
+	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
+		return err
+	}
+	c.Message = in.MessageID
+	var position, current int64
+	err := tx.row(`SELECT m.position, COALESCE((SELECT position FROM message WHERE id = v.read_through), 0)
+		FROM message m JOIN conversation v ON v.id = m.conversation WHERE m.id = ? AND m.conversation = ?`,
+		in.MessageID, in.ConversationID).Scan(&position, &current)
+	if err == sql.ErrNoRows {
+		return tx.refuse(c, reasonNotFound, "")
+	}
+	if err != nil {
+		return err
+	}
+	if position > current {
+		if _, err := tx.exec(`UPDATE conversation SET read_through = ?, rev = rev + 1 WHERE id = ?`, in.MessageID, in.ConversationID); err != nil {
+			return err
+		}
+		tx.touch(kindConversation, in.ConversationID)
+	}
+	c.State = stateApplied
+	return tx.insertCommand(c)
+}
