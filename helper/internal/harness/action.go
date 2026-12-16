@@ -80,6 +80,9 @@ const (
 	ReasonAnswered = "answered"
 	// ReasonClosed: the question is no longer open.
 	ReasonClosed = "closed"
+	// ReasonUntied: a hook waits on these questions, but nothing ties it to
+	// the one answered: another ask, or one that cannot be told apart.
+	ReasonUntied = "untied"
 )
 
 // Send modes.

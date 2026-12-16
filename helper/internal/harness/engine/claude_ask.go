@@ -16,6 +16,9 @@ type questionHook interface {
 	AnswerQuestion(sessionID string, prompts []string, answers map[string]string) bool
 }
 
+// untied is why an answer was not given to a waiting hook.
+const untied = "The question waiting cannot be told apart from another one. Answer it in the terminal"
+
 // questionHookFor delivers answers only to the hook of the one ask target,
 // and says whether it took them (approval.Store.AnswerQuestionFor).
 type questionHookFor interface {
@@ -71,8 +74,9 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 		case waiting:
 			return harness.ActionResult{Result: harness.ResultApplied}, nil
 		case other:
-			// The dialog up now is another ask's: no keys go into it.
-			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
+			// The hook waiting is another ask's, or cannot be told from
+			// one: nothing is handed over, and no keys go into its dialog.
+			return harness.ActionResult{Result: harness.ResultFailed, Message: untied, Reason: harness.ReasonUntied}, nil
 		}
 	} else if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, texts) {
 		return harness.ActionResult{Result: harness.ResultApplied}, nil

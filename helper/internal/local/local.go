@@ -211,6 +211,13 @@ func (h *Handlers) hook(ctx context.Context, raw json.RawMessage) (any, error) {
 	case EventPrompt, EventToolDone, EventStop, EventIdle, EventEnd, EventFailure, EventUsageLimit:
 		h.noteTool(id, "")
 	}
+	// An ask's note lasts until its call is done or the session ends.
+	switch ev.Event {
+	case EventToolDone:
+		h.askDone(id, fwd.Payload, false)
+	case EventEnd:
+		h.askDone(id, nil, true)
+	}
 	switch ev.Event {
 	case EventPrompt, EventTool, EventToolDone, EventPermission, EventAttention:
 		h.cancelDone(id)
