@@ -38,6 +38,9 @@ type Options struct {
 	// SourceEnd checks whether the live source can be marked now. The
 	// writer still takes its own fresh mark under the target lease.
 	SourceEnd func(ctx context.Context, sessionID string) error
+	// RequirePiWriter keeps prompt actions out of the snapshot until
+	// the dispatcher has installed a writer for this live generation.
+	RequirePiWriter bool
 	// PiLaunchFile is the in-memory candidate for the first conversation.
 	// PiLaunchEnd checks the missing-file boundary against the live process.
 	PiLaunchFile func(sessionID string) string
@@ -90,6 +93,7 @@ type Terminal struct {
 	st   Store
 	// online is what Online gives; changed is closed when it, or a
 	// binding's readiness, may have changed.
+	writers  map[Ready]int
 	online   []Ready
 	changed  chan struct{}
 	wake     chan struct{}

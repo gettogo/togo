@@ -127,7 +127,10 @@ func (l *Lane) admissionBinding(ctx context.Context, mode string) (Binding, bool
 		if native == "" && pending == 0 || native != "" && b.Native != "" && b.Native != native {
 			return b, false
 		}
-		if mode == "now" && (b.ActiveRun != "" || len(b.OpenRequests) > 0 || b.Unsure) {
+		// A partial read of a named turn can show the user entry
+		// without its already-written stop. Let a complete binding
+		// decide busy in CheckPrompt. Never wait out a known busy turn.
+		if mode == "now" && (b.Identity == "launch" && b.ActiveRun != "" || len(b.OpenRequests) > 0 || b.Unsure) {
 			return b, false
 		}
 		select {

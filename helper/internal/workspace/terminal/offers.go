@@ -35,6 +35,15 @@ func (t *Terminal) offersOf(c *conv) map[string]store.Offer {
 	for name, a := range actions(d, t.bindingOf(c)) {
 		out[name] = store.Offer{Available: a.Available, Reason: a.Reason}
 	}
+	// Bind must still see the adapter's capabilities while attaching.
+	// Only the published send and queue actions require a live writer.
+	if c.agent == "pi" && t.opt.RequirePiWriter && !t.hasWriter(c) {
+		for _, name := range []string{"send", "queue"} {
+			if out[name].Available {
+				out[name] = store.Offer{Reason: "Pi is connecting"}
+			}
+		}
+	}
 	return out
 }
 

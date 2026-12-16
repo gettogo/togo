@@ -85,3 +85,38 @@ func TestTheOfferedActionsFollowTheirCauses(t *testing.T) {
 		t.Fatalf("after the restart: %+v, %v", b, err)
 	}
 }
+
+func TestPiOffersWaitForTheMatchingWriter(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{RequirePiWriter: true, Describe: describe("pi", false), SourceEnd: func(context.Context, string) error { return nil }})
+	defer r.close()
+	r.session("s1", "pi", "/w", 5)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "new", Named: true, Mapped: true, Status: &harness.StatusBlock{Model: "m"}})
+	r.flush()
+	id := ConversationID(host, "s1", "new")
+	b, err := r.term.Bind(t.Context(), id)
+	if err != nil || !b.Complete || !b.Actions["send"].Available {
+		t.Fatal("writer could not attach", err, b.Reason)
+	}
+	check := func(want bool) {
+		t.Helper()
+		for until := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			r.flush()
+			c := read(t, r.st).convs[id]
+			if c != nil && slices.Contains(c.Actions, "send") == want && slices.Contains(c.Actions, "queue") == want {
+				return
+			}
+			if time.Now().After(until) {
+				t.Fatal("wrong offer while writer ready =", want)
+			}
+		}
+	}
+	row := Ready{ConversationID: id, SessionID: "s1", Agent: "pi", Generation: b.Generation}
+	stale := row
+	stale.Generation = "other"
+	defer r.term.PiWriter(stale)()
+	check(false)
+	release := r.term.PiWriter(row)
+	check(true)
+	release()
+	check(false)
+}

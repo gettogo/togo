@@ -48,3 +48,30 @@ func (t *Terminal) announce() {
 	t.changed = make(chan struct{})
 	t.mu.Unlock()
 }
+
+// PiWriter publishes readiness only after the lane can accept a command.
+// The release removes this writer, never a later one for the same chat.
+func (t *Terminal) PiWriter(r Ready) func() {
+	t.mu.Lock()
+	if t.writers == nil {
+		t.writers = make(map[Ready]int)
+	}
+	t.writers[r]++
+	t.mu.Unlock()
+	t.poke()
+	return func() {
+		t.mu.Lock()
+		t.writers[r]--
+		if t.writers[r] == 0 {
+			delete(t.writers, r)
+		}
+		t.mu.Unlock()
+		t.poke()
+	}
+}
+
+func (t *Terminal) hasWriter(c *conv) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.writers[Ready{ConversationID: c.id, SessionID: c.session, Agent: c.agent, Generation: c.gen}] > 0
+}

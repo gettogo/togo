@@ -247,3 +247,31 @@ func TestFirstPromptWaitEndsOnAnyChangeOfTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestFirstPromptWaitsThroughTheMappersPartialTurn(t *testing.T) {
+	r := newRig(t, true, nil)
+	l := r.lane
+	l.initial.Identity = "launch"
+	l.native = "proven"
+	b := &r.bind.b
+	b.Identity, b.Complete, b.Passing = "launch", false, true
+	reads := 0
+	r.bind.check = func() {
+		reads++
+		switch reads {
+		case 1: // Proof already read the new file.
+		case 2, 3:
+			// The mapper has published the user entry but has not caught
+			// up with the assistant's stop in the very same file.
+			b.Identity, b.Native, b.ActiveRun = "agent", "proven", "turn-1"
+		case 4:
+			b.ActiveRun, b.Passing, b.Complete = "", false, true
+		default:
+			t.Fatal("retried after the turn settled")
+		}
+	}
+	got, ok := l.admissionBinding(t.Context(), "now")
+	if !ok || !got.idle() || reads != 4 || len(r.Term.Log()) != 0 {
+		t.Fatal("lost the offered send", reads, ok)
+	}
+}
