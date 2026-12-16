@@ -27,6 +27,9 @@ actor WorkspacePipe {
     private var writer: Task<Void, Never>?
     private var nextID = 1
     private var pending: [Int: Waiter] = [:]
+    // A cancelled RPC may already be on the wire. Keep a short, bounded
+    // allowance for one late response per ID. Other unknown IDs stay invalid.
+    private var abandoned: [Int: ContinuousClock.Instant] = [:]
     private var following = false
     private var ended = false
     private var limit = Frame.maxSize
@@ -104,9 +107,15 @@ actor WorkspacePipe {
         return try JSONDecoder().decode(Response<T>.self, from: data).result
     }
 
-    private func cancel(_ id: Int, error: any Error) async {
+    private func cancel(_ id: Int, error: any Error) {
         guard pending[id] != nil else { return }
-        await finish(error)
+        let now = ContinuousClock.now
+        abandoned = abandoned.filter { $0.value > now }
+        if abandoned.count >= 256, let oldest = abandoned.min(by: { $0.value < $1.value }) {
+            abandoned.removeValue(forKey: oldest.key)
+        }
+        abandoned[id] = now + .seconds(120)
+        resume(id, .failure(error))
     }
 
     private func receive(_ data: Data) async throws {
@@ -125,13 +134,17 @@ actor WorkspacePipe {
             try await owner.receive(event, from: self)
             return
         }
-        guard let id = header.id, let waiter = pending[id] else { throw WorkspaceError.invalidFrame }
+        guard let id = header.id else { throw WorkspaceError.invalidFrame }
+        let late = abandoned.removeValue(forKey: id).map { $0 > ContinuousClock.now } ?? false
+        guard late || pending[id] != nil else { throw WorkspaceError.invalidFrame }
+        // A change of epoch invalidates the entire copy even on a late reply.
+        if let error = header.error, error.code == RPCErrorCode.conflict && error.reason == "epoch_changed" {
+            try await owner?.reset(from: self, purge: false)
+            await finish(error)
+            return
+        }
+        guard let waiter = pending[id] else { return }
         if let error = header.error {
-            if error.code == RPCErrorCode.conflict && error.reason == "epoch_changed" {
-                try await owner?.reset(from: self, purge: false)
-                await finish(error)
-                return
-            }
             resume(id, .failure(error))
             return
         }

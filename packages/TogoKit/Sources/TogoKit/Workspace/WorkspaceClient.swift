@@ -245,7 +245,10 @@ public actor WorkspaceClient {
     }
 
     private func repairMessages(_ connection: WorkspacePipe) async {
-        defer { if pipe === connection { maintenance = nil } }
+        var retry = false
+        defer {
+            if pipe === connection && !retry { maintenance = nil }
+        }
         do {
             while let id = saved.copy?.repairs.first {
                 guard let message = saved.copy?["message", id]?.message else { throw WorkspaceError.invalidPage }
@@ -255,6 +258,15 @@ public actor WorkspaceClient {
                 var next = saved
                 try next.copy?.repair(id, with: page)
                 commit(next)
+            }
+        } catch WorkspaceError.timedOut {
+            // The repair marker is durable. A slow point read says nothing
+            // about the health of the live subscription.
+            guard pipe === connection else { return }
+            retry = true
+            maintenance = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                await self?.repairMessages(connection)
             }
         } catch {
             guard pipe === connection else { return }

@@ -97,27 +97,32 @@ extension WorkspaceClientTests {
         await restored.close()
     }
 
-    @Test func interleavedEventsRepairFromTheMessageView() async throws {
+    @Test(arguments: [false, true])
+    func interleavedEventsRepairFromTheMessageView(firstReadTimesOut: Bool) async throws {
         let url = file()
         defer { clean(url) }
-        let client = try WorkspaceClient(file: url, scope: "paired")
+        let client = try WorkspaceClient(file: url, scope: "paired", timeout: .seconds(1))
         let page = empty.replacingOccurrences(of: "p1", with: "p80")
         let ack = followed.replacingOccurrences(of: "p1", with: "p80")
-        let peer = try WorkspacePeer([hello, opened, page, ack, fixtureResponse("23-refresh", 2)])
+        var responses = try [hello, opened, page, ack, fixtureResponse("23-refresh", 2)]
+        if firstReadTimesOut { responses.insert("hold", at: 4) }
+        let peer = WorkspacePeer(responses)
         try await client.connect(peer, client: name, offered: capabilities)
         let first = try WorkspaceFixtures.frames("22-append")[0]
         let short = Data(#"{"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p81","cursor":"p82","put":[],"remove":[]}}"#.utf8)
         let delta = try WorkspaceFixtures.frames("23-refresh")[0]
         _ = await peer.incoming.write(try Frame.encode(first) + Frame.encode(short) + Frame.encode(delta))
-        try await eventually { await client.copy?["message", "rich13"]?.rev == "4" }
+        try await eventually(timeout: .seconds(10)) { await client.copy?["message", "rich13"]?.rev == "4" }
+        #expect(await client.phase == .following)
+        #expect(await peer.calls.count == (firstReadTimesOut ? 6 : 5))
         #expect(await client.copy?.cursor == "p83")
         #expect(await client.copy?.repairs.isEmpty == true)
         #expect(await peer.calls.last == "workspace.read")
         await client.close()
     }
 
-    func eventually(_ check: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(4)
+    func eventually(timeout: Duration = .seconds(4), _ check: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
         while !(await check()) {
             guard ContinuousClock.now < deadline else { throw WorkspaceError.timedOut }
             try await Task.sleep(for: .milliseconds(10))
