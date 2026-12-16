@@ -22,6 +22,16 @@ public struct WorkspaceCopy: Codable, Sendable {
         records[WorkspaceKey(kind, id)]
     }
 
+    /// Return a current preview only when the conversation names a message
+    /// we have locally. A page of history may end anywhere.
+    public func currentMessage(in conversation: String) -> WorkspaceRecord? {
+        let target = destination(conversation)
+        guard let id = self.conversation(target)?.latestMessageId, !repairs.contains(id),
+              let entry = self["message", id], entry.message?.conversationId == target else { return nil }
+        return entry
+    }
+
+    /// Recorded rows in order, including the prefix available while loading.
     public func messages(in conversation: String) -> [WorkspaceRecord] {
         let id = destination(conversation)
         return records.values.filter { $0.message?.conversationId == id }
@@ -123,7 +133,7 @@ public struct WorkspaceCopy: Codable, Sendable {
         switch entry.value {
         case .run(let run): settled = run.endedAt != nil
         case .request(let request): settled = ["answered", "expired", "cancelled"].contains(request.state)
-        case .receipt(let receipt): settled = [.applied, .withdrawn, .refused].contains(receipt.state)
+        case .receipt(let receipt): settled = [.applied, .settled, .withdrawn, .refused].contains(receipt.state)
         default: settled = false
         }
         guard settled else { return }
