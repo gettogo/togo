@@ -109,76 +109,6 @@ func findCursor(screen string) (int, int, bool, error) {
 
 var promptLabelLine = regexp.MustCompile(`^([A-Z][A-Za-z ]{0,18}):`)
 
-// signInBox draws a sign-in box in the style a recorded screen draws:
-// the field under its label, or after a "> " mark. The field is drawn
-// empty, or holding content.
-func signInBox(title, label, content string, marked bool) string {
-	return strings.Join([]string{
-		"╭─ " + title + " ──────────╮",
-		"│                          │",
-		signInField(label, content, marked),
-		"│                          │",
-		"│ ⏎ submit  ⎋ cancel …      │",
-		"╰──────────────────────────╯",
-	}, "\n")
-}
-
-// signInBoxMoved is the same box with the field one row further down.
-func signInBoxMoved(title, label, content string, marked bool) string {
-	return strings.Join([]string{
-		"╭─ " + title + " ──────────╮",
-		"│                          │",
-		"│                          │",
-		signInField(label, content, marked),
-		"│                          │",
-		"│ ⏎ submit  ⎋ cancel …      │",
-		"╰──────────────────────────╯",
-	}, "\n")
-}
-
-// signInBoxNoField is the same box with the field gone.
-func signInBoxNoField(title string) string {
-	return strings.Join([]string{
-		"╭─ " + title + " ──────────╮",
-		"│                          │",
-		"│                          │",
-		"│                          │",
-		"│ ⏎ submit  ⎋ cancel …      │",
-		"╰──────────────────────────╯",
-	}, "\n")
-}
-
-func signInField(label, content string, marked bool) string {
-	if marked {
-		return "│ > " + content + "\x1b[7m \x1b[0m"
-	}
-	return "│ " + label + ": " + content
-}
-
-// takeSignIn reads the prompt the pane shows, opens it and answers the
-// entry through the field: the taker path a sign-in screen takes.
-func takeSignIn(t *testing.T, r *pinRig, entry string) (harness.ActionResult, []string, []string) {
-	t.Helper()
-	ctx := context.Background()
-	s, err := r.e.served(ctx, r.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, is := r.e.readPrompt(ctx, s)
-	if !is || !p.Empty {
-		t.Fatalf("the box is not an empty prompt field: %+v, %v", p, is)
-	}
-	r.e.openPrompt(withMenuConv(ctx, s), s, p.Title, p)
-	res, err := r.e.answerPrompt(ctx, s, r.e.menus[r.id], entry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.pane.mu.Lock()
-	typed, keys := r.pane.typed, r.pane.keys
-	r.pane.mu.Unlock()
-	return res, typed, keys
-}
-
 // A recorded sign-in screen is taken up only through its own field: a
 // screen that reads as a prompt is opened and answered through the
 // field; one that does not — a prose confirm, a list, a panel — takes
@@ -225,179 +155,37 @@ func TestARecordedSignInIsTakenUpOnlyThroughItsOwnField(t *testing.T) {
 	}
 }
 
-// The label changed after the pin was set: the answer is refused. Only
-// a box with a label of its own can change one: Claude's recorded
-// screen draws its field after a "> " mark, the box's title being its
-// label.
-func TestSignInRefusesWhenTheLabelChanged(t *testing.T) {
-	const title = "Connect an integration"
-	box := signInBox(title, "Code", "", false)
-	renamed := signInBox(title, "Name", "", false)
-	r := newPinRig(t, "1.2.3", box, renamed)
-	res, typed, _ := takeSignIn(t, r, "neutral-entry 73")
-	if len(typed) != 0 {
-		t.Errorf("the wrong field took the entry: %d typed, want none", len(typed))
-	}
-	if res.Result == harness.ResultApplied {
-		t.Errorf("result = %q (%s), want the entry refused", res.Result, res.Message)
-	}
-}
-
-// The field is gone from under the title: the answer is refused, in
-// both recorded styles.
-func TestSignInRefusesWhenTheFieldIsGone(t *testing.T) {
-	for _, c := range []struct {
-		name, title, label string
-		marked             bool
-	}{
-		{"opencode label box", "Connect an integration", "Code", false},
-		{"claude marked box", "Paste code here if prompted", "Paste code here if prompted", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			box := signInBox(c.title, c.label, "", c.marked)
-			gone := signInBoxNoField(c.title)
-			r := newPinRig(t, "1.2.3", box, gone)
-			res, typed, _ := takeSignIn(t, r, "neutral-entry 73")
-			if len(typed) != 0 {
-				t.Errorf("the wrong field took the entry: %d typed, want none", len(typed))
-			}
-			if res.Result == harness.ResultApplied {
-				t.Errorf("result = %q (%s), want the entry refused", res.Result, res.Message)
-			}
-		})
-	}
-}
-
-// Another menu says the same title and the field sits elsewhere in it:
-// the answer is refused, in both recorded styles.
-func TestSignInRefusesWhenAnotherMenuSaysTheSameTitle(t *testing.T) {
-	for _, c := range []struct {
-		name, title, label string
-		marked             bool
-	}{
-		{"opencode label box", "Connect an integration", "Code", false},
-		{"claude marked box", "Paste code here if prompted", "Paste code here if prompted", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			box := signInBox(c.title, c.label, "", c.marked)
-			moved := signInBoxMoved(c.title, c.label, "", c.marked)
-			r := newPinRig(t, "1.2.3", box, moved)
-			res, typed, _ := takeSignIn(t, r, "neutral-entry 73")
-			if len(typed) != 0 {
-				t.Errorf("the wrong field took the entry: %d typed, want none", len(typed))
-			}
-			if res.Result == harness.ResultApplied {
-				t.Errorf("result = %q (%s), want the entry refused", res.Result, res.Message)
-			}
-		})
-	}
-}
-
-// The screen changed after the words were typed in: the pane must see
-// no Enter at all.
-func TestSignInPressesNoEnterWhenTheScreenChangedBeforeEnter(t *testing.T) {
-	const title, label, entry = "Connect an integration", "Code", "neutral-entry 73"
-	box := signInBox(title, label, "", false)
-	takenBox := signInBox(title, label, entry, false)
-	for _, c := range []struct {
-		name  string
-		after string
-	}{
-		{"the label changed", signInBox(title, "Name", entry, false)},
-		{"the field moved", signInBoxMoved(title, label, entry, false)},
-		{"another menu", signInBox("Sign in to your account", "Name", entry, false)},
-		{"other text", signInBox(title, label, "typed at the desk", false)},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newPinRig(t, "1.2.3", box, box, takenBox, c.after)
-			res, typed, keys := takeSignIn(t, r, entry)
-			if len(typed) != 1 {
-				t.Errorf("the entry was typed %d times, want once", len(typed))
-			}
-			for _, k := range keys {
-				if k == "Enter" {
-					t.Errorf("the pane saw Enter, want none: the screen changed before it")
-				}
-			}
-			if res.Result == harness.ResultApplied {
-				t.Errorf("result = applied, want no Enter")
-			}
-		})
-	}
-}
-
-// A normal sign-in goes through end to end: the field takes the entry,
-// Enter is pressed, and the screen after it is a menu.
-func TestANormalSignInGoesThroughToEnd(t *testing.T) {
-	const entry = "neutral-entry 73"
-	list := "╭─ Choose ─────────╮\n│ ❯ one            │\n│   two            │\n│ ⏎ select  ⎋ back │\n╰──────────────────╯"
-	for _, c := range []struct {
-		name   string
-		title  string
-		label  string
-		marked bool
-		hidden bool
-	}{
-		{"a masked field", "Connect an integration", "Code", false, true},
-		{"a visible field", "Paste code here if prompted", "Paste code here if prompted", true, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			content := entry
-			if c.hidden {
-				content = strings.Repeat("•", len([]rune(entry)))
-			}
-			box := signInBox(c.title, c.label, "", c.marked)
-			takenBox := signInBox(c.title, c.label, content, c.marked)
-			r := newPinRig(t, "1.2.3", box, box, takenBox, takenBox, list, list, list)
-			res, typed, keys := takeSignIn(t, r, entry)
-			if len(typed) != 1 || typed[0] != entry {
-				t.Errorf("typed = %q, want the entry once", typed)
-			}
-			entered := false
-			for _, k := range keys {
-				if k == "Enter" {
-					entered = true
-				}
-			}
-			if !entered {
-				t.Errorf("the pane saw %d keys, none Enter", len(keys))
-			}
-			if res.Result != harness.ResultApplied {
-				t.Errorf("result = %q (%s), want the sign-in taken up", res.Result, res.Message)
-			}
-		})
-	}
-}
-
-// A refused answer is followed by the next field: the box says the
-// entry did not take, and the field under the title is the next one,
-// answered through the re-pin.
+// A refused answer is followed by the next field: the box shows its
+// field empty again under the same title, with another label, and the
+// next entry is answered through the re-pin.
 func TestARefusedAnswerIsFollowedByTheNextField(t *testing.T) {
 	const entry, next = "neutral-entry 73", "second-entry 73"
-	title := "Connect an integration"
-	code := signInBox(title, "Code", "", false)
-	name := signInBox(title, "Name", "", false)
-	list := "╭─ Choose ─────────╮\n│ ❯ one            │\n│   two            │\n│ ⏎ select  ⎋ back │\n╰──────────────────╯"
-	r := newPinRig(t, "1.2.3",
-		code, code,
-		signInBox(title, "Code", entry, false),
-		signInBox(title, "Code", entry, false),
-		name, name,
-		signInBox(title, "Name", next, false),
-		signInBox(title, "Name", next, false),
-		list, list, list)
-	res, _, _ := takeSignIn(t, r, entry)
+	b := loadFieldBox(t, "omp-move-prompt.ansi")
+	r := newFieldRig(t, func(typed, enters int) []string {
+		switch {
+		case enters == 2:
+			return []string{afterList}
+		case typed == 2:
+			return []string{b.swapped(next)}
+		case enters == 1:
+			return []string{b.swapped("")}
+		case typed == 1:
+			return []string{b.draw(entry)}
+		}
+		return []string{b.draw("")}
+	})
+	res, _, _ := r.answer(t, entry)
 	if res.Result != harness.ResultFailed || !strings.Contains(res.Message, "did not accept") {
 		t.Fatalf("result = %q (%s), want the entry refused", res.Result, res.Message)
 	}
 	if strings.Contains(res.Message, entry) {
-		t.Errorf("the refusal repeats the entry: %q", res.Message)
+		t.Errorf("the refusal repeats the entry")
 	}
 	if items, _, _ := r.e.log.Since(r.id, 0, 100); len(items) > 0 {
 		for _, it := range items {
 			wire, _ := json.Marshal(it)
 			if strings.Contains(string(wire), entry) || strings.Contains(string(wire), next) {
-				t.Errorf("the log carries an entry: %s", wire)
+				t.Errorf("the log carries an entry")
 			}
 		}
 	}
@@ -412,10 +200,10 @@ func TestARefusedAnswerIsFollowedByTheNextField(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.pane.mu.Lock()
-	typed2, keys := r.pane.typed, r.pane.keys
+	typed, keys := r.pane.typed, r.pane.keys
 	r.pane.mu.Unlock()
-	if len(typed2) != 2 || typed2[0] != entry || typed2[1] != next {
-		t.Errorf("typed = %q, want both entries once", typed2)
+	if len(typed) != 2 || typed[0] != entry || typed[1] != next {
+		t.Errorf("typed %d entries, want both once and in order", len(typed))
 	}
 	entered := 0
 	for _, k := range keys {
@@ -427,6 +215,6 @@ func TestARefusedAnswerIsFollowedByTheNextField(t *testing.T) {
 		t.Errorf("the pane saw %d Enters, want 2", entered)
 	}
 	if res2.Result != harness.ResultApplied {
-		t.Errorf("result = %q (%s), want the sign-in taken up", res2.Result, res2.Message)
+		t.Errorf("result = %q (%s), want the next field taken", res2.Result, res2.Message)
 	}
 }

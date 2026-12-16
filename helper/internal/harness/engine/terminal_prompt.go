@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/termmenu"
@@ -158,29 +159,25 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 	if err := e.cfg.Typist.Type(ctx, s.id, value, false, false); err != nil {
 		return harness.ActionResult{}, err
 	}
-	// Submitted only once the field is seen to hold something: Enter on a
-	// field the text never reached would submit it empty.
-	took := false
+	// Enter goes only once the field is seen to hold the entry, and only
+	// on a reading that shows the pinned field: an agent may draw the
+	// entry in several steps, so the field is read until it holds it or
+	// the time is up. Whether the field hides its text is learnt from the
+	// first reading that shows text in it, and must hold from then on.
+	ready, seen := false, false
 	for deadline := time.Now().Add(e.scaled(1500 * time.Millisecond)); time.Now().Before(deadline); {
 		if now, is := e.readPrompt(ctx, s); is && m.pinField(now) && !now.Empty {
-			// The entry reached the pinned field. Whether the field
-			// hides its text is seen now, for the pin checked again
-			// before Enter.
-			m.pin.secure = now.Secure
-			took = true
-			break
+			if !seen {
+				m.pin.secure, seen = now.Secure, true
+			}
+			if m.pinStillHolds(now) && fieldHolds(now, value) {
+				ready = true
+				break
+			}
 		}
 		time.Sleep(e.scaled(60 * time.Millisecond))
 	}
-	if !took {
-		e.setMenu(s.id, nil)
-		return e.notShown(s, composerMark{}), nil
-	}
-	// Enter goes to the pinned field and to no other: the pin is checked
-	// once more before the key, and the field is seen to hold the entry
-	// itself — its text where the field shows it, as many mask marks as
-	// the entry has characters where the field hides it.
-	if now, is := e.readPrompt(ctx, s); !is || !m.pinStillHolds(now) || !fieldHolds(now, value) {
+	if !ready {
 		e.setMenu(s.id, nil)
 		return e.notShown(s, composerMark{}), nil
 	}
@@ -222,14 +219,36 @@ func promptLabel(p termmenu.Prompt) string {
 	return p.Title
 }
 
-// fieldHolds reports that the field shows the entry: the entry itself
-// where the field does not hide its text, and as many mask marks as the
-// entry has characters where it does (one mark per character where the
-// agent draws one). The screen's own text is compared; nothing of the
-// entry is kept or repeated.
+// fieldHolds reports that the field shows the entry typed into it
+// while it was empty. A field shows at most p.Width cells of text and
+// scrolls a longer text to show its end. Where the field shows its text,
+// an entry that fits must be the text itself, and one that does not must
+// end with the text, the text filling the field so that not one more
+// character of the entry would fit. Where it hides its text, the marks
+// count the entry's characters, or fill the field for an entry longer
+// than it. Shorter, other or added-to text does not hold. The screen's
+// own text is compared; nothing of the entry is kept or repeated.
 func fieldHolds(p termmenu.Prompt, entry string) bool {
 	if p.Secure {
-		return termmenu.MaskCount(p.Text) == len([]rune(entry))
+		n, marks := utf8.RuneCountInString(entry), termmenu.MaskCount(p.Text)
+		if p.Width <= 0 || n <= p.Width {
+			return marks == n
+		}
+		return marks >= p.Width && marks <= n
 	}
-	return p.Text == entry
+	// Without a drawn cursor the field's trailing spaces cannot be seen.
+	if !p.Focused {
+		entry = strings.TrimRight(entry, " ")
+	}
+	if entry == "" || p.Text == "" {
+		return false
+	}
+	if p.Text == entry {
+		return true
+	}
+	if p.Width <= 0 || termmenu.Width(entry) <= p.Width || !strings.HasSuffix(entry, p.Text) {
+		return false
+	}
+	before, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(entry, p.Text))
+	return termmenu.Width(p.Text)+termmenu.RuneWidth(before) > p.Width
 }
