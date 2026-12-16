@@ -145,9 +145,9 @@ func TestClaudeTerminalCommands(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.waitStatus(t, "terminal", "applied")
+			r.waitStatus(t, "terminal", "settled")
 			rec, err := r.db.ReadReceipt(t.Context(), "terminal")
-			if err != nil || rec.Reason != "sent" || !slices.Equal(r.Term.Submitted(), []string{text}) {
+			if err != nil || rec.State != "settled" || rec.Reason != "sent_only" || rec.MessageID == "" || rec.RequestID != "" || !slices.Equal(r.Term.Submitted(), []string{text}) {
 				t.Fatal(rec.State, rec.Reason, err)
 			}
 		})
