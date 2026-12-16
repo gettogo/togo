@@ -47,6 +47,8 @@ public struct WorkspaceRecord: Codable, Sendable {
             case "conversation":
                 let c = try WorkspaceConversation(from: decoder)
                 guard !c.generation.isEmpty, ["terminal", "direct"].contains(c.route),
+                      c.supersededBy == nil || (c.supersededBy != "" && c.supersededBy != id &&
+                          c.availability == "ended" && c.actions.isEmpty),
                       c.route != "direct" || c.sessionId == nil,
                       ["online", "offline", "ended", "unknown"].contains(c.availability)
                 else { throw WorkspaceError.invalidRecord }

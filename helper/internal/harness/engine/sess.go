@@ -281,7 +281,10 @@ func (s *sess) missionCaps() []string {
 func (s *sess) begin() {
 	s.begun.Store(true)
 	if s.ad != nil {
-		s.once.Do(func() { go s.start() })
+		s.once.Do(func() {
+			s.declareHookReaders(source.Hooks.Expect)
+			go s.start()
+		})
 		return
 	}
 	// Nothing of an agent without an adapter is read: an observer is told
@@ -356,6 +359,9 @@ func (s *sess) start() {
 	s.untested = r.ok && r.newer
 	s.formatWatch = s.untested && s.ad.Harness.Format != nil
 	if !r.ok {
+		if s.ctx.Err() == nil {
+			source.Hooks.Forget(s.id)
+		}
 		for _, c := range s.ad.Capabilities {
 			s.degraded[c] = true
 		}

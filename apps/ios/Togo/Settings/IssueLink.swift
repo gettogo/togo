@@ -1,14 +1,16 @@
 import Foundation
 
-/// The address of a prefilled bug report on the project's GitHub page. It carries the app
-/// version, the iOS version, the device family and helper versions, and nothing else.
+/// The address of a prefilled bug report. It carries the app version,
+/// the iOS version, the device family and helper versions.
 enum IssueLink {
-    static let repository = "https://github.com/gettogo/togo"
-    static let maxBody = 6000
+    private static let base = "https://togoapp.dev"
+    static let sourceURL = URL(string: base + "/source")!
+    static let supportURL = URL(string: base + "/support/")!
+    // Bound the complete, encoded URL before it passes through the browser or a proxy.
+    static let maxURLBytes = 2_048
     static let maxField = 32
     static let maxHelpers = 8
 
-    /// The facts go in the issue form's `versions` field; the form ignores a free `body`.
     static func url(app: String, os: String, device: String, helpers: [String]) -> URL {
         let versions = cleanHelpers(helpers)
         let parts = [
@@ -17,9 +19,14 @@ enum IssueLink {
             deviceFamily(device),
             "helper \(versions.isEmpty ? "none" : versions.joined(separator: ", "))",
         ]
-        let text = String(parts.joined(separator: ", ").prefix(maxBody))
-        let address = "\(repository)/issues/new?template=bug.yml&title=&versions=\(encode(text))"
-        return URL(string: address) ?? URL(string: repository)!
+        return prefilledURL(versions: parts.joined(separator: ", "))
+    }
+
+    /// The report form reads the prefilled facts from its `versions` field.
+    static func prefilledURL(versions: String) -> URL {
+        let address = "\(base)/report?template=bug.yml&title=&versions=\(encode(versions))"
+        guard address.utf8.count <= maxURLBytes, let url = URL(string: address) else { return supportURL }
+        return url
     }
 
     /// The family a device reports, so the model never leaves the phone.

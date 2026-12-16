@@ -1,8 +1,7 @@
 import SwiftUI
 import TogoKit
 
-/// Where a person goes to tell the project about a problem: the diagnostics export and a
-/// GitHub issue that already holds the non-personal facts.
+/// Exports diagnostics and opens an issue prefilled with version information.
 struct ReportProblemView: View {
     let settings: AppSettings
     let appVersion: String
@@ -38,6 +37,8 @@ struct ReportProblemPage: View {
     let file: URL?
     let issue: URL
 
+    private var opensIssue: Bool { issue != IssueLink.supportURL }
+
     var body: some View {
         List {
             Section {
@@ -52,10 +53,12 @@ struct ReportProblemPage: View {
                         .frame(minHeight: 44)
                 }
             } header: {
-                Text(settingsText("report.included", "The issue opens with the app version, the iOS version, whether this is an iPhone or an iPad, and the helper versions. It never holds machine names, addresses, user names, folders or session names. You can read and change it before you send it."))
-                    .font(.footnote)
-                    .foregroundStyle(Color.togoMute)
-                    .textCase(nil)
+                if opensIssue {
+                    Text(settingsText("report.included", "The issue opens with the app version, the iOS version, whether this is an iPhone or an iPad, and the helper versions. It never holds machine names, addresses, user names, folders or session names. You can read and change it before you send it."))
+                        .font(.footnote)
+                        .foregroundStyle(Color.togoMute)
+                        .textCase(nil)
+                }
             } footer: {
                 SectionFooter {
                     Text(settingsText("report.export.footer", "The report holds settings and recent connection events, with machines as codes. Togo never sends it."))
@@ -69,13 +72,17 @@ struct ReportProblemPage: View {
                             .font(.footnote.weight(.semibold))
                             .accessibilityHidden(true)
                     } label: {
-                        Text(settingsText("report.open", "Open an issue on GitHub"))
+                        Text(opensIssue
+                            ? settingsText("report.open", "Open an issue")
+                            : settingsText("report.support", "Open Togo support"))
                     }
                 }
                 .frame(minHeight: 44)
             } footer: {
-                SectionFooter {
-                    Text(settingsText("report.attach", "Attach the exported file to the issue if you're comfortable sharing it."))
+                if opensIssue {
+                    SectionFooter {
+                        Text(settingsText("report.attach", "Attach the exported file to the issue if you're comfortable sharing it."))
+                    }
                 }
             }
             .groupedRows()
