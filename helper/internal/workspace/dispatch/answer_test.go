@@ -296,7 +296,7 @@ func TestAnAnswerAfterVersionOneIsRefused(t *testing.T) {
 	r = newAnswerRig(t, "live")
 	if err := r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Feed: "items", Identity: "i1", From: 0, To: 1,
 		Messages: []store.SourceMessage{{Key: "m-q1", Author: "agent", State: "complete", RequestNative: "q1", RunNative: "u1",
-			Item: &harness.Item{ID: "q1", Kind: harness.KindQuestion, At: time.Now(), Question: &harness.QuestionBody{RequestID: "ask1",
+			Item: &harness.Item{ID: "q1", Kind: harness.KindQuestion, At: askedAt, Question: &harness.QuestionBody{RequestID: "ask1",
 				Questions: []harness.Question{{ID: "0", Prompt: "Run the tests?"}}}}}}}); err != nil {
 		t.Fatal(err)
 	}

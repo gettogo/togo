@@ -109,6 +109,13 @@ func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices string)
 		WHERE id = ?`, u.Question, action, choices, u.ResponseMode, u.ExpiresAt, id); err != nil {
 		return err
 	}
+	return tx.requestRenewed(id)
+}
+
+// requestRenewed takes back what was answered to a request before it
+// changed or was asked again: an answer not sent yet is withdrawn, one
+// already sent becomes uncertain and stale, and the request is open again.
+func (tx *wtx) requestRenewed(id string) error {
 	tx.touch(kindRequest, id)
 	queued, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'queued'`, id)
 	if err != nil {
@@ -295,6 +302,9 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 			return err
 		}
 	}
+	if err := tx.askedAgain(id, request, item); err != nil {
+		return err
+	}
 	n, err := tx.exec(`UPDATE message SET body = ?, item = ?, request = ?, run = ?,
 		state = CASE WHEN command <> '' THEN state ELSE ? END, rev = rev + 1
 		WHERE id = ? AND (body <> ? OR item <> ? OR request <> ? OR run <> ? OR (command = '' AND state <> ?))`,
@@ -367,4 +377,31 @@ func (tx *wtx) moveRequest(r Reading, generation, run string, u RequestUpdate) (
 	// The question itself may have changed in the same update.
 	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Question: u.Question,
 		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, State: "open"})
+}
+
+// askedAgain gives a request a new revision when its message's item says
+// it was asked at another time than before: the same question asked again
+// under the same id, as Codex numbers its requests afresh in a new
+// app-server, is another ask, and an answer to the earlier one must not
+// count for it.
+func (tx *wtx) askedAgain(message, request, item string) error {
+	if request == "" || item == "" {
+		return nil
+	}
+	var was, now string
+	if err := tx.row(`SELECT COALESCE(json_extract(item, '$.at'), ''), COALESCE(json_extract(?, '$.at'), '') FROM message
+		WHERE id = ? AND request = ? AND item <> ''`, item, message, request).Scan(&was, &now); err != nil {
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		return err
+	}
+	if was == "" || now == "" || was == now {
+		return nil
+	}
+	n, err := tx.exec(`UPDATE request SET rev = rev + 1 WHERE id = ? AND state IN `+pendingRequest, request)
+	if err != nil || n == 0 {
+		return err
+	}
+	return tx.requestRenewed(request)
 }
