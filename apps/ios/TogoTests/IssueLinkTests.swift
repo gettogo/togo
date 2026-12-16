@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TogoKit
 @testable import Togo
 
 struct IssueLinkTests {
@@ -18,46 +19,59 @@ struct IssueLinkTests {
             helpers: ["0.3.0", "mac-mini/0.2.4", "jamie@100.101.5.7", "/Users/jamie/client-portal", "Studio Secret", "0.3.0 fix the login bug"]
         )
         let text = url.absoluteString
-        let body = try #require(query(url, "versions"))
+        let versions = try #require(query(url, "versions"))
         for secret in secrets {
             #expect(!text.contains(secret), "url holds \(secret)")
-            #expect(!body.contains(secret), "body holds \(secret)")
+            #expect(!versions.contains(secret), "versions holds \(secret)")
         }
         #expect(!text.contains("/Users"))
-        #expect(body.contains("App 1.0 (42)"))
-        #expect(body.contains("27.2"))
-        #expect(body.contains("0.3.0"))
+        #expect(versions.contains("App 1.0 (42)"))
+        #expect(versions.contains("27.2"))
+        #expect(versions.contains("0.3.0"))
     }
 
-    @Test func urlIsTheIssueFormOnTheRepository() throws {
-        let url = IssueLink.url(app: "1.0", os: "27.2", device: "iPhone", helpers: [])
-        let parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-        #expect(parts.scheme == "https")
-        #expect(parts.host == "github.com")
-        #expect(parts.path == "/gettogo/togo/issues/new")
-        #expect(query(url, "template") == "bug.yml")
-        #expect(query(url, "title") == "")
-        #expect(url.absoluteString.hasPrefix("https://github.com/gettogo/togo/issues/new?template=bug.yml&title=&versions="))
+    @MainActor @Test func appLinksUseTheTogoSite() {
+        let issue = IssueLink.url(app: "1.0", os: "27.2", device: "iPhone", helpers: [])
+        #expect(issue.absoluteString == "https://togoapp.dev/report?template=bug.yml&title=&versions=App%201.0%2C%20iOS%2027.2%2C%20iPhone%2C%20helper%20none")
+        #expect(AboutView.sourceURL.absoluteString == "https://togoapp.dev/source")
+        #expect(IssueLink.supportURL.absoluteString == "https://togoapp.dev/support/")
+        #expect(HelperProbe.installDocsURL.absoluteString == "https://togoapp.dev/docs/install-helper/")
+        for url in [issue, AboutView.sourceURL, IssueLink.supportURL, HelperProbe.installDocsURL] {
+            #expect(!url.absoluteString.contains("github.com"))
+            #expect(!url.absoluteString.contains("gitlab.com"))
+        }
     }
 
-    @Test func bodyIsPercentEncoded() throws {
-        let url = IssueLink.url(app: "1.0", os: "27.2", device: "iPhone", helpers: ["0.3.0"])
-        let tail = try #require(url.absoluteString.components(separatedBy: "&versions=").last)
-        #expect(!tail.contains(" "))
-        #expect(!tail.contains("&"))
-        #expect(!tail.contains("#"))
-        #expect(!tail.contains("+"))
-        #expect(tail.contains("%2C%20"))
+    @Test func versionsRoundTripPercentEncoding() throws {
+        let description = "App 1.0 (42), iOS 27.2, iPhone, helper 0.3.0\n50% + & # ? = / café"
+        let url = IssueLink.prefilledURL(versions: description)
+        let queryString = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
+        #expect(queryString.contains("%0A50%25%20%2B%20%26%20%23%20%3F%20%3D%20%2F%20caf%C3%A9"))
+        #expect(query(url, "versions") == description)
     }
 
-    @Test func bodyCapped() throws {
-        let long = String(repeating: "9", count: 5000)
+    @Test func urlAtTheByteLimitOpensTheIssue() {
+        let overhead = IssueLink.prefilledURL(versions: "").absoluteString.utf8.count
+        let description = String(repeating: "9", count: IssueLink.maxURLBytes - overhead)
+        let url = IssueLink.prefilledURL(versions: description)
+        #expect(url.absoluteString.utf8.count == IssueLink.maxURLBytes)
+        #expect(query(url, "versions") == description)
+    }
+
+    @Test func oversizedEncodedURLUsesSupport() {
+        let description = String(repeating: "+", count: 800)
+        #expect(description.utf8.count < IssueLink.maxURLBytes)
+        #expect(IssueLink.prefilledURL(versions: description).absoluteString == "https://togoapp.dev/support/")
+    }
+
+    @Test func longVersionInputsFitInTheIssue() throws {
+        let long = String(repeating: "9", count: 5_000)
         let url = IssueLink.url(
             app: long, os: long, device: "iPad", helpers: Array(repeating: long, count: 500)
         )
-        let body = try #require(query(url, "versions"))
-        #expect(body.count <= 6000)
-        #expect(body.contains("iPad"))
+        let versions = try #require(query(url, "versions"))
+        #expect(versions.contains("iPad"))
+        #expect(url.absoluteString.utf8.count < IssueLink.maxURLBytes)
     }
 
     @Test func helperVersionsAreCleanedAndLimited() throws {
@@ -69,17 +83,17 @@ struct IssueLinkTests {
 
     @Test func deviceFamilyOnly() throws {
         for (given, shown) in [("iPhone", "iPhone"), ("iPad", "iPad"), ("iPhone19,4", "iPhone"), ("iPad16,5", "iPad"), ("Jamie's iPhone", "Unknown")] {
-            let body = try #require(query(IssueLink.url(app: "1.0", os: "27.2", device: given, helpers: []), "versions"))
-            #expect(body.contains(", \(shown), "), "\(given)")
-            #expect(!body.contains("19,4"))
-            #expect(!body.contains("Jamie"))
+            let versions = try #require(query(IssueLink.url(app: "1.0", os: "27.2", device: given, helpers: []), "versions"))
+            #expect(versions.contains(", \(shown), "), "\(given)")
+            #expect(!versions.contains("19,4"))
+            #expect(!versions.contains("Jamie"))
         }
     }
 
     @Test func personalTextInAppOrOSBecomesUnknown() throws {
         let url = IssueLink.url(app: "Jamie's build", os: "mac-mini", device: "iPhone", helpers: [])
-        let body = try #require(query(url, "versions"))
-        #expect(body == "App unknown, iOS unknown, iPhone, helper none")
+        let versions = try #require(query(url, "versions"))
+        #expect(versions == "App unknown, iOS unknown, iPhone, helper none")
     }
 
     @Test func familyFollowsTheInterfaceIdiom() {

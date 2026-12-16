@@ -84,7 +84,7 @@ private struct AcknowledgmentTextView: View {
                 if item.modified {
                     Text(settingsText(
                         "settings.ack.modified.notice",
-                        "Togo ships a modified copy of \(item.name). Each changed source file starts with a line describing the change. The modified source is at github.com/gettogo/togo."
+                        "Togo ships a modified copy of \(item.name). Each changed source file starts with a line describing the change. The modified source is at togoapp.dev/source."
                     ))
                     .font(.body.weight(.semibold))
                 }
