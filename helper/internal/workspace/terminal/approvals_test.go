@@ -28,7 +28,10 @@ type approvalRun struct {
 	// failing makes every read of what the session waits on fail; pid is
 	// the agent's process, kept across a helper restart.
 	failing atomic.Bool
-	pid     int
+	// blind makes only the engine's reads fail; the approval store still
+	// answers.
+	blind atomic.Bool
+	pid   int
 	// grace is the Terminal's CloseGrace; zero keeps its default.
 	grace time.Duration
 	// ids are the store's ids of the requests open at the last check.
@@ -81,7 +84,7 @@ func (a *approvalRun) watch() {
 		}
 		return nil, false
 	}, Waiting: func(session string) (engine.Waiting, bool) {
-		if r := a.cur.Load(); r != nil && !a.failing.Load() {
+		if r := a.cur.Load(); r != nil && !a.failing.Load() && !a.blind.Load() {
 			return r.Engine.Waiting(session)
 		}
 		return engine.Waiting{}, false

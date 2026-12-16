@@ -25,7 +25,13 @@ func (s *sess) publishLocked(items []harness.Item, ops []harness.Op) {
 	s.fromAgent, s.fromApprovals, s.fromNotice = false, false, false
 	var ready []harness.Item
 	now := s.e.cfg.Now()
-	mark := s.batchMark()
+	// Version 1 lets recent history jump to the terminal. A restore
+	// publishes many batches under one lock, all at the same pane position
+	// as far as the reader knows. Older history never calls the marker.
+	mark := s.restoreMark
+	if !s.restoring || mark == nil {
+		mark = s.batchMark()
+	}
 	ops = s.keepEndedRowsLocked(ops)
 	if !s.restoring {
 		// What an agent started by the session's agent does right now, not

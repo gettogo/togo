@@ -38,7 +38,11 @@ func (s *sess) restoreLocked(ctx context.Context, mapper string, rec harness.Rec
 	// for this lock, so they still receive only the completed snapshot.
 	s.notifyLocked(harness.Notification{Kind: harness.NoteReset, Reason: "history"})
 	s.restoring = true
-	defer func() { s.restoring = false }()
+	s.restoreMark = s.batchMark()
+	defer func() {
+		s.restoreMark = nil
+		s.restoring = false
+	}()
 	for i := 0; i < len(rec.Replay); i++ {
 		if ctx.Err() != nil {
 			return from

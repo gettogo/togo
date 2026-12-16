@@ -30,4 +30,13 @@ func TestConversationByNative(t *testing.T) {
 	if _, err := s.ConversationByNative(ctx, "codex", "n2", "s1"); err != ErrNotFound {
 		t.Fatalf("another agent's name: %v", err)
 	}
+	if _, err := s.UnnamedShown(ctx, "s1"); err != ErrNotFound {
+		t.Fatalf("no unnamed one yet: %v", err)
+	}
+	add("unnamed-gone", "s1", "offline", "")
+	add("unnamed", "s1", "online", "")
+	add("unnamed-other", "s2", "online", "")
+	if id, err := s.UnnamedShown(ctx, "s1"); err != nil || id != "unnamed" {
+		t.Fatalf("the unnamed one shown: %q %v", id, err)
+	}
 }

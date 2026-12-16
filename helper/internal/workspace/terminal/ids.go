@@ -57,11 +57,18 @@ func generation(session string, inc Incarnation) string {
 
 // convID is the conversation a session's chat is recorded in. One the
 // agent has not named yet is recorded at once and keeps its id when it
-// takes its name. A named one is found again by its name: this session's
-// own, else one no live agent serves, as the store would merge it into.
+// takes its name; a name already taken then merges it in the store. A
+// named one is found again by its name: this session's own, else one no
+// live agent serves, as the store would merge it into. The session's
+// first conversation is known to have taken a name once this process saw
+// it named or found it by its name, so a new unnamed chat after that is
+// not given its id. Right after a restart an unnamed chat goes on in the
+// unnamed conversation the session showed last, else in the first one:
+// often its name has only not been read yet.
 func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, native string, gen uint64) string {
 	cur := t.convs[s.current]
 	same := cur != nil && s.gen == gen
+	base := ConversationID(host, s.id, "")
 	switch {
 	case native == "" && same && cur.native == "":
 		return cur.id
@@ -70,26 +77,48 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		// named yet gets an id of its own.
 		return derive("tc-", host, s.id, "unnamed", t.feed, strconv.FormatUint(gen, 10))
 	case native == "":
-		return ConversationID(host, s.id, "")
+		// Nothing of the session placed yet in this process: an unnamed
+		// chat goes on where the last one recorded the chat it showed.
+		if rd, ok := t.store().(interface {
+			UnnamedShown(ctx context.Context, session string) (string, error)
+		}); ok && cur == nil {
+			if id, err := rd.UnnamedShown(ctx, s.id); err == nil {
+				return id
+			}
+		}
+		return base
 	case cur != nil && cur.native == native:
+		return cur.id
+	case same && cur.native == "":
+		// The chat names the conversation it showed: same id, now named.
+		// The store merges it into an older one of the name, open requests
+		// and their ids included, and the writer follows (followMerge).
+		cur.native, cur.dirty = native, true
+		s.names[native] = cur.id
+		if cur.id == base {
+			s.namedFirst = true
+		}
 		return cur.id
 	case s.names[native] != "":
 		return s.names[native]
 	}
+	// A conversation of the name this process holds and no agent serves
+	// now, such as one whose agent just ended in another terminal, is
+	// taken up here; the store may not have that end written yet.
+	for _, c := range t.convs {
+		if c.native == native && c.session != s.id && c.agent == t.agentOf(s) && c.availability != "online" {
+			s.names[native] = c.id
+			return c.id
+		}
+	}
 	if rd, ok := t.store().(byNative); ok {
 		if id, err := rd.ConversationByNative(ctx, t.agentOf(s), native, s.id); err == nil {
 			s.names[native] = id
+			if id == base {
+				s.namedFirst = true
+			}
 			return id
 		}
-	}
-	if same && cur.native == "" {
-		// The chat names the conversation it showed: same id, now named.
-		cur.native, cur.dirty = native, true
-		s.names[native] = cur.id
-		if cur.id == ConversationID(host, s.id, "") {
-			s.namedFirst = true
-		}
-		return cur.id
 	}
 	return ConversationID(host, s.id, native)
 }
@@ -131,18 +160,31 @@ func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
 	}
 	old := c.id
 	if into := t.convs[id]; into != nil {
-		// The older one is held here too: it takes what was not written.
-		for _, k := range c.order {
-			if m, ok := c.pending[k]; ok {
-				into.putMessage(m, t.opt.MaxPending, t.opt.Logf)
+		// The older one is held here too. The chat now going on is the
+		// one just named: it goes on under the older id with what it
+		// knows (its requests, runs and process), and takes from the
+		// older one what that has not written yet.
+		for _, k := range into.order {
+			if m, ok := into.pending[k]; ok {
+				if _, mine := c.pending[k]; !mine {
+					c.putMessage(m, t.opt.MaxPending, t.opt.Logf)
+				}
 			}
 		}
-		into.availability, into.dirty = c.availability, true
-		c = into
-	} else {
-		c.id = id
-		t.convs[id] = c
+		for n, e := range into.reqs {
+			if c.reqs[n] == nil {
+				c.reqs[n] = e
+			}
+		}
+		for n, e := range into.runs {
+			if c.runs[n] == nil {
+				c.runs[n] = e
+			}
+		}
+		c.dirty = true
 	}
+	c.id = id
+	t.convs[id] = c
 	delete(t.convs, old)
 	if s := t.sessions[c.session]; s != nil {
 		if s.current == old {

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"reflect"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -28,7 +29,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	}
 	if !s.recovered {
 		t.mu.Lock()
-		rd, ok := t.st.(reader)
+		rd, ok := t.st.(openReader)
 		t.mu.Unlock()
 		if ok && !t.recoverOpen(ctx, rd, s) {
 			s.dirty = true
@@ -55,6 +56,22 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		return
 	}
 	s.unknown = !known
+	if known {
+		// The engine says which approvals are the same prompt as a
+		// question it holds; that stays true while it cannot be read.
+		s.linked = map[string]bool{}
+		for _, id := range w.Linked {
+			s.linked[id] = true
+		}
+	}
+	// What is open in its own right: every approval the approval store
+	// holds, except one that is a question's.
+	var own []wire.Approval
+	for _, a := range pending {
+		if !s.linked[a.RequestID] {
+			own = append(own, a)
+		}
+	}
 	if !s.ended {
 		// A set read while the agent was replaced belongs to no one.
 		t.reidentify(ctx, s)
@@ -73,27 +90,24 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		// Named, and nothing published in this process yet: a request
 		// appears at once all the same, where the batches will go.
 		t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation)
-	case s.current == "":
-		if !known && len(pending) == 0 {
-			return
-		}
+	case s.current == "" && (known || len(own) > 0):
 		// A live request appears at once, before the agent names its
 		// conversation or when the engine does not serve the session, in
 		// the session's own conversation.
 		t.moveTo(ctx, host, s, "", false, w.Generation)
 	}
+	// With nothing live and no conversation shown yet, c is nil and only
+	// closing is left to do: what an earlier process left open is closed
+	// all the same once a source that knows says it is gone.
 	c := t.convs[s.current]
 	now := time.Now()
-	live, linked := map[string]bool{}, map[string]bool{}
-	for _, id := range w.Linked {
-		linked[id] = true
-	}
+	live := map[string]bool{}
 	for _, q := range w.Requests {
 		live[q.ID] = true
 		t.keepOpen(c, s, q)
 	}
-	for _, a := range pending {
-		if live[a.RequestID] || linked[a.RequestID] {
+	for _, a := range own {
+		if live[a.RequestID] {
 			continue
 		}
 		a := a
@@ -166,7 +180,7 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 	}
 	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
 	r.move = move
-	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) {
+	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) && c.unanswerable[q.ID] == r.unanswerable {
 		return
 	}
 	run := c.setRequest(r, it, t.opt.Logf)
@@ -175,8 +189,11 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 	c.putMessage(m, t.opt.MaxPending, t.opt.Logf)
 }
 
+// sameRequest reports whether a live request asks what the record holds:
+// a renewal may keep the number of choices and change what they are.
 func sameRequest(a, b store.RequestUpdate, run string) bool {
-	return a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && len(a.Choices) == len(b.Choices)
+	return a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
+		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
 }
 
 // closeRequest closes a request this process knows, with state, and the
@@ -189,11 +206,6 @@ func (c *conv) closeRequest(id, state string) {
 	closed := e.open
 	closed.State = state
 	e.updates, e.closed, e.dirty = []store.RequestUpdate{e.open, closed}, true, true
-	if e.alt != "" {
-		other := closed
-		other.RunNative = e.alt
-		e.updates = append(e.updates, other)
-	}
 	if r := c.runs[e.open.RunNative]; r != nil && r.madeUp && r.u.EndedAt.IsZero() && !c.openOn(e.open.RunNative, "") {
 		r.u.Phase, r.u.EndedAt, r.dirty = "stopped", r.u.StartedAt, true
 	}

@@ -29,6 +29,9 @@ type sessionState struct {
 	// dirty: something may have changed what the session waits on;
 	// unknown: the last read could not tell.
 	dirty, unknown bool
+	// linked are the approvals that are the same prompt as a question, as
+	// the engine last said or the store recorded.
+	linked map[string]bool
 	// restoring: the engine was reading the session's past again;
 	// recovered: the requests the last helper left open were read back.
 	restoring, recovered bool
@@ -276,6 +279,22 @@ func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, nat
 		c = newConv(id, s.id, native, t.feed)
 		t.convs[id] = c
 	}
+	if c.session != s.id {
+		// The agent's conversation was taken up in another terminal: it
+		// belongs to this session now, and the one it left shows nothing
+		// until its own agent publishes again.
+		if prev := t.sessions[c.session]; prev != nil {
+			if prev.current == id {
+				prev.current = ""
+			}
+			for n, v := range prev.names {
+				if v == id {
+					delete(prev.names, n)
+				}
+			}
+		}
+		c.session = s.id
+	}
 	c.named, c.dirty = named, true
 	if native != "" {
 		c.native = native
@@ -342,7 +361,9 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	}
 	want := "online"
 	if s.ended {
+		// Nothing the ended agent asked can be answered any more.
 		want = "ended"
+		c.closeOpen()
 	}
 	if c.availability != want {
 		c.availability, c.dirty = want, true

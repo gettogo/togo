@@ -124,10 +124,17 @@ func (Redactor) JSON(raw json.RawMessage) json.RawMessage { return JSON(raw) }
 // Tokens replaces key and token shapes (sk-..., ghp_..., JWTs, PEM keys)
 // inside s, and nothing else.
 func Tokens(s string) string {
-	for _, re := range valuePatterns {
-		s = re.ReplaceAllString(s, Marker)
+	t := text{s: s}
+	t.tokens()
+	return t.s
+}
+
+func (t *text) tokens() {
+	for i, re := range valuePatterns {
+		if t.may(tokenNeeds[i]) {
+			t.set(re.ReplaceAllString(t.s, Marker))
+		}
 	}
-	return s
 }
 
 // String replaces every key or token shape inside s.
@@ -135,22 +142,42 @@ func String(s string) string {
 	if s == "" {
 		return s
 	}
-	s = Tokens(s)
-	s = bearerValue.ReplaceAllString(s, "$1 "+Marker)
-	s = queryParam.ReplaceAllString(s, "$1"+Marker)
-	s = envAssign.ReplaceAllStringFunc(s, hideEnv)
-	s = flagValue.ReplaceAllString(s, "$1"+Marker)
-	s = urlCreds.ReplaceAllString(s, "$1"+Marker+"@")
-	s = headerLine.ReplaceAllStringFunc(s, func(m string) string {
-		g := headerLine.FindStringSubmatch(m)
-		if strings.Contains(g[2], Marker) && !strings.EqualFold(strings.TrimSpace(strings.TrimRight(g[1], ": \t")), "cookie") {
-			return m // a bearer value already hidden keeps its scheme word
-		}
-		return g[1] + Marker
-	})
-	s = replaceKV(quotedKV, s, 1)
-	s = replaceKV(spacedKV, s, 1)
-	return replaceKV(yamlKV, s, 6)
+	t := text{s: s}
+	t.tokens()
+	if t.may(bearerNeeds) {
+		t.set(bearerValue.ReplaceAllString(t.s, "$1 "+Marker))
+	}
+	if t.may(queryNeeds) {
+		t.set(queryParam.ReplaceAllString(t.s, "$1"+Marker))
+	}
+	if t.may(envNeeds) {
+		t.set(envAssign.ReplaceAllStringFunc(t.s, hideEnv))
+	}
+	if t.may(flagNeeds) {
+		t.set(flagValue.ReplaceAllString(t.s, "$1"+Marker))
+	}
+	if t.may(urlNeeds) {
+		t.set(urlCreds.ReplaceAllString(t.s, "$1"+Marker+"@"))
+	}
+	if t.may(headerNeeds) {
+		t.set(headerLine.ReplaceAllStringFunc(t.s, func(m string) string {
+			g := headerLine.FindStringSubmatch(m)
+			if strings.Contains(g[2], Marker) && !strings.EqualFold(strings.TrimSpace(strings.TrimRight(g[1], ": \t")), "cookie") {
+				return m // a bearer value already hidden keeps its scheme word
+			}
+			return g[1] + Marker
+		}))
+	}
+	if t.may(quotedNeeds) {
+		t.set(replaceKV(quotedKV, t.s, 1))
+	}
+	if t.may(spacedNeeds) {
+		t.set(replaceKV(spacedKV, t.s, 1))
+	}
+	if t.may(yamlNeeds) {
+		t.set(replaceKV(yamlKV, t.s, 6))
+	}
+	return t.s
 }
 
 // replaceKV hides the value group of re unless it is already hidden, a

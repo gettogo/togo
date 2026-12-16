@@ -40,7 +40,8 @@ func piApprovals(t *testing.T) (*approvalRun, *sessiongen.Layout) {
 }
 
 // Two hundred short sequences of turn ends, /new, approvals opened and
-// answered, failed reads, relaunches in place and helper restarts: after each step
+// answered, failed reads of both sources or of the engine alone,
+// relaunches in place and helper restarts: after each step
 // the record's open requests are what the session waits on.
 func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 	const rigs, steps = 4, 4
@@ -79,7 +80,7 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 				rng := rand.New(rand.NewSource(int64(n*sequences + seq)))
 				for step := 0; step < steps; step++ {
 					var name string
-					switch rng.Intn(9) {
+					switch rng.Intn(10) {
 					case 0, 1:
 						// It expires on its own after two seconds, so one a
 						// restart cut off from its answer ends too.
@@ -130,6 +131,13 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 						hub("running")
 					case 7:
 						name = "tick"
+						hub("running")
+					case 9:
+						name = "the engine cannot be read"
+						a.blind.Store(true)
+						hub("running")
+						time.Sleep(60 * time.Millisecond)
+						a.blind.Store(false)
 						hub("running")
 					case 8:
 						// A restart costs seconds: one sequence of each rig has one;
