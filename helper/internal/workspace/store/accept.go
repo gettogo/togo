@@ -11,6 +11,7 @@ import (
 
 // command is one receipt row while it is being written.
 type command struct {
+	effect                                                           string
 	ID, Principal, Op, Intent, State, Reason, CurrentRev             string
 	Conversation, Generation, Run, Request, Message, Draft, Replaces string
 	Resolution, ResolutionCommand                                    string
@@ -40,17 +41,23 @@ func (tx *wtx) refuse(c *command, reason, currentRev string) error {
 // checked, applied or refused in one transaction with its receipt and event.
 // The caller authenticates and scopes the principal first.
 func (s *Store) Accept(ctx context.Context, principal, commandID string, in Intent) (workspace.Receipt, error) {
+	r, _, err := s.admit(ctx, principal, commandID, in, nil)
+	return r, err
+}
+
+func (s *Store) admit(ctx context.Context, principal, commandID string, in Intent, gate *Admission) (workspace.Receipt, Work, error) {
 	if commandID == "" || principal == "" || in == nil {
-		return workspace.Receipt{}, invalid("a command needs an ID, a principal and an intent")
+		return workspace.Receipt{}, Work{}, invalid("a command needs an ID, a principal and an intent")
 	}
 	if err := in.check(); err != nil {
-		return workspace.Receipt{}, err
+		return workspace.Receipt{}, Work{}, err
 	}
 	hash, err := intentHash(principal, in)
 	if err != nil {
-		return workspace.Receipt{}, invalid("intent")
+		return workspace.Receipt{}, Work{}, invalid("intent")
 	}
 	var receipt workspace.Receipt
+	var work Work
 	err = s.write(ctx, func(tx *wtx) error {
 		var stored string
 		err := tx.row(`SELECT intent FROM command WHERE id = ?`, commandID).Scan(&stored)
@@ -63,31 +70,56 @@ func (s *Store) Accept(ctx context.Context, principal, commandID string, in Inte
 			return err
 		default:
 			c := &command{ID: commandID, Principal: principal, Op: in.op(), Intent: hash, State: stateAccepted}
-			if err := s.apply(tx, c, in); err != nil {
+			if err := s.apply(tx, c, in, gate); err != nil {
 				return err
+			}
+			if gate != nil && c.effect != "" {
+				e, err := tx.effect(c.effect)
+				if err != nil {
+					return err
+				}
+				work, err = e.work()
+				if err == nil && e.Kind == kindStop {
+					err = tx.row(`SELECT native FROM run WHERE id=?`, e.Run).Scan(&work.RunNative)
+				}
+				if err != nil {
+					return err
+				}
 			}
 			step("accept.written")
 		}
 		receipt, err = loadReceipt(tx.Tx, tx.ctx, commandID)
 		return err
 	})
-	return receipt, err
+	if err != nil {
+		return workspace.Receipt{}, Work{}, err
+	}
+	return receipt, work, nil
 }
 
-func (s *Store) apply(tx *wtx, c *command, in Intent) error {
+func (s *Store) apply(tx *wtx, c *command, in Intent, gate *Admission) error {
+	if stop, ok := in.(Stop); ok {
+		return s.stop(tx, c, stop, gate)
+	}
+	if gate != nil && gate.Refuse != "" {
+		if gate.ConversationID != "" {
+			if ok, err := tx.conversationFor(c, gate.ConversationID, gate.Generation); !ok {
+				return err
+			}
+		}
+		return tx.refuse(c, gate.Refuse, "")
+	}
 	switch in := in.(type) {
 	case Start:
 		return s.startConversation(tx, c, in)
 	case DraftPut:
 		return s.draftPut(tx, c, in)
 	case Send:
-		return s.send(tx, c, in)
+		return s.send(tx, c, in, gate)
 	case Answer:
 		return s.answer(tx, c, in)
 	case Resolve:
-		return s.resolve(tx, c, in)
-	case Stop:
-		return s.stop(tx, c, in)
+		return s.resolve(tx, c, in, gate)
 	case Advance:
 		return s.advance(tx, c, in)
 	}
@@ -126,9 +158,10 @@ func (tx *wtx) newEffect(c *command, kind, mode, run, request string, p payload)
 	if err := tx.row(`SELECT COALESCE(MAX(seq), 0) + 1 FROM effect`).Scan(&seq); err != nil {
 		return err
 	}
+	c.effect = tx.s.opts.NewID()
 	_, err = tx.exec(`INSERT INTO effect(id, command, conversation, generation, run, request, kind, mode, payload,
 		state, seq, rev) VALUES(?,?,?,?,?,?,?,?,?,'queued',?,1)`,
-		tx.s.opts.NewID(), c.ID, c.Conversation, c.Generation, run, request, kind, mode, string(b), seq)
+		c.effect, c.ID, c.Conversation, c.Generation, run, request, kind, mode, string(b), seq)
 	return err
 }
 
@@ -174,7 +207,7 @@ func (s *Store) draftPut(tx *wtx, c *command, in DraftPut) error {
 // send freezes the text it will type. With a draft revision it sends that
 // revision's text and nothing else; a newer draft refuses the send and is
 // kept for the person to look at.
-func (s *Store) send(tx *wtx, c *command, in Send) error {
+func (s *Store) send(tx *wtx, c *command, in Send, gate *Admission) error {
 	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
 		return err
 	}
@@ -196,6 +229,11 @@ func (s *Store) send(tx *wtx, c *command, in Send) error {
 		}
 		p.AttachmentIDs = splitIDs(attachments)
 		c.Draft = in.ConversationID
+	}
+	if gate != nil && gate.CheckPrompt != nil {
+		if reason := gate.CheckPrompt(in.Mode, p.Text, p.AttachmentIDs); reason != "" {
+			return tx.refuse(c, reason, "")
+		}
 	}
 	p.QueueOwner = in.QueueOwner
 	if p.Text == "" && len(p.AttachmentIDs) == 0 {
@@ -273,29 +311,34 @@ func (s *Store) answer(tx *wtx, c *command, in Answer) error {
 	return tx.newEffect(c, kindAnswer, "", r.Run, r.ID, payload{Text: in.Text, RequestNative: r.Native, ChoiceID: in.ChoiceID})
 }
 
-func (s *Store) stop(tx *wtx, c *command, in Stop) error {
+func (s *Store) stop(tx *wtx, c *command, in Stop, gate *Admission) error {
 	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
 		return err
 	}
 	c.Run = in.RunID
-	if refused, err := tx.refuseUnoffered(c, "stop"); refused || err != nil {
-		return err
-	}
-	var rev, ended int64
-	var conversation, active string
-	err := tx.row(`SELECT r.rev, r.ended_at, r.conversation, c.active_run FROM run r JOIN conversation c ON c.id = r.conversation
-		WHERE r.id = ?`, in.RunID).Scan(&rev, &ended, &conversation, &active)
+	var ended int64
+	var conversation, active, native string
+	err := tx.row(`SELECT r.ended_at, r.conversation, c.active_run, r.native FROM run r JOIN conversation c ON c.id = r.conversation
+		WHERE r.id = ?`, in.RunID).Scan(&ended, &conversation, &active, &native)
 	if err == sql.ErrNoRows || (err == nil && conversation != in.ConversationID) {
 		return tx.refuse(c, reasonNotFound, "")
 	}
 	if err != nil {
 		return err
 	}
-	switch {
-	case strconv.FormatInt(rev, 10) != in.RunRev:
-		return tx.refuse(c, reasonConflict, strconv.FormatInt(rev, 10))
-	case ended != 0 || active != in.RunID:
-		return tx.refuse(c, reasonRunEnded, "")
+	// The revision records what the person saw. Running and waiting
+	// are phases of the same run. Only its identity may authorize Stop.
+	if ended != 0 || active != in.RunID || (gate != nil && gate.Refuse == "" && gate.RunNative != "" && native != gate.RunNative) {
+		c.State, c.Reason = stateApplied, reasonRunEnded
+		return tx.insertCommand(c)
+	}
+	if gate != nil && gate.Refuse != "" {
+		return tx.refuse(c, gate.Refuse, "")
+	}
+	if gate == nil || !gate.LiveStop {
+		if refused, err := tx.refuseUnoffered(c, "stop"); refused || err != nil {
+			return err
+		}
 	}
 	if err := tx.insertCommand(c); err != nil {
 		return err

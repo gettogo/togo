@@ -11,7 +11,7 @@ import (
 // "arrived" is kept apart from proof: the original stays uncertain and
 // carries the resolution. "send_again" is a new attempt with the original's
 // frozen input, linked to it.
-func (s *Store) resolve(tx *wtx, c *command, in Resolve) error {
+func (s *Store) resolve(tx *wtx, c *command, in Resolve, gate *Admission) error {
 	if ok, err := tx.conversationFor(c, in.ConversationID, in.Generation); !ok {
 		return err
 	}
@@ -48,6 +48,20 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve) error {
 		c.Run = e.Run
 	}
 	if in.Decision == "send_again" && op == "send" {
+		if gate != nil {
+			if e.Generation != in.Generation {
+				return tx.refuse(c, reasonGeneration, in.Generation)
+			}
+			if gate.CheckPrompt != nil {
+				p, err := decodePayload(e.Payload)
+				if err != nil {
+					return err
+				}
+				if reason := gate.CheckPrompt(e.Mode, p.Text, p.AttachmentIDs); reason != "" {
+					return tx.refuse(c, reason, "")
+				}
+			}
+		}
 		if refused, err := tx.refuseUnoffered(c, promptAction(e.Mode)); refused || err != nil {
 			return err
 		}
@@ -83,9 +97,10 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve) error {
 	if err := tx.setMessageState(message, stateQueued, c.ID); err != nil {
 		return err
 	}
+	c.effect = s.opts.NewID()
 	if _, err := tx.exec(`INSERT INTO effect(id, command, conversation, generation, run, request, kind, mode, payload,
-		state, seq, rev) SELECT ?, ?, conversation, generation, run, request, kind, mode, payload, 'queued',
-		(SELECT COALESCE(MAX(seq), 0) + 1 FROM effect), 1 FROM effect WHERE id = ?`, s.opts.NewID(), c.ID, e.ID); err != nil {
+		state, seq, rev) SELECT ?, ?, conversation, generation, run, request, kind, mode, json_remove(payload, '$.proof', '$.released'), 'queued',
+		(SELECT COALESCE(MAX(seq), 0) + 1 FROM effect), 1 FROM effect WHERE id = ?`, c.effect, c.ID, e.ID); err != nil {
 		return err
 	}
 	return tx.refreshHolds(e.Conversation)

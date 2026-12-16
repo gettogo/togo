@@ -77,6 +77,7 @@ type Server struct {
 
 	mu        sync.Mutex
 	st        *store.Store
+	delivery  Delivery
 	closing   bool
 	streams   map[*jsonrpc.Conn]*stream
 	commands  sync.WaitGroup
@@ -99,7 +100,13 @@ func New(o Options) *Server {
 // Attach serves st from now on. Streams opened on an earlier store answer
 // epoch_changed: their cursors and receipts belong to another history.
 func (s *Server) Attach(st *store.Store) {
+	s.AttachDelivery(st, nil)
+}
+
+// AttachDelivery publishes the store and its command route together.
+func (s *Server) AttachDelivery(st *store.Store, d Delivery) {
 	s.mu.Lock()
+	s.delivery = d
 	s.st = st
 	s.mu.Unlock()
 }

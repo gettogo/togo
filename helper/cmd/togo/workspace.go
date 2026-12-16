@@ -36,7 +36,7 @@ func workspaceDir(home string) string { return filepath.Join(home, "workspace") 
 // openWorkspace opens the store for the daemon. IDs are random so they
 // never repeat across restarts of the same file.
 func openWorkspace(ctx context.Context, home string) (*store.Store, error) {
-	return store.Open(ctx, store.Options{
+	st, err := store.Open(ctx, store.Options{
 		Dir: workspaceDir(home),
 		Now: time.Now,
 		NewID: func() string {
@@ -45,6 +45,16 @@ func openWorkspace(ctx context.Context, home string) (*store.Store, error) {
 			return hex.EncodeToString(b)
 		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	// The daemon holds the lock. Reconcile prior claims before serving
+	// commands, exposing the store or attaching a writer.
+	if _, err = st.Recover(ctx); err != nil {
+		st.Close()
+		return nil, err
+	}
+	return st, nil
 }
 
 // workspaceProblem says in a plain sentence why the store is unavailable.

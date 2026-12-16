@@ -13,12 +13,11 @@ import (
 // commandHook, when set by a test, runs as a command is about to commit.
 var commandHook func()
 
-// command hands one command to the store's writer. Nothing here orders or
-// locks commands: the store commits them one at a time, so a stop or an
-// answer waits only for the transaction in progress, never for a read, a
-// follower or another stream's client. Nothing is delivered to an agent
-// here; a command that needs one is accepted and stays queued, and its
-// receipt says so.
+// Delivery makes the admission decision and returns the committed receipt.
+type Delivery interface {
+	Command(context.Context, string, string, store.Intent) (workspace.Receipt, error)
+}
+
 func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMessage) (any, *jsonrpc.Error) {
 	if reason := checkCommand(params); reason != "" {
 		return nil, invalid(reason)
@@ -59,7 +58,18 @@ func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMe
 	// daemon begins to stop: the client may already count on it.
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitWait)
 	defer cancel()
-	receipt, err := db.Accept(cctx, principal, c.CommandID, in)
+	s.mu.Lock()
+	delivery, current := s.delivery, s.st
+	s.mu.Unlock()
+	if current != db {
+		return nil, conflict(reasonEpochChanged)
+	}
+	var receipt workspace.Receipt
+	if delivery != nil {
+		receipt, err = delivery.Command(cctx, principal, c.CommandID, in)
+	} else {
+		receipt, err = db.Accept(cctx, principal, c.CommandID, in)
+	}
 	if err != nil {
 		return nil, s.storeError("command", err)
 	}

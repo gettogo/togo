@@ -396,7 +396,8 @@ func TestAClientGoneMidCommandLeavesTheDaemonServing(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		raw := b.reply(b.send(wire.MethodWorkspaceRead, workspace.Read{View: "receipt", CommandID: "g2"}))
-		if bytes.Contains(raw, []byte(`"state":"accepted"`)) {
+		// A seeded conversation has no terminal. Even this refusal must commit.
+		if bytes.Contains(raw, []byte(`"state":"refused"`)) && bytes.Contains(raw, []byte("cannot be sent from here yet")) {
 			break
 		}
 		if !bytes.Contains(raw, []byte(`"code":-32001`)) || time.Now().After(deadline) {

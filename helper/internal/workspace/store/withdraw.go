@@ -29,7 +29,7 @@ func (tx *wtx) withdrawOldNow() error {
 	if tx.s.recovered.Load() {
 		return nil
 	}
-	ids, err := tx.effectIDs(`state='queued' AND kind='prompt' AND mode='now'`)
+	ids, err := tx.effectIDs(`state='queued' AND kind IN ('prompt','stop') AND mode='now'`)
 	if err != nil {
 		return err
 	}

@@ -105,7 +105,12 @@ func (l *Lane) observe(r reader) (bool, error) {
 		return true, nil
 	}
 	if prior.State == "applied" || prior.Resolution != "" || prior.State == "withdrawn" {
-		l.forget(r.itemID)
+		// A deliberate retry shares the message id, not the effect.
+		l.mu.Lock()
+		if p := l.items[r.itemID]; p != nil && p.effect == r.work.EffectID {
+			delete(l.items, r.itemID)
+		}
+		l.mu.Unlock()
 		return false, nil
 	}
 	b, changed, ready := l.inspect(ctx, r)
