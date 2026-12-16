@@ -132,3 +132,39 @@ func checkProjectionCut(t *testing.T, s *Store, op, id string, committed bool) {
 		t.Fatalf("%s committed=%v rows=%d, linked=%d, source=%d, receipt=%s", op, committed, count, linked, position, state)
 	}
 }
+
+func TestFirstProjectionPlacesPromptAfterTheTurnItWaitedFor(t *testing.T) {
+	for _, proofFirst := range []bool{false, true} {
+		s, _ := openTest(t)
+		recovered(t, s)
+		seedConversation(t, s, "c1")
+		f := newFeed(s, "c1")
+		claimSent(t, s, f, "k1", "hello")
+		id := must[Receipt](t)(s.ReadReceipt(ctx, "k1")).MessageID
+		m := mappedPrompt(id)
+		m.At = time1
+		prove := func() {
+			f.read(t, 1, Reading{Evidence: []Evidence{{Correlation: "hello", Position: f.pos + 1, MessageKey: m.Key}}})
+		}
+		if proofFirst {
+			prove()
+			m.Item.ID = m.Key
+		}
+		f.read(t, 1, Reading{Messages: []SourceMessage{
+			{Key: "result", Author: "agent", State: "complete", Body: "result"},
+			{Key: "notice", Author: "agent", State: "complete", Body: "notice"}, m,
+		}})
+		if conversationRecord(t, s, "c1").LatestMessageID != id {
+			t.Fatal("latest is not the projected prompt", proofFirst)
+		}
+		if !proofFirst {
+			prove()
+		}
+		f.read(t, 1, Reading{Messages: []SourceMessage{{Key: "reply", Author: "agent", State: "complete", Body: "reply"}}})
+		f.read(t, 1, Reading{Messages: []SourceMessage{m}})
+		page := must[workspace.Page](t)(s.History(ctx, HistoryRequest{ConversationID: "c1", Direction: "after"}))
+		if len(page.Items) != 4 || page.Items[2].(*workspace.Message).ID != id || conversationRecord(t, s, "c1").LatestMessageID != page.Items[3].(*workspace.Message).ID {
+			t.Fatal("prompt out of agent order", proofFirst)
+		}
+	}
+}
