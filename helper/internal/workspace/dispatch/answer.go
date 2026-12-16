@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/api"
 	"github.com/gettogo/togo/helper/internal/approval"
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/panelock"
@@ -15,13 +17,15 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 // An answer goes the way version 1 sends it, through the same functions
 // and under the same answer lock per session, so the two cannot both
 // answer one request. It needs no prompt writer and never waits behind a
-// prompt. In this step it goes only where nothing is typed: a hook that
-// waits for the reply, or a call to the agent's own server.
+// prompt. It goes to a hook that waits for the reply, a call to the
+// agent's own server, or as keys into a dialog on the agent's screen that
+// can be tied to the request the person saw (approval/typed.go).
 
 // Reasons an answer is refused before anything is sent.
 const (
@@ -52,6 +56,7 @@ type Approvals interface {
 	Waiting(requestID string) (wire.Approval, bool)
 	Ended(requestID string) (approval.Ending, bool)
 	AnswerTaken(ctx context.Context, requestID, raw, by string) (bool, error)
+	AnswerTyped(ctx context.Context, t approval.Typed) (approval.TypedEnd, string)
 	ClosePhone(requestID string)
 }
 
@@ -87,9 +92,12 @@ func (s *Service) answerWays() (Approvals, Answerer) {
 // target is a request as the agent and the approval store name it.
 type target struct {
 	session, generation, native, linked, expires string
-	// approval is set for a request the approval store holds itself.
-	approval bool
-	affirms  bool
+	// approval is set for a request the approval store holds itself;
+	// typed for one of those answered with keys in its dialog, which must
+	// still ask what asked records, the revision the person saw.
+	approval, typed bool
+	affirms         bool
+	asked           store.OpenRequest
 }
 
 func (s *Service) answer(ctx context.Context, principal, id string, in store.Answer) (workspace.Receipt, error) {
@@ -125,8 +133,13 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 	if err != nil || w.EffectID == "" {
 		return r, err
 	}
-	finish, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer done()
+	// Recording an outcome gets its own time, counted from when it
+	// starts: typing an answer can take seconds before it.
+	record := func(outcome store.AnswerOutcome, why string) error {
+		finish, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer done()
+		return s.db.RecordAnswer(finish, w.EffectID, outcome, why)
+	}
 	res, err := s.db.Claim(locked, store.ClaimRequest{EffectID: w.EffectID, Correlation: id,
 		Mark: store.Mark{Feed: answerFeed, Identity: t.generation}})
 	if err != nil {
@@ -136,7 +149,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 	}
 	if !res.Claimed {
 		if !res.Withdrawn {
-			err = s.db.RecordAnswer(finish, w.EffectID, store.AnswerNotSent, res.Reason)
+			err = record(store.AnswerNotSent, res.Reason)
 		}
 		return r, err
 	}
@@ -149,7 +162,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		if why == answeredElsewhere {
 			outcome = store.AnswerElsewhere
 		}
-		return r, s.db.RecordAnswer(finish, w.EffectID, outcome, why)
+		return r, record(outcome, why)
 	}
 	outcome, why := send(locked, t, w, apr, eng)
 	if (outcome == store.AnswerAcknowledged || outcome == store.AnswerSent) && t.linked != "" {
@@ -157,7 +170,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		// a late answer there learns that it lost.
 		apr.ClosePhone(t.linked)
 	}
-	return r, s.db.RecordAnswer(finish, w.EffectID, outcome, why)
+	return r, record(outcome, why)
 }
 
 // target finds what the request is in the agent and the approval store,
@@ -195,10 +208,18 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 	}
 	t := target{session: b.SessionID, generation: b.Generation, native: o.Native, linked: o.Linked, expires: o.ExpiresAt}
 	if a, ok := apr.Waiting(o.Native); ok {
-		if a.Source != wire.SourceAsk {
-			return target{}, answerTyped
-		}
 		t.approval = true
+		if a.Source == wire.SourceAsk {
+			return t, ""
+		}
+		if why, _ := terminal.TypedOffer(a); why != "" {
+			return target{}, why
+		}
+		if strconv.FormatInt(o.Rev, 10) != in.RequestRev || !terminal.SameApproval(*o, a) {
+			// What the agent asks now is not what the person saw.
+			return target{}, requestChanged
+		}
+		t.typed, t.asked = true, *o
 		return t, ""
 	}
 	if _, ok := apr.Ended(o.Native); ok {
@@ -223,8 +244,8 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 func stillOpen(ctx context.Context, t target, apr Approvals, eng Answerer) string {
 	if t.approval {
 		if a, ok := apr.Waiting(t.native); ok {
-			if expiresAt(a) != t.expires {
-				// Renewed since the person saw it.
+			if expiresAt(a) != t.expires || (t.typed && !terminal.SameApproval(t.asked, a)) {
+				// Renewed or changed since the person saw it.
 				return requestChanged
 			}
 			return ""
@@ -266,6 +287,9 @@ func expiresAt(a wire.Approval) string {
 
 // send gives the answer the way version 1 does and says what came of it.
 func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answerer) (store.AnswerOutcome, string) {
+	if t.typed {
+		return sendTyped(ctx, t, w, apr)
+	}
 	if t.approval {
 		taken, err := apr.AnswerTaken(ctx, t.native, "option:"+w.ChoiceID, wire.ByPhone)
 		switch {
@@ -303,6 +327,36 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 	}
 	// A server that refused, or a call that timed out: it cannot be told.
 	return store.AnswerAmbiguous, ""
+}
+
+// typedWait bounds a typed answer from its claim: the pane lease, the
+// look, the keys and the wait for the dialog to go.
+const typedWait = 15 * time.Second
+
+// sendTyped types the chosen option into the approval's dialog. Once its
+// claim is committed it is not cut short by the caller going away: keys
+// stopped halfway leave a menu moved and nothing confirmed.
+func sendTyped(ctx context.Context, t target, w store.Work, apr Approvals) (store.AnswerOutcome, string) {
+	n, err := strconv.Atoi(w.ChoiceID)
+	if err != nil {
+		return store.AnswerNotSent, requestChanged
+	}
+	typing, cancel := context.WithTimeout(context.WithoutCancel(ctx), typedWait)
+	defer cancel()
+	end, why := apr.AnswerTyped(typing, approval.Typed{RequestID: t.native, N: n,
+		Asks:  func(a wire.Approval) bool { return terminal.SameApproval(t.asked, a) },
+		Shows: func(p detect.Prompt, screen string) bool { return terminal.ShowsAsked(t.asked, p, screen) }})
+	switch {
+	case end == approval.TypedTaken:
+		// The dialog left the screen after our keys. That proves nothing
+		// about who answered it: the record settles it.
+		return store.AnswerSent, ""
+	case end == approval.TypedDoubt:
+		return store.AnswerAmbiguous, ""
+	case why == approval.TypedElsewhere:
+		return store.AnswerElsewhere, ""
+	}
+	return store.AnswerNotSent, why
 }
 
 func firstQuestion(ctx context.Context, t target, eng Answerer) string {

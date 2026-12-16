@@ -96,28 +96,18 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		open = *prior
 		open.State = "open"
 	case known:
-		open.Question = a.Title
-		if a.Detail != nil && *a.Detail != "" {
-			open.Question += "\n" + *a.Detail
-		}
-		open.Action = approvalAction(a, cwd)
-		for _, o := range a.Options {
-			open.Choices = append(open.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
-		}
-		if a.AllowText {
-			yes := true
-			open.Choices = append(open.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
-		}
-		if a.ExpiresAt != nil {
-			open.ExpiresAt = a.ExpiresAt.UTC().Format(time.RFC3339Nano)
-		}
+		asked := askedBy(a, cwd)
+		open.Question, open.Action, open.Choices, open.ExpiresAt = asked.Question, asked.Action, asked.Choices, asked.ExpiresAt
 		switch {
 		case a.Answerable != nil && !*a.Answerable:
 			r.unanswerable = "the terminal does not take an answer from here yet"
 		case a.Source != wire.SourceAsk:
-			// Answered with keys typed into the agent's dialog, which
-			// only version 1 does yet; nothing waits for a reply.
-			r.unanswerable = "it is answered with keys in the terminal, which the workspace does not type yet"
+			// Answered with keys typed into the agent's dialog.
+			why, lasting := TypedOffer(a)
+			r.unanswerable = why
+			if lasting {
+				open.ResponseMode = terminalOnly
+			}
 		}
 	}
 	if open.Question == "" {
@@ -148,6 +138,27 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		r.updates = append(r.updates, closed)
 	}
 	return r, true
+}
+
+// askedBy is what an approval asks, as its request records it.
+func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
+	var u store.RequestUpdate
+	u.Question = a.Title
+	if a.Detail != nil && *a.Detail != "" {
+		u.Question += "\n" + *a.Detail
+	}
+	u.Action = approvalAction(a, cwd)
+	for _, o := range a.Options {
+		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
+	}
+	if a.AllowText {
+		yes := true
+		u.Choices = append(u.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
+	}
+	if a.ExpiresAt != nil {
+		u.ExpiresAt = a.ExpiresAt.UTC().Format(time.RFC3339Nano)
+	}
+	return u
 }
 
 func approvalAction(a wire.Approval, cwd string) workspace.Action {

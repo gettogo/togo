@@ -108,6 +108,10 @@ func (f *fakeApprovals) AnswerTaken(ctx context.Context, id, raw, by string) (bo
 	return f.taken, f.err
 }
 
+func (f *fakeApprovals) AnswerTyped(context.Context, approval.Typed) (approval.TypedEnd, string) {
+	panic("typed answers are tested against the approval store itself")
+}
+
 func (f *fakeApprovals) ClosePhone(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -365,11 +369,14 @@ func TestARenewalBetweenClaimAndCallSendsNothing(t *testing.T) {
 	}
 }
 
-// An approval answered with keys is not this step's.
-func TestATypedApprovalIsNotAnswered(t *testing.T) {
+// An approval answered with keys, of an agent the workspace does not type
+// for, is refused with the reason the request gives.
+func TestATypedApprovalOfAnotherAgentIsNotAnswered(t *testing.T) {
 	r := newAnswerRig(t, "live")
-	r.apr.waiting["q1"] = wire.Approval{RequestID: "q1", Source: wire.SourceScreen}
-	wantState(t, r.answer(t, "k3", "once"), "refused", answerTyped)
+	a := wire.Approval{RequestID: "q1", Source: wire.SourceScreen, Agent: "codex"}
+	r.apr.waiting["q1"] = a
+	why, _ := terminal.TypedOffer(a)
+	wantState(t, r.answer(t, "k3", "once"), "refused", why)
 }
 
 // A server that affirms the reply makes the answer applied; one that does
