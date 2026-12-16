@@ -224,8 +224,10 @@ func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
 func TestAChatNamedWhileNoHelperRanKeepsItsConversation(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
+		blank      bool
 		pid, convs int
-	}{{"the same process", 4, 1}, {"another process", 5, 2}} {
+	}{{"the same process", false, 4, 1}, {"another process", false, 5, 2},
+		{"the same process, blank first", true, 4, 1}, {"another process, blank first", true, 5, 2}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			l := &live{}
@@ -246,6 +248,9 @@ func TestAChatNamedWhileNoHelperRanKeepsItsConversation(t *testing.T) {
 			r = newRig(t, dir, opt)
 			defer func() { r.close() }()
 			r.session("s1", "pi", "/w", tc.pid)
+			if tc.blank {
+				pub("")
+			}
 			pub("first")
 			st := read(t, r.st)
 			if open := openIn(st); len(asked) != 1 || len(open) != 1 || tc.convs == 1 && open[0] != asked[0] {

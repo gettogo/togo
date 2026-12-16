@@ -85,9 +85,15 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 	case native == "":
 		// Nothing of the session placed yet in this process: an unnamed
 		// chat goes on where the last one recorded the chat it showed.
-		if cur == nil {
-			if id, _ := t.unnamedShown(ctx, s.id); id != "" {
-				return id
+		if cur == nil && !s.left {
+			t.describe(ctx, s)
+			if id, was := t.unnamedShown(ctx, s.id); id != "" {
+				if !s.inc.Known() || was == generation(s.id, s.inc) || was == generation(s.id, Incarnation{}) {
+					return id
+				}
+				// Recorded from another process: this is another chat.
+				s.namedFirst = true
+				return derive("tc-", host, s.id, "unnamed", t.feed, strconv.FormatUint(gen, 10))
 			}
 		}
 		if t.baseNamed(ctx, base) || t.namedShown(ctx, s) {
