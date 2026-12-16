@@ -47,6 +47,7 @@ type journal2 struct {
 	parent   map[string]string
 	busy     map[string]int64  // session -> when its running execution started
 	step     map[string]string // session -> the running execution's last step
+	forms    map[string]string // open form id -> its session
 	asks     map[string]string // permission or form id -> its session
 	shells   map[string]map[string]any
 	shellIDs []string
@@ -63,7 +64,7 @@ type event2 struct {
 func str(m map[string]any, k string) string { v, _ := m[k].(string); return v }
 
 func (s *APIServer) journal2() journal2 {
-	j := journal2{sessions: map[string]map[string]any{}, parent: map[string]string{}, busy: map[string]int64{},
+	j := journal2{forms: map[string]string{}, sessions: map[string]map[string]any{}, parent: map[string]string{}, busy: map[string]int64{},
 		step: map[string]string{}, asks: map[string]string{}, shells: map[string]map[string]any{}, msgs: map[string][]map[string]any{}}
 	lines, _ := s.read(0)
 	h := history2{j: &j}
@@ -104,7 +105,11 @@ func (s *APIServer) journal2() journal2 {
 		case "form.created":
 			if f, ok := d["form"].(map[string]any); ok {
 				j.asks[str(f, "id")] = str(f, "sessionID")
+				j.forms[str(f, "id")] = str(f, "sessionID")
 			}
+		case "form.cancelled", "form.replied":
+			delete(j.forms, str(d, "id"))
+			delete(j.asks, str(d, "id"))
 		case "shell.created":
 			if in, ok := d["info"].(map[string]any); ok {
 				j.shells[str(in, "id")] = in
@@ -267,6 +272,14 @@ func (s *APIServer) sessionCall2(j journal2, sess, call string, body []byte) (in
 		// events.sse: the running step fails as aborted, the execution is
 		// interrupted. An idle session has nothing to stop.
 		if j.busy[sess] > 0 {
+			// Closing the execution without cancelling its form leaves
+			// a question on screen that no process can answer.
+			for id, owner := range j.forms {
+				if owner == sess {
+					s.Append(map[string]any{"id": evID + "-" + id, "created": now, "type": "form.cancelled",
+						"data": map[string]any{"sessionID": sess, "id": id}})
+				}
+			}
 			s.Append(map[string]any{"id": evID + "a", "created": now, "type": "session.step.failed",
 				"data": map[string]any{"sessionID": sess, "assistantMessageID": j.step[sess], "error": map[string]any{"type": "aborted", "message": "Step interrupted"}}},
 				map[string]any{"id": evID + "b", "created": now, "type": "session.execution.interrupted", "data": map[string]any{"sessionID": sess}})

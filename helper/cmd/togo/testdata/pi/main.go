@@ -37,6 +37,14 @@ func main() {
 	path := filepath.Join(os.Getenv("HOME"), ".pi", "agent", "sessions", "-"+strings.ReplaceAll(cwd, "/", "-")+"--", "legacy.jsonl")
 	if len(os.Args) == 3 {
 		path = os.Args[2]
+		if path == "private-pi" {
+			paths, err := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
+			must(err)
+			if len(paths) != 1 {
+				panic("resume needs one transcript")
+			}
+			path = paths[0]
+		}
 	}
 	must(os.MkdirAll(filepath.Dir(path), 0700))
 	stamp := func() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -76,7 +84,16 @@ func main() {
 	// turns, and "ask" shows a question on the screen and waits there.
 	mode, _ := os.ReadFile(".pi-test")
 	// A fresh Pi has no transcript, even a header, until its first turn.
-	if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) {
+	if len(os.Args) == 3 && os.Args[2] == "private-pi" {
+		// Resume the existing file. Message IDs and parent IDs continue
+		// after the last entry, exactly one header at the beginning.
+		data, err := os.ReadFile(path)
+		must(err)
+		seq = strings.Count(string(data), "\n") - 1
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0600)
+		must(err)
+		enc = json.NewEncoder(f)
+	} else if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) {
 		openTranscript()
 		var fill int
 		for _, word := range strings.Fields(string(mode)) {
@@ -117,6 +134,14 @@ func main() {
 			return
 		}
 		switch ch {
+		case 21: // Ctrl-U clears a draft at the desk.
+			pending = ""
+			screen("")
+		default:
+			if ch >= 32 && ch < 127 {
+				pending += string(ch)
+				screen(pending)
+			}
 		case 27:
 			if waiting {
 				waiting = false

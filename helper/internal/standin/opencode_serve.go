@@ -55,7 +55,9 @@ func runOpenCodeServe(ctx context.Context, args []string, stderr io.Writer) int 
 // A staged host can run several OpenCode sessions under one HOME. Match the
 // terminal to its private server, including when a later server reuses a port.
 func openCodeEndpointHome(home string, port int, password string) string {
-	if port <= 0 {
+	// A daemon test with one agent in a disposable HOME can keep its
+	// database across endpoint replacements, as a real resume does.
+	if port <= 0 || os.Getenv("TOGO_STANDIN_SINGLE_SESSION") == "1" {
 		return home
 	}
 	identity := sha256.Sum256([]byte(password))

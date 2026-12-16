@@ -8,7 +8,7 @@ import (
 )
 
 // term draws the stand-in's screen on an ordinary scrolling terminal: lines
-// are printed and scroll into the history as they would for omp, and the two
+// are printed and scroll into the history as they would for omp, and the
 // footer rows (status bar, input line) are redrawn under them. The cursor
 // rests at the end of the input line between calls.
 type term struct {
@@ -21,12 +21,15 @@ type term struct {
 	footer func(cols int, model, cwd, typed string, busy bool) []string
 	typed  string
 	busy   bool
-	drawn  bool // a footer is on screen, with the cursor on its last row
+	drawn  int // footer height, cursor on its last row
 }
 
-// eraseFooter moves to the start of the status bar and clears from there to
-// the end of the screen.
-const eraseFooter = "\r\x1b[1A\x1b[J"
+func (t *term) eraseFooter() {
+	if t.drawn > 0 {
+		fmt.Fprintf(t.out, "\r\x1b[%dA\x1b[J", t.drawn-1)
+		t.drawn = 0
+	}
+}
 
 func (t *term) cols() int {
 	_, c := t.size()
@@ -43,11 +46,9 @@ func (t *term) draw() {
 		foot = Footer
 	}
 	rows := foot(t.cols(), t.model, t.cwd, t.typed, t.busy)
-	if t.drawn {
-		fmt.Fprint(t.out, eraseFooter)
-	}
-	fmt.Fprint(t.out, rows[0]+"\r\n"+rows[1])
-	t.drawn = true
+	t.eraseFooter()
+	fmt.Fprint(t.out, strings.Join(rows, "\r\n"))
+	t.drawn = len(rows)
 }
 
 // show redraws the footer with the line's text and the working state.
@@ -62,10 +63,7 @@ func (t *term) show(typed string, busy bool) {
 func (t *term) print(lines ...string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.drawn {
-		fmt.Fprint(t.out, eraseFooter)
-		t.drawn = false
-	}
+	t.eraseFooter()
 	var b strings.Builder
 	for _, l := range lines {
 		b.WriteString(strings.ReplaceAll(l, "\n", "\r\n"))

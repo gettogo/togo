@@ -32,19 +32,37 @@ func (t *Terminal) offersOf(c *conv) map[string]store.Offer {
 		d = s.desc
 	}
 	out := map[string]store.Offer{}
-	for name, a := range actions(d, t.bindingOf(c)) {
+	// Bind still sees the full capability set while a writer attaches.
+	// Stop needs no writer, even when prompt delivery is unavailable.
+	require := t.opt.WorkspaceAction != nil || c.agent == "pi" && t.opt.RequirePiWriter
+	writer := t.writer(c)
+	b := t.bindingOf(c)
+	if writer != nil {
+		writer.Busy.Store(b.ActiveRun != "" || len(b.OpenRequests) != 0)
+	}
+	for name, a := range actions(d, b) {
+		switch {
+		case !a.Available:
+		case !t.serves(c, name):
+			a = Action{Reason: "This action is not available in the workspace yet."}
+		case require && (name == "send" || name == "queue") && writer == nil:
+			a = Action{Reason: "The agent is connecting"}
+		case name == "queue" && writer != nil && writer.WaitingForEditor && !writer.Busy.Load():
+			a = Action{Reason: writer.SendBlock}
+		case name == "send" && writer != nil && writer.SendBlock != "":
+			a = Action{Reason: writer.SendBlock}
+		}
 		out[name] = store.Offer{Available: a.Available, Reason: a.Reason}
 	}
-	// Bind must still see the adapter's capabilities while attaching.
-	// Only the published send and queue actions require a live writer.
-	if c.agent == "pi" && t.opt.RequirePiWriter && !t.hasWriter(c) {
-		for _, name := range []string{"send", "queue"} {
-			if out[name].Available {
-				out[name] = store.Offer{Reason: "Pi is connecting"}
-			}
-		}
-	}
 	return out
+}
+
+func (t *Terminal) serves(c *conv, action string) bool {
+	if t.opt.WorkspaceAction == nil {
+		return true
+	}
+	s := t.sessions[c.session]
+	return s != nil && s.desc.Adapter != nil && t.opt.WorkspaceAction(c.agent, s.desc.Adapter.ID, action)
 }
 
 // checkOffers marks the conversation to be written when what it offers
@@ -79,7 +97,13 @@ func (t *Terminal) refreshDescription(ctx context.Context, s *sessionState, vers
 			if err != nil {
 				return
 			}
+			before := s.desc.Adapter
 			s.desc, s.described, s.describedVersion = d, true, version
+			// A version change can add or remove a writer even with
+			// no new messages or change in the advertised actions.
+			if before == nil || d.Adapter == nil || before.ID != d.Adapter.ID {
+				t.announce()
+			}
 			for _, c := range t.convs {
 				if c.session == s.id {
 					t.checkOffers(c)

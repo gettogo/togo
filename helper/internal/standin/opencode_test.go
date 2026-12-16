@@ -290,3 +290,18 @@ func TestOpenCodeResumesASession(t *testing.T) {
 		t.Errorf("%d sessions created, want 1", n)
 	}
 }
+
+func TestOpenCodeHomeBecomesAChat(t *testing.T) {
+	draw := openCodeComposer(true)
+	rows := draw(100, "Stub Local", "/w", "", false)
+	if len(rows) != 5 || !strings.HasPrefix(rows[1], "┃  Ask anything…") || rows[0] != "┃" || rows[2] != "┃" || !strings.HasPrefix(rows[4], "╹▀") {
+		t.Fatal("missing home composer")
+	}
+	if input := draw(100, "Stub Local", "/w", "one\ntwo", false)[1]; input != "┃  one two" {
+		t.Fatal(input)
+	}
+	draw(100, "Stub Local", "/w", "", true)
+	if draw(100, "Stub Local", "/w", "", false)[1] != "┃" || openCodeComposer(false)(100, "Stub Local", "/w", "", false)[1] != "┃" {
+		t.Fatal("a named conversation still shows the home screen")
+	}
+}

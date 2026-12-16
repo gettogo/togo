@@ -174,3 +174,40 @@ func TestPiQueueStop(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestIdleAgentMustDrawItsEditorBeforeOfferingSend(t *testing.T) {
+	for _, agent := range []string{"pi", "opencode"} {
+		t.Run(agent, func(t *testing.T) {
+			var r *rig
+			var editor enginetest.Screen
+			if agent == "pi" {
+				r = newRig(t, false, nil)
+				editor = r.Term.MustCapture("harness/engine/testdata/input/pi-idle.ansi")
+				editor.Input = len(editor.Rows) - 4
+			} else {
+				r = openCodeRig(t, new(cut))
+				editor = openCodeScreen()
+			}
+			r.lane.Handback()
+			r.Term.Show(enginetest.Screen{Rows: []string{"Starting..."}})
+			lane, err := Attach(t.Context(), true, r.Engine, r.db, r.bind, "chat")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lane.Handback()
+			if lane.atAttach != noEditor {
+				t.Fatal("ready before the editor appeared")
+			}
+			r.Term.Show(editor)
+			if why := lane.editorBlock(t.Context()); why != "" {
+				t.Fatal(why)
+			}
+			if err := r.Term.TypeKeys(t.Context(), r.ID, "draft"); err != nil {
+				t.Fatal(err)
+			}
+			if why := lane.editorBlock(t.Context()); why != unsentText {
+				t.Fatal("missing draft warning", why)
+			}
+		})
+	}
+}
