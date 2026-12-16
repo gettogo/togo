@@ -68,9 +68,16 @@ func (e *Engine) heldBecause(s *sess, why string) {
 // checking again that the agent is idle. It reports whether a prompt was
 // typed.
 func (e *Engine) typeNext(s *sess) bool {
+	ctx, live := e.selectTarget(s.ctx, s)
+	if !live {
+		return false
+	}
 	l := typingLock(s.id)
 	l.Lock()
 	defer l.Unlock()
+	if ctx.Err() != nil || !currentTarget(ctx, s.id) {
+		return false
+	}
 	api, viaAPI := e.sendAction(s)
 	if !viaAPI && e.cfg.Typist == nil {
 		return false
@@ -101,9 +108,9 @@ func (e *Engine) typeNext(s *sess) bool {
 	s.mu.Unlock()
 	var err error
 	if viaAPI {
-		err = e.sendAPI(s.ctx, s, api, next.item.ID, u.Text, harness.ImagePaths(u.Images), &confirmClock{})
+		err = e.sendAPI(ctx, s, api, next.item.ID, u.Text, harness.ImagePaths(u.Images), &confirmClock{})
 	} else {
-		err = e.typePrompt(s.ctx, s, u.Text, harness.ImagePaths(u.Images))
+		err = e.typePrompt(ctx, s, u.Text, harness.ImagePaths(u.Images))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

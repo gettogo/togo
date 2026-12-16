@@ -18,6 +18,7 @@ Persist the intent and its command ID before submitting. Authenticate first and 
 - A single answer owns the displayed request revision. Recheck the actual question, choice, scope and deadline at dispatch. Never translate a permission into text.
 - An accepted receipt acknowledges committed intent. Applied requires evidence of the requested effect. An uncertain receipt needs inspection. The decision `arrived` acknowledges the person's observation and leaves agent proof separate. `send_again` is a new attempt linked to the original command with the same frozen input. Require the original live decision and proof of non-consumption or native deduplication for any answer retry.
 - When late proof beats the replacement claim, withdraw the unsent attempt and retain both receipts. Otherwise flag a possible duplicate and reconcile each attempt separately.
+- A conversation the agent had not named yet keeps its id when it is named. If it turns out to be an older conversation resumed that no live agent serves, the newer one is merged into the older in one batch; two live agents on one conversation keep a conversation each: requests keep their ids, queued work, messages and an unsent draft move, and the newer record stays with `supersededBy` and no actions. A command naming it is refused with reason `conversation_merged`; the receipt's `supersededBy` names the conversation to repeat it in, as a new command. A draft typed in both stays in both. Examples 24 and 25.
 
 ## Conflicts
 

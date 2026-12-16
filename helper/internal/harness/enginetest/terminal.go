@@ -335,7 +335,12 @@ func (t *Terminal) typeText(text string) {
 	if t.dialog != nil {
 		return // a paste into a dialog's field; the dialog keeps its screen
 	}
-	t.input += strings.ReplaceAll(text, "\n", " ")
+	// The Pi editor keeps newlines in a bracketed paste.
+	if t.agent == "pi" {
+		t.input += text
+	} else {
+		t.input += strings.ReplaceAll(text, "\n", " ")
+	}
 	t.edited = true
 }
 
@@ -370,7 +375,7 @@ func (t *Terminal) press(key string, literal bool) {
 		return
 	}
 	switch key {
-	case "C-u":
+	case "C-u", "C--":
 		t.input, t.edited = "", true
 	case "BSpace":
 		if t.input != "" {

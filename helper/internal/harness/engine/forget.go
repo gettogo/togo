@@ -26,7 +26,6 @@ func (e *Engine) Forget(id string) {
 	e.retireEndpoint(id)
 	e.dropRelaunch(id)
 	unlock()
-	typing.Delete(id)
 }
 
 // Unload stops serving a session and drops what the engine holds of it in
@@ -37,7 +36,6 @@ func (e *Engine) Unload(id string) {
 	source.FlushFollowed() // what a mapper handed over is on disk for the next start
 	e.convCarry.take(id)
 	e.dropRelaunch(id)
-	typing.Delete(id)
 }
 
 func (e *Engine) unload(id string) *sess {
@@ -46,6 +44,7 @@ func (e *Engine) unload(id string) *sess {
 	s, ok := e.sessions[id]
 	delete(e.sessions, id)
 	delete(e.carried, id)
+	retireTarget(id)
 	e.mu.Unlock()
 	if ok {
 		s.stop()

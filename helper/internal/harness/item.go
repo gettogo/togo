@@ -13,6 +13,7 @@ package harness
 
 import (
 	"encoding/json"
+	"os"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -404,6 +405,9 @@ type Record struct {
 	// for a mapper that serves several files through one feed (a glob).
 	// Empty for other sources. Internal: never sent or logged.
 	File string
+	// FileRead ends at the last JSON line handed to the mapper. On a replay
+	// it applies to the entire batch, only once the batch has been mapped.
+	FileRead FileRead
 	// ReplayAt, when it holds one time per Replay record, is when each
 	// record was first received: a hook payload has no time of its own.
 	ReplayAt []time.Time
@@ -416,4 +420,11 @@ type Record struct {
 // record.
 type ReplayMark struct {
 	Pre, Post json.RawMessage
+}
+
+// FileRead is internal to the reader and mapper. Neither the path nor the
+// file metadata belongs in a delivery claim.
+type FileRead struct {
+	Info   os.FileInfo
+	Offset int64
 }

@@ -1,0 +1,42 @@
+data: {"id": "evt_000000000500e5f6a7b8c9d005", "created": 1795302400200, "type": "session.created", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "title": "togo-evidence", "location": {"directory": "/Users/user/proj"}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000501e5f6a7b8c9d005", "created": 1795302400400, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_000000000501f6a7b8c9d0e105", "sessionID": "ses_0000000005005d0b73e84ca901", "item": {"type": "user", "payload": {"text": "Use the shell tool to run exactly: echo hi > a.txt. Do nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000502e5f6a7b8c9d005", "created": 1795302400600, "type": "session.execution.started", "data": {"sessionID": "ses_0000000005005d0b73e84ca901"}}
+
+
+data: {"id": "evt_000000000503e5f6a7b8c9d005", "created": 1795302400800, "type": "session.step.started", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "agent": "build", "model": {"id": "qwen3.8-27b", "providerID": "local"}, "assistantMessageID": "msg_000000000502f6a7b8c9d0e105"}}
+
+
+data: {"id": "evt_000000000504e5f6a7b8c9d005", "created": 1795302401000, "type": "session.tool.input.started", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "assistantMessageID": "msg_000000000502f6a7b8c9d0e105", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "name": "shell"}}
+
+
+data: {"id": "evt_000000000505e5f6a7b8c9d005", "created": 1795302401200, "type": "session.tool.input.ended", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "assistantMessageID": "msg_000000000502f6a7b8c9d0e105", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "text": "{\"command\": \"echo hi > a.txt\"}"}}
+
+
+data: {"id": "evt_000000000506e5f6a7b8c9d005", "created": 1795302401400, "type": "session.tool.called", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "assistantMessageID": "msg_000000000502f6a7b8c9d0e105", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "input": {"command": "echo hi > a.txt"}}}
+
+
+data: {"id": "evt_000000000507e5f6a7b8c9d005", "created": 1795302403000, "type": "permission.asked", "data": {"id": "per_00000000050122e3d4c5b6a705", "sessionID": "ses_0000000005005d0b73e84ca901", "action": "shell", "resources": ["echo hi > a.txt"], "source": {"type": "tool", "messageID": "msg_000000000502f6a7b8c9d0e105", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV"}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000508e5f6a7b8c9d005", "created": 1795302436200, "type": "permission.replied", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "requestID": "per_00000000050122e3d4c5b6a705", "reply": "once"}}
+
+
+data: {"id": "evt_000000000509e5f6a7b8c9d005", "created": 1795302436400, "type": "session.tool.success", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "assistantMessageID": "msg_000000000502f6a7b8c9d0e105", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "content": [{"type": "text", "text": "(no output)"}], "metadata": {"status": "completed", "truncated": false, "exit": 0}}}
+
+
+data: {"id": "evt_00000000050ae5f6a7b8c9d005", "created": 1795302436600, "type": "session.step.ended", "data": {"sessionID": "ses_0000000005005d0b73e84ca901", "assistantMessageID": "msg_000000000502f6a7b8c9d0e105", "tokens": {"input": 9073, "output": 56, "reasoning": 0, "cache": {"read": 0, "write": 0}}}}
+
+
+data: {"id": "evt_00000000050be5f6a7b8c9d005", "created": 1795302436800, "type": "session.execution.succeeded", "data": {"sessionID": "ses_0000000005005d0b73e84ca901"}}
+
+
+data: {"id": "evt_00000000050ce5f6a7b8c9d005", "created": 1795302467000, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_000000000503f6a7b8c9d0e105", "sessionID": "ses_0000000005005d0b73e84ca901", "item": {"type": "user", "payload": {"text": "Reply with exactly SEAL_TWO and nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_00000000050de5f6a7b8c9d005", "created": 1795302467200, "type": "session.execution.started", "data": {"sessionID": "ses_0000000005005d0b73e84ca901"}}
+
+

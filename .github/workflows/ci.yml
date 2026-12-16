@@ -1,8 +1,17 @@
 name: Build and test
 
+# A branch with a pull request is checked once, by the pull request. Pushes
+# are checked on the branches people merge into and on tags. A newer commit
+# of a pull request ends the run of the one before it.
 on:
   push:
+    branches: [main, "2.0"]
+    tags: ["**"]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -101,9 +110,9 @@ jobs:
   replay:
     name: Recorded sessions replay
     # Every recorded agent session replayed through the app's state (the Swift package the app is
-    # built on). No simulator: the package builds and tests on macOS. It needs macOS 26 and
-    # Swift 6.2, so the runner is named, not "latest". The rest of the package's suites drive a
-    # real tmux server and an SSH server and are not run here.
+    # built on), and the workspace client's tests. No simulator: the package builds and tests on
+    # macOS. It needs macOS 26 and Swift 6.2, so the runner is named, not "latest". The rest of
+    # the package's suites drive a real tmux server and an SSH server and are not run here.
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -111,7 +120,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Replay the recorded sessions
+      - name: Replay the recorded sessions and test the workspace client
         run: make ci-replay-test
 
   relay:

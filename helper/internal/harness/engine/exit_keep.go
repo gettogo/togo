@@ -226,7 +226,7 @@ func (s *sess) afterKeepLocked() {
 	if len(s.revive) > 0 {
 		r := s.revive
 		s.revive = nil
-		s.publishLocked(r, nil)
+		s.publishMappedLocked(r, nil)
 	}
 	if s.lateDone {
 		s.lateDone = false

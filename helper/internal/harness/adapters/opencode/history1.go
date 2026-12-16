@@ -36,6 +36,7 @@ func (e *Events) pastMessage(conv string, raw json.RawMessage) ([]harness.Item, 
 		return nil, nil // another conversation's past is not this chat's
 	}
 	in.SessionID = e.main
+	e.progress = harness.SourceProgress{Conversation: e.main, Native: in.ID}
 	at := orAt(ms(in.Time.Created), time.Now().UTC())
 	if in.Role == "user" {
 		return e.pastPrompt(in.ID, in.Agent, at, m.Parts)

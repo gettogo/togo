@@ -1,0 +1,72 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/session.jsonl"
+  ],
+  "sent": "Fix the failing test in parser.go",
+  "claimAfter": "a0000002",
+  "attempts": 1,
+  "proof": "a0000003",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "recorded(pisession/testdata/session.jsonl lines 1-10, copied verbatim as a trim; the claim and intake ids are the fixture's own)",
+  "agentVersion": "0.73",
+  "why": "the sent text appears as the very next entry after the claim mark in the session the agent itself holds open."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/session.jsonl"
+  ],
+  "sent": "Run the parser test with -race.",
+  "claimAfter": "e51b3d88",
+  "attempts": 2,
+  "proof": "c27fa04d",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(pisession/testdata/session.jsonl shape: header, model_change, parented message entries)",
+  "agentVersion": "0.73",
+  "why": "two attempts typed the same text but the session holds exactly one matching user entry, so one match cannot say which attempt it was."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/session.jsonl"
+  ],
+  "sent": "Run the parser test with -race.",
+  "claimAfter": "6a3b9e77",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "d4710c8a",
+  "provenance": "generated(pisession/testdata/session.jsonl and fork-parent.jsonl shapes)",
+  "agentVersion": "0.73",
+  "why": "no entry after the claim mark carries the text until a later unrelated prompt seals the window; a taken delivery is proven, an untaken one is only ever observed up to that seal, assuming the log is complete and the pane held nothing unsent."
+ },
+ {
+  "name": "approval-unsupported",
+  "kind": "approval",
+  "outcome": "unsupported",
+  "file": [],
+  "sent": "",
+  "claimAfter": null,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "none(no material)",
+  "agentVersion": "0.73",
+  "why": "Pi sessions never record an approval request or its answer, so an approval delivery can never be judged from the log."
+ }
+]

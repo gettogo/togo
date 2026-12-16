@@ -13,6 +13,7 @@ type Work struct {
 	Kind, Mode string
 	// RunID and RequestID name the target of an answer or a stop.
 	RunID, RequestID string
+	RunNative        string
 	// RequestNative is the agent's own ID for the request an answer is for.
 	RequestNative, ChoiceID string
 	Text, ReplyTo           string
@@ -56,7 +57,7 @@ func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT e.conversation FROM effect e JOIN conversation v ON v.id = e.conversation
-		WHERE e.state = 'queued' AND v.availability <> 'offline'
+		WHERE e.state = 'queued' AND (v.availability = 'online' OR e.kind = 'start')
 		GROUP BY e.conversation ORDER BY MIN(e.seq)`)
 	if err != nil {
 		return nil, unavailable("select", err)
@@ -112,6 +113,10 @@ type ClaimRequest struct {
 	EffectID    string
 	Mark        Mark
 	Correlation string
+	// Proof is an opaque, path-free anchor for a resumable source reader.
+	Proof string
+	// A directly verified interrupt does not rely on a source capability.
+	LiveStop bool
 }
 
 // ClaimResult says whether the effect is now claimed. When it is not,
@@ -124,7 +129,7 @@ type ClaimResult struct {
 }
 
 // Claim re-checks everything in one transaction and records the claim with
-// its evidence mark. The caller holds the target's lock from before Claim
+// its evidence mark. Except for Stop, the caller holds the target's lock from before Claim
 // until dispatch ends, types or calls only after Claim returns Claimed, and
 // takes one last look at the live target first.
 func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error) {
@@ -149,7 +154,7 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 			res.Reason = "not_queued"
 			return nil
 		}
-		reason, final, err := tx.claimBlock(e)
+		reason, final, err := tx.claimBlock(e, req.LiveStop)
 		if err != nil {
 			return err
 		}
@@ -160,6 +165,14 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 				return tx.withdrawEffect(e.ID, reason)
 			}
 			return tx.refreshHolds(e.Conversation)
+		}
+		if req.Proof != "" {
+			if e.Kind != kindPrompt {
+				return invalid("only prompts support a saved proof reader")
+			}
+			if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.proof',?) WHERE id=?`, req.Proof, e.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.exec(`UPDATE effect SET state = 'claimed', incarnation = ?, claimed_at = ?, mark_feed = ?,
 			mark_identity = ?, mark_position = ?, correlation = ?, rev = rev + 1 WHERE id = ?`, s.incarnation, tx.now(),
@@ -185,7 +198,7 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 
 // claimBlock reports why an effect may not be claimed now. final means the
 // reason cannot pass, so the effect is withdrawn rather than kept.
-func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
+func (tx *wtx) claimBlock(e effectRow, liveStop bool) (reason string, final bool, err error) {
 	var generation, availability, active string
 	if err := tx.row(`SELECT generation, availability, active_run FROM conversation WHERE id = ?`, e.Conversation).
 		Scan(&generation, &availability, &active); err != nil {
@@ -201,8 +214,21 @@ func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
 	if busy {
 		return reasonBusy, false, nil
 	}
-	if availability == "offline" {
+	// Only an agent that is online takes input; a start brings it online.
+	switch {
+	case e.Kind == kindStart:
+	case availability == "ended":
+		return reasonRunEnded, true, nil
+	case availability != "online":
 		return "offline", false, nil
+	}
+	// Work waits while its action is not offered: the adapter may lose a
+	// capability after the command was accepted, and get it back.
+	action := map[string]string{kindPrompt: promptAction(e.Mode), kindAnswer: "answer", kindStop: "stop"}[e.Kind]
+	if action != "" && !(liveStop && e.Kind == kindStop) {
+		if why, err := tx.notOffered(e.Conversation, action); err != nil || why != "" {
+			return why, false, err
+		}
 	}
 	switch e.Kind {
 	case kindPrompt:
@@ -239,6 +265,9 @@ func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
 	return "", false, nil
 }
 
+// EditorFailure is visible on the receipt even after a reconnect.
+const EditorFailure = "Not sent. Pi's editor could not be confirmed before Enter. Check the input before trying again."
+
 // Outcome is what the dispatcher knows after trying to type or call.
 type Outcome int
 
@@ -250,7 +279,16 @@ const (
 	// Ambiguous means a write may have happened: a timeout, a partial write
 	// or an error after the target had the input.
 	Ambiguous
+	// TerminalSent and TerminalFailed report only the v1 writer result for
+	// an operation with no agent receipt, such as a slash command.
+	TerminalSent
+	TerminalFailed
+	// EditorFailed means a claimed prompt stopped before Enter.
+	// Do not paste it a second time, even for a queued send.
+	EditorFailed
 )
+
+const TerminalFeed = "terminal-input"
 
 // RecordDispatch records the outcome of a claim made by this process. A
 // claim left by an earlier process is never put back. If this commit
@@ -265,15 +303,46 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 		if e.State != stateClaimed || e.Incarnation != s.incarnation {
 			return nil
 		}
+		if outcome == TerminalSent || outcome == TerminalFailed {
+			if e.Kind != kindPrompt || e.MarkFeed != TerminalFeed {
+				return invalid("terminal result without a terminal claim")
+			}
+			if outcome == TerminalSent {
+				if _, err := tx.exec(`UPDATE effect SET state='applied',hold='',blocking='',rev=rev+1 WHERE id=?`, e.ID); err != nil {
+					return err
+				}
+				if err := tx.setCommand(e.Command, stateApplied, "sent"); err != nil {
+					return err
+				}
+				return tx.setMessageState(e.Message, "complete", e.Command)
+			}
+		}
 		switch outcome {
+		case Sent:
+			p, err := decodePayload(e.Payload)
+			if err != nil {
+				return err
+			}
+			if p.Proof != "" {
+				if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.released',json('true')) WHERE id=?`, e.ID); err != nil {
+					return err
+				}
+				return tx.setCommand(e.Command, stateAccepted, AwaitingAgent)
+			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
-		case NotSent:
-			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '',
+		case NotSent, TerminalFailed, EditorFailed:
+			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', payload=json_remove(payload,'$.proof'),
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
 			}
-			if e.Mode == "now" {
+			if e.Kind == kindStop {
+				return tx.withdrawEffect(e.ID, reasonRunEnded)
+			}
+			if outcome == EditorFailed {
+				return tx.withdrawEffect(e.ID, EditorFailure)
+			}
+			if e.Mode == "now" || outcome == TerminalFailed {
 				// A "now" send that could not go is not kept for later.
 				return tx.withdrawEffect(e.ID, reasonNotSent)
 			}
@@ -285,12 +354,19 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 
 // Recover runs once after Open, after the caller has fenced or drained any
 // writer that outlived the last process and read every source to its end.
-// Every claim left by an earlier process becomes uncertain: it may or may
+// Unconfirmed claims left by an earlier process become uncertain: it may or may
 // not have been typed, and only evidence or the person can say which.
-// Queued work stays queued and is checked again when claimed.
+// Only work explicitly queued for later survives to be checked again.
 func (s *Store) Recover(ctx context.Context) (int, error) {
 	n := 0
 	err := s.write(ctx, func(tx *wtx) error {
+		// A confirmed editor release resumes only the evidence reader.
+		// Never put it back in the queue, including after another restart.
+		if _, err := tx.exec(`UPDATE effect SET incarnation=? WHERE state='claimed'
+ AND incarnation < ? AND kind='prompt' AND json_extract(payload,'$.proof') <> ''
+ AND command IN (SELECT id FROM command WHERE reason=?)`, s.incarnation, s.incarnation, AwaitingAgent); err != nil {
+			return err
+		}
 		ids, err := tx.effectIDs(`state = 'claimed' AND incarnation < ?`, s.incarnation)
 		if err != nil {
 			return err
@@ -301,7 +377,7 @@ func (s *Store) Recover(ctx context.Context) (int, error) {
 			}
 		}
 		n = len(ids)
-		return nil
+		return tx.withdrawOldNow()
 	})
 	if err == nil {
 		s.recovered.Store(true)

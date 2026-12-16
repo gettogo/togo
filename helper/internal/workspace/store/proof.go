@@ -52,17 +52,11 @@ func (tx *wtx) proveInput(r Reading, generation string, ev Evidence) error {
 		return err
 	}
 	if ev.MessageKey != "" && e.Kind == kindPrompt {
-		var taken bool
-		if err := tx.row(`SELECT EXISTS(SELECT 1 FROM message WHERE conversation = ? AND source_key = ?)`,
-			r.ConversationID, ev.MessageKey).Scan(&taken); err != nil {
-			return err
-		}
-		if !taken {
-			// The transcript's copy of the prompt replaces ours instead of
-			// appearing as a second message.
-			if _, err := tx.exec(`UPDATE message SET source_key = ? WHERE id = ?`, ev.MessageKey, e.Message); err != nil {
-				return err
+		if err := tx.linkPrompt(e, ev.MessageKey); err != nil {
+			if err == errKeyTaken {
+				return tx.markUncertain(e.ID, reasonDeliveryUnknown)
 			}
+			return err
 		}
 	}
 	return tx.applyEffect(e, key, "")

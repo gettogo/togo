@@ -105,15 +105,22 @@ func (s *Store) Follow(ctx context.Context, req FollowRequest) (*workspace.Event
 	ev := &workspace.Event{Previous: s.cursor(after), Cursor: s.cursor(h), Put: workspace.Items{}, Remove: []workspace.Identity{}}
 	size := 0
 	for _, r := range refs {
-		item, err := loadItem(tx, ctx, r.Kind, r.ID, inlineOr(req.Inline))
-		if err == ErrNotFound {
-			continue
-		}
-		if err != nil {
-			return nil, err
+		var record any = r
+		if r.Rev != "" {
+			ev.Remove = append(ev.Remove, r)
+		} else {
+			item, err := loadItem(tx, ctx, r.Kind, r.ID, inlineOr(req.Inline))
+			if err == ErrNotFound {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			ev.Put = append(ev.Put, item)
+			record = item
 		}
 		if req.MaxBytes > 0 {
-			b, err := json.Marshal(item)
+			b, err := json.Marshal(record)
 			if err != nil {
 				return nil, err
 			}
@@ -121,36 +128,38 @@ func (s *Store) Follow(ctx context.Context, req FollowRequest) (*workspace.Event
 				return nil, ErrBatchTooLarge
 			}
 		}
-		ev.Put = append(ev.Put, item)
 	}
 	return ev, nil
 }
 
 // changedSince names every record changed after a cursor once, in the
 // order of its first change.
-func changedSince(ctx context.Context, tx *sql.Tx, after int64) ([]ref, error) {
+func changedSince(ctx context.Context, tx *sql.Tx, after int64) ([]workspace.Identity, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT refs FROM event WHERE cursor > ? ORDER BY cursor`, after)
 	if err != nil {
 		return nil, unavailable("follow", err)
 	}
 	defer rows.Close()
-	seen := map[ref]bool{}
-	var out []ref
+	seen := map[ref]int{}
+	var out []workspace.Identity
 	for rows.Next() {
 		var b string
 		if err := rows.Scan(&b); err != nil {
 			return nil, err
 		}
-		var refs [][2]string
+		var refs [][3]string
 		if err := json.Unmarshal([]byte(b), &refs); err != nil {
 			return nil, err
 		}
 		for _, r := range refs {
 			k := ref{r[0], r[1]}
-			if !seen[k] {
-				seen[k] = true
-				out = append(out, k)
+			i, exists := seen[k]
+			if !exists {
+				i = len(out)
+				seen[k] = i
+				out = append(out, workspace.Identity{Kind: r[0], ID: r[1]})
 			}
+			out[i].Rev = r[2]
 		}
 	}
 	return out, rows.Err()

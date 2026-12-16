@@ -1,0 +1,5 @@
+{"event":"session.start","payload":{"thread":{"id":"T-0001"}}}
+{"event":"agent.start","payload":{"thread":{"id":"T-0001"},"message":"review the diff","id":1}}
+{"event":"agent.end","payload":{"thread":{"id":"T-0001"},"message":"review the diff","id":1,"status":"done","last":"clean."}}
+{"event":"agent.start","payload":{"thread":{"id":"T-0001"},"message":"run the smoke test","id":3}}
+{"event":"agent.end","payload":{"thread":{"id":"T-0001"},"message":"run the smoke test","id":3,"status":"done","last":"passed."}}

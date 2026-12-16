@@ -16,7 +16,8 @@ import (
 // the user last prompted or selected) and its subagent sessions, whose items
 // go into the subagent's own conversation.
 type Events struct {
-	env harness.Env
+	progress harness.SourceProgress
+	env      harness.Env
 
 	mu        sync.Mutex
 	state     map[string]string
@@ -88,15 +89,6 @@ func (e *Events) State() map[string]string {
 		out[k] = v
 	}
 	return out
-}
-
-type event struct {
-	Type       string          `json:"type"`
-	Properties json.RawMessage `json:"properties"`
-	// A past message, read from the conversation (history1.go): its type
-	// is historyMessage, and Data is {info, parts}.
-	Conversation string          `json:"conversation"`
-	Data         json.RawMessage `json:"data"`
 }
 
 func (e *Events) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
@@ -321,6 +313,7 @@ func (e *Events) messageInfo(raw json.RawMessage, at time.Time) ([]harness.Item,
 		e.messages = map[string]message{in.ID: e.messages[in.ID]}
 	}
 	if in.SessionID == e.main {
+		e.progress = harness.SourceProgress{Conversation: e.main, Native: in.ID}
 		if in.ProviderID != "" && in.ModelID != "" {
 			e.setModel(in.ProviderID, in.ModelID)
 		}

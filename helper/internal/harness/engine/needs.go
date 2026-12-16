@@ -143,7 +143,7 @@ func (s *sess) ownerLocked(a wire.Approval) string {
 			body := *it.Question
 			body.RequestID = a.RequestID
 			it.Question = &body
-			s.publishLocked([]harness.Item{it}, nil)
+			s.publishMappedLocked([]harness.Item{it}, nil)
 		}
 		return id
 	}
@@ -175,7 +175,7 @@ func (s *sess) relinkLocked() {
 		items = append(items, it)
 	}
 	if len(items) > 0 {
-		s.publishLocked(items, nil)
+		s.publishApprovalsLocked(items, nil)
 	}
 }
 

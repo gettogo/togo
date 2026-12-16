@@ -8,6 +8,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/api"
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -51,18 +52,24 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	if !ok {
 		return ErrUnknown
 	}
-	unlockPane := s.lockAnswer(e)
+	held, unlockPane, err := s.lockAnswer(ctx, e)
+	if err != nil {
+		return err
+	}
 	// A request can be past its expiry before its timer has renewed it:
 	// the answer took s.mu first, or waited on the pane lock across the
 	// expiry, or came while the renewal checks the question or the screen.
-	// One the agent still waits on is renewed here, with both locks let go
-	// (extend takes them itself), once; one that is really gone closes as
-	// expired below.
+	// Release only locks we took. Renewal may borrow the caller's pane,
+	// never a context whose lease we just released. Check the request
+	// again afterwards and verify the screen at the actual write.
 	if s.dueLocked(e) {
 		s.mu.Unlock()
 		unlockPane()
-		s.extend(requestID)
-		unlockPane = s.lockAnswer(e)
+		s.extendWith(ctx, requestID)
+		held, unlockPane, err = s.lockAnswer(ctx, e)
+		if err != nil {
+			return err
+		}
 	}
 	defer unlockPane()
 	if err := s.checkOpenLocked(e); err != nil {
@@ -88,7 +95,7 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	a, fp := e.a, e.fingerprint
 	s.mu.Unlock()
 
-	if err := s.typeAnswer(ctx, a, fp, d, opt); err != nil {
+	if err := s.typeAnswer(held, a, fp, d, opt); err != nil {
 		if errors.Is(err, errPromptGone) {
 			s.closeIfPending(e, wire.ResolutionGone)
 			return conflict(wire.ConflictPromptGone, "")
@@ -104,19 +111,19 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	return nil
 }
 
-// lockAnswer takes the locks an answer to e holds: the pane's, which keeps
-// the screen check and the keys sent one step (asks never touch a pane, so
-// they take none), then s.mu. It returns with s.mu held and the function
-// that lets the pane lock go.
-func (s *Store) lockAnswer(e *entry) (unlockPane func()) {
-	unlockPane = func() {}
+// lockAnswer takes or borrows the pane before the store mutex. A hook
+// answer sent straight to its caller has no pane to lock.
+func (s *Store) lockAnswer(ctx context.Context, e *entry) (context.Context, func(), error) {
+	release := func() {}
 	if e.a.SessionID != nil && e.a.Source != wire.SourceAsk {
-		mu := s.lockFor(*e.a.SessionID)
-		mu.Lock()
-		unlockPane = mu.Unlock
+		var err error
+		ctx, release, err = panelock.Acquire(ctx, *e.a.SessionID)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	s.mu.Lock()
-	return unlockPane
+	return ctx, release, nil
 }
 
 // checkOpenLocked reports why e can no longer be answered, closing it as
@@ -204,7 +211,8 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 	if fingerprint == "" {
 		return errPromptGone
 	}
-	tgt := target(*a.SessionID)
+	id := *a.SessionID
+	tgt := target(id)
 	screen, err := s.firstCapture(ctx, tgt)
 	if err != nil {
 		return fmt.Errorf("capture pane: %w", err)
@@ -220,7 +228,7 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 			// 18.20: Deny stayed selected and the tool call kept waiting).
 			// The moves go first; the confirm follows once the screen
 			// shows the cursor on the option, and only then.
-			if err := s.send(ctx, tgt, false, keys[:n-1]...); err != nil {
+			if err := s.send(ctx, id, false, keys[:n-1]...); err != nil {
 				return err
 			}
 			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.Label)
@@ -229,7 +237,7 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 			}
 			keys = last
 		}
-		if err := s.send(ctx, tgt, false, keys...); err != nil {
+		if err := s.send(ctx, id, false, keys...); err != nil {
 			return err
 		}
 		return s.awaitTaken(ctx, tgt, fingerprint)
@@ -241,7 +249,7 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 	if d.Kind == wire.DecisionText && len(p.TextKeys) > 0 {
 		// The option that opens the field first (Kimi's "Reject with
 		// feedback"), then the words once the field shows.
-		if err := s.send(ctx, tgt, false, p.TextKeys...); err != nil {
+		if err := s.send(ctx, id, false, p.TextKeys...); err != nil {
 			return err
 		}
 		// Words typed before the field opens would land in the option
@@ -255,21 +263,24 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 		if a.SignIn != nil && a.SignIn.Secret {
 			// A key or code goes in as one paste, never as typed keys, and
 			// no error carries it: tmux reads it from a pipe.
+			if err := canWrite(ctx, id); err != nil {
+				return err
+			}
 			if err := s.cfg.Tmux.PasteText(ctx, tgt, d.Text); err != nil {
 				return errors.New("approval: could not paste the secret into the session")
 			}
-			return s.send(ctx, tgt, false, "Enter")
+			return s.send(ctx, id, false, "Enter")
 		}
-		if err := s.send(ctx, tgt, true, d.Text); err != nil {
+		if err := s.send(ctx, id, true, d.Text); err != nil {
 			return err
 		}
-		if err := s.send(ctx, tgt, false, "Enter"); err != nil {
+		if err := s.send(ctx, id, false, "Enter"); err != nil {
 			return err
 		}
 		// Recorded as answered only once the prompt has left the screen.
 		return s.awaitTaken(ctx, tgt, fingerprint)
 	}
-	if err := s.send(ctx, tgt, false, "Escape"); err != nil {
+	if err := s.send(ctx, id, false, "Escape"); err != nil {
 		return err
 	}
 	return s.awaitTaken(ctx, tgt, fingerprint)
@@ -350,8 +361,23 @@ func (s *Store) awaitTaken(ctx context.Context, tgt, fingerprint string) error {
 	}
 }
 
-func (s *Store) send(ctx context.Context, tgt string, literal bool, keys ...string) error {
-	if err := s.cfg.Tmux.SendKeys(ctx, tgt, literal, keys...); err != nil {
+// A stop can pass a held pane, including between moving the selection
+// and pressing Enter. Never finish the old answer on the new screen.
+func canWrite(ctx context.Context, id string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if panelock.Stopped(ctx, id, 0) {
+		return errUnconfirmed
+	}
+	return nil
+}
+
+func (s *Store) send(ctx context.Context, id string, literal bool, keys ...string) error {
+	if err := canWrite(ctx, id); err != nil {
+		return err
+	}
+	if err := s.cfg.Tmux.SendKeys(ctx, target(id), literal, keys...); err != nil {
 		return fmt.Errorf("send keys: %w", err)
 	}
 	return nil

@@ -22,6 +22,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/sockd"
 	"github.com/gettogo/togo/helper/internal/state"
 	"github.com/gettogo/togo/helper/internal/wire"
+	wsrpc "github.com/gettogo/togo/helper/internal/workspace/rpc"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 func init() {
@@ -68,6 +70,12 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	info.Concurrent = daemon.Concurrent
+	// The workspace stream is offered only while its store is open, and
+	// only when switched on.
+	workspace := wsrpc.New(wsrpc.Options{Logf: logger.Printf})
+	if workspaceOn() {
+		info.Optional = append(info.Optional, workspace.Optional())
+	}
 	exe, err := executable()
 	if err != nil {
 		return fail(stderr, err)
@@ -80,10 +88,12 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	// shut down here rather than left to its own goroutine: the hold and
 	// any disablesleep must be released on SIGINT and SIGTERM.
 	var (
-		mu        sync.Mutex
-		built     *daemon.Components
-		finish    func(hurry <-chan struct{})
-		finishing atomic.Bool
+		mu           sync.Mutex
+		built        *daemon.Components
+		finish       func(hurry <-chan struct{})
+		finishing    atomic.Bool
+		terminals    *terminal.Terminal
+		stopDelivery func()
 	)
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -105,24 +115,66 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 				return nil, err
 			}
 			d.SetPending(c.PendingApprovals)
+			// Watching starts before any session is served, so the store
+			// gets every session's chat from its start.
+			var term *terminal.Terminal
+			if workspaceOn() {
+				term = c.WatchTerminals()
+			}
 			stop := c.Start(ctx)
 			mu.Lock()
 			built, finish = c, stop
 			mu.Unlock()
-			return c.Handler(), nil
+			if workspaceOn() {
+				if st, err := openWorkspace(ctx, home); err != nil {
+					logger.Printf("daemon: workspace unavailable: %s", workspaceProblem(err))
+					c.StopWatchingTerminals(term)
+				} else {
+					term.Attach(st)
+					delivery := c.Deliver(ctx, st, term)
+					workspace.AttachDelivery(st, delivery)
+					mu.Lock()
+					terminals = term
+					stopDelivery = delivery.Close
+					mu.Unlock()
+				}
+			}
+			return workspace.Wrap(c.Handler()), nil
 		},
 		Info: info,
 		Logf: logger.Printf,
+		// Commands already committing answer, and followers receive every
+		// commit, before the streams close; their cursors stay good for
+		// the next daemon, which keeps the store's epoch.
+		Drain: func() {
+			ctx, cancel := context.WithTimeout(context.Background(), workspaceDrainWait)
+			defer cancel()
+			workspace.Shutdown(ctx)
+		},
 		// No connection is served any more, and the lock is still held:
 		// the accepted hooks are read and stored and the open approvals
 		// written before another daemon can start.
 		Finish: func() {
 			finishing.Store(true)
 			mu.Lock()
-			f := finish
+			f, term, c, stop := finish, terminals, built, stopDelivery
 			mu.Unlock()
+			if stop != nil {
+				stop()
+			}
+			// Stop the watcher before the remaining services: what stopping the services closes is
+			// not the agents' word. What it has not written yet is read again
+			// from the agents' records by the next daemon.
+			if term != nil {
+				c.StopWatchingTerminals(term)
+			}
 			if f != nil {
 				f(hurry)
+			}
+			// No stream is served any more and the daemon lock is still
+			// held, so the next daemon finds the store closed.
+			if err := workspace.Close(); err != nil {
+				logger.Printf("daemon: closing the workspace store failed")
 			}
 		},
 	})

@@ -358,7 +358,7 @@ func (s *sess) reofferLocked(owner, reqID string) {
 	body := *it.Question
 	body.RequestID = ""
 	it.Question = &body
-	s.publishLocked([]harness.Item{it}, nil)
+	s.publishMappedLocked([]harness.Item{it}, nil)
 }
 
 // offersLocked reports whether approval a is the one offered for question

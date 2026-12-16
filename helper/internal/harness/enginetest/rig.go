@@ -76,6 +76,8 @@ type Options struct {
 	// HoldHistory holds the answer of an API agent's messages route from
 	// the start (APIServer.HoldHistory).
 	HoldHistory bool
+	// BeforeRelaunch runs with the writer held, before replacing the agent.
+	BeforeRelaunch func()
 	// LaunchDelay is how long a relaunched API agent takes to listen on
 	// the port the engine gave it: the endpoint is published, the session's
 	// history read and stream dial, and only then does the server start.
@@ -111,6 +113,12 @@ type Options struct {
 	// section is not served.
 	Ports     bool
 	Listeners []ports.Listener
+	// Observer, when set, watches what each engine the rig starts
+	// publishes, from before it serves the session.
+	Observer engine.Observer
+	// OnEvent, when set, gets every event the helper publishes after the
+	// engine, as another consumer of the hub does.
+	OnEvent func(wire.Event)
 }
 
 // asIs is a redactor that changes nothing.
@@ -292,6 +300,9 @@ func (r *Rig) start() harness.OpenResult {
 			r.T.Logf("engine: "+format, args...)
 		},
 	})
+	if r.Opt.Observer != nil {
+		eng.SetObserver(r.Opt.Observer)
+	}
 	r.mu.Lock()
 	r.Engine = eng
 	r.mu.Unlock()

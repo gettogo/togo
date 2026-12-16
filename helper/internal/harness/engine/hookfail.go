@@ -97,6 +97,6 @@ func (s *sess) endStuckTurn() {
 	}
 	ended = append(ended, harness.Item{ID: fmt.Sprintf("screenerr-%d", now.UnixMilli()), TurnID: s.failedTurn,
 		Kind: harness.KindNotice, At: now, Notice: harness.ErrorNotice(harness.ClassifyError(line), line)})
-	s.publishLocked(ended, nil)
+	s.publishMappedLocked(ended, nil)
 	s.setWorkingLocked(s.stateLocked()["working"] == "true")
 }

@@ -42,6 +42,9 @@ func (p publisher) Publish(kind string, id *string, payload any) {
 	if e := p.r.engine(); e != nil {
 		e.Observe(ev)
 	}
+	if f := p.r.Opt.OnEvent; f != nil {
+		f(ev)
+	}
 }
 
 // hub is the part of the hub the hook handlers drive (local.Hub).

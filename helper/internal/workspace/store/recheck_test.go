@@ -83,7 +83,7 @@ func TestANowSendIsNeverKeptForALaterSelection(t *testing.T) {
 	if st, reason := receipt(t, s, "n1"); st != "withdrawn" || reason != "offline" {
 		t.Fatalf("now send when the agent went offline: %s %s", st, reason)
 	}
-	if r := nowSend(t, s, "n3"); r.State != "refused" || r.Reason != "offline" {
+	if r := nowSend(t, s, "n3"); r.State != "refused" || r.Reason != notOfferedOffline {
 		t.Fatalf("now send to an offline agent %+v", r)
 	}
 	f.read(t, 0, Reading{Conversation: &ConversationUpdate{Availability: "online"}})

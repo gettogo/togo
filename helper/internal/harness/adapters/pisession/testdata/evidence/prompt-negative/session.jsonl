@@ -1,0 +1,7 @@
+{"type":"session","version":3,"id":"019b6f14-9d52-7a13-8c04-6b1f27ae93d0","timestamp":"2026-12-14T10:02:11.207Z","cwd":"/Users/user/proj"}
+{"type":"model_change","id":"5e07ab41","parentId":null,"timestamp":"2026-12-14T10:02:11.233Z","provider":"anthropic","modelId":"claude-sonnet-4-5"}
+{"type":"thinking_level_change","id":"c91d38b6","parentId":"5e07ab41","timestamp":"2026-12-14T10:02:11.233Z","thinkingLevel":"medium"}
+{"type":"message","id":"2f8c5d10","parentId":"c91d38b6","timestamp":"2026-12-14T10:02:29.441Z","message":{"role":"user","content":"Fix the failing test in parser.go","timestamp":1797242549441}}
+{"type":"message","id":"6a3b9e77","parentId":"2f8c5d10","timestamp":"2026-12-14T10:02:33.902Z","message":{"role":"assistant","content":[{"type":"text","text":"The edit is in; one test still fails."}],"provider":"anthropic","model":"claude-sonnet-4-5","stopReason":"stop","timestamp":1797242553902}}
+{"type":"message","id":"d4710c8a","parentId":"6a3b9e77","timestamp":"2026-12-14T10:03:12.660Z","message":{"role":"user","content":[{"type":"text","text":"Show the diff so far."}],"timestamp":1797242592660}}
+{"type":"message","id":"90ce2f5b","parentId":"d4710c8a","timestamp":"2026-12-14T10:03:16.418Z","message":{"role":"assistant","content":[{"type":"text","text":"Two files changed."}],"provider":"anthropic","model":"claude-sonnet-4-5","stopReason":"stop","timestamp":1797242596418}}

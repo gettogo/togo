@@ -192,14 +192,7 @@ func Convert(out []byte, format string) (json.RawMessage, error) {
 // Records parses JSON lines, skipping lines that do not parse, and keeps
 // the last max.
 func Records(b []byte, limit int) []json.RawMessage {
-	var out []json.RawMessage
-	for line := range bytes.SplitSeq(b, []byte("\n")) {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 || !json.Valid(line) {
-			continue
-		}
-		out = append(out, json.RawMessage(line))
-	}
+	out, _ := jsonLines(b, nil, 0)
 	if len(out) > limit {
 		out = out[len(out)-limit:]
 	}
@@ -207,4 +200,22 @@ func Records(b []byte, limit int) []json.RawMessage {
 		out = []json.RawMessage{}
 	}
 	return out
+}
+
+// jsonLines also records physical line ends, before trimming the data.
+// Only the file tail needs offsets.
+func jsonLines(b []byte, ends []int64, start int64) ([]json.RawMessage, []int64) {
+	var out []json.RawMessage
+	for line := range bytes.SplitSeq(b, []byte("\n")) {
+		start += int64(len(line)) + 1
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || !json.Valid(line) {
+			continue
+		}
+		out = append(out, json.RawMessage(line))
+		if ends != nil {
+			ends = append(ends, start)
+		}
+	}
+	return out, ends
 }

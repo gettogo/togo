@@ -118,6 +118,9 @@ type Components struct {
 	logf       func(format string, args ...any)
 	followups  chan string
 	stopMarker string
+	// stopServing stops serving every session (serve_all.go); nil while
+	// the workspace is off.
+	stopServing func()
 }
 
 // Compose wires every service around base, whose Sessions must be set, and
