@@ -148,15 +148,21 @@ func TestABlankChatAfterARestartIsPlacedByItsName(t *testing.T) {
 // was recorded on. That one is no longer online, keeps what it was, and is
 // taken up under its own id when it is resumed in another terminal.
 func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
-	for _, blank := range []bool{true, false} {
-		t.Run(map[bool]string{true: "blank first", false: "named at once"}[blank], func(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		blank, atOnce bool
+	}{{"blank first", true, false}, {"named at once", false, false}, {"resumed in the same moment", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			opt := Options{Describe: describe("pi", false)}
 			r := newRig(t, dir, opt)
 			r.session("s1", "pi", "/w", 4)
-			pub := func(session, native string) {
+			tell := func(session, native string) {
 				r.term.Published(engine.Published{Session: session, Adapter: "pi", Conversation: native, Named: native != "", Mapped: true,
 					Status: &harness.StatusBlock{Model: "m"}, Items: []harness.Item{{ID: "in " + native, Kind: harness.KindAssistant, At: t0, Assistant: &harness.TextBody{Text: native}}}})
+			}
+			pub := func(session, native string) {
+				tell(session, native)
 				r.flush()
 			}
 			// The one left is not the session's first conversation.
@@ -172,7 +178,25 @@ func TestTheConversationLeftAcrossARestartGoesOffline(t *testing.T) {
 			r = newRig(t, dir, opt)
 			defer func() { r.close() }()
 			r.session("s1", "pi", "/w", 4)
-			if blank {
+			if tc.atOnce {
+				r.session("s2", "pi", "/w", 7)
+				// Held until both have arrived: neither is written between.
+				held, both := make(chan struct{}), make(chan struct{})
+				if err := r.term.ask(t.Context(), func() { close(held); <-both }); err != nil {
+					t.Fatal(err)
+				}
+				<-held
+				tell("s1", "second")
+				tell("s2", "first")
+				close(both)
+				r.flush()
+				st := read(t, r.st)
+				if got := st.convs[first]; got.SessionID != "s2" || got.Availability != "online" || len(st.convs) != 3 {
+					t.Fatalf("session %s, %s, %d conversations", got.SessionID, got.Availability, len(st.convs))
+				}
+				return
+			}
+			if tc.blank {
 				pub("s1", "")
 			}
 			pub("s1", "second")
