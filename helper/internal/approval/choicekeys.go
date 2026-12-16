@@ -2,7 +2,6 @@ package approval
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,12 +82,10 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 		if a.Keep {
 			return &AskError{"Answer every question"}
 		}
-
-		if strings.ContainsAny(a.Text, "\n\r") {
-			return &AskError{"A typed answer with a line break can only be sent from the terminal"}
-		}
-		if a.Multi && a.Text != "" {
-			return &AskError{"Type that answer in the terminal: a typed answer to a pick-any question can't be sent"}
+		if a.Multi || len(a.Labels) > 1 {
+			// Each box is a key on its own, and its tick can change at the
+			// desk between them: several choices go by hooks and servers.
+			return &AskError{severalByKeys}
 		}
 	}
 	for i, a := range answers {
@@ -289,73 +286,31 @@ func (d choiceDriver) answer(cur detect.Choice, a AskAnswer) error {
 		}
 		return &AskError{textNotRecorded}
 	}
-	if !a.Multi {
-		if len(a.Labels) != 1 {
-			return &AskError{"Pick one answer"}
-		}
-		rows, err := choiceRows(cur, a)
-		if err != nil {
-			return err
-		}
-		idx := rows[0]
-		switch {
-		case cur.Digits:
-			return d.moved(cur, digit(idx))
-		case cur.Toggle:
-			// Two buttons the capture shows no highlight on: from the
-			// agent's default, Left flips to the other one.
-			if idx != cur.Cursor {
-				if err := d.keys(false, "Left"); err != nil {
-					return err
-				}
-			}
-			return d.moved(cur, "Enter")
-		}
-		cur, err := d.moveTo(cur, idx)
-		if err != nil {
-			return err
-		}
-		return d.moved(cur, "Enter")
+	if cur.Multi {
+		// A key in a pick-any list ticks a box and leaves it open.
+		return &AskError{severalByKeys}
+	}
+	if cur.Toggle {
+		// Two buttons show no highlight: the one a key chose cannot be
+		// read back before Enter.
+		return &AskError{"This choice can only be answered in the terminal"}
+	}
+	if len(a.Labels) != 1 {
+		return &AskError{"Pick one answer"}
 	}
 	rows, err := choiceRows(cur, a)
 	if err != nil {
 		return err
 	}
-	for i := range cur.Options {
-		o := cur.Options[i]
-		if o.Text {
-			continue
-		}
-		if want := slices.Contains(rows, i); want == o.Checked {
-			continue
-		}
-		if cur.Digits {
-			if err := d.keys(false, digit(i)); err != nil {
-				return err
-			}
-		} else {
-			next, err := d.moveTo(cur, i)
-			if err != nil {
-				return err
-			}
-			cur = next
-			if err := d.keys(false, "Space"); err != nil {
-				return err
-			}
-		}
-		next, ok := d.await(func(c detect.Choice) bool {
-			return sameQuestion(c.Prompt, cur.Prompt) && sameChoiceRows(c, cur) && c.Options[i].Checked != o.Checked
-		})
-		if !ok {
-			return &AskError{"The choice did not stick; finish in the terminal"}
-		}
-		cur = next
+	idx := rows[0]
+	if cur.Digits {
+		return d.moved(cur, digit(idx))
 	}
-	done := cur.Next
-	if done == "" {
-		done = "Enter"
+	cur, err = d.moveTo(cur, idx)
+	if err != nil {
+		return err
 	}
-	return d.moved(cur, done)
+	return d.moved(cur, "Enter")
 }
 
 // digit is the key that picks row i of a numbered dialog.

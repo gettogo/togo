@@ -147,8 +147,8 @@ func fastAsk(t *testing.T) {
 	t.Cleanup(func() { askPoll, askWait, askSettle, askRecordWait = poll, wait, settle, record })
 }
 
-// Free text goes out by keys nowhere: an answer with words types nothing
-// at all (Claude Code's question hook takes words without a key).
+// Free text and several choices go out by keys nowhere: such an answer
+// types nothing at all (Claude Code's question hook takes them).
 func TestAnswerAskTwoQuestionsWithMultiSelectAndText(t *testing.T) {
 	fastAsk(t)
 	sim := newSim(simQ{"Which color?", false, []string{"Red", "Blue"}}, simQ{"Which fruits (pick any)", true, []string{"Apple", "Pear", "Plum"}},
@@ -160,7 +160,7 @@ func TestAnswerAskTwoQuestionsWithMultiSelectAndText(t *testing.T) {
 		{Prompt: "Anything else?", Text: "Ship it"},
 	})
 	var ae *AskError
-	if !asAskError(err, &ae) || ae.Msg != textNotRecorded || len(sim.sent) != 0 {
+	if !asAskError(err, &ae) || len(sim.sent) != 0 {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
 }
@@ -232,17 +232,28 @@ func TestAnswerAskRefusesAQuestionShownOnlyInPart(t *testing.T) {
 	}
 }
 
-func TestAnswerAskMultiSelectChecksEveryLabelBeforeTheFirstKey(t *testing.T) {
+// A question with several choices is refused before the first key: each
+// box is a key on its own, and a row can change between them. An answer
+// with several labels for a dialog of one choice is refused the same way,
+// and so is one label for a pick-any dialog, whose digit ticks a box.
+func TestAnswerAskRefusesSeveralChoicesBeforeAnyKey(t *testing.T) {
 	fastAsk(t)
-	sim := newSim(simQ{"Which fruits?", true, []string{"Apple", "Pear"}})
-	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	err := st.AnswerAsk(context.Background(), sess, []AskAnswer{{Prompt: "Which fruits?", Multi: true, Labels: []string{"Apple", "Mango"}}})
-	var ae *AskError
-	if !asAskError(err, &ae) || !strings.Contains(ae.Msg, "Mango") {
-		t.Fatalf("err = %v", err)
-	}
-	if len(sim.sent) != 0 {
-		t.Fatalf("keys sent before the labels were checked: %v", sim.sent)
+	for _, c := range []struct {
+		name  string
+		multi bool
+		a     AskAnswer
+	}{
+		{"several in a pick-any dialog", true, AskAnswer{Prompt: "Which fruits?", Multi: true, Labels: []string{"Apple", "Pear"}}},
+		{"several in a one-choice dialog", false, AskAnswer{Prompt: "Which fruits?", Multi: true, Labels: []string{"Apple", "Pear"}}},
+		{"two labels without Multi", false, AskAnswer{Prompt: "Which fruits?", Labels: []string{"Apple", "Pear"}}},
+		{"one label in a pick-any dialog", true, AskAnswer{Prompt: "Which fruits?", Labels: []string{"Apple"}}},
+	} {
+		sim := newSim(simQ{"Which fruits?", c.multi, []string{"Apple", "Pear"}})
+		err := New(Config{Tmux: sim, Pub: &fakePub{}}).AnswerAsk(context.Background(), sess, []AskAnswer{c.a})
+		var ae *AskError
+		if !asAskError(err, &ae) || ae.Msg != severalByKeys || len(sim.sent) != 0 {
+			t.Errorf("%s: err %v, keys %v", c.name, err, sim.sent)
+		}
 	}
 }
 

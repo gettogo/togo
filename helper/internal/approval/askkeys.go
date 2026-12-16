@@ -2,9 +2,7 @@ package approval
 
 import (
 	"context"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/detect"
@@ -60,6 +58,9 @@ func (e *DoubtError) Unwrap() error { return e.Err }
 // them for certain, so they are typed in the terminal.
 const textNotRecorded = "This question's typed answer can only be given in the terminal"
 
+// severalByKeys refuses a question with several choices before any key.
+const severalByKeys = "A question with several choices can only be answered in the terminal"
+
 // Waits of the key driver: how often the pane is read back and how long a
 // step may take to show on screen. Tests shrink them.
 var (
@@ -91,11 +92,10 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 			// included: the hook for the question takes it without a key.
 			return &AskError{textNotRecorded}
 		}
-		if strings.ContainsAny(a.Text, "\n\r") {
-			return &AskError{"A typed answer with a line break can only be sent from the terminal"}
-		}
-		if a.Multi && a.Text != "" {
-			return &AskError{"Type that answer in the terminal: a typed answer to a pick-any question can't be sent"}
+		if a.Multi || len(a.Labels) > 1 {
+			// Each box's digit is a key on its own, and the rows can change
+			// between them: several choices go by the hook, never by keys.
+			return &AskError{severalByKeys}
 		}
 	}
 	// The session's answer lock first, then the pane: never the other way.
@@ -197,39 +197,18 @@ func (d askDriver) keys(literal bool, keys ...string) error {
 }
 
 func (d askDriver) answer(cur detect.Ask, a AskAnswer) error {
-	if a.Text != "" {
-		if cur.TypeN == 0 {
-			return &AskError{"This question takes no typed answer"}
-		}
-		return &AskError{textNotRecorded}
+	if cur.Multi {
+		// A digit in a pick-any dialog ticks a box and leaves it open.
+		return &AskError{severalByKeys}
 	}
-	if !a.Multi {
-		if len(a.Labels) != 1 {
-			return &AskError{"Pick one answer"}
-		}
-		rows, err := askRows(cur, a)
-		if err != nil {
-			return err
-		}
-		return d.moved(cur, strconv.Itoa(cur.Options[rows[0]].N))
+	if len(a.Labels) != 1 {
+		return &AskError{"Pick one answer"}
 	}
-	// Every label is checked before the first key: a missing one must not
-	// leave the other boxes half toggled.
 	rows, err := askRows(cur, a)
 	if err != nil {
 		return err
 	}
-	for i, o := range cur.Options {
-		if want := slices.Contains(rows, i); want != o.Checked {
-			if err := d.keys(false, strconv.Itoa(o.N)); err != nil {
-				return err
-			}
-		}
-	}
-	if _, ok := d.await(func(x detect.Ask) bool { return x.Prompt == cur.Prompt && checks(x, rows) }); !ok {
-		return &AskError{"The choices did not stick; finish in the terminal"}
-	}
-	return d.moved(cur, "Tab")
+	return d.moved(cur, strconv.Itoa(cur.Options[rows[0]].N))
 }
 
 // moved sends key and waits for the dialog to leave cur's question.
@@ -264,14 +243,4 @@ func (d askDriver) gone(still func(detect.Ask) bool) error {
 		}
 		time.Sleep(askPoll)
 	}
-}
-
-// checks reports whether a's boxes are checked on rows and nowhere else.
-func checks(a detect.Ask, rows []int) bool {
-	for i, o := range a.Options {
-		if o.Checked != slices.Contains(rows, i) {
-			return false
-		}
-	}
-	return true
 }
