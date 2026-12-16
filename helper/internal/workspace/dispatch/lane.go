@@ -12,33 +12,39 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
-// Binding is the prompt subset of terminal.Binding until the live
-// terminal projection is installed. The server supplies LaunchFile.
+// Binding keeps the transient Pi launch hint out of the stored projection.
 type Binding struct {
-	ConversationID, Generation, SessionID, Agent, Availability string
-	Native, ActiveRun, LaunchFile                              string
-	Incarnation                                                struct {
-		PID     int
-		Started time.Time
+	terminal.Binding
+	LaunchFile string
+}
+
+// TerminalBinder reads the current terminal projection on every check.
+type TerminalBinder struct {
+	Terminal   *terminal.Terminal
+	LaunchFile func(sessionID string) string
+}
+
+func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
+	b, err := t.Terminal.Bind(ctx, id)
+	if err != nil {
+		return Binding{}, err
 	}
-	OpenRequests     []string
-	Complete, Unsure bool
-	Pending          int
-	Actions          map[string]Action
+	out := Binding{Binding: b}
+	if b.Native == "" && t.LaunchFile != nil {
+		out.LaunchFile = t.LaunchFile(b.SessionID)
+	}
+	return out, nil
 }
-type Action struct {
-	Available bool
-	Reason    string
-}
+
 type Binder interface {
 	Bind(context.Context, string) (Binding, error)
 }

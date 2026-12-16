@@ -27,6 +27,7 @@ type wtx struct {
 	ctx     context.Context
 	s       *Store
 	changed []ref
+	removed map[ref]string
 	seen    map[ref]bool
 	bumped  map[string]bool
 	serial  int64
@@ -140,9 +141,14 @@ func (s *Store) appendEvent(tx *wtx) error {
 		return err
 	}
 	head++
-	refs := make([][2]string, len(tx.changed))
+	// Existing two-field references still decode. A third field
+	// records a removal at the revision after the row's last update.
+	refs := make([][]string, len(tx.changed))
 	for i, r := range tx.changed {
-		refs[i] = [2]string{r.Kind, r.ID}
+		refs[i] = []string{r.Kind, r.ID}
+		if deleted := tx.removed[r]; deleted != "" {
+			refs[i] = append(refs[i], deleted)
+		}
 	}
 	b, err := json.Marshal(refs)
 	if err != nil {

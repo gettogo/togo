@@ -122,6 +122,7 @@ func TestLongAndMultilinePiInput(t *testing.T) {
 		if err != nil || rec.State != "applied" {
 			t.Fatal(rec.State, rec.Reason, err)
 		}
+		r.Settle(2 * time.Second)
 		_, err = r.Engine.Send(t.Context(), harness.SendRequest{Session: r.ID, Mode: "now", Text: text})
 		if err != nil || !slices.Equal(r.Term.Submitted(), []string{text, text}) {
 			t.Fatal(err, r.Term.Log())
@@ -161,6 +162,9 @@ func TestTerminalHeadReturnsToPiProof(t *testing.T) {
 		if err := r.lane.Step(ctx); err != nil {
 			t.Fatal(err)
 		}
+		// The fixture writes a complete turn on each Enter. Let the
+		// mapper consume it before declaring the terminal idle again.
+		r.Settle(2 * time.Second)
 	}
 	if !slices.Equal(r.Term.Submitted(), []string{"ordinary", "/model", "!echo example", harness.Together("look", []string{path}), "back to chat"}) {
 		t.Fatal(r.Term.Submitted())

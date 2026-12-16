@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"github.com/gettogo/togo/helper/internal/harness"
 	"testing"
 )
 
@@ -321,5 +322,36 @@ func TestAReplyProvenAfterACrashAnswersItsQuestion(t *testing.T) {
 	}
 	if state, owner := requestState(t, s, q); state != "answered" || owner != "k3" {
 		t.Fatalf("question %s by %q", state, owner)
+	}
+}
+
+func TestProjectedPromptIsOneRowBeforeItIsProven(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	claimSent(t, s, f, "k1", "hello")
+	r, err := s.ReadReceipt(ctx, "k1")
+	if err != nil || r.MessageID == "" {
+		t.Fatal(err)
+	}
+	f.read(t, 1, Reading{Messages: []SourceMessage{
+		{Key: "agent-a", Author: "user", State: "complete", Item: &harness.Item{ID: r.MessageID, Kind: harness.KindUser, At: time1, User: &harness.UserBody{Text: "hello", Source: "phone"}}},
+		{Key: "desk-b", Author: "user", State: "complete", Body: "hello"},
+	}})
+	if st, _ := receipt(t, s, "k1"); st != "accepted" {
+		t.Fatal("a projection settled the prompt", st)
+	}
+	var projected string
+	if err := s.read.QueryRow(`SELECT id FROM message WHERE source_key='agent-a'`).Scan(&projected); err != nil || projected != r.MessageID {
+		t.Fatal("lost original prompt id", err)
+	}
+	f.read(t, 1, Reading{Evidence: []Evidence{{Correlation: "hello", Position: f.pos + 1, MessageKey: "agent-a"}}})
+	if st, _ := receipt(t, s, "k1"); st != "applied" {
+		t.Fatal(st)
+	}
+	var n int
+	if err := s.read.QueryRow(`SELECT COUNT(*) FROM message`).Scan(&n); err != nil || n != 2 {
+		t.Fatal("the desk copy must remain separate", n, err)
 	}
 }

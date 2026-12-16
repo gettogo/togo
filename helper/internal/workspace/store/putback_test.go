@@ -77,6 +77,16 @@ func TestAFilePutBackFromBeforeAnyKindOfCommitGetsANewEpoch(t *testing.T) {
 			send(t, e.s, "k1", "go")
 			claim(t, e.s, effectOf(t, e.s, "k1"), e.f, "go")
 		}, func(t *testing.T, e env) { e.s.RecordDispatch(ctx, effectOf(t, e.s, "k1"), Sent) }},
+		{"mapped phone item", func(t *testing.T, e env) { claimSent(t, e.s, e.f, "k1", "hello") }, func(t *testing.T, e env) {
+			id := must[Receipt](t)(e.s.ReadReceipt(ctx, "k1")).MessageID
+			e.f.read(t, 1, Reading{Messages: []SourceMessage{mappedPrompt(id)}})
+		}},
+		{"late transcript proof", func(t *testing.T, e env) {
+			claimSent(t, e.s, e.f, "k1", "hello")
+			e.f.read(t, 1, Reading{Messages: []SourceMessage{mappedPrompt("")}})
+		}, func(t *testing.T, e env) {
+			e.f.read(t, 1, Reading{Evidence: []Evidence{{Correlation: "hello", Position: e.f.pos + 1, MessageKey: "agent-entry"}}})
+		}},
 		{"proof", func(t *testing.T, e env) { claimSent(t, e.s, e.f, "k1", "go") }, func(t *testing.T, e env) {
 			e.f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "go", Position: e.f.pos + 5}}})
 		}},
