@@ -342,13 +342,14 @@ func TestAHookTakingTheAnswerAppliesIt(t *testing.T) {
 	}
 }
 
-// The hook's asker gives up at the moment of the answer: nothing reached
-// the agent, the answer is withdrawn and never sent again on its own.
-func TestAHookThatGaveUpTookNothing(t *testing.T) {
+// The asker did not take the reply in the time it is given: it may still
+// take it, so the answer is uncertain, never "not sent", and it is never
+// sent again on its own.
+func TestAReplyNotTakenInTimeIsUncertain(t *testing.T) {
 	r := approvalRig(t)
 	r.apr.taken = false
 	r.answer(t, "k3", "1")
-	wantState(t, r.receipt(t, "k3"), "withdrawn", "not_sent")
+	wantState(t, r.receipt(t, "k3"), "uncertain", "delivery_unknown")
 	if work, err := r.db.Select(t.Context(), 10); err != nil || len(work) != 0 {
 		t.Fatalf("work %+v %v", work, err)
 	}

@@ -132,3 +132,41 @@ func TestAHookNamedForItsAskTakesItsAnswer(t *testing.T) {
 		t.Fatalf("A's hook took %v", got)
 	}
 }
+
+// slowHook is a question hook that was handed the answers but did not read
+// them in the time it is given.
+type slowHook struct{ fakeApprovals }
+
+func (*slowHook) AnswerQuestionFor(string, string, time.Time, []string, map[string]string, bool) (bool, bool, bool) {
+	return true, false, false
+}
+
+// The workspace's answer handed to a hook that has not read it yet may
+// still be read: it is not reported as not sent, and no keys follow.
+func TestAnAnswerHandedToASlowHookIsNotNotSent(t *testing.T) {
+	const id = "s_hookslow01"
+	home := t.TempDir()
+	e := New(Config{
+		Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakeask", Managed: true, Cwd: home, Command: []string{"fakeask"}}},
+		Typist:   &seqPane{}, Marker: &fakeMarker{}, Home: home, Approvals: &slowHook{},
+		LoginPath: func(context.Context) string { return "/bin:/usr/bin" },
+		Log:       &Log{NewEpoch: func() string { return "e1" }},
+		Scale:     0.1,
+	})
+	t.Cleanup(func() { e.Forget(id) })
+	s, err := e.served(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.publishLocked([]harness.Item{question("toolu_A", asked, false)}, nil)
+	s.mu.Unlock()
+	res, err := e.Act(WithoutKeys(context.Background()), harness.ActionRequest{Session: id, Action: harness.ActionAnswer, Target: "toolu_A",
+		Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Result != harness.ResultFailed || res.Reason != "" {
+		t.Fatalf("answer %+v, want a failure that says nothing about whether it went", res)
+	}
+}

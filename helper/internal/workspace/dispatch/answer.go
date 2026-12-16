@@ -450,8 +450,9 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 		case err == nil && taken:
 			return store.AnswerAcknowledged, ""
 		case err == nil:
-			// The asker gave up as the reply came: nothing reached it.
-			return store.AnswerNotSent, ""
+			// The asker did not take the reply in time; it is left for it
+			// and may still be taken, so it cannot be told whether it went.
+			return store.AnswerAmbiguous, ""
 		}
 		return failed(err)
 	}

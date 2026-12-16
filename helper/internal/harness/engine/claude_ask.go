@@ -64,9 +64,10 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 		case taken:
 			return harness.ActionResult{Result: harness.ResultApplied, Acknowledged: true}, nil
 		case waiting && withoutKeys(ctx):
-			// The hook gave up as the answers came: nothing reached the
-			// agent, whose own dialog now takes keys.
-			return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
+			// The hook holds the answers but did not read them in time: it
+			// may still, so whether they reached the agent cannot be told,
+			// and no keys follow.
+			return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer was not confirmed"}, nil
 		case waiting:
 			return harness.ActionResult{Result: harness.ResultApplied}, nil
 		case other:
