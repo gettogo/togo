@@ -133,6 +133,12 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 	read := true
 	for ctx.Err() == nil {
 		t.mu.Lock()
+		if t.st != st {
+			// The store was taken away or replaced: what arrived waits for
+			// the next one, and counts as not written meanwhile.
+			t.mu.Unlock()
+			return 0
+		}
 		evs := t.inbox
 		t.inbox, t.inboxN = nil, 0
 		t.mu.Unlock()
