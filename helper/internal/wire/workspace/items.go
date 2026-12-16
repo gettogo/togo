@@ -135,7 +135,7 @@ func readable(item Item, data []byte) bool {
 	case *Receipt:
 		switch v.State {
 		case "uncertain", "refused":
-			return v.Reason != ""
+			return v.Reason != "" && (v.Reason != "conversation_merged" || v.SupersededBy != "")
 		case "accepted":
 			return (v.HoldReason == "request_pending") == (v.BlockingRequestID != "")
 		case "withdrawn", "applied":

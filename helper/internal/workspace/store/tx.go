@@ -31,6 +31,9 @@ type wtx struct {
 	bumped  map[string]bool
 	serial  int64
 	flush   bool
+	// movedTo sends what a reading says about a request in the run it has
+	// just moved from to the run it moved to, keyed by run and native id.
+	movedTo map[string]string
 }
 
 // bumpConversation gives a conversation a new revision once per

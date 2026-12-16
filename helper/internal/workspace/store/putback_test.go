@@ -48,6 +48,29 @@ func TestAFilePutBackFromBeforeAnyKindOfCommitGetsANewEpoch(t *testing.T) {
 			must[Receipt](t)(e.s.Accept(ctx, "phone", "k2", Resolve{ConversationID: "c1", Generation: "g1",
 				OriginalCommandID: "k1", ReceiptRev: r.Rev, Decision: "send_again"}))
 		}},
+		{"request moved", func(t *testing.T, e env) {
+			q := openRequest(t, e.f, "q1")
+			answer(t, e.s, "a1", q, "once")
+		}, func(t *testing.T, e env) { e.f.read(t, 1, moveQ1(e.f)) }},
+		{"named later", nil, func(t *testing.T, e env) {
+			e.f.read(t, 1, Reading{Conversation: &ConversationUpdate{Native: "real"}})
+		}},
+		{"merged into an older conversation", func(t *testing.T, e env) {
+			named(t, e.s, "c0", "real", "g0")
+			send(t, e.s, "k1", "go")
+		}, func(t *testing.T, e env) {
+			e.f.read(t, 1, Reading{Conversation: &ConversationUpdate{Native: "real"}})
+		}},
+		{"named like a live conversation", func(t *testing.T, e env) {
+			liveWithQuestion(t, e.s, "c9", "g9", "real")
+		}, func(t *testing.T, e env) {
+			e.f.read(t, 1, Reading{Conversation: &ConversationUpdate{Native: "real"}})
+		}},
+		{"an ended agent reporting again", func(t *testing.T, e env) {
+			e.f.read(t, 0, Reading{Conversation: &ConversationUpdate{Generation: "g2"}})
+		}, func(t *testing.T, e env) {
+			e.f.read(t, 0, Reading{Conversation: &ConversationUpdate{Generation: "g1", Availability: "online"}})
+		}},
 		{"a message read", nil, func(t *testing.T, e env) {
 			e.f.read(t, 1, Reading{Messages: []SourceMessage{{Key: "m", Author: "agent", State: "complete", Body: "hi"}}})
 		}},

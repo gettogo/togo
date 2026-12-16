@@ -56,7 +56,7 @@ func (s *Store) Select(ctx context.Context, limit int) ([]Work, error) {
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT e.conversation FROM effect e JOIN conversation v ON v.id = e.conversation
-		WHERE e.state = 'queued' AND v.availability <> 'offline'
+		WHERE e.state = 'queued' AND (v.availability = 'online' OR e.kind = 'start')
 		GROUP BY e.conversation ORDER BY MIN(e.seq)`)
 	if err != nil {
 		return nil, unavailable("select", err)
@@ -201,7 +201,12 @@ func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
 	if busy {
 		return reasonBusy, false, nil
 	}
-	if availability == "offline" {
+	// Only an agent that is online takes input; a start brings it online.
+	switch {
+	case e.Kind == kindStart:
+	case availability == "ended":
+		return reasonRunEnded, true, nil
+	case availability != "online":
 		return "offline", false, nil
 	}
 	switch e.Kind {

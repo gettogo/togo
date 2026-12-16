@@ -47,6 +47,11 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve) error {
 		}
 		c.Run = e.Run
 	}
+	if in.Decision == "send_again" && op == "send" {
+		if refused, err := tx.refuseUnoffered(c, promptAction(e.Mode)); refused || err != nil {
+			return err
+		}
+	}
 	if in.Decision == "send_again" && op == "answer" {
 		// An answer may only be retried with proof that the first one was
 		// not consumed, which the store cannot have.

@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"github.com/gettogo/togo/helper/internal/harness"
 	"strconv"
 	"time"
 
@@ -35,6 +36,13 @@ type sessionState struct {
 	unnamed      []engine.Published
 	unnamedGen   uint64
 	unnamedSince time.Time
+	// desc is the engine's last description of the session, asked for off
+	// the worker; it says what the conversation can offer.
+	desc             harness.Descriptor
+	described        bool
+	describing       bool
+	describedAt      time.Time
+	describedVersion string
 }
 
 func (t *Terminal) run(ctx context.Context) {
@@ -402,8 +410,9 @@ func (t *Terminal) next() *conv {
 }
 
 func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) error {
+	t.resume(ctx, st, c)
 	u := store.ConversationUpdate{ProjectID: projectID(host, c.cwd), Title: c.title, Agent: c.agent, Route: "terminal",
-		Generation: c.gen, Availability: c.availability, SessionID: c.session, Status: c.status}
+		Generation: c.gen, Availability: c.availability, SessionID: c.session, Status: c.status, Actions: t.offers(ctx, c)}
 	if u.Agent == "" {
 		u.Agent = "terminal"
 	}
