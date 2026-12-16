@@ -1,0 +1,210 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+)
+
+// migrations[i] moves the schema from version i to i+1. Each runs in its own
+// transaction, after a copy of the file has been taken.
+var migrations = []string{schemaV1}
+
+// latestVersion is the newest layout this helper understands. A file with a
+// higher PRAGMA user_version belongs to a newer helper and is never edited.
+func latestVersion() int { return len(migrations) }
+
+// Times are Unix milliseconds. Revisions are per record and only compared
+// for equality outside this package. Every text column is NOT NULL, and an
+// empty string means absent, so scans need no null handling.
+const schemaV1 = `
+CREATE TABLE meta(name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+
+CREATE TABLE conversation(
+  id TEXT PRIMARY KEY,
+  project TEXT NOT NULL,
+  title TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  route TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  availability TEXT NOT NULL,
+  session TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  active_run TEXT NOT NULL DEFAULT '',
+  latest_message TEXT NOT NULL DEFAULT '',
+  read_through TEXT NOT NULL DEFAULT '',
+  next_position INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  rev INTEGER NOT NULL) STRICT;
+
+CREATE TABLE draft(
+  conversation TEXT PRIMARY KEY REFERENCES conversation(id),
+  text TEXT NOT NULL,
+  reply_to TEXT NOT NULL DEFAULT '',
+  attachments TEXT NOT NULL DEFAULT '',
+  rev INTEGER NOT NULL) STRICT;
+
+CREATE TABLE message(
+  id TEXT PRIMARY KEY,
+  conversation TEXT NOT NULL REFERENCES conversation(id),
+  position INTEGER NOT NULL CHECK(position > 0),
+  author TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  item TEXT NOT NULL DEFAULT '',
+  request TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL,
+  run TEXT NOT NULL DEFAULT '',
+  command TEXT NOT NULL DEFAULT '',
+  source_key TEXT,
+  reply_to TEXT NOT NULL DEFAULT '',
+  attachments TEXT NOT NULL DEFAULT '',
+  at INTEGER NOT NULL,
+  rev INTEGER NOT NULL,
+  UNIQUE(conversation, position),
+  UNIQUE(conversation, source_key)) STRICT;
+
+CREATE TABLE run(
+  id TEXT PRIMARY KEY,
+  conversation TEXT NOT NULL REFERENCES conversation(id),
+  native TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  phase TEXT NOT NULL,
+  cause TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER NOT NULL DEFAULT 0,
+  rev INTEGER NOT NULL,
+  UNIQUE(conversation, generation, native)) STRICT;
+
+CREATE TABLE request(
+  id TEXT PRIMARY KEY,
+  conversation TEXT NOT NULL REFERENCES conversation(id),
+  generation TEXT NOT NULL,
+  run TEXT NOT NULL REFERENCES run(id),
+  native TEXT NOT NULL,
+  question TEXT NOT NULL,
+  action TEXT NOT NULL,
+  choices TEXT NOT NULL,
+  state TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  expires TEXT NOT NULL DEFAULT '',
+  command TEXT NOT NULL DEFAULT '',
+  rev INTEGER NOT NULL,
+  UNIQUE(run, native)) STRICT;
+CREATE INDEX request_pending ON request(conversation, state);
+
+CREATE TABLE command(
+  id TEXT PRIMARY KEY,
+  principal TEXT NOT NULL,
+  op TEXT NOT NULL,
+  intent TEXT NOT NULL,
+  state TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  current_rev TEXT NOT NULL DEFAULT '',
+  conversation TEXT NOT NULL DEFAULT '',
+  generation TEXT NOT NULL DEFAULT '',
+  run TEXT NOT NULL DEFAULT '',
+  request TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  draft TEXT NOT NULL DEFAULT '',
+  replaces TEXT NOT NULL DEFAULT '',
+  resolution TEXT NOT NULL DEFAULT '',
+  resolution_command TEXT NOT NULL DEFAULT '',
+  rev INTEGER NOT NULL) STRICT;
+CREATE INDEX command_open ON command(state);
+
+CREATE TABLE effect(
+  id TEXT PRIMARY KEY,
+  command TEXT NOT NULL UNIQUE REFERENCES command(id),
+  conversation TEXT NOT NULL REFERENCES conversation(id),
+  generation TEXT NOT NULL,
+  run TEXT NOT NULL DEFAULT '',
+  request TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL,
+  state TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  hold TEXT NOT NULL DEFAULT '',
+  blocking TEXT NOT NULL DEFAULT '',
+  incarnation INTEGER NOT NULL DEFAULT 0,
+  claimed_at INTEGER NOT NULL DEFAULT 0,
+  mark_feed TEXT NOT NULL DEFAULT '',
+  mark_identity TEXT NOT NULL DEFAULT '',
+  mark_position INTEGER NOT NULL DEFAULT 0,
+  correlation TEXT NOT NULL DEFAULT '',
+  proof TEXT UNIQUE,
+  stale INTEGER NOT NULL DEFAULT 0,
+  rev INTEGER NOT NULL) STRICT;
+CREATE INDEX effect_lane ON effect(conversation, state, seq);
+CREATE INDEX effect_state ON effect(state, seq);
+
+CREATE TABLE source(
+  conversation TEXT NOT NULL REFERENCES conversation(id),
+  feed TEXT NOT NULL,
+  identity TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY(conversation, feed)) STRICT;
+
+CREATE TABLE event(
+  cursor INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  refs TEXT NOT NULL) STRICT;
+`
+
+// schemaVersionOf reads the version without the pragmas Open sets, because
+// switching a newer file to WAL would already be an edit.
+func schemaVersionOf(ctx context.Context, path string) (int, error) {
+	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro")
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var v int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
+		return 0, err
+	}
+	return v, nil
+}
+
+// migrate brings the file forward one version at a time. A file that
+// already holds data is copied first, with SQLite's own VACUUM INTO and not
+// a byte copy of a live file.
+func (s *Store) migrate(ctx context.Context, from int) error {
+	return s.migrateFile(ctx, from, true)
+}
+
+// migrateFile runs the migrations. A staged restore needs no copy first:
+// the backup it came from is left as it was.
+func (s *Store) migrateFile(ctx context.Context, from int, copyFirst bool) error {
+	if copyFirst && from > 0 && from < latestVersion() {
+		copyPath := filepath.Join(s.opts.Dir, dbName+".v"+strconv.Itoa(from)+".bak")
+		if _, err := os.Stat(copyPath); err == nil {
+			copyPath += "." + s.opts.Now().UTC().Format("20060102T150405")
+		}
+		if err := s.backupTo(ctx, copyPath); err != nil {
+			return fmt.Errorf("copy before migration: %w", err)
+		}
+	}
+	for v := from; v < latestVersion(); v++ {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return unavailable("migrate", err)
+		}
+		if _, err := tx.ExecContext(ctx, migrations[v]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migrate to version %d: %w", v+1, err)
+		}
+		if _, err := tx.ExecContext(ctx, `PRAGMA user_version=`+strconv.Itoa(v+1)); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migrate to version %d: %w", v+1, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return unavailable("migrate", err)
+		}
+	}
+	return nil
+}

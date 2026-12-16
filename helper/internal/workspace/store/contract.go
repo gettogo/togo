@@ -1,0 +1,275 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strconv"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+)
+
+// This file is the only place that knows the wire records. The rest of the
+// package works on its own rows, so a change to the stream's shapes stays
+// here.
+
+// ConversationUpdate is what a source or the host knows about a
+// conversation. A conversation it names for the first time is created.
+type ConversationUpdate struct {
+	ProjectID, Title, Agent, Route, Generation, Availability, SessionID string
+	Status                                                              *harness.StatusBlock
+}
+
+// SourceMessage is one entry read from an agent's transcript or stream.
+// Key is the source's own stable ID for it; a later reading with the same
+// key replaces the entry instead of adding one.
+type SourceMessage struct {
+	Key, Author, RunNative, RequestNative, State string
+	Body                                         string
+	Item                                         *harness.Item
+	At                                           time.Time
+}
+
+// RequestUpdate opens or closes a question or approval. Native IDs are
+// only unique within a run, so a request is always named with its run.
+type RequestUpdate struct {
+	RunNative, Native, Question, ResponseMode, ExpiresAt string
+	Action                                               workspace.Action
+	Choices                                              []workspace.Choice
+	// State is open, answered, cancelled or expired. ChoiceID is the
+	// choice that closed an answered request, and Position where the
+	// closure appears in the reading's source.
+	State, ChoiceID string
+	Position        int64
+}
+
+// The values sources may report for enumerated fields, as the stream
+// defines them. A reading with any other value is refused whole.
+var (
+	requestStates  = []string{"open", "claimed", "answered", "expired", "cancelled", "uncertain"}
+	responseModes  = []string{"live", "message"}
+	messageStates  = []string{"queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"}
+	runPhases      = []string{"starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "unknown"}
+	availabilities = []string{"online", "offline", "ended", "unknown"}
+)
+
+// IntentFrom turns a wire command into the intent for Accept. It checks
+// shape only; Accept checks everything that depends on stored state.
+func IntentFrom(c workspace.Command) (Intent, error) {
+	text := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	ids := func(p *[]string) []string {
+		if p == nil || len(*p) == 0 {
+			return nil
+		}
+		return *p
+	}
+	var in Intent
+	switch c.Op {
+	case "start":
+		in = Start{ProjectID: c.ProjectID, Agent: c.Agent, Route: c.Route}
+	case "draft.put":
+		if c.Text == nil {
+			return nil, invalid("draft.put needs text")
+		}
+		in = DraftPut{ConversationID: c.ConversationID, Generation: c.Generation, DraftRev: c.DraftRev,
+			Text: *c.Text, ReplyTo: c.ReplyTo, AttachmentIDs: ids(c.AttachmentIDs)}
+	case "send":
+		s := Send{ConversationID: c.ConversationID, Generation: c.Generation, Mode: c.Mode, DraftRev: c.DraftRev}
+		if c.Content != nil {
+			s.Content = &Content{Text: c.Content.Text, ReplyTo: c.Content.ReplyTo, AttachmentIDs: ids(c.Content.AttachmentIDs)}
+		}
+		in = s
+	case "answer":
+		in = Answer{ConversationID: c.ConversationID, Generation: c.Generation, RunID: c.RunID, RequestID: c.RequestID,
+			RequestRev: c.RequestRev, ChoiceID: c.ChoiceID, Text: text(c.Text)}
+	case "delivery.resolve":
+		in = Resolve{ConversationID: c.ConversationID, Generation: c.Generation, OriginalCommandID: c.OriginalCommandID,
+			ReceiptRev: c.ReceiptRev, Decision: c.Decision, RunID: c.RunID, RequestID: c.RequestID,
+			RequestRev: c.RequestRev, ChoiceID: c.ChoiceID}
+	case "stop":
+		in = Stop{ConversationID: c.ConversationID, Generation: c.Generation, RunID: c.RunID, RunRev: c.RunRev}
+	case "read.advance":
+		in = Advance{ConversationID: c.ConversationID, Generation: c.Generation, MessageID: c.MessageID}
+	default:
+		return nil, invalid("unknown operation")
+	}
+	return in, in.check()
+}
+
+func rev(n int64) string { return strconv.FormatInt(n, 10) }
+
+func ms(n int64) time.Time { return time.UnixMilli(n).UTC() }
+
+func loadReceipt(q querier, ctx context.Context, id string) (workspace.Receipt, error) {
+	var r workspace.Receipt
+	var n int64
+	var hold, blocking string
+	err := q.QueryRowContext(ctx, `SELECT c.id, c.state, c.reason, c.current_rev, c.conversation, c.generation, c.run,
+		c.request, c.message, c.draft, c.replaces, c.resolution, c.resolution_command, c.rev,
+		COALESCE(e.hold, ''), COALESCE(e.blocking, '')
+		FROM command c LEFT JOIN effect e ON e.command = c.id WHERE c.id = ?`, id).Scan(&r.ID, &r.State, &r.Reason,
+		&r.CurrentRev, &r.ConversationID, &r.Generation, &r.RunID, &r.RequestID, &r.MessageID, &r.DraftID,
+		&r.OriginalCommandID, &r.Resolution, &r.ResolutionCommandID, &n, &hold, &blocking)
+	if err == sql.ErrNoRows {
+		return r, ErrNotFound
+	}
+	r.Kind, r.Rev = kindReceipt, rev(n)
+	if r.State == stateAccepted {
+		r.HoldReason, r.BlockingRequestID = hold, blocking
+	}
+	return r, err
+}
+
+// loadItem reads the current complete record. A message body longer than
+// inline bytes is replaced by a reference to read in pages.
+func loadItem(q querier, ctx context.Context, kind, id string, inline int) (workspace.Item, error) {
+	switch kind {
+	case kindReceipt:
+		r, err := loadReceipt(q, ctx, id)
+		return &r, err
+	case kindConversation:
+		return loadConversation(q, ctx, id)
+	case kindDraft:
+		var d workspace.Draft
+		var n int64
+		var attachments string
+		err := q.QueryRowContext(ctx, `SELECT conversation, text, reply_to, attachments, rev FROM draft WHERE conversation = ?`, id).
+			Scan(&d.ConversationID, &d.Text, &d.ReplyTo, &attachments, &n)
+		d.Identity = workspace.Identity{Kind: kindDraft, ID: id, Rev: rev(n)}
+		d.AttachmentIDs = idList(attachments)
+		return &d, notFound(err)
+	case kindRun:
+		var r workspace.Run
+		var n, started, ended int64
+		err := q.QueryRowContext(ctx, `SELECT conversation, generation, phase, cause, reason, started_at, ended_at, rev
+			FROM run WHERE id = ?`, id).Scan(&r.ConversationID, &r.Generation, &r.Phase, &r.CauseMessageID, &r.Reason,
+			&started, &ended, &n)
+		r.Identity = workspace.Identity{Kind: kindRun, ID: id, Rev: rev(n)}
+		r.StartedAt = ms(started)
+		if ended != 0 {
+			t := ms(ended)
+			r.EndedAt = &t
+		}
+		return &r, notFound(err)
+	case kindRequest:
+		row, err := scanRequest(q.QueryRowContext(ctx, `SELECT `+requestCols+` FROM request WHERE id = ?`, id))
+		if err != nil {
+			return nil, err
+		}
+		r := workspace.Request{Identity: workspace.Identity{Kind: kindRequest, ID: id, Rev: rev(row.Rev)},
+			ConversationID: row.Conversation, Generation: row.Generation, RunID: row.Run, Question: row.Question,
+			State: row.State, ResponseMode: row.Mode, ExpiresAt: row.Expires, CommandID: row.Command}
+		if err := json.Unmarshal([]byte(row.Action), &r.Action); err != nil {
+			return nil, err
+		}
+		return &r, json.Unmarshal([]byte(row.Choices), &r.Choices)
+	case kindMessage:
+		return loadMessage(q, ctx, id, inline)
+	}
+	return nil, invalid("record kind")
+}
+
+func notFound(err error) error {
+	if err == sql.ErrNoRows {
+		return ErrNotFound
+	}
+	return err
+}
+
+func idList(s string) *[]string {
+	if s == "" {
+		return nil
+	}
+	ids := splitIDs(s)
+	return &ids
+}
+
+func loadConversation(q querier, ctx context.Context, id string) (workspace.Item, error) {
+	var c workspace.Conversation
+	var n, updated int64
+	var status string
+	var answerable, held bool
+	err := q.QueryRowContext(ctx, `SELECT project, title, agent, route, generation, availability, session, status,
+		active_run, latest_message, read_through, updated_at, rev,
+		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'),
+		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state IN `+pendingRequest+`)
+		FROM conversation v WHERE id = ?`, id).Scan(&c.ProjectID, &c.Title, &c.Agent, &c.Route, &c.Generation,
+		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n,
+		&answerable, &held)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	c.Identity = workspace.Identity{Kind: kindConversation, ID: id, Rev: rev(n)}
+	c.UpdatedAt = ms(updated)
+	c.Actions = []string{}
+	if c.Availability != "offline" {
+		c.Actions = append(c.Actions, "queue")
+		if !held {
+			c.Actions = append(c.Actions, "send")
+		}
+		if answerable {
+			c.Actions = append(c.Actions, "answer")
+		}
+		if c.ActiveRunID != "" {
+			c.Actions = append(c.Actions, "stop")
+		}
+	}
+	if status != "" {
+		c.Status = &harness.StatusBlock{}
+		if err := json.Unmarshal([]byte(status), c.Status); err != nil {
+			return nil, err
+		}
+	}
+	return &c, nil
+}
+
+func loadMessage(q querier, ctx context.Context, id string, inline int) (workspace.Item, error) {
+	var m workspace.Message
+	var n, position, at int64
+	var body, item, attachments string
+	err := q.QueryRowContext(ctx, `SELECT conversation, position, author, body, item, request, state, run, command,
+		attachments, at, rev FROM message WHERE id = ?`, id).Scan(&m.ConversationID, &position, &m.Author, &body,
+		&item, &m.RequestID, &m.State, &m.RunID, &m.CommandID, &attachments, &at, &n)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	m.Identity = workspace.Identity{Kind: kindMessage, ID: id, Rev: rev(n)}
+	m.Position = workspace.Position(strconv.FormatInt(position, 10))
+	m.At = ms(at)
+	m.AttachmentIDs = idList(attachments)
+	switch {
+	case item != "":
+		m.Item = &harness.Item{}
+		if err := json.Unmarshal([]byte(item), m.Item); err != nil {
+			return nil, err
+		}
+	case len(body) > inline:
+		m.BodyRef = id
+	default:
+		m.Body = &body
+	}
+	return &m, nil
+}
+
+func encodeItem(item *harness.Item) (string, error) {
+	if item == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(item)
+	return string(b), err
+}
+
+func encodeJSON(v any) (string, error) {
+	if v == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(v)
+	return string(b), err
+}
