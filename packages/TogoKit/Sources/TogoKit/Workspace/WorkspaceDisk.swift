@@ -8,6 +8,8 @@ struct WorkspaceDisk: Sendable {
     struct Snapshot: Codable {
         let version: Int
         let scope: String
+        // Older snapshots carry the identity only inside the copy.
+        let hostId: String?
         let copy: WorkspaceCopy?
         let needsSnapshot: Bool
     }
@@ -65,15 +67,18 @@ struct WorkspaceDisk: Sendable {
             recovered.append(aside)
         }
         if !recovered.isEmpty {
-            snapshot = nil
+            if let old = snapshot {
+                snapshot = Snapshot(version: 1, scope: scope, hostId: old.hostId ?? old.copy?.hostId,
+                                    copy: nil, needsSnapshot: true)
+            }
             for id in pending.keys { pending[id]?.basis = nil }
             if !pending.isEmpty { try saveIntents(pending) }
         }
         return (snapshot, pending, recovered)
     }
 
-    func save(copy: WorkspaceCopy?, needsSnapshot: Bool) throws -> Int {
-        let snapshot = Snapshot(version: 1, scope: scope, copy: copy, needsSnapshot: needsSnapshot)
+    func save(hostId: String?, copy: WorkspaceCopy?, needsSnapshot: Bool) throws -> Int {
+        let snapshot = Snapshot(version: 1, scope: scope, hostId: hostId, copy: copy, needsSnapshot: needsSnapshot)
         let bytes = try JSONEncoder().encode(snapshot)
         try write(bytes, to: file)
         return bytes.count

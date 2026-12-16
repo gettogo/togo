@@ -6,6 +6,13 @@ public actor WorkspaceClient {
     public enum Phase: Sendable, Equatable {
         case offline, connecting, following, needsSnapshot, review
     }
+    /// A different helper answered at this address. A choice applies only
+    /// to this encounter, even if another connection reports the same IDs.
+    public struct HelperChange: Sendable, Equatable {
+        public let knownHostId, newHostId: String
+        fileprivate let encounter = UUID()
+    }
+
     public struct Outstanding: Codable, Sendable {
         public let hostId, epoch: String
         public let command: WorkspaceCommand
@@ -20,6 +27,9 @@ public actor WorkspaceClient {
         var redirected: Set<String> = []
     }
 
+    // A scope reset removes the records and decisions. The verified
+    // machine still owns this cache, even while it has no records.
+    private var pinnedHost: String?
     private let disk: WorkspaceDisk
     public let recoveredFiles: [URL]
     public private(set) var saveFailed = false
@@ -41,6 +51,9 @@ public actor WorkspaceClient {
     public private(set) var phase: Phase = .offline {
         didSet { notifications.continuation.yield(()) }
     }
+    public private(set) var helperChange: HelperChange? {
+        didSet { notifications.continuation.yield(()) }
+    }
     public private(set) var negotiated: WorkspaceOpened?
     public var copy: WorkspaceCopy? { saved.copy }
     public var pendingIDs: Set<String> { Set(saved.pending.keys) }
@@ -51,6 +64,11 @@ public actor WorkspaceClient {
         self.timeout = timeout
         disk = WorkspaceDisk(file: file, scope: scope)
         let (snapshot, journal, recovered) = try disk.load()
+        // The intent journal can reach disk before the first snapshot.
+        let host = snapshot?.hostId ?? snapshot?.copy?.hostId ?? journal.values.first?.hostId
+        guard snapshot?.copy == nil || snapshot?.copy?.hostId == host,
+              journal.values.allSatisfy({ $0.hostId == host }) else { throw WorkspaceError.wrongHost }
+        pinnedHost = host
         recoveredFiles = recovered
         saved = Checkpoint(copy: snapshot?.copy, pending: journal,
                            needsSnapshot: snapshot?.needsSnapshot ?? true)
@@ -71,7 +89,8 @@ public actor WorkspaceClient {
         guard dirty || journalDirty else { return }
         do {
             if dirty {
-                checkpointBytes += try disk.save(copy: saved.copy, needsSnapshot: saved.needsSnapshot)
+                checkpointBytes += try disk.save(hostId: pinnedHost, copy: saved.copy,
+                                                 needsSnapshot: saved.needsSnapshot)
                 checkpointWrites += 1
                 dirty = false
             }
@@ -131,9 +150,28 @@ public actor WorkspaceClient {
         commit(next)
     }
 
+    /// Dismiss the change and keep using this cache for the known helper.
+    public func keepKnownHelper(_ change: HelperChange) throws {
+        guard pipe == nil, helperChange == change else { throw WorkspaceError.wrongHost }
+        helperChange = nil
+    }
+
+    /// Save the returned location for the new helper and open it with the
+    /// same scope. The old client and all its outstanding commands stay here.
+    /// Confirmation alone never opens a connection or sends a command.
+    public func confirmReplacement(_ change: HelperChange) throws -> URL {
+        guard pipe == nil, helperChange == change else { throw WorkspaceError.wrongHost }
+        let file = disk.file.deletingLastPathComponent().appending(path: UUID().uuidString)
+        let replacement = WorkspaceDisk(file: file, scope: disk.scope)
+        _ = try replacement.save(hostId: change.newHostId, copy: nil, needsSnapshot: true)
+        helperChange = nil
+        return file
+    }
+
     public func connect(_ channel: any ExecChannel, client: ClientInfo, offered: [String],
                         features: [String] = []) async throws {
         guard !connecting, pipe == nil else { throw WorkspaceError.busy }
+        if helperChange != nil { helperChange = nil }
         guard offered.contains("workspace.v1") else {
             await channel.close()
             throw WorkspaceError.unsupported
@@ -143,6 +181,7 @@ public actor WorkspaceClient {
         let connection = WorkspacePipe(channel, timeout: timeout)
         pipe = connection
         phase = .connecting
+        var change: HelperChange?
         await connection.start(owner: self)
         do {
             let greeting = HelloParams(protocol: HelperClient.protocolVersion, client: client, capabilities: ["workspace.v1"])
@@ -157,13 +196,18 @@ public actor WorkspaceClient {
                   Set(host.features).isSubset(of: features) else { throw WorkspaceError.invalidFrame }
             await connection.setLimit(host.maxFrame)
             try check(connection)
-            if let old = saved.copy, old.hostId != host.hostId { throw WorkspaceError.wrongHost }
+            if let pinnedHost, pinnedHost != host.hostId {
+                change = HelperChange(knownHostId: pinnedHost, newHostId: host.hostId)
+                throw WorkspaceError.wrongHost
+            }
+            pinnedHost = host.hostId
             negotiated = host
             try await synchronize(host, connection)
             try check(connection)
             phase = saved.pending.isEmpty ? .following : .review
         } catch {
             await connection.finish(error)
+            if let change { helperChange = change }
             throw error
         }
     }
