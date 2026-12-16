@@ -21,6 +21,10 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	if err != nil {
 		return harness.SendResult{}, err
 	}
+	ctx, live := e.selectTarget(ctx, s)
+	if !live {
+		return harness.SendResult{}, errNotSent
+	}
 	images := harness.ImageRefs(req.Images)
 	// The prompt belongs to the conversation the chat showed when it was
 	// asked for. Waiting for the typing lock and reading the screen take
@@ -62,9 +66,12 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	l := typingLock(s.id)
 	l.Lock()
 	defer l.Unlock()
+	if !currentTarget(ctx, s.id) {
+		return harness.SendResult{}, errNotSent
+	}
 	blocked := e.asking(ctx, s, viaAPI)
 	s.mu.Lock()
-	if s.convGen != gen {
+	if s.convGen != gen || !currentTarget(ctx, s.id) {
 		s.mu.Unlock()
 		return harness.SendResult{}, errNotSent
 	}
@@ -193,6 +200,12 @@ func (e *Engine) sendAPI(ctx context.Context, s *sess, act spec.Action, id, text
 }
 
 func (e *Engine) sendCall(ctx context.Context, s *sess, name string, act spec.Action, args map[string]any) error {
+	if !currentTarget(ctx, s.id) {
+		if name == actionSubmit {
+			return errMoved
+		}
+		return errNotSent
+	}
 	res, err := e.run(ctx, s, name, act, args)
 	if err != nil {
 		return err
@@ -247,6 +260,10 @@ func (e *Engine) runCommand(ctx context.Context, s *sess, act spec.Action, name,
 	}
 	done := make(chan outcome, 1)
 	go func() {
+		if !currentTarget(ctx, s.id) {
+			done <- outcome{err: errNotSent}
+			return
+		}
 		res, err := e.run(context.WithoutCancel(ctx), s, actionCommand, act, map[string]any{"command": name, "arguments": args})
 		done <- outcome{res, err}
 	}()
@@ -298,6 +315,9 @@ func (e *Engine) typePrompt(ctx context.Context, s *sess, text string, images []
 		return err
 	}
 	defer release()
+	if !currentTarget(ctx, s.id) {
+		return errNotSent
+	}
 	if err := e.screenClear(ctx, s); err != nil {
 		return err
 	}
@@ -313,6 +333,9 @@ func (e *Engine) typePrompt(ctx context.Context, s *sess, text string, images []
 				return ctx.Err()
 			case <-time.After(insertGap):
 			}
+		}
+		if !currentTarget(ctx, s.id) {
+			return errNotSent
 		}
 		if step.Submit && s.ad.Input != nil && s.ad.Input.Suggestion && e.cfg.Screen != nil {
 			// Enter only once the line shows the prompt, not the suggestion.

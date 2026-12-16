@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -19,14 +18,6 @@ import (
 // idleSettle is how long the agent must stay idle before typing, so a
 // turn boundary (tool result in, next request out) does not read as idle.
 const idleSettle = 300 * time.Millisecond
-
-// typing holds one lock per session id.
-var typing sync.Map // string -> *sync.Mutex
-
-func typingLock(id string) *sync.Mutex {
-	l, _ := typing.LoadOrStore(id, &sync.Mutex{})
-	return l.(*sync.Mutex)
-}
 
 // idleNow reports whether the session is at its prompt: no turn running,
 // by the mappers or the pane watcher, and no approval waiting (typed text

@@ -38,6 +38,9 @@ func (t SessionTypist) Type(ctx context.Context, id, text string, submit, _ bool
 		// agent accepts typed input.
 		status = ""
 	}
+	if !currentTarget(ctx, id) {
+		return errNotSent
+	}
 	return t.Sessions.SendText(ctx, id, text, submit, status, exit)
 }
 
@@ -58,6 +61,9 @@ func (t SessionTypist) TypeKeys(ctx context.Context, id, text string) error {
 		return err
 	}
 	defer release()
+	if !currentTarget(ctx, id) {
+		return errNotSent
+	}
 	if panelock.Stopped(ctx, id, 0) {
 		return errStopped
 	}
@@ -81,6 +87,9 @@ func (t SessionTypist) Keys(ctx context.Context, id string, keys ...string) erro
 		return err
 	}
 	defer release()
+	if !currentTarget(ctx, id) {
+		return errNotSent
+	}
 	if panelock.Stopped(ctx, id, 0) {
 		return errStopped
 	}
