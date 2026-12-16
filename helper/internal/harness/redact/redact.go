@@ -68,8 +68,9 @@ const textSecretName = `[A-Za-z0-9_.-]*(?:api[_-]?key|apikey|secret|token|passwo
 // (--api-key VALUE, --token=VALUE). A following flag is not a value.
 var flagValue = regexp.MustCompile(`(?i)(\s--?(?:api[_-]?key|token|secret|password|passwd|auth[_-]?token|access[_-]?token|client[_-]?secret)(?:[ \t]+|=))("[^"\n]*"|'[^'\n]*'|[^\s"'-][^\s"']*)`)
 
-// urlCreds hides the password in scheme://user:pass@host.
-var urlCreds = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"']+:)([^\s/@"']+)@`)
+// urlCreds hides the password in scheme://user:pass@host. The user may be
+// missing, as in redis://:pass@host.
+var urlCreds = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"']*:)([^\s/@"']+)@`)
 
 // queryParam hides OAuth and key values in URL queries and fragments.
 var queryParam = regexp.MustCompile(`(?i)([?&#](?:code|access_token|refresh_token|id_token|client_secret|token|api_?key|key|password|secret)=)([^&#\s"']+)`)
