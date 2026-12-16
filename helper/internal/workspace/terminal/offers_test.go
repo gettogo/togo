@@ -12,6 +12,29 @@ import (
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
+func TestSilentResumeRefreshesTheProcessBeforeTheNextPoll(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{Tick: time.Hour, Describe: describe("pi", false)})
+	defer r.close()
+	r.session("s1", "pi", "/w", 5)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "c1", Named: true,
+		Status: &harness.StatusBlock{Model: "m"}})
+	r.flush()
+	before := read(t, r.st).convs
+	if len(before) != 1 {
+		t.Fatal("expected one chat before resume")
+	}
+	r.session("s1", "pi", "/w", 6)
+	r.term.AgentRelaunched("s1")
+	r.flush()
+	after := read(t, r.st).convs
+	for id, c := range before {
+		if got, ok := after[id]; !ok || len(after) != 1 || got.Generation == c.Generation ||
+			got.Generation != generation("s1", Incarnation{PID: 6, Started: t0.Add(6 * time.Second)}) {
+			t.Fatal("resume did not keep the chat and replace its generation")
+		}
+	}
+}
+
 // What the store offers follows everything it depends on, each on its own
 // and without a new entry from the agent: the agent naming the
 // conversation, a relaunch, and a source that fails and comes back.

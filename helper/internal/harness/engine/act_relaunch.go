@@ -97,6 +97,13 @@ group:
 	if replace {
 		e.replaceEndpoint(s)
 	}
+	// The same conversation can reopen silently. Even with no batch to
+	// publish, the workspace needs to check the pane's new process.
+	if box := e.observer.Load(); box != nil {
+		if o, ok := box.o.(interface{ AgentRelaunched(string) }); ok {
+			o.AgentRelaunched(s.id)
+		}
+	}
 	return harness.ActionResult{Result: harness.ResultRelaunched}, nil
 }
 

@@ -121,9 +121,10 @@ type Terminal struct {
 }
 
 type event struct {
-	pub     *engine.Published
-	session *session.Session
-	removed string
+	pub        *engine.Published
+	session    *session.Session
+	removed    string
+	relaunched string
 	// approvals: the approval store changed a request of approvalSession,
 	// or of an unnamed session when empty.
 	approvals       bool
@@ -284,6 +285,12 @@ func copyItems(items []harness.Item) ([]harness.Item, error) {
 // whether the agent still runs.
 func (t *Terminal) SessionChanged(s session.Session) {
 	t.push(event{session: &s})
+}
+
+// AgentRelaunched asks the worker to look up the new process even when
+// the agent resumes without changing the chat or its status.
+func (t *Terminal) AgentRelaunched(id string) {
+	t.push(event{relaunched: id})
 }
 
 // SessionRemoved takes a session that was removed from Togo. Its
