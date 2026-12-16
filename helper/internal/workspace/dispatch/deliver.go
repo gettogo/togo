@@ -105,11 +105,13 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 
 // Evidence has its own cursor. The terminal projection counts mapped
 // entries while the reader proves a byte range or a message after a cursor.
+// A feed belongs to a process generation. Reusing it after a relaunch
+// would route the new proof to the retired agent's conversation.
 func (l *Lane) proofFeed() string {
 	if l.initial.Agent == "pi" {
-		return "pi-prompt"
+		return "pi-prompt/" + l.initial.Generation
 	}
-	return "opencode2-prompt"
+	return "opencode2-prompt/" + l.initial.Generation
 }
 
 func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work) (harness.SendResult, error) {

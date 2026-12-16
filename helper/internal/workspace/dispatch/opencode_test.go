@@ -133,6 +133,11 @@ func TestOpenCodeProof(t *testing.T) {
 // A resume restarts the private server. The old writer cannot serve it.
 // Only the same named conversation in the same process can recover work.
 func TestOpenCodeRebind(t *testing.T) {
+	for _, action := range []string{"resume", "show_session"} {
+		t.Run(action, func(t *testing.T) { testOpenCodeRebind(t, action) })
+	}
+}
+func testOpenCodeRebind(t *testing.T, action string) {
 	for _, changed := range []bool{false, true} {
 		r := openCodeRig(t, new(cut))
 		ctx := t.Context()
@@ -141,7 +146,11 @@ func TestOpenCodeRebind(t *testing.T) {
 			t.Fatal(rec.State, err)
 		}
 		before := r.ServerPort()
-		if res, err := r.Act("resume", "", map[string]any{"id": r.bind.b.Native}); err != nil || res.Result != harness.ResultRelaunched {
+		var args map[string]any
+		if action == "resume" {
+			args = map[string]any{"id": r.bind.b.Native}
+		}
+		if res, err := r.Act(action, "", args); err != nil || res.Result != harness.ResultRelaunched {
 			t.Fatal(res.Result, err)
 		}
 		support.SettleUntil(r.Rig, 1)
@@ -223,4 +232,34 @@ func TestOpenCodeStop(t *testing.T) {
 	run.Phase, run.EndedAt = "stopped", time.Now()
 	record()
 	r.waitStatus(t, "interrupt", "applied")
+}
+
+// The store routes an old source to the process that produced it.
+// A proof after a relaunch must not follow the previous process there.
+func TestOpenCodeProofAfterRelaunch(t *testing.T) {
+	r := openCodeRig(t, new(cut))
+	ctx := t.Context()
+	if _, _, err := r.lane.Submit(ctx, "person", "first", "now", "before"); err != nil {
+		t.Fatal(err)
+	}
+	r.waitStatus(t, "first", "applied")
+	r.lane.Handback()
+	r.bind.b.Generation = "next"
+	if err := r.db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{
+		Generation: "next", Availability: "online", Actions: map[string]store.Offer{"send": {Available: true}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	lane, err := Attach(ctx, true, r.Engine, r.db, r.bind, "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lane.Handback)
+	if _, _, err = lane.Submit(ctx, "person", "second", "now", "after"); err != nil {
+		t.Fatal(err)
+	}
+	r.waitStatus(t, "second", "applied")
+	if !slices.Equal(r.Term.Submitted(), []string{"before", "after"}) {
+		t.Fatal("lost or repeated prompt")
+	}
 }
