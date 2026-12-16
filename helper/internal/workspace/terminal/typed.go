@@ -22,10 +22,12 @@ import (
 
 // Why a dialog on the screen is not answered from the workspace.
 const (
-	typedNotYet = "it is answered with keys in the terminal, which the workspace does not type for this agent yet"
-	typedKind   = "the workspace types answers only to an agent's command prompts so far; answer it in the terminal"
-	typedPart   = "the command is not shown whole on the screen; answer it in the terminal"
-	typedUnread = "the prompt has not been read from the screen since the helper started; it can be answered once it is"
+	typedNotYet   = "it is answered with keys in the terminal, which the workspace does not type for this agent yet"
+	typedKind     = "the workspace types answers only to an agent's command prompts so far; answer it in the terminal"
+	typedUnknown  = "the whole command is not known for certain, from the agent's record and the screen; answer it in the terminal"
+	typedPart     = "the screen could show another command as well; answer it in the terminal"
+	typedUnread   = "the prompt has not been read from the screen since the helper started; it can be answered once it is"
+	typedScrolled = "the dialog does not fit on the screen whole; answer it in the terminal"
 )
 
 // TypedOffer says why an answer is not typed into the dialog approval a
@@ -44,11 +46,18 @@ func TypedOffer(a wire.Approval) (why string, lasting bool) {
 		return typedKind, true
 	case a.Snippet == "":
 		return typedUnread, false
+	case a.Command == "":
+		// No hook named it, or the dialog could stand for two commands
+		// it named: shown, as far as known, and answered in the terminal.
+		return typedUnknown, false
 	}
-	if s, ok := detect.WholeSubject(a.Snippet); !ok || !sameWords(s.Text, a.Subject.Text) {
-		return typedPart, true
+	switch detect.ClaudeCommand(a.Snippet, a.Command) {
+	case detect.ShownWhole:
+		return "", false
+	case detect.ShownUnread:
+		return typedScrolled, false
 	}
-	return "", false
+	return typedPart, true
 }
 
 // SameApproval reports whether approval a, as it is now, asks what the
@@ -72,11 +81,11 @@ func SameApproval(o store.OpenRequest, a wire.Approval) bool {
 }
 
 // ShowsAsked reports whether a capture of the pane shows what the request
-// o records, beyond the prompt's fingerprint: the command whole and on its
-// own, and the same choices in the same order.
+// o records, beyond the prompt's fingerprint: all of the command and
+// nothing another command could draw, and the same choices in the same
+// order.
 func ShowsAsked(o store.OpenRequest, p detect.Prompt, screen string) bool {
-	s, ok := detect.WholeSubject(screen)
-	if !ok || o.Action.Kind != "command" || s.Kind != wire.SubjectCommand || !sameWords(s.Text, o.Action.Command) {
+	if o.Action.Kind != "command" || detect.ClaudeCommand(screen, o.Action.Command) != detect.ShownWhole {
 		return false
 	}
 	var offered []workspace.Choice

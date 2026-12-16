@@ -349,6 +349,10 @@ type Approval struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	ExpiresAt  *time.Time `json:"expiresAt"`
 	State      string     `json:"state"`
+	// Command is the exact command a permission dialog asks about, when
+	// the agent's hook named it and the dialog on screen shows it whole.
+	// It stays in the helper: version 1 sends the subject.
+	Command string `json:"-"`
 }
 
 // MarshalJSON writes nil Options as [], which the schema requires.
@@ -479,6 +483,9 @@ type HookData struct {
 	// Subject is what a permission hook asks about, built by the adapter
 	// from the tool and its input.
 	Subject *Subject `json:"subject,omitempty"`
+	// Input is the exact command of a shell tool call, as the agent will
+	// run it, when the adapter knows it: what a typed answer is tied to.
+	Input string `json:"input,omitempty"`
 }
 
 // AskParams is the local.ask params. The call blocks until an answer or the

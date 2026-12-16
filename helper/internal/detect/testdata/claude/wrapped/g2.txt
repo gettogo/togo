@@ -1,0 +1,40 @@
+
+           Claude Code v2.1.347
+ ▐▛███▛█   Opus 5.5
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/rec/work/g2/proj
+
+
+❯ go
+
+  Running tests
+  ⎿  $ npm test -- --runInBand
+     --coverage --reporters=default
+     --reporters=jest-junit
+
+
+
+
+
+
+
+────────────────────────────────────────
+ Bash command
+ Run tests
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ npm test -- --runInBand --coverage
+  --reporters=default
+  --reporters=jest-junit
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don’t ask again for: npm
+      test *
+   3. Yes, and switch to auto mode ·
+      auto mode handles these prompts
+      for you
+   4. No
+
+ tab to amend · esc to cancel

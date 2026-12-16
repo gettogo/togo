@@ -1,0 +1,40 @@
+
+           Claude Code v2.1.347
+ ▐▛███▛█   Opus 5.5
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/rec/work/d1/proj
+
+
+❯ go
+
+⏺ T
+  ⎿  $ touch
+     aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbb
+
+
+
+
+
+
+
+────────────────────────────────────────
+ Bash command
+ T
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  bbbb
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      /private/tmp/claude-000/s/0000000
+      00000/scratchpad/rec/work/d1/proj
+      from this project
+   3. Yes, and switch to auto mode ·
+      auto mode handles these prompts
+      for you
+   4. No
+
+ tab to amend · esc to cancel

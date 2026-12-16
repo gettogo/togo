@@ -23,7 +23,7 @@ func claudeApproval(t *testing.T, screen string) (wire.Approval, detect.Prompt) 
 	}
 	exp := time.Unix(1000, 0)
 	a := wire.Approval{RequestID: "r1", Agent: "claude", Source: wire.SourceScreen, Title: p.Title, Options: p.Options,
-		Snippet: p.Snippet, Subject: p.Subject, ExpiresAt: &exp}
+		Snippet: p.Snippet, Subject: p.Subject, ExpiresAt: &exp, Command: "touch a.txt"}
 	if p.Subject != nil {
 		d := p.Subject.Text
 		a.Detail = &d
@@ -66,12 +66,26 @@ func TestWhichClaudeDialogsAreTyped(t *testing.T) {
 		t.Fatalf("mode %s", o.ResponseMode)
 	}
 
+	if o := openOf(t, a); o.Action.Command != "touch a.txt" {
+		t.Fatalf("the request shows %q", o.Action.Command)
+	}
+
+	// The screen shows more than the command named: it could stand for
+	// another, so only the terminal answers it.
 	long, _ := claudeApproval(t, strings.Replace(screen, "\n touch a.txt\n", "\n touch a.txt\n rm -rf ~/work\n", 1))
 	if why, lasting := TypedOffer(long); why != typedPart || !lasting {
 		t.Fatalf("two lines: %q %v", why, lasting)
 	}
 	if o := openOf(t, long); o.ResponseMode != terminalOnly {
 		t.Fatalf("two lines mode %s", o.ResponseMode)
+	}
+	unnamed := a
+	unnamed.Command = ""
+	if why, lasting := TypedOffer(unnamed); why != typedUnknown || lasting {
+		t.Fatalf("no command named: %q %v", why, lasting)
+	}
+	if o := openOf(t, unnamed); o.Action.Command != "touch a.txt" || o.ResponseMode != "live" {
+		t.Fatalf("no command named: %+v", o)
 	}
 
 	b, err := os.ReadFile(filepath.Join("..", "..", "detect", "testdata", "claude", "plan-approval.txt"))
@@ -109,9 +123,7 @@ func TestSameApprovalComparesTheWholeRequest(t *testing.T) {
 	relabelled.Options = append([]wire.Option(nil), a.Options...)
 	relabelled.Options[1].Label = "Yes, and always allow everything"
 	other := a
-	cmd := *a.Subject
-	cmd.Text = "rm -rf build"
-	other.Subject = &cmd
+	other.Command = "touch a.txt && rm -rf build"
 	for name, b := range map[string]wire.Approval{"renewed": renewed, "relabelled": relabelled, "another command": other} {
 		if SameApproval(o, b) {
 			t.Fatalf("%s taken for the same", name)
@@ -135,6 +147,32 @@ func TestShowsAskedReadsTheScreen(t *testing.T) {
 		q, ok := detect.Detect(s)
 		if ok && ShowsAsked(o, q, s) {
 			t.Fatalf("%s shown as the request", name)
+		}
+	}
+}
+
+// Recorded dialogs of wrapped and several-line commands: answered from
+// here when the screen can stand for the named command alone, and only in
+// the terminal when a line break could be a newline as well.
+func TestWrappedClaudeDialogs(t *testing.T) {
+	dir := filepath.Join("..", "..", "detect", "testdata", "claude", "wrapped")
+	for name, typed := range map[string]bool{"e1": true, "path40": true, "multi60": true, "wrap40": false, "hd": false} {
+		b, err := os.ReadFile(filepath.Join(dir, name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := os.ReadFile(filepath.Join(dir, name+".cmd"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, p := claudeApproval(t, string(b))
+		a.Command = string(c)
+		why, lasting := TypedOffer(a)
+		if typed != (why == "") || (!typed && (why != typedPart || !lasting)) {
+			t.Fatalf("%s: %q %v", name, why, lasting)
+		}
+		if typed && !ShowsAsked(openOf(t, a), p, string(b)) {
+			t.Fatalf("%s: the screen does not show its request", name)
 		}
 	}
 }

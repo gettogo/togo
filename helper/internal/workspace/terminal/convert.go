@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -165,7 +166,9 @@ func approvalAction(a wire.Approval, cwd string) workspace.Action {
 	if s := a.Subject; s != nil && s.Text != "" {
 		switch s.Kind {
 		case wire.SubjectCommand:
-			return workspace.Action{Kind: "command", Target: folder(cwd), Command: s.Text}
+			// The whole command when the agent named it, not only the
+			// first line the subject holds.
+			return workspace.Action{Kind: "command", Target: folder(cwd), Command: cmp.Or(a.Command, s.Text)}
 		case wire.SubjectFile, wire.SubjectURL:
 			return workspace.Action{Kind: s.Kind, Target: s.Text}
 		}
