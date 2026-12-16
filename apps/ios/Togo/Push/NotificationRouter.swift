@@ -71,13 +71,19 @@ struct NotificationResponse: Sendable, Equatable {
     // MARK: UNUserNotificationCenterDelegate
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
         let link = notification.request.content.targetContentIdentifier
-        return await presentation(for: link)
+        Task { @MainActor in completionHandler(presentation(for: link)) }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    // The async delegate bridge resumes on a worker after handle returns.
+    // UIKit can start snapshotting inline when notified that the tap is done.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
         let content = response.notification.request.content
         let togo = content.userInfo["togo"] as? [String: Any]
         let values = NotificationResponse(
@@ -86,6 +92,9 @@ struct NotificationResponse: Sendable, Equatable {
             sessionId: togo?["sessionId"] as? String,
             userText: (response as? UNTextInputNotificationResponse)?.userText, deliveredAt: response.notification.date
         )
-        await handle(values)
+        Task { @MainActor in
+            await handle(values)
+            completionHandler()
+        }
     }
 }

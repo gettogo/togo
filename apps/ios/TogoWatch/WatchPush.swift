@@ -80,62 +80,72 @@ import WatchKit
     // MARK: UNUserNotificationCenterDelegate
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        let handle = handler(for: response)
+        Task { @MainActor in
+            await handle?()
+            completionHandler()
+        }
+    }
+
+    // Read framework objects on the delegate queue. Only values cross to
+    // the main actor, which finishes even a response we cannot route.
+    nonisolated private func handler(for response: UNNotificationResponse) -> (@MainActor @Sendable () async -> Void)? {
         let action = response.actionIdentifier
         let content = response.notification.request.content
         let info = content.userInfo[NotificationServiceCore.infoKey] as? [String: Any]
         if action == UNNotificationDefaultActionIdentifier,
            let route = ReplyRoute(userInfo: content.userInfo[ReplyRoute.key] as? [String: String]) {
             // The notice for a reply that did not go: open its reply screen, words and all.
-            await open(route)
-            return
+            return { self.open(route) }
         }
         if action == UNNotificationDefaultActionIdentifier || action == NotificationActionID.open {
             // The body or Open: land on what the notification was about, not the oldest request.
             if let requestId = info?["requestId"] as? String, WatchLink.isRequestID(requestId) {
-                await land(.request(requestId))
+                return { self.land(.request(requestId)) }
             } else if (info?["sessionId"] as? String).map({ !$0.isEmpty }) == true {
-                await land(.sessions)
+                return { self.land(.sessions) }
             }
-            return
+            return nil
         }
+        let identifier = response.notification.request.identifier
         if action == NotificationActionID.reply {
             let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
             let hostId = info?["hostId"] as? String, requestId = info?["requestId"] as? String
             let sessionId = (info?["sessionId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            guard let hostId else { return }
+            guard let hostId else { return nil }
             // The phone resolves the helper's host id to its machine.
             let target: WatchReplyMessage.Target? = requestId.map { .answer(hostId: hostId, requestId: $0) }
                 ?? sessionId.map { .prompt(machineId: hostId, sessionId: $0) }
-            guard let target else { return }
+            guard let target else { return nil }
             let route = ReplyRoute(target: target, title: content.title)
-            await reply(route, text: text, notification: response.notification.request.identifier)
-            return
+            return { await self.reply(route, text: text, notification: identifier) }
         }
         if action == NotificationActionID.runAgain {
             // The phone starts it over its own connection, as it does for its own notification.
             guard let hostId = info?["hostId"] as? String,
                   let sessionId = (info?["sessionId"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
-            else { return }
-            await runAgain(hostId: hostId, sessionId: sessionId, notification: response.notification.request.identifier)
-            return
+            else { return nil }
+            return { await self.runAgain(hostId: hostId, sessionId: sessionId, notification: identifier) }
         }
         guard action == NotificationActionID.approve || action == NotificationActionID.deny,
               let requestId = info?["requestId"] as? String, let hostId = info?["hostId"] as? String
-        else { return }
+        else { return nil }
         let decision = action == NotificationActionID.approve ? "approve" : "deny"
         let expiresAt = (info?["expires"] as? Int64).map { Date(timeIntervalSince1970: Double($0)) }
-        await answer(
-            hostId: hostId, requestId: requestId, decision: decision, deliveredAt: response.notification.date,
-            expiresAt: expiresAt
-        )
+        let date = response.notification.date
+        return {
+            await self.answer(hostId: hostId, requestId: requestId, decision: decision, deliveredAt: date, expiresAt: expiresAt)
+        }
     }
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        Task { @MainActor in completionHandler([.banner, .list, .sound]) }
     }
 
     /// A reply typed on a notification goes through the phone. When it does not go, the words

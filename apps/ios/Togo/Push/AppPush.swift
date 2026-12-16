@@ -338,7 +338,10 @@ extension LiveServices: LiveAnswering {
     func answerIfConnected(
         _ pairing: Pairing, requestId: String, decision: Decision, claim: @Sendable () throws -> Void = {}
     ) async throws -> Bool {
-        guard let id = pairing.appHostID, let watch = watches[id] else { return false }
+        // Background monitors stop keepalives but can retain their SSH channel
+        // during the grace period. Choose the mailbox before claiming a request
+        // on such a channel. Once a write starts we cannot safely switch routes.
+        guard foreground, let id = pairing.appHostID, let watch = watches[id] else { return false }
         return try await watch.answerIfConnected(requestID: requestId, decision: decision, claim: claim)
     }
 }
