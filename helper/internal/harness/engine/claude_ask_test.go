@@ -79,8 +79,8 @@ func TestClaudeQuestionFallsBackToKeys(t *testing.T) {
 	if err != nil || res.Result != harness.ResultApplied {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	want := []approval.AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}},
-		{Prompt: "Which fruits (pick any)", Multi: true, Labels: []string{"Pear", "Plum"}}}
+	want := []approval.AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}, Picks: []int{2}},
+		{Prompt: "Which fruits (pick any)", Multi: true, Labels: []string{"Pear", "Plum"}, Picks: []int{2, 3}}}
 	if !reflect.DeepEqual(ap.keyed, want) {
 		t.Fatalf("keyed %+v", ap.keyed)
 	}

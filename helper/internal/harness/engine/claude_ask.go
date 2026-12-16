@@ -203,7 +203,9 @@ func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed [
 		a := approval.AskAnswer{Prompt: qu.Prompt, Multi: qu.Multi}
 		for _, v := range vals {
 			if label, ok := labelOf(qu, v); ok {
+				// Its place too: two choices can read the same.
 				a.Labels = append(a.Labels, label)
+				a.Picks = append(a.Picks, placeOf(qu, v))
 			} else if a.Text == "" && (qu.AllowText || len(qu.Options) == 0) {
 				a.Text = v
 			} else {
@@ -256,6 +258,16 @@ func (e *Engine) openQuestion(ctx context.Context, s *sess, target string) (*har
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	return it.Question, harness.ActionResult{}, nil
+}
+
+// placeOf is choice id's place among q's choices, from one.
+func placeOf(q harness.Question, id string) int {
+	for i, o := range q.Options {
+		if o.ID == id {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func labelOf(q harness.Question, id string) (string, bool) {

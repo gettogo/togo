@@ -17,7 +17,10 @@ type AskAnswer struct {
 	Prompt string
 	Multi  bool
 	Labels []string
-	Text   string
+	// Picks is each label's place among the question's choices, from one:
+	// two choices can read the same (askpick.go). 0, or none, says nothing.
+	Picks []int
+	Text  string
 	// Keep leaves an optional question as the dialog holds it: only omp's
 	// form takes it (answerForm); the other drivers refuse it.
 	Keep bool
@@ -168,27 +171,26 @@ func (d askDriver) answer(cur detect.Ask, a AskAnswer) error {
 		if len(a.Labels) != 1 {
 			return &AskError{"Pick one answer"}
 		}
-		n, ok := cur.OptionN(a.Labels[0])
-		if !ok {
-			return &AskError{"The terminal does not offer " + a.Labels[0]}
+		rows, err := askRows(cur, a)
+		if err != nil {
+			return err
 		}
-		return d.moved(cur, strconv.Itoa(n))
+		return d.moved(cur, strconv.Itoa(cur.Options[rows[0]].N))
 	}
 	// Every label is checked before the first key: a missing one must not
 	// leave the other boxes half toggled.
-	for _, l := range a.Labels {
-		if _, ok := cur.OptionN(l); !ok {
-			return &AskError{"The terminal does not offer " + l}
-		}
+	rows, err := askRows(cur, a)
+	if err != nil {
+		return err
 	}
-	for _, o := range cur.Options {
-		if want := slices.Contains(a.Labels, o.Label); want != o.Checked {
+	for i, o := range cur.Options {
+		if want := slices.Contains(rows, i); want != o.Checked {
 			if err := d.keys(false, strconv.Itoa(o.N)); err != nil {
 				return err
 			}
 		}
 	}
-	if _, ok := d.await(func(x detect.Ask) bool { return x.Prompt == cur.Prompt && checks(x, a.Labels) }); !ok {
+	if _, ok := d.await(func(x detect.Ask) bool { return x.Prompt == cur.Prompt && checks(x, rows) }); !ok {
 		return &AskError{"The choices did not stick; finish in the terminal"}
 	}
 	return d.moved(cur, "Tab")
@@ -228,9 +230,10 @@ func (d askDriver) gone(still func(detect.Ask) bool) error {
 	}
 }
 
-func checks(a detect.Ask, labels []string) bool {
-	for _, o := range a.Options {
-		if o.Checked != slices.Contains(labels, o.Label) {
+// checks reports whether a's boxes are checked on rows and nowhere else.
+func checks(a detect.Ask, rows []int) bool {
+	for i, o := range a.Options {
+		if o.Checked != slices.Contains(rows, i) {
 			return false
 		}
 	}

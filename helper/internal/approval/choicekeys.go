@@ -272,10 +272,11 @@ func (d choiceDriver) answer(cur detect.Choice, a AskAnswer) error {
 		if len(a.Labels) != 1 {
 			return &AskError{"Pick one answer"}
 		}
-		idx, ok := cur.OptionIndex(a.Labels[0])
-		if !ok {
-			return &AskError{"The terminal does not offer " + a.Labels[0]}
+		rows, err := choiceRows(cur, a)
+		if err != nil {
+			return err
 		}
+		idx := rows[0]
 		switch {
 		case cur.Digits:
 			return d.moved(cur, digit(idx))
@@ -295,17 +296,16 @@ func (d choiceDriver) answer(cur detect.Choice, a AskAnswer) error {
 		}
 		return d.moved(cur, "Enter")
 	}
-	for _, l := range a.Labels {
-		if _, ok := cur.OptionIndex(l); !ok {
-			return &AskError{"The terminal does not offer " + l}
-		}
+	rows, err := choiceRows(cur, a)
+	if err != nil {
+		return err
 	}
 	for i := range cur.Options {
 		o := cur.Options[i]
 		if o.Text {
 			continue
 		}
-		if want := slices.ContainsFunc(a.Labels, func(l string) bool { j, ok := cur.OptionIndex(l); return ok && j == i }); want == o.Checked {
+		if want := slices.Contains(rows, i); want == o.Checked {
 			continue
 		}
 		if cur.Digits {
