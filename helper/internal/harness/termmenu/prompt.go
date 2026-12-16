@@ -15,11 +15,24 @@ type Prompt struct {
 	Label string
 	Hint  string
 	Empty bool
+	// Text is what the field draws: its text where the field shows what
+	// is typed into it, mask glyphs where the field hides it, and empty
+	// where the field is. It is read to tell an empty field from one
+	// someone has typed into and to compare with an entry; it is never
+	// shown.
+	Text string
 	// Focused: the harness draws its cursor in the input line. Row is the
 	// screen row of that line, for a caller that knows where the
 	// terminal's own cursor is.
 	Focused bool
 	Row     int
+	// Pos is the field's place in the box: the rows below its top edge,
+	// so two boxes with the same title and label can tell their fields
+	// apart when the fields sit in different places.
+	Pos int
+	// Secure: the field hides the text typed into it, drawing mask glyphs
+	// for it. An empty field shows nothing, so it is never secure.
+	Secure bool
 }
 
 var (
@@ -28,7 +41,26 @@ var (
 	promptInput  = regexp.MustCompile(`^[>❯]\s?(.*)$`)
 	// An input line named by a short label in place of a mark: "Path: ".
 	promptLabel = regexp.MustCompile(`^([A-Z][A-Za-z ]{0,18}):(?:\s(.*))?$`)
+	// A field's content drawn as mask glyphs: the field hides its text.
+	maskedContent = regexp.MustCompile(`^[` + maskGlyphs + `]+$`)
 )
+
+// maskGlyphs is how an input field draws the text hidden in it, the marks
+// detect's own input-line reader knows.
+const maskGlyphs = "▪•*█"
+
+// MaskCount counts the mask glyphs a field draws for the text hidden in
+// it: one mark per character where the agent draws one mark per
+// character.
+func MaskCount(content string) int {
+	n := 0
+	for _, r := range content {
+		if strings.ContainsRune(maskGlyphs, r) {
+			n++
+		}
+	}
+	return n
+}
 
 // ReadPrompt reads a text prompt from a screen: a titled box holding exactly
 // one input line and a line of key hints, and no rows to choose from. A box
@@ -59,8 +91,11 @@ func ReadPrompt(screen string) (Prompt, bool) {
 			case t == "":
 			case promptInput.MatchString(t):
 				inputs++
-				p.Row = i
-				p.Empty = strings.TrimSpace(promptInput.FindStringSubmatch(t)[1]) == ""
+				p.Row, p.Pos = i, i-top
+				content := strings.TrimSpace(promptInput.FindStringSubmatch(t)[1])
+				p.Text = content
+				p.Empty = content == ""
+				p.Secure = !p.Empty && maskedContent.MatchString(content)
 				// With a drawn cursor the field is empty only if the
 				// cursor stands right after the mark: spaces typed at the
 				// desk are text too.
@@ -75,8 +110,11 @@ func ReadPrompt(screen string) (Prompt, bool) {
 			case promptLabel.MatchString(t):
 				g := promptLabel.FindStringSubmatch(t)
 				inputs++
-				p.Row, p.Label = i, g[1]
-				p.Empty = strings.TrimSpace(g[2]) == ""
+				p.Row, p.Pos, p.Label = i, i-top, g[1]
+				content := strings.TrimSpace(g[2])
+				p.Text = content
+				p.Empty = content == ""
+				p.Secure = !p.Empty && maskedContent.MatchString(content)
 			default:
 				help++
 			}

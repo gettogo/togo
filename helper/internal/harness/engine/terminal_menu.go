@@ -68,6 +68,8 @@ type terminalMenu struct {
 	search bool
 	// prompt: this is a text prompt, not a list; panel is its title.
 	prompt bool
+	// pin: for a prompt, the whole field its entry is taken in.
+	pin promptPin
 	// info: this is a panel that only tells something; panel is its title.
 	info    bool
 	rows    []termmenu.Item

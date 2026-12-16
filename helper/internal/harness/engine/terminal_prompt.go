@@ -64,10 +64,41 @@ func (e *Engine) readPrompt(ctx context.Context, s *sess) (termmenu.Prompt, bool
 	return p, true
 }
 
+// promptPin is the whole field a prompt's entry is taken in: the box's
+// title, the field's label, whether the field hides its text, the
+// field's place in the box, and the menu it belongs to. A sign-in can
+// show a second field under the same title — a code's box, then a name's
+// box — and the pin tells the fields apart. Nothing secret is in the
+// pin: the field's own name and look, never the text entered in it.
+type promptPin struct {
+	title  string
+	label  string
+	secure bool
+	pos    int
+	token  string
+}
+
+func pinOf(token string, p termmenu.Prompt) promptPin {
+	return promptPin{title: p.Title, label: promptLabel(p), secure: p.Secure, pos: p.Pos, token: token}
+}
+
+// pinField reports that the screen shows the pinned field: the same
+// title, label and place in the box.
+func (m *terminalMenu) pinField(p termmenu.Prompt) bool {
+	return p.Title == m.pin.title && promptLabel(p) == m.pin.label && p.Pos == m.pin.pos
+}
+
+// pinStillHolds reports that the screen shows the pinned field as it
+// was pinned, the way it hides its text included.
+func (m *terminalMenu) pinStillHolds(p termmenu.Prompt) bool {
+	return m.pinField(p) && p.Secure == m.pin.secure
+}
+
 // openPrompt holds the prompt for the caller and returns its screen.
 func (e *Engine) openPrompt(ctx context.Context, s *sess, title string, p termmenu.Prompt) harness.ActionResult {
 	m := &terminalMenu{client: e.client(ctx), sess: s, conv: menuConv(ctx, s), token: newToken(), title: title,
 		panel: p.Title, prompt: true, keys: hintKeys(p.Hint)}
+	m.pin = pinOf(m.token, p)
 	e.setMenu(s.id, m)
 	return harness.ActionResult{Result: harness.ResultApplied, Screen: e.promptScreen(m, p)}
 }
@@ -89,8 +120,8 @@ func (e *Engine) promptScreen(m *terminalMenu, p termmenu.Prompt) *harness.Scree
 }
 
 // answerPrompt types the entry into the prompt and submits it. It types
-// only into the prompt it was shown, and only while that prompt's field is
-// empty: text someone typed there at the desk is not added to.
+// only into the field the prompt's pin names, and only while that field
+// is empty: text someone typed there at the desk is not added to.
 func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, value string) (harness.ActionResult, error) {
 	failed := func(msg string) (harness.ActionResult, error) {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: msg}, nil
@@ -107,8 +138,10 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 		return harness.ActionResult{}, err
 	}
 	defer release()
+	// The pin is checked before the first character: the entry goes to
+	// the pinned field, not to any field under the title.
 	p, is := e.readPrompt(ctx, s)
-	if !is || p.Title != m.panel {
+	if !is || !m.pinStillHolds(p) {
 		e.setMenu(s.id, nil)
 		return failed("This prompt has closed. Nothing was typed.")
 	}
@@ -129,13 +162,25 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 	// field the text never reached would submit it empty.
 	took := false
 	for deadline := time.Now().Add(e.scaled(1500 * time.Millisecond)); time.Now().Before(deadline); {
-		if now, is := e.readPrompt(ctx, s); is && now.Title == m.panel && !now.Empty {
+		if now, is := e.readPrompt(ctx, s); is && m.pinField(now) && !now.Empty {
+			// The entry reached the pinned field. Whether the field
+			// hides its text is seen now, for the pin checked again
+			// before Enter.
+			m.pin.secure = now.Secure
 			took = true
 			break
 		}
 		time.Sleep(e.scaled(60 * time.Millisecond))
 	}
 	if !took {
+		e.setMenu(s.id, nil)
+		return e.notShown(s, composerMark{}), nil
+	}
+	// Enter goes to the pinned field and to no other: the pin is checked
+	// once more before the key, and the field is seen to hold the entry
+	// itself — its text where the field shows it, as many mask marks as
+	// the entry has characters where the field hides it.
+	if now, is := e.readPrompt(ctx, s); !is || !m.pinStillHolds(now) || !fieldHolds(now, value) {
 		e.setMenu(s.id, nil)
 		return e.notShown(s, composerMark{}), nil
 	}
@@ -151,8 +196,13 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 			return e.afterKey(ctx, s, m.title, m)
 		}
 		if now.Empty {
+			// The field is shown empty again: the entry was refused,
+			// or the sign-in's next field took its place under the
+			// same title. The menu pins the field the screen shows, so
+			// the entry can be taken again or the next field answered.
 			// The message never repeats the entry or what the harness
 			// said about it.
+			m.pin = pinOf(m.token, now)
 			return harness.ActionResult{Result: harness.ResultFailed,
 				Message: s.ad.Name + " did not accept this entry.", Screen: e.promptScreen(m, now)}, nil
 		}
@@ -170,4 +220,16 @@ func promptLabel(p termmenu.Prompt) string {
 		return p.Label
 	}
 	return p.Title
+}
+
+// fieldHolds reports that the field shows the entry: the entry itself
+// where the field does not hide its text, and as many mask marks as the
+// entry has characters where it does (one mark per character where the
+// agent draws one). The screen's own text is compared; nothing of the
+// entry is kept or repeated.
+func fieldHolds(p termmenu.Prompt, entry string) bool {
+	if p.Secure {
+		return termmenu.MaskCount(p.Text) == len([]rune(entry))
+	}
+	return p.Text == entry
 }
