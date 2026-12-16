@@ -5,7 +5,9 @@ package dispatch
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +46,18 @@ type Binder interface {
 func (b Binding) process() engine.PiProcess {
 	return engine.PiProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, Native: b.Native, LaunchFile: b.LaunchFile}
 }
+
+// Only text can be restored. Image paths never leave this process.
+// A prompt queued before Pi first names the chat has no native ID yet.
+func (b Binding) owner(named bool) string {
+	native := ""
+	if named {
+		native = b.Native
+	}
+	key := fmt.Sprintf("%q/%q/%q/%d/%d/%q", b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, b.Incarnation.Started.UnixNano(), native)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
 func (b Binding) usable() bool {
 	return b.Complete && b.Agent == "pi" && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.PID > 0 && !b.Incarnation.Started.IsZero() && b.Actions["send"].Available
 }
@@ -89,8 +103,8 @@ var (
 	ErrUncertain   = errors.New("prompt delivery uncertain, check the terminal before sending again")
 )
 
-// Attach is called only after store recovery. A new owner has no evidence
-// that a previous owner's queued input is still wanted.
+// Attach follows store recovery. A waiting prompt must still belong to
+// this exact agent process and conversation before we may take it back.
 func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Binder, conversation string) (*Lane, error) {
 	if !on || db == nil || binder == nil || e == nil || conversation == "" {
 		return nil, ErrUnavailable
@@ -110,27 +124,33 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 		return nil, err
 	}
 	for _, p := range pending {
-		if p.State == "claimed" && p.Reason == store.AwaitingAgent {
+		if p.State != "queued" {
+			if p.State == "uncertain" {
+				l.uncertain = p.CommandID
+				continue
+			}
+			if !p.Released {
+				l.target.Handback()
+				return nil, harness.ErrBusy
+			}
 			continue
 		}
-		if p.State != "queued" {
-			l.target.Handback()
-			return nil, harness.ErrBusy
+		if p.Mode == "queue" && p.Generation == b.Generation && (p.QueueOwner == b.owner(true) || p.QueueOwner == b.owner(false)) {
+			item := l.target.Project(p.MessageID, p.Text, nil, true)
+			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID}
+			continue
 		}
 		ok, err := db.WithdrawPrompt(ctx, p.EffectID)
 		if err != nil || !ok {
 			l.target.Handback()
 			return nil, ErrUnavailable
 		}
-	}
-	for _, p := range pending {
-		if p.State == "queued" {
-			l.target.Reconcile(p.MessageID)
-		}
+		l.target.Reconcile(p.MessageID)
+		l.target.NotSent("The queued prompt could not be restored. Nothing was sent.", p.Text)
 	}
 	l.enabled.Store(true)
 	for _, p := range pending {
-		if p.State == "claimed" {
+		if p.Released && p.State != "queued" {
 			if err := l.resume(p); err != nil {
 				l.Handback()
 				return nil, err
@@ -273,6 +293,9 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	if n >= engine.MaxQueued || mode == "now" && (n > 0 || !b.idle()) {
 		return workspace.Receipt{}, nil, harness.ErrBusy
 	}
+	if mode == "queue" && len(images) == 0 {
+		in.QueueOwner = b.owner(true)
+	}
 	r, err := l.ledger.Accept(ctx, principal, id, in)
 	if err != nil {
 		if !errors.Is(err, store.ErrCommandReused) {
@@ -315,6 +338,9 @@ func (l *Lane) withdraw(ctx context.Context, p *projection) (bool, error) {
 
 // Stop competes directly with the claim. It never waits for the writer.
 func (l *Lane) Stop(ctx context.Context, id string) (harness.ActionResult, bool, error) {
+	if !l.enabled.Load() {
+		return harness.ActionResult{}, false, nil
+	}
 	p := l.lookup(id)
 	if p == nil {
 		return harness.ActionResult{}, false, nil

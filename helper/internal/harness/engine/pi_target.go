@@ -156,12 +156,12 @@ func (t *PiTarget) Withdraw(it harness.Item) {
 	s.publishLocked([]harness.Item{it}, nil)
 }
 
-// NoMark tells a legacy caller why the prompt left its queue untouched.
-func (t *PiTarget) NoMark(text string) {
+// NotSent explains a withdrawal to a legacy caller.
+func (t *PiTarget) NotSent(reason, text string) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if t.Current() {
-		s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: "Pi's chat record was unavailable. Nothing was sent. " + clipNotice(text)}}}, nil)
+		s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: reason + " " + clipNotice(text)}}}, nil)
 	}
 }

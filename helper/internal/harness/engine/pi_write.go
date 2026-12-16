@@ -132,7 +132,7 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, imag
 		}
 	}
 	if !valid() || !t.ready(ctx, p) {
-		return out, errNotSent
+		return out, harness.ErrBusy
 	}
 	if err = claim(out.Anchor); err != nil {
 		return out, err

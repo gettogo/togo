@@ -29,7 +29,7 @@ func (r reader) encode() (string, error) {
 
 func (l *Lane) resume(p store.PendingPrompt) error {
 	var r reader
-	if p.Reason != store.AwaitingAgent || json.Unmarshal([]byte(p.Proof), &r) != nil || r.Anchor.Identity == "" {
+	if !p.Released || json.Unmarshal([]byte(p.Proof), &r) != nil || r.Anchor.Identity == "" {
 		return harness.ErrBusy
 	}
 	r.work = store.Work{EffectID: p.EffectID, CommandID: p.CommandID, Generation: p.Generation, ConversationID: l.initial.ConversationID, Text: p.Text}
@@ -66,9 +66,32 @@ func (l *Lane) watch(r reader) error {
 				return
 			}
 			delay = min(2*delay, time.Second)
+			l.mu.Lock()
+			if l.uncertain == r.work.CommandID {
+				delay = 3 * time.Second
+			}
+			l.mu.Unlock()
 		}
 	}()
-	return nil
+	return err
+}
+
+// Only positive evidence can retire a reader. A lagging mapper, a failed
+// pane read and a temporarily unknown process are not identity changes.
+func (l *Lane) inspect(ctx context.Context, r reader) (b Binding, changed, ready bool) {
+	b, err := l.bind.Bind(ctx, l.initial.ConversationID)
+	if err != nil {
+		return Binding{}, false, false
+	}
+	i := b.Incarnation
+	changed = b.Availability == "ended" || b.SessionID != "" && b.SessionID != l.initial.SessionID ||
+		b.ConversationID != "" && b.ConversationID != r.work.ConversationID ||
+		b.Generation != "" && b.Generation != r.work.Generation ||
+		i.PID > 0 && i.PID != r.PID || !i.Started.IsZero() && !i.Started.Equal(r.Started) ||
+		b.Native != "" && r.Anchor.Conversation != "" && b.Native != r.Anchor.Conversation
+	ready = !changed && b.Availability == "online" && b.Generation == r.work.Generation && b.SessionID == l.initial.SessionID &&
+		b.ConversationID == r.work.ConversationID && i.PID == r.PID && i.Started.Equal(r.Started)
+	return b, changed, ready
 }
 
 func (l *Lane) observe(r reader) (bool, error) {
@@ -77,47 +100,77 @@ func (l *Lane) observe(r reader) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	b, ok := l.binding(ctx)
+	prior, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
+	if err != nil {
+		return true, nil
+	}
+	if prior.State == "applied" || prior.Resolution != "" || prior.State == "withdrawn" {
+		l.forget(r.itemID)
+		return false, nil
+	}
+	b, changed, ready := l.inspect(ctx, r)
+	if changed || !l.target.Current() {
+		return l.doubt(ctx, r, false)
+	}
+	if !ready {
+		return true, nil
+	}
 	process := engine.PiProcess{PID: r.PID, Started: r.Started, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
-	if ok && b.Generation == r.work.Generation && b.Incarnation.PID == r.PID && b.Incarnation.Started.Equal(r.Started) {
-		got, err := l.target.Intake(ctx, process, r.Anchor, r.work.Text)
-		if errors.Is(err, source.ErrPiPending) || errors.Is(err, context.DeadlineExceeded) {
-			return true, nil
-		}
-		if err == nil {
-			after, ok := l.binding(ctx)
-			if ok && (after.Native == "" || after.Native == got.Native) {
-				if err := l.record(ctx, r.work, r.Anchor, got, r.correlation); err != nil {
-					if !errors.Is(err, store.ErrStaleReading) {
-						l.Handback()
-						return false, ErrUncertain
-					}
-				} else {
-					status, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
-					if err != nil {
-						l.Handback()
-						return false, ErrUncertain
-					}
-					if status.State == "applied" {
-						l.mu.Lock()
-						l.native = got.Native
-						delete(l.items, r.itemID)
-						l.mu.Unlock()
-						return false, nil
-					}
-				}
-			}
-		}
+	got, err := l.target.Intake(ctx, process, r.Anchor, r.work.Text)
+	if errors.Is(err, source.ErrPiPending) || errors.Is(err, context.DeadlineExceeded) {
+		return true, nil
 	}
-	if !l.enabled.Load() {
-		return false, ErrUnavailable
+	after, changed, ready := l.inspect(ctx, r)
+	if changed {
+		return l.doubt(ctx, r, false)
 	}
-	if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
+	if !ready {
+		return true, nil
+	}
+	if err != nil {
+		return l.doubt(ctx, r, true)
+	}
+	if after.Native != "" && after.Native != got.Native {
+		return l.doubt(ctx, r, false)
+	}
+	if err := l.record(ctx, r.work, r.Anchor, got, r.correlation); err != nil {
+		if errors.Is(err, store.ErrStaleReading) {
+			return l.doubt(ctx, r, true)
+		}
 		l.Handback()
 		return false, ErrUncertain
 	}
-	l.unproven(r.work.CommandID, r.itemID, r.work.Text)
-	return false, ErrUncertain
+	status, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
+	if err != nil {
+		return true, nil
+	}
+	if status.State != "applied" {
+		return l.doubt(ctx, r, true)
+	}
+	l.mu.Lock()
+	l.native = got.Native
+	delete(l.items, r.itemID)
+	l.mu.Unlock()
+	return false, nil
+}
+
+// A contradictory reading deserves a notice once. Keep checking at a
+// lower frequency while the same process and chat can still prove it.
+func (l *Lane) doubt(ctx context.Context, r reader, again bool) (bool, error) {
+	if !l.enabled.Load() {
+		return false, ErrUnavailable
+	}
+	l.mu.Lock()
+	notified := l.uncertain == r.work.CommandID
+	l.mu.Unlock()
+	if !notified {
+		if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
+			l.Handback()
+			return false, ErrUncertain
+		}
+		l.unproven(r.work.CommandID, r.itemID, r.work.Text)
+	}
+	return again, ErrUncertain
 }
 
 func (l *Lane) unproven(command, id, text string) {

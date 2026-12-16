@@ -210,7 +210,7 @@ func TestRebindReconcilesLostStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lane.Handback()
-	for id, want := range map[string]string{"claimed": "uncertain", "still-queued": "withdrawn"} {
+	for id, want := range map[string]string{"claimed": "uncertain", "still-queued": "accepted"} {
 		got, err := next.ReadReceipt(ctx, id)
 		if err != nil || got.State != want {
 			t.Fatal(id, got.State, err)

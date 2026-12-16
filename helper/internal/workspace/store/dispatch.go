@@ -302,6 +302,9 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 				return err
 			}
 			if p.Proof != "" {
+				if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.released',json('true')) WHERE id=?`, e.ID); err != nil {
+					return err
+				}
 				return tx.setCommand(e.Command, stateAccepted, AwaitingAgent)
 			}
 		case Ambiguous:

@@ -190,6 +190,7 @@ func (s *Store) send(tx *wtx, c *command, in Send) error {
 		p.AttachmentIDs = splitIDs(attachments)
 		c.Draft = in.ConversationID
 	}
+	p.QueueOwner = in.QueueOwner
 	if p.Text == "" && len(p.AttachmentIDs) == 0 {
 		return tx.refuse(c, reasonEmpty, "")
 	}

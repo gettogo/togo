@@ -138,10 +138,13 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	out, err := l.target.Write(ctx, process, p.item.ID, text, p.images, claim, valid)
 	if !claimed {
 		if errors.Is(err, source.ErrNoEnd) && l.current() {
+			if !valid() {
+				return out.Result, harness.ErrBusy
+			}
 			if ok, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return out.Result, cancelErr
 			} else if ok {
-				l.target.NoMark(w.Text)
+				l.target.NotSent("Pi's chat record was unavailable. Nothing was sent.", w.Text)
 			}
 		}
 		return out.Result, err

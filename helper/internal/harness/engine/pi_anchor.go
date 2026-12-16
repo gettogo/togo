@@ -102,8 +102,14 @@ func (t *PiTarget) anchor(ctx context.Context, p PiProcess) (source.PiAnchor, er
 func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, text string) (source.PiIntake, error) {
 	return boundedProbe(ctx, func(ctx context.Context) (source.PiIntake, error) {
 		v, err := t.s.piSource()
-		if err != nil || !t.Current() || !p.live(ctx, v.env) || p.Native != a.Conversation {
+		if err != nil || !p.live(ctx, v.env) {
+			return source.PiIntake{}, source.ErrPiPending
+		}
+		if !t.Current() || p.Native != a.Conversation {
 			return source.PiIntake{}, source.ErrNoEnd
+		}
+		if p.Native != "" && v.conv == "" {
+			return source.PiIntake{}, source.ErrPiPending
 		}
 		if p.Native != "" && p.Native != v.conv {
 			return source.PiIntake{}, source.ErrNoEnd
@@ -117,13 +123,16 @@ func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, t
 		}
 		if a.FileKey == "" {
 			held, err := v.env.Procs.Holders(ctx, []string{path})
-			if err != nil || !slices.Equal(held[path], []int{p.PID}) {
+			if err != nil {
+				return source.PiIntake{}, source.ErrPiPending
+			}
+			if !slices.Equal(held[path], []int{p.PID}) {
 				return source.PiIntake{}, source.ErrNoEnd
 			}
 		}
 		end, err := new(source.FileHistory).TranscriptEnd(v.env, path, harness.FileRead{})
 		if err != nil {
-			return source.PiIntake{}, source.ErrNoEnd
+			return source.PiIntake{}, source.ErrPiPending
 		}
 		if !end.MissingAt.IsZero() && !a.MissingAt.IsZero() {
 			return source.PiIntake{}, source.ErrPiPending
@@ -132,7 +141,7 @@ func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, t
 		if p.Native != "" {
 			end, err = t.s.e.SourceEnd(ctx, t.s.id)
 			if err != nil {
-				return source.PiIntake{}, err
+				return source.PiIntake{}, source.ErrPiPending
 			}
 		}
 		got, err := a.Intake(v.env, path, end, text)
@@ -140,7 +149,10 @@ func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, t
 		// The mapper may discover the very file we just proved while
 		// we read it. Any other change of file or chat invalidates it.
 		adopted := err == nil && v.conv == "" && after.path == path && after.conv == got.Native
-		if check != nil || !t.Current() || !p.live(ctx, v.env) || (!adopted && (after.path != v.path || after.conv != v.conv)) {
+		if check != nil || !p.live(ctx, v.env) {
+			return source.PiIntake{}, source.ErrPiPending
+		}
+		if !t.Current() || (!adopted && (after.path != v.path || after.conv != v.conv)) {
 			return source.PiIntake{}, source.ErrNoEnd
 		}
 		return got, err
