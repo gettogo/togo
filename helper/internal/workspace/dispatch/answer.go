@@ -244,28 +244,16 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 }
 
 // bindAnswer binds the conversation. Right after a helper restart one is
-// only read back from the store until its session shows it again, which
-// takes moments: an answer then waits a little, as Stop does, instead of
-// being refused while the agent waits on it.
+// only read back from the store until its session shows it again: an
+// answer then waits for it as Stop does (waitForBinding), instead of
+// being refused while the agent waits on it. What it may answer is checked
+// afterwards, on its own.
 func (s *Service) bindAnswer(ctx context.Context, id string) (Binding, error) {
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		changed := s.roster.Changed()
+	return s.waitForBinding(ctx, id, func(ctx context.Context) (Binding, error) {
 		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-		b, err := s.bind.Bind(probe, id)
-		cancel()
-		if !errors.Is(err, terminal.ErrUnknown) || time.Now().After(deadline) {
-			return b, err
-		}
-		select {
-		case <-ctx.Done():
-			return b, err
-		case <-s.ctx.Done():
-			return b, err
-		case <-changed:
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
+		defer cancel()
+		return s.bind.Bind(probe, id)
+	})
 }
 
 // stillOpen looks, under the session's answer lock, at what the agent and
