@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,7 +68,8 @@ func TestPiIntake(t *testing.T) {
 		{"partial", old + next[:3], old + next, false},
 		{"duplicate", old, old + next + user("three", `"same"`), false},
 		{"replay", old, old + old, false},
-		{"mix", old, old + user("other", `"more"`) + next, false},
+		{"mix", old, old + user("other", `"more"`) + next, true},
+		{"past another turn", old, old + user("other", `"more"`) + `{"type":"message","id":"reply","message":{"role":"assistant","stopReason":"stop"}}` + "\n" + next + user("last", `"later"`), true},
 		{"changed", old, old + user("two", `"same "`), false},
 		{"image", old, old + user("two", `[{"type":"text","text":"same"},{"type":"image"}]`), false},
 		{"corrupt", old, old + "bad\n" + next, false},
@@ -78,7 +80,7 @@ func TestPiIntake(t *testing.T) {
 			a := anchor(header + tc.before)
 			end := sample(header + tc.after)
 			got, err := a.Intake(env, path, end, "same")
-			if (err == nil) != tc.ok || tc.ok && (got.ID != "two" || got.Position != end.Position) {
+			if (err == nil) != tc.ok || tc.ok && (got.ID != "two" || got.Position != int64(len(header)+strings.Index(tc.after, next)+len(next))) {
 				t.Fatal(got, err)
 			}
 		})

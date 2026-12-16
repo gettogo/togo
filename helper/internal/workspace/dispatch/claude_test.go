@@ -122,7 +122,7 @@ func TestClaudeProof(t *testing.T) {
 				save("Step 1: desk")
 			case "conflict":
 				r.waitStatus(t, "one", "uncertain")
-				return
+				save("Step 1: desk")
 			default:
 				if err != nil {
 					t.Fatal(rec.State, rec.Reason, err)
