@@ -30,6 +30,9 @@ type HelperInfo struct {
 	// Concurrent lists methods whose handlers may block (local.ask), so each
 	// call runs on its own goroutine instead of holding up later requests.
 	Concurrent []string
+	// Optional lists capabilities served only to streams that ask for them.
+	// Their methods always run off the read loop, within their own bound.
+	Optional []Optional
 }
 
 type request struct {
@@ -44,6 +47,7 @@ type response struct {
 	ID      json.RawMessage `json:"id"`
 	Result  any             `json:"result,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
+	hooks   *replyHooks
 }
 
 type helloParams struct {
@@ -86,6 +90,7 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, h Handler, info Helper
 		inflight.Wait()
 	}()
 
+	opts := newOptionals(info)
 	concurrent := make(map[string]bool, len(info.Concurrent))
 	for _, m := range info.Concurrent {
 		concurrent[m] = true
@@ -113,11 +118,40 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, h Handler, info Helper
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		req, resp, done := parse(payload, info, &ready)
+		req, resp, done := parse(payload, info, opts, conn, &ready)
+		if lane := opts.byMethod[req.Method]; !done && lane != nil {
+			// At the bound the loop waits for a slot instead of reading on,
+			// which bounds what one stream can hold however it behaves.
+			select {
+			case lane.slots <- struct{}{}:
+			case <-conn.broken:
+				return conn.writeErr()
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			var turn chan struct{}
+			admitted := true
+			if lane.queued[req.Method] {
+				turn, admitted = lane.fifo.take()
+			}
+			inflight.Go(func() {
+				defer func() { <-lane.slots }()
+				switch {
+				case !admitted:
+					_ = conn.reply(busy(req.ID))
+				case !lane.queued[req.Method]:
+					_ = conn.reply(call(ctx, h, req))
+				case lane.fifo.wait(ctx, conn, turn):
+					defer lane.fifo.done()
+					_ = conn.reply(call(ctx, h, req))
+				}
+			})
+			continue
+		}
 		if !done && concurrent[req.Method] {
 			inflight.Go(func() {
 				// A write failure is recorded on conn and surfaces from the read loop.
-				_ = conn.send(call(ctx, h, req))
+				_ = conn.reply(call(ctx, h, req))
 			})
 			continue
 		}
@@ -127,7 +161,7 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, h Handler, info Helper
 		if resp.JSONRPC == "" {
 			continue
 		}
-		if err := conn.send(resp); err != nil {
+		if err := conn.reply(resp); err != nil {
 			return err
 		}
 		// Notifications open only once the hello response is on the wire.
@@ -141,7 +175,7 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, h Handler, info Helper
 // handler: malformed frames, hello, and calls before hello. done is false
 // when req must go to the handler. A zero resp means no reply (a
 // notification from the client).
-func parse(payload []byte, info HelperInfo, ready *bool) (req request, resp response, done bool) {
+func parse(payload []byte, info HelperInfo, opts optionals, conn *Conn, ready *bool) (req request, resp response, done bool) {
 	null := json.RawMessage("null")
 	if !json.Valid(payload) {
 		return req, failure(null, NewError(CodeParse, nil)), true
@@ -157,7 +191,7 @@ func parse(payload []byte, info HelperInfo, ready *bool) (req request, resp resp
 	}
 
 	if req.Method == "hello" {
-		result, rpcErr := hello(req.Params, info)
+		result, rpcErr := hello(req.Params, info, conn)
 		if rpcErr != nil {
 			return req, failure(req.ID, rpcErr), true
 		}
@@ -167,6 +201,14 @@ func parse(payload []byte, info HelperInfo, ready *bool) (req request, resp resp
 	if !*ready {
 		return req, failure(req.ID, NewError(CodeNotReady, nil)), true
 	}
+	if lane := opts.byMethod[req.Method]; lane != nil && !conn.Negotiated(lane.Name) {
+		return req, failure(req.ID, NewError(CodeMethodNotFound, nil)), true
+	}
+	if opts.byMethod[req.Method] != nil {
+		if b, err := json.Marshal(req.ID); err != nil || len(b) > MaxOptionalID {
+			return req, failure(null, NewError(CodeInvalidRequest, nil)), true
+		}
+	}
 	return req, response{}, false
 }
 
@@ -175,6 +217,9 @@ func parse(payload []byte, info HelperInfo, ready *bool) (req request, resp resp
 const eofGrace = 2 * time.Second
 
 func call(ctx context.Context, h Handler, req request) (resp response) {
+	hooks := &replyHooks{}
+	ctx = context.WithValue(context.WithValue(ctx, callIDKey{}, req.ID), hooksKey{}, hooks)
+	defer func() { resp.hooks = hooks }()
 	defer func() {
 		// One handler's bug answers that call; it must not take the daemon,
 		// its pending approvals and every other client down with it.
@@ -194,7 +239,7 @@ func call(ctx context.Context, h Handler, req request) (resp response) {
 	return response{JSONRPC: "2.0", ID: req.ID, Result: result}
 }
 
-func hello(params json.RawMessage, info HelperInfo) (*helloResult, *Error) {
+func hello(params json.RawMessage, info HelperInfo, conn *Conn) (*helloResult, *Error) {
 	var p helloParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, InvalidParams(err.Error())
@@ -205,10 +250,7 @@ func hello(params json.RawMessage, info HelperInfo) (*helloResult, *Error) {
 	if *p.Protocol != protocolVersion {
 		return nil, NewError(CodeUnsupportedVersion, map[string][]int{"supported": {protocolVersion}})
 	}
-	caps := info.Capabilities
-	if caps == nil {
-		caps = []string{}
-	}
+	caps := negotiate(conn, info, offered(params))
 	return &helloResult{
 		Protocol:     protocolVersion,
 		Helper:       helloHelper{Version: info.Version, OS: info.OS, Arch: info.Arch, Hostname: info.Hostname},
@@ -229,20 +271,19 @@ func failure(id json.RawMessage, e *Error) response {
 	return response{JSONRPC: "2.0", ID: id, Error: e}
 }
 
-// send writes resp, falling back to an internal error when the result does
-// not fit in a frame or cannot be encoded, so the client is never left
-// waiting on an id.
-func send(w io.Writer, resp response) error {
-	payload, err := json.Marshal(resp)
-	if err == nil {
-		err = WriteFrame(w, payload)
-		if err == nil || !errors.Is(err, ErrFrameTooLarge) {
-			return err
-		}
+// encode returns the frame payload for resp, or an internal error in its
+// place when the result does not fit in limit or cannot be encoded, so the
+// client is never left waiting on an id. The error is measured too: one
+// whose id would carry it past limit goes with a null id.
+func encode(resp response, limit int) (payload []byte, replaced bool, err error) {
+	payload, err = json.Marshal(resp)
+	if err == nil && len(payload) <= limit {
+		return payload, false, nil
 	}
 	payload, err = json.Marshal(failure(resp.ID, NewError(CodeInternal, nil)))
-	if err != nil {
-		return err
+	if err == nil && len(payload) <= limit {
+		return payload, true, nil
 	}
-	return WriteFrame(w, payload)
+	payload, err = json.Marshal(failure(json.RawMessage("null"), NewError(CodeInternal, nil)))
+	return payload, true, err
 }
