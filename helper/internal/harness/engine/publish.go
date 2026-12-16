@@ -47,6 +47,9 @@ func (s *sess) publishLocked(items []harness.Item, ops []harness.Op) {
 		if it.ID == "" || it.Kind == "" {
 			continue
 		}
+		// The source may hold the same bodies, and the log an earlier
+		// copy of the item: what follows changes only this one.
+		it = cloneItem(it)
 		s.answeredSeenLocked(it)
 		if !s.restoring && (it.Parent != "" || it.Kind == harness.KindAgent) {
 			s.agentAt = now

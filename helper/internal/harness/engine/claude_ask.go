@@ -143,6 +143,7 @@ func (e *Engine) answerScreenQuestion(ctx context.Context, s *sess, target strin
 	open := func() bool {
 		s.mu.Lock()
 		it, ok := e.log.Get(s.id, target)
+		it = cloneItem(it)
 		s.mu.Unlock()
 		return ok && it.Question != nil && len(it.Question.Answered) == 0 && (built == "" || printOf(it) == built)
 	}
@@ -256,6 +257,7 @@ func (e *Engine) openQuestion(ctx context.Context, s *sess, target string) (*har
 	}
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
+	it = cloneItem(it)
 	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
