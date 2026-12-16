@@ -15,27 +15,47 @@ import (
 // leave the version 1 interrupt available. Only accept the same process,
 // conversation and generation. During restart wait briefly for discovery.
 func (s *Service) stopBinding(ctx context.Context, in store.Stop) (Binding, bool) {
-	for {
+	b, err := s.waitForBinding(ctx, in.ConversationID, func(probe context.Context) (Binding, error) {
 		s.mu.Lock()
 		var prior Binding
 		if x := s.lanes[in.ConversationID]; x != nil {
 			prior = x.last
 		}
 		s.mu.Unlock()
-		b, err := s.readStop(ctx, in.ConversationID, prior)
-		if err == nil {
-			return b, RequiresWriter(b.Agent) && b.ConversationID == in.ConversationID && b.Generation == in.Generation && b.SessionID != "" &&
-				b.Incarnation.Known() && b.Availability != "ended" && b.Availability != "offline"
-		}
-		if !errors.Is(err, terminal.ErrUnknown) || time.Since(s.boot) >= 3*time.Second {
-			return Binding{}, false
-		}
+		return s.readStop(probe, in.ConversationID, prior)
+	})
+	return b, err == nil && RequiresWriter(b.Agent) && b.ConversationID == in.ConversationID && b.Generation == in.Generation && b.SessionID != "" &&
+		b.Incarnation.Known() && b.Availability != "ended" && b.Availability != "offline"
+}
+
+// An online conversation can wait behind long histories well after boot.
+// Give discovery three seconds from the command, including probes. A live
+// binding (even a different generation) or a real error ends the wait.
+func (s *Service) waitForBinding(ctx context.Context, id string, read func(context.Context) (Binding, error)) (Binding, error) {
+	wait, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	loader, _ := s.bind.(interface {
+		prioritize(context.Context, string) bool
+	})
+	for {
 		changed := s.roster.Changed()
+		b, err := read(wait)
+		if wait.Err() != nil {
+			return Binding{}, wait.Err()
+		}
+		if !errors.Is(err, terminal.ErrUnknown) {
+			return b, err
+		}
+		// The session mapping can arrive later than the stored conversation.
+		// Retry until the request gets through, then wait for the reader.
+		if loader != nil && loader.prioritize(wait, id) {
+			loader = nil
+		}
 		select {
-		case <-ctx.Done():
-			return Binding{}, false
+		case <-wait.Done():
+			return Binding{}, err
 		case <-s.ctx.Done():
-			return Binding{}, false
+			return Binding{}, err
 		case <-changed:
 		case <-time.After(100 * time.Millisecond):
 		}
