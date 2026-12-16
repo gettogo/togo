@@ -127,9 +127,11 @@ func (f File) Watch(ctx context.Context, s harness.SourceSpec, env harness.Env, 
 }
 
 // pollLoop runs step every PollEvery until ctx ends, with no change
-// notification (a source with nothing to watch).
+// notification (a source with nothing to watch). A step may succeed
+// without having read anything, so step says itself when its first read
+// is delivered.
 func pollLoop(ctx context.Context, step func() error) error {
-	return pollWatch(ctx, nil, func(bool) error { return step() })
+	return pollWatch(harness.WithFirstRead(ctx, nil), nil, func(bool) error { return step() })
 }
 
 // watchGlob tails the newest match from its start, then any match that

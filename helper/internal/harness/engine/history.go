@@ -141,6 +141,7 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.historyChangedLocked()
 	held := s.held
 	s.held = nil
 	if s.ctx.Err() != nil {

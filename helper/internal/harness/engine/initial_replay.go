@@ -67,6 +67,7 @@ func (s *sess) finishInitialReplayLocked(feed string) {
 	if p := s.initialReplay; p != nil && p.feed == feed {
 		close(p.done)
 		s.initialReplay = nil
+		s.historyChangedLocked()
 	}
 }
 

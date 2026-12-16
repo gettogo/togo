@@ -56,6 +56,10 @@ type Published struct {
 	// Status is the status block this batch set, merged as the chat shows
 	// it; nil when the batch did not change it.
 	Status *harness.StatusBlock
+	// History says how far the conversation's history is read when the
+	// batch was published (HistoryLoading, HistoryComplete or
+	// HistoryUnavailable with HistoryReason). A batch may carry only this.
+	History, HistoryReason string
 }
 
 type observerBox struct{ o Observer }
@@ -89,9 +93,11 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 		}
 		native[phoneID] = agentID
 	}
+	history, why := s.historyLocked()
+	s.histSaid = history + "\x00" + why
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
 		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
-		Items: items, Native: native, Status: status})
+		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
 }
 
 // publishMappedLocked publishes what the mappers made of the agent's own
