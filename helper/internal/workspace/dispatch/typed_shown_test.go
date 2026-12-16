@@ -78,3 +78,48 @@ func TestAFileEditIsAnsweredForItsChange(t *testing.T) {
 	wantState(t, r.receipt(t, "k1"), "withdrawn", approval.TypedPromptGone)
 	wantTyped(t, r.pane.keys())
 }
+
+func ompDialog(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "detect", "testdata", "omp", "v19", name+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// OMP's shell dialog, its command drawn whole: the chosen option's keys,
+// arrows first and Enter once the cursor is on it, and the request shows
+// the command with every space.
+func TestAnOMPCommandIsAnswered(t *testing.T) {
+	screen := ompDialog(t, "o5")
+	moved := strings.Replace(strings.Replace(screen, "│ ❯ Approve   ", "│   Approve   ", 1), "│   Approve bash", "│ ❯ Approve bash", 1)
+	if moved == screen {
+		t.Fatal("the recorded screen changed")
+	}
+	for choice, keys := range map[string][]string{"1": {"Enter"}, "2": {"Down", "Enter"}} {
+		r := newTypedRigAs(t, "omp", 0, screen, func(*approval.Store) {})
+		if r.request.Action.Command != "echo  a   b" {
+			t.Fatalf("the person was shown %q", r.request.Action.Command)
+		}
+		r.pane.react = func(k []string) string {
+			if k[0] == "Down" {
+				return moved
+			}
+			return ""
+		}
+		wantState(t, r.answer(t, "k1", choice), "accepted", "")
+		wantTyped(t, r.pane.keys(), keys...)
+	}
+}
+
+// The dialog shows another command between the look and the key, one the
+// v1 fingerprint cannot tell apart (only spaces differ): nothing is typed.
+func TestAnOMPCommandThatChangedGetsNoKey(t *testing.T) {
+	screen := ompDialog(t, "o5")
+	r := newTypedRigAs(t, "omp", 0, screen, func(*approval.Store) {})
+	r.svc.beforeCall = func() { r.pane.show(strings.Replace(screen, "echo  a   b", "echo a b    ", 1)) }
+	r.answer(t, "k1", "1")
+	wantState(t, r.receipt(t, "k1"), "withdrawn", approval.TypedPromptGone)
+	wantTyped(t, r.pane.keys())
+}

@@ -136,7 +136,7 @@ func TestShowsAskedReadsTheScreen(t *testing.T) {
 	screen := recordedClaude(t)
 	a, p := claudeApproval(t, screen)
 	o := openOf(t, a)
-	if !ShowsAsked(o, p, screen) {
+	if !ShowsAsked("claude", o, p, screen) {
 		t.Fatal("the recorded screen does not show its request")
 	}
 	for name, s := range map[string]string{
@@ -145,7 +145,7 @@ func TestShowsAskedReadsTheScreen(t *testing.T) {
 		"other choices":   strings.Replace(screen, "4. No", "4. No, and stop", 1),
 	} {
 		q, ok := detect.Detect(s)
-		if ok && ShowsAsked(o, q, s) {
+		if ok && ShowsAsked("claude", o, q, s) {
 			t.Fatalf("%s shown as the request", name)
 		}
 	}
@@ -171,7 +171,7 @@ func TestWrappedClaudeDialogs(t *testing.T) {
 		if typed != (why == "") || (!typed && (why != typedPart || !lasting)) {
 			t.Fatalf("%s: %q %v", name, why, lasting)
 		}
-		if typed && !ShowsAsked(openOf(t, a), p, string(b)) {
+		if typed && !ShowsAsked("claude", openOf(t, a), p, string(b)) {
 			t.Fatalf("%s: the screen does not show its request", name)
 		}
 	}
@@ -203,11 +203,35 @@ func TestClaudeFileDialogs(t *testing.T) {
 	if o.Action.Kind != "file" || o.Action.Target != a.Path || !strings.HasSuffix(o.Question, drawn) {
 		t.Fatalf("request %+v", o)
 	}
-	if !ShowsAsked(o, p, screen) || ShowsAsked(o, p, strings.Replace(screen, "+BETA", "+BETTER", 1)) {
+	if !ShowsAsked("claude", o, p, screen) || ShowsAsked("claude", o, p, strings.Replace(screen, "+BETA", "+BETTER", 1)) {
 		t.Fatal("the screen check")
 	}
 	plan, _ := claudeApproval(t, read("pl3"))
 	if why, lasting := TypedOffer(plan); why != typedPlan || !lasting {
 		t.Fatalf("plan: %q %v", why, lasting)
+	}
+}
+
+// OMP 19.7's dialogs as recorded: a shell command drawn whole is answered
+// from here; one cut short, and a file tool's dialog, only in the
+// terminal.
+func TestOMPDialogs(t *testing.T) {
+	for name, want := range map[string]string{"o1": "", "o5": "", "o2": typedCut, "o3": typedCut, "o8": typedOMPTool, "o9": typedOMPTool} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "detect", "testdata", "omp", "v19", name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, p := claudeApproval(t, string(b))
+		a.Agent, a.Command = "omp", ""
+		if c, shown := detect.OMPCommand(string(b)); shown == detect.ShownWhole {
+			a.Command = c
+		}
+		why, lasting := TypedOffer(a)
+		if why != want || (want != "" && !lasting) {
+			t.Fatalf("%s: %q %v", name, why, lasting)
+		}
+		if want == "" && (!ShowsAsked("omp", openOf(t, a), p, string(b)) || ShowsAsked("claude", openOf(t, a), p, string(b))) {
+			t.Fatalf("%s: the screen check", name)
+		}
 	}
 }

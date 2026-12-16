@@ -1,0 +1,40 @@
+
+        ████████████
+           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+           ▒▒  ██                  █
+               ██       v19.7.0
+
+
+ go
+
+
+╭─────────────────────────────────────────────╮
+│   ✎ touch /usr/local/lib/one                │
+│     /usr/local/share/two                    │
+╰─── elapsed 1.0s ────────────────────────────╯
+
+  ⎋ Working…                               done
+╭─ Allow tool: bash ──────────────────────────╮
+│ Command: touch /usr/local/lib/one /usr/loc… │
+│ ❯ Approve                                   │
+│   Approve bash for this session             │
+│   Deny                                      │
+├─────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ … │
+╰─────────────────────────────────────────────╯
+ ⠇ 1s > ⬢ Stand-in > 🗑️ …/o4/proj ▶─0.0%╎┃200K─
+╰─
+
+
+
+
+
+
+
+
+
+
+
+
+

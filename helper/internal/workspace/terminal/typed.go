@@ -30,6 +30,8 @@ const (
 	typedPart     = "the screen could show another command as well; answer it in the terminal"
 	typedUnread   = "the prompt has not been read from the screen since the helper started; it can be answered once it is"
 	typedScrolled = "the dialog does not fit on the screen whole; answer it in the terminal"
+	typedCut      = "the dialog shows the command cut short; answer it in the terminal"
+	typedOMPTool  = "the dialog shows only part of what this tool would do; answer it in the terminal"
 )
 
 // TypedOffer says why an answer is not typed into the dialog approval a
@@ -39,6 +41,8 @@ func TypedOffer(a wire.Approval) (why string, lasting bool) {
 	switch {
 	case a.Answerable != nil && !*a.Answerable:
 		return "the terminal does not take an answer from here yet", false
+	case a.Agent == "omp":
+		return ompOffer(a)
 	case a.Agent != "claude":
 		return typedNotYet, false
 	case len(a.Options) == 0:
@@ -73,6 +77,27 @@ func TypedOffer(a wire.Approval) (why string, lasting bool) {
 	return typedPart, true
 }
 
+// ompOffer is TypedOffer for OMP: a shell command its dialog shows whole
+// is answered from here; a command cut short, and the dialogs of other
+// tools, which show part of what they would do, are not.
+func ompOffer(a wire.Approval) (why string, lasting bool) {
+	switch {
+	case len(a.Options) == 0:
+		return typedKind, true
+	case a.Snippet == "":
+		return typedUnread, false
+	case a.Title != "Allow tool: bash":
+		return typedOMPTool, true
+	}
+	switch command, shown := detect.OMPCommand(a.Snippet); {
+	case shown == detect.ShownWhole && command == a.Command:
+		return "", false
+	case shown == detect.ShownNot:
+		return typedCut, true
+	}
+	return typedScrolled, false
+}
+
 // SameApproval reports whether approval a, as it is now, asks what the
 // request o records: the question, what it is about, the choices and its
 // expiry, which a renewal moves. The folder a command runs in is the
@@ -97,13 +122,19 @@ func SameApproval(o store.OpenRequest, a wire.Approval) bool {
 // o records, beyond the prompt's fingerprint: all of the command and
 // nothing another command could draw, and the same choices in the same
 // order.
-func ShowsAsked(o store.OpenRequest, p detect.Prompt, screen string) bool {
-	switch o.Action.Kind {
-	case "command":
+func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen string) bool {
+	switch {
+	case agent == "omp" && o.Action.Kind == "command":
+		if command, shown := detect.OMPCommand(screen); shown != detect.ShownWhole || command != o.Action.Command {
+			return false
+		}
+	case agent != "claude":
+		return false
+	case o.Action.Kind == "command":
 		if detect.ClaudeCommand(screen, o.Action.Command) != detect.ShownWhole {
 			return false
 		}
-	case "file":
+	case o.Action.Kind == "file":
 		// The change drawn now is the one the person was shown, in the
 		// question, for the same file.
 		path, drawn, ok := detect.ClaudeChange(screen)

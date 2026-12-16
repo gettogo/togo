@@ -91,7 +91,7 @@ func (s *Service) answerWays() (Approvals, Answerer) {
 
 // target is a request as the agent and the approval store name it.
 type target struct {
-	session, generation, native, linked, expires string
+	session, generation, native, linked, expires, agent string
 	// approval is set for a request the approval store holds itself;
 	// typed for one of those answered with keys in its dialog, which must
 	// still ask what asked records, the revision the person saw.
@@ -206,7 +206,7 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 			return target{}, answerText
 		}
 	}
-	t := target{session: b.SessionID, generation: b.Generation, native: o.Native, linked: o.Linked, expires: o.ExpiresAt}
+	t := target{session: b.SessionID, generation: b.Generation, native: o.Native, linked: o.Linked, expires: o.ExpiresAt, agent: b.Agent}
 	if a, ok := apr.Waiting(o.Native); ok {
 		t.approval = true
 		if a.Source == wire.SourceAsk {
@@ -345,7 +345,7 @@ func sendTyped(ctx context.Context, t target, w store.Work, apr Approvals) (stor
 	defer cancel()
 	end, why := apr.AnswerTyped(typing, approval.Typed{RequestID: t.native, N: n,
 		Asks:  func(a wire.Approval) bool { return terminal.SameApproval(t.asked, a) },
-		Shows: func(p detect.Prompt, screen string) bool { return terminal.ShowsAsked(t.asked, p, screen) }})
+		Shows: func(p detect.Prompt, screen string) bool { return terminal.ShowsAsked(t.agent, t.asked, p, screen) }})
 	switch {
 	case end == approval.TypedTaken:
 		// The dialog left the screen after our keys. That proves nothing

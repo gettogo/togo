@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"os"
@@ -30,13 +31,16 @@ import (
 // what the screen shows after keys (by default the dialog leaves).
 type paneTmux struct {
 	mu     sync.Mutex
+	agent  string
 	screen string
 	sent   [][]string
 	react  func(keys []string) string
 }
 
 func (f *paneTmux) ListSessions(context.Context) ([]tmux.SessionInfo, error) {
-	return []tmux.SessionInfo{{Name: answerSession, Agent: "claude"}}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return []tmux.SessionInfo{{Name: answerSession, Agent: cmp.Or(f.agent, "claude")}}, nil
 }
 
 func (f *paneTmux) CapturePane(context.Context, string) (string, error) {
@@ -131,6 +135,12 @@ func newTypedRig(t *testing.T, ttl time.Duration) *typedRig {
 // hook named what it asks about to the approval store (ask).
 func newTypedRigOn(t *testing.T, ttl time.Duration, screen string, ask func(*approval.Store)) *typedRig {
 	t.Helper()
+	return newTypedRigAs(t, "claude", ttl, screen, ask)
+}
+
+// newTypedRigAs is newTypedRigOn for agent.
+func newTypedRigAs(t *testing.T, agent string, ttl time.Duration, screen string, ask func(*approval.Store)) *typedRig {
+	t.Helper()
 	ctx := t.Context()
 	opts := store.Options{Dir: t.TempDir(), HostID: "h", Now: time.Now, NewID: rand.Text}
 	db, err := store.Open(ctx, opts)
@@ -140,20 +150,20 @@ func newTypedRigOn(t *testing.T, ttl time.Duration, screen string, ask func(*app
 	if _, err := db.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r := &typedRig{db: db, opts: opts, pane: &paneTmux{screen: screen}}
+	r := &typedRig{db: db, opts: opts, pane: &paneTmux{screen: screen, agent: agent}}
 	t.Cleanup(func() { r.db.Close() })
 	r.apr = approval.New(approval.Config{Tmux: r.pane, Pub: quietPub{}, TTL: ttl})
 	ask(r.apr)
 	r.native = r.open(t)
 	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p",
-		Title: "Test", Agent: "claude", Route: "terminal", Generation: "g", Availability: "online", SessionID: answerSession,
+		Title: "Test", Agent: agent, Route: "terminal", Generation: "g", Availability: "online", SessionID: answerSession,
 		Actions: map[string]store.Offer{"answer": {Available: true}}},
 		Runs: []store.RunUpdate{{Native: "u1", Phase: "waiting", StartedAt: time.Now()}}}); err != nil {
 		t.Fatal(err)
 	}
 	r.record(t, r.native)
 	roster := &testRoster{}
-	roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "claude",
+	roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: agent,
 		Availability: "online", OpenRequests: []string{r.native}, Unanswerable: map[string]string{}}})
 	r.svc = Start(ctx, db, nil, roster, quietRoster{roster})
 	r.svc.SetAnswers(r.apr, &fakeAgent{})

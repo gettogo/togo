@@ -1,0 +1,40 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.7.0
+
+    Tip: Hit a Codex rate limit? `/usage reset` spends a saved reset credit
+                       to immediately restore your quota
+
+
+ go
+
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│   ✎ touch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa     │
+╰─── elapsed 1.0s ─────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…                                                                done
+╭─ Allow tool: bash ───────────────────────────────────────────────────────────╮
+│ Command: touch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… │
+│ ❯ Approve                                                                    │
+│   Approve bash for this session                                              │
+│   Deny                                                                       │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny … │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ⠙ 1s > ⬢ Stand-in > 🗑️ …00000000000/scratchpad/rec/work/o7/proj ▶─0.0%──╎┃200K─
+╰─
+
+
+
+
+
+
+
+
+
+
+

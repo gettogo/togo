@@ -123,6 +123,13 @@ func (s *Store) takeCommandLocked(e *entry) bool {
 // commandShownLocked is the one recent command of sessionID that a's
 // dialog shows whole, or "". Callers hold s.mu.
 func (s *Store) commandShownLocked(sessionID string, a wire.Approval) string {
+	if a.Agent == "omp" {
+		// No hook names OMP's command: its dialog shows it whole or not.
+		if c, shown := detect.OMPCommand(a.Snippet); shown == detect.ShownWhole {
+			return c
+		}
+		return ""
+	}
 	if a.Agent != "claude" || a.Snippet == "" || a.Subject == nil || a.Subject.Kind != wire.SubjectCommand {
 		return ""
 	}
