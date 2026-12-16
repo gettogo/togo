@@ -135,6 +135,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 					mu.Lock()
 					terminals = term
 					mu.Unlock()
+					c.API.Sessions.EnablePiLaunchFiles()
 				}
 			}
 			return workspace.Wrap(c.Handler()), nil

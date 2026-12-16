@@ -263,6 +263,7 @@ func (s *Service) rememberName(sess Session) {
 
 // forget drops a session the user ended.
 func (s *Service) forget(id string) {
+	s.pi.files.Delete(id)
 	if s.Manifest == nil {
 		return
 	}

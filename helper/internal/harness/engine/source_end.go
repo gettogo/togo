@@ -19,34 +19,38 @@ import (
 // outlive the caller even after its context expires.
 var endSlots = make(chan struct{}, 8)
 
-type endResult struct {
-	mark source.End
-	err  error
-}
-
 // SourceEnd samples an already running session without starting, resuming
 // or advancing it. The caller must still check the writer's binding before
 // I/O. An unavailable boundary cannot support proof of delivery.
 func (e *Engine) SourceEnd(ctx context.Context, id string) (source.End, error) {
+	return boundedProbe(ctx, func(ctx context.Context) (source.End, error) { return e.sourceEnd(ctx, id) })
+}
+
+func boundedProbe[T any](ctx context.Context, read func(context.Context) (T, error)) (T, error) {
+	var zero T
+	type endResult struct {
+		mark T
+		err  error
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	select {
 	case endSlots <- struct{}{}:
 	default:
-		return source.End{}, source.ErrNoEnd
+		return zero, source.ErrNoEnd
 	}
 	done := make(chan endResult, 1)
 	go func() {
 		defer func() { <-endSlots }()
-		mark, err := e.sourceEnd(ctx, id)
+		mark, err := read(ctx)
 		done <- endResult{mark, err}
 	}()
 	select {
 	case <-ctx.Done():
-		return source.End{}, ctx.Err()
+		return zero, ctx.Err()
 	case result := <-done:
 		if ctx.Err() != nil {
-			return source.End{}, ctx.Err()
+			return zero, ctx.Err()
 		}
 		return result.mark, result.err
 	}

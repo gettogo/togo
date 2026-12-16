@@ -112,6 +112,8 @@ type ClaimRequest struct {
 	EffectID    string
 	Mark        Mark
 	Correlation string
+	// Proof is an opaque, path-free anchor for a resumable source reader.
+	Proof string
 }
 
 // ClaimResult says whether the effect is now claimed. When it is not,
@@ -160,6 +162,14 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 				return tx.withdrawEffect(e.ID, reason)
 			}
 			return tx.refreshHolds(e.Conversation)
+		}
+		if req.Proof != "" {
+			if e.Kind != kindPrompt {
+				return invalid("only prompts support a saved proof reader")
+			}
+			if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.proof',?) WHERE id=?`, req.Proof, e.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.exec(`UPDATE effect SET state = 'claimed', incarnation = ?, claimed_at = ?, mark_feed = ?,
 			mark_identity = ?, mark_position = ?, correlation = ?, rev = rev + 1 WHERE id = ?`, s.incarnation, tx.now(),
@@ -255,7 +265,13 @@ const (
 	// Ambiguous means a write may have happened: a timeout, a partial write
 	// or an error after the target had the input.
 	Ambiguous
+	// TerminalSent and TerminalFailed report only the v1 writer result for
+	// an operation with no agent receipt, such as a slash command.
+	TerminalSent
+	TerminalFailed
 )
+
+const TerminalFeed = "terminal-input"
 
 // RecordDispatch records the outcome of a claim made by this process. A
 // claim left by an earlier process is never put back. If this commit
@@ -270,15 +286,40 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 		if e.State != stateClaimed || e.Incarnation != s.incarnation {
 			return nil
 		}
+		if outcome == TerminalSent || outcome == TerminalFailed {
+			if e.Kind != kindPrompt || e.MarkFeed != TerminalFeed {
+				return invalid("terminal result without a terminal claim")
+			}
+			if outcome == TerminalSent {
+				if _, err := tx.exec(`UPDATE effect SET state='applied',hold='',blocking='',rev=rev+1 WHERE id=?`, e.ID); err != nil {
+					return err
+				}
+				if err := tx.setCommand(e.Command, stateApplied, "sent"); err != nil {
+					return err
+				}
+				return tx.setMessageState(e.Message, "complete", e.Command)
+			}
+		}
 		switch outcome {
+		case Sent:
+			p, err := decodePayload(e.Payload)
+			if err != nil {
+				return err
+			}
+			if p.Proof != "" {
+				if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.released',json('true')) WHERE id=?`, e.ID); err != nil {
+					return err
+				}
+				return tx.setCommand(e.Command, stateAccepted, AwaitingAgent)
+			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
-		case NotSent:
-			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '',
+		case NotSent, TerminalFailed:
+			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', payload=json_remove(payload,'$.proof'),
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
 			}
-			if e.Mode == "now" {
+			if e.Mode == "now" || outcome == TerminalFailed {
 				// A "now" send that could not go is not kept for later.
 				return tx.withdrawEffect(e.ID, reasonNotSent)
 			}
@@ -290,12 +331,19 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 
 // Recover runs once after Open, after the caller has fenced or drained any
 // writer that outlived the last process and read every source to its end.
-// Every claim left by an earlier process becomes uncertain: it may or may
+// Unconfirmed claims left by an earlier process become uncertain: it may or may
 // not have been typed, and only evidence or the person can say which.
-// Queued work stays queued and is checked again when claimed.
+// Only work explicitly queued for later survives to be checked again.
 func (s *Store) Recover(ctx context.Context) (int, error) {
 	n := 0
 	err := s.write(ctx, func(tx *wtx) error {
+		// A confirmed editor release resumes only the evidence reader.
+		// Never put it back in the queue, including after another restart.
+		if _, err := tx.exec(`UPDATE effect SET incarnation=? WHERE state='claimed'
+ AND incarnation < ? AND kind='prompt' AND json_extract(payload,'$.proof') <> ''
+ AND command IN (SELECT id FROM command WHERE reason=?)`, s.incarnation, s.incarnation, AwaitingAgent); err != nil {
+			return err
+		}
 		ids, err := tx.effectIDs(`state = 'claimed' AND incarnation < ?`, s.incarnation)
 		if err != nil {
 			return err
@@ -306,7 +354,7 @@ func (s *Store) Recover(ctx context.Context) (int, error) {
 			}
 		}
 		n = len(ids)
-		return nil
+		return tx.withdrawOldNow()
 	})
 	if err == nil {
 		s.recovered.Store(true)

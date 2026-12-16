@@ -25,6 +25,16 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	if !live {
 		return harness.SendResult{}, errNotSent
 	}
+	selected := ctx.Value(dispatchKey{}).(dispatchToken)
+	if selected.pi != nil {
+		if !selected.pi.Current() || selected.pi.s != s {
+			return harness.SendResult{}, harness.ErrBusy
+		}
+		return selected.pi.route.Send(ctx, req)
+	}
+	if selected.fenced || selected.checkLine && !s.emptyAfterHandback(ctx, selected) {
+		return harness.SendResult{}, harness.ErrBusy
+	}
 	images := harness.ImageRefs(req.Images)
 	// The prompt belongs to the conversation the chat showed when it was
 	// asked for. Waiting for the typing lock and reading the screen take

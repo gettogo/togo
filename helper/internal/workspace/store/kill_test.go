@@ -80,6 +80,30 @@ func TestKillChild(t *testing.T) {
 		s.Recover(ctx)
 		arm()
 		_, opErr = s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello"})
+	case "terminal-sent", "terminal-failed":
+		s.Recover(ctx)
+		if _, err := s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{TerminalFeed, "generation", 0}, Correlation: "terminal"}); err != nil {
+			t.Fatal(err)
+		}
+		arm()
+		outcome := TerminalSent
+		if os.Getenv(envKillOp) == "terminal-failed" {
+			outcome = TerminalFailed
+		}
+		opErr = s.RecordDispatch(ctx, arg, outcome)
+	case "await":
+		s.Recover(ctx)
+		if _, err := s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello", Proof: "anchor"}); err != nil {
+			t.Fatal(err)
+		}
+		arm()
+		opErr = s.RecordDispatch(ctx, arg, Sent)
+	case "withdraw":
+		arm()
+		_, opErr = s.WithdrawPrompt(ctx, arg)
+	case "recover-now":
+		arm()
+		_, opErr = s.Recover(ctx)
 	case "proof":
 		arm()
 		opErr = s.RecordReading(ctx, Reading{ConversationID: "c1", Feed: "transcript", Identity: "f1", From: 10, To: 20,
@@ -219,8 +243,12 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 	if op == "accept" {
 		return dir, ""
 	}
+	if op == "recover-now" {
+		nowSend(t, s, "k1")
+		return dir, ""
+	}
 	send(t, s, "k1", "hello")
-	if op == "claim" {
+	if op == "terminal-sent" || op == "terminal-failed" || op == "claim" || op == "await" || op == "withdraw" {
 		return dir, effectOf(t, s, "k1")
 	}
 	claim(t, s, effectOf(t, s, "k1"), f, "hello")
@@ -233,10 +261,14 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 }
 
 var killPoints = map[string][]string{
-	"accept":  {"accept.lookup", "accept.written", "commit", "committed"},
-	"claim":   {"claim.loaded", "claim.written", "commit", "committed"},
-	"proof":   {"proof.source", "proof.records", "proof.applied", "proof.settled", "commit", "committed"},
-	"resolve": {"accept.lookup", "resolve.original", "accept.written", "commit", "committed"},
+	"terminal-sent": {"commit", "committed"}, "terminal-failed": {"commit", "committed"},
+	"await":       {"commit", "committed"},
+	"withdraw":    {"commit", "committed"},
+	"recover-now": {"commit", "committed"},
+	"accept":      {"accept.lookup", "accept.written", "commit", "committed"},
+	"claim":       {"claim.loaded", "claim.written", "commit", "committed"},
+	"proof":       {"proof.source", "proof.records", "proof.applied", "proof.settled", "commit", "committed"},
+	"resolve":     {"accept.lookup", "resolve.original", "accept.written", "commit", "committed"},
 }
 
 // Each operation is killed at every step, and the file afterwards holds
@@ -246,13 +278,45 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 		t.Skip("starts child processes")
 	}
 	kills := 0
-	for _, op := range []string{"accept", "claim", "proof", "resolve"} {
+	for _, op := range []string{"accept", "claim", "await", "terminal-sent", "terminal-failed", "proof", "resolve", "withdraw", "recover-now"} {
 		for _, point := range killPoints[op] {
 			dir, arg := killSetup(t, op)
 			runChild(t, dir, op, point, arg, 0)
 			kills++
 			s := must[*Store](t)(Open(ctx, childOptions(dir)))
+			if op == "terminal-sent" || op == "terminal-failed" {
+				recovered(t, s)
+				want := "uncertain"
+				if point == "committed" {
+					want = map[string]string{"terminal-sent": "applied", "terminal-failed": "withdrawn"}[op]
+				}
+				if got := effectState(t, s, "k1"); got != want {
+					t.Fatal(op, point, got, want)
+				}
+				consistent(t, s)
+				s.Close()
+				continue
+			}
+			if op == "await" {
+				recovered(t, s)
+				r := must[Receipt](t)(s.ReadReceipt(ctx, "k1"))
+				if (r.Reason == AwaitingAgent) != (point == "committed") || len(must[[]Work](t)(s.Select(ctx, 10))) != 0 {
+					t.Fatal(point, r.State, r.Reason)
+				}
+				s.Close()
+				continue
+			}
+			if op == "withdraw" || op == "recover-now" {
+				want := map[bool]string{true: "withdrawn", false: "queued"}[point == "committed"]
+				if got := effectState(t, s, "k1"); got != want {
+					t.Fatalf("%s killed at %s: %s, want %s", op, point, got, want)
+				}
+				consistent(t, s)
+			}
 			recovered(t, s)
+			if op == "recover-now" && effectState(t, s, "k1") != "withdrawn" {
+				t.Fatal("now revived after restart")
+			}
 			consistent(t, s)
 			committed := point == "committed"
 			switch op {
