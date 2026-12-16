@@ -13,6 +13,8 @@ import (
 // The rule every key into an approval's dialog follows, from version 1
 // and from the workspace alike:
 //
+//   - Words are typed only where the field empty, its own row and cursor,
+//     and how words look in it were recorded (askkeys.go, field.go).
 //   - A key goes only to the request its answer is pinned to: a capture
 //     taken under the pane lease shows that very request, and the store
 //     still holds it as pinned, checked again right before each key.
@@ -35,10 +37,9 @@ type keyed struct {
 	still func() bool
 	// opt is a choice, its keys read from the capture; otherwise words
 	// are typed when words is set, and Escape declines when it is not.
-	opt    *wire.Option
-	words  bool
-	text   string
-	secret bool
+	opt   *wire.Option
+	words bool
+	text  string
 }
 
 var (
@@ -121,24 +122,8 @@ func (t *typist) key(literal bool, keys ...string) error {
 	return t.s.cfg.Tmux.SendKeys(t.ctx, t.tgt, literal, keys...)
 }
 
-// paste pastes a secret as one bracketed paste: it goes in off the command
-// line, and no error carries it.
-func (t *typist) paste(text string) error {
-	if err := canWrite(t.ctx, t.k.session); err != nil {
-		return err
-	}
-	if !t.k.still() {
-		return errChanged
-	}
-	t.sent = true
-	if err := t.s.cfg.Tmux.PasteText(t.ctx, t.tgt, text); err != nil {
-		return errors.New("approval: could not paste the secret into the session")
-	}
-	return nil
-}
-
 func (t *typist) run() error {
-	screen, p, err := t.look(true)
+	screen, _, err := t.look(true)
 	if err != nil {
 		return err
 	}
@@ -146,25 +131,13 @@ func (t *typist) run() error {
 	case t.k.opt != nil:
 		return t.choose(screen)
 	case t.k.words:
-		if len(p.TextKeys) > 0 {
-			// A key would open the field for the words first (Kimi's
-			// "Reject with feedback"). No such field, once open, is known
-			// for certain as this request's: something else come up
-			// meanwhile would take the words, a shell included. So it is
-			// never opened from away.
-			return errFieldUnknown
-		}
-		if t.k.secret {
-			if err := t.paste(t.k.text); err != nil {
-				return err
-			}
-		} else if err := t.key(true, t.k.text); err != nil {
-			return err
-		}
-		if err := t.key(false, "Enter"); err != nil {
-			return err
-		}
-		return t.taken()
+		// Words are typed only where three things were recorded for the
+		// dialog: its field empty, the row and cursor that are its own,
+		// and how words look in it, folded or wrapped. No approval dialog
+		// has all three (a line field, a sign-in's secret, a feedback
+		// field opened by a key), so none takes words from away: they are
+		// typed in the terminal.
+		return errFieldUnknown
 	}
 	if err := t.key(false, "Escape"); err != nil {
 		return err
