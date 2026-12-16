@@ -107,25 +107,35 @@ type sourceTarget struct {
 	hook              json.RawMessage
 }
 
+// SupportsSourceEnd reports adapter support, independent of whether a
+// particular session can be sampled at this instant.
+func SupportsSourceEnd(agent string) bool { return sourceFeed(agent) != "" }
+
+func sourceFeed(agent string) string {
+	switch agent {
+	case "pi":
+		return "session"
+	case "claude":
+		return "transcript"
+	case "crush":
+		return "chat"
+	case "codex":
+		return "appserver"
+	case "opencode", "opencode2":
+		return "events"
+	default:
+		return ""
+	}
+}
+
 func (s *sess) sourceTargetLocked() (sourceTarget, bool) {
 	var target sourceTarget
 	if s.ctx.Err() != nil || !s.gateOK || s.ad == nil || s.ad.origin != "built-in" {
 		return target, false
 	}
 	agent := s.ad.Adapter.Adapter
-	var feed string
-	switch agent {
-	case "pi":
-		feed = "session"
-	case "claude":
-		feed = "transcript"
-	case "crush":
-		feed = "chat"
-	case "codex":
-		feed = "appserver"
-	case "opencode", "opencode2":
-		feed = "events"
-	default:
+	feed := sourceFeed(agent)
+	if feed == "" {
 		return target, false
 	}
 	run := s.feeds[feed]

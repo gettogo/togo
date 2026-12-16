@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 )
 
 // ErrUnknown means this process has not seen the conversation served.
@@ -68,12 +69,9 @@ type Action struct {
 // Reasons a binding is not complete that hold for every agent today.
 const (
 	// reasonBehind passes: the record catches up with the agent.
-	reasonBehind = "the workspace has not caught up with what the agent wrote"
-	// reasonEnd: the engine reads the agent's records through its source
-	// runners, which report a record without where it lies in the file or
-	// stream. A claim marked at what was read could credit input written
-	// before it and read after it, so no mark is offered.
-	reasonEnd = "the agent's own file or stream is read without its end being known, so a claim could not be marked at it"
+	reasonBehind   = "the workspace has not caught up with what the agent wrote"
+	reasonEnd      = "the agent's own record has no available end marker"
+	reasonSampling = "the end of the agent's record could not be read this time"
 )
 
 // unsure is why a request cannot be answered while what the session
@@ -82,6 +80,40 @@ const unsure = "what the agent waits on cannot be read right now"
 
 // Bind returns the binding of a conversation as this process sees it.
 func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, error) {
+	b, err := t.currentBinding(ctx, conversationID)
+	if err != nil {
+		return Binding{}, err
+	}
+	b.Complete, b.Reason = complete(b)
+	b.Passing = b.Reason == reasonBehind
+	if !b.Complete || t.opt.SourceEnd == nil || !engine.SupportsSourceEnd(b.Agent) {
+		if b.Complete {
+			b.Complete, b.Reason = false, reasonEnd
+		}
+		t.describeBinding(ctx, &b)
+		return b, nil
+	}
+	// Neither the worker nor the inbox lock may be held over a probe.
+	probeErr := t.opt.SourceEnd(ctx, b.SessionID)
+	after, err := t.currentBinding(ctx, conversationID)
+	if err != nil {
+		return Binding{}, err
+	}
+	t.describeBinding(ctx, &after)
+	after.Complete, after.Reason = complete(after)
+	after.Passing = after.Reason == reasonBehind
+	if !after.Complete {
+		return after, nil
+	}
+	if probeErr != nil || after.Generation != b.Generation || after.Incarnation != b.Incarnation ||
+		after.Native != b.Native || after.SessionID != b.SessionID || after.Agent != b.Agent || after.Source != b.Source {
+		after.Complete, after.Reason, after.Passing = false, reasonSampling, true
+		return after, nil
+	}
+	return after, nil
+}
+
+func (t *Terminal) currentBinding(ctx context.Context, conversationID string) (Binding, error) {
 	var b Binding
 	found := false
 	done := make(chan struct{})
@@ -113,6 +145,10 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 		}
 	}
 	t.mu.Unlock()
+	return b, nil
+}
+
+func (t *Terminal) describeBinding(ctx context.Context, b *Binding) {
 	var d harness.Descriptor
 	if t.opt.Describe != nil && b.Availability == "online" {
 		var err error
@@ -120,13 +156,10 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 			d = harness.Descriptor{}
 		}
 	}
-	b.Actions = actions(d, b)
-	b.Complete, b.Reason = complete(b)
-	b.Passing = b.Reason == reasonBehind
+	b.Actions = actions(d, *b)
 	if a := d.Adapter; a != nil && a.Untested {
 		b.Unchecked = b.Agent + " " + a.HarnessVersion + " is newer than the versions its adapter was checked against"
 	}
-	return b, nil
 }
 
 func (t *Terminal) bindingOf(c *conv) Binding {
@@ -194,7 +227,7 @@ func complete(b Binding) (bool, string) {
 	case b.Pending > 0:
 		return false, reasonBehind
 	}
-	return false, reasonEnd
+	return true, ""
 }
 
 // actions says what the adapter can do for this conversation today, from

@@ -17,8 +17,9 @@ import (
 func (c *Components) WatchTerminals() *terminal.Terminal {
 	svc := c.API.Sessions
 	t := terminal.New(terminal.Options{
-		Describe: c.Harness.Describe,
-		Resolve:  func(ctx context.Context, id string) (session.Session, error) { return svc.Resolve(ctx, id) },
+		Describe:  c.Harness.Describe,
+		SourceEnd: func(ctx context.Context, id string) error { _, err := c.Harness.SourceEnd(ctx, id); return err },
+		Resolve:   func(ctx context.Context, id string) (session.Session, error) { return svc.Resolve(ctx, id) },
 		Incarnation: func(ctx context.Context, id string) (terminal.Incarnation, error) {
 			p, err := svc.Tmux.AgentPane(ctx, id)
 			if err != nil {
@@ -54,12 +55,18 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 	})
 	c.Harness.SetObserver(t)
 	c.Hub.OnEvent(t.Observe)
+	// Each start is bounded by the engine's own wait (Delivered).
+	c.stopServing = c.serveAll(c.Harness.Delivered)
 	return t
 }
 
 // StopWatchingTerminals undoes WatchTerminals: the engine stops copying
 // what it publishes and the watcher ends.
 func (c *Components) StopWatchingTerminals(t *terminal.Terminal) {
+	if c.stopServing != nil {
+		c.stopServing()
+		c.stopServing = nil
+	}
 	c.Harness.SetObserver(nil)
 	t.Close()
 }

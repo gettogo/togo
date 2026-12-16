@@ -11,6 +11,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // live stands for what the engine says a session waits on, for the cases
@@ -251,5 +253,42 @@ func TestApprovalFoundOnItsTurnLater(t *testing.T) {
 	r.flush()
 	if open := openIn(read(t, r.st)); len(open) != 1 {
 		t.Fatalf("%d requests open for one approval", len(open))
+	}
+}
+
+// A reread of the agent's past that shows a running turn as over for a
+// moment, while its question is still waited on, neither ends the
+// question nor records it a second time.
+func TestRereadDoesNotEndAWaitedOnRun(t *testing.T) {
+	l := &live{ok: true}
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, CloseGrace: 20 * time.Millisecond})
+	defer r.close()
+	r.session("s1", "codex", "/p", 10)
+	q := question("q1", "t1")
+	running := harness.Item{ID: "t1", TurnID: "t1", Kind: harness.KindTurn, At: t0, Turn: &harness.TurnBody{State: harness.StateRunning, Started: t0}}
+	over := running
+	over.Turn = &harness.TurnBody{State: harness.StateOK, Started: t0, Ended: &t0}
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{{ID: "q1", Item: q}}})
+	pub := func(restoring bool, items ...harness.Item) {
+		r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Mapped: true, Restoring: restoring, Items: items})
+		r.flush()
+	}
+	pub(false, running, q)
+	pub(true, over, q)
+	pub(false, running)
+	time.Sleep(50 * time.Millisecond)
+	r.flush()
+	ev, err := r.st.Follow(context.Background(), store.FollowRequest{After: r.st.Epoch() + ".0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reqs []string
+	for _, it := range decode(t, ev.Put) {
+		if q, ok := it.(*workspace.Request); ok {
+			reqs = append(reqs, q.State)
+		}
+	}
+	if len(reqs) != 1 || reqs[0] != "open" {
+		t.Fatalf("requests %v, want one open", reqs)
 	}
 }
