@@ -1,0 +1,128 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/db-rows.jsonl"
+  ],
+  "sent": "Fix the failing test in parser.go",
+  "claimAfter": "gen-1797292806-Ao4VcIGwMR3FVpGcMDjS",
+  "attempts": 1,
+  "proof": "msg_9f2c7a14-6e31-4d8b-a5c0-2e7b1d904f03",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/sessions.jsonl, testdata/messages.jsonl and testdata/approvals.jsonl>)",
+  "agentVersion": "1.57",
+  "why": "One send, one attempt, and the single user row carrying the text appears after the claim mark, so the send is proven taken."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/db-rows.jsonl"
+  ],
+  "sent": "Run the parser test with -race",
+  "claimAfter": "gen-1797293106-Bq5WdJhK2mNpQrStUvWx",
+  "attempts": 2,
+  "proof": "msg_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c03",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/sessions.jsonl, testdata/messages.jsonl and testdata/approvals.jsonl>)",
+  "agentVersion": "1.57",
+  "why": "Two attempts of one text left exactly one matching user row after the claim mark, and no record ties that row to either attempt, so one observation confirms neither."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/db-rows.jsonl"
+  ],
+  "sent": "Run the parser test with -race",
+  "claimAfter": "gen-1797293406-Cr7XeLiJ3nOqRsTvWyZa",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "msg_7c3d5e8f-2a91-4b06-9d47-1e8f0c2b6a03",
+  "provenance": "generated(<shapes from testdata/sessions.jsonl, testdata/messages.jsonl and testdata/approvals.jsonl>)",
+  "agentVersion": "1.57",
+  "why": "The text never appears after the claim mark, and the later user row named by sealedBy seals the interval, so the send was not taken."
+ },
+ {
+  "name": "approval-closed-as-sent",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-closed-as-sent/db-rows.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "msg_2d6f8a1b-3c4e-4f5a-9b6d-7c8e9f0a1b03",
+  "attempts": 1,
+  "proof": "msg_20261215_4_3a7c9e1b-5d8f-4a2c-b6e0-1f3a5c7e9d04",
+  "requestId": "Kd3mNp9QwXz2Vb7Lc4Rt6Yh8Fg",
+  "choice": "Allow",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/sessions.jsonl, testdata/messages.jsonl and testdata/approvals.jsonl>)",
+  "agentVersion": "1.57",
+  "why": "The toolConfirmationResponse row naming request Kd3mNp9QwXz2Vb7Lc4Rt6Yh8Fg records Allow, the same choice the human attempt sent, so the request closed as sent."
+ },
+ {
+  "name": "approval-ambiguous",
+  "kind": "approval",
+  "outcome": "ambiguous",
+  "file": [
+   "approval-ambiguous/db-rows.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "msg_4e7a9c2d-5f6b-4a8c-9d1e-2f3a4b5c6d04",
+  "attempts": 2,
+  "proof": "msg_20261215_5_7b3f5a9c-1e2d-4c8b-a7f6-3e5d9c1b7a05",
+  "requestId": "Mc6Os9UvXza4Xd0Ne7Tv8Aj1Hi",
+  "choice": "Allow",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/sessions.jsonl, testdata/messages.jsonl and testdata/approvals.jsonl>)",
+  "agentVersion": "1.57",
+  "why": "Two attempts of the same answer left one recorded response, naming the first of two identical confirmations for the same call, so the answer cannot be attributed to either request."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/db-rows.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "msg_5f8b0d3e-6a7c-4b9d-8e2f-3a4b5c6d7e03",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "Nd7Pt0VwYza5Ye1Of8Uw9Bk2Ij",
+  "choice": "Allow",
+  "sealedBy": "msg_5f8b0d3e-6a7c-4b9d-8e2f-3a4b5c6d7e04",
+  "provenance": "generated(<shapes from testdata/sessions.jsonl, testdata/messages.jsonl and testdata/approvals.jsonl>)",
+  "agentVersion": "1.57",
+  "why": "No toolConfirmationResponse row ever names request Nd7Pt0VwYza5Ye1Of8Uw9Bk2Ij before the later user row named by sealedBy seals the interval, so the answer was not taken."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/db-rows.jsonl"
+  ],
+  "sent": "Allow",
+  "claimAfter": "msg_6a9c1e4f-7b8d-4c0e-9f3a-4b5c6d7e8f03",
+  "attempts": 1,
+  "proof": "msg_20261215_7_9c5e1a3b-7f9d-4b2e-c8a0-5f7e1d3b9a06",
+  "requestId": "Oe8Qu1WxZab6Zf2Pg9Vx0Cl3Jk",
+  "choice": "Allow",
+  "sealedBy": null,
+  "provenance": "generated(<shapes from testdata/sessions.jsonl, testdata/messages.jsonl and testdata/approvals.jsonl>)",
+  "agentVersion": "1.57",
+  "why": "The human attempt chose Allow but the toolConfirmationResponse row naming request Oe8Qu1WxZab6Zf2Pg9Vx0Cl3Jk records Deny, a different choice, so the record can never be read as the attempt's answer."
+ }
+]
