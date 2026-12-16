@@ -225,36 +225,72 @@ func (e *Engine) EndpointArgs(agentID, sessionID, dir string) []string {
 // feeds and mapper reading the new run; open chats are closed and reopen.
 func (e *Engine) restart(id string) {
 	e.mu.Lock()
-	s, ok := e.sessions[id]
-	delete(e.sessions, id)
+	s := e.sessions[id]
 	e.mu.Unlock()
-	if !ok {
+	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	subs := make([]harness.Subscriber, 0, len(s.subs))
-	for sub := range s.subs {
-		subs = append(subs, sub)
+	if s.relaunching.Load() {
+		// A failed respawn must leave the old session and queue intact.
+		s.restartPending.Store(true)
+		return
 	}
-	e.convCarry.put(id, s.conv)
+	e.replaceEndpoint(s)
+}
+
+type carriedChat struct {
+	subs  []harness.Subscriber
+	queue []queued
+	conv  string
+}
+
+// Move the subscribers and queue in the same step that removes the old
+// session. A caller looking the session up sees one owner or the other.
+func (e *Engine) replaceEndpoint(s *sess) {
+	id := s.id
+	s.mu.Lock()
+	if len(s.queue) > 0 && s.conv == "" && s.queueConv == "" {
+		// No old conversation to compare with the new mapper's first record.
+		s.withdrawUnconfirmedLocked()
+	}
+	e.mu.Lock()
+	if e.sessions[id] != s {
+		e.mu.Unlock()
+		s.mu.Unlock()
+		return
+	}
+	delete(e.sessions, id)
+	chat := carriedChat{queue: s.queue}
+	for sub := range s.subs {
+		chat.subs = append(chat.subs, sub)
+	}
+	conv := s.conv
+	if len(chat.queue) > 0 {
+		if s.queueConv != "" {
+			conv = s.queueConv
+		}
+		chat.conv = conv
+		s.queue, s.queueConv = nil, ""
+	}
+	e.convCarry.put(id, conv)
+	keep := len(chat.subs) > 0 || len(chat.queue) > 0
+	if keep {
+		if e.carried == nil {
+			e.carried = map[string]carriedChat{}
+		}
+		e.carried[id] = chat
+	}
+	s.cancel()
+	e.mu.Unlock()
 	s.mu.Unlock()
 	s.stop()
-	if len(subs) == 0 {
-		return
+	if keep {
+		go func() {
+			if next, err := e.session(context.Background(), id); err == nil {
+				next.waitReady(next.ctx)
+			}
+		}()
 	}
-	// Open chats stay open: the session is served again at once on the
-	// new address, and its subscribers carried over (carry).
-	e.mu.Lock()
-	if e.carried == nil {
-		e.carried = map[string][]harness.Subscriber{}
-	}
-	e.carried[id] = subs
-	e.mu.Unlock()
-	go func() {
-		if s, err := e.session(context.Background(), id); err == nil {
-			s.waitReady(context.Background())
-		}
-	}()
 }
 
 // endpointFor returns the address picked for a session, if any.

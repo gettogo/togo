@@ -71,6 +71,10 @@ func (s *sess) fenceNowLocked() *exitFence {
 // the fence, interrupted.
 func (s *sess) agentExitedLocked() {
 	s.endRunLocked(s.e.cfg.Now())
+	s.withdrawQueueLocked()
+}
+
+func (s *sess) withdrawQueueLocked() {
 	var ended []harness.Item
 	for _, q := range s.queue {
 		if q.item.User == nil {
@@ -82,7 +86,7 @@ func (s *sess) agentExitedLocked() {
 		it.User = &u
 		ended = append(ended, it)
 	}
-	s.queue = nil
+	s.queue, s.queueConv = nil, ""
 	if len(ended) > 0 {
 		s.publishLocked(ended, nil)
 	}

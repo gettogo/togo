@@ -87,8 +87,11 @@ type sess struct {
 	mission       *missionState
 	subs          map[harness.Subscriber]*subQueue
 	queue         []queued
-	sent          map[string]bool // queued prompts already typed, by item id
-	phone         []phoneText
+	// A queue carried across a restart waits for the new mapper to
+	// confirm the original conversation before it can type.
+	queueConv string
+	sent      map[string]bool // queued prompts already typed, by item id
+	phone     []phoneText
 	// phoneAlias maps the agent's id of a prompt to the phone item that
 	// took its place, so the record seen again stays that item. Cleared
 	// when the chat starts over.
@@ -125,6 +128,9 @@ type sess struct {
 	pane map[string]string
 	// relaunching is set while an action restarts the agent in its pane.
 	relaunching atomic.Bool
+	// EndpointArgs prepares the replacement before the pane is respawned.
+	restartPending atomic.Bool
+	draining       atomic.Bool
 	// failedTurn is the turn the screen ended as failed while its hooks
 	// still said it ran (see hookfail.go); failedHold is set while it holds.
 	failedTurn string

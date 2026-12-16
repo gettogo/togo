@@ -48,9 +48,8 @@ type Engine struct {
 
 	mu       sync.Mutex
 	sessions map[string]*sess
-	// carried holds a restarted session's subscribers until it is served
-	// again (carry), so open chats keep receiving across the restart.
-	carried map[string][]harness.Subscriber
+	// carried holds a restarted chat until its replacement is installed.
+	carried map[string]carriedChat
 	// convCarry holds the conversation a restarted session's chat showed
 	// (conversation.go).
 	convCarry convCarry
@@ -181,10 +180,14 @@ func (e *Engine) track(info session.Session) *sess {
 	}
 	s = fresh
 	e.sessions[info.ID] = s
-	subs := e.carried[info.ID]
+	chat := e.carried[info.ID]
+	s.queue, s.queueConv = chat.queue, chat.conv
 	delete(e.carried, info.ID)
 	e.mu.Unlock()
-	s.carry(subs)
+	s.carry(chat.subs)
+	if len(chat.queue) > 0 {
+		time.AfterFunc(drainWait, s.checkCarriedQueue)
+	}
 	return s
 }
 
