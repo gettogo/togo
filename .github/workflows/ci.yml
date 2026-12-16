@@ -1,8 +1,17 @@
 name: Build and test
 
+# A branch with a pull request is checked once, by the pull request. Pushes
+# are checked on the branches people merge into and on tags. A newer commit
+# of a pull request ends the run of the one before it.
 on:
   push:
+    branches: [main, "2.0"]
+    tags: ["**"]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
