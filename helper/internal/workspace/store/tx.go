@@ -117,8 +117,11 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error) error {
 	if len(tx.changed) > 0 {
 		s.wake()
 	}
-	if tx.flush {
-		return s.writeRecord(tx.serial)
+	// Only a flushed record carries a guarantee the caller acts on; an
+	// ordinary commit stands even if its record could not be written, and
+	// the record is marked behind until a write succeeds.
+	if err := s.writeRecord(tx.serial, tx.flush); err != nil && tx.flush {
+		return err
 	}
 	return nil
 }

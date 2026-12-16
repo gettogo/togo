@@ -10,9 +10,10 @@ import (
 	"strings"
 )
 
-// The record beside the file notes its epoch and commit serial at every
-// point the store relies on it: each open and each claim, before anything
-// can be typed. A file found behind its record has gone back in time.
+// The record beside the file notes its epoch and commit serial after every
+// commit. It is flushed where a guarantee rests on it: each open, restore
+// and claim, before anything can be typed. A file found behind its record
+// has gone back in time; a record behind its file only missed a write.
 const recordName = "workspace.serial"
 
 // syncRecord flushes the record. Tests replace it to see a failed flush.
@@ -48,14 +49,17 @@ func (s *Store) readRecord() (record, bool) {
 	return record{fields[1], serial}, true
 }
 
-// writeRecord replaces the record whole: written beside it, flushed, then
-// renamed over it, so a crash leaves the old record or the new one and
-// never a torn one. Until a write succeeds again, no claim is allowed.
-func (s *Store) writeRecord(serial int64) error {
+// writeRecord replaces the record whole: written beside it, then renamed
+// over it, so a crash of the process leaves the old record or the new one
+// and never a torn one. With flush, the record reaches the disk first. An
+// ordinary record is not flushed, to keep commits cheap: after a power
+// cut it may be missing or damaged, which starts a new epoch, the safe
+// side. Until a write succeeds again, no claim is allowed.
+func (s *Store) writeRecord(serial int64, flush bool) error {
 	if s.lock == nil {
 		return nil
 	}
-	if err := s.replaceRecord(serial); err != nil {
+	if err := s.replaceRecord(serial, flush); err != nil {
 		s.recordFailed.Store(true)
 		return fmt.Errorf("%w: write the commit record: %v", ErrUnavailable, err)
 	}
@@ -63,7 +67,7 @@ func (s *Store) writeRecord(serial int64) error {
 	return nil
 }
 
-func (s *Store) replaceRecord(serial int64) error {
+func (s *Store) replaceRecord(serial int64, flush bool) error {
 	body := "v1 " + s.epoch + " " + strconv.FormatInt(serial, 10)
 	text := fmt.Sprintf("%s %08x\n", body, crc32.ChecksumIEEE([]byte(body)))
 	tmp := s.recordPath() + ".tmp"
@@ -75,9 +79,11 @@ func (s *Store) replaceRecord(serial int64) error {
 		f.Close()
 		return err
 	}
-	if err := syncRecord(f); err != nil {
-		f.Close()
-		return err
+	if flush {
+		if err := syncRecord(f); err != nil {
+			f.Close()
+			return err
+		}
 	}
 	if err := f.Close(); err != nil {
 		return err
@@ -85,7 +91,10 @@ func (s *Store) replaceRecord(serial int64) error {
 	if err := os.Rename(tmp, s.recordPath()); err != nil {
 		return err
 	}
-	return syncDir(s.opts.Dir)
+	if flush {
+		return syncDir(s.opts.Dir)
+	}
+	return nil
 }
 
 // recordWorks makes sure the last record write succeeded before a claim.
