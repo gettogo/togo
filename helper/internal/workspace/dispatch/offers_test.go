@@ -253,3 +253,42 @@ func TestWriterRosterFollowsOpenCodeAdapter(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorChecksFollowViewersAndQueuedWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Service{ctx: t.Context()}
+		var watch editorWatch
+		check := func(want bool) {
+			t.Helper()
+			synctest.Wait()
+			if watch.needed(false, s.viewers.Load(), false) != want {
+				t.Fatal("wrong sampling state with", s.viewers.Load(), "viewers")
+			}
+		}
+		first, second := make(chan struct{}), make(chan struct{})
+		check(false)
+		s.WorkspaceOpened(first)
+		s.WorkspaceOpened(second)
+		close(first)
+		check(true)
+		now := time.Now()
+		for range 12 {
+			watch.sampled(now, "", false)
+		}
+		if watch.next.Sub(now) != 30*time.Second {
+			t.Fatal("idle polling did not back off")
+		}
+		if watch.needed(true, 1, true) || !watch.next.IsZero() {
+			t.Fatal("an active turn should pause editor checks and reset the wait")
+		}
+		watch.sampled(now, unsentText, true)
+		if watch.next.Sub(now) != 600*time.Millisecond {
+			t.Fatal("draft should be checked again soon")
+		}
+		close(second)
+		check(false)
+		if !watch.next.IsZero() || !watch.needed(false, 0, true) {
+			t.Fatal("a queued prompt must wake the writer without a viewer")
+		}
+	})
+}

@@ -23,6 +23,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func openCodeScreen() enginetest.Screen {
+	return enginetest.Screen{Rows: []string{"┃", "┃", "┃", "┃  Build · Local Stub", "╹▀▀▀▀"}, Input: 1, Prefix: "┃  "}
+}
+
 func openCodeRig(t *testing.T, c *cut) *rig {
 	t.Helper()
 	ctx := t.Context()
@@ -35,7 +39,7 @@ func openCodeRig(t *testing.T, c *cut) *rig {
 	}
 	r := env.RigWith(t, enginetest.Options{Agent: "opencode2", PanePIDs: pids, NoRedact: true})
 	support.SettleUntil(r, 1)
-	r.Term.Show(enginetest.Screen{Rows: []string{"┃", "┃", "┃", "┃  Build · Local Stub", "╹▀▀▀▀"}, Input: 1, Prefix: "┃  "})
+	r.Term.Show(openCodeScreen())
 	r.Term.OnSubmit = func(text string) {
 		support.Now(log)
 		if err := log.Append(sessiongen.Turn{Prompt: text, Say: 14}); err != nil {

@@ -89,23 +89,35 @@ func (s *sess) promptRoute() PromptRoute {
 	return nil
 }
 
-// Ready checks first-launch identity before publishing the writer.
-// Once named, a running turn can accept queued input without a composer.
+// Ready checks the private endpoint before attaching an OpenCode writer.
 func (t *PromptTarget) Ready(ctx context.Context, p PromptProcess) bool {
-	if !t.s.openCode2() {
-		return t.Current()
-	}
-	if _, ok := t.s.openCodeSource(ctx, p); !ok {
-		return false
-	}
-	if p.Native == "" {
-		screen, err := t.s.e.cfg.Screen(ctx, t.s.id)
-		home, empty, ok := openCodeEditor(screen)
-		if err != nil || !ok || !home || !empty {
+	if t.s.openCode2() {
+		if _, ok := t.s.openCodeSource(ctx, p); !ok {
 			return false
 		}
 	}
 	return t.Current()
+}
+
+// Editor reports only whether the agent has drawn the input line and
+// whether it is occupied. The contents of a desk draft stay in the pane.
+func (t *PromptTarget) Editor(ctx context.Context) (visible, occupied bool) {
+	s := t.s
+	if !s.openCode2() {
+		ed, ok := s.piEditor(ctx)
+		return ok, ok && !ed.empty()
+	}
+	screen, err := s.e.cfg.Screen(ctx, s.id)
+	home, empty, ok := openCodeEditor(screen)
+	if err != nil || !ok {
+		return false, false
+	}
+	s.mu.Lock()
+	named := s.conv != ""
+	s.mu.Unlock()
+	// A blank editor is the right one only on the launch screen for
+	// an unnamed chat and inside the conversation for a named one.
+	return !empty || home != named, !empty
 }
 
 func (t *PromptTarget) Current() bool { return t.s.ctx.Err() == nil && t.token.owns(t.s.id) }

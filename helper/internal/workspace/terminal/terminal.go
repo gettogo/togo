@@ -95,7 +95,7 @@ type Terminal struct {
 	st   Store
 	// online is what Online gives; changed is closed when it, or a
 	// binding's readiness, may have changed.
-	writers  map[Ready]int
+	writers  map[Ready]*Writer
 	online   []Ready
 	changed  chan struct{}
 	wake     chan struct{}

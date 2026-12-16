@@ -134,6 +134,14 @@ func main() {
 			return
 		}
 		switch ch {
+		case 21: // Ctrl-U clears a draft at the desk.
+			pending = ""
+			screen("")
+		default:
+			if ch >= 32 && ch < 127 {
+				pending += string(ch)
+				screen(pending)
+			}
 		case 27:
 			if waiting {
 				waiting = false

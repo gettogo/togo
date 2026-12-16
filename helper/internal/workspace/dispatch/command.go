@@ -65,11 +65,17 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		l.mu.Lock()
 		n := len(l.items)
 		l.mu.Unlock()
+		var block string
+		if ok && mode == "now" && n == 0 && b.idle() {
+			block = l.editorBlock(ctx)
+		}
 		switch {
 		case !ok:
 			gate.Refuse = notReady
 		case mode != "" && l.held(ctx):
 			gate.Refuse = ErrUncertain.Error()
+		case block != "":
+			gate.Refuse = block
 		case n >= engine.MaxQueued:
 			gate.Refuse = "The prompt queue is full."
 		default:
@@ -96,6 +102,9 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		return r, err
 	}
 	if w.EffectID == "" {
+		if l != nil && mode == "now" && r.State == "refused" {
+			l.recheck.Store(true)
+		}
 		return r, nil
 	}
 	now := w.Mode == "now"

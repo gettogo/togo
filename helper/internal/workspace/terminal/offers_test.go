@@ -136,9 +136,9 @@ func TestPiOffersWaitForTheMatchingWriter(t *testing.T) {
 	row := Ready{ConversationID: id, SessionID: "s1", Agent: "pi", Generation: b.Generation}
 	stale := row
 	stale.Generation = "other"
-	defer r.term.PiWriter(stale)()
+	defer r.term.Writer(stale, &Writer{})()
 	check(false)
-	release := r.term.PiWriter(row)
+	release := r.term.Writer(row, &Writer{})
 	check(true)
 	release()
 	check(false)
@@ -193,9 +193,9 @@ func TestOpenCodeWriterRequiresTheLiveLaunch(t *testing.T) {
 	row := Ready{SessionID: "s1", Agent: "opencode", ConversationID: id, Generation: b.Generation}
 	stale := row
 	stale.Generation = "old"
-	defer r.term.PiWriter(stale)()
+	defer r.term.Writer(stale, &Writer{})()
 	check(false)
-	release := r.term.PiWriter(row)
+	release := r.term.Writer(row, &Writer{})
 	check(true)
 	release()
 	check(false)

@@ -35,13 +35,22 @@ func (t *Terminal) offersOf(c *conv) map[string]store.Offer {
 	// Bind still sees the full capability set while a writer attaches.
 	// Stop needs no writer, even when prompt delivery is unavailable.
 	require := t.opt.WorkspaceAction != nil || c.agent == "pi" && t.opt.RequirePiWriter
-	for name, a := range actions(d, t.bindingOf(c)) {
+	writer := t.writer(c)
+	b := t.bindingOf(c)
+	if writer != nil {
+		writer.Busy.Store(b.ActiveRun != "" || len(b.OpenRequests) != 0)
+	}
+	for name, a := range actions(d, b) {
 		switch {
 		case !a.Available:
 		case !t.serves(c, name):
 			a = Action{Reason: "This action is not available in the workspace yet."}
-		case require && (name == "send" || name == "queue") && !t.hasWriter(c):
+		case require && (name == "send" || name == "queue") && writer == nil:
 			a = Action{Reason: "The agent is connecting"}
+		case name == "queue" && writer != nil && writer.WaitingForEditor && !writer.Busy.Load():
+			a = Action{Reason: writer.SendBlock}
+		case name == "send" && writer != nil && writer.SendBlock != "":
+			a = Action{Reason: writer.SendBlock}
 		}
 		out[name] = store.Offer{Available: a.Available, Reason: a.Reason}
 	}

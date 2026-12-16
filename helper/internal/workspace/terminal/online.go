@@ -1,6 +1,9 @@
 package terminal
 
-import "slices"
+import (
+	"slices"
+	"sync/atomic"
+)
 
 // Ready is a conversation a live agent serves now.
 type Ready struct {
@@ -51,29 +54,38 @@ func (t *Terminal) announce() {
 	t.mu.Unlock()
 }
 
-// PiWriter publishes readiness only after the lane can accept a command.
-// The release removes this writer, never a later one for the same chat.
-func (t *Terminal) PiWriter(r Ready) func() {
+// Writer carries a fixed reason for withholding Send. The terminal tells
+// the writer when a turn or request already keeps the input busy.
+type Writer struct {
+	SendBlock        string
+	WaitingForEditor bool
+	Busy             atomic.Bool
+}
+
+// Writer declares an attached writer. A reason disables immediate Send
+// while leaving Queue available. A replacement supersedes the old release.
+func (t *Terminal) Writer(r Ready, w *Writer) func() {
 	t.mu.Lock()
 	if t.writers == nil {
-		t.writers = make(map[Ready]int)
+		t.writers = make(map[Ready]*Writer)
 	}
-	t.writers[r]++
+	t.writers[r] = w
 	t.mu.Unlock()
 	t.poke()
 	return func() {
 		t.mu.Lock()
-		t.writers[r]--
-		if t.writers[r] == 0 {
-			delete(t.writers, r)
+		if t.writers[r] != w {
+			t.mu.Unlock()
+			return
 		}
+		delete(t.writers, r)
 		t.mu.Unlock()
 		t.poke()
 	}
 }
 
-func (t *Terminal) hasWriter(c *conv) bool {
+func (t *Terminal) writer(c *conv) *Writer {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.writers[Ready{ConversationID: c.id, SessionID: c.session, Agent: c.agent, Generation: c.gen}] > 0
+	return t.writers[Ready{ConversationID: c.id, SessionID: c.session, Agent: c.agent, Generation: c.gen}]
 }

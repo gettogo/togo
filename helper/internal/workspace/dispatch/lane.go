@@ -93,9 +93,11 @@ type Ledger interface {
 }
 
 type Lane struct {
+	recheck   atomic.Bool
 	ledger    Ledger
 	bind      Binder
 	initial   Binding
+	atAttach  string
 	target    *engine.PromptTarget
 	enabled   atomic.Bool
 	uncertain string
@@ -133,6 +135,9 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	if err != nil {
 		return nil, err
 	}
+	// A silent resume can name the chat before the editor is drawn.
+	// A draft prevents an immediate send, never queue recovery.
+	l.atAttach = l.editorBlock(ctx)
 	if !l.target.Ready(ctx, b.process()) {
 		l.target.Handback()
 		return nil, ErrUnavailable
