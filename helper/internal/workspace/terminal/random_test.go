@@ -57,10 +57,37 @@ func (a *approvalRun) agrees(step string) {
 		}
 		rec = a.recordQuestions()
 		if fmt.Sprint(live) == fmt.Sprint(rec) {
+			a.sameIDs(step)
 			return
 		}
 	}
 	a.t.Fatalf("after %s: record has %q open, the session waits on %q", step, rec, live)
+}
+
+// sameIDs checks that a request keeps its id for as long as it is open
+// under one agent process:
+// a move to another run or a reread does not make it another request.
+func (a *approvalRun) sameIDs(step string) {
+	a.t.Helper()
+	if a.ids == nil {
+		a.ids = map[string]string{}
+	}
+	// A new agent process is a new generation, whose store cancels the
+	// old one's requests: the id holds within one generation. A request
+	// a /new carries to another conversation is a new one there: the
+	// store moves requests between runs of one conversation only.
+	open := map[string]string{}
+	for _, q := range a.requests() {
+		if q.State == "open" {
+			open[q.Question+"\x00"+q.Generation+"\x00"+q.ConversationID] = q.ID
+		}
+	}
+	for key, id := range open {
+		if was, ok := a.ids[key]; ok && was != id {
+			a.t.Fatalf("after %s: %q is open as %s, was open as %s", step, key, id, was)
+		}
+	}
+	a.ids = open
 }
 
 // Random sequences of what happens to approvals, against the real engine

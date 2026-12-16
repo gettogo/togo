@@ -68,10 +68,8 @@ type runEntry struct {
 type reqEntry struct {
 	open store.RequestUpdate
 	// alt is a second run the request may have been written on, for one
-	// read back from the store after a restart; left are closures of the
-	// rows it had on runs it moved away from.
+	// read back from the store after a restart.
 	alt     string
-	left    []store.RequestUpdate
 	updates []store.RequestUpdate
 	closed  bool
 	dirty   bool
@@ -235,22 +233,13 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 		e = &reqEntry{}
 		c.reqs[native] = e
 	}
-	if !e.closed && e.open.RunNative != "" && e.open.RunNative != run {
-		// The store keeps a request per run: the row on the run it leaves
-		// is closed, or it would stay open there with nothing to close it.
-		moved := e.open
-		moved.State = "cancelled"
-		e.left = append(e.left, moved)
+	open := r.updates[0]
+	if !e.closed && e.open.RunNative != "" && e.open.RunNative != run && !closed {
+		// It moves to another run and stays the same question to the
+		// person: the store keeps its id.
+		r.updates[0].MovedFrom = e.open.RunNative
 	}
-	// A row it comes back to is open again, not closed by an earlier move.
-	kept := e.left[:0]
-	for _, u := range e.left {
-		if u.RunNative != run {
-			kept = append(kept, u)
-		}
-	}
-	e.left = kept
-	e.open, e.updates, e.closed, e.dirty = r.updates[0], r.updates, closed, true
+	e.open, e.updates, e.closed, e.dirty = open, r.updates, closed, true
 	if r.unanswerable != "" {
 		c.unanswerable[native] = r.unanswerable
 	} else {
