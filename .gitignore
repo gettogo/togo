@@ -17,5 +17,6 @@ apps/ios/Config/Relay.xcconfig
 .claude/
 relay/node_modules/
 packages/TogoTerminal/.dd/
+packages/TogoMosh/Artifacts/
 dist/
 .replay-scratch/

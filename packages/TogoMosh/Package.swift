@@ -21,8 +21,7 @@ let package = Package(
         ),
         .binaryTarget(
             name: "Protobuf_C_",
-            url: "https://github.com/blinksh/protobuf-apple/releases/download/v3.21.1/Protobuf_C_-static.xcframework.zip",
-            checksum: "a74e23890cf2093047544e18e999f493cf90be42a0ebd1bf5d4c0252d7cf377a"
+            path: "Artifacts/Protobuf_C_.xcframework"
         ),
         .target(
             name: "MoshShim",

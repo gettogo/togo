@@ -34,7 +34,9 @@ jobs:
       - run:
           name: Check CircleCI image and orb pins
           command: cd helper && go run ../scripts/ci/check-circleci-pinned.go ../.circleci/config.yml
-      - run: make ci-scripts-test
+      - run:
+          name: Test the agent installer and protobuf preparation
+          command: make ci-scripts-test
 
   helper-tests:
     parameters:
