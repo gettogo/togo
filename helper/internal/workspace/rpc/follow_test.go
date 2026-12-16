@@ -73,8 +73,29 @@ func TestASecondFollowReplacesTheFirst(t *testing.T) {
 	}
 }
 
-// A client that stops reading costs no one else anything, loses only its
-// own stream, and resumes from the last event it received.
+// A client that stops reading costs no one else anything. Its writes are
+// left to wait a minute here, so any command held up by it would show.
+func TestAClientThatStopsReadingSlowsNoOne(t *testing.T) {
+	defer func(d time.Duration) { writeStall = d }(writeStall)
+	writeStall = time.Minute
+	f := newFixture(t)
+	gen := f.conversation("c1")
+	silent := f.open(1 << 20)
+	silent.call("workspace.follow", workspace.Follow{After: silent.cursor()}).ok(t, nil)
+	silent.stopReading()
+	c := f.open(1 << 20)
+	for i := range 100 {
+		start := time.Now()
+		c.call("workspace.command", queue("k"+strings.Repeat("x", i), "c1", gen, "text")).ok(t, nil)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("command %d took %v beside a silent client", i, d)
+		}
+	}
+	silent.conn.Close()
+}
+
+// A client that stops reading loses only its own stream, and resumes from
+// the last event it received.
 func TestAClientThatStopsReadingLosesOnlyItsStream(t *testing.T) {
 	defer func(d time.Duration) { writeStall = d }(writeStall)
 	writeStall = 300 * time.Millisecond
@@ -85,12 +106,8 @@ func TestAClientThatStopsReadingLosesOnlyItsStream(t *testing.T) {
 	silent.call("workspace.follow", workspace.Follow{After: from}).ok(t, nil)
 	silent.stopReading()
 	c := f.open(1 << 20)
-	for i := range 100 {
-		start := time.Now()
+	for i := range 20 {
 		c.call("workspace.command", queue("k"+strings.Repeat("x", i), "c1", gen, "text")).ok(t, nil)
-		if d := time.Since(start); d > time.Second {
-			t.Fatalf("command %d took %v beside a silent client", i, d)
-		}
 	}
 	select {
 	case err := <-silent.served:
@@ -102,7 +119,7 @@ func TestAClientThatStopsReadingLosesOnlyItsStream(t *testing.T) {
 	}
 	back := f.open(1 << 20)
 	back.call("workspace.follow", workspace.Follow{After: from}).ok(t, nil)
-	back.eventUntil(from, "receipt", "k"+strings.Repeat("x", 99))
+	back.eventUntil(from, "receipt", "k"+strings.Repeat("x", 19))
 }
 
 // bigReading commits one batch with n messages of size bytes each.
@@ -134,7 +151,7 @@ func TestAnOversizedBatchBecomesAResetAndASnapshotGetsThrough(t *testing.T) {
 	c := f.open(minFrame)
 	from := c.cursor()
 	c.call("workspace.follow", workspace.Follow{After: from}).ok(t, nil)
-	bigReading(t, f, "c1", 0, 30, 15<<10)
+	bigReading(t, f, "c1", 0, 70, 15<<10)
 	var reset workspace.Reset
 	if err := json.Unmarshal(c.event(), &reset); err != nil || reset.Reset != "frame_limit" {
 		t.Fatalf("reset = %+v", reset)
@@ -146,8 +163,9 @@ func TestAnOversizedBatchBecomesAResetAndASnapshotGetsThrough(t *testing.T) {
 			messages++
 		}
 	}
-	if messages != 30 {
-		t.Errorf("snapshot has %d messages, want 30", messages)
+	// A snapshot carries the newest fifty of a conversation.
+	if messages != 50 {
+		t.Errorf("snapshot has %d messages, want 50", messages)
 	}
 	c.call("workspace.follow", workspace.Follow{After: cursor}).ok(t, nil)
 	c.call("workspace.command", queue("k1", "c1", gen, "after")).ok(t, nil)
@@ -365,7 +383,7 @@ func TestAFollowIntoAnOversizedSpanIsConfirmedThenReset(t *testing.T) {
 	f.conversation("c1")
 	c := f.open(minFrame)
 	from := c.cursor()
-	bigReading(t, f, "c1", 0, 30, 15<<10)
+	bigReading(t, f, "c1", 0, 70, 15<<10)
 	var res workspace.Follow
 	c.call("workspace.follow", workspace.Follow{After: from}).ok(t, &res)
 	var reset workspace.Reset

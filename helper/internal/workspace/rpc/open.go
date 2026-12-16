@@ -20,7 +20,6 @@ type stream struct {
 	db       *store.Store
 	epoch    string
 	maxFrame int
-	reads    int
 	follower *follower
 }
 
@@ -36,7 +35,7 @@ func (s *Server) open(st *stream, params json.RawMessage) (any, *jsonrpc.Error) 
 	}
 	maxFrame := min(p.MaxFrame, jsonrpc.MaxFrame)
 	if maxFrame < minFrame {
-		return nil, invalid("maxFrame is below " + strconv.Itoa(minFrame) + ", the smallest frame that holds one record")
+		return nil, invalid("maxFrame is below " + strconv.Itoa(minFrame) + ", the smallest frame that holds the largest record")
 	}
 	s.mu.Lock()
 	db, closing := s.st, s.closing

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"sync"
 )
 
 // Optional is a capability a client must ask for in hello. It is returned,
@@ -22,6 +23,13 @@ type Optional struct {
 	// client that sends faster than it reads holds a bounded share of the
 	// helper. Zero means defaultInFlight.
 	MaxInFlight int
+	// Queued lists methods of which at most MaxRunning run at once; the
+	// rest wait their turn in the order they arrived, up to MaxQueued
+	// running and waiting, and past that are answered busy. A waiting call
+	// whose client has left never runs.
+	Queued     []string
+	MaxRunning int
+	MaxQueued  int
 }
 
 const defaultInFlight = 64
@@ -50,7 +58,9 @@ type optionals struct {
 // optionalLane is one capability's share of a stream.
 type optionalLane struct {
 	Optional
-	slots chan struct{}
+	slots  chan struct{}
+	queued map[string]bool
+	fifo   fifo
 }
 
 func newOptionals(info HelperInfo) optionals {
@@ -60,7 +70,11 @@ func newOptionals(info HelperInfo) optionals {
 		if n <= 0 {
 			n = defaultInFlight
 		}
-		lane := &optionalLane{Optional: opt, slots: make(chan struct{}, n)}
+		lane := &optionalLane{Optional: opt, slots: make(chan struct{}, n), queued: map[string]bool{},
+			fifo: fifo{max: max(opt.MaxRunning, 1), bound: max(opt.MaxQueued, 1)}}
+		for _, m := range opt.Queued {
+			lane.queued[m] = true
+		}
 		for _, m := range opt.Methods {
 			o.byMethod[m] = lane
 		}
@@ -123,4 +137,75 @@ func (c *Conn) Negotiated(name string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.negotiated[name]
+}
+
+// fifo admits calls in arrival order. take runs on the read loop, so the
+// order of tickets is the order on the wire.
+type fifo struct {
+	mu      sync.Mutex
+	running int
+	max     int
+	bound   int
+	waiting []chan struct{}
+}
+
+// take returns whether the call may wait for a turn, and the turn to wait
+// for; a nil turn means it runs now.
+func (q *fifo) take() (chan struct{}, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.running < q.max && len(q.waiting) == 0 {
+		q.running++
+		return nil, true
+	}
+	if q.running+len(q.waiting) >= q.bound {
+		return nil, false
+	}
+	turn := make(chan struct{})
+	q.waiting = append(q.waiting, turn)
+	return turn, true
+}
+
+// wait reports whether the turn came before the client left.
+func (q *fifo) wait(ctx context.Context, c *Conn, turn chan struct{}) bool {
+	if turn == nil {
+		return true
+	}
+	select {
+	case <-turn:
+		return true
+	case <-c.gone:
+	case <-c.done:
+	case <-ctx.Done():
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if i := slices.Index(q.waiting, turn); i >= 0 {
+		q.waiting = slices.Delete(q.waiting, i, i+1)
+		return false
+	}
+	// The turn came as the client left: pass it on.
+	q.handOnLocked()
+	return false
+}
+
+func (q *fifo) done() {
+	q.mu.Lock()
+	q.handOnLocked()
+	q.mu.Unlock()
+}
+
+func (q *fifo) handOnLocked() {
+	if len(q.waiting) == 0 {
+		q.running--
+		return
+	}
+	close(q.waiting[0])
+	q.waiting = q.waiting[1:]
+}
+
+// busy answers a queued call past the bound, in the words version 1
+// already uses for a call the helper cannot take now.
+func busy(id json.RawMessage) response {
+	return failure(id, NewError(CodeConflict, map[string]string{"reason": "busy"}))
 }

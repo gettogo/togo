@@ -12,7 +12,7 @@ import (
 )
 
 // readHook, when set by a test, runs at the start of every read.
-var readHook func(view string)
+var readHook func(p workspace.Read)
 
 const (
 	// pageSlack leaves room around a page's items for its cursor and next
@@ -35,24 +35,20 @@ func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params j
 	if reason := checkRead(p); reason != "" {
 		return nil, invalid(reason)
 	}
-	if !st.startRead() {
-		s.logf("workspace: read refused, %d already running on the stream", maxReads)
-		return nil, internal()
-	}
-	defer st.endRead()
 	if readHook != nil {
-		readHook(p.View)
+		readHook(p)
 	}
 	limit := room(ctx, st.frame())
 	var out json.RawMessage
 	var err error
+	slim := false
 	switch p.View {
 	case "snapshot":
-		out, err = snapshot(ctx, db, p.Page, limit)
+		out, err = snapshot(ctx, db, p.Page, limit, &slim)
 	case "messages":
-		out, err = history(ctx, db, p, limit)
+		out, err = history(ctx, db, p, limit, &slim)
 	case "message":
-		out, err = message(ctx, db, p, limit)
+		out, err = message(ctx, db, p, limit, &slim)
 	case "body":
 		out, err = body(ctx, db, p, limit)
 	case "receipt":
@@ -70,6 +66,9 @@ func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params j
 	}
 	if err != nil {
 		return nil, s.storeError("read "+p.View, err)
+	}
+	if slim {
+		s.logf("workspace: read %s: a message over the frame was sent without its inline pictures", p.View)
 	}
 	return out, nil
 }
@@ -119,22 +118,6 @@ func checkRead(p workspace.Read) string {
 	return ""
 }
 
-func (st *stream) startRead() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.reads >= maxReads {
-		return false
-	}
-	st.reads++
-	return true
-}
-
-func (st *stream) endRead() {
-	st.mu.Lock()
-	st.reads--
-	st.mu.Unlock()
-}
-
 var errTooLarge = errors.New("record larger than the frame")
 
 // fitting encodes v and checks it against limit.
@@ -151,7 +134,7 @@ func fitting(v any, limit int) (json.RawMessage, error) {
 
 // snapshot reads one page, asking the store for less until it fits. The
 // store sizes items as it encodes them, so the first try is close.
-func snapshot(ctx context.Context, db *store.Store, page string, limit int) (json.RawMessage, error) {
+func snapshot(ctx context.Context, db *store.Store, page string, limit int, slim *bool) (json.RawMessage, error) {
 	req := store.SnapshotRequest{Page: page, MaxBytes: limit - pageSlack}
 	for range fitTries {
 		if req.MaxBytes < 1 {
@@ -169,7 +152,7 @@ func snapshot(ctx context.Context, db *store.Store, page string, limit int) (jso
 			return b, nil
 		}
 		if len(got.Items) <= 1 {
-			return nil, errTooLarge
+			return slimmed(got, limit, slim)
 		}
 		req.MaxBytes -= len(b) - limit + pageSlack
 	}
@@ -186,7 +169,7 @@ type historyToken struct {
 // one is added here whenever the page may have stopped short, including
 // when it was read smaller to fit, and nothing is skipped without a way
 // to fetch it.
-func history(ctx context.Context, db *store.Store, p workspace.Read, limit int) (json.RawMessage, error) {
+func history(ctx context.Context, db *store.Store, p workspace.Read, limit int, slim *bool) (json.RawMessage, error) {
 	anchor := p.MessageID
 	if p.Page != "" {
 		var tok historyToken
@@ -221,14 +204,35 @@ func history(ctx context.Context, db *store.Store, p workspace.Read, limit int) 
 		if len(b) <= limit {
 			return b, nil
 		}
+		if n == 1 {
+			return slimmed(got, limit, slim)
+		}
 	}
 	return nil, errTooLarge
+}
+
+// slimmed is a one-record page that did not fit, sent without its inline
+// pictures when that is enough.
+func slimmed(page workspace.Page, limit int, slim *bool) (json.RawMessage, error) {
+	page, ok := withoutPictures(page)
+	if !ok {
+		return nil, errTooLarge
+	}
+	b, err := encoded(page)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > limit {
+		return nil, errTooLarge
+	}
+	*slim = true
+	return b, nil
 }
 
 // message reads one current record. The store has no point read, so it is
 // the one message after its predecessor in the same conversation, checked
 // by ID: a race with a new message can only miss, never return another.
-func message(ctx context.Context, db *store.Store, p workspace.Read, limit int) (json.RawMessage, error) {
+func message(ctx context.Context, db *store.Store, p workspace.Read, limit int, slim *bool) (json.RawMessage, error) {
 	prev, err := db.History(ctx, store.HistoryRequest{ConversationID: p.ConversationID, Direction: "before", MessageID: p.MessageID, Limit: 1})
 	if err != nil {
 		return nil, err
@@ -251,7 +255,11 @@ func message(ctx context.Context, db *store.Store, p workspace.Read, limit int) 
 	if m, ok := got.Items[0].(*workspace.Message); !ok || m.ID != p.MessageID {
 		return nil, store.ErrNotFound
 	}
-	return fitting(got, limit)
+	b, err := fitting(got, limit)
+	if errors.Is(err, errTooLarge) {
+		return slimmed(got, limit, slim)
+	}
+	return b, err
 }
 
 // body reads one chunk of a long body. JSON escaping can make a chunk up

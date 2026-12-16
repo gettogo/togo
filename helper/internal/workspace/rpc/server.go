@@ -50,14 +50,14 @@ var (
 )
 
 const (
-	// inFlight bounds the calls one stream runs at once, maxReads the
-	// reads among them. Reads beyond it are refused rather than queued, so
-	// a command is never stuck behind them on the read loop.
+	// inFlight bounds the calls one stream has open at once, maxReads the
+	// reads among them that run. Further reads wait their turn in order.
 	inFlight = 64
 	maxReads = 8
-	// minFrame is the smallest frame a stream may negotiate: one record at
-	// the engine's bounds must fit, since a record cannot be split.
-	minFrame = 256 << 10
+	// maxQueuedReads bounds the reads running and waiting on one stream.
+	// It leaves part of inFlight to commands, so a stream full of reads
+	// still reads the stop behind them.
+	maxQueuedReads = inFlight - maxReads
 )
 
 // Options configures a Server.
@@ -114,7 +114,8 @@ func (s *Server) Available() bool {
 
 // Optional is the hello entry for the stream.
 func (s *Server) Optional() jsonrpc.Optional {
-	return jsonrpc.Optional{Name: wire.CapWorkspace, Methods: Methods, Available: s.Available, MaxInFlight: inFlight}
+	return jsonrpc.Optional{Name: wire.CapWorkspace, Methods: Methods, Available: s.Available, MaxInFlight: inFlight,
+		Queued: []string{wire.MethodWorkspaceRead}, MaxRunning: maxReads, MaxQueued: maxQueuedReads}
 }
 
 // Wrap serves the workspace methods and passes every other call to next.

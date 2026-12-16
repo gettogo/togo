@@ -128,9 +128,22 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, h Handler, info Helper
 			case <-ctx.Done():
 				return ctx.Err()
 			}
+			var turn chan struct{}
+			admitted := true
+			if lane.queued[req.Method] {
+				turn, admitted = lane.fifo.take()
+			}
 			inflight.Go(func() {
 				defer func() { <-lane.slots }()
-				_ = conn.reply(call(ctx, h, req))
+				switch {
+				case !admitted:
+					_ = conn.reply(busy(req.ID))
+				case !lane.queued[req.Method]:
+					_ = conn.reply(call(ctx, h, req))
+				case lane.fifo.wait(ctx, conn, turn):
+					defer lane.fifo.done()
+					_ = conn.reply(call(ctx, h, req))
+				}
 			})
 			continue
 		}

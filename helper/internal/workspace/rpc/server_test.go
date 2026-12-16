@@ -72,8 +72,8 @@ func TestOpenSettlesTheSmallerFrame(t *testing.T) {
 	c := f.dial(true)
 	c.hello(true)
 	var opened workspace.Opened
-	c.call("workspace.open", workspace.Open{Features: []string{}, MaxFrame: 300 << 10}).ok(t, &opened)
-	if opened.MaxFrame != 300<<10 {
+	c.call("workspace.open", workspace.Open{Features: []string{}, MaxFrame: minFrame + 1000}).ok(t, &opened)
+	if opened.MaxFrame != minFrame+1000 {
 		t.Errorf("maxFrame = %d", opened.MaxFrame)
 	}
 	for _, n := range []int{0, minFrame - 1, jsonrpc.MaxFrame + 1} {
@@ -176,7 +176,7 @@ func TestStopNeverWaitsBehindAReadOrASilentClient(t *testing.T) {
 
 	hold := make(chan struct{})
 	entered := make(chan struct{}, 2)
-	readHook = func(string) { entered <- struct{}{}; <-hold }
+	readHook = func(workspace.Read) { entered <- struct{}{}; <-hold }
 	t.Cleanup(func() { readHook = nil })
 	c := f.open(1 << 20)
 	other := f.open(1 << 20)
@@ -287,8 +287,8 @@ func TestAStreamOnAReplacedStoreAnswersEpochChanged(t *testing.T) {
 func TestAPanicInOneStreamSparesTheOthers(t *testing.T) {
 	f := newFixture(t)
 	bad, good := f.open(1<<20), f.open(1<<20)
-	readHook = func(view string) {
-		if view == "receipt" {
+	readHook = func(p workspace.Read) {
+		if p.View == "receipt" {
 			panic("read fault")
 		}
 	}
