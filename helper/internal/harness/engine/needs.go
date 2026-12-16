@@ -59,6 +59,9 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 	}
 	var ops []harness.Op
 	if len(it.Question.Answered) > 0 {
+		if store, ok := s.e.cfg.Approvals.(questionKeeper); ok {
+			store.QuestionClosed(s.id, questionIdentity(*it))
+		}
 		delete(n.open, it.ID)
 		ops = []harness.Op{{Op: harness.OpRemove, Section: harness.SectionNeeds, ID: it.ID}}
 	} else {

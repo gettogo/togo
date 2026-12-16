@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
@@ -39,4 +40,13 @@ func TestAnAnswerRightAfterARestartWaitsForTheConversation(t *testing.T) {
 	r.agent.affirms = true
 	r.answer(t, "k3", "once")
 	wantState(t, r.receipt(t, "k3"), "applied", "")
+}
+
+func TestAQuestionInDoubtAfterRestartIsNotAnsweredElsewhere(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	r.agent.q.InDoubt = true
+	wantState(t, r.answer(t, "retry", "once"), "refused", approval.TypedInDoubt)
+	if r.agent.sent() != 0 || r.find(t, "q1") == nil {
+		t.Fatal("a question in doubt was sent or closed")
+	}
 }

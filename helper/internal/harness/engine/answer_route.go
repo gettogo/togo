@@ -84,6 +84,8 @@ type Question struct {
 	// answer; Answered is set when an answer was recorded, or this
 	// process already sent one to the question as it is now.
 	Open, Answered bool
+	// InDoubt holds a retry without claiming the question was answered.
+	InDoubt bool
 	// Print identifies what the item asks, and when it was asked: an
 	// answer pinned to one print is never sent to another.
 	Print string
@@ -134,10 +136,9 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
 		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
 		At: it.At}
-	if e.answeredHereAs(s, target, print) {
-		q.Answered = true
-	}
-	if !q.Open {
+	if q.Open && e.questionInDoubt(session, questionIdentity(it)) {
+		q.InDoubt = true
+	} else if !q.Open || e.answeredHereAs(s, target, print) {
 		q.Answered = true
 	}
 	return q, true

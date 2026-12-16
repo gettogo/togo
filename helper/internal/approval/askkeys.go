@@ -109,15 +109,13 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 		return err
 	}
 	defer release()
-	req := s.screenRequestFor(ctx, sessionID)
-	defer func() {
-		if err == nil && req != "" {
-			s.ClosePhone(req)
-		}
-	}()
-	sent, lost := false, false
-	defer func() { err = doubtAfterKeys(err, sent, lost) }()
-	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent, lost: &lost}
+	return s.driveQuestion(ctx, sessionID, answers, func(sent, lost *bool) error {
+		d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost}
+		return d.answerAll(answers)
+	})
+}
+
+func (d askDriver) answerAll(answers []AskAnswer) error {
 	var last detect.Ask
 	for i, a := range answers {
 		cur, ok := d.await(func(x detect.Ask) bool { return !x.Review && sameQuestion(x.Prompt, a.Prompt) })

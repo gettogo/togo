@@ -304,6 +304,8 @@ func observe(ctx context.Context, t target, apr Approvals, eng Answerer) (string
 	switch {
 	case !ok:
 		return requestClosed, q, wire.Approval{}
+	case q.InDoubt:
+		return approval.TypedInDoubt, q, wire.Approval{}
 	case q.Answered:
 		return answeredElsewhere, q, wire.Approval{}
 	case !q.Open:

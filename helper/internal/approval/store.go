@@ -96,6 +96,7 @@ type Store struct {
 	entries map[string]*entry
 	// questions are blocking AskUserQuestion hooks waiting for answers.
 	questions map[uint64]*questionWait
+	marks     []questionMark
 	nextWait  uint64
 	commands  map[string][]asked // what each agent is about to run (commands.go)
 	// pub is Config.Pub without the write that follows each change;
@@ -248,20 +249,19 @@ func (s *Store) SessionGone(_ context.Context, sessionID string) {
 	for cur := s.pendingForSession(sessionID); cur != nil; cur = s.pendingForSession(sessionID) {
 		s.closeLocked(cur, wire.ResolutionGone)
 	}
+	s.removeMarksLocked(sessionID, "", time.Time{})
 	delete(s.commands, sessionID)
 }
 
-// AgentExited closes the pending approvals a session's agent opened
-// before it exited (before): the prompt they stand for died with it,
-// including a hook approval whose prompt was never drawn. One opened
-// since is the relaunched agent's and stays, as do asks, whose caller is
-// not the agent's pane, and the session itself.
+// AgentExited clears the dead agent's requests and uncertain keys.
+// Keep asks and anything opened by its replacement.
 func (s *Store) AgentExited(_ context.Context, sessionID string, before time.Time) {
 	mu := s.lockFor(sessionID)
 	mu.Lock()
 	defer mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.removeMarksLocked(sessionID, "", before)
 	for _, e := range s.entries {
 		if e.state == statePending && e.a.Source != wire.SourceAsk && e.a.SessionID != nil &&
 			*e.a.SessionID == sessionID && e.a.CreatedAt.Before(before) {
