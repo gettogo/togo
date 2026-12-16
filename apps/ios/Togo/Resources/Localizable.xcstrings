@@ -4681,6 +4681,17 @@
         }
       }
     },
+    "onboard.helper.installDocs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read the helper installation instructions"
+          }
+        }
+      }
+    },
     "onboard.helper.install" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5457,7 +5468,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Togo ships a modified copy of %@. Each changed source file starts with a line describing the change. The modified source is at github.com/gettogo/togo."
+            "value" : "Togo ships a modified copy of %@. Each changed source file starts with a line describing the change. The modified source is at togoapp.dev/source."
           }
         }
       }
@@ -8075,7 +8086,18 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open an issue on GitHub"
+            "value" : "Open an issue"
+          }
+        }
+      }
+    },
+    "report.support" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Togo support"
           }
         }
       }
