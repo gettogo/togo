@@ -151,9 +151,9 @@ public struct WorkspaceCopy: Codable, Sendable {
     /// Validate the exact decision shown. The helper checks the live target again on dispatch.
     func permitsAnswer(_ command: WorkspaceCommand) -> Bool {
         guard !incompleteScope, let id = command.requestId, let entry = self["request", id],
-              entry.rev == command.requestRev, case .request(let q) = entry.value, q.state == "open",
+              entry.rev == command.requestRev, case .request(let q) = entry.value,
               command.conversationId == q.conversationId, command.generation == q.generation,
-              command.runId == q.runId, let choice = q.choices.first(where: { $0.id == command.choiceId }),
+              command.runId == q.runId, let choice = q.answerChoices.first(where: { $0.id == command.choiceId }),
               command.text == nil || choice.acceptsText == true,
               case .conversation(let c) = self["conversation", q.conversationId]?.value,
               c.actions.contains("answer"), c.generation == q.generation,
