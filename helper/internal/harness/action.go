@@ -86,6 +86,9 @@ const (
 	// ReasonChanged: the question was asked anew since the answer was
 	// pinned to it.
 	ReasonChanged = "changed"
+	// ReasonDoubt: keys may have gone out and nothing showed them taken;
+	// nothing more is typed for the question while it waits.
+	ReasonDoubt = "doubt"
 )
 
 // Send modes.

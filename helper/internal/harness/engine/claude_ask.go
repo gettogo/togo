@@ -235,7 +235,14 @@ func keyedResult(err error) (harness.ActionResult, error) {
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
 	}
 	var ae *approval.AskError
-	if errors.As(err, &ae) {
+	var de *approval.DoubtError
+	switch {
+	case errors.As(err, &de) && errors.As(err, &ae):
+		return harness.ActionResult{Result: harness.ResultFailed, Message: ae.Msg, Reason: harness.ReasonDoubt}, nil
+	case errors.As(err, &de):
+		return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer may have reached the terminal; check it there",
+			Reason: harness.ReasonDoubt}, nil
+	case errors.As(err, &ae):
 		return harness.ActionResult{Result: harness.ResultFailed, Message: ae.Msg}, nil
 	}
 	return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer could not be sent"}, nil

@@ -2,6 +2,7 @@ package approval
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -147,6 +148,9 @@ func fastAsk(t *testing.T) {
 	t.Cleanup(func() { askPoll, askWait, askSettle, askRecordWait = poll, wait, settle, record })
 }
 
+// A dialog of Claude Code 2.1.319, whose free-text row was not recorded
+// open: the choices go, the words are not typed into it, and the stop
+// after keys is a doubt (asktext_test.go has the row recorded open).
 func TestAnswerAskTwoQuestionsWithMultiSelectAndText(t *testing.T) {
 	fastAsk(t)
 	sim := newSim(simQ{"Which color?", false, []string{"Red", "Blue"}}, simQ{"Which fruits (pick any)", true, []string{"Apple", "Pear", "Plum"}},
@@ -157,14 +161,14 @@ func TestAnswerAskTwoQuestionsWithMultiSelectAndText(t *testing.T) {
 		{Prompt: "Which fruits (pick any)", Multi: true, Labels: []string{"Apple", "Plum"}},
 		{Prompt: "Anything else?", Text: "Ship it"},
 	})
-	if err != nil {
-		t.Fatal(err)
+	var de *DoubtError
+	if !errors.As(err, &de) || !strings.Contains(err.Error(), "terminal") {
+		t.Fatalf("err %v, want a doubt", err)
 	}
-	if !sim.closed || sim.answers[0] != "Blue" || sim.answers[2] != "Ship it" ||
-		!reflect.DeepEqual(sim.checked[1], map[string]bool{"Apple": true, "Plum": true}) {
+	if sim.closed || sim.answers[0] != "Blue" || !reflect.DeepEqual(sim.checked[1], map[string]bool{"Apple": true, "Plum": true}) {
 		t.Fatalf("sim = %+v", sim)
 	}
-	want := [][]string{{"false", "2"}, {"false", "1"}, {"false", "3"}, {"false", "Tab"}, {"false", "2"}, {"true", "Ship it"}, {"false", "Enter"}, {"false", "Enter"}}
+	want := [][]string{{"false", "2"}, {"false", "1"}, {"false", "3"}, {"false", "Tab"}}
 	if !reflect.DeepEqual(sim.sent, want) {
 		t.Fatalf("keys %v\nwant %v", sim.sent, want)
 	}
@@ -220,11 +224,7 @@ func TestAnswerAskRefusesNewlinesAndTypedPickAny(t *testing.T) {
 }
 
 func asAskError(err error, target **AskError) bool {
-	e, ok := err.(*AskError)
-	if ok {
-		*target = e
-	}
-	return ok
+	return errors.As(err, target)
 }
 
 func TestAnswerAskMatchesAQuestionTheTerminalWrapped(t *testing.T) {

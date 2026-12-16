@@ -33,6 +33,18 @@ type AskError struct{ Msg string }
 
 func (e *AskError) Error() string { return e.Msg }
 
+// DoubtError is a stop after a key may have gone out: the agent may still
+// read the keys, so nothing more is typed for that question until it has
+// left the screen (the engine keeps it with the question).
+type DoubtError struct{ Err error }
+
+func (e *DoubtError) Error() string { return e.Err.Error() }
+func (e *DoubtError) Unwrap() error { return e.Err }
+
+// textNotRecorded refuses words for a question whose free-text row has
+// not been recorded open: they could not be seen going into it.
+const textNotRecorded = "This question's typed answer can only be given in the terminal"
+
 // Waits of the key driver: how often the pane is read back and how long a
 // step may take to show on screen. Tests shrink them.
 var (
@@ -83,7 +95,13 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 			s.ClosePhone(req)
 		}
 	}()
-	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen()}
+	sent := false
+	defer func() {
+		if err != nil && sent {
+			err = &DoubtError{err}
+		}
+	}()
+	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent}
 	var last detect.Ask
 	for i, a := range answers {
 		cur, ok := d.await(func(x detect.Ask) bool { return !x.Review && samePrompt(x.Prompt, a.Prompt) })
@@ -122,6 +140,7 @@ type askDriver struct {
 	target string
 	id     string
 	gen    uint64 // the pane's stop generation when the answer began
+	sent   *bool  // set once a key may have gone out
 }
 
 func (d askDriver) read() (detect.Ask, bool) {
@@ -150,6 +169,7 @@ func (d askDriver) keys(literal bool, keys ...string) error {
 	if panelock.Stopped(d.ctx, d.id, d.gen) {
 		return &AskError{"A stop was sent to the terminal; nothing more was typed"}
 	}
+	*d.sent = true
 	if err := d.s.cfg.Tmux.SendKeys(d.ctx, d.target, literal, keys...); err != nil {
 		return &AskError{"Sending keys to the terminal failed"}
 	}
@@ -161,11 +181,30 @@ func (d askDriver) answer(cur detect.Ask, a AskAnswer) error {
 		if cur.TypeN == 0 {
 			return &AskError{"This question takes no typed answer"}
 		}
-		if err := d.keys(false, strconv.Itoa(cur.TypeN)); err != nil {
-			return err
+		if cur.TypeLabel != "Type something else" {
+			// Only Claude Code 2.1.347's row was recorded open for words
+			// (detect/testdata/claude/ask); another is not opened from
+			// away.
+			return &AskError{textNotRecorded}
+		}
+		// The words go only into this question's own row, seen open and
+		// selected and empty, and Enter only once it holds them.
+		mine := func(x detect.Ask) bool {
+			return !x.Review && x.Prompt == cur.Prompt && x.Typing && x.TypeN == cur.TypeN && sameAskChoices(x, cur)
+		}
+		if !cur.Typing {
+			if err := d.keys(false, strconv.Itoa(cur.TypeN)); err != nil {
+				return err
+			}
+		}
+		if _, ok := d.await(func(x detect.Ask) bool { return mine(x) && x.Typed == "" }); !ok {
+			return &AskError{"The text field did not open; finish in the terminal"}
 		}
 		if err := d.keys(true, a.Text); err != nil {
 			return err
+		}
+		if _, ok := d.await(func(x detect.Ask) bool { return mine(x) && normalise(x.Typed) == normalise(a.Text) }); !ok {
+			return &AskError{"The words did not show in the field; finish in the terminal"}
 		}
 		return d.moved(cur, "Enter")
 	}
@@ -230,6 +269,19 @@ func (d askDriver) gone(still func(detect.Ask) bool) error {
 		}
 		time.Sleep(askPoll)
 	}
+}
+
+// sameAskChoices reports whether x lists the choices cur did, in order.
+func sameAskChoices(x, cur detect.Ask) bool {
+	if len(x.Options) != len(cur.Options) {
+		return false
+	}
+	for i := range x.Options {
+		if x.Options[i].N != cur.Options[i].N || x.Options[i].Label != cur.Options[i].Label {
+			return false
+		}
+	}
+	return true
 }
 
 // checks reports whether a's boxes are checked on rows and nowhere else.
