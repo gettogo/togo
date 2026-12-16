@@ -38,11 +38,7 @@ func claudeText(got, want string) bool {
 type claudeEntry struct {
 	Type, Subtype, UUID, SessionID, PromptSource, Operation string
 	IsSidechain, IsMeta, IsCompactSummary                   bool
-	Content                                                 json.RawMessage
-	Message                                                 struct {
-		Role    string
-		Content json.RawMessage
-	}
+	Content, Message                                        json.RawMessage
 }
 
 // ClaudeIntake requires one new main-thread user entry. UserPromptSubmit
@@ -75,61 +71,61 @@ func (a PromptAnchor) ClaudeIntake(env harness.Env, path string, end End, text s
 	scan.Buffer(nil, MaxFileRead)
 	found := PromptIntake{Native: a.Conversation}
 	at := a.Size
-	queued, removed := false, false
+	queued, otherPrompt := false, false
 	for scan.Scan() {
 		raw := scan.Bytes()
 		at += int64(len(raw) + 1)
 		var r claudeEntry
-		if !utf8.Valid(raw) || json.Unmarshal(raw, &r) != nil || r.Type == "" || r.SessionID != "" && r.SessionID != a.Conversation {
+		if !utf8.Valid(raw) || json.Unmarshal(raw, &r) != nil || r.Type == "" {
+			return PromptIntake{}, ErrNoEnd
+		}
+		if r.IsSidechain || r.IsMeta || r.IsCompactSummary {
+			continue
+		}
+		if r.SessionID != "" && r.SessionID != a.Conversation {
 			return PromptIntake{}, ErrNoEnd
 		}
 		switch r.Type {
 		case "system":
-			if r.Subtype == "compact_boundary" {
+			if r.Subtype == "compact_boundary" && found.ID == "" {
 				return PromptIntake{}, ErrNoEnd
 			}
 		case "queue-operation":
+			// Background notifications use the same queue. An unlabelled
+			// dequeue or remove cannot identify which entry was consumed.
 			var content string
-			switch r.Operation {
-			case "enqueue":
-				if queued || found.ID != "" || json.Unmarshal(r.Content, &content) != nil || !claudeText(content, text) {
-					return PromptIntake{}, ErrNoEnd
-				}
+			if r.Operation == "enqueue" && r.SessionID == a.Conversation &&
+				json.Unmarshal(r.Content, &content) == nil && claudeText(content, text) {
 				queued = true
-			case "dequeue":
-				if !queued || removed {
-					return PromptIntake{}, ErrNoEnd
-				}
-				removed = true
-			default:
-				return PromptIntake{}, ErrNoEnd
 			}
 		case "user":
-			if r.IsSidechain || r.IsMeta || r.IsCompactSummary || r.SessionID != a.Conversation || r.Message.Role != "user" {
+			if r.PromptSource != "typed" && r.PromptSource != "queued" {
+				continue
+			}
+			var message struct {
+				Role    string
+				Content json.RawMessage
+			}
+			if json.Unmarshal(r.Message, &message) != nil {
 				return PromptIntake{}, ErrNoEnd
 			}
 			var content string
-			if json.Unmarshal(r.Message.Content, &content) != nil {
-				// Tool responses are user-role blocks, not prompts.
-				var blocks []struct{ Type string }
-				if json.Unmarshal(r.Message.Content, &blocks) != nil || len(blocks) == 0 {
-					return PromptIntake{}, ErrNoEnd
-				}
-				for _, b := range blocks {
-					if b.Type != "tool_result" {
-						return PromptIntake{}, ErrNoEnd
-					}
-				}
+			if message.Role != "user" || json.Unmarshal(message.Content, &content) != nil {
 				continue
 			}
-			if !(r.PromptSource == "typed" && !queued || r.PromptSource == "queued" && removed) ||
-				r.UUID == "" || found.ID != "" || !claudeText(content, text) {
+			if !claudeText(content, text) {
+				otherPrompt = true
+				continue
+			}
+			if r.SessionID != a.Conversation || r.UUID == "" || found.ID != "" || (r.PromptSource == "queued" && !queued) {
 				return PromptIntake{}, ErrNoEnd
 			}
 			found.ID, found.Position = r.UUID, at
 		}
 	}
-	if scan.Err() != nil || at != end.Size {
+	// Preserve the uncertain receipt when only a different prompt arrived.
+	// The next read scans the whole interval again and may still prove ours.
+	if scan.Err() != nil || at != end.Size || (found.ID == "" && otherPrompt) {
 		return PromptIntake{}, ErrNoEnd
 	}
 	return a.verifyTranscript(f, st, end, found, "uuid")
