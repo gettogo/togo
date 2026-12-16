@@ -15,6 +15,7 @@ type Ready = terminal.Ready
 
 type Roster interface {
 	Online() []Ready
+	PiWriter(Ready) func()
 	Changed() <-chan struct{}
 }
 
@@ -126,7 +127,9 @@ func (s *Service) serve(ctx context.Context, x *entry) {
 			}
 			s.mu.Unlock()
 			if keep {
+				release := s.roster.PiWriter(x.Ready)
 				_ = l.Run(ctx)
+				release()
 				s.mu.Lock()
 				x.lane = nil
 				s.mu.Unlock()

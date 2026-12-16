@@ -17,9 +17,12 @@ import (
 func (c *Components) WatchTerminals() *terminal.Terminal {
 	svc := c.API.Sessions
 	t := terminal.New(terminal.Options{
-		Describe:  c.Harness.Describe,
-		SourceEnd: func(ctx context.Context, id string) error { _, err := c.Harness.SourceEnd(ctx, id); return err },
-		Resolve:   func(ctx context.Context, id string) (session.Session, error) { return svc.Resolve(ctx, id) },
+		Describe:        c.Harness.Describe,
+		RequirePiWriter: true,
+		PiLaunchFile:    svc.PiLaunchFile,
+		PiLaunchEnd:     c.Harness.PiLaunchEnd,
+		SourceEnd:       func(ctx context.Context, id string) error { _, err := c.Harness.SourceEnd(ctx, id); return err },
+		Resolve:         func(ctx context.Context, id string) (session.Session, error) { return svc.Resolve(ctx, id) },
 		Incarnation: func(ctx context.Context, id string) (terminal.Incarnation, error) {
 			p, err := svc.Tmux.AgentPane(ctx, id)
 			if err != nil {

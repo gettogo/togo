@@ -262,3 +262,53 @@ func TestPiWithoutWorkspace(t *testing.T) {
 		t.Fatal("workspace created with switch off", err)
 	}
 }
+
+func TestWorkspacePiFirstPrompt(t *testing.T) {
+	for _, first := range []string{"hold", "short"} {
+		t.Run(first, func(t *testing.T) {
+			testWorkspacePiFirstPrompt(t, first)
+		})
+	}
+}
+
+func testWorkspacePiFirstPrompt(t *testing.T, first string) {
+	home := piHome(t)
+	cwd := os.Getenv("HOME")
+	if err := os.WriteFile(filepath.Join(cwd, "empty-chat"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	runWorkspaceDaemon(t, home, true)
+	awaitWorkspace(t, home)
+	w := dialWorkspace(t, home)
+	var sess struct{ ID string }
+	w.must("session.create", wire.SessionCreateParams{Agent: "pi", Cwd: cwd, Muted: true}, &sess)
+	c, _ := piChat(w, false)
+	if files, _ := filepath.Glob(filepath.Join(cwd, ".pi/agent/sessions/*/*.jsonl")); len(files) != 0 {
+		t.Fatal("already named")
+	}
+	r := commandPi(w, workspace.Command{Op: "send", CommandID: "first", ConversationID: c.ID, Generation: c.Generation, Mode: "now", Content: &workspace.Content{Text: first}})
+	if r.State != "accepted" {
+		t.Fatal(r.State, r.Reason)
+	}
+	waitPiReceipt(w, "first", "applied")
+	if first == "short" {
+		// The first receipt can beat the terminal mapper to the new file.
+		// Send exactly once at the first idle snapshot offering Send.
+		after, _ := piChat(w, false)
+		if !slices.Contains(after.Actions, "send") {
+			t.Fatal("missing send", after.Actions)
+		}
+		second := commandPi(w, workspace.Command{Op: "send", CommandID: "second", ConversationID: after.ID, Generation: after.Generation, Mode: "now", Content: &workspace.Content{Text: "next"}})
+		if second.State != "accepted" {
+			t.Fatal("second send", second.State, second.Reason)
+		}
+		waitPiReceipt(w, "second", "applied")
+		checkPiFile(t, []string{first, "next"})
+		return
+	}
+	after, _ := piChat(w, true)
+	if after.ID != c.ID || after.Generation != c.Generation || !slices.Contains(after.Actions, "stop") {
+		t.Fatal("first turn did not take the name in place", after.Actions)
+	}
+	checkPiFile(t, []string{"hold"})
+}

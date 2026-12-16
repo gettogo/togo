@@ -48,14 +48,27 @@ func (s *sess) piSource() (piSource, error) {
 	return piSource{s.env, r.mapped.path, s.conv, source.Expand(file.Glob, s.env.Vars[source.VarHome])}, nil
 }
 
-func (t *PiTarget) anchor(ctx context.Context, p PiProcess) (source.PiAnchor, error) {
+// PiLaunchEnd checks the same missing-file mark as Write without
+// installing a route, starting a session or accepting a process guess.
+func (e *Engine) PiLaunchEnd(ctx context.Context, id string, p PiProcess) error {
+	e.mu.Lock()
+	s := e.sessions[id]
+	e.mu.Unlock()
+	if s == nil || p.Native != "" || p.LaunchFile == "" {
+		return source.ErrNoEnd
+	}
+	_, err := s.piAnchor(ctx, p)
+	return err
+}
+
+func (s *sess) piAnchor(ctx context.Context, p PiProcess) (source.PiAnchor, error) {
 	return boundedProbe(ctx, func(ctx context.Context) (source.PiAnchor, error) {
-		v, err := t.s.piSource()
+		v, err := s.piSource()
 		if err != nil || !p.live(ctx, v.env) || v.conv != p.Native {
 			return source.PiAnchor{}, source.ErrNoEnd
 		}
 		if v.conv != "" {
-			m, err := t.s.e.SourceEnd(ctx, t.s.id)
+			m, err := s.e.SourceEnd(ctx, s.id)
 			if err != nil || m.Conversation != p.Native || m.Empty {
 				return source.PiAnchor{}, source.ErrNoEnd
 			}

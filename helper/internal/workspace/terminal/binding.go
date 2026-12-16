@@ -24,9 +24,12 @@ type Binding struct {
 	// Native is the agent's own id for the conversation; Identity says
 	// who named it: "agent" (the agent's records name the conversation),
 	// "session" (only the agent's session, which an adapter may pick by
-	// recency), or "none".
+	// recency), "launch" (first Pi with an explicit file), or "none".
 	Native, Identity string
-	Incarnation      Incarnation
+	// LaunchFile is the transient first-file candidate. Only the live
+	// probe can confirm it and it never goes to the store.
+	LaunchFile  string
+	Incarnation Incarnation
 	// ActiveRun is the native id of the run going on, "" when none;
 	// OpenRequests the native ids of the requests waiting for an answer,
 	// the same the store holds open. Unsure is set when the last read of
@@ -86,7 +89,13 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 	}
 	b.Complete, b.Reason = complete(b)
 	b.Passing = b.Reason == reasonBehind
-	if !b.Complete || t.opt.SourceEnd == nil || !engine.SupportsSourceEnd(b.Agent) {
+	probe := t.opt.SourceEnd
+	if b.Identity == "launch" {
+		probe = func(ctx context.Context, id string) error {
+			return t.opt.PiLaunchEnd(ctx, id, engine.PiProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, LaunchFile: b.LaunchFile})
+		}
+	}
+	if !b.Complete || probe == nil || !engine.SupportsSourceEnd(b.Agent) {
 		if b.Complete {
 			b.Complete, b.Reason = false, reasonEnd
 		}
@@ -94,7 +103,7 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 		return b, nil
 	}
 	// Neither the worker nor the inbox lock may be held over a probe.
-	probeErr := t.opt.SourceEnd(ctx, b.SessionID)
+	probeErr := probe(ctx, b.SessionID)
 	after, err := t.currentBinding(ctx, conversationID)
 	if err != nil {
 		return Binding{}, err
@@ -106,7 +115,7 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 		return after, nil
 	}
 	if probeErr != nil || after.Generation != b.Generation || after.Incarnation != b.Incarnation ||
-		after.Native != b.Native || after.SessionID != b.SessionID || after.Agent != b.Agent || after.Source != b.Source {
+		after.LaunchFile != b.LaunchFile || after.Native != b.Native || after.SessionID != b.SessionID || after.Agent != b.Agent || after.Source != b.Source {
 		after.Complete, after.Reason, after.Passing = false, reasonSampling, true
 		return after, nil
 	}
@@ -193,6 +202,11 @@ func (t *Terminal) bindingOf(c *conv) Binding {
 		b.Unanswerable[n] = why
 	}
 	s := t.sessions[c.session]
+	if s != nil && b.Agent == "pi" && b.Identity == "none" && !s.namedFirst && len(s.names) == 0 && t.opt.PiLaunchFile != nil && t.opt.PiLaunchEnd != nil {
+		if path := t.opt.PiLaunchFile(c.session); path != "" {
+			b.Identity, b.LaunchFile = "launch", path
+		}
+	}
 	if s != nil && !c.inc.Known() {
 		b.Reason = s.incErr
 	}
@@ -243,7 +257,7 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 		block = "the terminal shows another conversation"
 	case d.Adapter == nil:
 		block = "no adapter reads this agent"
-	case b.Identity != "agent":
+	case b.Identity != "agent" && b.Identity != "launch":
 		block = "the conversation the terminal shows is not known for certain"
 	}
 	has := func(c string) (bool, string) {
@@ -274,6 +288,11 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 			out["answer"] = Action{Available: true}
 		} else {
 			out["answer"] = Action{Reason: b.Agent + " asks nothing the adapter can answer from here"}
+		}
+	}
+	if b.Identity == "launch" {
+		for _, name := range []string{"stop", "answer"} {
+			out[name] = Action{Reason: "Pi has not started its first turn"}
 		}
 	}
 	return out

@@ -375,7 +375,7 @@ func (t *Terminal) press(key string, literal bool) {
 		return
 	}
 	switch key {
-	case "C-u":
+	case "C-u", "C--":
 		t.input, t.edited = "", true
 	case "BSpace":
 		if t.input != "" {

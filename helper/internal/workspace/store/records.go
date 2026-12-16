@@ -39,24 +39,21 @@ func (tx *wtx) addMessage(conversation string, m message) (string, error) {
 	if m.At == 0 {
 		m.At = tx.now()
 	}
-	var position int64
-	if err := tx.row(`UPDATE conversation SET next_position = next_position + 1, latest_message = ?,
-		updated_at = MAX(updated_at, ?), rev = rev + 1 WHERE id = ? RETURNING next_position - 1`,
-		m.ID, m.At, conversation).Scan(&position); err != nil {
+	position, err := tx.nextPosition(conversation, m.ID, m.At)
+	if err != nil {
 		return "", err
 	}
 	var key any
 	if m.SourceKey != "" {
 		key = m.SourceKey
 	}
-	_, err := tx.exec(`INSERT INTO message(id, conversation, position, author, body, item, request, state, run, command,
+	_, err = tx.exec(`INSERT INTO message(id, conversation, position, author, body, item, request, state, run, command,
 		source_key, reply_to, attachments, at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
 		m.ID, conversation, position, m.Author, m.Body, m.Item, m.Request, m.State, m.Run, m.Command, key,
 		m.ReplyTo, m.Attachments, m.At)
 	if err != nil {
 		return "", err
 	}
-	tx.touch(kindConversation, conversation)
 	tx.touch(kindMessage, m.ID)
 	return m.ID, nil
 }
@@ -226,4 +223,14 @@ func (tx *wtx) refreshHolds(conversation string) error {
 		}
 	}
 	return nil
+}
+
+func (tx *wtx) nextPosition(conversation, id string, at int64) (int64, error) {
+	var position int64
+	if err := tx.row(`UPDATE conversation SET next_position = next_position + 1, latest_message = ?,
+ updated_at = MAX(updated_at, ?), rev = rev + 1 WHERE id = ? RETURNING next_position - 1`, id, at, conversation).Scan(&position); err != nil {
+		return 0, err
+	}
+	tx.touch(kindConversation, conversation)
+	return position, nil
 }

@@ -37,6 +37,7 @@ func (f *testRoster) Bind(ctx context.Context, id string) (Binding, error) {
 	}
 	return f.row, nil
 }
+func (f *testRoster) PiWriter(Ready) func() { return func() {} }
 func (f *testRoster) Online() []Ready {
 	f.mu.Lock()
 	defer f.mu.Unlock()

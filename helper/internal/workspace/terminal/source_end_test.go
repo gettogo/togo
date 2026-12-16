@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -48,5 +49,47 @@ func TestBindingChecksTheCurrentSourceEnd(t *testing.T) {
 				t.Fatal(b.Reason, calls)
 			}
 		})
+	}
+}
+
+func TestFirstPiBindingRequiresTheLiveLaunchMark(t *testing.T) {
+	const path = "/test/session.jsonl"
+	var gone atomic.Bool
+	ready := false
+	r := newRig(t, t.TempDir(), Options{Describe: describe("pi", false), PiLaunchFile: func(id string) string {
+		if gone.Load() {
+			return ""
+		}
+		return path
+	}, PiLaunchEnd: func(_ context.Context, id string, p engine.PiProcess) error {
+		if id != "s1" || p.PID != 5 || p.LaunchFile != path || p.Native != "" {
+			t.Fatal("wrong process or candidate")
+		}
+		if !ready {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}})
+	defer r.close()
+	r.session("s1", "pi", "/w", 5)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Mapped: true, Status: &harness.StatusBlock{Model: "m"}})
+	r.flush()
+	bind := func() Binding {
+		b, err := r.term.Bind(t.Context(), ConversationID(host, "s1", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if b := bind(); b.Complete || !b.Passing {
+		t.Fatal("unmarked", b.Reason)
+	}
+	ready = true
+	if b := bind(); !b.Complete || !b.Actions["send"].Available || !b.Actions["queue"].Available || b.Actions["answer"].Available || b.Actions["stop"].Available {
+		t.Fatal("first prompt", b.Reason, b.Actions)
+	}
+	gone.Store(true)
+	if b := bind(); b.Complete || b.Actions["send"].Available {
+		t.Fatal("missing path", b.Reason)
 	}
 }

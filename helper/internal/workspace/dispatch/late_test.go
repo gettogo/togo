@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -193,5 +194,84 @@ func TestMissingMarkWithdrawsInsteadOfSpinning(t *testing.T) {
 	}
 	if len(r.Term.Pasted()) > 0 {
 		t.Fatal(r.Term.Log())
+	}
+}
+
+func TestFirstPromptWaitEndsOnAnyChangeOfTarget(t *testing.T) {
+	for _, change := range []string{"process", "chat", "generation", "cancel", "busy", "lost action"} {
+		t.Run(change, func(t *testing.T) {
+			r := newRig(t, true, nil)
+			r.lane.initial.Identity = "launch"
+			r.lane.native = "proven"
+			b := &r.bind.b
+			b.Identity, b.Complete, b.Passing = "launch", false, true
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			probes := 0
+			r.bind.check = func() {
+				probes++
+				if probes == 1 {
+					if change == "cancel" {
+						cancel()
+					}
+					if change == "busy" {
+						b.ActiveRun = "running"
+					}
+					return
+				}
+				if probes != 2 {
+					t.Fatal("kept waiting after", change)
+				}
+				b.Identity, b.Native, b.Complete, b.Passing = "agent", "proven", true, false
+				switch change {
+				case "process":
+					b.Incarnation.PID++
+				case "chat":
+					b.Native = "another"
+				case "generation":
+					b.Generation = "changed"
+				case "lost action":
+					delete(b.Actions, "send")
+				}
+			}
+			if _, ok := r.lane.admissionBinding(ctx, "now"); ok {
+				t.Fatal("accepted after", change)
+			}
+			want := 2
+			if change == "cancel" || change == "busy" {
+				want = 1
+			}
+			if probes != want || len(r.Term.Pasted()) != 0 {
+				t.Fatal(probes, r.Term.Log())
+			}
+		})
+	}
+}
+
+func TestFirstPromptWaitsThroughTheMappersPartialTurn(t *testing.T) {
+	r := newRig(t, true, nil)
+	l := r.lane
+	l.initial.Identity = "launch"
+	l.native = "proven"
+	b := &r.bind.b
+	b.Identity, b.Complete, b.Passing = "launch", false, true
+	reads := 0
+	r.bind.check = func() {
+		reads++
+		switch reads {
+		case 1: // Proof already read the new file.
+		case 2, 3:
+			// The mapper has published the user entry but has not caught
+			// up with the assistant's stop in the very same file.
+			b.Identity, b.Native, b.ActiveRun = "agent", "proven", "turn-1"
+		case 4:
+			b.ActiveRun, b.Passing, b.Complete = "", false, true
+		default:
+			t.Fatal("retried after the turn settled")
+		}
+	}
+	got, ok := l.admissionBinding(t.Context(), "now")
+	if !ok || !got.idle() || reads != 4 || len(r.Term.Log()) != 0 {
+		t.Fatal("lost the offered send", reads, ok)
 	}
 }

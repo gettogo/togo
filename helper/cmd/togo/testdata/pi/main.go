@@ -39,14 +39,25 @@ func main() {
 		path = os.Args[2]
 	}
 	must(os.MkdirAll(filepath.Dir(path), 0700))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	must(err)
-	defer f.Close()
 	stamp := func() string { return time.Now().UTC().Format(time.RFC3339Nano) }
-	enc := json.NewEncoder(f)
-	must(enc.Encode(map[string]any{"type": "session", "version": 3, "id": "private-pi", "timestamp": stamp(), "cwd": cwd}))
+	var enc *json.Encoder
+	var f *os.File
+	defer func() {
+		if f != nil {
+			f.Close()
+		}
+	}()
 	seq := 0
+	openTranscript := func() {
+		if enc == nil {
+			f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			must(err)
+			enc = json.NewEncoder(f)
+			must(enc.Encode(map[string]any{"type": "session", "version": 3, "id": "private-pi", "timestamp": stamp(), "cwd": cwd}))
+		}
+	}
 	entry := func(role, text, reason string) {
+		openTranscript()
 		seq++
 		var parent any
 		if seq > 1 {
@@ -64,24 +75,28 @@ func main() {
 	// with no prompt at all, "fill=N" first writes about N bytes of past
 	// turns, and "ask" shows a question on the screen and waits there.
 	mode, _ := os.ReadFile(".pi-test")
-	var fill int
-	for _, word := range strings.Fields(string(mode)) {
-		if n, ok := strings.CutPrefix(word, "fill="); ok {
-			fmt.Sscan(n, &fill)
+	// A fresh Pi has no transcript, even a header, until its first turn.
+	if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) {
+		openTranscript()
+		var fill int
+		for _, word := range strings.Fields(string(mode)) {
+			if n, ok := strings.CutPrefix(word, "fill="); ok {
+				fmt.Sscan(n, &fill)
+			}
 		}
-	}
-	for {
-		st, err := f.Stat()
-		must(err)
-		if st.Size() >= int64(fill) {
-			break
+		for {
+			st, err := f.Stat()
+			must(err)
+			if st.Size() >= int64(fill) {
+				break
+			}
+			entry("user", fmt.Sprint("earlier question ", seq), "")
+			entry("assistant", strings.Repeat("an earlier answer ", 60), "stop")
 		}
-		entry("user", fmt.Sprint("earlier question ", seq), "")
-		entry("assistant", strings.Repeat("an earlier answer ", 60), "stop")
-	}
-	if !strings.Contains(string(mode), "quiet") {
-		entry("user", "desk", "")
-		entry("assistant", "ready", "stop")
+		if !strings.Contains(string(mode), "quiet") {
+			entry("user", "desk", "")
+			entry("assistant", "ready", "stop")
+		}
 	}
 	cmd := exec.Command("stty", "raw", "-echo")
 	cmd.Stdin = os.Stdin

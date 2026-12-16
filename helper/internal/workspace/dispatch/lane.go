@@ -21,16 +21,14 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
-// Binding keeps the transient Pi launch hint out of the stored projection.
+// Binding adds the Pi delivery checks to a live terminal binding.
 type Binding struct {
 	terminal.Binding
-	LaunchFile string
 }
 
 // TerminalBinder reads the current terminal projection on every check.
 type TerminalBinder struct {
-	Terminal   *terminal.Terminal
-	LaunchFile func(sessionID string) string
+	Terminal *terminal.Terminal
 }
 
 func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
@@ -38,11 +36,7 @@ func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
 	if err != nil {
 		return Binding{}, err
 	}
-	out := Binding{Binding: b}
-	if b.Native == "" && t.LaunchFile != nil {
-		out.LaunchFile = t.LaunchFile(b.SessionID)
-	}
-	return out, nil
+	return Binding{Binding: b}, nil
 }
 
 type Binder interface {
@@ -188,7 +182,11 @@ func (l *Lane) binding(ctx context.Context) (Binding, bool) {
 	if b.Native == "" && native != "" && a.Native == "" {
 		b.Native = native
 	}
-	return b, err == nil && b.usable() && b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation && (native == "" || native == b.Native) && l.current()
+	return b, err == nil && b.usable() && a.sameProcess(b) && (native == "" || native == b.Native) && l.current()
+}
+
+func (a Binding) sameProcess(b Binding) bool {
+	return b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation
 }
 
 func (l *Lane) lookup(id string) *projection {
@@ -246,7 +244,7 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 			}
 		}
 	}
-	if !l.current() {
+	if !l.current() && !errors.Is(err, errEditor) {
 		return r, out, ErrUncertain
 	}
 	latest, readErr := l.ledger.ReadReceipt(ctx, id)
