@@ -139,6 +139,11 @@ func loadReceipt(q querier, ctx context.Context, id string) (workspace.Receipt, 
 		return r, ErrNotFound
 	}
 	r.Kind, r.Rev = kindReceipt, rev(n)
+	if r.State == stateRefused && r.Reason == reasonMerged {
+		if r.SupersededBy, err = currentOf(q, ctx, r.ConversationID); err != nil {
+			return r, err
+		}
+	}
 	if r.State == stateAccepted {
 		r.HoldReason, r.BlockingRequestID = hold, blocking
 	}

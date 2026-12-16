@@ -242,7 +242,8 @@
         "resolutionCommandId": {"type": "string", "minLength": 1},
         "resolution": {"enum": ["arrived", "send_again"]},
         "holdReason": {"enum": ["request_pending", "delivery_unknown", "busy", "input_unavailable"]},
-        "blockingRequestId": {"type": "string", "minLength": 1}
+        "blockingRequestId": {"type": "string", "minLength": 1},
+        "supersededBy": {"type": "string", "minLength": 1}
       },
       "required": ["kind", "id", "rev", "state"],
       "additionalProperties": false,
@@ -252,6 +253,10 @@
         "blockingRequestId": ["holdReason"]
       },
       "allOf": [
+        {
+          "if": {"properties": {"reason": {"const": "conversation_merged"}}, "required": ["reason"]},
+          "then": {"properties": {"supersededBy": true}, "required": ["supersededBy"]}
+        },
         {
           "if": {"properties": {"state": {"enum": ["refused", "uncertain"]}}, "required": ["state"]},
           "then": {"properties": {"reason": true}, "required": ["reason"]}

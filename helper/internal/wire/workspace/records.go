@@ -146,6 +146,9 @@ type Receipt struct {
 	OriginalCommandID   string `json:"originalCommandId,omitempty"`
 	Resolution          string `json:"resolution,omitempty"`
 	ResolutionCommandID string `json:"resolutionCommandId,omitempty"`
+	// SupersededBy, on a receipt refused with conversation_merged, names
+	// the conversation to repeat the command in, as a new command.
+	SupersededBy string `json:"supersededBy,omitempty"`
 }
 
 // Chunk belongs to one pinned patch or message body read.

@@ -10,30 +10,23 @@ import (
 const reasonMerged = "conversation_merged"
 
 // current follows a conversation's merges to the one that holds it now.
-func (tx *wtx) current(id string) (string, error) {
-	for range 16 {
-		var next string
-		if err := tx.row(`SELECT superseded_by FROM conversation WHERE id = ?`, id).Scan(&next); err != nil {
-			return "", notFound(err)
-		}
-		if next == "" {
-			return id, nil
-		}
-		id = next
-	}
-	return "", invalid("conversation merges form a loop")
-}
+func (tx *wtx) current(id string) (string, error) { return currentOf(tx.Tx, tx.ctx, id) }
 
 // Current returns the id a conversation goes by now: itself, or the
 // conversation it was merged into.
 func (s *Store) Current(ctx context.Context, id string) (string, error) {
+	out, err := currentOf(s.read, ctx, id)
+	if err != nil && err != ErrNotFound {
+		err = unavailable("current", err)
+	}
+	return out, err
+}
+
+func currentOf(q querier, ctx context.Context, id string) (string, error) {
 	for range 16 {
 		var next string
-		if err := s.read.QueryRowContext(ctx, `SELECT superseded_by FROM conversation WHERE id = ?`, id).Scan(&next); err != nil {
-			if err == sql.ErrNoRows {
-				return "", ErrNotFound
-			}
-			return "", unavailable("current", err)
+		if err := q.QueryRowContext(ctx, `SELECT superseded_by FROM conversation WHERE id = ?`, id).Scan(&next); err != nil {
+			return "", notFound(err)
 		}
 		if next == "" {
 			return id, nil

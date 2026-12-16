@@ -107,11 +107,7 @@ func (tx *wtx) conversationFor(c *command, id, generation string) (bool, error) 
 		return false, err
 	}
 	if superseded != "" {
-		// The receipt names the conversation to repeat the command in.
-		c.Conversation, err = tx.current(id)
-		if err != nil {
-			return false, err
-		}
+		// Its receipt names the conversation to repeat the command in.
 		return false, tx.refuse(c, reasonMerged, "")
 	}
 	c.Generation = current

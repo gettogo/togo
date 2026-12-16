@@ -120,7 +120,7 @@ func TestCommandsAndReadingsForAMergedConversation(t *testing.T) {
 	first := send(t, s, "k1", "go")
 	f.read(t, 1, Reading{Conversation: &ConversationUpdate{Native: "real"}})
 	r := must[Receipt](t)(s.Accept(ctx, "phone", "k2", Send{ConversationID: "c1", Generation: "g1", Mode: "queue", Content: &Content{Text: "x"}}))
-	if r.State != "refused" || r.Reason != reasonMerged || r.ConversationID != "c0" {
+	if r.State != "refused" || r.Reason != reasonMerged || r.ConversationID != "c1" || r.SupersededBy != "c0" {
 		t.Fatalf("command to the old id %+v", r)
 	}
 	if again := send(t, s, "k1", "go"); again.State != "accepted" || again.MessageID != first.MessageID {
