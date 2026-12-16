@@ -114,7 +114,7 @@ func TestTheDaemonOffersTheWorkspaceOnlyWhenSwitchedOn(t *testing.T) {
 	if legacyOn := rawHello(t, home, helloRequest); !bytes.Equal(legacyOn, legacyOff) {
 		t.Errorf("a version 1 hello changed:\n got %s\nwant %s", legacyOn, legacyOff)
 	}
-	if c := workspaceDoctorCheck(context.Background(), home); c.Status != doctor.StatusOK || c.Version != "2" || !strings.Contains(c.Detail, "the daemon serves it") {
+	if c := workspaceDoctorCheck(context.Background(), home); c.Status != doctor.StatusOK || c.Version != strconv.Itoa(store.SchemaVersion()) || !strings.Contains(c.Detail, "the daemon serves it") {
 		t.Errorf("doctor with the workspace served = %+v", c)
 	}
 }
@@ -426,7 +426,7 @@ func TestDoctorDescribesTheWorkspaceStore(t *testing.T) {
 	}
 	st.Close()
 	c = workspaceDoctorCheck(context.Background(), home)
-	if c.Version != "2" || !strings.Contains(c.Detail, c.Path) || !strings.Contains(c.Detail, "schema 2") ||
+	if v := strconv.Itoa(store.SchemaVersion()); c.Version != v || !strings.Contains(c.Detail, c.Path) || !strings.Contains(c.Detail, "schema "+v) ||
 		!strings.Contains(c.Detail, "the daemon is not running") {
 		t.Errorf("closed store = %+v", c)
 	}

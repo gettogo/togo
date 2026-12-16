@@ -20,6 +20,10 @@ import (
 type ConversationUpdate struct {
 	ProjectID, Title, Agent, Route, Generation, Availability, SessionID string
 	Status                                                              *harness.StatusBlock
+	// Native is the agent's own name for the conversation. It may come
+	// later than the conversation, which then takes it; if an older
+	// conversation already has it, the two are merged into the older one.
+	Native string
 	// Actions declares, for send, queue, answer and stop, whether the
 	// agent's adapter can do it now and why not. Nil keeps what was
 	// declared before; a conversation never declared offers nothing.
@@ -208,20 +212,21 @@ func idList(s string) *[]string {
 func loadConversation(q querier, ctx context.Context, id string) (workspace.Item, error) {
 	var c workspace.Conversation
 	var n, updated int64
-	var status, offered string
+	var status, offered, superseded string
 	var answerable, held bool
 	err := q.QueryRowContext(ctx, `SELECT project, title, agent, route, generation, availability, session, status,
-		active_run, latest_message, read_through, updated_at, rev, offered,
+		active_run, latest_message, read_through, updated_at, rev, offered, superseded_by,
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'),
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state IN `+pendingRequest+`)
 		FROM conversation v WHERE id = ?`, id).Scan(&c.ProjectID, &c.Title, &c.Agent, &c.Route, &c.Generation,
-		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered,
+		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered, &superseded,
 		&answerable, &held)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	c.Identity = workspace.Identity{Kind: kindConversation, ID: id, Rev: rev(n)}
 	c.UpdatedAt = ms(updated)
+	c.SupersededBy = superseded
 	// What the conversation offers is what its source declared, only while
 	// the agent is online, and only what its state allows now.
 	offers := decodeOffers(offered)

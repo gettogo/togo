@@ -204,7 +204,8 @@ func TestAVersionOneFileIsBroughtForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`ALTER TABLE source DROP COLUMN generation`, `ALTER TABLE source DROP COLUMN serial`,
+	for _, q := range []string{`DROP INDEX conversation_native`, `ALTER TABLE conversation DROP COLUMN native`,
+		`ALTER TABLE conversation DROP COLUMN superseded_by`, `ALTER TABLE source DROP COLUMN generation`, `ALTER TABLE source DROP COLUMN serial`,
 		`ALTER TABLE conversation DROP COLUMN offered`, `PRAGMA user_version = 1`} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)

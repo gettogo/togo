@@ -52,6 +52,15 @@ func TestAFilePutBackFromBeforeAnyKindOfCommitGetsANewEpoch(t *testing.T) {
 			q := openRequest(t, e.f, "q1")
 			answer(t, e.s, "a1", q, "once")
 		}, func(t *testing.T, e env) { e.f.read(t, 1, moveQ1(e.f)) }},
+		{"named later", nil, func(t *testing.T, e env) {
+			e.f.read(t, 1, Reading{Conversation: &ConversationUpdate{Native: "real"}})
+		}},
+		{"merged into an older conversation", func(t *testing.T, e env) {
+			named(t, e.s, "c0", "real", "g0")
+			send(t, e.s, "k1", "go")
+		}, func(t *testing.T, e env) {
+			e.f.read(t, 1, Reading{Conversation: &ConversationUpdate{Native: "real"}})
+		}},
 		{"a message read", nil, func(t *testing.T, e env) {
 			e.f.read(t, 1, Reading{Messages: []SourceMessage{{Key: "m", Author: "agent", State: "complete", Body: "hi"}}})
 		}},

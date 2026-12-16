@@ -98,13 +98,21 @@ func (s *Store) apply(tx *wtx, c *command, in Intent) error {
 // after storing a refusal.
 func (tx *wtx) conversationFor(c *command, id, generation string) (bool, error) {
 	c.Conversation = id
-	var current string
-	err := tx.row(`SELECT generation FROM conversation WHERE id = ?`, id).Scan(&current)
+	var current, superseded string
+	err := tx.row(`SELECT generation, superseded_by FROM conversation WHERE id = ?`, id).Scan(&current, &superseded)
 	if err == sql.ErrNoRows {
 		return false, tx.refuse(c, reasonNotFound, "")
 	}
 	if err != nil {
 		return false, err
+	}
+	if superseded != "" {
+		// The receipt names the conversation to repeat the command in.
+		c.Conversation, err = tx.current(id)
+		if err != nil {
+			return false, err
+		}
+		return false, tx.refuse(c, reasonMerged, "")
 	}
 	c.Generation = current
 	if current != generation {

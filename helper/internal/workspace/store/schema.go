@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2}
+var migrations = []string{schemaV1, schemaV2, schemaV3}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -164,6 +164,14 @@ ALTER TABLE source ADD COLUMN serial INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE conversation ADD COLUMN offered TEXT NOT NULL DEFAULT '';
 `
 
+// Version 3 keeps the agent's own name for each conversation, unique per
+// agent, and the conversation one was merged into.
+const schemaV3 = `
+ALTER TABLE conversation ADD COLUMN native TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN superseded_by TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX conversation_native ON conversation(agent, native) WHERE native <> '';
+`
+
 // schemaVersionOf reads the version without the pragmas Open sets, because
 // switching a newer file to WAL would already be an edit.
 func schemaVersionOf(ctx context.Context, path string) (int, error) {
@@ -217,3 +225,6 @@ func (s *Store) migrateFile(ctx context.Context, from int, copyFirst bool) error
 	}
 	return nil
 }
+
+// SchemaVersion is the newest layout this helper writes.
+func SchemaVersion() int { return latestVersion() }

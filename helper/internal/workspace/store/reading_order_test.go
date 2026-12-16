@@ -52,6 +52,14 @@ var readingParts = []part{
 	{"a message", func(r *Reading, _ int64) {
 		r.Messages = append(r.Messages, SourceMessage{Key: "m1", Author: "agent", State: "complete", Body: "hi", RunNative: "u1", RequestNative: "q1"})
 	}},
+	{"named for the first time", func(r *Reading, _ int64) {
+		r.Conversation = conversationPart(r)
+		r.Conversation.Native = "real"
+	}},
+	{"named like the older conversation", func(r *Reading, _ int64) {
+		r.Conversation = conversationPart(r)
+		r.Conversation.Native = "old"
+	}},
 	{"agent offline", func(r *Reading, _ int64) {
 		r.Conversation = conversationPart(r)
 		r.Conversation.Availability = "offline"
@@ -74,6 +82,7 @@ func conversationPart(r *Reading) *ConversationUpdate {
 func orderBase(t *testing.T) (*Store, *feed) {
 	s, _ := openTest(t)
 	recovered(t, s)
+	named(t, s, "c0", "old", "g0")
 	seedConversation(t, s, "c1")
 	f := newFeed(s, "c1")
 	q := openRequest(t, f, "q1")
@@ -104,7 +113,7 @@ func summary(t *testing.T, s *Store) string {
 	add(`SELECT 'run ' || native || ' ' || generation, CASE WHEN ended_at = 0 THEN 'running' ELSE 'ended' END FROM run`)
 	add(`SELECT 'request ' || r.native || ' of ' || u.native, r.state || ' ' || r.command FROM request r JOIN run u ON u.id = r.run`)
 	add(`SELECT 'receipt ' || id, state || ' ' || reason FROM command`)
-	add(`SELECT 'conversation', availability || ' ' || generation || ' ' ||
+	add(`SELECT 'conversation ' || id, availability || ' ' || generation || ' ' || native || ' ' || superseded_by || ' ' ||
 		COALESCE((SELECT native FROM run WHERE id = active_run), '') FROM conversation`)
 	add(`SELECT 'messages', COUNT(*) FROM message`)
 	slices.Sort(lines)
@@ -138,7 +147,8 @@ func invariants(t *testing.T, s *Store, label string) {
 func TestTheOrderOfAReadingsPartsDoesNotMatter(t *testing.T) {
 	for i, a := range readingParts {
 		for _, b := range readingParts[i+1:] {
-			if a.name == b.name {
+			if a.name == b.name || (strings.HasPrefix(a.name, "named") && strings.HasPrefix(b.name, "named")) {
+				// One conversation takes one name; two are a fault of the source.
 				continue
 			}
 			var outcomes []string
