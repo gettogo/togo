@@ -47,6 +47,9 @@ type Terminal struct {
 	// OnSubmit is the agent taking a submitted line, called outside the
 	// terminal's lock. Nil does nothing with it.
 	OnSubmit func(text string)
+	// BeforeKeys lets the desk edit the input between the last capture
+	// and delivery of a named key.
+	BeforeKeys func()
 	// OnKey is called for each key or literal text sent while a dialog
 	// is up, before the default (an answer closes the dialog). It
 	// returns true when it handled the key itself.
@@ -329,6 +332,9 @@ func (t *Terminal) Keys(_ context.Context, _ string, keys ...string) error {
 	}
 	t.log = append(t.log, Input{At: time.Now(), Keys: append([]string(nil), keys...)})
 	t.mu.Unlock()
+	if t.BeforeKeys != nil {
+		t.BeforeKeys()
+	}
 	for _, k := range keys {
 		t.press(k, false)
 	}
@@ -381,7 +387,7 @@ func (t *Terminal) press(key string, literal bool) {
 		return
 	}
 	switch key {
-	case "C-u", "C--":
+	case "C-u":
 		t.input, t.edited = "", true
 	case "BSpace":
 		if t.input != "" {
@@ -401,11 +407,6 @@ func (t *Terminal) press(key string, literal bool) {
 		}
 		return
 	case "Escape", "C-c":
-		if t.agent == "opencode" && key == "C-c" && t.input != "" {
-			t.input, t.edited = "", true
-			t.mu.Unlock()
-			return
-		}
 		on := t.OnInterrupt
 		t.mu.Unlock()
 		if on != nil {

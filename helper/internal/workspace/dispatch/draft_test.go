@@ -208,26 +208,54 @@ func TestRecordedDraftWithTrailingSpace(t *testing.T) {
 }
 
 func TestWithdrawalClearsOnlyTheUnchangedVisibleDraft(t *testing.T) {
-	for _, agent := range []string{"claude", "opencode"} {
-		t.Run(agent, func(t *testing.T) {
-			var r *rig
-			key := "C--"
-			if agent == "claude" {
-				r = claudeRig(t, false)
-			} else {
-				r = openCodeRig(t, new(cut))
-				key = "C-c"
-			}
-			r.bind.check = func() {
-				if r.Term.Line() == "mine" {
-					r.bind.check = nil
-					r.bind.b.Pending = 1
+	for _, agent := range []string{"pi", "claude", "opencode"} {
+		for _, when := range []string{"unchanged", "desk cleared before key"} {
+			t.Run(agent+"/"+when, func(t *testing.T) {
+				var r *rig
+				switch agent {
+				case "pi":
+					r = newRig(t, false, nil)
+				case "claude":
+					r = claudeRig(t, false)
+				case "opencode":
+					r = openCodeRig(t, new(cut))
 				}
-			}
-			rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", "mine")
-			if !errors.Is(err, errEditor) || rec.State != "withdrawn" || r.Term.Line() != "" || !slices.Equal(r.Term.KeysSent(), []string{key}) {
-				t.Fatal(rec.State, err, r.Term.Line(), r.Term.KeysSent())
-			}
-		})
+				r.bind.check = func() {
+					if r.Term.Line() == "mine" {
+						r.bind.check = nil
+						r.bind.b.Pending = 1
+					}
+				}
+				emptied := false
+				if when == "desk cleared before key" {
+					r.Term.BeforeKeys = func() {
+						if r.Term.Line() != "mine" {
+							t.Error("draft was not there before key")
+						}
+						r.Term.Show(enginetest.Screen{Rows: []string{""}, Input: 0})
+						emptied = true
+					}
+				}
+				rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", "mine")
+				if !errors.Is(err, errEditor) || rec.State != "withdrawn" || r.Term.Line() != "" || !slices.Equal(r.Term.KeysSent(), []string{"C-u"}) || emptied != (when == "desk cleared before key") {
+					t.Fatal(rec.State, err, r.Term.Line(), r.Term.KeysSent(), emptied)
+				}
+			})
+		}
+	}
+}
+
+func TestWithdrawalLeavesMultilineDraftAlone(t *testing.T) {
+	r := newRig(t, false, nil)
+	const text = "first\nsecond"
+	r.bind.check = func() {
+		if r.Term.Line() == text {
+			r.bind.check = nil
+			r.bind.b.Pending = 1
+		}
+	}
+	rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", text)
+	if !errors.Is(err, errEditor) || rec.State != "withdrawn" || r.Term.Line() != text || len(r.Term.KeysSent()) != 0 {
+		t.Fatal(rec.State, err, r.Term.Line(), r.Term.KeysSent())
 	}
 }

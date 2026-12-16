@@ -156,9 +156,9 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	var proof pasteProof
 	canWrite := func() bool {
 		if !valid() {
-			// Only undo on withdrawal, never after observing a mismatch.
+			// Only clear on withdrawal, never after observing a mismatch.
 			if proof.badge == "" && len(images) == 0 {
-				t.undoPaste(ctx, p, text, proof)
+				t.clearPaste(ctx, p, text, proof)
 			}
 			return false
 		}
@@ -214,38 +214,22 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	return out, nil
 }
 
-// Pi and Claude undo a bracketed paste as one step. OpenCode clears
-// the whole nonempty input with Ctrl+C (Ctrl+U leaves earlier lines).
-// Only clean up under the original lease and on a complete visible match.
-// A Stop, a changed chat or process, or any hidden text vetoes cleanup.
-func (t *PromptTarget) undoPaste(ctx context.Context, p PromptProcess, text string, proof pasteProof) {
+// Ctrl+U clears one line and is harmless if the desk just emptied it.
+// Ctrl+C can exit OpenCode, and undo can restore someone else's edit in
+// Pi and Claude. A wrapped, multiline or folded draft stays in place.
+func (t *PromptTarget) clearPaste(ctx context.Context, p PromptProcess, text string, proof pasteProof) {
+	if proof.visible == "" || proof.badge != "" || strings.Contains(proof.visible, "\n") ||
+		strings.ContainsAny(text, "\r\n") || piBadge.MatchString(text) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	if !t.ready(ctx, p) {
 		return
 	}
-	if proof.visible == "" || proof.badge != "" || piBadge.MatchString(text) {
-		return
-	}
-	key := "C--"
-	if t.s.openCode2() {
-		key = "C-c"
-	}
 	got, ok := t.s.readPaste(ctx, text)
 	if !ok || got != proof || !currentTarget(ctx, t.s.id) || panelock.Stopped(ctx, t.s.id, 0) {
 		return
 	}
-	_ = t.s.e.cfg.Typist.Keys(ctx, t.s.id, key)
-}
-
-// The generic key allow list does not expose undo to adapters.
-func ownsPaste(ctx context.Context, id string) bool {
-	token, ok := ctx.Value(dispatchKey{}).(dispatchToken)
-	if !ok || token.id != id {
-		return false
-	}
-	targets.Lock()
-	defer targets.Unlock()
-	d := targets.byID[id]
-	return d != nil && d.token == token.token && d.fence != nil && d.fence == d.target
+	_ = t.s.e.cfg.Typist.Keys(ctx, t.s.id, "C-u")
 }
