@@ -15,38 +15,49 @@ import (
 // carries on that source instead of opening one of its own: the agent's
 // records, read again from their start, go under a new identity that
 // replaces the old, and the store still holds one source, the current one.
+// It holds whether the new helper writes while the records are still read
+// again or only after it has read them all.
 func TestARestartCarriesOnTheSourceItLeft(t *testing.T) {
-	dir := t.TempDir()
-	batches := piBatches(t, "s1")
-	k := midTurn(t, batches)
-	cmd := exec.Command(os.Args[0], "-test.run=^TestRestartMidTurnInANewProcess$", "-test.count=1")
-	cmd.Env = append(os.Environ(), childEnv+"="+strconv.Itoa(k)+":"+dir)
-	out, err := cmd.CombinedOutput()
-	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
-		t.Fatalf("the first helper was not killed: %v\n%s", err, out)
-	}
-	id := ConversationID(host, "s1", piHeader)
-	st := openStore(t, dir)
-	left, err := st.Sources(context.Background(), id)
-	st.Close()
-	if err != nil || len(left) != 1 || !left[0].Current || left[0].Position == 0 {
-		t.Fatalf("source left by the killed helper: %+v, %v", left, err)
-	}
+	for _, held := range []bool{false, true} {
+		dir := t.TempDir()
+		batches := piBatches(t, "s1")
+		k := midTurn(t, batches)
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRestartMidTurnInANewProcess$", "-test.count=1")
+		cmd.Env = append(os.Environ(), childEnv+"="+strconv.Itoa(k)+":"+dir)
+		out, err := cmd.CombinedOutput()
+		if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
+			t.Fatalf("the first helper was not killed: %v\n%s", err, out)
+		}
+		id := ConversationID(host, "s1", piHeader)
+		st := openStore(t, dir)
+		left, err := st.Sources(context.Background(), id)
+		st.Close()
+		if err != nil || len(left) != 1 || !left[0].Current || left[0].Position == 0 {
+			t.Fatalf("source left by the killed helper: %+v, %v", left, err)
+		}
 
-	r := newRig(t, dir, Options{Page: 4})
-	defer r.close()
-	r.session("s1", "pi", "/Users/user/proj", 10)
-	for i := range batches {
-		batches[i].Restoring = i < k
-	}
-	publish(r.term, batches)
-	r.flush()
-	now, err := r.st.Sources(context.Background(), id)
-	if err != nil || len(now) != 1 {
-		t.Fatalf("sources after the restart: %+v, %v", now, err)
-	}
-	if now[0].Feed != left[0].Feed || now[0].Identity == left[0].Identity || !now[0].Current || now[0].Position == 0 {
-		t.Fatalf("the restart did not carry on the source: before %+v, after %+v", left[0], now[0])
+		r := newRig(t, dir, Options{Page: 4})
+		if held {
+			// Nothing is written until every batch has been taken in.
+			r.term.Attach(nil)
+		}
+		r.session("s1", "pi", "/Users/user/proj", 10)
+		for i := range batches {
+			batches[i].Restoring = i < k
+		}
+		publish(r.term, batches)
+		if held {
+			r.term.Attach(r.st)
+		}
+		r.flush()
+		now, err := r.st.Sources(context.Background(), id)
+		if err != nil || len(now) != 1 {
+			t.Fatalf("held %v: sources after the restart: %+v, %v", held, now, err)
+		}
+		if now[0].Feed != left[0].Feed || now[0].Identity == left[0].Identity || !now[0].Current || now[0].Position == 0 {
+			t.Fatalf("held %v: the restart did not carry on the source: before %+v, after %+v", held, left[0], now[0])
+		}
+		r.close()
 	}
 }
 

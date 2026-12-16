@@ -13,9 +13,10 @@ import (
 // resume carries on the source the store holds as current for the
 // conversation, the first time this process writes it, instead of opening
 // a new one. Entries are still kept from duplicates by their keys; the
-// position only says how far the record goes. When the agent's records are
-// being read again from their start, they go under a new identity that
-// replaces the stored one. A source whose identity this reader did not
+// position only says how far the record goes. When the agent's records
+// were read again from their start in this process, whether that is still
+// going on or already done, they go under a new identity that replaces the
+// stored one. A source whose identity this reader did not
 // make, or a store that cannot say, leaves the new feed as it is.
 func (t *Terminal) resume(ctx context.Context, st Store, c *conv) {
 	if c.resumed {
@@ -36,7 +37,7 @@ func (t *Terminal) resume(ctx context.Context, st Store, c *conv) {
 			return
 		}
 		c.feed, c.replays = src.Feed, n
-		if c.restoring || c.pos > 0 {
+		if c.reread || c.pos > 0 {
 			c.replays++
 			c.replaces, c.identity, c.pos = src.Identity, c.native+"#"+strconv.Itoa(c.replays), 0
 			return

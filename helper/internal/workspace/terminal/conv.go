@@ -42,7 +42,9 @@ type conv struct {
 	replays                  int
 	restoring                bool
 	// resumed: the store's current source was looked up in this process.
-	resumed bool
+	// reread: the agent's records were read again from their start in this
+	// process, which a later first write must not take for new input.
+	resumed, reread bool
 	// turn is when the worker last wrote it, for taking turns.
 	turn uint64
 }
@@ -84,6 +86,7 @@ func (c *conv) apply(p engine.Published, lookup approvalLookup, max int, logf fu
 		c.replaces, c.identity, c.pos = c.identity, c.native+"#"+strconv.Itoa(c.replays), 0
 	}
 	c.restoring = p.Restoring
+	c.reread = c.reread || p.Restoring
 	if p.Status != nil {
 		st := *p.Status
 		c.status, c.dirty = &st, true
