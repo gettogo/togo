@@ -79,6 +79,9 @@ func (s *Store) admit(ctx context.Context, principal, commandID string, in Inten
 					return err
 				}
 				work, err = e.work()
+				if err == nil && e.Kind == kindStop {
+					err = tx.row(`SELECT native FROM run WHERE id=?`, e.Run).Scan(&work.RunNative)
+				}
 				if err != nil {
 					return err
 				}
@@ -325,15 +328,17 @@ func (s *Store) stop(tx *wtx, c *command, in Stop, gate *Admission) error {
 	}
 	// The revision records what the person saw. Running and waiting
 	// are phases of the same run. Only its identity may authorize Stop.
-	if ended != 0 || active != in.RunID || (gate != nil && gate.Refuse == "" && native != gate.RunNative) {
+	if ended != 0 || active != in.RunID || (gate != nil && gate.Refuse == "" && gate.RunNative != "" && native != gate.RunNative) {
 		c.State, c.Reason = stateApplied, reasonRunEnded
 		return tx.insertCommand(c)
 	}
 	if gate != nil && gate.Refuse != "" {
 		return tx.refuse(c, gate.Refuse, "")
 	}
-	if refused, err := tx.refuseUnoffered(c, "stop"); refused || err != nil {
-		return err
+	if gate == nil || !gate.LiveStop {
+		if refused, err := tx.refuseUnoffered(c, "stop"); refused || err != nil {
+			return err
+		}
 	}
 	if err := tx.insertCommand(c); err != nil {
 		return err

@@ -3,7 +3,6 @@ package dispatch
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
@@ -31,10 +30,7 @@ func (s *Service) Command(ctx context.Context, principal, id string, in store.In
 		}
 		return s.prompt(ctx, principal, id, in, v.ConversationID, v.Generation, "")
 	case store.Stop:
-		if l := s.ready(ctx, v.ConversationID, v.Generation); l != nil && l.initial.Generation == v.Generation {
-			return s.stop(ctx, l, principal, id, v)
-		}
-		gate = store.Admission{ConversationID: v.ConversationID, Generation: v.Generation, Refuse: notReady}
+		return s.stop(ctx, principal, id, v)
 	default:
 		gate.Refuse = notSupported
 	}
@@ -107,47 +103,5 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 	l.items[r.MessageID] = p
 	l.mu.Unlock()
 	s.write(l, p, now)
-	return r, nil
-}
-
-func (s *Service) stop(ctx context.Context, l *Lane, principal, id string, in store.Stop) (workspace.Receipt, error) {
-	gate := store.Admission{ConversationID: in.ConversationID, Generation: in.Generation}
-	b, ok := l.binding(ctx)
-	if !ok || !b.Actions["stop"].Available {
-		gate.Refuse = "This run cannot be stopped from here yet."
-	}
-	gate.RunNative = b.ActiveRun
-	r, w, err := s.db.Admit(ctx, principal, id, in, gate)
-	if err != nil || w.EffectID == "" {
-		if err != nil && !errors.Is(err, store.ErrCommandReused) {
-			l.Handback()
-		}
-		return r, err
-	}
-	result, err := s.db.Claim(ctx, store.ClaimRequest{EffectID: w.EffectID, Correlation: id, Mark: store.Mark{Feed: store.TerminalFeed, Identity: b.Generation}})
-	if err != nil {
-		l.Handback()
-		return r, err
-	}
-	if !result.Claimed {
-		return r, nil
-	}
-	valid := func() bool {
-		next, ok := l.binding(ctx)
-		return ok && next.ActiveRun == b.ActiveRun && next.Actions["stop"].Available && next.process() == b.process()
-	}
-	attempted, err := l.target.InterruptRun(ctx, b.process(), valid)
-	outcome := store.NotSent
-	if attempted {
-		outcome = store.Sent
-		if err != nil {
-			outcome = store.Ambiguous
-		}
-	}
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
-	if err := s.db.RecordDispatch(finish, w.EffectID, outcome); err != nil {
-		l.Handback()
-	}
 	return r, nil
 }

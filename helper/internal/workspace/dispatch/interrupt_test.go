@@ -126,3 +126,69 @@ func TestWorkspaceTerminalCommands(t *testing.T) {
 		})
 	}
 }
+
+// A transcript may be behind, or fail entirely, just when a person
+// wants to stop the agent. Its last verified run is still stoppable.
+func TestStopWithoutReadyWriter(t *testing.T) {
+	for _, name := range []string{"behind", "handback", "no lane", "other process", "other chat", "next run"} {
+		t.Run(name, func(t *testing.T) {
+			r, f, s := serveRig(t)
+			ctx := t.Context()
+			b := r.bind.b
+			b.ActiveRun = "turn"
+			if name != "no lane" {
+				f.set(b)
+				l := waitForLane(t, s, "chat")
+				if name == "handback" {
+					l.Handback()
+				}
+			}
+			run := store.RunUpdate{Native: "turn", Phase: "running", StartedAt: time.Now()}
+			record := func() {
+				if err := r.db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{Actions: map[string]store.Offer{"stop": {Reason: "reader unavailable"}}}, Runs: []store.RunUpdate{run}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			record()
+			page, err := r.db.Snapshot(ctx, store.SnapshotRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop := store.Stop{ConversationID: "chat", Generation: "g"}
+			for _, it := range page.Items {
+				if row, ok := it.(*workspace.Run); ok {
+					stop.RunID, stop.RunRev = row.ID, row.Rev
+				}
+			}
+			b.Complete, b.Pending, b.Passing = false, 3, true
+			b.Actions = nil
+			switch name {
+			case "other process":
+				b.Incarnation.Started = b.Incarnation.Started.Add(time.Second)
+			case "other chat":
+				b.Native = "new"
+			case "next run":
+				b.ActiveRun = "next"
+			case "handback", "no lane":
+				b.ActiveRun = ""
+			}
+			f.set(b)
+			r.Term.OnInterrupt = func(string) { run.Phase, run.EndedAt = "stopped", time.Now(); record() }
+			got, err := s.Command(ctx, "owner", "stop", stop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch name {
+			case "behind", "handback", "no lane":
+				if got.State != "accepted" || !slices.Equal(r.Term.KeysSent(), []string{"Escape"}) {
+					t.Fatal(got, r.Term.KeysSent())
+				}
+				r.waitStatus(t, "stop", "applied")
+			default:
+				if got.State == "accepted" || len(r.Term.KeysSent()) != 0 {
+					t.Fatal(got, r.Term.KeysSent())
+				}
+			}
+		})
+	}
+}

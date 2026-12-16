@@ -38,6 +38,7 @@ type entry struct {
 	Ready
 	cancel context.CancelFunc
 	lane   *Lane
+	last   Binding
 }
 
 // Start runs after recovery, only while the daemon offers a workspace.
@@ -119,6 +120,7 @@ func (s *Service) serve(ctx context.Context, x *entry) {
 			keep := ctx.Err() == nil && x.Generation == l.initial.Generation && x.SessionID == l.initial.SessionID
 			if keep {
 				x.lane = l
+				x.last = l.initial
 				close(s.changed)
 				s.changed = make(chan struct{})
 			}

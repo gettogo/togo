@@ -14,6 +14,9 @@ type Admission struct {
 	Refuse                     string
 	CheckPrompt                func(mode, text string, attachments []string) string
 	RunNative                  string
+	// LiveStop means the engine verified the interrupt directly. When
+	// the reader lags, the store still knows the active run's identity.
+	LiveStop bool
 }
 
 // Admit returns work only to the call that created it, never to a retry.
