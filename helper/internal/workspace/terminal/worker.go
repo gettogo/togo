@@ -152,9 +152,17 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		}
 		evs := t.inbox
 		t.inbox, t.inboxN = nil, 0
+		for _, ev := range evs {
+			if ev.pub != nil && len(ev.pub.Items) > 0 {
+				t.waiting[ev.pub.Session] += len(ev.pub.Items)
+			}
+		}
 		t.mu.Unlock()
 		for _, ev := range evs {
 			t.handle(ctx, host, ev)
+		}
+		if len(evs) > 0 {
+			t.noteBacklog()
 		}
 		t.logLost()
 		if read || len(evs) > 0 {
@@ -178,6 +186,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		if err := t.write(ctx, st, host, c); err != nil {
 			return t.opt.Retry
 		}
+		t.noteBacklog()
 		if c.idle() {
 			// Caught up: its binding may be ready now.
 			t.announce()

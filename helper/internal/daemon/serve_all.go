@@ -29,6 +29,27 @@ const (
 	serveReadWait  = 30 * time.Second
 )
 
+// serveBacklog is how many entries of a history read may still wait to be
+// written when the next session's is read. The store writes more slowly
+// than the engine reads: without it, every history read piles up in
+// memory ahead of the store, most of the peak with many sessions.
+const serveBacklog = 200
+
+// awaitWritten waits until no more than serveBacklog entries of the
+// session wait to be written, backlog cannot tell, or ctx ends.
+func awaitWritten(ctx context.Context, backlog func(context.Context, string) (int, error), id string) {
+	for {
+		if n, err := backlog(ctx, id); err != nil || n <= serveBacklog {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
 // servePlan is how serveLoop orders the sessions.
 type servePlan struct {
 	// first names sessions to serve before any other and without waiting
@@ -71,16 +92,17 @@ func (c *Components) serveAll(serve func(id string)) func() {
 	}
 }
 
-// ServeFirst has the engine read the session's history before any other
-// waiting, when the workspace serves every session: a client reads it.
-// It never waits.
-func (c *Components) ServeFirst(id string) {
+// ServeFirst requests a session ahead of the ordinary history slots.
+// It never waits. A command can retry if the priority queue was full.
+func (c *Components) ServeFirst(id string) bool {
 	if c.serveFirst == nil || id == "" {
-		return
+		return false
 	}
 	select {
 	case c.serveFirst <- id:
+		return true
 	default:
+		return false
 	}
 }
 

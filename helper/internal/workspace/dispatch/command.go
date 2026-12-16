@@ -27,7 +27,13 @@ func (s *Service) Command(ctx context.Context, principal, id string, in store.In
 		return s.prompt(ctx, principal, id, in, v.ConversationID, v.Generation, v.Mode)
 	case store.Resolve:
 		if v.Decision == "arrived" {
-			return s.db.Accept(ctx, principal, id, in)
+			r, err := s.db.Accept(ctx, principal, id, in)
+			if err == nil && r.State == "applied" {
+				if l := s.lookup(v.ConversationID); l != nil {
+					l.signal()
+				}
+			}
+			return r, err
 		}
 		return s.prompt(ctx, principal, id, in, v.ConversationID, v.Generation, "")
 	case store.Stop:
@@ -105,7 +111,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 	}
 	if w.EffectID == "" {
 		if l != nil && mode == "now" && r.State == "refused" {
-			l.recheck.Store(true)
+			l.recheckEditor()
 		}
 		return r, nil
 	}

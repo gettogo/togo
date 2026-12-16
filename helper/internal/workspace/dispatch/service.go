@@ -67,14 +67,37 @@ func Start(parent context.Context, db *store.Store, e *engine.Engine, binder Bin
 // WorkspaceOpened counts only connections that actually opened the
 // workspace. A legacy connection or a hello alone does not watch offers.
 func (s *Service) WorkspaceOpened(done <-chan struct{}) {
-	s.viewers.Add(1)
+	if s.viewers.Add(1) == 1 {
+		s.viewersChanged()
+	}
 	go func() {
 		select {
 		case <-done:
 		case <-s.ctx.Done():
 		}
-		s.viewers.Add(-1)
+		if s.viewers.Add(-1) == 0 {
+			s.viewersChanged()
+		}
 	}()
+}
+
+func (s *Service) viewersChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.lanes {
+		if x.lane != nil {
+			x.lane.recheckEditor()
+		}
+	}
+}
+
+func (s *Service) lookup(id string) *Lane {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if x := s.lanes[id]; x != nil && !s.stopped {
+		return x.lane
+	}
+	return nil
 }
 
 func (s *Service) Close() {
@@ -119,6 +142,9 @@ func (s *Service) reconcile(rows []Ready) {
 		if wanted[id] != x.Ready {
 			x.cancel()
 			delete(s.lanes, id)
+		} else if x.lane != nil && !x.lane.current() {
+			// A target can retire without changing the roster.
+			x.lane.signal()
 		}
 	}
 	for id, r := range wanted {
@@ -225,7 +251,7 @@ func (s *Service) write(l *Lane, p *projection, now bool) {
 		defer cancel()
 		_, err := l.deliver(ctx, p)
 		if err != nil && now {
-			l.recheck.Store(true)
+			l.recheckEditor()
 			finish, done := context.WithTimeout(context.Background(), 3*time.Second)
 			defer done()
 			_, _ = l.withdraw(finish, p)

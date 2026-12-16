@@ -259,7 +259,12 @@ func (t *tail) poll(emit func(harness.Record)) error {
 		}
 		buf = buf[:got]
 		t.offset += int64(got)
-		data := append(t.pending, buf...)
+		// Used as read when no partial line waits: the records point into
+		// it, and a copy doubled what a long replay holds.
+		data := buf
+		if len(t.pending) > 0 {
+			data = append(t.pending, buf...)
+		}
 		if t.skip {
 			// Replay began mid-line: drop the partial first line.
 			j := bytes.IndexByte(data, '\n')

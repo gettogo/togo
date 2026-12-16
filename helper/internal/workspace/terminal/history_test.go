@@ -337,7 +337,16 @@ func TestRecordedConversationsLoadAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What it offers is written once the session was described, which can
+	// come after its history.
 	before := read(t, r.st).convs[id]
+	for deadline := time.Now().Add(5 * time.Second); len(before.Actions) == 0; before = read(t, r.st).convs[id] {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing was offered before the restart")
+		}
+		time.Sleep(5 * time.Millisecond)
+		r.flush()
+	}
 	if before.History != engine.HistoryComplete {
 		t.Fatalf("history %q before the restart", before.History)
 	}

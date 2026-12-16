@@ -12,7 +12,7 @@ import (
 func (c *Components) Deliver(ctx context.Context, db *store.Store, t *terminal.Terminal) *dispatch.Service {
 	sessions := c.API.Sessions
 	sessions.EnablePiLaunchFiles()
-	svc := dispatch.Start(ctx, db, c.Harness, dispatch.TerminalBinder{Terminal: t}, t)
+	svc := dispatch.Start(ctx, db, c.Harness, dispatch.TerminalBinder{Terminal: t, ServeFirst: c.ServeFirst}, t)
 	// Answers go through the approval store as version 1's do.
 	svc.SetAnswers(c.Approvals, nil)
 	return svc

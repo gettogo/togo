@@ -82,6 +82,7 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 		defer cancel()
 		turns.Store(id, true)
 		c.Harness.ServeRead(ctx, id)
+		awaitWritten(ctx, t.Backlog, id)
 	})
 	return t
 }
