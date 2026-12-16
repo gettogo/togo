@@ -51,6 +51,7 @@ func openTest(t *testing.T) (*Store, *testClock) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { checkStoredValues(t, s) })
 	return s, clock
 }
 
@@ -65,6 +66,7 @@ func reopen(t *testing.T, s *Store) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s2.Close() })
+	t.Cleanup(func() { checkStoredValues(t, s2) })
 	return s2
 }
 

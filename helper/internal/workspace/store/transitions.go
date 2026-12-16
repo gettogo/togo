@@ -14,7 +14,7 @@ const (
 	reasonGeneration        = "generation_changed"
 	reasonRequestClosed     = "request_closed"
 	reasonRequestPending    = "request_pending"
-	reasonRunActive         = "run_active"
+	reasonBusy              = "busy"
 	reasonRunEnded          = "run_ended"
 	reasonEmpty             = "empty"
 	reasonUnknownChoice     = "unknown_choice"

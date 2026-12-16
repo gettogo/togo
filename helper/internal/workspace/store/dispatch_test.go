@@ -185,3 +185,24 @@ func TestANewGenerationWithdrawsQueuedWorkAndUnsettlesClaims(t *testing.T) {
 		t.Fatalf("claimed for the old process: %s", st)
 	}
 }
+
+// startRun makes u1 the active run of c1 and returns its ID and revision.
+func startRun(t *testing.T, f *feed) (string, string) {
+	t.Helper()
+	f.read(t, 1, Reading{Runs: []RunUpdate{{Native: "u1", Phase: "running", StartedAt: time1}}})
+	var id string
+	var n int64
+	if err := f.s.read.QueryRow(`SELECT id, rev FROM run WHERE native = 'u1'`).Scan(&id, &n); err != nil {
+		t.Fatal(err)
+	}
+	return id, rev(n)
+}
+
+func TestAQueuedPromptWaitsForTheRunAsBusy(t *testing.T) {
+	s, _ := openTest(t)
+	seedConversation(t, s, "c1")
+	startRun(t, newFeed(s, "c1"))
+	if r := send(t, s, "k1", "later"); r.HoldReason != "busy" || r.BlockingRequestID != "" {
+		t.Fatalf("receipt %+v", r)
+	}
+}

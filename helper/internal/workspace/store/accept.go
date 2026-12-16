@@ -132,7 +132,7 @@ func (s *Store) startConversation(tx *wtx, c *command, in Start) error {
 	c.Conversation, c.Generation = s.opts.NewID(), s.opts.NewID()
 	now := tx.now()
 	if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability,
-		updated_at, rev) VALUES(?,?,'',?,?,?,'starting',?,1)`, c.Conversation, in.ProjectID, in.Agent, in.Route, c.Generation, now); err != nil {
+		updated_at, rev) VALUES(?,?,'',?,?,?,'unknown',?,1)`, c.Conversation, in.ProjectID, in.Agent, in.Route, c.Generation, now); err != nil {
 		return err
 	}
 	if _, err := tx.exec(`INSERT INTO draft(conversation, text, rev) VALUES(?, '', 1)`, c.Conversation); err != nil {

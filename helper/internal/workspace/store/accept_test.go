@@ -169,3 +169,16 @@ func TestTheReadMarkerOnlyMovesForward(t *testing.T) {
 		t.Fatalf("read through %s, want %s", through, b)
 	}
 }
+
+func TestStartCreatesAConversationWaitingForItsAgent(t *testing.T) {
+	s, _ := openTest(t)
+	r := must[Receipt](t)(s.Accept(ctx, "phone", "x1", Start{ProjectID: "p", Agent: "pi", Route: "terminal"}))
+	if r.State != "accepted" || r.ConversationID == "" || r.Generation == "" {
+		t.Fatalf("receipt %+v", r)
+	}
+	var availability string
+	s.read.QueryRow(`SELECT availability FROM conversation WHERE id = ?`, r.ConversationID).Scan(&availability)
+	if availability != "unknown" {
+		t.Fatalf("availability %q", availability)
+	}
+}

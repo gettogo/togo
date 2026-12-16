@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -80,6 +81,9 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 			changed = true
 		}
 		step("proof.records")
+		if c := r.Conversation; c != nil && c.Availability != "" && !slices.Contains(availabilities, c.Availability) {
+			return invalid("conversation availability")
+		}
 		for _, ev := range r.Evidence {
 			if err := tx.proveInput(r, generation, ev); err != nil {
 				return err
@@ -115,7 +119,7 @@ func (r Reading) check() error {
 		return invalid("only a source reading carries messages or evidence")
 	}
 	for _, m := range r.Messages {
-		if m.Key == "" || m.Author == "" || m.State == "" || (m.Item == nil) == (m.Body == "") {
+		if m.Key == "" || m.Author == "" || !slices.Contains(messageStates, m.State) || (m.Item == nil) == (m.Body == "") {
 			return invalid("source message needs a key, author, state and exactly one of body or item")
 		}
 		if len(m.Body) > harness.MaxItemText {
@@ -123,13 +127,16 @@ func (r Reading) check() error {
 		}
 	}
 	for _, u := range r.Requests {
-		if u.RunNative == "" || u.Native == "" || u.State == "" {
-			return invalid("request update needs a run, a native ID and a state")
+		if u.RunNative == "" || u.Native == "" || !slices.Contains([]string{"open", "answered", "expired", "cancelled"}, u.State) {
+			return invalid("request update needs a run, a native ID and a known state")
+		}
+		if u.State == "open" && !slices.Contains(responseModes, u.ResponseMode) {
+			return invalid("an open request needs a known response mode")
 		}
 	}
 	for _, u := range r.Runs {
-		if u.Native == "" || u.Phase == "" || u.StartedAt.IsZero() {
-			return invalid("run update needs a native ID, a phase and a start time")
+		if u.Native == "" || !slices.Contains(runPhases, u.Phase) || u.StartedAt.IsZero() {
+			return invalid("run update needs a native ID, a known phase and a start time")
 		}
 	}
 	for _, ev := range r.Evidence {

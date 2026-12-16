@@ -114,7 +114,7 @@ func (tx *wtx) promptHold(conversation, mode string) (reason, blocking string, e
 			return "", "", err
 		}
 		if active != "" {
-			return reasonRunActive, "", nil
+			return reasonBusy, "", nil
 		}
 	}
 	return "", "", nil

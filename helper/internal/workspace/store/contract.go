@@ -45,6 +45,16 @@ type RequestUpdate struct {
 	Position        int64
 }
 
+// The values sources may report for enumerated fields, as the stream
+// defines them. A reading with any other value is refused whole.
+var (
+	requestStates  = []string{"open", "claimed", "answered", "expired", "cancelled", "uncertain"}
+	responseModes  = []string{"live", "message"}
+	messageStates  = []string{"queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"}
+	runPhases      = []string{"starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "unknown"}
+	availabilities = []string{"online", "offline", "ended", "unknown"}
+)
+
 // IntentFrom turns a wire command into the intent for Accept. It checks
 // shape only; Accept checks everything that depends on stored state.
 func IntentFrom(c workspace.Command) (Intent, error) {
