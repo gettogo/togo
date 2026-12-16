@@ -34,6 +34,9 @@ type Published struct {
 	// phone sent before the agent recorded it, notices about the helper)
 	// are not: their ids are the engine's and do not survive a restart.
 	Mapped bool
+	// Notice is true for the engine's note that the agent shows a dialog
+	// only the terminal can answer: a person waits on it as on a request.
+	Notice bool
 	// Approvals is true when the items are the approval store's own: each
 	// an approval with a request id that does not change, which belongs in
 	// the record as much as the agent's records do.
@@ -67,7 +70,7 @@ func (e *Engine) SetObserver(o Observer) {
 }
 
 // observeLocked hands a published batch to the observer, if there is one.
-func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, mapped, approvals bool) {
+func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, mapped, approvals, notice bool) {
 	box := s.e.observer.Load()
 	if box == nil || s.ad == nil || (len(items) == 0 && status == nil) {
 		return
@@ -85,7 +88,7 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 		native[phoneID] = agentID
 	}
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Restoring: s.restoring,
+		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
 		Items: items, Native: native, Status: status})
 }
 
@@ -109,6 +112,9 @@ type Waiting struct {
 	Named        bool
 	Generation   uint64
 	Requests     []WaitingRequest
+	// Linked names pending approvals a question item stands for: the
+	// same prompt, recorded once, as the question.
+	Linked []string
 }
 
 // WaitingRequest is one open question or approval. Item is the chat's
@@ -156,6 +162,7 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 		for _, a := range e.cfg.Approvals.Pending(s.id) {
 			it, ok := s.e.log.Get(s.id, "approval-"+a.RequestID)
 			if ok && it.Approval != nil && it.Approval.Owner != "" {
+				w.Linked = append(w.Linked, a.RequestID)
 				continue
 			}
 			if !ok {
@@ -175,4 +182,12 @@ func (s *sess) publishApprovalsLocked(items []harness.Item, ops []harness.Op) {
 	s.fromApprovals = true
 	s.publishLocked(items, ops)
 	s.fromApprovals = false
+}
+
+// publishNoticeLocked publishes the engine's note that a dialog only the
+// terminal can answer is up.
+func (s *sess) publishNoticeLocked(items []harness.Item) {
+	s.fromNotice = true
+	s.publishLocked(items, nil)
+	s.fromNotice = false
 }

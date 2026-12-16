@@ -38,9 +38,10 @@ type sess struct {
 	// fromAgent is set while the items being published are the mappers'
 	// reading of the agent's own records (observe.go).
 	fromAgent bool
-	// fromApprovals is set while the approval store's items are published.
-	fromApprovals bool
-	initialReplay *initialReplay
+	// fromApprovals is set while the approval store's items are published,
+	// fromNotice while the dialog guard's note is.
+	fromApprovals, fromNotice bool
+	initialReplay             *initialReplay
 	// conv is the conversation the chat shows, as the mappers named it,
 	// and convGen counts the times the chat started over for another one
 	// (see conversation.go).

@@ -80,7 +80,7 @@ func (e *Engine) dialogSeen(s *sess, d detect.DialogInfo) {
 	s.dialog = d.Title
 	it := harness.Item{ID: "dialog-" + e.newID(), Kind: harness.KindNotice, At: e.cfg.Now(),
 		Notice: &harness.NoticeBody{Level: "warning", Code: harness.NoticeFallback, Text: dialogText(s, d)}}
-	s.publishLocked([]harness.Item{it}, nil)
+	s.publishNoticeLocked([]harness.Item{it})
 	name := s.ad.Name
 	s.mu.Unlock()
 	if e.cfg.NeedsYou != nil {
