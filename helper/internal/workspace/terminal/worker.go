@@ -52,8 +52,10 @@ type sessionState struct {
 	describing       bool
 	describedVersion string
 	// listed: Togo manages the session (Options.Sessions); recordKnown:
-	// what the record had online in it was taken in (knowRecorded).
+	// what the record had online in it was taken in (knowRecorded), and
+	// online is that list.
 	listed, recordKnown bool
+	online              []store.Online
 }
 
 func (t *Terminal) run(ctx context.Context) {
@@ -168,8 +170,10 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		t.logLost()
 		if read || len(evs) > 0 {
 			for _, s := range t.sessions {
-				// Listed with nothing handled yet, or not readable before.
+				// Listed with nothing handled yet, or not readable before;
+				// a move away from the record that is still owed.
 				t.knowRecorded(ctx, s)
+				t.leaveOwed(ctx, s)
 				if s.dirty {
 					t.reconcile(ctx, host, s)
 				}

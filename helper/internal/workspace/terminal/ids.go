@@ -245,12 +245,11 @@ func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
 // a blank one is cannot be told then either. After the first chat shown in
 // this process the record no longer matters (leave).
 func (t *Terminal) namedShown(ctx context.Context, s *sessionState) bool {
-	rd, ok := t.store().(onlineReader)
-	if !ok || s.left {
+	if _, ok := t.store().(onlineReader); !ok || s.left {
 		return false
 	}
-	online, err := rd.OnlineOf(ctx, s.id)
-	return err != nil || slices.ContainsFunc(online, func(o store.Online) bool { return o.Native != "" })
+	// Not known yet: it cannot be told, so the chat is held.
+	return !s.recordKnown || slices.ContainsFunc(s.online, func(o store.Online) bool { return o.Native != "" })
 }
 
 // unnamedShown is the unnamed conversation the store has online in the
@@ -369,25 +368,24 @@ type onlineReader interface {
 	OnlineOf(ctx context.Context, session string) ([]store.Online, error)
 }
 
-// leave takes offline what the store still has online in the session from
+// leave takes offline what the store still had online in the session from
 // before this process, except the conversation shown now: the switch away
-// from it was never seen. It runs until the store could be asked once.
+// from it was never seen. It works from what knowRecorded took in and
+// reads nothing of that list itself. Until that is known, or the
+// requests open in the record are, nothing is left and the move stays
+// owed (leaveOwed).
 func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
-	if s.left {
+	if s.left || !s.recordKnown {
 		return
 	}
-	rd, ok := t.store().(onlineReader)
-	if !ok {
-		return
-	}
-	online, err := rd.OnlineOf(ctx, s.id)
 	// What it has open is closed with it, so that a question the chat
 	// shown now asks again is never there twice.
-	if err != nil || !t.recoverOnce(ctx, s) {
+	if !t.recoverOnce(ctx, s) {
+		t.soon(t.opt.Retry)
 		return
 	}
 	s.left = true
-	for _, o := range online {
+	for _, o := range s.online {
 		if o.ID == shown {
 			continue
 		}

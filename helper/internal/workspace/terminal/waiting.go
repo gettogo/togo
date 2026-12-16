@@ -188,7 +188,9 @@ func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
 		t.soon(t.opt.Retry)
 		return false
 	}
-	s.recordKnown = true
+	// Read again now: a session with nothing recorded appears only once
+	// that is known (reconcile).
+	s.recordKnown, s.online, s.dirty = true, online, true
 	for _, o := range online {
 		c := t.convs[o.ID]
 		if c == nil {
@@ -208,10 +210,17 @@ func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
 		t.removeConvs(s.id)
 	case s.ended:
 		t.endConvs(s.id)
-	case s.current != "":
+	}
+	t.leaveOwed(ctx, s)
+	return true
+}
+
+// leaveOwed finishes a move away from what the record had online that
+// came before the record could be read (leave).
+func (t *Terminal) leaveOwed(ctx context.Context, s *sessionState) {
+	if s.recordKnown && !s.left && !s.removed && s.current != "" {
 		t.leave(ctx, s, s.current)
 	}
-	return true
 }
 
 // removeConvs ends the session's conversations for good: it was removed
@@ -249,21 +258,22 @@ func (t *Terminal) endConvs(session string) {
 }
 
 // recorded reports whether the store holds a conversation of the
-// session, or cannot say.
+// session, or cannot say yet.
 func (t *Terminal) recorded(ctx context.Context, s *sessionState) bool {
 	st := t.store()
 	rd, ok := st.(interface {
 		NativeOf(ctx context.Context, id string) (string, error)
-		OnlineOf(ctx context.Context, session string) ([]store.Online, error)
 	})
 	if !ok {
 		return false
 	}
+	if !s.recordKnown {
+		return true
+	}
 	if _, err := rd.NativeOf(ctx, ConversationID(st.HostID(), s.id, "")); !errors.Is(err, store.ErrNotFound) {
 		return true
 	}
-	online, err := rd.OnlineOf(ctx, s.id)
-	return err != nil || len(online) > 0
+	return len(s.online) > 0
 }
 
 // keepOpen makes sure a live request is open in c, on a run that is still
