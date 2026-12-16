@@ -100,6 +100,7 @@ type sqliteWatch struct {
 
 	sig     string    // the database and its write-ahead log as of the last good query
 	sigAt   time.Time // when that query ran
+	settled bool      // the signature's newest write was older than stampGrain then
 	queries int       // queries run, for tests
 }
 
@@ -107,26 +108,42 @@ type sqliteWatch struct {
 // query runs again anyway.
 const sqliteRecheck = 10 * time.Second
 
+// stampGrain is how coarse a file's modification time can be. Linux stamps
+// a write with the time of the last timer tick, and some file systems keep
+// whole seconds or two: a write made just after a query can carry the same
+// time as the write before it, and a row changed in place leaves both
+// files the same size, so the signature does not change.
+const stampGrain = 2 * time.Second
+
 // dbSignature is the size and modification time of the database and its
-// write-ahead log; it changes whenever either is written.
-func dbSignature(path string) string {
+// write-ahead log, and the newest of those times. The signature changes
+// with a write unless the write falls within stampGrain of the one before.
+func dbSignature(path string) (string, time.Time) {
 	var b strings.Builder
+	var newest time.Time
 	for _, p := range []string{path, path + "-wal"} {
 		if st, err := os.Stat(p); err == nil {
 			fmt.Fprintf(&b, "%d@%d;", st.Size(), st.ModTime().UnixNano())
+			if st.ModTime().After(newest) {
+				newest = st.ModTime()
+			}
 		} else {
 			b.WriteString("-;")
 		}
 	}
-	return b.String()
+	return b.String(), newest
 }
 
 func (w *sqliteWatch) poll(ctx context.Context, env harness.Env, emit func(harness.Record)) error {
 	if _, err := os.Stat(w.path); err != nil {
 		return err
 	}
-	sig := dbSignature(w.path)
-	if w.loaded && sig == w.sig && time.Since(w.sigAt) < sqliteRecheck {
+	sig, newest := dbSignature(w.path)
+	// An unchanged signature proves nothing was written only once its
+	// newest write is older than stampGrain: until then a later write
+	// can share its time.
+	settled := time.Since(newest) > stampGrain
+	if w.loaded && sig == w.sig && w.settled && time.Since(w.sigAt) < sqliteRecheck {
 		return nil // nothing was written since the last query
 	}
 	cctx, cancel := context.WithTimeout(ctx, sqliteTimeout)
@@ -146,7 +163,7 @@ func (w *sqliteWatch) poll(ctx context.Context, env harness.Env, emit func(harne
 		return nil
 	}
 	w.fails = 0
-	w.sig, w.sigAt = sig, time.Now()
+	w.sig, w.sigAt, w.settled = sig, time.Now(), settled
 	w.step(rows, emit)
 	return nil
 }

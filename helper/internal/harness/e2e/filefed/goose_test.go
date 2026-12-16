@@ -1,6 +1,7 @@
 package filefed
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -21,6 +22,20 @@ func needSQLite(t *testing.T) {
 		t.Skip("no sqlite3 program")
 	}
 	t.Parallel()
+}
+
+// quietDB dates the agent's database an hour back, as one the agent last
+// wrote long before the helper reads it. A database written moments ago is
+// queried on every poll whatever its signature (source/sqlite.go,
+// stampGrain), which would hide what happens to a quiet one.
+func quietDB(t *testing.T, l *sessiongen.Layout) {
+	t.Helper()
+	old := time.Now().Add(-time.Hour)
+	for _, p := range []string{l.Main(), l.Main() + "-wal"} {
+		if err := os.Chtimes(p, old, old); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
 }
 
 // A session past the feed's page of 200 rows is read page by page, each
@@ -77,6 +92,7 @@ func TestKnownFault_Goose_PagesOfALongSessionComeTenSecondsApart(t *testing.T) {
 		turns = append(turns, sessiongen.Turn{Say: 30, Tools: 1, Output: 50})
 	}
 	gooseAgent.add(t, l, turns...)
+	quietDB(t, l)
 	r.Start()
 	time.Sleep(5 * time.Second)
 	if enginetest.Has(l.Truth.Last)(r.Read()) {

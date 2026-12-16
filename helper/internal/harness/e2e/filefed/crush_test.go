@@ -65,6 +65,7 @@ func TestKnownFault_Crush_PagesOfALongSessionComeTenSecondsApart(t *testing.T) {
 		turns = append(turns, sessiongen.Turn{Say: 30, Tools: 1, Output: 50})
 	}
 	crushAgent.add(t, l, turns...)
+	quietDB(t, l)
 	r.Start()
 	time.Sleep(5 * time.Second)
 	if enginetest.Has(l.Truth.Last)(r.Read()) {
