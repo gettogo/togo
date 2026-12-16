@@ -137,8 +137,15 @@ func (e *Engine) answeredHere(s *sess, target string) bool {
 // Called for every item published.
 func (s *sess) answeredSeenLocked(it harness.Item) {
 	if it.Question != nil && len(it.Question.Answered) == 0 {
+		if _, ok := s.seen[it.ID]; !ok {
+			if s.seen == nil {
+				s.seen = map[string]time.Time{}
+			}
+			s.seen[it.ID] = s.e.cfg.Now()
+		}
 		return
 	}
+	delete(s.seen, it.ID)
 	delete(s.answered, it.ID)
 	if _, ok := s.answering[it.ID]; ok {
 		// Closed while an answer to it is under way: whatever is open
@@ -177,4 +184,12 @@ func (e *Engine) questionPrint(s *sess, target string) string {
 		Asked any
 	}{it.Kind, it.At, asked})
 	return string(b)
+}
+
+// firstSeen is when the engine first saw question item target open, zero
+// when it has not.
+func (s *sess) firstSeen(target string) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen[target]
 }

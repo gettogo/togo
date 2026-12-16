@@ -156,6 +156,10 @@ type sess struct {
 	// answering marks the items an answer is going to, true once one
 	// closed meanwhile. Guarded by mu.
 	answering map[string]bool
+	// seen is when each question item still open was first published:
+	// a hook that began to wait after it is not that question's. Guarded
+	// by mu.
+	seen map[string]time.Time
 	// exit is what the agent's last exit ended (see exit.go); revive and
 	// lateDone are what a batch owes once published (exit_keep.go).
 	exit     *exitFence

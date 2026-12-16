@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -15,9 +16,10 @@ type questionHook interface {
 	AnswerQuestion(sessionID string, prompts []string, answers map[string]string) bool
 }
 
-// questionHookTaken also says whether the hook took the answers.
-type questionHookTaken interface {
-	AnswerQuestionTaken(sessionID string, prompts []string, answers map[string]string) (waiting, taken bool)
+// questionHookFor delivers answers only to the hook of the one ask target,
+// and says whether it took them (approval.Store.AnswerQuestionFor).
+type questionHookFor interface {
+	AnswerQuestionFor(sessionID, target string, seen time.Time, prompts []string, answers map[string]string, wait bool) (waiting, taken, other bool)
 }
 
 // askKeyer answers Claude Code's question dialog with keys.
@@ -54,15 +56,22 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 	if err != nil {
 		return harness.ActionResult{}, err
 	}
-	if h, ok := e.cfg.Approvals.(questionHookTaken); ok && withoutKeys(ctx) {
-		// The workspace waits to see the hook take it: its proof.
-		switch waiting, taken := h.AnswerQuestionTaken(s.id, prompts, texts); {
+	if h, ok := e.cfg.Approvals.(questionHookFor); ok {
+		// Only the hook of the very ask the person saw takes the answer:
+		// the same prompts asked again are another ask. The workspace
+		// waits to see the hook take it: its proof.
+		switch waiting, taken, other := h.AnswerQuestionFor(s.id, target, s.firstSeen(target), prompts, texts, withoutKeys(ctx)); {
 		case taken:
 			return harness.ActionResult{Result: harness.ResultApplied, Acknowledged: true}, nil
-		case waiting:
+		case waiting && withoutKeys(ctx):
 			// The hook gave up as the answers came: nothing reached the
 			// agent, whose own dialog now takes keys.
 			return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
+		case waiting:
+			return harness.ActionResult{Result: harness.ResultApplied}, nil
+		case other:
+			// The dialog up now is another ask's: no keys go into it.
+			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
 		}
 	} else if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, texts) {
 		return harness.ActionResult{Result: harness.ResultApplied}, nil

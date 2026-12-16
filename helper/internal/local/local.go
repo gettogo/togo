@@ -99,8 +99,11 @@ type Handlers struct {
 	// turns marks sessions with a turn under way that has not yet been
 	// reported done (by Stop, or by an idle prompt standing in for it).
 	turns map[string]bool
-	// asking marks sessions running AskUserQuestion.
+	// asking marks sessions running AskUserQuestion; asks are the
+	// AskUserQuestion calls each session's PreToolUse hook named, newest
+	// last (question.go).
 	asking map[string]bool
+	asks   map[string][]askNote
 	// DoneGrace holds a Stop hook's "finished" this long; work in the
 	// meantime (Claude hands a turn to a background subagent and fires
 	// Stop on the way) drops it. Zero sends at once.
@@ -202,6 +205,9 @@ func (h *Handlers) hook(ctx context.Context, raw json.RawMessage) (any, error) {
 	switch ev.Event {
 	case EventTool:
 		h.noteTool(id, ev.Data.Tool)
+		if ev.Data.Tool == askTool {
+			h.noteAsk(id, fwd.Payload)
+		}
 	case EventPrompt, EventToolDone, EventStop, EventIdle, EventEnd, EventFailure, EventUsageLimit:
 		h.noteTool(id, "")
 	}
