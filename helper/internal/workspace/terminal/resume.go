@@ -4,10 +4,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
-
-	"github.com/gettogo/togo/helper/internal/harness"
-	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // resume carries on the source the store holds as current for the
@@ -58,57 +54,4 @@ func replayOf(native, identity string) (int, bool) {
 	}
 	n, err := strconv.Atoi(rest)
 	return n, err == nil && n >= 0
-}
-
-// describeEvery bounds how long a session's description is used before it
-// is asked for again, so a source that starts or stops failing changes
-// what the conversation offers.
-const describeEvery = 30 * time.Second
-
-// offers is what the conversation declares it can do, from the session's
-// last description. A session not described yet offers nothing.
-func (t *Terminal) offers(ctx context.Context, c *conv) map[string]store.Offer {
-	var d harness.Descriptor
-	if s := t.sessions[c.session]; s != nil {
-		d = s.desc
-		t.refreshDescription(ctx, s, c.version)
-	}
-	out := map[string]store.Offer{}
-	for name, a := range actions(d, t.bindingOf(c)) {
-		out[name] = store.Offer{Available: a.Available, Reason: a.Reason}
-	}
-	return out
-}
-
-// refreshDescription asks the engine for the session's description off
-// the worker, since the engine may wait for the session to be ready. The
-// answer comes back through the worker, which then writes the session's
-// conversations again.
-func (t *Terminal) refreshDescription(ctx context.Context, s *sessionState, version string) {
-	if t.opt.Describe == nil || s.describing || s.ended {
-		return
-	}
-	if s.described && s.describedVersion == version && time.Since(s.describedAt) < describeEvery {
-		return
-	}
-	s.describing = true
-	go func() {
-		d, err := t.opt.Describe(ctx, s.id)
-		t.ask(ctx, func() {
-			s.describing = false
-			if err != nil {
-				return
-			}
-			s.desc, s.described, s.describedAt, s.describedVersion = d, true, time.Now(), version
-			for _, c := range t.convs {
-				if c.session == s.id {
-					c.dirty = true
-				}
-			}
-			select {
-			case t.wake <- struct{}{}:
-			default:
-			}
-		})
-	}()
 }

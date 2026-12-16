@@ -29,6 +29,8 @@ type conv struct {
 	// created under the generation of a process not identified yet;
 	// nameSent: the store was given the agent's name for it.
 	unidentified, nameSent bool
+	// offered is what the store was last told the conversation offers.
+	offered map[string]store.Offer
 
 	order   []string
 	pending map[string]store.SourceMessage
