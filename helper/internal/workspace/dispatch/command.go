@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
@@ -60,7 +61,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 			l.admit.Lock()
 		}
 		defer l.admit.Unlock()
-		b, ok := l.binding(ctx)
+		b, ok := l.admissionBinding(ctx, mode)
 		l.mu.Lock()
 		n := len(l.items)
 		l.mu.Unlock()
@@ -104,4 +105,41 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 	l.mu.Unlock()
 	s.write(l, p, now)
 	return r, nil
+}
+
+// Pi creates its file on the first turn. Proof can name that file
+// before the mapper has opened it. During this gap the launch mark
+// correctly fails. Wait before admission, without storing or resending
+// anything. A new process, a different chat or a busy turn ends the wait.
+func (l *Lane) admissionBinding(ctx context.Context, mode string) (Binding, bool) {
+	b, ok := l.binding(ctx)
+	if ok || mode == "" || l.initial.Identity != "launch" || b.Identity != "launch" || !b.Passing {
+		return b, ok
+	}
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for !ok && b.Passing && b.Availability == "online" && l.initial.sameProcess(b) && l.current() {
+		l.mu.Lock()
+		native, pending := l.native, len(l.items)
+		l.mu.Unlock()
+		// The receipt can become visible just before the reader sets
+		// l.native. Only positive evidence of a different name is final.
+		if native == "" && pending == 0 || native != "" && b.Native != "" && b.Native != native {
+			return b, false
+		}
+		if mode == "now" && (b.ActiveRun != "" || len(b.OpenRequests) > 0 || b.Unsure) {
+			return b, false
+		}
+		select {
+		case <-wait.Done():
+			return b, false
+		case <-l.closed:
+			return b, false
+		case <-time.After(100 * time.Millisecond):
+		}
+		b, ok = l.binding(wait)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return b, ok && b.Identity == "agent" && b.Native != "" && b.Native == l.native
 }

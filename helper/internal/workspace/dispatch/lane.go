@@ -182,7 +182,11 @@ func (l *Lane) binding(ctx context.Context) (Binding, bool) {
 	if b.Native == "" && native != "" && a.Native == "" {
 		b.Native = native
 	}
-	return b, err == nil && b.usable() && b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation && (native == "" || native == b.Native) && l.current()
+	return b, err == nil && b.usable() && a.sameProcess(b) && (native == "" || native == b.Native) && l.current()
+}
+
+func (a Binding) sameProcess(b Binding) bool {
+	return b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation
 }
 
 func (l *Lane) lookup(id string) *projection {
