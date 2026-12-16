@@ -43,9 +43,10 @@ public struct WorkspaceCommand: Codable, Sendable, Equatable {
             self.attachmentIds = attachmentIds
         }
     }
-    public let commandId: String
+    public private(set) var commandId: String
     public let op: Operation
-    public let conversationId, generation: String?
+    public private(set) var conversationId: String?
+    public let generation: String?
     public var projectId, agent, route, draftRev, text, replyTo, mode: String?
     public var attachmentIds: [String]?
     public var content: Content?
@@ -58,6 +59,13 @@ public struct WorkspaceCommand: Codable, Sendable, Equatable {
         self.commandId = commandId
         self.conversationId = conversationId
         self.generation = generation
+    }
+
+    func addressed(to id: String, newID: Bool = false) -> Self {
+        var command = self
+        command.conversationId = id
+        if newID { command.commandId = UUID().uuidString }
+        return command
     }
 
     func validate() throws {

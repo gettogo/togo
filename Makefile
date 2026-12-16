@@ -40,7 +40,7 @@ ci-rpc-386-test:
 	cd helper && GOARCH=386 go test ./internal/rpc/...
 
 ci-replay-test:
-	swift test --package-path packages/TogoKit --filter 'ReplayTests|ReplayScenarioTests|ReplayEdgeTests'
+	swift test --package-path packages/TogoKit --filter 'ReplayTests|ReplayScenarioTests|ReplayEdgeTests|Workspace[A-Za-z]*Tests'
 
 # TogoKit's integration test runs the real helper, so the binary must exist.
 togokit-test: build
