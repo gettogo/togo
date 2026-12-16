@@ -136,10 +136,11 @@ func waitNoProcessIn(t *testing.T, dirs ...string) {
 }
 
 type fixtureEnv struct {
-	approvals engine.Approvals
-	home      string
-	api       *api.API
-	eng       *engine.Engine
+	liveTranscript string
+	approvals      engine.Approvals
+	home           string
+	api            *api.API
+	eng            *engine.Engine
 }
 
 func newFixtureEnv(t *testing.T, name string) *fixtureEnv {
@@ -176,7 +177,19 @@ func newFixtureEnv(t *testing.T, name string) *fixtureEnv {
 	if name == "harness.action-answer.json" {
 		tr = append(tr, askLine...)
 	}
-	write(filepath.Join(home, ".claude", "transcripts", "basic.jsonl"), strings.ReplaceAll(string(tr), "/HOME", home), 0o600)
+	transcript := strings.ReplaceAll(string(tr), "/HOME", home)
+	var live string
+	if name == "harness.open.json" {
+		// The golden pane moves between the prompt and each reply.
+		// Restore through the first prompt, then let the file grow so
+		// each later record arrives at its own live pane position.
+		lines := strings.SplitAfterN(transcript, "\n", 3)
+		if len(lines) != 3 {
+			t.Fatal("missing transcript after first prompt")
+		}
+		transcript, live = lines[0]+lines[1], lines[2]
+	}
+	write(filepath.Join(home, ".claude", "transcripts", "basic.jsonl"), transcript, 0o600)
 	t.Setenv("HOME", home)
 	t.Setenv("SHELL", "/bin/sh")
 	// The pane's shell outlives the test by a moment; keep it from writing
@@ -208,7 +221,7 @@ func newFixtureEnv(t *testing.T, name string) *fixtureEnv {
 		NewID: func() string { return "q1" }, Scale: 0.05,
 	})
 	t.Cleanup(func() { eng.Forget(sid) })
-	return &fixtureEnv{home: home, eng: eng, approvals: approvals, api: &api.API{Sessions: svc, Home: home, Ext: harness.Methods(eng)}}
+	return &fixtureEnv{liveTranscript: live, home: home, eng: eng, approvals: approvals, api: &api.API{Sessions: svc, Home: home, Ext: harness.Methods(eng)}}
 }
 
 // warm feeds the session the hooks and status line the fixtures assume,
@@ -226,6 +239,18 @@ func (f *fixtureEnv) warm(t *testing.T) {
 		source.Hooks.Deliver(sid, source.Payload{Kind: source.BusHook, Event: v["hook_event_name"].(string), Data: b})
 	}
 	hook(map[string]any{"hook_event_name": "SessionStart", "session_id": "0b6e5f8e", "transcript_path": tr, "source": "startup"})
+	if f.liveTranscript != "" {
+		f.waitItems(t, "u1")
+		file, err := os.OpenFile(tr, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = file.WriteString(f.liveTranscript)
+		closeErr := file.Close()
+		if err != nil || closeErr != nil {
+			t.Fatal(err, closeErr)
+		}
+	}
 	f.waitItems(t, "u1.turn")
 	for _, ev := range []string{"TaskCreated", "TaskCompleted"} {
 		for i, title := range []string{"Find the failing test", "Fix the offset handling"} {
