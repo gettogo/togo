@@ -182,7 +182,7 @@ struct ApprovalRow: View {
         // are named actions. It shows the prompt in the terminal, when it has a place there.
         .accessibilityAction { (shown.value == .waiting ? openNative ?? showInTerminal : showInTerminal)?() }
         .accessibilityActions {
-            if let card, card.phase == .open {
+            if let card, card.phase == .open, Self.answerable(card) {
                 if Self.yesOrNo(card) {
                     let choices = RequestChoices(card.options)
                     Button(choices.approveTitle) { approve(card) }
@@ -211,16 +211,22 @@ struct ApprovalRow: View {
         return .card
     }
 
-    /// A request the phone can answer: it offers options, or takes words. One with neither (a
-    /// hook saw the prompt before the screen did) waits in the terminal.
+    /// This row has buttons only. Text-only requests need the form or terminal.
     static func answerable(_ card: RequestCard) -> Bool {
-        card.answerable && (!card.options.isEmpty || card.allowText)
+        card.answerable && !card.options.isEmpty &&
+            card.options.allSatisfy { !AnswerOptionText.split($0.label).title.isEmpty }
+    }
+
+    /// Only extra answers have a More button. A standalone menu starts fully visible.
+    static func optionDisclosure(_ card: RequestCard, more: Disclosure) -> Disclosure {
+        yesOrNo(card) ? more : Disclosure(open: true)
     }
 
     /// Yes and No in a row, stacked when the labels are too long for one. Extra answers open
     /// as a list under them, each with its full words, never a menu that clips them.
     private func answers(_ card: RequestCard) -> some View {
         let extra = extraOptions(card)
+        let disclosure = Self.optionDisclosure(card, more: more)
         return VStack(alignment: .leading, spacing: 10) {
             if Self.yesOrNo(card) {
                 ViewThatFits(in: .horizontal) {
@@ -230,12 +236,12 @@ struct ApprovalRow: View {
             }
             // More: the card's growing edge uncovers the extra answers top to bottom. A list
             // of choices with no yes and no is the answers, open from the start.
-            if !Self.yesOrNo(card) || more.open, !extra.isEmpty {
+            if disclosure.open, !extra.isEmpty {
                 AnswerOptionList(
                     options: extra, sending: sendingOption(card),
                     source: { tapped.isSource(.option($0)) ? (id: AnswerMatch.id(item.id), namespace: answerSpace) : nil }
                 ) { pick($0) }
-                    .unfolds(more)
+                    .unfolds(disclosure)
             }
         }
         // Never draws outside the card while it shrinks.
@@ -343,7 +349,7 @@ enum ChatKeyAnswers {
     /// The first request, top to bottom, that is open and answers yes or no here.
     @MainActor static func target(requestIDs: [String], card: (String) -> RequestCard?) -> Target? {
         for id in requestIDs {
-            guard let card = card(id), card.phase == .open, !card.options.isEmpty else { continue }
+            guard let card = card(id), card.phase == .open, ApprovalRow.answerable(card) else { continue }
             let roles = Set(card.options.map(\.role))
             guard roles.contains(.approve), roles.contains(.deny) else { continue }
             return Target(requestID: id, approve: ApprovalRow.approveDecision(card), deny: ApprovalRow.denyDecision(card))

@@ -202,9 +202,8 @@ struct SubagentChatView: View {
         }
     }
 
-    /// "Show in terminal" for an item that has a place there; it leaves this conversation.
-    private func terminalAction(_ item: HarnessItem) -> (() -> Void)? {
-        guard canShow(item) else { return nil }
+    /// Leave this conversation for the terminal, even without a scrollback anchor.
+    private func terminalAction(_ item: HarnessItem) -> () -> Void {
         return {
             store.focusedAgent = nil
             Task { await store.showInTerminal(item) }

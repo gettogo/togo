@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import TogoKit
 @testable import Togo
@@ -24,11 +25,49 @@ struct NeedsCardTests {
         #expect(!ApprovalRow.answerable(card(options: [])))
     }
 
-    @Test func aRequestWithOptionsOrWordsIsACard() {
+    @Test func onlyReadableButtonsCanAnswerAnApprovalInline() {
         let yes = ApprovalOption(n: 1, label: "Yes", role: .approve)
         #expect(ApprovalRow.shape(approval: approval, card: card(options: [yes])) == .card)
-        #expect(ApprovalRow.shape(approval: approval, card: card(options: [], allowText: true)) == .card)
+        #expect(ApprovalRow.shape(approval: approval, card: card(options: [], allowText: true)) == .waiting)
+        let blank = ApprovalOption(n: 2, label: "  \n", role: .other)
+        #expect(ApprovalRow.shape(approval: approval, card: card(options: [yes, blank])) == .waiting)
         #expect(ApprovalRow.shape(approval: approval, card: nil) == .waiting)
+    }
+
+    @Test func aMenuWithoutYesAndNoShowsAllChoicesImmediately() throws {
+        let item = HarnessItem(id: "login", seq: 1, at: HarnessSamples.at, body: .approval(approval))
+        func render(_ labels: [String]) throws -> Data {
+            var request = card(options: labels.enumerated().map {
+                ApprovalOption(n: $0.offset + 1, label: $0.element, role: .other)
+            })
+            request.title = "Select login method:"
+            let row = ApprovalRow(item: item, approval: approval, card: request) { _ in }
+                .frame(width: 340)
+                .environment(\.loopsPaused, true)
+            return try #require(ImageRenderer(content: row).uiImage?.pngData())
+        }
+
+        // A hidden list still takes up space. Changing each label must change the pixels.
+        let labels = ["Account", "Console", "Third party"]
+        let original = try render(labels)
+        let repeatRender = try render(labels)
+        #expect(repeatRender == original)
+        for index in labels.indices {
+            var changed = labels
+            changed[index] = "Another method"
+            let updated = try render(changed)
+            #expect(updated != original, "Choice \(index + 1) must be visible without tapping More")
+        }
+    }
+
+    @Test func onlyExtraOptionsWaitForMore() {
+        let request = card(options: [
+            .init(n: 1, label: "Yes", role: .approve),
+            .init(n: 2, label: "No", role: .deny),
+            .init(n: 3, label: "Always", role: .approveAlways)
+        ])
+        #expect(!ApprovalRow.optionDisclosure(request, more: Disclosure()).open)
+        #expect(ApprovalRow.optionDisclosure(request, more: Disclosure(open: true)).isOpen)
     }
 
     @Test func answerFailuresSayWhy() {
@@ -52,6 +91,28 @@ struct NeedsCardTests {
     private let question = HarnessItem.Question(questions: [
         HarnessQuestion(id: "q1", prompt: "Which?", options: [HarnessChoice(id: "a", label: "A")], multi: false, allowText: true),
     ])
+
+    @Test func aQuestionNeedsReadableChoicesOrATextField() {
+        var body = question
+        body.questions[0].options = []
+        #expect(QuestionRow.answerable(body))
+        body.questions[0].allowText = false
+        #expect(!QuestionRow.answerable(body))
+        body.questions[0].options = [.init(id: "1", label: "  ")]
+        #expect(!QuestionRow.answerable(body))
+        body.questions = []
+        #expect(!QuestionRow.answerable(body))
+    }
+
+    @Test func anUnanchoredRequestCanStillOpenTheLiveTerminal() async {
+        let chat = HarnessSessionStore(
+            subject: SessionOpenTests.subject, services: FailingDescribe(), cached: ChatTests.claude
+        )
+        let item = HarnessItem(id: "q", seq: 1, at: HarnessSamples.at, body: .question(question))
+        await chat.showInTerminal(item)
+        #expect(chat.layer == .terminal)
+        #expect(chat.pendingJump == nil)
+    }
 
     @Test func aKimiQuestionIsReadOnly() {
         var kimi = question

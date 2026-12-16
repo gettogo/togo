@@ -73,7 +73,9 @@ struct QuestionRow: View {
 
     /// Whether the phone can answer it; a harness without an answer route shows it read-only.
     static func answerable(_ question: HarnessItem.Question) -> Bool {
-        question.isAnswerable
+        question.isAnswerable && !question.questions.isEmpty && question.questions.allSatisfy { q in
+            (q.allowText || !q.options.isEmpty) && q.options.allSatisfy { !$0.shownTitle.isEmpty }
+        }
     }
 
     var body: some View {
@@ -220,10 +222,11 @@ struct QuestionRow: View {
                 .font(.body)
                 .foregroundStyle(Color.togoSnow)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(q.options) { option in
+            ForEach(q.options.filter { !$0.shownTitle.isEmpty }) { option in
                 optionRow(option, in: q)
             }
             // A card that cannot be answered here lists the options only.
+            .disabled(!answerable)
             .allowsHitTesting(answerable && model.armed && !locked)
             if answerable, q.allowText {
                 if q.options.isEmpty || others.isOpen(q.id) {
