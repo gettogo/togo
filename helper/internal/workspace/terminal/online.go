@@ -1,13 +1,16 @@
 package terminal
 
-import "slices"
+import (
+	"slices"
+	"sync/atomic"
+)
 
 // Ready is a conversation a live agent serves now.
 type Ready struct {
 	ConversationID, SessionID, Agent, Generation string
 }
 
-// Online lists the conversations live agents serve now, as the worker
+// Online lists live conversations eligible for a writer, as the worker
 // last wrote them. It takes only this package's own lock.
 func (t *Terminal) Online() []Ready {
 	t.mu.Lock()
@@ -15,21 +18,19 @@ func (t *Terminal) Online() []Ready {
 	return slices.Clone(t.online)
 }
 
-// Changed returns a channel that is closed when the list Online gives, or
-// the readiness of a binding, may have changed. It is a hint: a caller
-// asks again for a new channel and keeps a slow tick of its own.
+// Changed signals a roster change. Transcript traffic in an unrelated
+// chat must not restart every waiting writer's attachment probes.
 func (t *Terminal) Changed() <-chan struct{} {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.changed
 }
 
-// announce publishes what the worker now knows: the list of conversations
-// served, and that bindings may read differently. Worker only.
+// announce publishes the current writer roster. Worker only.
 func (t *Terminal) announce() {
 	var list []Ready
 	for _, c := range t.convs {
-		if c.availability == "online" {
+		if c.availability == "online" && t.serves(c, "send") {
 			list = append(list, Ready{ConversationID: c.id, SessionID: c.session, Agent: c.agent, Generation: c.gen})
 		}
 	}
@@ -43,35 +44,48 @@ func (t *Terminal) announce() {
 		return 0
 	})
 	t.mu.Lock()
+	if slices.Equal(t.online, list) {
+		t.mu.Unlock()
+		return
+	}
 	t.online = list
 	close(t.changed)
 	t.changed = make(chan struct{})
 	t.mu.Unlock()
 }
 
-// PiWriter publishes readiness only after the lane can accept a command.
-// The release removes this writer, never a later one for the same chat.
-func (t *Terminal) PiWriter(r Ready) func() {
+// Writer carries a fixed reason for withholding Send. The terminal tells
+// the writer when a turn or request already keeps the input busy.
+type Writer struct {
+	SendBlock        string
+	WaitingForEditor bool
+	Busy             atomic.Bool
+}
+
+// Writer declares an attached writer. A reason disables immediate Send
+// while leaving Queue available. A replacement supersedes the old release.
+func (t *Terminal) Writer(r Ready, w *Writer) func() {
 	t.mu.Lock()
 	if t.writers == nil {
-		t.writers = make(map[Ready]int)
+		t.writers = make(map[Ready]*Writer)
 	}
-	t.writers[r]++
+	t.writers[r] = w
 	t.mu.Unlock()
 	t.poke()
 	return func() {
 		t.mu.Lock()
-		t.writers[r]--
-		if t.writers[r] == 0 {
-			delete(t.writers, r)
+		if t.writers[r] != w {
+			t.mu.Unlock()
+			return
 		}
+		delete(t.writers, r)
 		t.mu.Unlock()
 		t.poke()
 	}
 }
 
-func (t *Terminal) hasWriter(c *conv) bool {
+func (t *Terminal) writer(c *conv) *Writer {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.writers[Ready{ConversationID: c.id, SessionID: c.session, Agent: c.agent, Generation: c.gen}] > 0
+	return t.writers[Ready{ConversationID: c.id, SessionID: c.session, Agent: c.agent, Generation: c.gen}]
 }

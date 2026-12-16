@@ -12,24 +12,28 @@ import (
 	"github.com/gettogo/togo/helper/internal/panelock"
 )
 
-// PiText excludes terminal commands. A bracketed paste may contain
+// PromptText excludes terminal commands. A bracketed paste may contain
 // several lines, be wrapped on screen, or be folded into a paste badge.
-func PiText(text string) bool {
+func PromptText(text string) bool {
 	clean := strings.TrimSpace(text)
-	return PiInput(text) && clean[0] != '/' && clean[0] != '!'
+	return PromptInput(text) && clean[0] != '/' && clean[0] != '!'
 }
 
-// PiInput also permits commands with no transcript proof. They go
+// PromptInput also permits commands with no transcript proof. They go
 // through the terminal writer and can only be reported as sent.
-func PiInput(text string) bool {
+func PromptInput(text string) bool {
 	return strings.TrimSpace(text) != "" && utf8.ValidString(text) &&
 		strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' }) < 0
 }
 
-func (t *PiTarget) ready(ctx context.Context, p PiProcess) bool {
+func (t *PromptTarget) ready(ctx context.Context, p PromptProcess) bool {
 	s := t.s
 	if ctx.Err() != nil || !t.Current() || panelock.Stopped(ctx, s.id, 0) || !s.e.idleNow(s) || s.e.asking(ctx, s, false) != "" {
 		return false
+	}
+	if s.openCode2() {
+		_, ok := s.openCodeSource(ctx, p)
+		return ok
 	}
 	v, err := s.piSource()
 	return err == nil && v.conv == p.Native && p.live(ctx, v.env)
@@ -38,16 +42,16 @@ func (t *PiTarget) ready(ctx context.Context, p PiProcess) bool {
 // Staged fences a possible paste. Attempted starts at Enter, or at
 // the combined terminal writer for input without transcript proof.
 // Neither Enter nor the editor's release is a delivery receipt.
-type PiWrite struct {
-	Anchor                      source.PiAnchor
+type PromptWrite struct {
+	Anchor                      source.PromptAnchor
 	Staged, Attempted, Released bool
 	Result                      harness.SendResult
 }
 
-func (t *PiTarget) awaitLine(ctx context.Context, text string) bool {
+func (t *PromptTarget) awaitLine(ctx context.Context, text string) bool {
 	deadline := time.Now().Add(time.Second)
 	for ctx.Err() == nil && t.Current() && !panelock.Stopped(ctx, t.s.id, 0) {
-		if t.s.piLine(ctx, text) {
+		if t.s.promptLine(ctx, text) {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -64,9 +68,9 @@ func (t *PiTarget) awaitLine(ctx context.Context, text string) bool {
 
 // Write holds the same pane from the mark through the final key. claim
 // commits before any input, valid rechecks the binding at each write.
-func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, images []string, claim func(source.PiAnchor) error, valid func() bool) (out PiWrite, err error) {
+func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text string, images []string, claim func(source.PromptAnchor) error, valid func() bool) (out PromptWrite, err error) {
 	s := t.s
-	terminal := len(images) > 0 || !PiText(text)
+	terminal := len(images) > 0 || !PromptText(text)
 	if !t.Current() {
 		return out, errNotSent
 	}
@@ -82,7 +86,7 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, imag
 	defer release()
 	targets.Lock()
 	d := w.held
-	if d.pi != t {
+	if d.target != t {
 		targets.Unlock()
 		return out, errNotSent
 	}
@@ -96,10 +100,15 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, imag
 		}
 		targets.Unlock()
 	}()
-	if !t.ready(ctx, p) || !s.piLine(ctx, "") {
+	if !t.ready(ctx, p) || !s.promptLine(ctx, "") {
 		return out, harness.ErrBusy
 	}
-	if !terminal {
+	if !terminal && s.openCode2() {
+		out.Anchor, err = s.openCodeAnchor(ctx, p)
+		if err != nil {
+			return out, err
+		}
+	} else if !terminal {
 		out.Anchor, err = s.piAnchor(ctx, p)
 		if err != nil {
 			return out, err
@@ -111,7 +120,7 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, imag
 	if err = claim(out.Anchor); err != nil {
 		return out, err
 	}
-	if !valid() || !t.ready(ctx, p) || !s.piLine(ctx, "") || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
+	if !valid() || !t.ready(ctx, p) || !s.promptLine(ctx, "") || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
 		return out, errNotSent
 	}
 	s.mu.Lock()
@@ -142,12 +151,29 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, imag
 	}
 	// A failed Type does not prove who put matching text on screen.
 	defer func() {
-		if !out.Attempted {
+		if !out.Attempted && !s.openCode2() {
 			t.undoPaste(ctx, p, text)
 		}
 	}()
-	if !t.awaitLine(ctx, text) || !valid() || !t.ready(ctx, p) || !s.piLine(ctx, text) || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
+	canSubmit := func() bool {
+		return valid() && t.ready(ctx, p) && s.promptLine(ctx, text) && currentTarget(ctx, s.id) && !panelock.Stopped(ctx, s.id, 0)
+	}
+	if !t.awaitLine(ctx, text) || !canSubmit() {
 		return out, errNotTaken
+	}
+	if s.openCode2() {
+		screen, readErr := s.e.cfg.Screen(ctx, s.id)
+		if readErr != nil {
+			return out, errNotTaken
+		}
+		if openCodeSeparator(screen, text) {
+			if err = s.e.cfg.Typist.Keys(ctx, s.id, "BSpace"); err != nil {
+				return out, err
+			}
+			if !canSubmit() {
+				return out, errNotTaken
+			}
+		}
 	}
 	out.Attempted = true
 	if err = s.e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
@@ -163,7 +189,7 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, imag
 // Pi records the entire bracketed paste as one undo step, including
 // newlines. Only undo under the original lease and on a complete match.
 // A Stop, a changed chat or process, or any hidden text vetoes cleanup.
-func (t *PiTarget) undoPaste(ctx context.Context, p PiProcess, text string) {
+func (t *PromptTarget) undoPaste(ctx context.Context, p PromptProcess, text string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	if !t.ready(ctx, p) {
@@ -185,5 +211,5 @@ func ownsPiPaste(ctx context.Context, id string) bool {
 	targets.Lock()
 	defer targets.Unlock()
 	d := targets.byID[id]
-	return d != nil && d.token == token.token && d.fence != nil && d.fence == d.pi
+	return d != nil && d.token == token.token && d.fence != nil && d.fence == d.target
 }

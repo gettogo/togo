@@ -12,6 +12,29 @@ import (
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
+func TestSilentResumeRefreshesTheProcessBeforeTheNextPoll(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{Tick: time.Hour, Describe: describe("pi", false)})
+	defer r.close()
+	r.session("s1", "pi", "/w", 5)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "c1", Named: true,
+		Status: &harness.StatusBlock{Model: "m"}})
+	r.flush()
+	before := read(t, r.st).convs
+	if len(before) != 1 {
+		t.Fatal("expected one chat before resume")
+	}
+	r.session("s1", "pi", "/w", 6)
+	r.term.AgentRelaunched("s1")
+	r.flush()
+	after := read(t, r.st).convs
+	for id, c := range before {
+		if got, ok := after[id]; !ok || len(after) != 1 || got.Generation == c.Generation ||
+			got.Generation != generation("s1", Incarnation{PID: 6, Started: t0.Add(6 * time.Second)}) {
+			t.Fatal("resume did not keep the chat and replace its generation")
+		}
+	}
+}
+
 // What the store offers follows everything it depends on, each on its own
 // and without a new entry from the agent: the agent naming the
 // conversation, a relaunch, and a source that fails and comes back.
@@ -113,9 +136,66 @@ func TestPiOffersWaitForTheMatchingWriter(t *testing.T) {
 	row := Ready{ConversationID: id, SessionID: "s1", Agent: "pi", Generation: b.Generation}
 	stale := row
 	stale.Generation = "other"
-	defer r.term.PiWriter(stale)()
+	defer r.term.Writer(stale, &Writer{})()
 	check(false)
-	release := r.term.PiWriter(row)
+	release := r.term.Writer(row, &Writer{})
+	check(true)
+	release()
+	check(false)
+}
+
+func TestOpenCodeWriterRequiresTheLiveLaunch(t *testing.T) {
+	ready := false
+	r := newRig(t, t.TempDir(), Options{
+		WorkspaceAction: func(agent, adapter, action string) bool {
+			return agent == "opencode" && adapter == "opencode2" && action != "answer"
+		},
+		Describe: func(ctx context.Context, id string) (harness.Descriptor, error) {
+			d, err := describe("opencode", false)(ctx, id)
+			d.Adapter.ID = "opencode2"
+			return d, err
+		},
+		OpenCodeLaunchEnd: func(_ context.Context, id string, p engine.PromptProcess) error {
+			if id != "s1" || p.PID != 5 || p.Native != "" {
+				t.Fatal("wrong process")
+			}
+			if !ready {
+				return context.DeadlineExceeded
+			}
+			return nil
+		},
+	})
+	defer r.close()
+	r.session("s1", "opencode", "/w", 5)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "opencode2", Mapped: true, Status: &harness.StatusBlock{Model: "m"}})
+	r.flush()
+	id := ConversationID(host, "s1", "")
+	b, err := r.term.Bind(t.Context(), id)
+	if err != nil || b.Identity != "launch" || b.Complete || !b.Passing {
+		t.Fatal(err, b.Identity, b.Reason)
+	}
+	ready = true
+	b, err = r.term.Bind(t.Context(), id)
+	if err != nil || !b.Complete || !b.Actions["send"].Available {
+		t.Fatal(err, b.Identity, b.Reason)
+	}
+	check := func(want bool) {
+		t.Helper()
+		for until := time.Now().Add(3 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+			r.flush()
+			c := read(t, r.st).convs[id]
+			if c != nil && slices.Contains(c.Actions, "send") == want && slices.Contains(c.Actions, "queue") == want {
+				return
+			}
+		}
+		t.Fatal("wrong published open-code writer availability", want)
+	}
+	row := Ready{SessionID: "s1", Agent: "opencode", ConversationID: id, Generation: b.Generation}
+	stale := row
+	stale.Generation = "old"
+	defer r.term.Writer(stale, &Writer{})()
+	check(false)
+	release := r.term.Writer(row, &Writer{})
 	check(true)
 	release()
 	check(false)

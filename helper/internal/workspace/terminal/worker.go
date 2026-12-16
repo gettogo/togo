@@ -195,6 +195,10 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 		t.published(ctx, host, *ev.pub)
 	case ev.session != nil:
 		t.sessionChanged(ctx, *ev.session)
+	case ev.relaunched != "":
+		if s := t.sessions[ev.relaunched]; s != nil && !s.removed {
+			t.reidentify(ctx, s)
+		}
 	case ev.removed != "":
 		s := t.sessionFor(ev.removed)
 		s.removed = true

@@ -16,9 +16,61 @@ import (
 
 var errEditor = errors.New(store.EditorFailure)
 
-// Run drains only this target. Other lanes and Stop never wait on it.
-func (l *Lane) Run(ctx context.Context) error {
+const (
+	noEditor   = "The terminal input is not ready yet."
+	unsentText = "There is unsent text in the terminal."
+)
+
+func (l *Lane) editorBlock(ctx context.Context) string {
+	visible, occupied := l.target.Editor(ctx)
+	switch {
+	case !visible:
+		return noEditor
+	case occupied:
+		return unsentText
+	default:
+		return ""
+	}
+}
+
+func writerState(reason string) *Writer {
+	return &Writer{SendBlock: reason, WaitingForEditor: reason == noEditor}
+}
+
+// editorWatch is reset when nobody is looking or a turn is running.
+// The first sample after either changes is due on the next drain tick.
+type editorWatch struct {
+	next  time.Time
+	delay time.Duration
+}
+
+func (w *editorWatch) needed(busy bool, viewers int32, pending bool) bool {
+	if busy || (viewers == 0 && !pending) {
+		*w = editorWatch{}
+		return false
+	}
+	return true
+}
+
+func (w *editorWatch) sampled(now time.Time, block string, changed bool) {
+	if changed {
+		w.delay = 0
+	}
+	limit := 30 * time.Second
+	if block != "" {
+		limit = 5 * time.Second
+	}
+	w.delay = min(limit, max(600*time.Millisecond, 2*w.delay))
+	w.next = now.Add(w.delay)
+}
+
+// run drains only this target. Other lanes and Stop never wait on it.
+func (l *Lane) run(ctx context.Context, s *Service, row Ready) error {
 	defer l.Handback()
+	w := writerState(l.atAttach)
+	release := s.roster.Writer(row, w)
+	defer func() { release() }()
+	var watch editorWatch
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
 	for l.current() {
@@ -38,7 +90,27 @@ func (l *Lane) Run(ctx context.Context) error {
 			}
 		}
 		l.mu.Unlock()
-		if !pending {
+		// A desk draft changes without a chat event. Only an idle editor
+		// with a viewer or waiting work needs sampling. Look again on
+		// reconnect, after a turn and after a send failed at the pane.
+		if !watch.needed(w.Busy.Load(), s.viewers.Load(), pending) {
+			continue
+		}
+		if l.recheck.Swap(false) {
+			watch = editorWatch{}
+		}
+		if !time.Now().Before(watch.next) && l.writing.TryLock() {
+			reason := l.editorBlock(ctx)
+			l.writing.Unlock()
+			watch.sampled(time.Now(), reason, reason != w.SendBlock)
+			if reason != w.SendBlock {
+				old := release
+				w = writerState(reason)
+				release = s.roster.Writer(row, w)
+				old()
+			}
+		}
+		if !pending || w.SendBlock != "" {
 			continue
 		}
 		if err := l.Step(ctx); err != nil && !errors.Is(err, harness.ErrBusy) && !errors.Is(err, source.ErrNoEnd) && !errors.Is(err, ErrUncertain) && !errors.Is(err, errEditor) {
@@ -104,8 +176,15 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 }
 
 // Evidence has its own cursor. The terminal projection counts mapped
-// entries while this reader proves a physical byte range.
-const proofFeed = "pi-prompt"
+// entries while the reader proves a byte range or a message after a cursor.
+// A feed belongs to a process generation. Reusing it after a relaunch
+// would route the new proof to the retired agent's conversation.
+func (l *Lane) proofFeed() string {
+	if l.initial.Agent == "pi" {
+		return "pi-prompt/" + l.initial.Generation
+	}
+	return "opencode2-prompt/" + l.initial.Generation
+}
 
 func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work) (harness.SendResult, error) {
 	process := b.process()
@@ -114,14 +193,14 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available)
 	}
 	correlation := fmt.Sprintf("%x", sha256.Sum256([]byte(w.Text)))
-	terminal := len(p.images) > 0 || !engine.PiText(w.Text)
+	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)
 	claimed := false
-	claim := func(a source.PiAnchor) error {
+	claim := func(a source.PromptAnchor) error {
 		proof, err := (reader{PID: process.PID, Started: process.Started, Anchor: a}).encode()
 		if err != nil {
 			return err
 		}
-		mark := store.Mark{Feed: proofFeed, Identity: a.Identity, Position: a.Size}
+		mark := store.Mark{Feed: l.proofFeed(), Identity: a.Identity, Position: a.Size}
 		if terminal {
 			proof = ""
 			mark = store.Mark{Feed: store.TerminalFeed, Identity: b.Generation}
@@ -154,7 +233,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			if ok, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return out.Result, cancelErr
 			} else if ok {
-				l.target.NotSent("Pi's chat record was unavailable. Nothing was sent.", w.Text)
+				l.target.NotSent("The chat record was unavailable. Nothing was sent.", w.Text)
 			}
 		}
 		return out.Result, err
@@ -216,12 +295,12 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, work: w, itemID: p.item.ID, correlation: correlation})
 }
 
-func (l *Lane) record(ctx context.Context, w store.Work, a source.PiAnchor, got source.PiIntake, correlation string) error {
-	cursor, err := l.ledger.ProofPosition(ctx, w.ConversationID, proofFeed)
+func (l *Lane) record(ctx context.Context, w store.Work, a source.PromptAnchor, got source.PromptIntake, correlation string) error {
+	cursor, err := l.ledger.ProofPosition(ctx, w.ConversationID, l.proofFeed())
 	if err != nil {
 		return err
 	}
-	r := store.Reading{ConversationID: w.ConversationID, Feed: proofFeed, Identity: a.Identity, To: got.Position,
+	r := store.Reading{ConversationID: w.ConversationID, Feed: l.proofFeed(), Identity: a.Identity, To: got.Position,
 		Evidence: []store.Evidence{{Position: got.Position, MessageKey: got.ID, Correlation: correlation}}}
 	if cursor.Identity == a.Identity {
 		r.From = cursor.Position

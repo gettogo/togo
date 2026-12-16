@@ -15,7 +15,7 @@ import (
 // A saved reader cannot invoke the typist. FileKey, not the launch
 // path, identifies a file Pi had yet to create at claim time.
 type reader struct {
-	Anchor              source.PiAnchor
+	Anchor              source.PromptAnchor
 	PID                 int
 	Started             time.Time
 	work                store.Work
@@ -40,7 +40,7 @@ func (l *Lane) resume(p store.PendingPrompt) error {
 	return nil
 }
 
-// Look once before returning a receipt. If Pi is still working, continue
+// Look once before returning a receipt. If the agent is still working, continue
 // independently of the RPC and of the terminal writer. The reader never
 // expires solely because the model took a long time to answer.
 func (l *Lane) watch(r reader) error {
@@ -57,7 +57,7 @@ func (l *Lane) watch(r reader) error {
 			case <-time.After(delay):
 			}
 			// Applying the receipt opens the queue in SQLite before
-			// the lane adopts Pi's first conversation ID. Keep those
+			// the lane adopts the first conversation ID. Keep those
 			// two steps together without taking the pane lease.
 			l.writing.Lock()
 			more, _ := l.observe(r)
@@ -120,9 +120,9 @@ func (l *Lane) observe(r reader) (bool, error) {
 	if !ready {
 		return true, nil
 	}
-	process := engine.PiProcess{PID: r.PID, Started: r.Started, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
+	process := engine.PromptProcess{PID: r.PID, Started: r.Started, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
 	got, err := l.target.Intake(ctx, process, r.Anchor, r.work.Text)
-	if errors.Is(err, source.ErrPiPending) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, source.ErrPromptPending) || errors.Is(err, context.DeadlineExceeded) {
 		return true, nil
 	}
 	after, changed, ready := l.inspect(ctx, r)
