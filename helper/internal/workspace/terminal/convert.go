@@ -190,13 +190,48 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	}
 	r.updates = []store.RequestUpdate{open}
 	if len(q.Answered) > 0 {
-		// The item says it was answered, not with which choice: proof of
-		// a particular answer is left to the dispatcher's evidence.
+		// The item is the agent's record of the answer. It names a choice
+		// only when it holds one value for a single question; who chose
+		// it is never said.
 		closed := open
 		closed.State = "answered"
+		closed.Decision, closed.ChoiceID = answeredWith(q, open.Choices)
 		r.updates = append(r.updates, closed)
 	}
 	return r, true
+}
+
+// answeredWith reads the decision and the choice from a question item's
+// record of its answer. A permission the adapter answers through its own
+// API names its deny option, so its answer is allowed or denied; any other
+// question was answered. A typed reply is the text choice. Nothing is
+// guessed: several questions or values, or one the request does not offer,
+// name no choice, and without a choice there is no decision either.
+func answeredWith(q *harness.QuestionBody, choices []workspace.Choice) (decision, choice string) {
+	if len(q.Questions) != 1 {
+		return "", ""
+	}
+	vals := q.Answered[q.Questions[0].ID]
+	if len(vals) != 1 || vals[0] == "" {
+		return "", ""
+	}
+	for _, c := range choices {
+		if c.ID == vals[0] && c.ID != textChoice {
+			choice = c.ID
+		}
+	}
+	if choice == "" && q.Questions[0].AllowText {
+		choice = textChoice
+	}
+	switch {
+	case choice == "":
+		return "", ""
+	case q.Deny != "" && choice == q.Deny:
+		return "denied", choice
+	case q.Deny != "" || q.Approve != "":
+		return "allowed", choice
+	}
+	return "answered", choice
 }
 
 func cmpLabel(label, id string) string {
