@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 )
@@ -126,5 +127,70 @@ func TestCrushEnd(t *testing.T) {
 	}
 	if last == "" {
 		t.Fatal("empty fixture")
+	}
+}
+
+func TestEmptyTranscriptEnd(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := harness.Env{Cwd: dir, SessionID: "togo"}
+	path := filepath.Join(dir, "main.jsonl")
+	var h FileHistory
+	empty, err := h.TranscriptEnd(env, path, harness.FileRead{})
+	if err != nil || !empty.Empty || empty.Identity == "" || empty.MissingAt.IsZero() {
+		t.Fatalf("missing %+v %v", empty, err)
+	}
+	empty.Conversation = "main"
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	next, err := h.TranscriptEnd(env, path, harness.FileRead{})
+	if err != nil || !next.Empty || !next.MissingAt.IsZero() {
+		t.Fatalf("empty file %+v %v", next, err)
+	}
+	next.Conversation = "main"
+	next.Born = empty.MissingAt.Add(time.Second)
+	if !next.CreatedAfter(empty) {
+		t.Fatal("same session, file and conversation should match")
+	}
+	wrong := next
+	wrong.Conversation = "other"
+	if wrong.CreatedAfter(empty) {
+		t.Fatal("another conversation")
+	}
+	wrong = next
+	wrong.Born = empty.MissingAt
+	if wrong.CreatedAfter(empty) {
+		t.Fatal("unproven creation time")
+	}
+	wrong = next
+	wrong.FileKey = "other"
+	if wrong.CreatedAfter(empty) {
+		t.Fatal("another file")
+	}
+}
+
+func TestAppendPreservesSample(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "growing")
+	if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}\n{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !unchanged(path, st) {
+		t.Fatal("growth invalidated the earlier size")
+	}
+	if err := os.Truncate(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if unchanged(path, st) {
+		t.Fatal("truncation preserved the sample")
 	}
 }

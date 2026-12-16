@@ -33,10 +33,13 @@ func MessagesEnd(ctx context.Context, env harness.Env, session string, v2 bool) 
 	} else {
 		err = json.Unmarshal(raw, &rows)
 	}
-	if err != nil || len(rows) == 0 {
+	if err != nil || rows == nil {
 		return "", source.ErrNoEnd
 	}
 
+	if len(rows) == 0 {
+		return "", nil
+	}
 	id := rows[0].ID
 	if !v2 {
 		info := rows[len(rows)-1].Info

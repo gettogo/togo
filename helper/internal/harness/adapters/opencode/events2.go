@@ -25,7 +25,8 @@ const MapperEvents2 = "opencode2.events"
 // last user prompt went to (the TUI's, or the one --session names) and
 // the child sessions it starts.
 type Events2 struct {
-	env harness.Env
+	progress harness.SourceProgress
+	env      harness.Env
 
 	mu          sync.Mutex
 	state       map[string]string
@@ -96,87 +97,6 @@ func sessionFlag(argv []string) string {
 	return ""
 }
 
-type event2 struct {
-	ID      string          `json:"id"`
-	Created int64           `json:"created"`
-	Type    string          `json:"type"`
-	Data    json.RawMessage `json:"data"`
-	// Conversation is the session a loaded past message belongs to
-	// (history2.go).
-	Conversation string `json:"conversation"`
-	// Location is the folder the event happened in (needs2.go reads it).
-	Location *location2 `json:"location"`
-}
-
-// ev2 is the union of the data fields the mapper reads.
-type ev2 struct {
-	SessionID   string          `json:"sessionID"`
-	ParentID    string          `json:"parentID"`
-	Title       string          `json:"title"`
-	Agent       string          `json:"agent"`
-	Model       *modelRef2      `json:"model"`
-	MessageID   string          `json:"assistantMessageID"`
-	Ordinal     int             `json:"ordinal"`
-	Delta       string          `json:"delta"`
-	Text        string          `json:"text"`
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Input       json.RawMessage `json:"input"`
-	Content     []content2      `json:"content"`
-	Metadata    json.RawMessage `json:"metadata"`
-	Error       *error2         `json:"error"`
-	InboxID     string          `json:"inboxID"`
-	Item        *inboxItem2     `json:"item"`
-	Reason      string          `json:"reason"`
-	Attempt     int             `json:"attempt"`
-	RequestID   string          `json:"requestID"`
-	Reply       string          `json:"reply"`
-	Action      string          `json:"action"`
-	Resources   []string        `json:"resources"`
-	Source      *source2        `json:"source"`
-	Form        *form2          `json:"form"`
-	Answer      map[string]any  `json:"answer"`
-	ContextUsed *int            `json:"contextUsed"`
-	Tokens      json.RawMessage `json:"tokens"`
-	Location    *location2      `json:"location"`
-	Revert      *revert2        `json:"revert"`
-	Info        *shell2         `json:"info"`
-}
-
-type location2 struct {
-	Directory string `json:"directory"`
-}
-
-type modelRef2 struct {
-	ID         string `json:"id"`
-	ProviderID string `json:"providerID"`
-	Variant    string `json:"variant"`
-}
-
-type content2 struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
-type error2 struct {
-	Type    string `json:"type"`
-	Message string `json:"message"`
-	Status  int    `json:"status"`
-}
-
-type inboxItem2 struct {
-	Type    string `json:"type"`
-	Payload struct {
-		Text string `json:"text"`
-	} `json:"payload"`
-}
-
-type source2 struct {
-	Type      string `json:"type"`
-	MessageID string `json:"messageID"`
-	ID        string `json:"id"`
-}
-
 func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	var ev event2
 	if json.Unmarshal(rec.Data, &ev) != nil || ev.Type == "" {
@@ -214,6 +134,9 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	defer e.locate(d.SessionID, ev.Location)
+	if d.SessionID == e.main && d.MessageID != "" {
+		e.progress = harness.SourceProgress{Conversation: e.main, Native: d.MessageID}
+	}
 	switch ev.Type {
 	case httpsrc.Reconnected:
 		e.lostTrack()
@@ -417,6 +340,9 @@ func (e *Events2) enqueued(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 	}
 	if d.SessionID != e.main && e.children[d.SessionID] == nil && !e.kids.has(d.SessionID) {
 		e.setMain(d.SessionID)
+	}
+	if d.SessionID == e.main {
+		e.progress = harness.SourceProgress{Conversation: e.main, Native: d.InboxID}
 	}
 	turn := e.turnOf[d.SessionID]
 	if turn == "" {

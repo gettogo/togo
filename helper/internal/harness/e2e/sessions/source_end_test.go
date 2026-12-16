@@ -2,9 +2,11 @@ package sessions
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 )
@@ -31,4 +33,22 @@ func TestSourceEndClaude(t *testing.T) {
 		first = mark.Identity
 		r.Restart()
 	}
+}
+
+func TestSourceEndClaudeBeforeTranscript(t *testing.T) {
+	e := support.NewEnv(t, time.Minute)
+	r := e.Rig(t, "claude")
+	path := filepath.Join(e.Cwd, "first.jsonl")
+	claudeStart(r, path, "startup")
+	for until := time.Now().Add(3 * time.Second); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		m, err := r.Engine.SourceEnd(t.Context(), r.ID)
+		if err != nil {
+			continue
+		}
+		if !m.Empty || m.Conversation != "first" || m.MissingAt.IsZero() {
+			t.Fatalf("first %+v", m)
+		}
+		return
+	}
+	t.Fatal("no mark after the hook named the new transcript")
 }

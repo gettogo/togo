@@ -19,8 +19,11 @@ func (r *Runner) ThreadEnd(ctx context.Context, endpoint, thread string) (source
 		return source.Cursor{}, source.ErrNoEnd
 	}
 	var reply struct{ Thread threadHead }
-	if json.Unmarshal(raw, &reply) != nil || reply.Thread.ID != thread || len(reply.Thread.Turns) == 0 {
+	if json.Unmarshal(raw, &reply) != nil || reply.Thread.ID != thread || reply.Thread.Turns == nil {
 		return source.Cursor{}, source.ErrNoEnd
+	}
+	if len(reply.Thread.Turns) == 0 {
+		return source.Cursor{}, nil
 	}
 	turn := reply.Thread.Turns[len(reply.Thread.Turns)-1]
 	if turn.ID == "" || turn.Items == nil || (turn.ItemsView != "" && turn.ItemsView != "full") {
@@ -49,36 +52,4 @@ func (t turnHead) cursor() source.Cursor {
 		c.Item = t.Items[len(t.Items)-1].ID
 	}
 	return c
-}
-
-// MappedTurn reports only native progress on the main thread. A delta
-// or a sibling's resume cannot move its item boundary.
-func MappedTurn(raw []byte, conv string) source.Cursor {
-	var msg struct {
-		Method string
-		Params struct {
-			ThreadID, TurnID string
-			Turn             turnHead
-			Item             struct{ ID string }
-			Result           struct{ Thread threadHead }
-		}
-	}
-	if json.Unmarshal(raw, &msg) != nil {
-		return source.Cursor{}
-	}
-	p := msg.Params
-	if msg.Method == MethodResume {
-		thread := p.Result.Thread
-		if thread.ID == conv && len(thread.Turns) > 0 {
-			return thread.Turns[len(thread.Turns)-1].cursor()
-		}
-	} else if p.ThreadID == conv {
-		switch msg.Method {
-		case "turn/started", "turn/completed":
-			return p.Turn.cursor()
-		case "item/started", "item/completed":
-			return source.Cursor{Native: p.TurnID, Item: p.Item.ID}
-		}
-	}
-	return source.Cursor{}
 }

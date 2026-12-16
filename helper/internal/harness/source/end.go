@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
@@ -38,6 +40,42 @@ type End struct {
 	Cursor
 	Size int64
 	Read Cursor
+	// Empty means the source positively reported zero records, never an
+	// unknown history. The first new native entry must still be attributed
+	// to this conversation and attempt before it can prove delivery.
+	Empty bool
+	// For a known transcript that has yet to be created, FileKey binds the
+	// helper session to a confined path without exposing the path itself.
+	FileKey         string
+	MissingAt, Born time.Time
+}
+
+// CreatedAfter is necessary, not sufficient, to follow a missing file.
+// Also verify the live binding, generation and authoritative conversation
+// inside the file. No birth time means no proof.
+func (e End) CreatedAfter(mark End) bool {
+	return mark.Empty && !mark.MissingAt.IsZero() && e.Born.After(mark.MissingAt) &&
+		e.FileKey != "" && e.FileKey == mark.FileKey && e.Conversation != "" &&
+		e.Conversation == mark.Conversation && e.Feed == mark.Feed
+}
+
+func fileKey(env harness.Env, path string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(env.SessionID+"\x00"+path)))
+}
+
+func absent(env harness.Env, path string) (End, error) {
+	dir, err := Confine(filepath.Dir(path), env)
+	if err != nil || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return End{}, ErrNoEnd
+	}
+	p := filepath.Join(dir, filepath.Base(path))
+	// A dangling symlink, unreadable directory or missing parent is not
+	// evidence that a new file can be attributed to this session.
+	if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+		return End{}, ErrNoEnd
+	}
+	key := fileKey(env, p)
+	return End{Empty: true, Identity: "pending-" + key, FileKey: key, MissingAt: time.Now().UTC()}, nil
 }
 
 // FileHistory checks for a cut between successive samples of one feed.
@@ -88,7 +126,10 @@ func wholeEnd(f *os.File, size int64) (int64, error) {
 // the newest sibling in a shared folder or include a subagent transcript.
 func (h *FileHistory) TranscriptEnd(env harness.Env, path string, read harness.FileRead) (End, error) {
 	p, err := Confine(path, env)
-	if err != nil || p != path {
+	if errors.Is(err, os.ErrNotExist) && h.info == nil && read.Info == nil {
+		return absent(env, path)
+	}
+	if err != nil {
 		return End{}, ErrNoEnd
 	}
 	f, err := openRegular(p)
@@ -130,7 +171,8 @@ func (h *FileHistory) TranscriptEnd(env harness.Env, path string, read harness.F
 		}
 	}
 	h.info, h.digest = st, sum
-	end := End{Identity: fileIdentity(st, h.salt), Size: size, Cursor: Cursor{Position: whole}}
+	end := End{Identity: fileIdentity(st, h.salt), Size: size, Cursor: Cursor{Position: whole},
+		Empty: size == 0, FileKey: fileKey(env, p), Born: fileBirth(f, st)}
 	if end.Identity == "" {
 		return End{}, ErrNoEnd
 	}
@@ -142,7 +184,7 @@ func (h *FileHistory) TranscriptEnd(env harness.Env, path string, read harness.F
 
 func unchanged(path string, st os.FileInfo) bool {
 	now, err := os.Stat(path)
-	return err == nil && os.SameFile(st, now) && now.Size() == st.Size() && now.ModTime().Equal(st.ModTime())
+	return err == nil && os.SameFile(st, now) && (now.Size() > st.Size() || (now.Size() == st.Size() && now.ModTime().Equal(st.ModTime())))
 }
 
 // CrushEnd reads one snapshot of the selected session. updated_at is a
@@ -166,6 +208,7 @@ func CrushEnd(ctx context.Context, env harness.Env, path, session, mapped string
 		return End{}, ErrNoEnd
 	}
 	if len(rows) == 0 {
+		end.Empty = true
 		return end, nil
 	}
 	var r struct {

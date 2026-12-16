@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -77,7 +78,11 @@ func (e *Engine) sourceEnd(ctx context.Context, id string) (source.End, error) {
 		return source.End{}, source.ErrNoEnd
 	}
 	s.mu.Lock()
-	valid := s.ctx.Err() == nil && s.convGen == target.generation && s.conv == target.conv && s.feeds[target.feed] == target.run && target.run.mapped.path == target.read.path
+	valid := s.ctx.Err() == nil && s.convGen == target.generation && s.conv == target.conv &&
+		s.feeds[target.feed] == target.run && target.run.mapped.path == target.read.path
+	if target.agent == "claude" && target.read.path == "" {
+		valid = valid && bytes.Equal(s.last["hooks"], target.hook)
+	}
 	s.mu.Unlock()
 	e.mu.Lock()
 	current := e.sessions[id] == s
@@ -95,6 +100,7 @@ type sourceTarget struct {
 	env               harness.Env
 	run               *feedRun
 	read              mappedSource
+	hook              json.RawMessage
 }
 
 func (s *sess) sourceTargetLocked() (sourceTarget, bool) {
@@ -123,7 +129,7 @@ func (s *sess) sourceTargetLocked() (sourceTarget, bool) {
 		return target, false
 	}
 	run.sampling = true
-	return sourceTarget{agent: agent, feed: feed, conv: s.conv, generation: s.convGen, env: s.env, run: run, read: run.mapped}, true
+	return sourceTarget{agent: agent, feed: feed, conv: s.conv, generation: s.convGen, env: s.env, run: run, read: s.progressLocked(feed, run), hook: s.last["hooks"]}, true
 }
 
 func (t sourceTarget) sample(ctx context.Context) (source.End, error) {
@@ -134,7 +140,18 @@ func (t sourceTarget) sample(ctx context.Context) (source.End, error) {
 		if json.Unmarshal([]byte(t.run.rendered), &q) != nil || q.Params["sid"] == "" {
 			return source.End{}, source.ErrNoEnd
 		}
-		return source.CrushEnd(ctx, t.env, q.Path, q.Params["sid"], t.read.cursor.Native)
+		mapped := ""
+		if t.read.conv == q.Params["sid"] {
+			mapped = t.read.cursor.Native
+		}
+		return source.CrushEnd(ctx, t.env, q.Path, q.Params["sid"], mapped)
+	}
+	if t.agent == "claude" && t.read.path == "" {
+		path, id := t.announcedTranscript()
+		if path == "" || (t.conv != "" && t.conv != id) {
+			return source.End{}, source.ErrNoEnd
+		}
+		t.conv, t.read.path = id, path
 	}
 	if !conversationID.MatchString(t.conv) || t.conv == "." || t.conv == ".." {
 		return source.End{}, source.ErrNoEnd
@@ -158,7 +175,7 @@ func (t sourceTarget) sample(ctx context.Context) (source.End, error) {
 		return source.End{}, err
 	}
 	identity := fmt.Sprintf("%x", sha256.Sum256([]byte(t.agent+"/"+t.conv)))
-	mark := source.End{Identity: identity, Conversation: t.conv, Cursor: c}
+	mark := source.End{Identity: identity, Conversation: t.conv, Cursor: c, Empty: c.Native == ""}
 	if t.read.conv == t.conv {
 		mark.Read = t.read.cursor
 	}

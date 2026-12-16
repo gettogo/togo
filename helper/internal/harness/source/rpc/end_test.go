@@ -66,13 +66,23 @@ func TestThreadEnd(t *testing.T) {
 			turns = append(turns, json.RawMessage(`{"id":"`+after.ID+`","itemsView":"full","items":[`+string(item.Params.Item)+`]}`))
 		} else if step.Load() == 2 {
 			turns = append(turns, live.Params.Turn)
+		} else if step.Load() == 3 {
+			turns = []json.RawMessage{}
+		} else if step.Load() == 4 {
+			turns = nil
+		} else if step.Load() == 5 {
+			return nil, &Error{Code: -32601, Message: "list_turns is not supported yet"}
 		}
 		return map[string]any{"thread": map[string]any{"id": thread.ID, "turns": turns}}, nil
 	}
 	runner := NewRunner()
 	ep := "unix://" + sock
 	defer runner.Forget(ep)
-	for i, want := range []source.Cursor{before.cursor(), MappedTurn(lines[4], thread.ID)} {
+	var next struct{ ID string }
+	if err := json.Unmarshal(item.Params.Item, &next); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []source.Cursor{before.cursor(), {Native: after.ID, Item: next.ID}} {
 		step.Store(int32(i))
 		got, err := runner.ThreadEnd(t.Context(), ep, thread.ID)
 		if err != nil || got != want || got.Item == "" {
@@ -82,5 +92,23 @@ func TestThreadEnd(t *testing.T) {
 	step.Store(2)
 	if _, err := runner.ThreadEnd(t.Context(), ep, thread.ID); err == nil {
 		t.Fatal("notLoaded is not an empty turn")
+	}
+
+	// codex-cli 0.177.4: thread/read with includeTurns before the first
+	// prompt succeeds with an explicit empty array. null proves nothing.
+	step.Store(3)
+	if c, err := runner.ThreadEnd(t.Context(), ep, thread.ID); err != nil || c.Native != "" {
+		t.Fatalf("empty %+v %v", c, err)
+	}
+	step.Store(4)
+	if _, err := runner.ThreadEnd(t.Context(), ep, thread.ID); err == nil {
+		t.Fatal("null turns treated as empty")
+	}
+
+	// 0.167.0 before a first turn. Retrying without includeTurns
+	// returns [] even though the server could not provide its history.
+	step.Store(5)
+	if _, err := runner.ThreadEnd(t.Context(), ep, thread.ID); err == nil {
+		t.Fatal("refusal treated as empty")
 	}
 }

@@ -2,9 +2,12 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,8 +27,7 @@ func TestSourceEndRechecksAfterIO(t *testing.T) {
 	for _, tc := range []string{"lag", "move", "restart", "cancel"} {
 		t.Run(tc, func(t *testing.T) {
 			e, s := endSession(t, "opencode2", "events")
-			s.mappedLocked(harness.Record{Source: "events", Data: []byte(`{"type":"session.message","conversation":"main","data":{"id":"old"}}`)})
-			s.mappedLocked(harness.Record{Source: "events", Data: []byte(`{"type":"session.inbox.enqueued","data":{"sessionID":"child","inboxID":"child-msg"}}`)})
+			s.mappers = map[string]harness.Mapper{"": endMapper{}}
 			started := make(chan struct{})
 			release := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,5 +98,61 @@ func TestSourceEndUnavailable(t *testing.T) {
 	defer s.mu.Unlock()
 	if _, err := e.SourceEnd(ctx, s.id); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
+	}
+}
+
+type endMapper struct{ harness.Mapper }
+
+func (endMapper) SourceProgress() harness.SourceProgress {
+	return harness.SourceProgress{Conversation: "main", Native: "old"}
+}
+
+func TestSourceEndEmptyOpenCode(t *testing.T) {
+	for _, tt := range []struct{ agent, empty, unknown string }{
+		{"opencode", "[]", "null"},
+		{"opencode2", `{"data":[]}`, `{}`},
+	} {
+		t.Run(tt.agent, func(t *testing.T) {
+			e, s := endSession(t, tt.agent, "events")
+			for _, body := range []string{tt.empty, tt.unknown} {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+				s.env.Endpoint = server.URL
+				m, err := e.SourceEnd(t.Context(), s.id)
+				server.Close()
+				if body == tt.empty {
+					if err != nil || !m.Empty || m.Identity == "" || m.Conversation != "main" {
+						t.Fatalf("empty %+v %v", m, err)
+					}
+				} else if err == nil || m.Empty {
+					t.Fatalf("unknown %+v %v", m, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSourceEndFirstClaudePrompt(t *testing.T) {
+	e, s := endSession(t, "claude", "transcript")
+	s.conv = ""
+	dir := t.TempDir()
+	path := filepath.Join(dir, "main.jsonl")
+	s.env = harness.Env{SessionID: s.id, Cwd: dir}
+	rendered, _ := json.Marshal(spec.File{Path: path})
+	s.feeds["transcript"].rendered = string(rendered)
+	if _, err := e.SourceEnd(t.Context(), s.id); err == nil {
+		t.Fatal("unconfirmed file is not a mark")
+	}
+	raw, _ := json.Marshal(map[string]string{"session_id": "main", "transcript_path": path, "hook_event_name": "SessionStart"})
+	s.last = map[string]json.RawMessage{"hooks": raw}
+	m, err := e.SourceEnd(t.Context(), s.id)
+	if err != nil || m.Conversation != "main" || m.MissingAt.IsZero() || !m.Empty {
+		t.Fatalf("first %+v %v", m, err)
+	}
+	if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	next, err := e.SourceEnd(t.Context(), s.id)
+	if err != nil || next.Empty || next.FileKey != m.FileKey || next.Position != 3 {
+		t.Fatalf("new %+v %v", next, err)
 	}
 }

@@ -64,9 +64,6 @@ func (s *sess) restoreLocked(ctx context.Context, mapper string, rec harness.Rec
 			continue
 		}
 		s.followedLocked()
-		if rec.File == "" {
-			s.mappedLocked(one)
-		}
 		s.publishLocked(items, ops)
 		s.afterRecordLocked()
 	}
