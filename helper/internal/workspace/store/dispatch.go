@@ -209,6 +209,14 @@ func (tx *wtx) claimBlock(e effectRow) (reason string, final bool, err error) {
 	case availability != "online":
 		return "offline", false, nil
 	}
+	// Work waits while its action is not offered: the adapter may lose a
+	// capability after the command was accepted, and get it back.
+	action := map[string]string{kindPrompt: promptAction(e.Mode), kindAnswer: "answer", kindStop: "stop"}[e.Kind]
+	if action != "" {
+		if why, err := tx.notOffered(e.Conversation, action); err != nil || why != "" {
+			return why, false, err
+		}
+	}
 	switch e.Kind {
 	case kindPrompt:
 		hold, _, err := tx.promptHold(e.Conversation, e.Mode)

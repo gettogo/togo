@@ -91,3 +91,30 @@ func TestTheStoreOffersWhatTheAdapterCanDo(t *testing.T) {
 		t.Fatalf("an ended conversation offers %v", got)
 	}
 }
+
+// An agent that runs again as a new process starts a feed of its own:
+// carrying on the old process's feed would make the store take the new
+// process's entries for the old one's.
+func TestANewAgentProcessStartsItsOwnSource(t *testing.T) {
+	dir := t.TempDir()
+	batches := piBatches(t, "s1")
+	id := ConversationID(host, "s1", piHeader)
+	r := newRig(t, dir, Options{Page: 4})
+	r.session("s1", "pi", "/Users/user/proj", 10)
+	publish(r.term, batches)
+	r.flush()
+	r.close()
+
+	r = newRig(t, dir, Options{Page: 4})
+	defer r.close()
+	r.session("s1", "pi", "/Users/user/proj", 11)
+	for i := range batches {
+		batches[i].Restoring = true
+	}
+	publish(r.term, batches)
+	r.flush()
+	src, err := r.st.Sources(context.Background(), id)
+	if err != nil || len(src) != 2 || src[0].Generation == src[1].Generation || !src[1].Current {
+		t.Fatalf("sources after the agent ran again: %+v, %v", src, err)
+	}
+}
