@@ -8,6 +8,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -98,6 +99,8 @@ type Engine struct {
 	catalogs map[*sess]*terminalCatalog
 	// heldWhy is the last reason logged for a held queued prompt, by session.
 	heldWhy sync.Map
+	// observer watches what is published (observe.go); nil when none.
+	observer atomic.Pointer[observerBox]
 }
 
 var _ harness.Engine = (*Engine)(nil)

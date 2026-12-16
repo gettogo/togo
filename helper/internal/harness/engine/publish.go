@@ -19,6 +19,10 @@ const summaryEvery = time.Second
 // publishLocked prepares items (limits, redaction, anchors), stores them,
 // applies ops and notifies subscribers.
 func (s *sess) publishLocked(items []harness.Item, ops []harness.Op) {
+	// Only this batch is the agent's: notes published while it is handled
+	// are the engine's own.
+	mapped := s.fromAgent
+	s.fromAgent = false
 	var ready []harness.Item
 	now := s.e.cfg.Now()
 	mark := s.batchMark()
@@ -69,20 +73,26 @@ func (s *sess) publishLocked(items []harness.Item, ops []harness.Op) {
 		}
 		ready = append(ready, it)
 	}
+	var appended []harness.Item
 	if len(ready) > 0 {
-		stored := s.appendFormLocked(s.e.log.Append(s.id, ready))
+		appended = s.e.log.Append(s.id, ready)
+		stored := s.appendFormLocked(appended)
 		for _, chunk := range chunkItems(stored, batchBytes) {
 			s.notifyLocked(harness.Notification{Kind: harness.NoteItems, Items: chunk})
 		}
 	}
+	var status *harness.StatusBlock
 	for i := range ops {
 		if ops[i].Op == harness.OpStatus && ops[i].Status != nil {
 			st := *ops[i].Status
 			s.mergeStatusLocked(&st)
 			s.decorateStatusLocked(&st)
 			ops[i].Status = &st
+			status = &st
 		}
 	}
+	// Whole items, as the log keeps them, not the tails subscribers get.
+	s.observeLocked(appended, status, mapped)
 	if d := s.mission.apply(s.unshadowLocked(ops)); d != nil {
 		s.missionDeltaLocked(d)
 	}
@@ -173,8 +183,11 @@ func (s *sess) schedulePartialLocked(id string) {
 		}
 		delete(s.pending, id)
 		s.lastPart[id] = s.e.cfg.Now()
-		stored := s.appendFormLocked(s.e.log.Append(s.id, []harness.Item{it}))
+		appended := s.e.log.Append(s.id, []harness.Item{it})
+		stored := s.appendFormLocked(appended)
 		s.notifyLocked(harness.Notification{Kind: harness.NoteItems, Items: stored})
+		// A coalesced update of text the agent is still writing.
+		s.observeLocked(appended, nil, true)
 	})
 }
 
