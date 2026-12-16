@@ -3,7 +3,6 @@ package terminal
 import (
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -20,6 +19,10 @@ import (
 // textChoice is the choice that stands for a typed reply to a question
 // that takes text: the contract's way to say a choice accepts text.
 const textChoice = "text"
+
+// terminalChoice stands for an approval whose choices are not known: it
+// can only be answered in the terminal, and no answer is sent for it.
+const terminalChoice = "terminal"
 
 // runOf reads a turn of the main conversation as a run. Subagents' turns
 // are not the conversation's runs: a stop or an answer goes to the agent
@@ -110,9 +113,14 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		open.Question = "Approval"
 	}
 	if len(open.Choices) == 0 {
-		// Nothing to choose from: shown as a note, never left out, and
-		// never given a choice the agent did not offer.
-		return request{}, false
+		// Nothing to choose is known: still a request, never left out,
+		// with the one thing a person can do, which is to answer it in
+		// the terminal.
+		if !known && prior == nil && ap.Resolved != "" {
+			return request{}, false
+		}
+		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
+		r.unanswerable = "it can only be answered in the terminal"
 	}
 	r.updates = []store.RequestUpdate{open}
 	if ap.Resolved != "" {
@@ -219,19 +227,6 @@ func messageOf(it harness.Item, key, request string) store.SourceMessage {
 	c.Seq = 1
 	m.Item = &c
 	return m
-}
-
-// noteOf is an approval that has nothing to choose yet, as plain text, so
-// a person sees that the agent waits in the terminal.
-func noteOf(it harness.Item, key string, a wire.Approval, known bool) store.SourceMessage {
-	text := "The agent is waiting for an approval in the terminal."
-	if known && strings.TrimSpace(a.Title) != "" {
-		text = "The agent is waiting for an approval in the terminal: " + a.Title
-	}
-	if len(text) > harness.MaxItemText {
-		text = text[:harness.MaxItemText]
-	}
-	return store.SourceMessage{Key: key, Author: "agent", State: "complete", RunNative: it.TurnID, At: it.At, Body: text}
 }
 
 func messageState(it harness.Item) string {

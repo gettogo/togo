@@ -29,7 +29,8 @@ type Binding struct {
 	// ActiveRun is the native id of the run going on, "" when none;
 	// OpenRequests the native ids of the requests waiting for an answer,
 	// the same the store holds open. Unsure is set when the last read of
-	// what the session waits on failed: they stay open, unanswerable.
+	// what the session waits on failed: its questions stay open and
+	// cannot be answered until a read succeeds.
 	ActiveRun    string
 	OpenRequests []string
 	Unsure       bool
@@ -138,9 +139,12 @@ func (t *Terminal) bindingOf(c *conv) Binding {
 		b.Reason = s.incErr
 	}
 	if s != nil && s.unknown {
+		// Only questions: the approval store answers for approvals.
 		b.Unsure = true
 		for _, n := range b.OpenRequests {
-			b.Unanswerable[n] = unsure
+			if c.reqs[n].open.Action.Kind == "question" {
+				b.Unanswerable[n] = unsure
+			}
 		}
 	}
 	return b
@@ -207,8 +211,6 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 	switch {
 	case block != "":
 		out["answer"] = Action{Reason: block}
-	case b.Unsure:
-		out["answer"] = Action{Reason: unsure}
 	default:
 		okA, _ := has(harness.CapNeedsApprovals)
 		okQ, _ := has(harness.CapNeedsQuestions)

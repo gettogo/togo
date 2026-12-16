@@ -25,6 +25,9 @@ type conv struct {
 	// created: this process told the store of the conversation; dirty:
 	// what it knows of it changed since.
 	created, dirty bool
+	// unidentified: the store did not hold the conversation, so it was
+	// created under the generation of a process not identified yet.
+	unidentified bool
 
 	order   []string
 	pending map[string]store.SourceMessage
@@ -56,7 +59,10 @@ type runEntry struct {
 }
 
 type reqEntry struct {
-	open    store.RequestUpdate
+	open store.RequestUpdate
+	// alt is a second run the request may have been written on, for one
+	// read back from the store after a restart.
+	alt     string
 	updates []store.RequestUpdate
 	closed  bool
 	dirty   bool
@@ -115,11 +121,8 @@ func (c *conv) apply(p engine.Published, lookup approvalLookup, max int, logf fu
 			}
 			r, ok := approvalRequest(it, a, known, prior, c.cwd)
 			if !ok {
-				if it.Approval.Resolved == "" {
-					c.putMessage(noteOf(it, key, a, known), max, logf)
-				}
 				// A closed approval nothing is known of any more is left as
-				// the store has it, never made into a note.
+				// the store has it.
 				continue
 			}
 			run := c.setRequest(r, it, logf)

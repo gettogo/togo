@@ -155,18 +155,16 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Finish: func() {
 			finishing.Store(true)
 			mu.Lock()
-			f := finish
+			f, term, c := finish, terminals, built
 			mu.Unlock()
-			if f != nil {
-				f(hurry)
-			}
-			// What the watcher has not written yet is read again from the
-			// agents' records by the next daemon.
-			mu.Lock()
-			term, c := terminals, built
-			mu.Unlock()
+			// The watcher stops first: what stopping the services closes is
+			// not the agents' word. What it has not written yet is read again
+			// from the agents' records by the next daemon.
 			if term != nil {
 				c.StopWatchingTerminals(term)
+			}
+			if f != nil {
+				f(hurry)
 			}
 			// No stream is served any more and the daemon lock is still
 			// held, so the next daemon finds the store closed.

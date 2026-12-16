@@ -25,8 +25,12 @@ type approvalRun struct {
 	er  *enginetest.Rig
 	w   *rig
 	cur atomic.Pointer[enginetest.Rig]
-	// failing makes every read of what the session waits on fail.
+	// failing makes every read of what the session waits on fail; pid is
+	// the agent's process, kept across a helper restart.
 	failing atomic.Bool
+	pid     int
+	// grace is the Terminal's CloseGrace; zero keeps its default.
+	grace time.Duration
 }
 
 // screenAgent starts a terminal agent whose approvals the helper notices
@@ -52,7 +56,7 @@ func screenAgent(t *testing.T, ttl time.Duration) *approvalRun {
 
 // watch starts a Terminal over the store, as a helper process does.
 func (a *approvalRun) watch() {
-	a.w = newRig(a.t, a.dir, Options{Approval: func(session, id string) (wire.Approval, bool) {
+	a.w = newRig(a.t, a.dir, Options{CloseGrace: a.grace, Approval: func(session, id string) (wire.Approval, bool) {
 		if r := a.cur.Load(); r != nil {
 			for _, p := range r.Approvals.Pending(session) {
 				if p.RequestID == id {
@@ -61,6 +65,16 @@ func (a *approvalRun) watch() {
 			}
 		}
 		return wire.Approval{}, false
+	}, Sessions: func(context.Context) ([]string, error) {
+		if r := a.cur.Load(); r != nil {
+			return []string{r.ID}, nil
+		}
+		return nil, nil
+	}, Pending: func(session string) ([]wire.Approval, bool) {
+		if r := a.cur.Load(); r != nil && !a.failing.Load() {
+			return r.Approvals.Pending(session), true
+		}
+		return nil, false
 	}, Waiting: func(session string) (engine.Waiting, bool) {
 		if r := a.cur.Load(); r != nil && !a.failing.Load() {
 			return r.Engine.Waiting(session)
@@ -72,9 +86,14 @@ func (a *approvalRun) watch() {
 // restart restarts the helper: the engine and the Terminal both stop and
 // start again over the same files and store.
 func (a *approvalRun) restart() {
-	a.er.Stop()
+	// As the daemon stops: the watcher first, so what stopping closes is
+	// not taken for the agent's word.
 	a.w.close()
+	a.er.Stop()
 	a.watch()
+	if a.pid > 0 {
+		a.w.session(a.er.ID, "terminal", "/p", a.pid)
+	}
 	a.er.Opt.Observer, a.er.Opt.OnEvent = a.w.term, a.w.term.Observe
 	a.er.Start()
 }

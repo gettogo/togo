@@ -93,7 +93,7 @@ func TestTurnEndKeepsBindingAndStoreTogether(t *testing.T) {
 			l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true})
 		}
 		pub(ended)
-		time.Sleep(closeGrace + 100*time.Millisecond)
+		time.Sleep(time.Second + 100*time.Millisecond)
 		r.flush()
 		b, _ := r.term.Bind(context.Background(), ConversationID(host, "s1", "c"))
 		open := openIn(read(t, r.st))
@@ -144,7 +144,7 @@ func TestQuestionBeforeTheConversationIsNamed(t *testing.T) {
 		Status: &harness.StatusBlock{Mode: "m"}})
 	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Generation: 1, Requests: []engine.WaitingRequest{{ID: "q1", Item: q}}})
 	r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Generation: 1, Mapped: true, Items: []harness.Item{q}})
-	time.Sleep(closeGrace + 100*time.Millisecond)
+	time.Sleep(time.Second + 100*time.Millisecond)
 	r.flush()
 	st := read(t, r.st)
 	open := openIn(st)
@@ -166,7 +166,7 @@ func TestUnknownIsNotNone(t *testing.T) {
 	r.flush()
 	l.set(false, engine.Waiting{})
 	r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "codex", Cwd: "/p", Status: "running", Managed: true})
-	time.Sleep(closeGrace + 100*time.Millisecond)
+	time.Sleep(time.Second + 100*time.Millisecond)
 	r.flush()
 	b, _ := r.term.Bind(context.Background(), ConversationID(host, "s1", "c"))
 	if len(openIn(read(t, r.st))) != 1 || !b.Unsure || b.Actions["answer"].Available || !strings.Contains(b.Unanswerable["q1"], "cannot be read") {

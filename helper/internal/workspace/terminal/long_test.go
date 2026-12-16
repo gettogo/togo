@@ -30,11 +30,14 @@ func (g *gatedStore) RecordReading(ctx context.Context, r store.Reading) error {
 			return ctx.Err()
 		}
 	}
-	g.mu.Lock()
-	g.readings = append(g.readings, store.Reading{ConversationID: r.ConversationID, Messages: make([]store.SourceMessage, len(r.Messages)),
-		Requests: r.Requests})
-	g.mu.Unlock()
-	return g.Store.RecordReading(ctx, r)
+	err := g.Store.RecordReading(ctx, r)
+	if err == nil {
+		g.mu.Lock()
+		g.readings = append(g.readings, store.Reading{ConversationID: r.ConversationID, Messages: make([]store.SourceMessage, len(r.Messages)),
+			Requests: r.Requests})
+		g.mu.Unlock()
+	}
+	return err
 }
 
 // A history of 20,000 entries goes in short readings, while the engine's

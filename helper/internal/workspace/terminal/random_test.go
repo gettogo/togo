@@ -81,8 +81,8 @@ func TestRecordFollowsWhatTheSessionWaitsOn(t *testing.T) {
 				a.w.close()
 			}()
 			failing := &a.failing
-			pid := 100
-			a.w.session(a.er.ID, "terminal", "/p", pid)
+			a.pid = 100
+			a.w.session(a.er.ID, "terminal", "/p", a.pid)
 			hub := func(status string) {
 				a.w.term.SessionChanged(session.Session{ID: a.er.ID, Name: a.er.ID, Agent: "terminal", Cwd: "/p", Status: status, Managed: true})
 			}
@@ -124,19 +124,18 @@ func TestRecordFollowsWhatTheSessionWaitsOn(t *testing.T) {
 					a.er.Exit()
 					hub("ended")
 					a.agrees(name + " (exit)")
-					pid++
-					a.w.session(a.er.ID, "terminal", "/p", pid)
+					a.pid++
+					a.w.session(a.er.ID, "terminal", "/p", a.pid)
 					a.er.Relaunch()
 					hub("running")
 				case 6:
 					name = "helper restarted"
 					a.restart()
-					a.w.session(a.er.ID, "terminal", "/p", pid)
 				case 7:
 					name = "a read fails"
 					failing.Store(true)
 					hub("running")
-					time.Sleep(closeGrace + 200*time.Millisecond)
+					time.Sleep(time.Second + 200*time.Millisecond)
 					// What the session still waits on stays open in the
 					// record however long the reads fail; only the agent's
 					// own closures (an ask that timed out) may close one.

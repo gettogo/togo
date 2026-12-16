@@ -27,8 +27,9 @@ type sessionState struct {
 	// dirty: something may have changed what the session waits on;
 	// unknown: the last read could not tell.
 	dirty, unknown bool
-	// restoring: the engine was reading the session's past again.
-	restoring bool
+	// restoring: the engine was reading the session's past again;
+	// recovered: the requests the last helper left open were read back.
+	restoring, recovered bool
 	// unnamed holds what was published before the agent named its
 	// conversation: it belongs to the first one it names.
 	unnamed      []engine.Published
@@ -54,14 +55,37 @@ func (t *Terminal) run(ctx context.Context) {
 		case <-tick.C:
 			// A safety net: what every session waits on is read again,
 			// whether or not an event said it changed.
-			for _, s := range t.sessions {
-				s.dirty = true
-			}
+			t.listed = false
+		}
+		if !t.listed {
+			t.listSessions(ctx)
 		}
 		t.wait = 0
 		if wait := t.step(ctx); wait > 0 {
 			retry.Reset(wait)
 		}
+	}
+}
+
+// listSessions marks every session to be read again, the ones Togo
+// manages now included. Worker only.
+func (t *Terminal) listSessions(ctx context.Context) {
+	t.mu.Lock()
+	attached := t.st != nil
+	t.mu.Unlock()
+	if !attached {
+		return
+	}
+	t.listed = true
+	if t.opt.Sessions != nil {
+		if ids, err := t.opt.Sessions(ctx); err == nil {
+			for _, id := range ids {
+				t.sessionFor(id)
+			}
+		}
+	}
+	for _, s := range t.sessions {
+		s.dirty = true
 	}
 }
 
@@ -151,7 +175,11 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 		}
 	case ev.approvals:
 		// The approval store opened, renewed or closed something; a close
-		// may not name its session.
+		// may not name its session. A session never seen before is one the
+		// engine may not serve: its approvals count all the same.
+		if ev.approvalSession != "" {
+			t.sessionFor(ev.approvalSession)
+		}
 		for _, s := range t.sessions {
 			if ev.approvalSession == "" || ev.approvalSession == s.id {
 				s.dirty = true
@@ -379,6 +407,11 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 	if u.Agent == "" {
 		u.Agent = "terminal"
 	}
+	if !c.inc.Known() && !c.unidentified {
+		// A process not identified yet is not a new generation: the stored
+		// one stays, and nothing of it is ended for a lookup that failed.
+		u.Generation = ""
+	}
 	r, commit := c.reading(t.opt.Page, u)
 	err := st.RecordReading(ctx, r)
 	switch {
@@ -392,6 +425,11 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		t.restarts++
 		c.feed, c.pos, c.replaces = t.feed+"."+strconv.Itoa(t.restarts), 0, ""
 		t.opt.Logf("terminal: %s: the store's reading position differs; reading again under a new source", c.session)
+		return nil
+	case errors.Is(err, store.ErrInvalid) && r.Conversation != nil && u.Generation == "":
+		// A conversation the store does not hold yet needs a generation:
+		// it starts under the unidentified one.
+		c.unidentified = true
 		return nil
 	case errors.Is(err, store.ErrInvalid):
 		// A fault of this package: logged and skipped, never retried for ever.

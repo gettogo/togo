@@ -41,9 +41,17 @@ type Options struct {
 	Incarnation func(ctx context.Context, session string) (Incarnation, error)
 	// Approval is what the approval store holds for a request.
 	Approval func(session, requestID string) (wire.Approval, bool)
+	// Pending is what the approval store holds open for a session: the
+	// truth about approvals, which the engine's items only add detail to;
+	// false when it cannot be read.
+	Pending func(session string) ([]wire.Approval, bool)
 	// Waiting is what a session waits on a person for now, as the engine
 	// and the approval store know it; false when that cannot be told.
 	Waiting func(session string) (engine.Waiting, bool)
+	// Sessions lists the sessions Togo manages now, so what each waits on
+	// is read at the start and on every tick, also for one that published
+	// nothing yet.
+	Sessions func(ctx context.Context) ([]string, error)
 	// Tick is how often every session's waiting set is read again
 	// without an event asking for it.
 	Tick time.Duration
@@ -58,6 +66,9 @@ type Options struct {
 	Unnamed time.Duration
 	// Retry is the wait after the store could not be written.
 	Retry time.Duration
+	// CloseGrace is how long a request the session no longer waits on
+	// stays open in the record for the item that says how it ended.
+	CloseGrace time.Duration
 }
 
 // Terminal feeds the store from the engine.
@@ -83,8 +94,10 @@ type Terminal struct {
 	// counts the sources begun again after a lost answer.
 	turns    uint64
 	restarts int
-	// wait is when the worker should look again without being woken.
-	wait time.Duration
+	// wait is when the worker should look again without being woken;
+	// listed, whether every session was marked since the last tick.
+	wait   time.Duration
+	listed bool
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -121,6 +134,9 @@ func New(opt Options) *Terminal {
 	if opt.Retry <= 0 {
 		opt.Retry = 2 * time.Second
 	}
+	if opt.CloseGrace <= 0 {
+		opt.CloseGrace = time.Second
+	}
 	if opt.Tick <= 0 {
 		opt.Tick = 30 * time.Second
 	}
@@ -152,6 +168,10 @@ func (t *Terminal) Published(p engine.Published) {
 			}
 		}
 		p.Items, p.Status = kept, nil
+	case p.Notice:
+		// The engine's note that a dialog only the terminal can answer is
+		// up: a person waits on it. It is published once, when it shows,
+		// so a restart does not show it twice.
 	case !p.Mapped:
 		p.Items = nil
 	}
