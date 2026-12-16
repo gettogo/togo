@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
 	"slices"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
 // piApprovals is a Pi session under the real engine and approval store,
@@ -144,4 +146,68 @@ func TestShortSequencesKeepTheRecordInLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Found by the short sequences: after the agent was relaunched in place,
+// two approvals asked in its last turn share the run the first one was
+// given. The first is answered while what the session waits on cannot be
+// read, so its closure is written alone: the run must not end under the
+// second, or the store cancels its card and opens it again under another
+// id, and a phone answers a card that no longer exists.
+func TestAnsweringOneApprovalKeepsTheOtherOnItsRun(t *testing.T) {
+	a, _ := piApprovals(t)
+	var asking sync.WaitGroup
+	defer func() {
+		a.failing.Store(false)
+		for _, p := range a.er.Pending() {
+			a.er.Answer(p.RequestID, wire.DecisionDeny)
+		}
+		asking.Wait()
+		a.w.close()
+	}()
+	hub := func() {
+		a.w.term.SessionChanged(session.Session{ID: a.er.ID, Name: a.er.ID, Agent: "pi", Status: "running", Managed: true})
+	}
+	ask := func(title string) {
+		id := a.er.ID
+		p := wire.AskParams{SessionID: &id, Title: title, Options: []string{"Yes", "No"}, TimeoutSec: 30}
+		asking.Add(1)
+		go func() {
+			defer asking.Done()
+			a.er.Call(wire.MethodLocalAsk, p)
+		}()
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if slices.ContainsFunc(a.er.Pending(), func(x wire.Approval) bool { return x.Title == title }) {
+				break
+			}
+		}
+		a.agrees("asked " + title)
+	}
+	a.pid++
+	a.w.session(a.er.ID, "pi", "", a.pid)
+	hub()
+	a.agrees("relaunch in place")
+	ask("Allow 1")
+	ask("Allow 2")
+	a.failing.Store(true)
+	for _, p := range a.er.Pending() {
+		if p.Title == "Allow 1" {
+			a.er.Answer(p.RequestID, wire.DecisionApprove)
+		}
+	}
+	// The answer reaches the record from the agent's own records while
+	// the reads still fail.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if !slices.ContainsFunc(slices.Collect(maps.Values(a.requests())), func(q *workspace.Request) bool {
+			return q.Question == "Allow 1" && q.State == "open"
+		}) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the answer to Allow 1 never reached the record")
+		}
+	}
+	a.failing.Store(false)
+	hub()
+	a.agrees("Allow 1 answered by phone while the reads failed")
 }

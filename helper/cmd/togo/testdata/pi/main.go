@@ -48,13 +48,16 @@ func main() {
 		}
 	}()
 	seq := 0
-	entry := func(role, text, reason string) {
+	openTranscript := func() {
 		if enc == nil {
 			f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			must(err)
 			enc = json.NewEncoder(f)
 			must(enc.Encode(map[string]any{"type": "session", "version": 3, "id": "private-pi", "timestamp": stamp(), "cwd": cwd}))
 		}
+	}
+	entry := func(role, text, reason string) {
+		openTranscript()
 		seq++
 		var parent any
 		if seq > 1 {
@@ -68,14 +71,42 @@ func main() {
 		}
 		must(enc.Encode(map[string]any{"type": "message", "id": fmt.Sprint(seq), "parentId": parent, "timestamp": stamp(), "message": msg}))
 	}
-	// Real Pi does not create a new session file until its first turn.
+	// A .pi-test file in the folder sets what a test needs: "quiet" starts
+	// with no prompt at all, "fill=N" first writes about N bytes of past
+	// turns, and "ask" shows a question on the screen and waits there.
+	mode, _ := os.ReadFile(".pi-test")
+	// A fresh Pi has no transcript, even a header, until its first turn.
 	if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) {
-		entry("user", "desk", "")
-		entry("assistant", "ready", "stop")
+		openTranscript()
+		var fill int
+		for _, word := range strings.Fields(string(mode)) {
+			if n, ok := strings.CutPrefix(word, "fill="); ok {
+				fmt.Sscan(n, &fill)
+			}
+		}
+		for {
+			st, err := f.Stat()
+			must(err)
+			if st.Size() >= int64(fill) {
+				break
+			}
+			entry("user", fmt.Sprint("earlier question ", seq), "")
+			entry("assistant", strings.Repeat("an earlier answer ", 60), "stop")
+		}
+		if !strings.Contains(string(mode), "quiet") {
+			entry("user", "desk", "")
+			entry("assistant", "ready", "stop")
+		}
 	}
 	cmd := exec.Command("stty", "raw", "-echo")
 	cmd.Stdin = os.Stdin
 	must(cmd.Run())
+	if strings.Contains(string(mode), "ask") {
+		fmt.Print("\033[2J\033[H$ ./deploy.sh staging\r\nBuilding release bundle... done\r\nUploading 14 files to staging\r\nOverwrite existing release v2.3.1? [y/n]")
+		for {
+			time.Sleep(time.Hour)
+		}
+	}
 	screen("")
 	in := bufio.NewReader(os.Stdin)
 	var pending string

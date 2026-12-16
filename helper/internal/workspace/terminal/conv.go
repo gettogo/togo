@@ -60,9 +60,11 @@ type conv struct {
 type runEntry struct {
 	u     store.RunUpdate
 	dirty bool
-	// forRequest: made up to carry a request that came without a run; it
-	// ends when the request closes.
-	forRequest string
+	// madeUp: made up to carry requests whose run the store would not
+	// know otherwise. Several may share it, as approvals asked in a turn
+	// this process never saw do: it ends when the last of them closes, as
+	// the store cancels whatever is still open on a run that ended.
+	madeUp bool
 	// held is an end reported while a request open on the run was still
 	// waited on; it is written once no request is open on it.
 	held *store.RunUpdate
@@ -167,7 +169,7 @@ func (c *conv) setRun(u store.RunUpdate) {
 		e = &runEntry{}
 		c.runs[u.Native] = e
 	}
-	if !u.EndedAt.IsZero() && c.openOn(u.Native) {
+	if !u.EndedAt.IsZero() && c.openOn(u.Native, "") {
 		// A request open on the run is still waited on: the run is not
 		// over for the person, whatever a reread of the agent's past says
 		// for a moment. Its end waits until no request is open on it.
@@ -179,16 +181,16 @@ func (c *conv) setRun(u store.RunUpdate) {
 		}
 		return
 	}
-	e.u, e.dirty, e.forRequest, e.held = u, true, "", nil
+	e.u, e.dirty, e.madeUp, e.held = u, true, false, nil
 	if !u.EndedAt.IsZero() {
 		c.runEnded(u.Native)
 	}
 }
 
-// openOn reports whether a request is open on the run.
-func (c *conv) openOn(run string) bool {
-	for _, e := range c.reqs {
-		if !e.closed && e.open.RunNative == run {
+// openOn reports whether a request other than except is open on the run.
+func (c *conv) openOn(run, except string) bool {
+	for native, e := range c.reqs {
+		if native != except && !e.closed && e.open.RunNative == run {
 			return true
 		}
 	}
@@ -221,8 +223,8 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 		if closed {
 			u.Phase, u.EndedAt = "unknown", u.StartedAt
 		}
-		c.runs[run] = &runEntry{u: u, dirty: true, forRequest: native}
-	} else if closed && e.forRequest == native && e.u.EndedAt.IsZero() {
+		c.runs[run] = &runEntry{u: u, dirty: true, madeUp: true}
+	} else if closed && e.madeUp && e.u.EndedAt.IsZero() && !c.openOn(run, native) {
 		e.u.Phase, e.u.EndedAt, e.dirty = "completed", it.At, true
 		if e.u.EndedAt.IsZero() {
 			e.u.EndedAt = e.u.StartedAt
