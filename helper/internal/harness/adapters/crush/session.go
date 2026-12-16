@@ -17,7 +17,8 @@ import (
 // while it streams (its parts grow, updated_at moves) and marks it with a
 // finish part when done; the same item ids are sent again as it grows.
 type db struct {
-	env harness.Env
+	progress harness.SourceProgress
+	env      harness.Env
 
 	mu       sync.Mutex
 	state    map[string]string
@@ -135,6 +136,7 @@ func (m *db) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		if json.Unmarshal(rec.Data, &r) != nil || r.ID == "" || r.Session != m.state["harness_session"] || m.done[r.ID] {
 			return nil, nil
 		}
+		m.progress = harness.SourceProgress{Conversation: r.Session, Native: r.ID}
 		m.shown = true
 		return m.message(r), nil
 	}

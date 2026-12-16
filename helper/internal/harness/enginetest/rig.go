@@ -76,6 +76,8 @@ type Options struct {
 	// HoldHistory holds the answer of an API agent's messages route from
 	// the start (APIServer.HoldHistory).
 	HoldHistory bool
+	// BeforeRelaunch runs with the writer held, before replacing the agent.
+	BeforeRelaunch func()
 	// LaunchDelay is how long a relaunched API agent takes to listen on
 	// the port the engine gave it: the endpoint is published, the session's
 	// history read and stream dial, and only then does the server start.

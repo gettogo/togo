@@ -18,8 +18,9 @@ const partialEvery = 250 * time.Millisecond
 // the main thread (the TUI's) and subagent threads, whose items go into the
 // subagent's own conversation.
 type AppServer struct {
-	env harness.Env
-	cwd string // the main thread's folder, for relative file paths
+	progress harness.SourceProgress
+	env      harness.Env
+	cwd      string // the main thread's folder, for relative file paths
 
 	mu    sync.Mutex
 	state map[string]string
@@ -88,18 +89,6 @@ func NewAppServer(env harness.Env) *AppServer {
 }
 
 func (a *AppServer) Name() string { return MapperAppServer }
-
-// State reports model, effort, mode (the approval policy),
-// harness_session (the main thread id), turn, working and idle.
-func (a *AppServer) State() map[string]string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make(map[string]string, len(a.state))
-	for k, v := range a.state {
-		out[k] = v
-	}
-	return out
-}
 
 // Map turns one feed record into items and mission ops.
 func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
@@ -261,6 +250,7 @@ func (a *AppServer) resumed(params json.RawMessage, at time.Time) ([]harness.Ite
 
 // history replays one finished or running turn from a resume result.
 func (a *AppServer) history(thread string, t turnPayload, at time.Time) ([]harness.Item, []harness.Op) {
+	a.progressTurn(thread, t)
 	started := orNow(secs(t.StartedAt), at)
 	var ended *time.Time
 	if e := secs(t.CompletedAt); !e.IsZero() {
@@ -388,6 +378,7 @@ func (a *AppServer) turnStarted(params json.RawMessage, at time.Time) ([]harness
 		return nil, nil
 	}
 	if p.ThreadID == a.main {
+		a.progressTurn(p.ThreadID, p.Turn)
 		a.state["turn"] = p.Turn.ID
 		a.state["working"], a.state["idle"] = "true", "false"
 	}
@@ -457,6 +448,9 @@ func (a *AppServer) itemEvent(params json.RawMessage, at time.Time, final bool) 
 		return nil, nil
 	}
 	id := p.Item.ID
+	if p.ThreadID == a.main {
+		a.progress = harness.SourceProgress{Conversation: a.main, Native: p.TurnID, Item: id}
+	}
 	started := a.started[id]
 	if !final {
 		started = orNow(ms(p.StartedAtMs), orNow(ms(p.Item.StartedAtMs), at))

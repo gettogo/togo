@@ -129,6 +129,14 @@ func (c *convCarry) put(id, conv string) {
 	c.m[id] = conv
 }
 
+// peek leaves the name for the first record, which decides whether the
+// conversation moved.
+func (c *convCarry) peek(id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m[id]
+}
+
 func (c *convCarry) take(id string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()

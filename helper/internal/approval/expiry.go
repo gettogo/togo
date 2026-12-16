@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -77,6 +78,10 @@ func (s *Store) expire(requestID string, gen uint64) {
 // timer and an answer can renew one lifetime at once: the second to finish
 // finds it renewed and does nothing more.
 func (s *Store) extend(requestID string) bool {
+	return s.extendWith(context.Background(), requestID)
+}
+
+func (s *Store) extendWith(ctx context.Context, requestID string) bool {
 	s.mu.Lock()
 	e, ok := s.entries[requestID]
 	if !ok {
@@ -102,10 +107,14 @@ func (s *Store) extend(requestID string) bool {
 	sessionID, fingerprint, hook, agent := *e.a.SessionID, e.fingerprint, e.hookSubject, e.a.Agent
 	s.mu.Unlock()
 
-	mu := s.lockFor(sessionID)
-	mu.Lock()
-	defer mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Renewal has its own lifetime. Keep the lease, not a caller's
+	// cancellation: a disconnect does not expire an open question.
+	held, release, err := panelock.Acquire(context.WithoutCancel(ctx), sessionID)
+	if err != nil {
+		return false
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(held, 5*time.Second)
 	defer cancel()
 	screen, err := s.cfg.Tmux.CapturePane(ctx, target(sessionID))
 	if err != nil {
