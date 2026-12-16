@@ -21,11 +21,13 @@ import (
 // the actions to those the workspace actually serves. Exercise each one
 // through Command, with a real engine for the agents that accept input.
 func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
-	for _, adapter := range []string{"pi", "opencode2"} {
+	for _, adapter := range []string{"pi", "opencode2", "claude"} {
 		t.Run(adapter, func(t *testing.T) {
 			var r *rig
 			if adapter == "pi" {
 				r = newRig(t, false, nil)
+			} else if adapter == "claude" {
+				r = claudeRig(t, false)
 			} else {
 				r = openCodeRig(t, new(cut))
 			}
@@ -59,7 +61,7 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 				unsupported := map[string]string{}
 				if adapter == "pi" {
 					for _, a := range agents.Registry {
-						if a.ID != "pi" {
+						if a.ID != "pi" && a.ID != "claude" {
 							// The registry calls OpenCode 1 "opencode".
 							unsupported[publish(a.ID, a.ID, active)] = a.ID
 						}

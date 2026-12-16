@@ -96,7 +96,9 @@ func main() {
 	// turns, "ask" shows a question on the screen and waits there,
 	// "holdpaste" logs a paste but never shows the input line as taken,
 	// and "holdrecord" clears the line on Enter yet writes the user record
-	// only after the test releases it. Every paste and every Enter is
+	// only after the test releases it; with "movedon" the release instead
+	// carries the desk on with a different question and its answer, so the
+	// held text never joins the record. Every paste and every Enter is
 	// appended to .pi-events beside .pi-test as "paste <hash>" or
 	// "enter <hash>", the hash the first 12 hex of the text's sha256:
 	// tests count those lines to see how often a prompt really reached the
@@ -117,6 +119,7 @@ func main() {
 	}
 	holdPaste := strings.Contains(string(mode), "holdpaste")
 	holdRecord := strings.Contains(string(mode), "holdrecord")
+	movedOn := strings.Contains(string(mode), "movedon")
 	released := func(name string) bool { _, err := os.Stat(filepath.Join(cwd, name)); return err == nil }
 	// A resumed desk continues the file: message IDs and parent IDs follow
 	// the last entry, and the file keeps its one header.
@@ -272,6 +275,15 @@ func main() {
 				// test releases it.
 				for !released(".pi-record") {
 					time.Sleep(50 * time.Millisecond)
+				}
+				if movedOn {
+					// The person moved on while the prompt's turn
+					// never opened: the desk takes a new question and
+					// answers it, and the held text never joins the
+					// transcript.
+					entry("user", "moved on without it", "")
+					entry("assistant", "answering the new question", "stop")
+					continue
 				}
 			}
 			entry("user", held, "")

@@ -110,6 +110,8 @@ func TestOpenCodeProof(t *testing.T) {
 					t.Fatal(rec.State, err)
 				}
 				r.waitStatus(t, "one", "uncertain")
+				save("Step 1: desk")
+				r.waitStatus(t, "one", "applied")
 			case "later", "old same text":
 				if err != nil || rec.Reason != store.AwaitingAgent {
 					t.Fatal(rec.State, rec.Reason, err)

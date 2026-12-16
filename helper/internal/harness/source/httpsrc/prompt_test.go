@@ -27,6 +27,7 @@ func TestOpenCodeIntake(t *testing.T) {
 	const old = "msg_000000000102a1b2c3d4e5f601"
 	const id = "msg_000000000103a1b2c3d4e5f601"
 	const one = `{"id":"new","type":"user","text":"yes","time":{"created":1001}}`
+	const other = `{"id":"other","type":"user","text":"no","time":{"created":1002}}`
 	const first = `{"data":[` + one + `]}`
 	const older = `{"data":[{"id":"cut","type":"idle"}]}`
 	end := func(cursor string) source.End {
@@ -47,6 +48,7 @@ func TestOpenCodeIntake(t *testing.T) {
 		{"missing history", `{}`, "", "yes", launch, "", source.ErrNoEnd},
 		{"empty", `{"data":[]}`, "", "yes", launch, "", source.ErrPromptPending},
 		{"fresh", first, "", "yes", launch, "new", nil},
+		{"neighbors across pages", `{"data":[` + other + "," + one + `],"cursor":{"next":"a+b"}}`, `{"data":[` + strings.Replace(other, "other", "another", 1) + `,{"id":"cut","type":"idle"}]}`, "yes", end("cut"), "new", nil},
 		{"old first", strings.Replace(first, "1001", "999", 1), "", "yes", launch, "", source.ErrNoEnd},
 		{"twice", `{"data":[` + one + "," + strings.Replace(one, "new", "other", 1) + `]}`, "", "yes", launch, "", source.ErrNoEnd},
 		{"same id", `{"data":[` + one + "," + one + `]}`, "", "yes", launch, "", source.ErrNoEnd},

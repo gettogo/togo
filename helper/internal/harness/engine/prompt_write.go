@@ -35,6 +35,10 @@ func (t *PromptTarget) ready(ctx context.Context, p PromptProcess) bool {
 		_, ok := s.openCodeSource(ctx, p)
 		return ok
 	}
+	if s.claudeCode() {
+		_, _, ok := s.claudeSource(ctx, p)
+		return ok
+	}
 	v, err := s.piSource()
 	return err == nil && v.conv == p.Native && p.live(ctx, v.env)
 }
@@ -103,7 +107,12 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	if !t.ready(ctx, p) || !s.promptLine(ctx, "") {
 		return out, harness.ErrBusy
 	}
-	if !terminal && s.openCode2() {
+	if !terminal && s.claudeCode() {
+		out.Anchor, err = s.claudeAnchor(ctx, p)
+		if err != nil {
+			return out, err
+		}
+	} else if !terminal && s.openCode2() {
 		out.Anchor, err = s.openCodeAnchor(ctx, p)
 		if err != nil {
 			return out, err
@@ -151,7 +160,7 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	}
 	// A failed Type does not prove who put matching text on screen.
 	defer func() {
-		if !out.Attempted && !s.openCode2() {
+		if !out.Attempted && s.ad.Adapter.Adapter == "pi" {
 			t.undoPaste(ctx, p, text)
 		}
 	}()

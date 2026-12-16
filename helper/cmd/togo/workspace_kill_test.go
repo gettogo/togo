@@ -259,7 +259,13 @@ func TestKillAfterEnterBeforeProofEndsAppliedOrUncertain(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			home := piHome(t)
-			if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".pi-test"), []byte("holdrecord"), 0600); err != nil {
+			mode := "holdrecord"
+			if !release {
+				// The cut desk moves on with its own next question
+				// once the released turn never opened.
+				mode = "holdrecord movedon"
+			}
+			if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".pi-test"), []byte(mode), 0600); err != nil {
 				t.Fatal(err)
 			}
 			runWorkspaceDaemon(t, home, true)
@@ -292,9 +298,40 @@ func TestKillAfterEnterBeforeProofEndsAppliedOrUncertain(t *testing.T) {
 				settleKill(t, t0, 3*time.Second)
 			} else {
 				// The cut turn may still be replayed by the new
-				// daemon: a late paste is the danger here.
-				waitPiReceipt(w2, "k3", "uncertain")
-				checkPiFile(t, []string{"desk"})
+				// daemon: a late paste is the danger here. Whether
+				// the kill beat the reason or not is decided by what
+				// the receipt says after the restart, not guessed.
+				cut := readPiReceipt(t, w2, "k3")
+				switch cut.State {
+				case "uncertain":
+					// The kill landed first: the claim's outcome was
+					// never decided.
+					if cut.Reason == "" {
+						t.Fatalf("the cut receipt is uncertain with no reason: %+v", cut)
+					}
+					checkPiFile(t, []string{"desk"})
+					t.Logf("cut round reached the uncertain side")
+				case "accepted":
+					// The reason landed first: the desk wrote nothing,
+					// so the claim waits for the desk to speak. It
+					// moves on with another question and its answer,
+					// which cannot be ours, and the claim ends
+					// uncertain without a second send.
+					if cut.Reason != store.AwaitingAgent {
+						t.Fatalf("the accepted cut carries %q, want %s", cut.Reason, store.AwaitingAgent)
+					}
+					touchPiRelease(t, ".pi-record")
+					waitPiReceipt(w2, "k3", "uncertain")
+					moved := readPiReceipt(t, w2, "k3")
+					if moved.Reason == "" {
+						t.Fatalf("the abandoned cut carries no reason: %+v", moved)
+					}
+					checkPiFile(t, []string{"desk", "moved on without it"})
+					t.Logf("cut round reached the accepted side, resolved by the moved-on turn")
+				default:
+					t.Fatalf("the cut receipt is %s (%s), want uncertain, or accepted with %s",
+						cut.State, cut.Reason, store.AwaitingAgent)
+				}
 				settleKill(t, t0, 30*time.Second)
 			}
 			if n := countPiKeystroke(t, "paste", h); n != 1 {
