@@ -168,15 +168,6 @@ func TestServiceRefusesUnsupportedWork(t *testing.T) {
 	}
 }
 
-func (s *Service) lookup(id string) *Lane {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if x := s.lanes[id]; x != nil && !s.stopped {
-		return x.lane
-	}
-	return nil
-}
-
 func TestServiceResolvesUncertainPrompt(t *testing.T) {
 	for _, decision := range []string{"arrived", "send_again"} {
 		t.Run(decision, func(t *testing.T) {

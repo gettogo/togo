@@ -33,12 +33,40 @@ func (l *Lane) editorBlock(ctx context.Context) string {
 	}
 }
 
-func writerState(reason string) *Writer {
-	return &Writer{SendBlock: reason, WaitingForEditor: reason == noEditor}
+const laneSafety = 15 * time.Second
+
+// A signal means "read current state". Leave at most one pending, including
+// when a change arrives during a probe or while a prompt is being written.
+func (l *Lane) signal() {
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (l *Lane) recheckEditor() {
+	l.recheck.Store(true)
+	l.signal()
+}
+
+func (l *Lane) wait(ctx context.Context, delay time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-l.closed:
+		return ErrUnavailable
+	case <-l.wake:
+	case <-time.After(delay):
+	}
+	return nil
+}
+
+func (l *Lane) writerState(reason string) *Writer {
+	return &Writer{OnBusyChange: l.recheckEditor, SendBlock: reason, WaitingForEditor: reason == noEditor}
 }
 
 // editorWatch is reset when nobody is looking or a turn is running.
-// The first sample after either changes is due on the next drain tick.
+// The next viewer or return to idle requests a fresh sample.
 type editorWatch struct {
 	next  time.Time
 	delay time.Duration
@@ -67,20 +95,20 @@ func (w *editorWatch) sampled(now time.Time, block string, changed bool) {
 // run drains only this target. Other lanes and Stop never wait on it.
 func (l *Lane) run(ctx context.Context, s *Service, row Ready) error {
 	defer l.Handback()
-	w := writerState(l.atAttach)
+	w := l.writerState(l.atAttach)
 	release := s.roster.Writer(row, w)
 	defer func() { release() }()
 	var watch editorWatch
-	tick := time.NewTicker(300 * time.Millisecond)
-	defer tick.Stop()
+	delay := laneSafety
+	l.signal() // Recovered work and viewers already present at attachment.
 	for l.current() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-l.closed:
-			return ErrUnavailable
-		case <-tick.C:
+		if err := l.wait(ctx, delay); err != nil {
+			return err
 		}
+		if !l.current() || ctx.Err() != nil {
+			return ErrUnavailable
+		}
+		delay = laneSafety
 		l.mu.Lock()
 		pending := false
 		for _, p := range l.items {
@@ -93,27 +121,38 @@ func (l *Lane) run(ctx context.Context, s *Service, row Ready) error {
 		// A desk draft changes without a chat event. Only an idle editor
 		// with a viewer or waiting work needs sampling. Look again on
 		// reconnect, after a turn and after a send failed at the pane.
-		if !watch.needed(w.Busy.Load(), s.viewers.Load(), pending) {
+		if !watch.needed(w.Busy(), s.viewers.Load(), pending) {
 			continue
 		}
 		if l.recheck.Swap(false) {
 			watch = editorWatch{}
 		}
-		if !time.Now().Before(watch.next) && l.writing.TryLock() {
+		if !time.Now().Before(watch.next) {
+			if !l.writing.TryLock() {
+				delay = 300 * time.Millisecond
+				continue
+			}
 			reason := l.editorBlock(ctx)
 			l.writing.Unlock()
 			watch.sampled(time.Now(), reason, reason != w.SendBlock)
 			if reason != w.SendBlock {
 				old := release
-				w = writerState(reason)
+				w = l.writerState(reason)
 				release = s.roster.Writer(row, w)
 				old()
 			}
 		}
+		delay = min(delay, time.Until(watch.next))
 		if !pending || w.SendBlock != "" {
 			continue
 		}
-		if err := l.Step(ctx); err != nil && !errors.Is(err, harness.ErrBusy) && !errors.Is(err, source.ErrNoEnd) && !errors.Is(err, ErrUncertain) && !errors.Is(err, errEditor) {
+		switch err := l.Step(ctx); {
+		case err == nil, errors.Is(err, ErrUncertain):
+			// Proof or a manual decision releases the next prompt.
+		case errors.Is(err, harness.ErrBusy), errors.Is(err, source.ErrNoEnd), errors.Is(err, errEditor):
+			// The binding or pane may lag the terminal's idle hint.
+			delay = min(delay, time.Second)
+		default:
 			return err
 		}
 	}
@@ -129,6 +168,10 @@ func (l *Lane) Step(ctx context.Context) error {
 
 func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.SendResult, error) {
 	var none harness.SendResult
+	if requested != nil && requested.item.User != nil && requested.item.User.Queued {
+		// Both send APIs try a new prompt first. A held one needs the drain.
+		defer l.signal()
+	}
 	if !l.current() {
 		return none, harness.ErrBusy
 	}
