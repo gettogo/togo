@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
@@ -75,6 +76,7 @@ func TestHandbackDoesNotRepeatTheInterruptedCall(t *testing.T) {
 			var want []string
 			if where == "dispatch" || where == "proof" {
 				want = append(want, "old")
+				r.Settle(2 * time.Second)
 			}
 			if !slices.Equal(r.Term.Submitted(), want) {
 				t.Fatal(r.Term.Submitted())

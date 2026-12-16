@@ -16,6 +16,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/procs"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 type binding struct {
@@ -43,7 +44,7 @@ func newRig(t *testing.T, first bool, wrap func(Ledger) Ledger) *rig {
 	t.Helper()
 	env := support.NewEnv(t, 10*time.Minute)
 	pids := support.ProcsOf(t)
-	b := Binding{ConversationID: "chat", Generation: "g", Agent: "pi", Availability: "online", Complete: true, Actions: map[string]Action{"send": {Available: true}, "queue": {Available: true}}}
+	b := Binding{Binding: terminal.Binding{ConversationID: "chat", Generation: "g", Agent: "pi", Availability: "online", Complete: true, Actions: map[string]terminal.Action{"send": {Available: true}, "queue": {Available: true}}}}
 	b.Incarnation.PID = pids()[0]
 	started, err := procs.Started(b.Incarnation.PID)
 	if err != nil {
@@ -110,7 +111,7 @@ func newRig(t *testing.T, first bool, wrap func(Ledger) Ledger) *rig {
 	if _, err := db.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p", Title: "Test", Agent: "pi", Route: "terminal", Generation: "g", Availability: "online"}}); err != nil {
+	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p", Title: "Test", Agent: "pi", Route: "terminal", Generation: "g", Availability: "online", Actions: map[string]store.Offer{"send": {Available: true}, "queue": {Available: true}}}}); err != nil {
 		t.Fatal(err)
 	}
 	var ledger Ledger = db
