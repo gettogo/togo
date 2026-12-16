@@ -17,6 +17,19 @@ struct WorkspaceHistoryTests {
         return conversation
     }
 
+    @Test func mergedConversationAndRefusalNameTheSameDestination() throws {
+        let frames = try WorkspaceFixtures.frames("25-merge")
+        let merge = try WorkspaceFixtures.decode(WorkspaceEvent.self, frames[0], key: "params")
+        var copy = WorkspaceCopy(hostId: "host", epoch: "epoch", cursor: "t5")
+        try copy.apply(merge)
+        let old = try chat(copy, "c6")
+        let refused = try WorkspaceFixtures.decode(WorkspaceRecord.self, frames[2])
+        #expect(old.supersededBy == "c1")
+        #expect(old.actions.isEmpty)
+        #expect(refused.receipt?.state == .refused)
+        #expect(refused.receipt?.supersededBy == old.supersededBy)
+    }
+
     @Test func openRequestPrecedesHistory() throws {
         let updates = try events("26-history")
         var copy = WorkspaceCopy(hostId: "host", epoch: "epoch", cursor: "t1")

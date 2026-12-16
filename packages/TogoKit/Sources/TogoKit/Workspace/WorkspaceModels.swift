@@ -5,7 +5,7 @@ public struct WorkspaceConversation: Codable, Sendable {
     public let updatedAt: WireDate
     public let actions: [String]
     public let status: HarnessStatus?
-    public let sessionId, activeRunId, readThroughId: String?
+    public let sessionId, activeRunId, readThroughId, supersededBy: String?
 
     public enum History: String, Sendable {
         case loading, complete, partial, unavailable
@@ -16,7 +16,7 @@ public struct WorkspaceConversation: Codable, Sendable {
     private let recordedHistory, recordedReason, recordedLatest: String?
     private enum CodingKeys: String, CodingKey {
         case projectId, title, agent, route, generation, availability, updatedAt, actions, status
-        case sessionId, activeRunId, readThroughId
+        case sessionId, activeRunId, readThroughId, supersededBy
         case recordedHistory = "history"
         case recordedReason = "historyReason"
         case recordedLatest = "latestMessageId"
@@ -26,7 +26,7 @@ public struct WorkspaceConversation: Codable, Sendable {
     public var history: History? { recordedHistory.flatMap(History.init(rawValue:)) }
     public var historyReason: String? { history == .unavailable ? recordedReason : nil }
     public var latestMessageId: String? {
-        history == .loading || history == .unavailable ? nil : recordedLatest
+        supersededBy != nil || history == .loading || history == .unavailable ? nil : recordedLatest
     }
 }
 
@@ -147,6 +147,7 @@ public struct WorkspaceReceipt: Codable, Sendable {
     public let state: State
     public let conversationId, generation, reason, currentRev, runId, requestId, messageId, draftId: String?
     public let originalCommandId, resolutionCommandId, resolution, holdReason, blockingRequestId: String?
+    public let supersededBy: String?
 
     var valid: Bool {
         if state == .uncertain || state == .refused, reason?.isEmpty != false { return false }
