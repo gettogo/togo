@@ -31,6 +31,9 @@ type approvalRun struct {
 	pid     int
 	// grace is the Terminal's CloseGrace; zero keeps its default.
 	grace time.Duration
+	// term is the Terminal the rig hands its batches and events to: a
+	// restart replaces it while the rig's goroutines run.
+	term atomic.Pointer[Terminal]
 }
 
 // screenAgent starts a terminal agent whose approvals the helper notices
@@ -48,7 +51,7 @@ func screenAgent(t *testing.T, ttl time.Duration) *approvalRun {
 	a := &approvalRun{t: t, dir: t.TempDir()}
 	a.watch()
 	a.er = e.RigMod(t, ids[0], func(o *enginetest.Options) {
-		o.Observer, o.OnEvent, o.ApprovalTTL = a.w.term, a.w.term.Observe, ttl
+		o.Observer, o.OnEvent, o.ApprovalTTL = a, a.Observe, ttl
 	})
 	a.cur.Store(a.er)
 	return a
@@ -81,6 +84,7 @@ func (a *approvalRun) watch() {
 		}
 		return engine.Waiting{}, false
 	}})
+	a.term.Store(a.w.term)
 }
 
 // restart restarts the helper: the engine and the Terminal both stop and
@@ -89,13 +93,29 @@ func (a *approvalRun) restart() {
 	// As the daemon stops: the watcher first, so what stopping closes is
 	// not taken for the agent's word.
 	a.w.close()
+	// Nothing reads the rig while it is built again.
+	a.cur.Store(nil)
 	a.er.Stop()
 	a.watch()
 	if a.pid > 0 {
 		a.w.session(a.er.ID, "terminal", "/p", a.pid)
 	}
-	a.er.Opt.Observer, a.er.Opt.OnEvent = a.w.term, a.w.term.Observe
 	a.er.Start()
+	a.cur.Store(a.er)
+}
+
+// Published and Observe hand the rig's batches and events to the current
+// Terminal.
+func (a *approvalRun) Published(p engine.Published) {
+	if t := a.term.Load(); t != nil {
+		t.Published(p)
+	}
+}
+
+func (a *approvalRun) Observe(ev wire.Event) {
+	if t := a.term.Load(); t != nil {
+		t.Observe(ev)
+	}
 }
 
 // requests is every request the store holds, closed ones too, as a
@@ -255,8 +275,9 @@ func TestHookApprovalInTheRecord(t *testing.T) {
 	t.Run("expired", func(t *testing.T) {
 		a := screenAgent(t, time.Second)
 		defer a.w.close()
+		// It may open and expire before anyone looks: it is in the record
+		// all the same, once, ended as it ended.
 		done := ask(a, 1)
-		a.one("open")
 		<-done
 		a.one("expired")
 	})
