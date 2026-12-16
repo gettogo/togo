@@ -114,6 +114,9 @@ type Options struct {
 	// Observer, when set, watches what each engine the rig starts
 	// publishes, from before it serves the session.
 	Observer engine.Observer
+	// OnEvent, when set, gets every event the helper publishes after the
+	// engine, as another consumer of the hub does.
+	OnEvent func(wire.Event)
 }
 
 // asIs is a redactor that changes nothing.

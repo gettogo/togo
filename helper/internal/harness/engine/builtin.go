@@ -297,7 +297,7 @@ func (e *Engine) addApproval(s *sess, a wire.Approval) {
 	if owner != "" {
 		// The question item's own Needs row (questionLocked) stands for
 		// its prompt, offered by the engine or found on screen.
-		s.publishLocked([]harness.Item{item}, nil)
+		s.publishApprovalsLocked([]harness.Item{item}, nil)
 		return
 	}
 	row := harness.Row{ID: a.RequestID, Title: a.Title, State: harness.StateWaiting,
@@ -306,7 +306,7 @@ func (e *Engine) addApproval(s *sess, a wire.Approval) {
 		row.Subtitle = a.Subject.Text
 	}
 	row.Title, row.Subtitle = s.e.red.String(row.Title), s.e.red.String(row.Subtitle)
-	s.publishLocked([]harness.Item{item}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}})
+	s.publishApprovalsLocked([]harness.Item{item}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}})
 }
 
 // approvalClosed resolves the approval item and removes its row from
@@ -342,7 +342,7 @@ func (e *Engine) approvalClosed(ev wire.Event) {
 		}
 		owner := it.Approval.Owner
 		it.Approval = &harness.ApprovalBody{RequestID: reqID, Resolved: resolution, Owner: owner}
-		s.publishLocked([]harness.Item{it}, []harness.Op{{Op: harness.OpRemove, Section: harness.SectionNeeds, ID: reqID}})
+		s.publishApprovalsLocked([]harness.Item{it}, []harness.Op{{Op: harness.OpRemove, Section: harness.SectionNeeds, ID: reqID}})
 		if owner != "" && resolution == wire.ResolutionExpired {
 			s.reofferLocked(owner, reqID)
 		}

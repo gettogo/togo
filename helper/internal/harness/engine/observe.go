@@ -2,6 +2,7 @@ package engine
 
 import (
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Observer is told what the engine published to a session's chat, after
@@ -33,6 +34,10 @@ type Published struct {
 	// phone sent before the agent recorded it, notices about the helper)
 	// are not: their ids are the engine's and do not survive a restart.
 	Mapped bool
+	// Approvals is true when the items are the approval store's own: each
+	// an approval with a request id that does not change, which belongs in
+	// the record as much as the agent's records do.
+	Approvals bool
 	// Restoring is true while a feed's past is read again: when the
 	// session starts, after a helper restart, and when the agent's file was
 	// cut or replaced.
@@ -62,7 +67,7 @@ func (e *Engine) SetObserver(o Observer) {
 }
 
 // observeLocked hands a published batch to the observer, if there is one.
-func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, mapped bool) {
+func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, mapped, approvals bool) {
 	box := s.e.observer.Load()
 	if box == nil || s.ad == nil || (len(items) == 0 && status == nil) {
 		return
@@ -80,14 +85,94 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 		native[phoneID] = agentID
 	}
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Restoring: s.restoring,
+		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Restoring: s.restoring,
 		Items: items, Native: native, Status: status})
 }
 
 // publishMappedLocked publishes what the mappers made of the agent's own
-// records, so an observer can tell them from the engine's own notes.
+// records, so an observer can tell them from the engine's own notes. That
+// includes the engine restating those items under the agent's ids: the
+// turn and tools an exit or a failure ends, what an idle mapper closes.
 func (s *sess) publishMappedLocked(items []harness.Item, ops []harness.Op) {
 	s.fromAgent = true
 	s.publishLocked(items, ops)
 	s.fromAgent = false
+}
+
+// Waiting is what a session waits on a person for, as the engine and the
+// approval store know it now, read for one conversation of the chat.
+type Waiting struct {
+	Session string
+	// Conversation, Named and Generation are as in Published: the set
+	// belongs to that conversation and that start of the chat only.
+	Conversation string
+	Named        bool
+	Generation   uint64
+	Requests     []WaitingRequest
+}
+
+// WaitingRequest is one open question or approval. Item is the chat's
+// item for it, Approval what the approval store holds (approvals only).
+type WaitingRequest struct {
+	ID       string
+	Item     harness.Item
+	Approval *wire.Approval
+}
+
+// Waiting reads what the session waits on now. ok is false when it cannot
+// be told: the session is not served, or its adapter is still starting.
+// That is not the same as nothing open, and must not be taken for it.
+// An approval its question item stands for is left out: they are one
+// prompt. An approval the chat has no item for is given one, as the chat
+// would draw it, so nothing pending is left out.
+func (e *Engine) Waiting(session string) (Waiting, bool) {
+	e.mu.Lock()
+	s, ok := e.sessions[session]
+	e.mu.Unlock()
+	if !ok || s.ad == nil {
+		return Waiting{}, false
+	}
+	select {
+	case <-s.ready:
+	default:
+		return Waiting{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return Waiting{}, false
+	}
+	st, _ := s.mapperStateLocked()
+	w := Waiting{Session: s.id, Conversation: st[StateConversation], Named: true, Generation: s.convGen}
+	if w.Conversation == "" {
+		w.Conversation, w.Named = st["harness_session"], false
+	}
+	for id := range s.needs.open {
+		if it, ok := s.e.log.Get(s.id, id); ok && it.Question != nil {
+			w.Requests = append(w.Requests, WaitingRequest{ID: id, Item: it})
+		}
+	}
+	if e.cfg.Approvals != nil {
+		for _, a := range e.cfg.Approvals.Pending(s.id) {
+			it, ok := s.e.log.Get(s.id, "approval-"+a.RequestID)
+			if ok && it.Approval != nil && it.Approval.Owner != "" {
+				continue
+			}
+			if !ok {
+				it = harness.Item{ID: "approval-" + a.RequestID, TurnID: s.turn, Kind: harness.KindApproval, At: a.CreatedAt,
+					Approval: &harness.ApprovalBody{RequestID: a.RequestID}}
+			}
+			a := a
+			w.Requests = append(w.Requests, WaitingRequest{ID: a.RequestID, Item: it, Approval: &a})
+		}
+	}
+	return w, true
+}
+
+// publishApprovalsLocked publishes the approval store's own items: not the
+// agent's records, but each is a request with an id of its own.
+func (s *sess) publishApprovalsLocked(items []harness.Item, ops []harness.Op) {
+	s.fromApprovals = true
+	s.publishLocked(items, ops)
+	s.fromApprovals = false
 }

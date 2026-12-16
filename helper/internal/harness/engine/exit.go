@@ -134,7 +134,7 @@ func (s *sess) endRunLocked(at time.Time) {
 	s.awaitReply = false
 	ended = append(ended, s.unansweredLocked()...)
 	if len(ended) > 0 || len(rows) > 0 {
-		s.publishLocked(ended, rows)
+		s.publishMappedLocked(ended, rows)
 	}
 	// After the questions were published unanswerable: publishing an
 	// open question counts it as asking again.
@@ -228,7 +228,7 @@ func (s *sess) closeIdleLocked() {
 	for _, m := range s.mappers {
 		if c, ok := m.(harness.IdleCloser); ok {
 			if items := c.CloseIdle(now); len(items) > 0 {
-				s.publishLocked(items, nil)
+				s.publishMappedLocked(items, nil)
 			}
 		}
 	}
