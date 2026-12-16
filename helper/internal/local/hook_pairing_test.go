@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -230,5 +231,58 @@ func TestOverflowLeavesNothingBehind(t *testing.T) {
 	defer h.mu.Unlock()
 	if len(h.doubt) != 0 || len(h.untiedUntil) != 0 {
 		t.Fatalf("held %d doubts and %d untied times after they ended", len(h.doubt), len(h.untiedUntil))
+	}
+}
+
+// twoAlike is a token question and the same with one letter of the token
+// changed: two questions Claude tells apart that redact alike.
+func twoAlike(t *testing.T, n int) []string {
+	t.Helper()
+	i := strings.Index(tokenQuestion, "_") + 4
+	out := []string{tokenQuestion}
+	for k := 1; k < n; k++ {
+		out = append(out, tokenQuestion[:i]+string(rune('P'+k))+tokenQuestion[i+1:])
+	}
+	red := redactedLikeTheRecord(out...)
+	for _, r := range red[1:] {
+		if r != red[0] {
+			t.Fatal("the questions do not redact alike")
+		}
+	}
+	return out
+}
+
+// Questions of one form that redact alike each get their own choice, by
+// position: the hook's answer under Claude's own wording, one for one.
+func TestAFormsChoicesGoByPositionNotByText(t *testing.T) {
+	for _, n := range []int{2, 3} {
+		for _, workspace := range []bool{false, true} {
+			raw := twoAlike(t, n)
+			choices := []string{"No", "Yes", "No"}[:n]
+			h, apr := pairing()
+			claudePre(t, h, "toolu_A", raw...)
+			d := claudeQuestion(t, h, apr, raw...)
+			answerList(apr, "toolu_A", redactedLikeTheRecord(raw...), choices, workspace)
+			got := d.took()
+			for i, q := range raw {
+				if got[q] != choices[i] {
+					t.Fatalf("%d questions, workspace %v: question %d got %q, want %q (%v)", n, workspace, i, got[q], choices[i], got)
+				}
+			}
+		}
+	}
+}
+
+// Two questions of one form with the very same text: Claude's answer
+// format cannot tell them apart, so the form is refused and nothing goes.
+func TestAFormWithTwoQuestionsTheSameIsRefused(t *testing.T) {
+	for _, workspace := range []bool{false, true} {
+		h, apr := pairing()
+		claudePre(t, h, "toolu_A", "Run the tests?", "Run the tests?")
+		d := claudeQuestion(t, h, apr, "Run the tests?", "Run the tests?")
+		answerList(apr, "toolu_A", []string{"Run the tests?", "Run the tests?"}, []string{"No", "Yes"}, workspace)
+		if got := d.took(); got != nil {
+			t.Fatalf("workspace %v: took %v", workspace, got)
+		}
 	}
 }

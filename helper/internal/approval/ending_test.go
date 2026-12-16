@@ -71,7 +71,7 @@ func TestOnlyTheAnswerFromHereNamesAChoice(t *testing.T) {
 	}
 }
 
-// A question hook takes the answers, or, when it timed out at that very
+// A question hook takes the choices, or, when it timed out at that very
 // moment, was waiting but took nothing.
 func TestAQuestionHookTakingTheAnswersIsAcknowledged(t *testing.T) {
 	old := handOverWait
@@ -79,18 +79,18 @@ func TestAQuestionHookTakingTheAnswersIsAcknowledged(t *testing.T) {
 	t.Cleanup(func() { handOverWait = old })
 	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
 	prompts := []string{"Which branch?"}
-	done := make(chan map[string]string, 1)
+	done := make(chan []string, 1)
 	go func() {
-		a, _ := st.WaitQuestion(context.Background(), "s_endhook01", prompts)
+		a, _ := st.WaitQuestionFor(context.Background(), "s_endhook01", prompts, "toolu_A")
 		done <- a
 	}()
 	for !st.QuestionWaiting("s_endhook01") {
 		time.Sleep(time.Millisecond)
 	}
-	if waiting, taken := st.AnswerQuestionTaken("s_endhook01", prompts, map[string]string{"Which branch?": "main"}); !waiting || !taken {
+	if waiting, taken, _ := st.AnswerQuestionFor("s_endhook01", "toolu_A", prompts, []string{"main"}, true); !waiting || !taken {
 		t.Fatalf("waiting %v, taken %v", waiting, taken)
 	}
-	if a := <-done; a["Which branch?"] != "main" {
+	if a := <-done; len(a) != 1 || a[0] != "main" {
 		t.Fatalf("hook got %v", a)
 	}
 
@@ -98,9 +98,9 @@ func TestAQuestionHookTakingTheAnswersIsAcknowledged(t *testing.T) {
 	// has not yet taken the lock to remove itself.
 	st.mu.Lock()
 	st.nextWait++
-	st.questions[st.nextWait] = &questionWait{session: "s_endhook02", prompts: prompts, ch: make(chan map[string]string, 1)}
+	st.questions[st.nextWait] = &questionWait{session: "s_endhook02", prompts: prompts, asked: prompts, tool: "toolu_A", ch: make(chan []string, 1)}
 	st.mu.Unlock()
-	if waiting, taken := st.AnswerQuestionTaken("s_endhook02", prompts, map[string]string{"Which branch?": "main"}); !waiting || taken {
+	if waiting, taken, _ := st.AnswerQuestionFor("s_endhook02", "toolu_A", prompts, []string{"main"}, true); !waiting || taken {
 		t.Fatalf("waiting %v, taken %v", waiting, taken)
 	}
 }
@@ -175,7 +175,7 @@ func TestATypedAnswerNamesNoChoice(t *testing.T) {
 // Untied none, and one without a name only version 1's.
 func TestAnAnswerGoesOnlyToTheHookOfItsAsk(t *testing.T) {
 	prompts := []string{"Which branch?"}
-	answers := map[string]string{"Which branch?": "main"}
+	answers := []string{"main"}
 	for _, c := range []struct {
 		name              string
 		tool              string
