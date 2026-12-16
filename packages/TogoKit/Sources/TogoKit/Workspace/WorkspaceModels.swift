@@ -5,7 +5,29 @@ public struct WorkspaceConversation: Codable, Sendable {
     public let updatedAt: WireDate
     public let actions: [String]
     public let status: HarnessStatus?
-    public let sessionId, activeRunId, latestMessageId, readThroughId: String?
+    public let sessionId, activeRunId, readThroughId: String?
+
+    public enum History: String, Sendable {
+        case loading, complete, partial, unavailable
+    }
+
+    // Preserve the wire fields on disk. A later source can start loading
+    // again while the helper still names the previous last message.
+    private let recordedHistory, recordedReason, recordedLatest: String?
+    private enum CodingKeys: String, CodingKey {
+        case projectId, title, agent, route, generation, availability, updatedAt, actions, status
+        case sessionId, activeRunId, readThroughId
+        case recordedHistory = "history"
+        case recordedReason = "historyReason"
+        case recordedLatest = "latestMessageId"
+    }
+
+    /// Missing or unfamiliar history carries no claim about completeness.
+    public var history: History? { recordedHistory.flatMap(History.init(rawValue:)) }
+    public var historyReason: String? { history == .unavailable ? recordedReason : nil }
+    public var latestMessageId: String? {
+        history == .loading || history == .unavailable ? nil : recordedLatest
+    }
 }
 
 public struct WorkspaceDraft: Codable, Sendable {
