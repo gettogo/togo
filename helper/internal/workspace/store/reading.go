@@ -94,14 +94,13 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		// of their own and not the order they came in: runs that start
 		// before runs that end, openings before closures, proof before the
 		// cleanup a run's end brings, which would otherwise erase it.
-		var ended []string
 		for _, u := range runsInOrder(r.Runs) {
 			id, end, err := tx.upsertRun(r, generation, u)
 			if err != nil {
 				return err
 			}
 			if end {
-				ended = append(ended, id)
+				tx.ending = append(tx.ending, id)
 			}
 		}
 		for _, u := range requestsInOrder(r.Requests) {
@@ -116,7 +115,7 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 			}
 		}
 		step("proof.settled")
-		for _, run := range ended {
+		for _, run := range tx.ending {
 			if err := tx.runEnded(r, generation, run); err != nil {
 				return err
 			}

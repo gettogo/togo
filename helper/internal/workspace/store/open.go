@@ -40,8 +40,8 @@ type Options struct {
 	Now    func() time.Time
 	// NewID returns an ID unique for the life of the file.
 	NewID func() string
-	// BusyTimeout bounds how long a write waits for another program that
-	// holds the file. Zero means five seconds.
+	// BusyTimeout bounds how long SQLite waits for a lock, including on
+	// the first schema read. Zero means five seconds.
 	BusyTimeout time.Duration
 	// Retention keeps events this long and at most MaxEvents batches. Zero
 	// means seven days and 50,000.
@@ -85,9 +85,6 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 func prepare(opts Options) (Options, error) {
 	if opts.Dir == "" || opts.Now == nil || opts.NewID == nil {
 		return opts, invalid("options need Dir, Now and NewID")
-	}
-	if opts.BusyTimeout == 0 {
-		opts.BusyTimeout = 5 * time.Second
 	}
 	if opts.Retention == 0 {
 		opts.Retention = 7 * 24 * time.Hour
@@ -145,15 +142,14 @@ func (s *Store) open(ctx context.Context) error {
 	}
 	version := 0
 	if info.Size() > 0 {
-		if version, err = schemaVersionOf(ctx, path); err != nil {
+		if version, err = s.opts.schemaVersionOf(ctx, path); err != nil {
 			return unavailable("read schema version", err)
 		}
 	}
 	if version > latestVersion() {
 		return fmt.Errorf("%w: file version %d, helper knows %d", ErrNewerSchema, version, latestVersion())
 	}
-	busy := strconv.FormatInt(s.opts.BusyTimeout.Milliseconds(), 10)
-	base := fileURI(path) + "?_pragma=busy_timeout(" + busy + ")&_pragma=foreign_keys(1)"
+	base := s.opts.databaseURI(path) + "&_pragma=foreign_keys(1)"
 	// On macOS fsync leaves data in the drive's cache, so a commit reported
 	// as durable could be lost to a power cut; fullfsync asks the drive to
 	// write it. Other systems ignore it.
@@ -246,6 +242,16 @@ func (s *Store) Close() error {
 		errs = append(errs, s.lock.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// databaseURI sets the busy handler on each connection. The old helper
+// can release the workspace lock while a last reader still closes its WAL.
+func (opts Options) databaseURI(path string) string {
+	wait := opts.BusyTimeout
+	if wait == 0 {
+		wait = 5 * time.Second
+	}
+	return fileURI(path) + "?_pragma=busy_timeout(" + strconv.FormatInt(wait.Milliseconds(), 10) + ")"
 }
 
 // fileURI names a file for SQLite as a URI, so query parameters can follow

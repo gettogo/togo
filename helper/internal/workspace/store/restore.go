@@ -19,7 +19,7 @@ const stagedSuffix = ".restore"
 // interrupted restore is discarded at the next open. The backup itself is
 // not changed.
 func Restore(ctx context.Context, opts Options, backup string) (*Store, error) {
-	version, err := schemaVersionOf(ctx, backup)
+	version, err := opts.schemaVersionOf(ctx, backup)
 	if err != nil {
 		return nil, fmt.Errorf("restore: read backup: %w", err)
 	}
@@ -54,7 +54,7 @@ func restoreInto(ctx context.Context, opts Options, backup string, version int, 
 	// Fold the live file's log into it first. Deleting the log instead would
 	// lose its last commits if the restore stopped before the rename, and a
 	// log left beside the restored file would be replayed into it.
-	if err := checkpoint(ctx, live); err != nil {
+	if err := opts.checkpoint(ctx, live); err != nil {
 		os.Remove(staged)
 		return err
 	}
@@ -77,7 +77,7 @@ func restoreInto(ctx context.Context, opts Options, backup string, version int, 
 // stage brings the staged copy up to date and starts its new epoch inside
 // it, in an ordinary rollback journal so the file stands alone.
 func stage(ctx context.Context, opts Options, path string, version int) error {
-	db, err := sql.Open("sqlite", fileURI(path)+"?_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_txlock=immediate")
+	db, err := sql.Open("sqlite", opts.databaseURI(path)+"&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_txlock=immediate")
 	if err != nil {
 		return err
 	}
@@ -94,11 +94,11 @@ func stage(ctx context.Context, opts Options, path string, version int) error {
 }
 
 // checkpoint folds a file's write-ahead log into it and empties the log.
-func checkpoint(ctx context.Context, path string) error {
+func (opts Options) checkpoint(ctx context.Context, path string) error {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil
 	}
-	db, err := sql.Open("sqlite", fileURI(path))
+	db, err := sql.Open("sqlite", opts.databaseURI(path))
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"slices"
 )
 
 const reasonRequestChanged = "request_changed"
@@ -58,9 +59,11 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 		if u.State != "open" {
 			return nil
 		}
-		// A request opened on a run that has ended can never be answered.
+		// If this reading ends the run, its own closures take precedence:
+		// runEnded cancels anything left open before commit. A run that
+		// ended earlier has already had that cleanup.
 		state := "open"
-		if runEnded != 0 {
+		if runEnded != 0 && !slices.Contains(tx.ending, run) {
 			state = "cancelled"
 		}
 		id = tx.s.opts.NewID()
