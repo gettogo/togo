@@ -98,7 +98,7 @@ func (e *Engine) stopped(s *sess) bool {
 // awaitIdle waits up to stopWait for the session to stay idle for
 // idleSettle, so a turn boundary does not read as stopped.
 func (e *Engine) awaitIdle(ctx context.Context, s *sess) bool {
-	deadline := time.Now().Add(e.scaled(stopWait))
+	deadline := time.Now().Add(e.confirmWait(stopWait))
 	var since time.Time
 	for {
 		select {

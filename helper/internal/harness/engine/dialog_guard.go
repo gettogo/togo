@@ -29,7 +29,7 @@ func (e *Engine) screenClear(ctx context.Context, s *sess) error {
 	if e.cfg.Screen == nil {
 		return nil
 	}
-	deadline := time.Now().Add(e.scaled(dialogWait))
+	deadline := time.Now().Add(e.confirmWait(dialogWait))
 	dismissed := false
 	for {
 		screen, err := e.cfg.Screen(ctx, s.id)
@@ -49,7 +49,7 @@ func (e *Engine) screenClear(ctx context.Context, s *sess) error {
 			// with Enter, once, and look again.
 			dismissed = true
 			if err := e.cfg.Typist.Keys(ctx, s.id, d.Dismiss...); err == nil {
-				deadline = time.Now().Add(e.scaled(dialogWait))
+				deadline = time.Now().Add(e.confirmWait(dialogWait))
 				select {
 				case <-ctx.Done():
 					return ctx.Err()

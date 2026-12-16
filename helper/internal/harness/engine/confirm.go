@@ -25,10 +25,13 @@ import (
 const confirmCap = recordWait + historyTimeout
 
 // confirmFloor is the least a wait for the agent to confirm something lasts
-// when tests scale the engine's waits down. Such a wait ends as soon as the
-// confirmation comes; scaled to a quarter second, a test machine under load
-// missed one the agent had made (a prompt reported not taken). At full
-// scale it changes nothing.
+// when tests scale the engine's waits down: its record of a prompt, the
+// idle a stop waits for, a mode that changed, a line that let go of what
+// was typed, a dialog that closed. Such a wait ends as soon as the
+// confirmation comes, and when it does not come the user is told the
+// action failed. Scaled to a quarter second, a test machine under load
+// missed confirmations the agent had made (a prompt reported not taken, a
+// stop reported as still working). At full scale it changes nothing.
 const confirmFloor = 2 * time.Second
 
 // confirmWait is d scaled, but no shorter than confirmFloor or d itself.

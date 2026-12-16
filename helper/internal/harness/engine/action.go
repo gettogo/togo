@@ -394,7 +394,7 @@ func (e *Engine) cycle(ctx context.Context, s *sess, act spec.Action, k *spec.Ke
 
 // awaitChange waits for the verify value to move off prev after a press.
 func (e *Engine) awaitChange(ctx context.Context, s *sess, v *spec.Verify, prev string, within time.Duration, press int) (string, harness.ActionResult, bool) {
-	deadline := time.Now().Add(e.scaled(within))
+	deadline := time.Now().Add(e.confirmWait(within))
 	for {
 		select {
 		case <-ctx.Done():
@@ -478,7 +478,7 @@ func (e *Engine) verify(ctx context.Context, s *sess, v *spec.Verify, data map[s
 	if within <= 0 {
 		within = defaultVerify
 	}
-	deadline := time.Now().Add(e.scaled(within))
+	deadline := time.Now().Add(e.confirmWait(within))
 	for {
 		if got, ok := e.readValue(ctx, s, v, false); ok && got == want {
 			return true

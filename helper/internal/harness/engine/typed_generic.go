@@ -114,7 +114,7 @@ func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error 
 // the command a completion put there instead, when the lowest row that
 // shows a command shows another one.
 func (e *Engine) letGo(ctx context.Context, s *sess, text string, row int) (other string, taken bool) {
-	deadline := time.Now().Add(e.scaled(submitWait))
+	deadline := time.Now().Add(e.confirmWait(submitWait))
 	for {
 		if screen, err := e.cfg.Screen(ctx, s.id); err == nil {
 			rows := screenRows(screen)
