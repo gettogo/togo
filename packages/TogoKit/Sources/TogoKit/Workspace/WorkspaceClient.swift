@@ -9,11 +9,15 @@ public actor WorkspaceClient {
     public struct Outstanding: Codable, Sendable {
         public let hostId, epoch: String
         public let command: WorkspaceCommand
+        public let redirectedFrom: String?
+        var basis: WorkspaceRetryBasis?
     }
     fileprivate struct Checkpoint {
         var copy: WorkspaceCopy?
         var pending: [String: Outstanding] = [:]
         var needsSnapshot = false
+        // Only a refusal observed on this connection can authorize a retry.
+        var redirected: Set<String> = []
     }
 
     private let disk: WorkspaceDisk
@@ -27,7 +31,7 @@ public actor WorkspaceClient {
     private var inFlight = Set<String>()
     private let timeout: Duration
     private var saved: Checkpoint
-    private var pipe: WorkspacePipe?
+    private(set) var pipe: WorkspacePipe?
     private var connecting = false
     private var maintenance: Task<Void, Never>?
     /// Single-consumer invalidations. Read the current copy and phase on each
@@ -97,8 +101,34 @@ public actor WorkspaceClient {
     private func commitIntents(_ next: Checkpoint) throws {
         try disk.saveIntents(next.pending)
         saved.pending = next.pending
+        saved.redirected = next.redirected
         journalDirty = false
         notifications.continuation.yield(())
+    }
+
+    public func select(_ id: String?) {
+        updateSelection { $0.selected = id }
+    }
+
+    public func openConversation(_ id: String?) {
+        updateSelection {
+            $0.open = id
+            if let id { $0.selected = id }
+        }
+    }
+
+    public func editDraft(_ text: String, in id: String) throws {
+        guard let copy, copy.conversation(id) != nil else { throw WorkspaceError.invalidCommand }
+        updateSelection { $0.edit(text, in: id, copy: copy) }
+    }
+
+    private func updateSelection(_ edit: (inout WorkspaceSelection) -> Void) {
+        guard let copy else { return }
+        var selection = copy.selection ?? WorkspaceSelection()
+        edit(&selection)
+        var next = saved
+        next.copy?.selection = selection
+        commit(next)
     }
 
     public func connect(_ channel: any ExecChannel, client: ClientInfo, offered: [String],
@@ -109,7 +139,7 @@ public actor WorkspaceClient {
             throw WorkspaceError.unsupported
         }
         connecting = true
-        defer { connecting = false; scheduleRepairs() }
+        defer { connecting = false; scheduleRepairs(); scheduleRetries() }
         let connection = WorkspacePipe(channel, timeout: timeout)
         pipe = connection
         phase = .connecting
@@ -147,6 +177,7 @@ public actor WorkspaceClient {
                     try check(connection)
                     var next = saved
                     next.copy = snapshot
+                    if snapshot.epoch == saved.copy?.epoch { next.copy?.selection = saved.copy?.selection }
                     next.needsSnapshot = false
                     for entry in snapshot.records.values { next.confirm(entry) }
                     commit(next)
@@ -189,7 +220,7 @@ public actor WorkspaceClient {
         return retained
     }
 
-    private func check(_ connection: WorkspacePipe) throws {
+    func check(_ connection: WorkspacePipe) throws {
         guard pipe === connection else { throw WorkspaceError.disconnected }
     }
 
@@ -201,6 +232,7 @@ public actor WorkspaceClient {
 
     func ended(_ connection: WorkspacePipe, error: any Error) {
         guard pipe === connection else { return }
+        saved.redirected.removeAll()
         maintenance?.cancel()
         maintenance = nil
         pipe = nil
@@ -237,6 +269,7 @@ public actor WorkspaceClient {
         commit(next)
         if phase == .review && saved.pending.isEmpty { phase = .following }
         scheduleRepairs()
+        scheduleRetries()
     }
 
     private func scheduleRepairs() {
@@ -300,7 +333,42 @@ public actor WorkspaceClient {
 
     public func receipt(_ id: String) async throws -> WorkspaceRecord {
         guard let pipe, phase == .following || phase == .review else { throw WorkspaceError.disconnected }
+        defer { scheduleRetries() }
         return try await lookup(id, pipe)
+    }
+
+    public func outstanding(in id: String) -> [Outstanding] {
+        outstanding.filter { intent in
+            guard let source = intent.command.conversationId, let copy else { return false }
+            return copy.destination(source) == copy.destination(id)
+        }
+    }
+
+    private func scheduleRetries() {
+        guard !connecting, let pipe else { return }
+        for id in saved.redirected {
+            Task { [weak self] in await self?.retryWhenReady(id, on: pipe) }
+        }
+    }
+
+    private func retryWhenReady(_ id: String, on connection: WorkspacePipe) async {
+        guard pipe === connection else { return }
+        do { _ = try await retry(id) }
+        catch { if pipe === connection && !saved.pending.isEmpty { phase = .review } }
+    }
+
+    private func retry(_ id: String) async throws -> WorkspaceRecord? {
+        guard !inFlight.contains(id), saved.redirected.contains(id), let intent = saved.pending[id],
+              let copy else { return nil }
+        guard let command = intent.retry(in: copy) else {
+            phase = .review
+            return nil
+        }
+        do { return try await send(command, replacing: id) }
+        catch {
+            if saved.pending[id] != nil, pipe != nil { phase = .review }
+            throw error
+        }
     }
 
     /// Discard the local reminder only after reviewing the old intent.
@@ -308,6 +376,7 @@ public actor WorkspaceClient {
     public func acknowledgeMissing(_ id: String) throws {
         guard phase == .review, !inFlight.contains(id), saved.pending[id] != nil else { throw WorkspaceError.reviewRequired }
         var next = saved
+        next.redirected.remove(id)
         next.pending[id] = nil
         try commitIntents(next)
         if next.pending.isEmpty { phase = .following }
@@ -315,46 +384,26 @@ public actor WorkspaceClient {
 
     @discardableResult
     public func submit(_ command: WorkspaceCommand) async throws -> WorkspaceRecord {
+        let result = try await send(command, replacing: nil)
+        return try await retry(command.commandId) ?? result
+    }
+
+    private func send(_ command: WorkspaceCommand, replacing original: String?) async throws -> WorkspaceRecord {
         guard let pipe, let host = negotiated, let copy = saved.copy else { throw WorkspaceError.disconnected }
         guard phase == .following || phase == .review else { throw WorkspaceError.disconnected }
-        guard !saved.pending.values.contains(where: { command.conflicts(with: $0.command) })
-        else { throw WorkspaceError.reviewRequired }
-        try command.validate()
-        guard copy["receipt", command.commandId] == nil, command.attachmentIds?.isEmpty != false,
-              command.content?.attachmentIds?.isEmpty != false else { throw WorkspaceError.invalidCommand }
-        if command.op == .start {
-            guard host.routes.contains(where: { $0.agent == command.agent && $0.route == command.route })
-            else { throw WorkspaceError.invalidCommand }
-        } else {
-            guard let id = command.conversationId, case .conversation(let c) = copy["conversation", id]?.value,
-                  c.generation == command.generation else { throw WorkspaceError.invalidCommand }
-            switch command.op {
-            case .answer: guard copy.permitsAnswer(command) else { throw WorkspaceError.invalidCommand }
-            case .send:
-                guard c.actions.contains(command.mode == "queue" ? "queue" : "send") else { throw WorkspaceError.invalidCommand }
-            case .stop:
-                guard c.actions.contains("stop"), let run = command.runId, run == c.activeRunId,
-                      copy["run", run]?.rev == command.runRev else { throw WorkspaceError.invalidCommand }
-            case .resolve:
-                guard let original = command.originalCommandId, let old = copy["receipt", original],
-                      old.rev == command.receiptRev, old.receipt?.state == .uncertain,
-                      let receipt = old.receipt, receipt.resolution == nil,
-                      receipt.requestId == command.requestId,
-                      receipt.conversationId == nil || receipt.conversationId == id,
-                      receipt.generation == nil || receipt.generation == command.generation
-                else { throw WorkspaceError.invalidCommand }
-                if let requestID = command.requestId {
-                    guard !copy.incompleteScope, let current = copy["request", requestID],
-                          current.rev == command.requestRev, case .request(let request) = current.value,
-                          request.conversationId == id, request.generation == command.generation,
-                          request.runId == command.runId, request.choices.contains(where: { $0.id == command.choiceId })
-                    else { throw WorkspaceError.invalidCommand }
-                }
-            default: break
-            }
-        }
+        guard !saved.pending.contains(where: { id, pending in
+            guard id != original else { return false }
+            return command.conflicts(with: pending.command, in: copy)
+        }) else { throw WorkspaceError.reviewRequired }
+        try command.validate(in: copy, host: host)
         var next = saved
-        next.pending[command.commandId] = Outstanding(hostId: host.hostId, epoch: host.epoch, command: command)
+        if let original {
+            guard next.redirected.remove(original) != nil, next.pending.removeValue(forKey: original) != nil
+            else { throw WorkspaceError.reviewRequired }
+        }
+        let basis = original == nil ? WorkspaceRetryBasis(command, in: copy) : nil
+        next.pending[command.commandId] = Outstanding(hostId: host.hostId, epoch: host.epoch, command: command,
+                                                    redirectedFrom: original, basis: basis)
         try commitIntents(next)
         inFlight.insert(command.commandId)
         defer { inFlight.remove(command.commandId) }
@@ -367,6 +416,7 @@ public actor WorkspaceClient {
                 next.pending[command.commandId] = nil
                 try commitIntents(next)
             }
+            if saved.redirected.contains(command.commandId) { scheduleRetries() }
             if self.pipe === pipe && phase == .following && !saved.pending.isEmpty { phase = .review }
             throw error
         }
@@ -377,72 +427,17 @@ extension WorkspaceClient.Checkpoint {
     mutating func confirm(_ entry: WorkspaceRecord) {
         guard entry.receipt != nil, let intent = pending[entry.id],
               intent.hostId == copy?.hostId, intent.epoch == copy?.epoch else { return }
+        if entry.receipt?.reason == "conversation_merged", intent.basis != nil, intent.redirectedFrom == nil {
+            redirected.insert(entry.id)
+            return
+        }
+        if entry.receipt?.state == .refused &&
+            (intent.redirectedFrom != nil || entry.receipt?.reason == "conversation_merged") {
+            var selection = copy?.selection ?? WorkspaceSelection()
+            selection.keep(intent.command)
+            copy?.selection = selection
+        }
+        redirected.remove(entry.id)
         pending[entry.id] = nil
-    }
-}
-
-extension WorkspaceClient {
-    public enum Direction: String, Sendable { case before, after }
-
-    /// History is a separate point-in-time page. Merging it into the live copy
-    /// would let an older page replace a newer event for the same message.
-    public func messages(_ conversationId: String, direction: Direction, anchor: String? = nil,
-                         page: String? = nil) async throws -> WorkspacePage {
-        guard !conversationId.isEmpty, anchor?.isEmpty != true, page?.isEmpty != true else {
-            throw WorkspaceError.invalidPage
-        }
-        guard let pipe, phase == .following || phase == .review else { throw WorkspaceError.disconnected }
-        let params = WorkspaceRead(view: "messages", conversationId: conversationId, messageId: anchor,
-                                   direction: direction.rawValue, page: page)
-        let result = try await pipe.call("workspace.read", params, as: WorkspacePage.self)
-        try check(pipe)
-        guard !result.cursor.isEmpty, result.next?.isEmpty != true,
-              result.items.allSatisfy({ $0.isUnreadable || $0.message?.conversationId == conversationId })
-        else { throw WorkspaceError.invalidPage }
-        return result
-    }
-
-    public func body(_ messageId: String, revision: String) async throws -> String {
-        try await text(WorkspaceRead(view: "body", messageId: messageId, messageRev: revision))
-    }
-
-    public func patch(_ changeId: String, revision: String) async throws -> String {
-        try await text(WorkspaceRead(view: "patch", changeId: changeId, changeRev: revision))
-    }
-
-    private func text(_ selection: WorkspaceRead) async throws -> String {
-        guard let pipe, phase == .following || phase == .review else { throw WorkspaceError.disconnected }
-        guard (selection.messageId ?? selection.changeId)?.isEmpty == false,
-              (selection.messageRev ?? selection.changeRev)?.isEmpty == false else { throw WorkspaceError.invalidPage }
-        for attempt in 0...1 {
-            var params = selection
-            var cursor: String?
-            var tokens = Set<String>()
-            var text = ""
-            do {
-                repeat {
-                    let page = try await pipe.call("workspace.read", params, as: WorkspacePage.self)
-                    try check(pipe)
-                    guard !page.cursor.isEmpty, cursor == nil || cursor == page.cursor, !page.items.isEmpty
-                    else { throw WorkspaceError.invalidPage }
-                    cursor = page.cursor
-                    for item in page.items {
-                        guard item.kind == selection.view, case .chunk(let content) = item.value,
-                              text.utf8.count + content.utf8.count <= 16 * 1024 * 1024
-                        else { throw WorkspaceError.invalidPage }
-                        text += content
-                    }
-                    guard let next = page.next else { return text }
-                    guard !next.isEmpty, tokens.insert(next).inserted, tokens.count <= 10_000 else {
-                        throw WorkspaceError.invalidPage
-                    }
-                    params.page = next
-                } while true
-            } catch let error as RPCErrorObject where attempt == 0 && error.code == RPCErrorCode.conflict
-                && error.reason == "page_expired" {
-                continue
-            }
-        }
-        throw WorkspaceError.invalidPage
     }
 }

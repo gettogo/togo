@@ -6,6 +6,7 @@ public struct WorkspaceCopy: Codable, Sendable {
     public let hostId, epoch: String
     public private(set) var cursor: String
     public private(set) var records: [WorkspaceKey: WorkspaceRecord] = [:]
+    var selection: WorkspaceSelection?
     private var completed: [WorkspaceKey] = []
     public private(set) var repairs: Set<String> = []
     public private(set) var unidentified: [WorkspaceRecord] = []
@@ -22,7 +23,8 @@ public struct WorkspaceCopy: Codable, Sendable {
     }
 
     public func messages(in conversation: String) -> [WorkspaceRecord] {
-        records.values.filter { $0.message?.conversationId == conversation }
+        let id = destination(conversation)
+        return records.values.filter { $0.message?.conversationId == id }
             .sorted { ($0.message?.order ?? 0) < ($1.message?.order ?? 0) }
     }
 
