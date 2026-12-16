@@ -13,9 +13,9 @@ import (
 
 // The rule every key into a dialog follows, from version 1 and from the
 // workspace alike, is written in keys.go, beside the one function that
-// sends them: a key only to the request pinned, and from the first key on
-// nothing but the dialog seen gone ends an answer as typed; all else is a
-// doubt, kept, and nothing more.
+// sends them: a key only to the request pinned, words only into its field
+// seen open, and from the first key on nothing but the dialog seen gone
+// ends an answer as typed; all else is a doubt, kept, and nothing more.
 //
 // The workspace types an answer into an agent's dialog the way version 1
 // does: under the session's answer lock and the pane lease, from a fresh
@@ -73,6 +73,9 @@ const (
 	TypedUnavailable = "input_unavailable"
 	// TypedInDoubt: earlier keys for the request may still be read.
 	TypedInDoubt = "answer_uncertain"
+	// TypedNoField: the words' input field cannot be told as this
+	// request's on screen (keys.go).
+	TypedNoField = "field_unknown"
 )
 
 var errNoOption = errors.New("approval: the chosen option is not on screen")

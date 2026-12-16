@@ -16,6 +16,7 @@ import (
 //   - A key goes only to the request its answer is pinned to: a capture
 //     taken under the pane lease shows that very request, and the store
 //     still holds it as pinned, checked again right before each key.
+//   - Words go only into an input field seen open for that request.
 //   - From the first key that may have gone out, the answer ends typed
 //     only when a capture shows the dialog gone. Every other way out, a
 //     failed capture, a stop, a cancelled wait or a timeout included, is
@@ -41,8 +42,9 @@ type keyed struct {
 }
 
 var (
-	errChanged   = errors.New("approval: the request changed before the key")
-	errNoCapture = errors.New("approval: the pane could not be read")
+	errChanged      = errors.New("approval: the request changed before the key")
+	errFieldUnknown = errors.New("approval: the input field for the words cannot be told on screen")
+	errNoCapture    = errors.New("approval: the pane could not be read")
 )
 
 // typeKeys types k and says how far it went: TypedNone with why when not
@@ -62,6 +64,8 @@ func (s *Store) typeKeys(ctx context.Context, k keyed) (end TypedEnd, why string
 		return TypedNone, TypedNoOption, err
 	case errors.Is(err, errChanged):
 		return TypedNone, TypedChanged, err
+	case errors.Is(err, errFieldUnknown):
+		return TypedNone, TypedNoField, err
 	}
 	return TypedNone, TypedUnavailable, err
 }
@@ -143,14 +147,12 @@ func (t *typist) run() error {
 		return t.choose(screen)
 	case t.k.words:
 		if len(p.TextKeys) > 0 {
-			// The option that opens the field first (Kimi's "Reject with
-			// feedback"), then the words once the screen changed.
-			if err := t.key(false, p.TextKeys...); err != nil {
-				return err
-			}
-			if !t.changed(screen) {
-				return errUnconfirmed
-			}
+			// A key would open the field for the words first (Kimi's
+			// "Reject with feedback"). No such field, once open, is known
+			// for certain as this request's: something else come up
+			// meanwhile would take the words, a shell included. So it is
+			// never opened from away.
+			return errFieldUnknown
 		}
 		if t.k.secret {
 			if err := t.paste(t.k.text); err != nil {
@@ -218,22 +220,6 @@ func (t *typist) selected() ([]string, error) {
 		}
 		time.Sleep(answerPoll)
 	}
-}
-
-// changed waits a moment for the pane to differ from before.
-func (t *typist) changed(before string) bool {
-	deadline := time.Now().Add(answerFieldWait)
-	for time.Now().Before(deadline) && t.ctx.Err() == nil {
-		time.Sleep(100 * time.Millisecond)
-		now, err := t.s.cfg.Tmux.CapturePane(t.ctx, t.tgt)
-		if err != nil {
-			return false
-		}
-		if now != before {
-			return true
-		}
-	}
-	return false
 }
 
 // taken waits for the dialog to leave the screen, or to become another

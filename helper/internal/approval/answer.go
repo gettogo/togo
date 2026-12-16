@@ -172,6 +172,8 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 	case why == TypedPromptGone, why == TypedNoOption, why == TypedChanged:
 		s.closeIfPending(e, wire.ResolutionGone)
 		return false, conflict(wire.ConflictPromptGone, "")
+	case why == TypedNoField:
+		return false, invalid("these words can only be typed in the terminal")
 	case errors.Is(err, errNoCapture):
 		return false, err
 	}
@@ -292,13 +294,8 @@ var (
 	answerSelect  = 2 * time.Second
 	answerConfirm = 3 * time.Second
 	answerPoll    = 80 * time.Millisecond
-	// answerFieldWait is how long a typed answer waits for its field.
-	answerFieldWait = 2 * time.Second
 )
 
-// awaitSelected waits for the screen to show the cursor on the option
-// labelled label, which is when one key confirms it, and returns that key.
-// A prompt that left meanwhile was answered at the desk.
 // movesOnly reports whether every key moves the cursor. Only then does the
 // screen show the option selected before the confirm key: a prompt answered
 // by a digit and Enter (Kimi) never puts the cursor on the option, so its
