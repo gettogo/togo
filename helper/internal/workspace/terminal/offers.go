@@ -37,10 +37,20 @@ func (t *Terminal) offersOf(c *conv) map[string]store.Offer {
 	}
 	// Bind must still see the adapter's capabilities while attaching.
 	// Only the published send and queue actions require a live writer.
-	if c.agent == "pi" && t.opt.RequirePiWriter && !t.hasWriter(c) {
+	required := c.agent == "pi" && t.opt.RequirePiWriter
+	if t.opt.RequireWriter != nil {
+		required = t.opt.RequireWriter(c.agent)
+	}
+	// Both OpenCode versions share a session name. Only the second
+	// addresses an interrupt to the bound conversation on its own server.
+	if required && (c.agent == "opencode" || c.agent == "opencode2") && out["stop"].Available &&
+		(d.Adapter.ID != "opencode2" || !c.named || c.native == "") {
+		out["stop"] = store.Offer{Reason: "Stop needs a named OpenCode 2 conversation"}
+	}
+	if required && !t.hasWriter(c) {
 		for _, name := range []string{"send", "queue"} {
 			if out[name].Available {
-				out[name] = store.Offer{Reason: "Pi is connecting"}
+				out[name] = store.Offer{Reason: "The agent is connecting"}
 			}
 		}
 	}

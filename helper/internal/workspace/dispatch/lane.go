@@ -58,12 +58,13 @@ func (b Binding) owner(named bool) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }
 
-func supported(agent string) bool {
+// RequiresWriter names agents whose send and queue actions use dispatch.
+func RequiresWriter(agent string) bool {
 	return agent == "pi" || agent == "opencode" || agent == "opencode2"
 }
 
 func (b Binding) usable() bool {
-	return b.Complete && supported(b.Agent) && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.PID > 0 && !b.Incarnation.Started.IsZero() && b.Actions["send"].Available
+	return b.Complete && RequiresWriter(b.Agent) && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.PID > 0 && !b.Incarnation.Started.IsZero() && b.Actions["send"].Available
 }
 func (b Binding) idle() bool {
 	return b.ActiveRun == "" && len(b.OpenRequests) == 0 && !b.Unsure && b.Pending == 0

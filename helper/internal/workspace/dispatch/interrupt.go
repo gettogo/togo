@@ -24,7 +24,7 @@ func (s *Service) stopBinding(ctx context.Context, in store.Stop) (Binding, bool
 		s.mu.Unlock()
 		b, err := s.readStop(ctx, in.ConversationID, prior)
 		if err == nil {
-			return b, supported(b.Agent) && b.ConversationID == in.ConversationID && b.Generation == in.Generation && b.SessionID != "" &&
+			return b, RequiresWriter(b.Agent) && b.ConversationID == in.ConversationID && b.Generation == in.Generation && b.SessionID != "" &&
 				b.Incarnation.Known() && b.Availability != "ended" && b.Availability != "offline"
 		}
 		if !errors.Is(err, terminal.ErrUnknown) || time.Since(s.boot) >= 3*time.Second {

@@ -120,3 +120,58 @@ func TestPiOffersWaitForTheMatchingWriter(t *testing.T) {
 	release()
 	check(false)
 }
+
+func TestOpenCodeWriterRequiresTheLiveLaunch(t *testing.T) {
+	ready := false
+	r := newRig(t, t.TempDir(), Options{
+		RequireWriter: func(agent string) bool { return agent == "opencode" },
+		Describe: func(ctx context.Context, id string) (harness.Descriptor, error) {
+			d, err := describe("opencode", false)(ctx, id)
+			d.Adapter.ID = "opencode2"
+			return d, err
+		},
+		OpenCodeLaunchEnd: func(_ context.Context, id string, p engine.PromptProcess) error {
+			if id != "s1" || p.PID != 5 || p.Native != "" {
+				t.Fatal("wrong process")
+			}
+			if !ready {
+				return context.DeadlineExceeded
+			}
+			return nil
+		},
+	})
+	defer r.close()
+	r.session("s1", "opencode", "/w", 5)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "opencode2", Mapped: true, Status: &harness.StatusBlock{Model: "m"}})
+	r.flush()
+	id := ConversationID(host, "s1", "")
+	b, err := r.term.Bind(t.Context(), id)
+	if err != nil || b.Identity != "launch" || b.Complete || !b.Passing {
+		t.Fatal(err, b.Identity, b.Reason)
+	}
+	ready = true
+	b, err = r.term.Bind(t.Context(), id)
+	if err != nil || !b.Complete || !b.Actions["send"].Available {
+		t.Fatal(err, b.Identity, b.Reason)
+	}
+	check := func(want bool) {
+		t.Helper()
+		for until := time.Now().Add(3 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+			r.flush()
+			c := read(t, r.st).convs[id]
+			if c != nil && slices.Contains(c.Actions, "send") == want && slices.Contains(c.Actions, "queue") == want {
+				return
+			}
+		}
+		t.Fatal("wrong published open-code writer availability", want)
+	}
+	row := Ready{SessionID: "s1", Agent: "opencode", ConversationID: id, Generation: b.Generation}
+	stale := row
+	stale.Generation = "old"
+	defer r.term.PiWriter(stale)()
+	check(false)
+	release := r.term.PiWriter(row)
+	check(true)
+	release()
+	check(false)
+}

@@ -24,7 +24,7 @@ type Binding struct {
 	// Native is the agent's own id for the conversation; Identity says
 	// who named it: "agent" (the agent's records name the conversation),
 	// "session" (only the agent's session, which an adapter may pick by
-	// recency), "launch" (first Pi with an explicit file), or "none".
+	// recency), "launch" (Pi with an explicit file or OpenCode 2 at home), or "none".
 	Native, Identity string
 	// LaunchFile is the transient first-file candidate. Only the live
 	// probe can confirm it and it never goes to the store.
@@ -92,7 +92,11 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 	probe := t.opt.SourceEnd
 	if b.Identity == "launch" {
 		probe = func(ctx context.Context, id string) error {
-			return t.opt.PiLaunchEnd(ctx, id, engine.PiProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, LaunchFile: b.LaunchFile})
+			p := engine.PromptProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, LaunchFile: b.LaunchFile}
+			if b.Agent == "pi" {
+				return t.opt.PiLaunchEnd(ctx, id, p)
+			}
+			return t.opt.OpenCodeLaunchEnd(ctx, id, p)
 		}
 	}
 	if !b.Complete || probe == nil || !engine.SupportsSourceEnd(b.Agent) {
@@ -207,6 +211,9 @@ func (t *Terminal) bindingOf(c *conv) Binding {
 			b.Identity, b.LaunchFile = "launch", path
 		}
 	}
+	if s != nil && (b.Agent == "opencode" || b.Agent == "opencode2") && b.Identity == "none" && !s.namedFirst && len(s.names) == 0 && t.opt.OpenCodeLaunchEnd != nil {
+		b.Identity = "launch"
+	}
 	if s != nil && !c.inc.Known() {
 		b.Reason = s.incErr
 	}
@@ -292,7 +299,7 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 	}
 	if b.Identity == "launch" {
 		for _, name := range []string{"stop", "answer"} {
-			out[name] = Action{Reason: "Pi has not started its first turn"}
+			out[name] = Action{Reason: "The agent has not started its first turn"}
 		}
 	}
 	return out
