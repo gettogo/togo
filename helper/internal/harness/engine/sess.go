@@ -255,7 +255,10 @@ func (s *sess) missionCaps() []string {
 // begin starts the adapter once.
 func (s *sess) begin() {
 	if s.ad != nil {
-		s.once.Do(func() { go s.start() })
+		s.once.Do(func() {
+			s.expectHookReaders()
+			go s.start()
+		})
 	}
 }
 
@@ -314,6 +317,9 @@ func (s *sess) start() {
 	s.untested = r.ok && r.newer
 	s.formatWatch = s.untested && s.ad.Harness.Format != nil
 	if !r.ok {
+		if s.ctx.Err() == nil {
+			source.Hooks.Forget(s.id)
+		}
 		for _, c := range s.ad.Capabilities {
 			s.degraded[c] = true
 		}
