@@ -112,6 +112,14 @@ func TestEvidenceThatFitsTwoSendsSettlesNeither(t *testing.T) {
 	f := newFeed(s, "c1")
 	claimSent(t, s, f, "k1", "yes")
 	s.RecordDispatch(ctx, effectOf(t, s, "k1"), Ambiguous)
+	// Release the queue deliberately. The person's decision is not
+	// agent proof, so either attempt can still explain a later line.
+	first := must[Receipt](t)(s.ReadReceipt(ctx, "k1"))
+	decision := must[Receipt](t)(s.Accept(ctx, "phone", "arrived", Resolve{
+		ConversationID: "c1", Generation: "g1", OriginalCommandID: "k1", ReceiptRev: first.Rev, Decision: "arrived"}))
+	if decision.State != "applied" {
+		t.Fatal(decision)
+	}
 	claimSent(t, s, f, "k2", "yes")
 	f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "yes", Position: f.pos + 5}}})
 	for _, k := range []string{"k1", "k2"} {

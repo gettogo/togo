@@ -89,7 +89,10 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve, gate *Admission) error 
 	step("resolve.original")
 	if in.Decision == "arrived" {
 		c.State = stateApplied
-		return tx.insertCommand(c)
+		if err := tx.insertCommand(c); err != nil {
+			return err
+		}
+		return tx.refreshHolds(e.Conversation)
 	}
 	if err := tx.insertCommand(c); err != nil {
 		return err
@@ -97,10 +100,12 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve, gate *Admission) error 
 	if err := tx.setMessageState(message, stateQueued, c.ID); err != nil {
 		return err
 	}
+	// A retry is a new effect at the same place in the queue. Only the
+	// replacement can be queued, even across a reopen.
 	c.effect = s.opts.NewID()
 	if _, err := tx.exec(`INSERT INTO effect(id, command, conversation, generation, run, request, kind, mode, payload,
 		state, seq, rev) SELECT ?, ?, conversation, generation, run, request, kind, mode, json_remove(payload, '$.proof', '$.released'), 'queued',
-		(SELECT COALESCE(MAX(seq), 0) + 1 FROM effect), 1 FROM effect WHERE id = ?`, c.effect, c.ID, e.ID); err != nil {
+		seq, 1 FROM effect WHERE id = ?`, c.effect, c.ID, e.ID); err != nil {
 		return err
 	}
 	return tx.refreshHolds(e.Conversation)

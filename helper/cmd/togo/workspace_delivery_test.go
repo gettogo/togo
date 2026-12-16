@@ -350,8 +350,8 @@ func TestWorkspacePiDraftAcrossRestart(t *testing.T) {
 	}
 	keys("draft")
 	actions("queue")
-	if r := send("later", "queue"); r.State != "accepted" {
-		t.Fatal(r.State, r.Reason)
+	if r := send("later", "queue"); r.State != "accepted" || r.HoldReason != "input_unavailable" {
+		t.Fatal(r)
 	}
 	if err := syscall.Kill(daemonPID(t, home), syscall.SIGKILL); err != nil {
 		t.Fatal(err)
@@ -363,6 +363,9 @@ func TestWorkspacePiDraftAcrossRestart(t *testing.T) {
 		t.Fatal(r.State, r.Reason)
 	}
 	waitPiReceipt(w, "later", "accepted")
+	if r := readPiReceipt(t, w, "later"); r.HoldReason != "input_unavailable" {
+		t.Fatal("desk draft lost its hold over restart", r)
+	}
 	screen, err := exec.Command("tmux", "-L", os.Getenv("TOGO_TMUX_LABEL"), "capture-pane", "-p", "-t", "="+sess.ID+":").Output()
 	if err != nil || !bytes.Contains(screen, []byte("draft")) {
 		t.Fatal("the draft did not survive the restart")
