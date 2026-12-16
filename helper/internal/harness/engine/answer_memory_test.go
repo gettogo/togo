@@ -32,9 +32,22 @@ type countingAsk struct {
 	mu        sync.Mutex
 	hookWaits bool
 	sent      int
+	// during runs while the answer is under way.
+	during func()
+}
+
+func (a *countingAsk) duringAnswer() {
+	a.mu.Lock()
+	during := a.during
+	a.during = nil
+	a.mu.Unlock()
+	if during != nil {
+		during()
+	}
 }
 
 func (a *countingAsk) AnswerQuestion(string, []string, map[string]string) bool {
+	a.duringAnswer()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.hookWaits {
@@ -44,6 +57,7 @@ func (a *countingAsk) AnswerQuestion(string, []string, map[string]string) bool {
 }
 
 func (a *countingAsk) AnswerAsk(context.Context, string, []approval.AskAnswer) error {
+	a.duringAnswer()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.sent++
@@ -53,6 +67,7 @@ func (a *countingAsk) AnswerAsk(context.Context, string, []approval.AskAnswer) e
 // memoryRig is a question answered one way: by a hook, a call to the
 // agent's server, or keys.
 type memoryRig struct {
+	ask    *countingAsk
 	e      *Engine
 	s      *sess
 	id     string
@@ -81,6 +96,7 @@ func newMemoryRig(t *testing.T, way, id string) *memoryRig {
 	} else {
 		r.target = "toolu_9"
 		ask := &countingAsk{hookWaits: way == "hook"}
+		r.ask = ask
 		home := t.TempDir()
 		r.e = New(Config{
 			Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakeask", Managed: true, Cwd: home, Command: []string{"fakeask"}}},
@@ -272,6 +288,39 @@ func TestAnAnswerUnderAHeldLockIsRemembered(t *testing.T) {
 			}
 			if n := r.sent(); n != 1 {
 				t.Fatalf("sent %d", n)
+			}
+		})
+	}
+}
+
+// The question is asked again, or the endpoint replaced, while an answer
+// to it is under way: the new question is not the one it answered.
+func TestWhatChangesDuringTheCallIsNotMarkedAnswered(t *testing.T) {
+	for name, during := range map[string]func(r *memoryRig){
+		"asked again": func(r *memoryRig) {
+			r.publish(question(r.target, asked, true))
+			r.publish(question(r.target, asked, false))
+		},
+		"endpoint": func(r *memoryRig) {
+			r.e.eps.mu.Lock()
+			if r.e.eps.byID == nil {
+				r.e.eps.byID = map[string]endpoint{}
+			}
+			r.e.eps.byID[r.id] = endpoint{generation: "next"}
+			r.e.eps.mu.Unlock()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A hook and keys: a call to the server has no moment to step in.
+			for i, way := range []string{"hook", "keys"} {
+				t.Run(way, func(t *testing.T) {
+					r := newMemoryRig(t, way, "s_memdur"+name[:1]+string(rune('a'+i)))
+					r.ask.mu.Lock()
+					r.ask.during = func() { during(r) }
+					r.ask.mu.Unlock()
+					applied(t, r.answer(t))
+					applied(t, r.answer(t))
+				})
 			}
 		})
 	}

@@ -83,17 +83,31 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
 	}
-	res, err := e.Act(ctx, req)
-	if err == nil && res.Result == harness.ResultApplied {
-		era := e.answerEra(s)
-		print := e.questionPrint(s, req.Target)
-		s.mu.Lock()
-		if s.answered == nil {
-			s.answered = map[string]sentAnswer{}
-		}
-		s.answered[req.Target] = sentAnswer{print: print, at: e.cfg.Now(), era: era}
-		s.mu.Unlock()
+	// What the answer goes to is taken before it goes: a question asked
+	// anew, or another endpoint, while the call is under way is not the
+	// one it answered.
+	era, print := e.answerEra(s), e.questionPrint(s, req.Target)
+	s.mu.Lock()
+	if s.answering == nil {
+		s.answering = map[string]bool{}
 	}
+	s.answering[req.Target] = false
+	s.mu.Unlock()
+	res, err := e.Act(ctx, req)
+	s.mu.Lock()
+	closed := s.answering[req.Target]
+	delete(s.answering, req.Target)
+	s.mu.Unlock()
+	if err != nil || res.Result != harness.ResultApplied || closed || print == "" ||
+		e.answerEra(s) != era || e.questionPrint(s, req.Target) != print {
+		return res, err
+	}
+	s.mu.Lock()
+	if s.answered == nil {
+		s.answered = map[string]sentAnswer{}
+	}
+	s.answered[req.Target] = sentAnswer{print: print, at: e.cfg.Now(), era: era}
+	s.mu.Unlock()
 	return res, err
 }
 
@@ -117,13 +131,17 @@ func (e *Engine) answeredHere(s *sess, target string) bool {
 }
 
 // answeredSeenLocked forgets the answer sent to an item the record shows
-// closed, or no longer a question. Called for every item published.
+// closed, or no longer a question, and notes it for an answer under way.
+// Called for every item published.
 func (s *sess) answeredSeenLocked(it harness.Item) {
-	if _, ok := s.answered[it.ID]; !ok {
+	if it.Question != nil && len(it.Question.Answered) == 0 {
 		return
 	}
-	if it.Question == nil || len(it.Question.Answered) > 0 {
-		delete(s.answered, it.ID)
+	delete(s.answered, it.ID)
+	if _, ok := s.answering[it.ID]; ok {
+		// Closed while an answer to it is under way: whatever is open
+		// under the id afterwards was asked again.
+		s.answering[it.ID] = true
 	}
 }
 
