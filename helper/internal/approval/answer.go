@@ -138,10 +138,10 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		}
 		return taken, nil
 	}
-	a, fp := e.a, e.fingerprint
+	a, fp, same := e.a, e.fingerprint, drawnCheck(e)
 	s.mu.Unlock()
 
-	if err := s.typeAnswer(held, a, fp, d, opt); err != nil {
+	if err := s.typeAnswer(held, a, fp, same, d, opt); err != nil {
 		if errors.Is(err, errPromptGone) {
 			s.closeIfPending(e, wire.ResolutionGone)
 			return false, conflict(wire.ConflictPromptGone, "")
@@ -256,7 +256,7 @@ var errPromptGone = errors.New("approval: prompt no longer on screen")
 // one on screen, and sends the keys for the decision. The keys are resolved
 // from this capture because arrow-menu moves depend on where the cursor is
 // now. Callers hold the pane lock.
-func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint string, d wire.Decision, opt *wire.Option) error {
+func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint string, same func(string) bool, d wire.Decision, opt *wire.Option) error {
 	if fingerprint == "" {
 		return errPromptGone
 	}
@@ -265,6 +265,11 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 	screen, err := s.firstCapture(ctx, tgt)
 	if err != nil {
 		return fmt.Errorf("capture pane: %w", err)
+	}
+	if !same(screen) {
+		// The fingerprint matches, but what the prompt asks about is
+		// drawn otherwise: another command, alike but for spaces.
+		return errPromptGone
 	}
 	if opt != nil {
 		keys, ok := detect.KeysFor(screen, fingerprint, opt.Label)
@@ -280,7 +285,7 @@ func (s *Store) typeAnswer(ctx context.Context, a wire.Approval, fingerprint str
 			if err := s.send(ctx, id, false, keys[:n-1]...); err != nil {
 				return err
 			}
-			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.Label)
+			last, err := s.awaitSelected(ctx, tgt, fingerprint, opt.Label, same)
 			if err != nil {
 				return err
 			}
@@ -368,7 +373,7 @@ func movesOnly(keys []string) bool {
 	return len(keys) > 0
 }
 
-func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint, label string) ([]string, error) {
+func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint, label string, same func(string) bool) ([]string, error) {
 	deadline := time.Now().Add(answerSelect)
 	for {
 		screen, err := s.cfg.Tmux.CapturePane(ctx, tgt)
@@ -376,7 +381,7 @@ func (s *Store) awaitSelected(ctx context.Context, tgt, fingerprint, label strin
 			return nil, fmt.Errorf("capture pane: %w", err)
 		}
 		keys, ok := detect.KeysFor(screen, fingerprint, label)
-		if !ok {
+		if !ok || !same(screen) {
 			return nil, errPromptGone
 		}
 		if len(keys) == 1 {

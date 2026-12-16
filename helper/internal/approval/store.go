@@ -78,6 +78,7 @@ type entry struct {
 	// (adopt.go).
 	hookSubject, shown *wire.Subject
 	edit               *wire.FileEdit // the change its dialog draws, as its hook named it
+	drawn              string         // what it asks about, as drawn (drawn.go)
 }
 
 // notAnswerable is Approval.Answerable for a request the phone cannot
@@ -168,7 +169,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	}
 	cur := s.pendingForSession(sessionID)
 	switch {
-	case cur != nil && cur.fingerprint == p.Fingerprint:
+	case cur != nil && cur.fingerprint == p.Fingerprint && sameDrawn(cur.drawn, cur.a.Command, cur.a.Agent, p.Snippet, p):
 		if cur.restored && cur.a.Snippet == "" && p.Snippet != "" {
 			// Read again from the screen: the snippet is not kept on disk.
 			cur.a.Snippet = p.Snippet
@@ -178,7 +179,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		s.mu.Unlock()
 		return
 	case cur != nil && cur.fingerprint == "" && cur.a.Source == wire.SourceHook && hookOwns(cur.hookSubject, cur.a.Agent, p.Subject):
-		cur.fingerprint, cur.shown = p.Fingerprint, p.Subject
+		cur.fingerprint, cur.shown, cur.drawn = p.Fingerprint, p.Subject, detect.Drawn(p.Snippet, p)
 		cur.a.Options = p.Options
 		cur.a.Snippet = p.Snippet
 		cur.a.Answerable = nil
@@ -212,7 +213,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	withSubject(&a, p.Subject)
 	edit := s.shownFor(sessionID, &a)
 	opened := s.open(a, p.Fingerprint, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit = p.Subject, edit })
+	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit, e.drawn = p.Subject, edit, detect.Drawn(p.Snippet, p) })
 }
 
 // PromptGone records that the prompt on a session's screen went away, which
@@ -282,7 +283,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 		d = truncate(d, wire.MaxDetail)
 		a.Detail = &d
 	}
-	var fp string
+	var fp, drawn string
 	var shown *wire.Subject
 	subject := ev.Data.Subject
 	if sessionID != "" {
@@ -290,7 +291,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 			// The prompt on screen is taken only when it asks about what
 			// the hook asked about; another one opens its own request.
 			if p, ok := detect.Detect(screen); ok && hookOwns(ev.Data.Subject, a.Agent, p.Subject) {
-				fp, a.Options, a.Snippet, shown = p.Fingerprint, p.Options, p.Snippet, p.Subject
+				fp, a.Options, a.Snippet, shown, drawn = p.Fingerprint, p.Options, p.Snippet, p.Subject, detect.Drawn(p.Snippet, p)
 				if subject == nil {
 					subject = p.Subject
 				}
@@ -348,7 +349,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	}
 	s.mu.Unlock()
 	opened := s.open(a, fp, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown, e.edit = ev.Data.Subject, shown, edit })
+	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown, e.edit, e.drawn = ev.Data.Subject, shown, edit, drawn })
 	return opened
 }
 

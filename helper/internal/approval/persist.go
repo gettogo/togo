@@ -60,6 +60,9 @@ type persisted struct {
 type persistOf struct {
 	Approval    wire.Approval `json:"approval"`
 	Fingerprint string        `json:"fingerprint,omitempty"`
+	// Drawn is what the prompt asks about as drawn (drawn.go); a file
+	// written before it was kept has none.
+	Drawn string `json:"drawn,omitempty"`
 }
 
 // keepable reports whether e is kept across a restart.
@@ -80,7 +83,7 @@ func (s *Store) saveLocked() {
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint})
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn})
 	}
 	var b []byte
 	if len(out.Approvals) > 0 {
@@ -170,7 +173,8 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true}
+		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn}
+		drawnLost(e)
 		s.entries[e.a.RequestID] = e
 		s.expireAfterLocked(e.a.RequestID, e, 0)
 		// Announced to the hub (its list, and the engine's on the
@@ -195,7 +199,7 @@ func (s *Store) recheck(requestID string) {
 		s.mu.Unlock()
 		return
 	}
-	sessionID, fingerprint := *e.a.SessionID, e.fingerprint
+	sessionID, fingerprint, drawn, command, agent := *e.a.SessionID, e.fingerprint, e.drawn, e.a.Command, e.a.Agent
 	s.mu.Unlock()
 	mu := s.lockFor(sessionID)
 	mu.Lock()
@@ -207,7 +211,7 @@ func (s *Store) recheck(requestID string) {
 	switch p, shown := detect.Detect(screen); {
 	case err != nil:
 		resolution = wire.ResolutionGone
-	case !shown || fingerprint == "" || fingerprint != p.Fingerprint:
+	case !shown || fingerprint == "" || fingerprint != p.Fingerprint || !sameDrawn(drawn, command, agent, screen, p):
 		resolution = replacedBy(e, p)
 	default:
 		s.mu.Lock()

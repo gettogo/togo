@@ -1,6 +1,9 @@
 package detect
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Claude Code 2.1.347 asks about every edit of a file with the same
 // question and choices; only the change it draws above them tells one
@@ -65,3 +68,45 @@ func OldFingerprint(p Prompt) string {
 	p.drawn = ""
 	return fingerprint(p)
 }
+
+// The fingerprint takes a prompt's words without their spaces, so a pane
+// resized, which breaks the same text at other places, still shows the
+// same prompt. A command is not the same without its spaces: "rm -rf
+// /foo" and "rm -rf / foo" share a fingerprint. So what a prompt asks
+// about is also kept as drawn, every space as it is, and compared before
+// an answer is typed (approval/drawn.go).
+
+// Drawn is what prompt p on screen asks about, exactly as drawn: the lines
+// between the rules of a dialog that draws its command between dashed
+// rules, otherwise the span of its line that holds the subject, spaces
+// and all; "" when p names no subject. A subject whose words are not
+// found on one line comes back as drawnUnread, which no screen matches.
+func Drawn(screen string, p Prompt) string {
+	if p.Subject == nil {
+		return ""
+	}
+	if _, body, ok := claudeFence(screen); ok {
+		return strings.Join(body, "\n")
+	}
+	words := strings.Fields(p.Subject.Text)
+	if len(words) == 0 {
+		return DrawnUnread
+	}
+	for i := range words {
+		words[i] = regexp.QuoteMeta(words[i])
+	}
+	re, err := regexp.Compile(strings.Join(words, `\s+`))
+	if err != nil {
+		return DrawnUnread
+	}
+	lines := window(screen)
+	for i := len(lines) - 1; i >= 0; i-- {
+		if m := re.FindString(unbox(lines[i])); m != "" {
+			return m
+		}
+	}
+	return DrawnUnread
+}
+
+// DrawnUnread stands for a subject that could not be found as drawn.
+const DrawnUnread = "\x00unread"

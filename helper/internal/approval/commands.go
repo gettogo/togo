@@ -190,11 +190,12 @@ func (s *Store) redrawnLocked(e *entry) bool {
 }
 
 // replacedBy is how cur ended when the prompt p replaced it on screen:
-// answered at the desk, or, for a request kept over a helper update whose
-// prompt had the fingerprint from before file dialogs counted their change,
-// gone, since which edit it stood for cannot be told.
+// answered at the desk, or gone when which prompt it stood for cannot be
+// told: one with the same fingerprint drawn otherwise (drawn.go), or, for
+// a request kept over a helper update whose prompt had the fingerprint
+// from before file dialogs counted their change, any edit.
 func replacedBy(cur *entry, p detect.Prompt) string {
-	if cur.restored && cur.fingerprint == detect.OldFingerprint(p) {
+	if cur.fingerprint == p.Fingerprint || cur.restored && cur.fingerprint == detect.OldFingerprint(p) {
 		return wire.ResolutionGone
 	}
 	return wire.ResolutionDesk
