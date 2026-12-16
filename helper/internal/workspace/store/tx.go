@@ -79,8 +79,9 @@ func (tx *wtx) now() int64 { return tx.s.opts.Now().UnixMilli() }
 // write runs fn in one immediate transaction on the single writing
 // connection. When fn changed records, the event batch is written in the
 // same transaction, and followers are woken only after the commit, so
-// nothing is announced that did not happen. The commit's serial is then
-// noted beside the lock.
+// nothing is announced that did not happen. When the transaction needs it,
+// the commit's serial is then recorded beside the file; if that fails the
+// error is returned although the commit stands.
 func (s *Store) write(ctx context.Context, fn func(tx *wtx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -113,9 +114,11 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error) error {
 		return unavailable("commit", err)
 	}
 	step("committed")
-	s.writeLockRecord(tx.serial, tx.flush)
 	if len(tx.changed) > 0 {
 		s.wake()
+	}
+	if tx.flush {
+		return s.writeRecord(tx.serial)
 	}
 	return nil
 }

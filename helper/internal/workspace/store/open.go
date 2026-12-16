@@ -61,6 +61,8 @@ type Store struct {
 	epoch       string
 	incarnation int64
 	recovered   atomic.Bool
+	// recordFailed is set while the record beside the file is behind it.
+	recordFailed atomic.Bool
 
 	nmu    sync.Mutex
 	notify chan struct{}
@@ -176,7 +178,7 @@ func (s *Store) open(ctx context.Context) error {
 // commit serial is behind it, was restored or put back underneath us, so
 // it gets a new epoch and its outstanding work is set aside.
 func (s *Store) begin(ctx context.Context) error {
-	seen := s.readLockRecord()
+	seen, readable := s.readRecord()
 	return s.write(ctx, func(tx *wtx) error {
 		tx.flush = true
 		meta, err := readMeta(tx)
@@ -194,7 +196,9 @@ func (s *Store) begin(ctx context.Context) error {
 				return err
 			}
 		}
-		rolledBack := seen.epoch != "" && s.epoch != "" && (seen.epoch != s.epoch || serial < seen.serial)
+		// A file with a history but no readable record cannot show it has
+		// not gone back in time, so it is treated as if it had.
+		rolledBack := s.epoch != "" && (!readable || seen.epoch != s.epoch || serial < seen.serial)
 		if s.epoch == "" || rolledBack {
 			if err := s.newEpoch(tx); err != nil {
 				return err
@@ -220,46 +224,6 @@ func readMeta(tx *wtx) (map[string]string, error) {
 		meta[k] = v
 	}
 	return meta, rows.Err()
-}
-
-type lockRecord struct {
-	epoch  string
-	serial int64
-}
-
-func (s *Store) readLockRecord() lockRecord {
-	b := make([]byte, lockRecordSize)
-	n, _ := s.lock.ReadAt(b, 0)
-	fields := strings.Fields(string(b[:n]))
-	if len(fields) != 2 {
-		return lockRecord{}
-	}
-	serial, _ := strconv.ParseInt(fields[1], 10, 64)
-	return lockRecord{fields[0], serial}
-}
-
-// lockRecordSize is fixed, so each write replaces the whole record in place.
-const lockRecordSize = 128
-
-// writeLockRecord notes the epoch and the commit serial beside the lock
-// after every commit. It runs after the commit, so the record is never
-// ahead of the file and a crash before it is written is never taken for
-// going back in time. A claim and the start are flushed to the disk
-// before anything can be typed; the other records only need to survive a
-// crash of the process.
-func (s *Store) writeLockRecord(serial int64, flush bool) {
-	if s.lock == nil {
-		return
-	}
-	rec := fmt.Sprintf("%s %d", s.epoch, serial)
-	if len(rec) >= lockRecordSize {
-		return
-	}
-	b := []byte(rec + strings.Repeat(" ", lockRecordSize-1-len(rec)) + "\n")
-	s.lock.WriteAt(b, 0)
-	if flush {
-		s.lock.Sync()
-	}
 }
 
 // HostID names this machine's workspace. It never changes for a file.

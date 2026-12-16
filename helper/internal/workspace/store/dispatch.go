@@ -131,6 +131,9 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 	if !s.recovered.Load() {
 		return ClaimResult{}, ErrNotRecovered
 	}
+	if err := s.recordWorks(ctx); err != nil {
+		return ClaimResult{}, err
+	}
 	if req.EffectID == "" || req.Correlation == "" || req.Mark.Feed == "" || req.Mark.Identity == "" {
 		return ClaimResult{}, invalid("a claim needs an effect, a correlation and a source mark")
 	}
@@ -172,7 +175,12 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 		res.Work, err = e.work()
 		return err
 	})
-	return res, err
+	if err != nil {
+		// The claim may have committed without its record; it stays
+		// claimed, no dispatch is allowed, and a restart finds it uncertain.
+		return ClaimResult{}, err
+	}
+	return res, nil
 }
 
 // claimBlock reports why an effect may not be claimed now. final means the
