@@ -148,7 +148,10 @@ func (s *Store) open(ctx context.Context) error {
 	}
 	busy := strconv.FormatInt(s.opts.BusyTimeout.Milliseconds(), 10)
 	base := "file:" + path + "?_pragma=busy_timeout(" + busy + ")&_pragma=foreign_keys(1)"
-	if s.db, err = sql.Open("sqlite", base+"&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_txlock=immediate"); err != nil {
+	// On macOS fsync leaves data in the drive's cache, so a commit reported
+	// as durable could be lost to a power cut; fullfsync asks the drive to
+	// write it. Other systems ignore it.
+	if s.db, err = sql.Open("sqlite", base+"&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=checkpoint_fullfsync(1)&_txlock=immediate"); err != nil {
 		return err
 	}
 	s.db.SetMaxOpenConns(1)
