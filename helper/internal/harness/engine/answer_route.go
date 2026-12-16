@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -85,6 +86,12 @@ type Question struct {
 	// Print identifies what the item asks, and when it was asked: an
 	// answer pinned to one print is never sent to another.
 	Print string
+	// Prompt, Options and AllowText are what its first question asks, as
+	// the workspace shows it to a person: the prompt, else the header,
+	// else "Question".
+	Prompt    string
+	Options   []harness.Choice
+	AllowText bool
 }
 
 // QuestionAt reads the question item target of session. The caller holds
@@ -103,7 +110,9 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return Question{}, false
 	}
-	q := Question{First: it.Question.Questions[0].ID, Open: len(it.Question.Answered) == 0, Print: e.questionPrint(s, target)}
+	first := it.Question.Questions[0]
+	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: e.questionPrint(s, target),
+		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText}
 	if e.answeredHere(s, target) {
 		q.Answered = true
 	}

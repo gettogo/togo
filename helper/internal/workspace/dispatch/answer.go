@@ -1,11 +1,13 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/api"
@@ -243,48 +245,102 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 // the approval store say of the request now: nobody else may answer it
 // while the lock is held, so an open request stays open until this answer.
 func stillOpen(ctx context.Context, t target, apr Approvals, eng Answerer) string {
+	why, _, _ := observe(ctx, t, apr, eng)
+	return why
+}
+
+// observe is one look at the request: why it cannot be answered now, if it
+// cannot, and the question item or approval as that same look saw it.
+func observe(ctx context.Context, t target, apr Approvals, eng Answerer) (string, engine.Question, wire.Approval) {
 	if t.approval {
-		if a, ok := apr.Waiting(t.native); ok {
-			if expiresAt(a) != t.expires {
-				// Renewed since the person saw it.
-				return requestChanged
-			}
-			return ""
+		a, ok := apr.Waiting(t.native)
+		switch {
+		case !ok:
+			return ended(apr, t.native), engine.Question{}, a
+		case expiresAt(a) != t.expires:
+			// Renewed since the person saw it.
+			return requestChanged, engine.Question{}, a
 		}
-		return ended(apr, t.native)
+		return "", engine.Question{}, a
 	}
 	if t.linked != "" {
 		if _, ok := apr.Waiting(t.linked); !ok {
 			if why := ended(apr, t.linked); why == answeredElsewhere {
-				return why
+				return why, engine.Question{}, wire.Approval{}
 			}
 		}
 	}
 	q, ok := eng.QuestionAt(ctx, t.session, t.native)
 	switch {
 	case !ok:
-		return requestClosed
+		return requestClosed, q, wire.Approval{}
 	case q.Answered:
-		return answeredElsewhere
+		return answeredElsewhere, q, wire.Approval{}
 	case !q.Open:
-		return requestClosed
+		return requestClosed, q, wire.Approval{}
 	}
-	return ""
+	return "", q, wire.Approval{}
 }
 
 // pin looks at the request under the answer lock and keeps what it is
 // now, which the last look compares.
 func pin(ctx context.Context, t *target, apr Approvals, eng Answerer) string {
-	if why := stillOpen(ctx, *t, apr, eng); why != "" {
+	why, q, a := observe(ctx, *t, apr, eng)
+	if why != "" {
 		return why
 	}
+	// The one look under the lock is what the answer is for, and only if
+	// it is what the person was shown: never a second read.
 	if t.approval {
-		t.seen, _ = apr.Waiting(t.native)
+		if !shownApproval(a, t.asked) {
+			return requestChanged
+		}
+		t.seen = a
 		return ""
 	}
-	q, _ := eng.QuestionAt(ctx, t.session, t.native)
+	if !shownQuestion(q, t.asked) {
+		return requestChanged
+	}
 	t.first, t.print = q.First, q.Print
 	return ""
+}
+
+// shownQuestion reports whether question item q asks what request asked
+// showed the person: its prompt, and its choices with their labels.
+func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
+	var want []workspace.Choice
+	for _, o := range q.Options {
+		want = append(want, workspace.Choice{ID: o.ID, Label: cmp.Or(o.Label, o.ID)})
+	}
+	return q.Prompt == asked.Question && sameChoices(want, q.AllowText || len(q.Options) == 0, asked.Choices)
+}
+
+// shownApproval is shownQuestion for an approval the approval store holds.
+func shownApproval(a wire.Approval, asked store.OpenRequest) bool {
+	question := a.Title
+	if a.Detail != nil && *a.Detail != "" {
+		question += "\n" + *a.Detail
+	}
+	var want []workspace.Choice
+	for _, o := range a.Options {
+		want = append(want, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
+	}
+	return cmp.Or(question, "Approval") == asked.Question && sameChoices(want, a.AllowText, asked.Choices)
+}
+
+// sameChoices compares offered choices, and whether a typed reply is one,
+// with the request's.
+func sameChoices(want []workspace.Choice, text bool, asked []workspace.Choice) bool {
+	var got []workspace.Choice
+	typed := false
+	for _, c := range asked {
+		if c.AcceptsText != nil && *c.AcceptsText {
+			typed = true
+			continue
+		}
+		got = append(got, workspace.Choice{ID: c.ID, Label: c.Label})
+	}
+	return typed == text && slices.Equal(want, got)
 }
 
 // unchanged is the last look before the answer goes: the claim still

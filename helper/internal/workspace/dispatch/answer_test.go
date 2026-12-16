@@ -129,6 +129,13 @@ const answerSession = "s_answerdisp"
 // through. Codex has no prompt writer, so no lane starts.
 func newAnswerRig(t *testing.T, mode string) *answerRig {
 	t.Helper()
+	yes := true
+	return newAnswerRigFor(t, mode, []workspace.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}, {ID: "text", Label: "Reply", AcceptsText: &yes}})
+}
+
+// newAnswerRigFor is newAnswerRig with q1 offering choices.
+func newAnswerRigFor(t *testing.T, mode string, choices []workspace.Choice) *answerRig {
+	t.Helper()
 	ctx := t.Context()
 	opts := store.Options{Dir: t.TempDir(), HostID: "h", Now: time.Now, NewID: rand.Text}
 	db, err := store.Open(ctx, opts)
@@ -139,17 +146,16 @@ func newAnswerRig(t *testing.T, mode string) *answerRig {
 		t.Fatal(err)
 	}
 	r := &answerRig{db: db, opts: opts, roster: &testRoster{},
-		agent: &fakeAgent{way: engine.AnswerByCall, found: true, q: engine.Question{First: "0", Open: true}, result: harness.ActionResult{Result: harness.ResultApplied}},
+		agent: &fakeAgent{way: engine.AnswerByCall, found: true, q: asShown(engine.Question{First: "0", Open: true}), result: harness.ActionResult{Result: harness.ResultApplied}},
 		apr:   &fakeApprovals{waiting: map[string]wire.Approval{}, ended: map[string]approval.Ending{}}}
 	t.Cleanup(func() { r.db.Close() })
-	yes := true
 	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p", Title: "Test",
 		Agent: "codex", Route: "terminal", Generation: "g", Availability: "online", SessionID: answerSession,
 		Actions: map[string]store.Offer{"answer": {Available: true}}},
 		Runs: []store.RunUpdate{{Native: "u1", Phase: "waiting", StartedAt: time.Now()}},
 		Requests: []store.RequestUpdate{{RunNative: "u1", Native: "q1", Question: "Run the tests?", ResponseMode: mode, State: "open",
 			Action:  workspace.Action{Kind: "command", Target: "shop", Command: "go test"},
-			Choices: []workspace.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}, {ID: "text", Label: "Reply", AcceptsText: &yes}}}},
+			Choices: choices}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +324,9 @@ func TestVersionOneBetweenClaimAndCall(t *testing.T) {
 
 // approvalRig holds q1 in the approval store as an ask a hook waits on.
 func approvalRig(t *testing.T) *answerRig {
-	r := newAnswerRig(t, "live")
-	r.apr.waiting["q1"] = wire.Approval{RequestID: "q1", Source: wire.SourceAsk}
+	r := newAnswerRigFor(t, "live", []workspace.Choice{{ID: "1", Label: "Allow"}, {ID: "2", Label: "Deny"}})
+	r.apr.waiting["q1"] = wire.Approval{RequestID: "q1", Source: wire.SourceAsk, Title: "Run the tests?",
+		Options: []wire.Option{{N: 1, Label: "Allow"}, {N: 2, Label: "Deny"}}}
 	r.apr.taken = true
 	return r
 }
@@ -327,9 +334,9 @@ func approvalRig(t *testing.T) *answerRig {
 // The hook taking the reply is the acknowledgement: applied.
 func TestAHookTakingTheAnswerAppliesIt(t *testing.T) {
 	r := approvalRig(t)
-	wantState(t, r.answer(t, "k3", "deny"), "accepted", "")
+	wantState(t, r.answer(t, "k3", "2"), "accepted", "")
 	wantState(t, r.receipt(t, "k3"), "applied", "")
-	if len(r.apr.answers) != 1 || r.apr.answers[0] != "q1 option:deny" {
+	if len(r.apr.answers) != 1 || r.apr.answers[0] != "q1 option:2" {
 		t.Fatalf("answers %v", r.apr.answers)
 	}
 }
@@ -339,7 +346,7 @@ func TestAHookTakingTheAnswerAppliesIt(t *testing.T) {
 func TestAHookThatGaveUpTookNothing(t *testing.T) {
 	r := approvalRig(t)
 	r.apr.taken = false
-	r.answer(t, "k3", "once")
+	r.answer(t, "k3", "1")
 	wantState(t, r.receipt(t, "k3"), "withdrawn", "not_sent")
 	if work, err := r.db.Select(t.Context(), 10); err != nil || len(work) != 0 {
 		t.Fatalf("work %+v %v", work, err)
@@ -353,10 +360,12 @@ func TestARenewalBetweenClaimAndCallSendsNothing(t *testing.T) {
 	r.svc.beforeCall = func() {
 		later := time.Now().Add(time.Hour)
 		r.apr.mu.Lock()
-		r.apr.waiting["q1"] = wire.Approval{RequestID: "q1", Source: wire.SourceAsk, ExpiresAt: &later}
+		a := r.apr.waiting["q1"]
+		a.ExpiresAt = &later
+		r.apr.waiting["q1"] = a
 		r.apr.mu.Unlock()
 	}
-	r.answer(t, "k3", "once")
+	r.answer(t, "k3", "1")
 	wantState(t, r.receipt(t, "k3"), "withdrawn", requestChanged)
 	if len(r.apr.answers) != 0 {
 		t.Fatalf("answers %v", r.apr.answers)
