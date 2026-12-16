@@ -231,7 +231,10 @@ func (e *Engine) restart(id string) {
 		return
 	}
 	if s.relaunching.Load() {
-		// A failed respawn must leave the old session and queue intact.
+		// EndpointArgs returns before RespawnPane. From here, even the
+		// first hook from the new process must wait for its own reader.
+		// Keep the old readers intact in case the respawn fails.
+		s.declareHookReaders(source.Hooks.ExpectReplacement)
 		s.restartPending.Store(true)
 		return
 	}
@@ -281,10 +284,14 @@ func (e *Engine) replaceEndpoint(s *sess) {
 		e.carried[id] = chat
 	}
 	s.cancel()
+	// No old reader can pick up these calls, and the replacement
+	// cannot subscribe until we release the session lookup lock.
+	pending := source.Hooks.FinishReplacement(id, true)
 	e.mu.Unlock()
 	s.mu.Unlock()
 	s.stop()
-	if keep {
+	// Calls during respawn already notified the old session.
+	if keep || pending {
 		go func() {
 			if next, err := e.session(context.Background(), id); err == nil {
 				next.waitReady(next.ctx)
