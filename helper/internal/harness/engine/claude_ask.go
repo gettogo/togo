@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -22,7 +21,7 @@ const untied = "The question waiting cannot be told apart from another one. Answ
 // questionHookFor delivers answers only to the hook of the one ask target,
 // and says whether it took them (approval.Store.AnswerQuestionFor).
 type questionHookFor interface {
-	AnswerQuestionFor(sessionID, target string, seen time.Time, prompts []string, answers map[string]string, wait bool) (waiting, taken, other bool)
+	AnswerQuestionFor(sessionID, target string, prompts []string, answers map[string]string, workspace bool) (waiting, taken, other bool)
 }
 
 // askKeyer answers Claude Code's question dialog with keys.
@@ -41,7 +40,7 @@ type choiceKeyer interface {
 // as the tool's updatedInput (nothing is typed, line breaks are kept);
 // otherwise the dialog is driven with keys, read back step by step.
 func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target string, answers map[string][]string) (harness.ActionResult, error) {
-	q, res, err := e.openQuestion(s, target)
+	q, res, err := e.openQuestion(ctx, s, target)
 	if q == nil {
 		return res, err
 	}
@@ -63,7 +62,7 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 		// Only the hook of the very ask the person saw takes the answer:
 		// the same prompts asked again are another ask. The workspace
 		// waits to see the hook take it: its proof.
-		switch waiting, taken, other := h.AnswerQuestionFor(s.id, target, s.firstSeen(target), prompts, texts, withoutKeys(ctx)); {
+		switch waiting, taken, other := h.AnswerQuestionFor(s.id, target, prompts, texts, withoutKeys(ctx)); {
 		case taken:
 			return harness.ActionResult{Result: harness.ResultApplied, Acknowledged: true}, nil
 		case waiting && withoutKeys(ctx):
@@ -97,7 +96,7 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 // adapter's record of the answer closes the item, as when the user answers
 // at the terminal.
 func (e *Engine) answerScreenQuestion(ctx context.Context, s *sess, target string, answers map[string][]string) (harness.ActionResult, error) {
-	q, res, err := e.openQuestion(s, target)
+	q, res, err := e.openQuestion(ctx, s, target)
 	if q == nil {
 		return res, err
 	}
@@ -107,11 +106,14 @@ func (e *Engine) answerScreenQuestion(ctx context.Context, s *sess, target strin
 	}
 	// Still open once the pane is ours: an answer that waited behind
 	// another device's is not typed into a follow-up asking the same.
+	// Read again once the pane is held, on purpose: still open, and still
+	// the very question the keys were built from, not one asked anew.
+	built := pinnedTo(ctx)
 	open := func() bool {
 		s.mu.Lock()
 		it, ok := e.log.Get(s.id, target)
 		s.mu.Unlock()
-		return ok && it.Question != nil && len(it.Question.Answered) == 0
+		return ok && it.Question != nil && len(it.Question.Answered) == 0 && (built == "" || printOf(it) == built)
 	}
 	if k, ok := e.cfg.Approvals.(openChoiceKeyer); ok {
 		// One answer per question at a time: the driver gives the pane
@@ -203,7 +205,7 @@ func keyedResult(err error) (harness.ActionResult, error) {
 
 // openQuestion returns the question item target while it can be answered,
 // or the result to give instead.
-func (e *Engine) openQuestion(s *sess, target string) (*harness.QuestionBody, harness.ActionResult, error) {
+func (e *Engine) openQuestion(ctx context.Context, s *sess, target string) (*harness.QuestionBody, harness.ActionResult, error) {
 	if e.cfg.Approvals == nil {
 		return nil, harness.ActionResult{Result: harness.ResultFallback}, nil
 	}
@@ -215,6 +217,11 @@ func (e *Engine) openQuestion(s *sess, target string) (*harness.QuestionBody, ha
 	}
 	if len(it.Question.Answered) > 0 {
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered", Reason: harness.ReasonAnswered}, nil
+	}
+	if pin := pinnedTo(ctx); pin != "" && pin != printOf(it) {
+		// Asked anew since the answer was pinned: the copy read here is
+		// what the keys or the hook's answers are built from.
+		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	return it.Question, harness.ActionResult{}, nil
 }

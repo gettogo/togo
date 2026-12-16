@@ -116,22 +116,47 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	if !panelock.HoldsAnswers(ctx, session) {
 		return Question{}, false
 	}
+	// One read of the item: everything said of it comes from this copy, so
+	// a question asked anew meanwhile is never half of what is returned.
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
 	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return Question{}, false
 	}
+	if afterQuestionRead != nil {
+		afterQuestionRead()
+	}
+	print := printOf(it)
 	first := it.Question.Questions[0]
-	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: e.questionPrint(s, target),
+	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: print,
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
 		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
 		At: it.At}
-	if e.answeredHere(s, target) {
+	if e.answeredHereAs(s, target, print) {
 		q.Answered = true
 	}
 	if !q.Open {
 		q.Answered = true
 	}
 	return q, true
+}
+
+// afterQuestionRead runs, in tests, right after QuestionAt read the item:
+// a question asked anew there must not change what it returns.
+var afterQuestionRead func()
+
+type pinnedKey struct{}
+
+// WithQuestion returns a context under which an answer goes only to the
+// question item whose print is print: the one the person's answer was
+// pinned to. One asked anew since is refused as changed.
+func WithQuestion(ctx context.Context, print string) context.Context {
+	return context.WithValue(ctx, pinnedKey{}, print)
+}
+
+// pinnedTo is the print an answer is pinned to, "" when none.
+func pinnedTo(ctx context.Context) string {
+	p, _ := ctx.Value(pinnedKey{}).(string)
+	return p
 }

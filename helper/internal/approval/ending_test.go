@@ -171,55 +171,32 @@ func TestATypedAnswerNamesNoChoice(t *testing.T) {
 	}
 }
 
-// A hook that named its ask takes only that ask's answer; one that did not
-// takes it only alone and waiting since before the question was seen.
+// A hook that named its ask takes only that ask's answer, one waiting
+// Untied none, and one without a name only version 1's.
 func TestAnAnswerGoesOnlyToTheHookOfItsAsk(t *testing.T) {
 	prompts := []string{"Which branch?"}
 	answers := map[string]string{"Which branch?": "main"}
-	wait := func(st *Store, tool string) <-chan map[string]string {
-		got := make(chan map[string]string, 1)
-		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
-		st.mu.Lock()
-		before := len(st.questions)
-		st.mu.Unlock()
-		go func() {
-			a, _ := st.WaitQuestionFor(ctx, "s_endident1", prompts, tool)
-			got <- a
-		}()
-		for {
-			st.mu.Lock()
-			n := len(st.questions)
-			st.mu.Unlock()
-			if n > before {
-				return got
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}
 	for _, c := range []struct {
-		name       string
-		tools      []string
-		seenAfter  bool
-		handed     bool
-		otherWaits bool
+		name              string
+		tool              string
+		workspace, handed bool
 	}{
-		{"named for it", []string{"toolu_A"}, false, true, false},
-		{"named for another", []string{"toolu_B"}, false, false, true},
-		{"unnamed, waiting before it was seen", []string{""}, true, true, false},
-		{"unnamed, waiting since after", []string{""}, false, false, true},
+		{"named for it", "toolu_A", true, true},
+		{"named for another", "toolu_B", false, false},
+		{"untied", Untied, false, false},
+		{"unnamed, version 1", "", false, true},
+		{"unnamed, workspace", "", true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
-			for _, tool := range c.tools {
-				wait(st, tool)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go st.WaitQuestionFor(ctx, "s_endident1", prompts, c.tool)
+			for !st.QuestionWaiting("s_endident1") {
+				time.Sleep(time.Millisecond)
 			}
-			seen := time.Now().Add(-time.Hour)
-			if c.seenAfter {
-				seen = time.Now().Add(time.Hour)
-			}
-			waiting, _, other := st.AnswerQuestionFor("s_endident1", "toolu_A", seen, prompts, answers, false)
-			if waiting != c.handed || other != c.otherWaits {
+			waiting, _, other := st.AnswerQuestionFor("s_endident1", "toolu_A", prompts, answers, c.workspace)
+			if waiting != c.handed || other == c.handed {
 				t.Fatalf("handed %v other %v", waiting, other)
 			}
 		})

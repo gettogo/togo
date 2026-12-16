@@ -2,7 +2,10 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -81,14 +84,26 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	}
 	// The record says it was answered: no call or reply goes, whichever
 	// way the adapter answers. The hook and keys ways look again inside.
-	if e.answeredHere(s, req.Target) || e.recordedAnswered(s, req.Target) {
+	// One read of the item decides: answered already, asked anew since the
+	// answer was pinned, and what the answer goes to.
+	era := e.answerEra(s)
+	s.mu.Lock()
+	it, found := e.log.Get(s.id, req.Target)
+	s.mu.Unlock()
+	print := ""
+	if found {
+		print = printOf(it)
+	}
+	if e.answeredHereAs(s, req.Target, print) || found && it.Question != nil && len(it.Question.Answered) > 0 {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
+	}
+	if pin := pinnedTo(ctx); pin != "" && pin != print {
+		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	// What the answer goes to is taken before it goes: a question asked
 	// anew, or another endpoint, while the call is under way is not the
 	// one it answered.
-	era, print := e.answerEra(s), e.questionPrint(s, req.Target)
 	s.mu.Lock()
 	if s.answering == nil {
 		s.answering = map[string]bool{}
@@ -117,8 +132,13 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 // for the question target as it is now, and forgets one that no longer
 // does.
 func (e *Engine) answeredHere(s *sess, target string) bool {
+	return e.answeredHereAs(s, target, e.questionPrint(s, target))
+}
+
+// answeredHereAs is answeredHere for the question as print, read once by
+// the caller.
+func (e *Engine) answeredHereAs(s *sess, target, print string) bool {
 	era := e.answerEra(s)
-	print := e.questionPrint(s, target)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.answered[target]
@@ -137,15 +157,8 @@ func (e *Engine) answeredHere(s *sess, target string) bool {
 // Called for every item published.
 func (s *sess) answeredSeenLocked(it harness.Item) {
 	if it.Question != nil && len(it.Question.Answered) == 0 {
-		if _, ok := s.seen[it.ID]; !ok {
-			if s.seen == nil {
-				s.seen = map[string]time.Time{}
-			}
-			s.seen[it.ID] = s.e.cfg.Now()
-		}
 		return
 	}
-	delete(s.seen, it.ID)
 	delete(s.answered, it.ID)
 	if _, ok := s.answering[it.ID]; ok {
 		// Closed while an answer to it is under way: whatever is open
@@ -154,13 +167,83 @@ func (s *sess) answeredSeenLocked(it harness.Item) {
 	}
 }
 
-// recordedAnswered reports a question item target the agent's record shows
-// answered.
-func (e *Engine) recordedAnswered(s *sess, target string) bool {
-	s.mu.Lock()
-	it, ok := e.log.Get(s.id, target)
-	s.mu.Unlock()
-	return ok && it.Question != nil && len(it.Question.Answered) > 0
+// printOf is questionPrint of an item already read: its kind, id and the
+// time it was asked, and everything its question or approval holds, every
+// field walked by reflection, so a field added later is in it by itself.
+// The answered flag is left out on purpose: whether it was answered is
+// looked at on its own, and an answer recorded must not make the same
+// question another one.
+func printOf(it harness.Item) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%s|%s|", it.Kind, it.ID, it.At.UTC().Format(time.RFC3339Nano))
+	if q := it.Question; q != nil {
+		c := *q
+		c.Answered = nil
+		printValue(&b, reflect.ValueOf(c))
+	} else {
+		printValue(&b, reflect.ValueOf(it.Approval))
+	}
+	return b.String()
+}
+
+// printValue writes v with every field, followed through pointers, slices
+// and maps in a fixed order.
+func printValue(b *strings.Builder, v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Invalid:
+		b.WriteString("nil")
+	case reflect.Pointer, reflect.Interface:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		b.WriteString("&")
+		printValue(b, v.Elem())
+	case reflect.Struct:
+		if t, ok := v.Interface().(time.Time); ok {
+			b.WriteString(t.UTC().Format(time.RFC3339Nano))
+			return
+		}
+		b.WriteString("{")
+		for i := range v.NumField() {
+			if !v.Type().Field(i).IsExported() {
+				continue
+			}
+			fmt.Fprintf(b, "%s:", v.Type().Field(i).Name)
+			printValue(b, v.Field(i))
+			b.WriteString(";")
+		}
+		b.WriteString("}")
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		b.WriteString("[")
+		for i := range v.Len() {
+			printValue(b, v.Index(i))
+			b.WriteString(",")
+		}
+		b.WriteString("]")
+	case reflect.Map:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j]) })
+		b.WriteString("map[")
+		for _, k := range keys {
+			fmt.Fprintf(b, "%q:", fmt.Sprint(k))
+			printValue(b, v.MapIndex(k))
+			b.WriteString(",")
+		}
+		b.WriteString("]")
+	case reflect.String:
+		fmt.Fprintf(b, "%q", v.String())
+	default:
+		fmt.Fprint(b, v.Interface())
+	}
 }
 
 // questionPrint identifies what the item target asks now, apart from
@@ -174,22 +257,5 @@ func (e *Engine) questionPrint(s *sess, target string) string {
 	if !ok {
 		return ""
 	}
-	var asked any = it.Approval
-	if q := it.Question; q != nil {
-		asked = q.Questions
-	}
-	b, _ := json.Marshal(struct {
-		Kind  string
-		At    time.Time
-		Asked any
-	}{it.Kind, it.At, asked})
-	return string(b)
-}
-
-// firstSeen is when the engine first saw question item target open, zero
-// when it has not.
-func (s *sess) firstSeen(target string) time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.seen[target]
+	return printOf(it)
 }

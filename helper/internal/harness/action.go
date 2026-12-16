@@ -83,6 +83,9 @@ const (
 	// ReasonUntied: a hook waits on these questions, but nothing ties it to
 	// the one answered: another ask, or one that cannot be told apart.
 	ReasonUntied = "untied"
+	// ReasonChanged: the question was asked anew since the answer was
+	// pinned to it.
+	ReasonChanged = "changed"
 )
 
 // Send modes.

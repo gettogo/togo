@@ -472,7 +472,7 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 	if err != nil {
 		return store.AnswerNotSent, ""
 	}
-	res, err := eng.Act(engine.WithoutKeys(ctx), harness.ActionRequest{Session: t.session, Action: harness.ActionAnswer,
+	res, err := eng.Act(engine.WithQuestion(engine.WithoutKeys(ctx), t.print), harness.ActionRequest{Session: t.session, Action: harness.ActionAnswer,
 		Target: t.native, Args: map[string]json.RawMessage{"answers": answers}})
 	if err != nil {
 		return failed(err)
@@ -493,6 +493,8 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 		return store.AnswerNotSent, requestClosed
 	case harness.ReasonUntied:
 		return store.AnswerNotSent, answerUntied
+	case harness.ReasonChanged:
+		return store.AnswerNotSent, requestChanged
 	}
 	// A server that refused, or a call that timed out: it cannot be told.
 	return store.AnswerAmbiguous, ""

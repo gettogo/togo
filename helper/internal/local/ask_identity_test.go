@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -60,7 +61,9 @@ func TestAQuestionHookWaitsForTheAskItsToolNamed(t *testing.T) {
 	ask("Which branch?")
 	preToolUse(t, h, "toolu_C", "Which branch?")
 	ask("Which branch?")
-	if got := []string{"toolu_A", "", "toolu_C"}; len(n.tools) != 3 || n.tools[0] != got[0] || n.tools[1] != got[1] || n.tools[2] != got[2] {
+	// The second has no note left: the session names its asks, so it waits
+	// untied.
+	if got := []string{"toolu_A", approval.Untied, "toolu_C"}; len(n.tools) != 3 || n.tools[0] != got[0] || n.tools[1] != got[1] || n.tools[2] != got[2] {
 		t.Fatalf("waits for %q, want %q", n.tools, got)
 	}
 }
@@ -78,8 +81,8 @@ func TestTwoAsksAlikeNamedTogetherNameNeither(t *testing.T) {
 	if _, err := call(t, h, wire.MethodLocalQuestion, wire.QuestionParams{SessionID: &id, Questions: []string{"Run the tests?"}, TimeoutSec: 5}); err != nil {
 		t.Fatal(err)
 	}
-	if len(n.tools) != 1 || n.tools[0] != "" {
-		t.Fatalf("waits for %q, want one unnamed", n.tools)
+	if len(n.tools) != 1 || n.tools[0] != approval.Untied {
+		t.Fatalf("waits for %q, want one untied", n.tools)
 	}
 }
 
@@ -114,8 +117,14 @@ func TestAnAskNoteHasAnEnd(t *testing.T) {
 			if _, err := call(t, h, wire.MethodLocalQuestion, wire.QuestionParams{SessionID: &id, Questions: []string{"Run the tests?"}, TimeoutSec: 5}); err != nil {
 				t.Fatal(err)
 			}
-			if len(n.tools) != 1 || n.tools[0] != "" {
-				t.Fatalf("waits for %q after the note ended", n.tools)
+			// The session still names its asks, unless it ended: then a
+			// hook after it is version 1's, without a name.
+			want := approval.Untied
+			if name == "session end" {
+				want = ""
+			}
+			if len(n.tools) != 1 || n.tools[0] != want {
+				t.Fatalf("waits for %q after the note ended, want %q", n.tools, want)
 			}
 			h.mu.Lock()
 			_, kept := h.asks[sid]
