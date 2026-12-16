@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -240,4 +241,58 @@ func mustIntent(t *testing.T, c workspace.Command) store.Intent {
 		t.Fatal(err)
 	}
 	return in
+}
+
+// A commit that lands after a follower's last read and before shutdown asks
+// it to finish is still delivered. Both wake the follower at once, so one
+// round could pass by luck.
+func TestACommitJustBeforeShutdownIsDelivered(t *testing.T) {
+	t.Cleanup(func() { idleHook = nil })
+	for range 12 {
+		f := newFixture(t)
+		gen := f.conversation("c1")
+		c := f.open(1 << 20)
+		idle, hold := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		idleHook = func() { once.Do(func() { close(idle); <-hold }) }
+		c.call("workspace.follow", workspace.Follow{After: c.cursor()}).ok(t, nil)
+		<-idle
+		c.call("workspace.command", queue("k1", "c1", gen, "hello")).ok(t, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		done := make(chan struct{})
+		go func() { f.srv.Shutdown(ctx); close(done) }()
+		draining(t, f)
+		close(hold)
+		<-done
+		cancel()
+		select {
+		case <-c.events:
+		case <-time.After(time.Second):
+			t.Fatal("shutdown dropped the last commit")
+		}
+		c.conn.Close()
+		<-c.served
+	}
+}
+
+// draining waits until shutdown has asked every follower to finish.
+func draining(t *testing.T, f *fixture) {
+	t.Helper()
+	f.srv.mu.Lock()
+	defer f.srv.mu.Unlock()
+	for _, st := range f.srv.streams {
+		st.mu.Lock()
+		fl := st.follower
+		st.mu.Unlock()
+		if fl == nil {
+			continue
+		}
+		f.srv.mu.Unlock()
+		select {
+		case <-fl.drain:
+		case <-time.After(5 * time.Second):
+			t.Error("shutdown never reached the follower")
+		}
+		f.srv.mu.Lock()
+	}
 }
