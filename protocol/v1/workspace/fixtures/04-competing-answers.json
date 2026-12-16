@@ -1,0 +1,9 @@
+{
+  "description": "Only one answer owns q1. Intake has yet to be observed.",
+  "frames": [
+    {"jsonrpc":"2.0","id":7,"method":"workspace.command","params":{"commandId":"k3","op":"answer","conversationId":"c1","generation":"g1","runId":"u2","requestId":"q1","requestRev":"r3","choiceId":"allow_once"}},
+    {"jsonrpc":"2.0","id":8,"method":"workspace.command","params":{"commandId":"k4","op":"answer","conversationId":"c1","generation":"g1","runId":"u2","requestId":"q1","requestRev":"r3","choiceId":"deny"}},
+    {"jsonrpc":"2.0","id":7,"result":{"kind":"receipt","id":"k3","rev":"1","state":"accepted","requestId":"q1"}},
+    {"jsonrpc":"2.0","id":8,"result":{"kind":"receipt","id":"k4","rev":"1","state":"refused","reason":"already_claimed","requestId":"q1"}}
+  ]
+}

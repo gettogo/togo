@@ -1,0 +1,9 @@
+{
+  "description": "Append after two UTF-8 bytes, then finish with a full record.",
+  "frames": [
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p80","cursor":"p81","put":[{"kind":"message","id":"rich13","rev":"1","conversationId":"c2","runId":"u2","position":"13","at":"2026-12-15T12:00:00Z","author":"agent","state":"streaming","item":{"id":"i13","seq":13,"at":"2026-12-15T12:00:00Z","kind":"assistant","assistant":{"text":"Δ","partial":true}}}],"remove":[]}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p81","cursor":"p82","put":[],"remove":[],"append":[{"id":"rich13","previousRev":"1","rev":"2","offset":2,"text":"a"}]}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p82","cursor":"p83","put":[],"remove":[],"append":[{"id":"rich13","previousRev":"2","rev":"3","offset":3,"text":"bc"}]}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"p83","cursor":"p84","put":[{"kind":"message","id":"rich13","rev":"4","conversationId":"c2","runId":"u2","position":"13","at":"2026-12-15T12:00:00Z","author":"agent","state":"complete","item":{"id":"i13","seq":16,"at":"2026-12-15T12:00:00Z","kind":"assistant","assistant":{"text":"Δabc","partial":false}}}],"remove":[]}}
+  ]
+}

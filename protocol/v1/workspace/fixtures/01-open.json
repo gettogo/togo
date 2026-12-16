@@ -1,0 +1,9 @@
+{
+  "description": "Repeat hello on the dedicated stream. The host offers terminal Pi only.",
+  "frames": [
+    {"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocol":1,"client":{"name":"phone","version":"2.0"},"capabilities":["workspace.v1"]}},
+    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"helper":{"version":"2.0","os":"linux","arch":"amd64","hostname":"studio"},"capabilities":["session.v1","agents.v1","fs.v1","capture.v1","workspace.v1"]}},
+    {"jsonrpc":"2.0","id":2,"method":"workspace.open","params":{"features":["assignments.v1"],"maxFrame":1048576}},
+    {"jsonrpc":"2.0","id":2,"result":{"hostId":"h1","epoch":"e1","features":[],"maxFrame":1048576,"routes":[{"agent":"pi","route":"terminal"}]}}
+  ]
+}

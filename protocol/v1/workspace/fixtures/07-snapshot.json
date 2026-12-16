@@ -1,0 +1,11 @@
+{
+  "description": "Both pages share one cursor. Follow starts only after the final page.",
+  "frames": [
+    {"jsonrpc":"2.0","id":20,"method":"workspace.read","params":{"view":"snapshot"}},
+    {"jsonrpc":"2.0","id":20,"result":{"items":[{"kind":"conversation","id":"c2","rev":"1","generation":"g2","projectId":"p","title":"Checkout","agent":"pi","route":"terminal","availability":"online","actions":["answer","queue"],"sessionId":"s2","activeRunId":"u2","updatedAt":"2026-12-15T12:00:09Z"},{"kind":"run","id":"u2","rev":"1","conversationId":"c2","generation":"g2","phase":"waiting","startedAt":"2026-12-15T12:00:00Z","endedAt":null},{"kind":"draft","id":"c2","rev":"1","conversationId":"c2","text":"Retry Δ\n100%"}],"cursor":"s7","next":"page-b"}},
+    {"jsonrpc":"2.0","id":21,"method":"workspace.read","params":{"view":"snapshot","page":"page-b"}},
+    {"jsonrpc":"2.0","id":21,"result":{"items":[{"kind":"request","id":"q2","rev":"1","conversationId":"c2","generation":"g2","runId":"u2","question":"Run the tests?","action":{"kind":"command","target":"shop","command":"npm test"},"choices":[{"id":"once","label":"Allow once"},{"id":"deny","label":"Deny"}],"state":"open","responseMode":"live"},{"kind":"message","id":"m10","rev":"1","conversationId":"c2","position":"9007199254740993","author":"user","body":"Check the retry limit.","state":"queued","commandId":"k6","at":"2026-12-15T12:00:00Z"},{"kind":"receipt","id":"k6","rev":"1","state":"accepted","messageId":"m10","holdReason":"request_pending","blockingRequestId":"q2"}],"cursor":"s7"}},
+    {"jsonrpc":"2.0","id":22,"method":"workspace.follow","params":{"after":"s7"}},
+    {"jsonrpc":"2.0","id":22,"result":{"after":"s7"}}
+  ]
+}

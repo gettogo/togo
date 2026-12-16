@@ -1,0 +1,11 @@
+{
+  "description": "A stale subscription requires a fresh snapshot. No mutation before recovery.",
+  "frames": [
+    {"jsonrpc":"2.0","id":30,"method":"workspace.follow","params":{"after":"old"}},
+    {"jsonrpc":"2.0","id":30,"error":{"code":-32006,"message":"conflict","data":{"reason":"cursor_expired"}}},
+    {"jsonrpc":"2.0","id":31,"method":"workspace.read","params":{"view":"snapshot"}},
+    {"jsonrpc":"2.0","id":31,"result":{"cursor":"fresh","items":[]}},
+    {"jsonrpc":"2.0","id":32,"method":"workspace.follow","params":{"after":"fresh"}},
+    {"jsonrpc":"2.0","id":32,"result":{"after":"fresh"}}
+  ]
+}

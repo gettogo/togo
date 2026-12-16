@@ -1,0 +1,115 @@
+{
+  "jsonrpc": "2.0",
+  "method": "workspace.event",
+  "params": {
+    "previous": "p70",
+    "cursor": "p71",
+    "put": [
+      {
+        "kind": "message",
+        "id": "rich2",
+        "rev": "1",
+        "conversationId": "c2",
+        "runId": "u2",
+        "position": "2",
+        "at": "2026-12-15T12:00:00Z",
+        "author": "agent",
+        "state": "complete",
+        "item": {
+          "id": "i2",
+          "seq": 2,
+          "at": "2026-12-15T12:00:00Z",
+          "kind": "assistant",
+          "assistant": {
+            "text": "Done",
+            "partial": false
+          }
+        }
+      },
+      {
+        "kind": "future",
+        "id": "unknown",
+        "rev": "1",
+        "meaning": "opaque"
+      },
+      {
+        "kind": "request",
+        "id": "q2",
+        "rev": "2",
+        "conversationId": "c2",
+        "generation": "g2",
+        "runId": "u2",
+        "question": "Run the tests?",
+        "action": {
+          "kind": "command",
+          "target": "shop",
+          "command": "npm test"
+        },
+        "choices": null,
+        "state": "answered",
+        "responseMode": "live"
+      },
+      {
+        "kind": "message",
+        "id": "rich14",
+        "rev": "1",
+        "conversationId": "c2",
+        "runId": "u2",
+        "position": "14",
+        "at": "2026-12-15T12:00:00Z",
+        "author": "agent",
+        "state": "complete",
+        "item": {
+          "id": "i14",
+          "seq": 14,
+          "at": "2026-12-15T12:00:00Z",
+          "kind": "tool",
+          "tool": {
+            "callId": "read-1",
+            "name": "Read",
+            "title": "Read checkout",
+            "category": "read",
+            "state": "ok",
+            "files": "invalid",
+            "startedAt": "2026-12-15T12:00:00Z",
+            "endedAt": "2026-12-15T12:00:09Z"
+          }
+        }
+      },
+      {
+        "kind": "message",
+        "id": "rich4",
+        "rev": "1",
+        "conversationId": "c2",
+        "runId": "u2",
+        "position": "4",
+        "at": "2026-12-15T12:00:00Z",
+        "author": "agent",
+        "state": "complete",
+        "item": {
+          "id": "i4",
+          "seq": 4,
+          "at": "2026-12-15T12:00:00Z",
+          "kind": "tool",
+          "tool": {
+            "callId": "read-1",
+            "name": "Read",
+            "title": "Read checkout",
+            "category": "read",
+            "state": "ok",
+            "files": [
+              {
+                "path": "checkout.go",
+                "added": 2,
+                "removed": 1
+              }
+            ],
+            "startedAt": "2026-12-15T12:00:00Z",
+            "endedAt": "2026-12-15T12:00:09Z"
+          }
+        }
+      }
+    ],
+    "remove": []
+  }
+}

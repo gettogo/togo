@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:togo:protocol:v1:workspace:workspace",
+  "oneOf": [{"$ref": "#/$defs/Call"}, {"$ref": "#/$defs/Reply"}, {"$ref": "#/$defs/Notification"}],
+  "$defs": {
+    "Append": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "previousRev": {"type": "string", "minLength": 1},
+        "rev": {"type": "string", "minLength": 1},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 65536},
+        "text": {"type": "string", "minLength": 1}
+      },
+      "required": ["id", "previousRev", "rev", "offset", "text"],
+      "additionalProperties": false
+    },
+    "Open": {
+      "type": "object",
+      "properties": {
+        "features": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "maxFrame": {"type": "integer", "minimum": 1, "maximum": 1048576}
+      },
+      "required": ["features", "maxFrame"],
+      "additionalProperties": false
+    },
+    "Opened": {
+      "type": "object",
+      "properties": {
+        "hostId": {"type": "string", "minLength": 1},
+        "epoch": {"type": "string", "minLength": 1},
+        "features": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "maxFrame": {"type": "integer", "minimum": 1, "maximum": 1048576},
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"agent": {"type": "string", "minLength": 1}, "route": {"enum": ["terminal", "direct"]}},
+            "required": ["agent", "route"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["hostId", "epoch", "features", "maxFrame", "routes"],
+      "additionalProperties": false
+    },
+    "Read": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"view": {"const": "snapshot"}, "page": {"type": "string", "minLength": 1}},
+          "required": ["view"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "view": {"const": "message"},
+            "conversationId": {"type": "string", "minLength": 1},
+            "messageId": {"type": "string", "minLength": 1}
+          },
+          "required": ["view", "conversationId", "messageId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "view": {"const": "messages"},
+            "conversationId": {"type": "string", "minLength": 1},
+            "direction": {"enum": ["before", "after"]},
+            "page": {"type": "string", "minLength": 1},
+            "messageId": {"type": "string", "minLength": 1}
+          },
+          "required": ["view", "conversationId", "direction"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "view": {"const": "patch"},
+            "changeId": {"type": "string", "minLength": 1},
+            "changeRev": {"type": "string", "minLength": 1},
+            "page": {"type": "string", "minLength": 1}
+          },
+          "required": ["view", "changeId", "changeRev"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "view": {"const": "body"},
+            "messageId": {"type": "string", "minLength": 1},
+            "messageRev": {"type": "string", "minLength": 1},
+            "page": {"type": "string", "minLength": 1}
+          },
+          "required": ["view", "messageId", "messageRev"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"view": {"const": "receipt"}, "commandId": {"type": "string", "minLength": 1}},
+          "required": ["view", "commandId"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Page": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {"$ref": "urn:togo:protocol:v1:workspace:record"},
+              {
+                "type": "object",
+                "properties": {"kind": {"enum": ["patch", "body"]}, "text": {"type": "string"}},
+                "required": ["kind", "text"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "cursor": {"type": "string", "minLength": 1},
+        "next": {"type": "string", "minLength": 1}
+      },
+      "required": ["items", "cursor"],
+      "additionalProperties": false
+    },
+    "Follow": {
+      "type": "object",
+      "properties": {"after": {"type": "string", "minLength": 1}},
+      "required": ["after"],
+      "additionalProperties": false
+    },
+    "Event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "previous": {"type": "string", "minLength": 1},
+            "cursor": {"type": "string", "minLength": 1},
+            "put": {"type": "array", "items": {"$ref": "urn:togo:protocol:v1:workspace:record"}},
+            "remove": {"type": "array", "items": {"$ref": "urn:togo:protocol:v1:workspace:record#/$defs/Identity"}},
+            "append": {"type": "array", "items": {"$ref": "#/$defs/Append"}, "minItems": 1}
+          },
+          "required": ["previous", "cursor", "put", "remove"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"reset": {"enum": ["frame_limit", "cursor_expired", "scope_changed"]}},
+          "required": ["reset"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Call": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Id"},
+            "method": {"const": "hello"},
+            "params": {"$ref": "urn:togo:protocol:v1:schema#/$defs/HelloParams"}
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Id"},
+            "method": {"const": "workspace.open"},
+            "params": {"$ref": "#/$defs/Open"}
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Id"},
+            "method": {"const": "workspace.read"},
+            "params": {"$ref": "#/$defs/Read"}
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Id"},
+            "method": {"const": "workspace.follow"},
+            "params": {"$ref": "#/$defs/Follow"}
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Id"},
+            "method": {"const": "workspace.command"},
+            "params": {"$ref": "urn:togo:protocol:v1:workspace:command"}
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Reply": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Id"},
+            "result": {
+              "oneOf": [
+                {"$ref": "urn:togo:protocol:v1:schema#/$defs/HelloResult"},
+                {"$ref": "#/$defs/Opened"},
+                {"$ref": "#/$defs/Page"},
+                {"$ref": "#/$defs/Follow"},
+                {"$ref": "urn:togo:protocol:v1:workspace:record#/$defs/Receipt"}
+              ]
+            }
+          },
+          "required": ["jsonrpc", "id", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Id"},
+            "error": {"$ref": "urn:togo:protocol:v1:schema#/$defs/Error"}
+          },
+          "required": ["jsonrpc", "id", "error"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Notification": {
+      "type": "object",
+      "properties": {"jsonrpc": {"const": "2.0"}, "method": {"const": "workspace.event"}, "params": {"$ref": "#/$defs/Event"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    }
+  }
+}

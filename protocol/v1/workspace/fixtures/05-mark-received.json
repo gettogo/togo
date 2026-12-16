@@ -1,0 +1,11 @@
+{
+  "description": "After a crash, the human acknowledgement is applied. The actual answer is still unconfirmed.",
+  "frames": [
+    {"jsonrpc":"2.0","id":9,"method":"workspace.read","params":{"view":"receipt","commandId":"k3"}},
+    {"jsonrpc":"2.0","id":9,"result":{"kind":"receipt","id":"k3","rev":"2","state":"uncertain","reason":"delivery_unknown","requestId":"q1"}},
+    {"jsonrpc":"2.0","id":10,"method":"workspace.command","params":{"commandId":"k5","op":"delivery.resolve","conversationId":"c1","generation":"g1","originalCommandId":"k3","receiptRev":"2","decision":"arrived","runId":"u2","requestId":"q1","requestRev":"r5","choiceId":"allow_once"}},
+    {"jsonrpc":"2.0","id":10,"result":{"kind":"receipt","id":"k5","rev":"1","state":"applied","originalCommandId":"k3","requestId":"q1"}},
+    {"jsonrpc":"2.0","id":11,"method":"workspace.read","params":{"view":"receipt","commandId":"k3"}},
+    {"jsonrpc":"2.0","id":11,"result":{"kind":"receipt","id":"k3","rev":"3","state":"uncertain","reason":"delivery_unknown","requestId":"q1","resolution":"arrived","resolutionCommandId":"k5"}}
+  ]
+}

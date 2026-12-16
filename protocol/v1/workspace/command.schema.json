@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:togo:protocol:v1:workspace:command",
+  "oneOf": [
+    {"$ref": "#/$defs/Start"},
+    {"$ref": "#/$defs/DraftPut"},
+    {"$ref": "#/$defs/Send"},
+    {"$ref": "#/$defs/Answer"},
+    {"$ref": "#/$defs/Resolve"},
+    {"$ref": "#/$defs/Stop"},
+    {"$ref": "#/$defs/Advance"}
+  ],
+  "$defs": {
+    "Start": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "start"},
+        "projectId": {"type": "string", "minLength": 1},
+        "agent": {"type": "string", "minLength": 1},
+        "route": {"enum": ["terminal", "direct"]}
+      },
+      "required": ["commandId", "op", "projectId", "agent", "route"],
+      "additionalProperties": false
+    },
+    "DraftPut": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "draft.put"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "draftRev": {"type": "string", "minLength": 1},
+        "text": {"type": "string"},
+        "replyTo": {"type": "string", "minLength": 1},
+        "attachmentIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      },
+      "required": ["commandId", "op", "conversationId", "generation", "draftRev", "text"],
+      "additionalProperties": false
+    },
+    "Send": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "send"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "mode": {"enum": ["now", "queue"]},
+        "draftRev": {"type": "string", "minLength": 1},
+        "content": {
+          "type": "object",
+          "properties": {
+            "text": {"type": "string"},
+            "replyTo": {"type": "string", "minLength": 1},
+            "attachmentIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          },
+          "required": ["text"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["commandId", "op", "conversationId", "generation", "mode"],
+      "additionalProperties": false,
+      "oneOf": [
+        {"properties": {"draftRev": true}, "required": ["draftRev"]},
+        {"properties": {"content": true}, "required": ["content"]}
+      ]
+    },
+    "Answer": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "answer"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "runId": {"type": "string", "minLength": 1},
+        "requestId": {"type": "string", "minLength": 1},
+        "requestRev": {"type": "string", "minLength": 1},
+        "choiceId": {"type": "string", "minLength": 1},
+        "text": {"type": "string", "minLength": 1}
+      },
+      "required": ["commandId", "op", "conversationId", "generation", "runId", "requestId", "requestRev", "choiceId"],
+      "additionalProperties": false
+    },
+    "Resolve": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "delivery.resolve"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "originalCommandId": {"type": "string", "minLength": 1},
+        "receiptRev": {"type": "string", "minLength": 1},
+        "decision": {"enum": ["arrived", "send_again"]},
+        "runId": {"type": "string", "minLength": 1},
+        "requestId": {"type": "string", "minLength": 1},
+        "requestRev": {"type": "string", "minLength": 1},
+        "choiceId": {"type": "string", "minLength": 1}
+      },
+      "required": ["commandId", "op", "conversationId", "generation", "originalCommandId", "receiptRev", "decision"],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "runId": ["requestId", "requestRev", "choiceId"],
+        "requestId": ["runId", "requestRev", "choiceId"],
+        "requestRev": ["runId", "requestId", "choiceId"],
+        "choiceId": ["runId", "requestId", "requestRev"]
+      }
+    },
+    "Stop": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "stop"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "runId": {"type": "string", "minLength": 1},
+        "runRev": {"type": "string", "minLength": 1}
+      },
+      "required": ["commandId", "op", "conversationId", "generation", "runId", "runRev"],
+      "additionalProperties": false
+    },
+    "Advance": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "read.advance"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "messageId": {"type": "string", "minLength": 1}
+      },
+      "required": ["commandId", "op", "conversationId", "generation", "messageId"],
+      "additionalProperties": false
+    }
+  }
+}

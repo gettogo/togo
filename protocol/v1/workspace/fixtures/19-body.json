@@ -1,0 +1,12 @@
+{
+  "description": "An oversized batch resets the stream. A large message body is read in order at a pinned revision.",
+  "frames": [
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"reset":"frame_limit"}},
+    {"jsonrpc":"2.0","id":60,"method":"workspace.read","params":{"view":"snapshot"}},
+    {"jsonrpc":"2.0","id":60,"result":{"items":[{"kind":"message","id":"m15","rev":"1","conversationId":"c2","position":"9223372036854775807","author":"agent","state":"complete","bodyRef":"b15","at":"2026-12-15T12:00:00Z"}],"cursor":"s20"}},
+    {"jsonrpc":"2.0","id":61,"method":"workspace.read","params":{"view":"body","messageId":"m15","messageRev":"1"}},
+    {"jsonrpc":"2.0","id":61,"result":{"items":[{"kind":"body","text":"First\n"}],"cursor":"s20","next":"more"}},
+    {"jsonrpc":"2.0","id":62,"method":"workspace.read","params":{"view":"body","messageId":"m15","messageRev":"1","page":"more"}},
+    {"jsonrpc":"2.0","id":62,"result":{"items":[{"kind":"body","text":"Last"}],"cursor":"s20"}}
+  ]
+}

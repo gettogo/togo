@@ -1,0 +1,7 @@
+{
+  "description": "The device keeps its offline edit and can read d8 before trying again.",
+  "frames": [
+    {"jsonrpc":"2.0","id":3,"method":"workspace.command","params":{"commandId":"k1","op":"draft.put","conversationId":"c1","generation":"g1","draftRev":"d7","text":"Try the slow link."}},
+    {"jsonrpc":"2.0","id":3,"result":{"kind":"receipt","id":"k1","rev":"1","state":"refused","reason":"conflict","currentRev":"d8"}}
+  ]
+}

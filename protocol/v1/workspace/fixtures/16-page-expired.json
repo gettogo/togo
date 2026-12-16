@@ -1,0 +1,9 @@
+{
+  "description": "Discard incomplete pages and restart the same selection.",
+  "frames": [
+    {"jsonrpc":"2.0","id":38,"method":"workspace.read","params":{"view":"snapshot","page":"stale"}},
+    {"jsonrpc":"2.0","id":38,"error":{"code":-32006,"message":"conflict","data":{"reason":"page_expired"}}},
+    {"jsonrpc":"2.0","id":39,"method":"workspace.read","params":{"view":"snapshot"}},
+    {"jsonrpc":"2.0","id":39,"result":{"cursor":"p8","items":[]}}
+  ]
+}
