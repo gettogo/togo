@@ -222,7 +222,11 @@ func (SSE) Watch(ctx context.Context, s harness.SourceSpec, env harness.Env, emi
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		_ = err // the loop retries; the engine tracks feed health
+		if err != nil {
+			// The loop retries by itself: the engine is told, since a
+			// stream that never opens has nothing of its past read.
+			harness.ReadFailed(ctx, err)
+		}
 		if retry > 0 {
 			delay = min(max(retry, BackoffMin), BackoffMax)
 		} else if time.Since(started) > BackoffMax {

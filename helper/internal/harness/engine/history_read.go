@@ -37,20 +37,19 @@ const (
 	whyNotReadHere = "the agent's records are not read here"
 )
 
-// readsPast reports whether a feed must deliver a first read before the
-// history is complete: a file or a database holds the past when the feed
-// starts, and its runner says when it was read (harness.FirstRead); a
-// stream that reads its conversation's past apart must have reached the
-// agent. Hooks are replayed from the hook store before their feed starts,
-// and a command or a status line tells only what happens from now.
-func readsPast(kind string, past bool) bool {
+// readsPast reports whether a feed must say it delivered a first read
+// before the history is complete: a file or a database holds the past
+// when the feed starts, and an app-server has threads to list and join
+// (harness.FirstRead); a stream must have reached the agent. Only feeds
+// that hold no past are read when they start: hooks are replayed from the
+// hook store first, and a command or a status line tells what happens
+// from now.
+func readsPast(kind string) bool {
 	switch kind {
-	case spec.KindFile, spec.KindJSONL, spec.KindSQLite:
-		return true
-	case spec.KindSSE:
-		return past
+	case spec.KindHook, spec.KindStatusline, spec.KindStatic, spec.KindCLI:
+		return false
 	}
-	return false
+	return true
 }
 
 // historyLocked says how far the history of the conversation the chat
@@ -151,6 +150,20 @@ func (s *sess) wantsPastLocked() bool {
 		}
 	}
 	return false
+}
+
+// feedTriedLocked records an attempt to reach run's source that failed
+// while the runner goes on trying (harness.ReadFailed): one never reached
+// in three tries cannot be read, until it delivers.
+func (s *sess) feedTriedLocked(run *feedRun) {
+	if s.feeds[run.name] != run || run.read {
+		return
+	}
+	run.tries++
+	if run.tries >= 3 && run.readErr == "" {
+		run.readErr = whyFeedFails
+		s.historyChangedLocked()
+	}
 }
 
 // feedReadLocked records that run delivered its first read.

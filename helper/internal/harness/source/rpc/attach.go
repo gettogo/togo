@@ -51,12 +51,13 @@ func readLimits(ctx context.Context, c *Conn, push func(Message)) {
 }
 
 // attach runs the feed's call on a fresh connection.
-func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.Env, tr *threads, push func(Message)) {
+func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.Env, tr *threads, push func(Message), read func()) {
 	p := params(b.Params)
 	if b.Method != MethodResume {
 		res, err := c.Call(ctx, b.Method, p)
 		if err == nil {
 			push(callRecord(b.Method, res))
+			read()
 		}
 		return
 	}
@@ -64,6 +65,7 @@ func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.En
 	if id := p["threadId"]; id != "" {
 		for ctx.Err() == nil {
 			if r.resume(ctx, c, id, false, nil, push) {
+				read()
 				return
 			}
 			if !r.sleep(ctx, c, r.Poll) {
@@ -77,6 +79,7 @@ func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.En
 	// first, whatever order the server lists threads in: the chat names
 	// it at once and does not start over when it comes later.
 	followed := source.LoadFollowed(env, FollowedThread)
+	first := true
 	for {
 		ids, ok := loaded(ctx, c)
 		if ok {
@@ -86,6 +89,12 @@ func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.En
 			if !joined[id] && r.resume(ctx, c, id, tr.late(id), tr, push) {
 				joined[id] = true
 			}
+		}
+		if ok && first {
+			// The threads loaded when the feed began are joined, an empty
+			// list included: what they held is on its way, ahead of this.
+			first = false
+			read()
 		}
 		if !r.sleep(ctx, c, r.Poll) {
 			return

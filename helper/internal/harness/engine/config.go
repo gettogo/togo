@@ -98,4 +98,7 @@ type Config struct {
 	Logf      func(format string, args ...any)
 	// Scale multiplies verify windows and idle waits; tests shrink it.
 	Scale float64
+	// BeforeFeed, when set, runs before a feed's runner starts: a test
+	// holds the agent's sources back there.
+	BeforeFeed func(ctx context.Context, session, feed, kind string)
 }

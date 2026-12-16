@@ -209,7 +209,11 @@ func (r *Runner) Watch(ctx context.Context, s harness.SourceSpec, env harness.En
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		_ = err // the loop retries; the engine tracks feed health
+		if err != nil && !connected {
+			// The loop retries by itself: the engine is told, since a
+			// server never reached has nothing of its threads read.
+			harness.ReadFailed(ctx, err)
+		}
 		if connected {
 			emit(harness.Record{Source: s.Name, At: time.Now(), Data: json.RawMessage(`{"method":"` + MethodClosed + `"}`)})
 		}
@@ -233,6 +237,9 @@ type feedMessage struct {
 	Message
 	deskHint string
 	deskMove *deskResume
+	// read marks the end of the first listing and the joins it led to:
+	// once it is taken, everything before it was emitted.
+	read bool
 }
 
 // watchOnce follows one connection. connected says the handshake passed.
@@ -270,7 +277,8 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 	if err := Initialize(ctx, c); err != nil {
 		return false, err
 	}
-	go r.attach(ctx, c, b, env, tr, push)
+	read := func() { enqueue(feedMessage{read: true}) }
+	go r.attach(ctx, c, b, env, tr, push, read)
 	for {
 		select {
 		case <-ctx.Done():
@@ -278,6 +286,10 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 		case <-c.Done():
 			return true, c.Err()
 		case entry := <-in:
+			if entry.read {
+				harness.FirstRead(ctx)
+				continue
+			}
 			m := entry.Message
 			if entry.deskHint != "" {
 				if move := tr.claimDesk(entry.deskHint, source.LoadFollowed(env, FollowedThread)); move != nil {
