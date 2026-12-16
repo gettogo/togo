@@ -2,9 +2,7 @@ package dispatch
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"math"
 	"time"
 
@@ -188,7 +186,7 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 	}
 	heads, err := l.ledger.Select(ctx, math.MaxInt)
 	if err != nil {
-		l.Handback()
+		l.storageFailure(err)
 		return none, err
 	}
 	for _, w := range heads {
@@ -235,7 +233,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		next, ok := l.binding(ctx)
 		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available)
 	}
-	correlation := fmt.Sprintf("%x", sha256.Sum256([]byte(w.Text)))
+	correlation := store.PromptCorrelation(l.target.RecordedText(w.Text))
 	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)
 	claimed := false
 	claim := func(a source.PromptAnchor) error {
@@ -250,7 +248,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		}
 		result, err := l.ledger.Claim(ctx, store.ClaimRequest{Proof: proof, EffectID: w.EffectID, Mark: mark, Correlation: correlation})
 		if err != nil {
-			l.Handback()
+			l.storageFailure(err)
 			return err
 		}
 		if !result.Claimed {
@@ -284,9 +282,9 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	// A dropped RPC cannot leave a reusable claim after a possible write.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if !terminal && !out.Attempted && (out.Staged || !l.current()) {
+	if !out.Attempted && (out.Staged || !terminal && !l.current()) {
 		if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, store.EditorFailed); saveErr != nil {
-			l.Handback()
+			l.storageFailure(saveErr)
 			return out.Result, saveErr
 		}
 		l.forget(p.item.ID)
@@ -311,7 +309,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		}
 	}
 	if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, outcome); saveErr != nil {
-		l.Handback()
+		l.storageFailure(saveErr)
 		return out.Result, ErrUncertain
 	}
 	if !out.Attempted {

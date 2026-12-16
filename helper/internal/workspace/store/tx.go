@@ -35,6 +35,9 @@ type wtx struct {
 	// movedTo sends what a reading says about a request in the run it has
 	// just moved from to the run it moved to, keyed by run and native id.
 	movedTo map[string]string
+	// ending lists runs whose still open requests this reading will cancel
+	// after recording explicit outcomes.
+	ending []string
 }
 
 // bumpConversation gives a conversation a new revision once per

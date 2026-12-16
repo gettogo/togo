@@ -57,14 +57,34 @@ func claudeQuestion(ctx context.Context, sock string, ev wire.HookEvent, questio
 		log("hook claude PermissionRequest AskUserQuestion: %v", err)
 		return
 	}
-	if out := questionDecision(questions, prompts, res.Answers); out != nil {
+	if out := questionDecision(questions, prompts, res.Answers, res.Choices); out != nil {
 		fmt.Fprintln(stdout, string(out))
 	}
 }
 
 // questionDecision is the PermissionRequest output that answers every
-// question, or nil when an answer is missing.
-func questionDecision(questions json.RawMessage, prompts []string, answers map[string]string) []byte {
+// question, or nil when an answer is missing. Choices, in the order of the
+// questions, are put under Claude's own wording here, the last step, one
+// for one; answers keyed by text are only what an older helper sends. Two
+// questions with the same text cannot be told apart in Claude's format,
+// so such a form is not answered.
+func questionDecision(questions json.RawMessage, prompts []string, answers map[string]string, choices []string) []byte {
+	seen := map[string]bool{}
+	for _, p := range prompts {
+		if seen[p] {
+			return nil
+		}
+		seen[p] = true
+	}
+	if choices != nil {
+		if len(choices) != len(prompts) {
+			return nil
+		}
+		answers = make(map[string]string, len(prompts))
+		for i, p := range prompts {
+			answers[p] = choices[i]
+		}
+	}
 	if len(answers) == 0 {
 		return nil
 	}

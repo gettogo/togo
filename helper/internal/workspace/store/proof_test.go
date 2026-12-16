@@ -24,9 +24,10 @@ func closeWith(f *feed, native, choice string, at int64) Reading {
 	return Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: native, State: "answered", ChoiceID: choice, Position: at}}}
 }
 
-// An answer proven after a crash settles the exact request it
-// answered, and the prompt that request held is released.
-func TestAnAnswerProvenAfterACrashSettlesItsRequest(t *testing.T) {
+// An answer left in doubt by a crash is settled by the record closing
+// the exact request it answered, and the prompt that request held is
+// released. The closure names our choice, which does not prove it was ours.
+func TestAnAnswerInDoubtAfterACrashIsSettledByItsRequest(t *testing.T) {
 	s, _ := openTest(t)
 	recovered(t, s)
 	seedConversation(t, s, "c1")
@@ -44,10 +45,10 @@ func TestAnAnswerProvenAfterACrashSettlesItsRequest(t *testing.T) {
 		t.Fatalf("after the crash: %s", st)
 	}
 	f.read(t, 10, closeWith(f, "q1", "once", f.pos+3))
-	if st, _ := receipt(t, s, "k3"); st != "applied" {
-		t.Fatalf("after proof: %s", st)
+	if st, reason := receipt(t, s, "k3"); st != "settled" || reason != "closed_as_sent" {
+		t.Fatalf("after the closure: %s %s", st, reason)
 	}
-	if state, owner := requestState(t, s, q); state != "answered" || owner != "k3" {
+	if state, owner := requestState(t, s, q); state != "answered" || owner != "" {
 		t.Fatalf("request %s by %q", state, owner)
 	}
 	if r, _ := s.ReadReceipt(ctx, "k9"); r.HoldReason == "request_pending" || r.MessageID != held.MessageID {
@@ -55,8 +56,8 @@ func TestAnAnswerProvenAfterACrashSettlesItsRequest(t *testing.T) {
 	}
 }
 
-// An answer is proven only by the same request and the same
-// choice. A different choice closes the request without crediting ours.
+// A different choice closes the request without crediting ours, and the
+// answer is settled as closed otherwise, not left in doubt.
 func TestAnAnswerIsProvenOnlyByItsOwnChoice(t *testing.T) {
 	s, _ := openTest(t)
 	recovered(t, s)
@@ -67,8 +68,8 @@ func TestAnAnswerIsProvenOnlyByItsOwnChoice(t *testing.T) {
 	claim(t, s, effectOf(t, s, "k3"), f, "q1")
 	s.RecordDispatch(ctx, effectOf(t, s, "k3"), Ambiguous)
 	f.read(t, 10, closeWith(f, "q1", "deny", f.pos+3))
-	if st, _ := receipt(t, s, "k3"); st != "uncertain" {
-		t.Fatalf("another choice proved ours: %s", st)
+	if st, reason := receipt(t, s, "k3"); st != "settled" || reason != "closed_otherwise" {
+		t.Fatalf("another choice closed the request: %s %s", st, reason)
 	}
 	if state, owner := requestState(t, s, q); state != "answered" || owner != "" {
 		t.Fatalf("request %s credited to %q", state, owner)
@@ -112,6 +113,14 @@ func TestEvidenceThatFitsTwoSendsSettlesNeither(t *testing.T) {
 	f := newFeed(s, "c1")
 	claimSent(t, s, f, "k1", "yes")
 	s.RecordDispatch(ctx, effectOf(t, s, "k1"), Ambiguous)
+	// Release the queue deliberately. The person's decision is not
+	// agent proof, so either attempt can still explain a later line.
+	first := must[Receipt](t)(s.ReadReceipt(ctx, "k1"))
+	decision := must[Receipt](t)(s.Accept(ctx, "phone", "arrived", Resolve{
+		ConversationID: "c1", Generation: "g1", OriginalCommandID: "k1", ReceiptRev: first.Rev, Decision: "arrived"}))
+	if decision.State != "applied" {
+		t.Fatal(decision)
+	}
 	claimSent(t, s, f, "k2", "yes")
 	f.read(t, 10, Reading{Evidence: []Evidence{{Correlation: "yes", Position: f.pos + 5}}})
 	for _, k := range []string{"k1", "k2"} {
@@ -353,5 +362,27 @@ func TestProjectedPromptIsOneRowBeforeItIsProven(t *testing.T) {
 	var n int
 	if err := s.read.QueryRow(`SELECT COUNT(*) FROM message`).Scan(&n); err != nil || n != 2 {
 		t.Fatal("the desk copy must remain separate", n, err)
+	}
+}
+
+// The same words were sent before and proven. They are sent again, but
+// the agent never got them. The file is replaced and replays the old
+// line: a line from before the send must not prove it.
+func TestProbeOldLineMustNotProveANewSend(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	claimSent(t, s, f, "k1", "hello")
+	if err := f.try(12, Reading{Evidence: []Evidence{{Correlation: "hello", Position: f.pos + 5}}}); err != nil {
+		t.Fatal(err)
+	}
+	claimSent(t, s, f, "k2", "hello")
+	f.file, f.pos = "f2", 0
+	if err := f.try(12, Reading{Replaces: "f1", Evidence: []Evidence{{Correlation: "hello", Position: 5}}}); err != nil {
+		t.Fatal(err)
+	}
+	if st, why := receipt(t, s, "k2"); st == "applied" {
+		t.Fatalf("a line from before the send proved it: %s (%s)", st, why)
 	}
 }

@@ -90,6 +90,18 @@ public struct WorkspaceRequest: Codable, Sendable {
     public let commandId: String?
     public let outcome: Outcome?
 
+    /// A conversation can offer answers for a different request on the same run.
+    /// Keep the recorded choices for display and outcome matching.
+    public var answerChoices: [Choice] {
+        guard state == "open", responseMode == "live" || responseMode == "message" else { return [] }
+        return choices
+    }
+
+    /// The same reason as a refusal from the helper, available before submission.
+    public var answerRestrictionReason: String? {
+        state == "open" && responseMode == "terminal" ? "terminal_only" : nil
+    }
+
     var valid: Bool {
         if let outcome {
             guard state == "answered" else { return false }
@@ -100,7 +112,7 @@ public struct WorkspaceRequest: Codable, Sendable {
             && (action.kind != "command" || action.command?.isEmpty == false)
             && !choices.isEmpty && choices.allSatisfy { !$0.id.isEmpty && !$0.label.isEmpty }
             && Set(choices.map(\.id)).count == choices.count
-            && ["live", "message"].contains(responseMode)
+            && ["live", "message", "terminal"].contains(responseMode)
             && ["open", "claimed", "answered", "expired", "cancelled", "uncertain"].contains(state)
     }
 }
@@ -167,7 +179,7 @@ public struct WorkspaceAssignment: Codable, Sendable {
 public struct WorkspaceReceipt: Codable, Sendable {
     public enum State: String, Codable, Sendable {
         case accepted, applied, refused, withdrawn, uncertain
-        /// The request closed without an acknowledgement of this command.
+        /// The command ended without proof that the agent accepted it.
         case settled
     }
     public let state: State
@@ -180,7 +192,9 @@ public struct WorkspaceReceipt: Codable, Sendable {
                   let supersededBy, !supersededBy.isEmpty, conversationId?.isEmpty == false,
                   supersededBy != conversationId else { return false }
         }
-        if state == .settled, !["closed_as_sent", "closed_otherwise", "closed_unknown"].contains(reason ?? "") {
+        if reason == "sent_only" {
+            guard state == .settled, messageId?.isEmpty == false, requestId == nil else { return false }
+        } else if state == .settled, !["closed_as_sent", "closed_otherwise", "closed_unknown"].contains(reason ?? "") {
             return false
         }
         if state == .uncertain || state == .refused, reason?.isEmpty != false { return false }

@@ -205,10 +205,10 @@ CREATE INDEX last_ended ON run(conversation, ended_at DESC, started_at DESC, id 
     WHERE ended_at <> 0;
 `
 
-// schemaVersionOf reads the version without the pragmas Open sets, because
-// switching a newer file to WAL would already be an edit.
-func schemaVersionOf(ctx context.Context, path string) (int, error) {
-	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro")
+// schemaVersionOf waits for locks but stays read-only: switching a newer
+// file to WAL would already be an edit.
+func (opts Options) schemaVersionOf(ctx context.Context, path string) (int, error) {
+	db, err := sql.Open("sqlite", opts.databaseURI(path)+"&mode=ro")
 	if err != nil {
 		return 0, err
 	}

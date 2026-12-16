@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -298,14 +297,14 @@ func (f *stillTmux) SendKeys(_ context.Context, _ string, _ bool, keys ...string
 	return nil
 }
 
-func TestTextAnswerTypesNothingUntilTheFieldOpens(t *testing.T) {
+// A field for words that a key opens is never opened from away: once
+// open it cannot be told on screen as this request's, and words typed
+// into something else meanwhile could reach a shell (keys.go).
+func TestTextAnswerNeverOpensAFieldFromAway(t *testing.T) {
 	raw, err := os.ReadFile("../detect/testdata/kimi/real-run-command.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := answerFieldWait
-	answerFieldWait = 300 * time.Millisecond
-	t.Cleanup(func() { answerFieldWait = old })
 	ft := &stillTmux{fakeTmux{screen: string(raw)}}
 	st := New(Config{Tmux: ft, Pub: &fakePub{}})
 	p, ok := detect.Detect(string(raw))
@@ -317,10 +316,10 @@ func TestTextAnswerTypesNothingUntilTheFieldOpens(t *testing.T) {
 	a := st.Pending(sid)[0]
 	err = st.Answer(context.Background(), a.RequestID, "text:do step 1 first", wire.ByPhone)
 	if err == nil {
-		t.Fatal("answer succeeded although the field never opened")
+		t.Fatal("answer succeeded")
 	}
-	if want := [][]string{p.TextKeys}; !reflect.DeepEqual(ft.sent, want) {
-		t.Fatalf("sent = %q, want only the key that opens the field %q", ft.sent, want)
+	if len(ft.sent) != 0 {
+		t.Fatalf("sent = %q, want nothing", ft.sent)
 	}
 	if n := len(st.Pending(sid)); n != 1 {
 		t.Fatalf("pending = %d, want the request kept open", n)

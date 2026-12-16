@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 )
 
@@ -41,12 +42,13 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []
 	}()
 
 	var (
-		parser Parser
-		line   Editor
-		busy   bool
-		turns  sync.WaitGroup
-		idle   = make(chan struct{}, 1)
-		quit   = make(chan struct{}, 1)
+		parser       Parser
+		line         Editor
+		badge, paste string
+		busy         bool
+		turns        sync.WaitGroup
+		idle         = make(chan struct{}, 1)
+		quit         = make(chan struct{}, 1)
 	)
 	defer turns.Wait()
 	for {
@@ -63,6 +65,13 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []
 		case b := <-reads:
 			for _, ev := range parser.Feed(b) {
 				if ev.Kind != EvSubmit {
+					if t.badge != nil && ev.Kind == EvText && line.Text() == "" {
+						badge = t.badge(ev.Text)
+						if badge != "" {
+							paste = ev.Text
+							ev.Text = badge + " "
+						}
+					}
 					line.Apply(ev)
 					continue
 				}
@@ -70,6 +79,10 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer, t *term, banner []
 					continue
 				}
 				text := line.Take()
+				if badge != "" {
+					text = strings.Replace(text, badge, paste, 1)
+					badge, paste = "", ""
+				}
 				busy = true
 				t.show("", true)
 				t.print("› " + text)

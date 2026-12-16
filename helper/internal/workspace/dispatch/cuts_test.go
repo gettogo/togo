@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -196,9 +197,21 @@ func TestRebindReconcilesLostStorage(t *testing.T) {
 	if err := r.lane.Step(ctx); !errors.Is(err, ErrUncertain) {
 		t.Fatal(err)
 	}
+	if r.lane.current() {
+		t.Fatal("the workspace writer still owns input")
+	}
+	r.Settle(2 * time.Second)
 	if err := r.db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := r.Engine.Send(ctx, harness.SendRequest{Session: r.ID, Mode: "now", Text: "legacy"}); err != nil {
+		t.Fatal(err)
+	}
+	r.Settle(2 * time.Second)
+	// Lose all in-memory ownership state while storage is still
+	// offline. The same live Pi and terminal survive this restart.
+	r.Restart()
+	r.Settle(2 * time.Second)
 	next, err := store.Open(ctx, r.opts)
 	if err != nil {
 		t.Fatal(err)
@@ -212,14 +225,27 @@ func TestRebindReconcilesLostStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lane.Handback()
-	for id, want := range map[string]string{"claimed": "uncertain", "still-queued": "accepted"} {
+	if !slices.ContainsFunc(r.Read().Items, func(it harness.Item) bool {
+		return it.Notice != nil && strings.Contains(it.Notice.Text, "Nothing was sent.") && strings.Contains(it.Notice.Text, "still-queued")
+	}) {
+		t.Fatal("no withdrawal notice for the version 1 reader")
+	}
+	for id, want := range map[string]string{"claimed": "uncertain", "still-queued": "withdrawn"} {
 		got, err := next.ReadReceipt(ctx, id)
-		if err != nil || got.State != want {
-			t.Fatal(id, got.State, err)
+		if err != nil || got.State != want || got.Reason == "" {
+			t.Fatal(id, got, err)
+		}
+		if id == "claimed" {
+			resolve := store.Resolve{ConversationID: "chat", Generation: "g", OriginalCommandID: id, ReceiptRev: got.Rev, Decision: "arrived"}
+			if done, err := next.Accept(ctx, "user", "resolve", resolve); err != nil || done.State != "applied" {
+				t.Fatal(done, err)
+			}
 		}
 	}
-	_ = lane.Step(ctx)
-	if !slices.Equal(r.Term.Submitted(), []string{"claimed"}) {
+	if err := lane.Step(ctx); !errors.Is(err, harness.ErrBusy) {
+		t.Fatal("retired work became eligible", err)
+	}
+	if !slices.Equal(r.Term.Submitted(), []string{"claimed", "legacy"}) {
 		t.Fatal(r.Term.Submitted())
 	}
 }
@@ -345,8 +371,8 @@ func TestFailedBeforeEnterWithdrawsWithoutRetryingThePaste(t *testing.T) {
 			want := ""
 			if extra != "" {
 				want = "mine" + extra
-			} else if !slices.Equal(r.Term.KeysSent(), []string{"C--"}) {
-				t.Fatal("expected Pi undo", r.Term.KeysSent())
+			} else if !slices.Equal(r.Term.KeysSent(), []string{"C-u"}) {
+				t.Fatal("expected Pi line clear", r.Term.KeysSent())
 			}
 			if len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 1 || r.Term.Line() != want {
 				t.Fatal(mode, r.Term.Line(), r.Term.Log())

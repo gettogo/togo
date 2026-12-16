@@ -13,9 +13,16 @@ type waitingApprovals struct {
 	prompts []string
 }
 
-func (w *waitingApprovals) WaitQuestion(_ context.Context, _ string, prompts []string) (map[string]string, bool) {
+func (w *waitingApprovals) WaitQuestion(_ context.Context, _ string, prompts []string) ([]string, bool) {
 	w.prompts = prompts
-	return w.answers, w.answers != nil
+	if w.answers == nil {
+		return nil, false
+	}
+	choices := make([]string, len(prompts))
+	for i, p := range prompts {
+		choices[i] = w.answers[p]
+	}
+	return choices, true
 }
 
 func TestQuestionReturnsTheAnswers(t *testing.T) {

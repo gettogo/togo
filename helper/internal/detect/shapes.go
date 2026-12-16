@@ -426,8 +426,10 @@ func scrolledEsc(lines []string, end int) bool {
 
 // maxWrap bounds how many wrapped lines one option label may span below
 // its numbered line: a long path in Claude's "always allow access to …"
-// option wraps over three lines on a narrow pane.
-const maxWrap = 4
+// option wraps over three lines on a narrow pane, and Claude Code
+// 2.1.347's "don't ask again for" with two commands and a folder over five
+// at 40 columns (testdata/claude/wrapped/y30 to y33).
+const maxWrap = 6
 
 // wrapsOption reports whether line i continues a numbered option above it:
 // it and every line between sit at the label column of that option.

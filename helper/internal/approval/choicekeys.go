@@ -2,7 +2,6 @@ package approval
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +34,12 @@ func (s *Store) AnswerChoice(ctx context.Context, sessionID string, answers []As
 // typed into a follow-up dialog asking the same; and a form's answer is
 // taken only once open turns false (the agent recorded it).
 func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers []AskAnswer, open func() bool) (err error) {
+	// The session's answer lock first, then the pane: never the other way.
+	ctx, done, aerr := panelock.AcquireAnswers(ctx, sessionID)
+	if aerr != nil {
+		return &AskError{"The terminal is busy with another answer or prompt; nothing was typed. Try again"}
+	}
+	defer done()
 	held, release, aerr := panelock.Acquire(ctx, sessionID)
 	if aerr != nil {
 		return &AskError{"The terminal is busy with another answer or prompt; nothing was typed. Try again"}
@@ -52,9 +57,19 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 			s.ClosePhone(req)
 		}
 	}()
-	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen()}
+	sent, lost := false, false
+	defer func() { err = doubtAfterKeys(err, sent, lost) }()
+	d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent, lost: &lost}
+	for _, a := range answers {
+		if a.Text != "" {
+			// Free text goes out by keys nowhere: no selection list or form
+			// was seen to take words for certain. Nothing of the answer is
+			// typed; the words are typed in the terminal.
+			return &AskError{textNotRecorded}
+		}
+	}
 	if d.form() {
-		fd, err := s.answerForm(held, sessionID, answers)
+		fd, err := s.answerForm(held, sessionID, answers, &sent, &lost)
 		if err != nil {
 			return err
 		}
@@ -67,15 +82,14 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 		if a.Keep {
 			return &AskError{"Answer every question"}
 		}
-		if strings.ContainsAny(a.Text, "\n\r") {
-			return &AskError{"A typed answer with a line break can only be sent from the terminal"}
-		}
-		if a.Multi && a.Text != "" {
-			return &AskError{"Type that answer in the terminal: a typed answer to a pick-any question can't be sent"}
+		if a.Multi || len(a.Labels) > 1 {
+			// Each box is a key on its own, and its tick can change at the
+			// desk between them: several choices go by hooks and servers.
+			return &AskError{severalByKeys}
 		}
 	}
 	for i, a := range answers {
-		cur, ok := d.settled(func(c detect.Choice) bool { return !c.Review && samePrompt(c.Prompt, a.Prompt) })
+		cur, ok := d.settled(func(c detect.Choice) bool { return !c.Review && sameQuestion(c.Prompt, a.Prompt) })
 		if !ok {
 			if i == 0 {
 				return &AskError{"The question is not waiting at the terminal"}
@@ -107,8 +121,30 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 	}
 }
 
+// sameQuestion is the one comparison of a question on screen before a key
+// decides: its whole prompt, every word, not a first line or a prefix. A
+// pane that shows only part of it cannot show it is the same question.
+func sameQuestion(screen, prompt string) bool {
+	a, b := strings.ToLower(strings.Join(strings.Fields(screen), " ")), strings.ToLower(strings.Join(strings.Fields(prompt), " "))
+	return a != "" && a == b
+}
+
+// sameChoiceRows reports whether c lists the rows cur did, in order.
+func sameChoiceRows(c, cur detect.Choice) bool {
+	if len(c.Options) != len(cur.Options) {
+		return false
+	}
+	for i := range c.Options {
+		if c.Options[i].Label != cur.Options[i].Label || c.Options[i].Text != cur.Options[i].Text {
+			return false
+		}
+	}
+	return true
+}
+
 // samePrompt matches the question's prompt as the screen draws it, which
-// may be its first line when the pane wrapped it.
+// may be its first line when the pane wrapped it: whether the question
+// may still be there, never whether a key may go to it.
 func samePrompt(screen, prompt string) bool {
 	a, b := strings.ToLower(strings.Join(strings.Fields(screen), " ")), strings.ToLower(strings.Join(strings.Fields(prompt), " "))
 	if a == "" || b == "" {
@@ -123,6 +159,16 @@ type choiceDriver struct {
 	target string
 	id     string
 	gen    uint64 // the pane's stop generation when the answer began
+	sent   *bool  // set once a key may have gone out
+	lost   *bool  // set once a read failed after a key
+}
+
+// lostRead notes a read that failed: after a key, it says nothing of the
+// dialog having left, and the answer ends in doubt.
+func (d choiceDriver) lostRead() {
+	if d.sent != nil && *d.sent && d.lost != nil {
+		*d.lost = true
+	}
 }
 
 // form waits up to askWait for a dialog and reports whether it is omp's
@@ -148,6 +194,7 @@ func (d choiceDriver) form() bool {
 func (d choiceDriver) read() (detect.Choice, bool) {
 	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 	if err != nil {
+		d.lostRead()
 		return detect.Choice{}, false
 	}
 	return detect.ParseChoice(screen)
@@ -157,6 +204,7 @@ func (d choiceDriver) read() (detect.Choice, bool) {
 func (d choiceDriver) waiting() bool {
 	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 	if err != nil {
+		d.lostRead()
 		return false
 	}
 	p, ok := detect.Detect(screen)
@@ -196,6 +244,9 @@ func (d choiceDriver) keys(literal bool, keys ...string) error {
 	if panelock.Stopped(d.ctx, d.id, d.gen) {
 		return &AskError{"A stop was sent to the terminal; nothing more was typed"}
 	}
+	if d.sent != nil {
+		*d.sent = true
+	}
 	if err := d.s.cfg.Tmux.SendKeys(d.ctx, d.target, literal, keys...); err != nil {
 		return &AskError{"Sending keys to the terminal failed"}
 	}
@@ -217,7 +268,9 @@ func (d choiceDriver) moveTo(cur detect.Choice, idx int) (detect.Choice, error) 
 		if key == "Up" {
 			want = cur.Cursor - 1
 		}
-		next, ok := d.await(func(c detect.Choice) bool { return samePrompt(c.Prompt, cur.Prompt) && c.Cursor == want })
+		next, ok := d.await(func(c detect.Choice) bool {
+			return sameQuestion(c.Prompt, cur.Prompt) && sameChoiceRows(c, cur) && c.Cursor == want
+		})
 		if !ok {
 			return cur, &AskError{"The cursor did not move; finish in the terminal"}
 		}
@@ -231,122 +284,37 @@ func (d choiceDriver) answer(cur detect.Choice, a AskAnswer) error {
 		if cur.TextRow < 0 {
 			return &AskError{"This question takes no typed answer"}
 		}
-		switch {
-		case cur.Digits:
-			// Kimi: the row's digit opens its field in place.
-			if !cur.Typing {
-				if err := d.keys(false, digit(cur.TextRow)); err != nil {
-					return err
-				}
-				if _, ok := d.await(func(c detect.Choice) bool { return c.Typing && samePrompt(c.Prompt, cur.Prompt) }); !ok {
-					return &AskError{"The text field did not open; finish in the terminal"}
-				}
-			}
-		default:
-			next, err := d.moveTo(cur, cur.TextRow)
-			if err != nil {
-				return err
-			}
-			cur = next
-			if !cur.InPlace {
-				if err := d.keys(false, "Enter"); err != nil {
-					return err
-				}
-				if !d.awaitWaiting() {
-					return &AskError{"The text field did not open; finish in the terminal"}
-				}
-			}
-		}
-		if err := d.keys(true, a.Text); err != nil {
-			return err
-		}
-		return d.moved(cur, "Enter")
+		return &AskError{textNotRecorded}
 	}
-	if !a.Multi {
-		if len(a.Labels) != 1 {
-			return &AskError{"Pick one answer"}
-		}
-		idx, ok := cur.OptionIndex(a.Labels[0])
-		if !ok {
-			return &AskError{"The terminal does not offer " + a.Labels[0]}
-		}
-		switch {
-		case cur.Digits:
-			return d.moved(cur, digit(idx))
-		case cur.Toggle:
-			// Two buttons the capture shows no highlight on: from the
-			// agent's default, Left flips to the other one.
-			if idx != cur.Cursor {
-				if err := d.keys(false, "Left"); err != nil {
-					return err
-				}
-			}
-			return d.moved(cur, "Enter")
-		}
-		cur, err := d.moveTo(cur, idx)
-		if err != nil {
-			return err
-		}
-		return d.moved(cur, "Enter")
+	if cur.Multi {
+		// A key in a pick-any list ticks a box and leaves it open.
+		return &AskError{severalByKeys}
 	}
-	for _, l := range a.Labels {
-		if _, ok := cur.OptionIndex(l); !ok {
-			return &AskError{"The terminal does not offer " + l}
-		}
+	if cur.Toggle {
+		// Two buttons show no highlight: the one a key chose cannot be
+		// read back before Enter.
+		return &AskError{"This choice can only be answered in the terminal"}
 	}
-	for i := range cur.Options {
-		o := cur.Options[i]
-		if o.Text {
-			continue
-		}
-		if want := slices.ContainsFunc(a.Labels, func(l string) bool { j, ok := cur.OptionIndex(l); return ok && j == i }); want == o.Checked {
-			continue
-		}
-		if cur.Digits {
-			if err := d.keys(false, digit(i)); err != nil {
-				return err
-			}
-		} else {
-			next, err := d.moveTo(cur, i)
-			if err != nil {
-				return err
-			}
-			cur = next
-			if err := d.keys(false, "Space"); err != nil {
-				return err
-			}
-		}
-		next, ok := d.await(func(c detect.Choice) bool {
-			return samePrompt(c.Prompt, cur.Prompt) && len(c.Options) == len(cur.Options) && c.Options[i].Checked != o.Checked
-		})
-		if !ok {
-			return &AskError{"The choice did not stick; finish in the terminal"}
-		}
-		cur = next
+	if len(a.Labels) != 1 {
+		return &AskError{"Pick one answer"}
 	}
-	done := cur.Next
-	if done == "" {
-		done = "Enter"
+	rows, err := choiceRows(cur, a)
+	if err != nil {
+		return err
 	}
-	return d.moved(cur, done)
+	idx := rows[0]
+	if cur.Digits {
+		return d.moved(cur, digit(idx))
+	}
+	cur, err = d.moveTo(cur, idx)
+	if err != nil {
+		return err
+	}
+	return d.moved(cur, "Enter")
 }
 
 // digit is the key that picks row i of a numbered dialog.
 func digit(i int) string { return strconv.Itoa(i + 1) }
-
-// awaitWaiting waits for the text field to open.
-func (d choiceDriver) awaitWaiting() bool {
-	deadline := time.Now().Add(askWait)
-	for {
-		if d.waiting() {
-			return true
-		}
-		if time.Now().After(deadline) || d.ctx.Err() != nil {
-			return false
-		}
-		time.Sleep(askPoll)
-	}
-}
 
 // moved sends key and waits for the dialog to leave cur's question.
 func (d choiceDriver) moved(cur detect.Choice, key string) error {

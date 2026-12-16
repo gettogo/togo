@@ -62,10 +62,35 @@ func TestAskUserQuestionWithoutAnswerPrintsNothing(t *testing.T) {
 
 func TestQuestionDecisionNeedsEveryAnswer(t *testing.T) {
 	qs := json.RawMessage(`[{"question":"A?"},{"question":"B?"}]`)
-	if questionDecision(qs, []string{"A?", "B?"}, map[string]string{"A?": "x"}) != nil {
+	if questionDecision(qs, []string{"A?", "B?"}, map[string]string{"A?": "x"}, nil) != nil {
 		t.Fatal("a partial answer was allowed")
 	}
-	if questionDecision(qs, []string{"A?", "B?"}, map[string]string{"A?": "x", "B?": "y"}) == nil {
+	if questionDecision(qs, []string{"A?", "B?"}, map[string]string{"A?": "x", "B?": "y"}, nil) == nil {
 		t.Fatal("a full answer was refused")
+	}
+}
+
+// Choices go under Claude's own questions by position, here and nowhere
+// before; two questions with the same text are not answered.
+func TestQuestionDecisionPutsChoicesByPosition(t *testing.T) {
+	qs := json.RawMessage(`[{"question":"A?"},{"question":"B?"}]`)
+	out := questionDecision(qs, []string{"A?", "B?"}, map[string]string{"A?": "wrong", "B?": "wrong"}, []string{"No", "Yes"})
+	var got struct {
+		HookSpecificOutput struct {
+			Decision struct {
+				UpdatedInput struct {
+					Answers map[string]string `json:"answers"`
+				} `json:"updatedInput"`
+			} `json:"decision"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if a := got.HookSpecificOutput.Decision.UpdatedInput.Answers; a["A?"] != "No" || a["B?"] != "Yes" {
+		t.Fatalf("answers %v", a)
+	}
+	if questionDecision(qs, []string{"A?", "A?"}, nil, []string{"No", "Yes"}) != nil {
+		t.Fatal("a form with two questions the same was answered")
 	}
 }

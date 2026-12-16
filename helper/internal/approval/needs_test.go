@@ -53,7 +53,7 @@ func TestTabbedQuestionDialogIsReadOnly(t *testing.T) {
 func TestQuestionWaitDeliversAnswersAndSuppressesHookApprovals(t *testing.T) {
 	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
 	prompts := []string{"Which color?", "Which fruits?"}
-	got := make(chan map[string]string, 1)
+	got := make(chan []string, 1)
 	go func() {
 		a, _ := st.WaitQuestion(context.Background(), sess, prompts)
 		got <- a
@@ -76,7 +76,7 @@ func TestQuestionWaitDeliversAnswersAndSuppressesHookApprovals(t *testing.T) {
 	if !st.AnswerQuestion(sess, prompts, want) {
 		t.Fatal("no waiting hook took the answers")
 	}
-	if a := <-got; a["Which fruits?"] != "Apple, Plum" {
+	if a := <-got; len(a) != 2 || a[1] != "Apple, Plum" {
 		t.Fatalf("hook got %v", a)
 	}
 	if st.QuestionWaiting(sess) {

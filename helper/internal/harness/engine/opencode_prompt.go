@@ -38,11 +38,11 @@ func (s *sess) openCodeSource(ctx context.Context, p PromptProcess) (harness.Env
 var openCodeFooter = regexp.MustCompile(`^┃\s+\S.* · \S`)
 
 func openCodeEditor(screen string) (home, empty, ok bool) {
-	home, empty, ok, _ = openCodeInput(screen)
+	home, empty, ok, _, _ = openCodeInput(screen)
 	return
 }
 
-func openCodeInput(screen string) (home, empty, ok bool, input string) {
+func openCodeInput(screen string) (home, empty, ok bool, input string, last int) {
 	if _, dialog := detect.Dialog(screen); dialog {
 		return
 	}
@@ -61,41 +61,40 @@ func openCodeInput(screen string) (home, empty, ok bool, input string) {
 		if top > i-3 || strings.TrimSpace(rows[top]) != "┃" {
 			return
 		}
-		if top != i-3 {
-			return false, false, true, ""
+		var body []string
+		for _, line := range rows[top+1 : i-1] {
+			line = strings.TrimLeft(line, " ")
+			row, ok := strings.CutPrefix(line, "┃  ")
+			if line == "┃" {
+				row = ""
+			} else if !ok {
+				return false, false, false, "", 0
+			}
+			body = append(body, row)
 		}
-		row := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rows[top+1]), "┃"))
-		placeholder := strings.HasPrefix(row, "Ask anything… ")
-		return placeholder, row == "" || placeholder, true, row
+		input = strings.Join(body, "\n")
+		placeholder := len(body) == 1 && strings.HasPrefix(input, "Ask anything… ")
+		return placeholder, input == "" || placeholder, true, input, i - 2
 	}
 	return
 }
 
-// OpenCode 2.2.5 adds a separator after a folded paste. It forwards
-// that space to the model too. Remove it only for the single badge
-// matching this paste, never for a literal badge or a line beside it.
-func openCodeSeparator(screen, text string) bool {
-	_, _, ok, row := openCodeInput(screen)
-	return ok && row != strings.TrimSpace(text) && row == fmt.Sprintf("[Pasted ~%d lines]", 1+strings.Count(text, "\n"))
-}
-
-func (s *sess) promptLine(ctx context.Context, want string) bool {
+// promptEmpty is also used after Enter: the editor must have let go.
+func (s *sess) promptEmpty(ctx context.Context) bool {
 	if s.claudeCode() {
 		body, ok := s.claudeLine(ctx)
-		if !ok || want == "" {
-			return ok && body == ""
-		}
-		return claudeDraftMatches(body, want)
+		return ok && body == ""
 	}
 	if !s.openCode2() {
-		return s.piLine(ctx, want)
+		ed, ok := s.piEditor(ctx)
+		return ok && ed.empty()
 	}
 	screen, err := s.e.cfg.Screen(ctx, s.id)
 	home, empty, ok := openCodeEditor(screen)
 	s.mu.Lock()
 	named := s.conv != ""
 	s.mu.Unlock()
-	return err == nil && ok && empty == (want == "") && (!home || !named)
+	return err == nil && ok && empty && (!home || !named)
 }
 
 // OpenCodeLaunchEnd checks the private endpoint during first dispatch.

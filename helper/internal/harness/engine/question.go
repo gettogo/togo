@@ -18,7 +18,7 @@ import (
 // is ever sent to another request: a missing or answered item, no
 // matching request, or two that both match all fail.
 func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, answers map[string][]string) (harness.ActionResult, error) {
-	item, res, err := e.openQuestion(s, target)
+	item, res, err := e.openQuestion(ctx, s, target)
 	if item == nil {
 		return res, err
 	}
@@ -46,7 +46,7 @@ func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, ans
 	for _, st := range steps {
 		a, ok := requestFor(pending, st.q)
 		if !ok {
-			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is not waiting at the terminal"}, nil
+			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is not waiting at the terminal", Reason: harness.ReasonClosed}, nil
 		}
 		raw, ok := decisionFor(st.q, st.chosen, a)
 		if !ok {

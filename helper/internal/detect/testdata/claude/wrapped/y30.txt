@@ -1,0 +1,40 @@
+
+           Claude Code v2.1.347
+ ▐▛███▛█   Opus 5.5
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/rec/work/y30/proj
+
+
+❯ go
+
+  T
+  ⎿  $ touch b
+     touch
+     aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa cc
+
+
+
+────────────────────────────────────────
+ Bash command
+ T
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ touch b
+ │ touch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ │  cc
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch b * and touch
+      aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa *
+      commands in /private/tmp/claude-0
+      01/s/000000000000/scratchpad/rec/
+      work/y30/proj
+   3. Yes, and switch to auto mode ·
+      auto mode handles these prompts
+      for you
+   4. No
+
+ tab to amend · esc to cancel

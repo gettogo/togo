@@ -216,3 +216,34 @@ func TestARunThatEndedNeverRunsAgain(t *testing.T) {
 		t.Fatalf("a late report revived the run: active %q, ended %d", active, ended)
 	}
 }
+
+// A fast hook can open and expire before the worker writes anything.
+// The run ending in that same reading only cancels what is left open.
+func TestARequestFirstSeenAsItsRunEndsKeepsItsOutcome(t *testing.T) {
+	s, _ := openTest(t)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	open := func(id string) RequestUpdate {
+		return RequestUpdate{RunNative: "u1", Native: id, State: "open", ResponseMode: "live",
+			Question: "Run tests?", Action: actionFor(), Choices: choicesFor()}
+	}
+	f.read(t, 1, Reading{
+		Runs: []RunUpdate{{Native: "u1", Phase: "completed", StartedAt: time1, EndedAt: time2}},
+		Requests: []RequestUpdate{
+			open("q1"), {RunNative: "u1", Native: "q1", State: "expired"},
+			open("q2"), {RunNative: "u1", Native: "q2", State: "answered", ChoiceID: "once"},
+			open("q3"),
+		},
+	})
+	// A later opening on the already ended run stays cancelled too.
+	f.read(t, 1, Reading{Requests: []RequestUpdate{open("q4")}})
+	for id, want := range map[string]string{"q1": "expired", "q2": "answered", "q3": "cancelled", "q4": "cancelled"} {
+		var state string
+		if err := s.read.QueryRow(`SELECT state FROM request WHERE native = ?`, id).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state != want {
+			t.Errorf("%s: got %s, want %s", id, state, want)
+		}
+	}
+}

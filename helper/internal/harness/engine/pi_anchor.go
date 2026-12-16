@@ -115,6 +115,7 @@ func (s *sess) piAnchor(ctx context.Context, p PromptProcess) (source.PromptAnch
 
 // Intake performs no terminal I/O. It may run after releasing the pane.
 func (t *PromptTarget) Intake(ctx context.Context, p PromptProcess, a source.PromptAnchor, text string) (source.PromptIntake, error) {
+	text = t.RecordedText(text)
 	return boundedProbe(ctx, func(ctx context.Context) (source.PromptIntake, error) {
 		if t.s.claudeCode() {
 			return t.claudeIntake(ctx, p, a, text)

@@ -12,15 +12,6 @@ import (
 // reported as not confirmed. It runs after askWait.
 var askRecordWait = 5 * time.Second
 
-func optionIndex(f detect.Form, label string) (int, bool) {
-	for i, o := range f.Options {
-		if !o.Text && normalise(o.Label) == normalise(label) {
-			return i, true
-		}
-	}
-	return 0, false
-}
-
 func otherIndex(f detect.Form) int {
 	for i, o := range f.Options {
 		if o.Text {
@@ -33,8 +24,8 @@ func otherIndex(f detect.Form) int {
 // wanted reports the rows of cur's group the answer checks.
 func wanted(cur detect.Form, a AskAnswer) []bool {
 	want := make([]bool, len(cur.Options))
-	for _, l := range a.Labels {
-		if j, ok := optionIndex(cur, l); ok {
+	if rows, err := formRows(cur, a); err == nil {
+		for _, j := range rows {
 			want[j] = true
 		}
 	}
@@ -46,10 +37,8 @@ func wanted(cur detect.Form, a AskAnswer) []bool {
 
 // group answers a radio or check-box group.
 func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
-	for _, l := range a.Labels {
-		if _, ok := optionIndex(cur, l); !ok {
-			return cur, &AskError{"The terminal does not offer " + l}
-		}
+	if _, err := formRows(cur, a); err != nil {
+		return cur, err
 	}
 	other := otherIndex(cur)
 	if a.Text != "" && other < 0 {
@@ -109,10 +98,8 @@ func fieldShows(f detect.Form, a AskAnswer) bool {
 	switch f.Stop {
 	case detect.FormOption, detect.FormOther:
 		want := wanted(f, a)
-		for _, l := range a.Labels {
-			if _, ok := optionIndex(f, l); !ok {
-				return false
-			}
+		if _, err := formRows(f, a); err != nil {
+			return false
 		}
 		for i, o := range f.Options {
 			if o.Checked != want[i] {
@@ -210,6 +197,7 @@ func (d formDriver) formGone(open func() bool) error {
 		screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 		switch {
 		case err != nil:
+			d.lostRead()
 			absent = 0
 		case detect.FormOnScreen(screen):
 			absent = 0

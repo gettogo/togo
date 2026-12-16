@@ -1,0 +1,1 @@
+npm test -- --runInBand --coverage --reporters=default --reporters=jest-junit 2>&1 | tail -40

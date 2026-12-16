@@ -1,0 +1,9 @@
+{
+  "description": "Enter succeeded for a terminal command. No transcript proves agent intake. Retrying the same command returns the final receipt.",
+  "frames": [
+    {"jsonrpc":"2.0","id":1,"method":"workspace.command","params":{"commandId":"slash","op":"send","conversationId":"c1","generation":"g1","mode":"now","content":{"text":"/help"}}},
+    {"jsonrpc":"2.0","id":1,"result":{"kind":"receipt","id":"slash","rev":"1","state":"accepted","messageId":"m1"}},
+    {"jsonrpc":"2.0","id":2,"method":"workspace.command","params":{"commandId":"slash","op":"send","conversationId":"c1","generation":"g1","mode":"now","content":{"text":"/help"}}},
+    {"jsonrpc":"2.0","id":2,"result":{"kind":"receipt","id":"slash","rev":"2","state":"settled","reason":"sent_only","messageId":"m1"}}
+  ]
+}

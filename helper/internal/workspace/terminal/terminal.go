@@ -55,6 +55,9 @@ type Options struct {
 	Incarnation func(ctx context.Context, session string) (Incarnation, error)
 	// Approval is what the approval store holds for a request.
 	Approval func(session, requestID string) (wire.Approval, bool)
+	// Ended is the decision and the choice Togo's own answer to an
+	// approval took, when it did; "" when not known.
+	Ended func(requestID string) (decision, choice string)
 	// Pending is what the approval store holds open for a session: the
 	// truth about approvals, which the engine's items only add detail to;
 	// false when it cannot be read.

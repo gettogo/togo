@@ -15,8 +15,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/harness/redact"
 	"github.com/gettogo/togo/helper/internal/local"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -91,6 +93,7 @@ func Map(event string, stdin []byte, env map[string]string) (wire.HookEvent, Out
 		ev.Event = local.EventPrompt
 	case "PreToolUse":
 		ev.Event, ev.Data.Tool = local.EventTool, clean(p.ToolName, maxTool)
+		ev.Data.Input, ev.Data.Edit = shellInput(p.ToolName, p.ToolInput), fileEdit(p.ToolName, p.ToolInput)
 	case "PostToolUse", "PostToolUseFailure":
 		ev.Event, ev.Data.Tool = local.EventToolDone, clean(p.ToolName, maxTool)
 	case "PermissionRequest":
@@ -101,6 +104,7 @@ func Map(event string, stdin []byte, env map[string]string) (wire.HookEvent, Out
 			ev.Event = local.EventHarness
 			break
 		}
+		ev.Data.Input, ev.Data.Edit = shellInput(p.ToolName, p.ToolInput), fileEdit(p.ToolName, p.ToolInput)
 		what := target(p.ToolInput)
 		ev.Data.Command = clean(what, maxCommand)
 		ev.Data.Subject = detect.NewSubject(detect.SubjectKindForTool(p.ToolName), what)
@@ -264,6 +268,48 @@ func target(raw json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+// maxInput bounds the exact command a hook passes on; a longer one does
+// not fit a dialog on any screen.
+const maxInput = 16 << 10
+
+// shellInput is the exact command of a Bash tool call, as Claude Code
+// draws it in its permission dialog, or "" for any other tool. A command
+// holding something shaped like a key or token is not passed on at all:
+// no secret leaves the adapter, and a request shows such a command only
+// masked, which is not the command a person could approve from away.
+func shellInput(tool string, raw json.RawMessage) string {
+	var in struct {
+		Command string `json:"command"`
+	}
+	if tool != "Bash" || json.Unmarshal(raw, &in) != nil || len(in.Command) > maxInput || !utf8.ValidString(in.Command) ||
+		redact.String(in.Command) != in.Command {
+		return ""
+	}
+	return in.Command
+}
+
+// fileEdit is the change of an Edit or Write tool call, as Claude Code
+// draws it in its permission dialog, or nil. Only sums of the text go on:
+// a file's content never leaves the adapter.
+func fileEdit(tool string, raw json.RawMessage) *wire.FileEdit {
+	var in struct {
+		Path    string `json:"file_path"`
+		Old     string `json:"old_string"`
+		New     string `json:"new_string"`
+		All     bool   `json:"replace_all"`
+		Content string `json:"content"`
+	}
+	if (tool != "Edit" && tool != "Write") || json.Unmarshal(raw, &in) != nil || in.Path == "" || len(in.Path) > maxInput ||
+		!utf8.ValidString(in.Path) || redact.String(in.Path) != in.Path {
+		return nil
+	}
+	e := wire.EditOf(in.Path, in.Old, in.New, in.All)
+	if tool == "Write" {
+		e = wire.WriteOf(in.Path, in.Content)
+	}
+	return &e
 }
 
 // model reads either the SessionStart string or the status line object.

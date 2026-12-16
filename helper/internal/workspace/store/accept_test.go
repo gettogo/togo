@@ -182,3 +182,24 @@ func TestStartCreatesAConversationWaitingForItsAgent(t *testing.T) {
 		t.Fatalf("availability %q", availability)
 	}
 }
+
+func TestReplayOfAnOlderTerminalReceiptDoesNotClaimAgentIntake(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	first := send(t, s, "terminal", "/help")
+	// Reproduce the old completion, including its stored effect.
+	if _, err := s.db.Exec("UPDATE effect SET state='applied' WHERE command='terminal'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("UPDATE command SET state='applied', reason='sent' WHERE id='terminal'"); err != nil {
+		t.Fatal(err)
+	}
+	again := send(t, s, "terminal", "/help")
+	if again.State != "settled" || again.Reason != "sent_only" || again.MessageID != first.MessageID {
+		t.Fatal(again)
+	}
+	if work, err := s.Select(ctx, 1); err != nil || len(work) != 0 {
+		t.Fatal(work, err)
+	}
+}

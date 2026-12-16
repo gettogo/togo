@@ -1,6 +1,10 @@
 package standin
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+	"unicode/utf16"
+)
 
 // OpenCodeFooter is the two rows at the bottom of OpenCode 2.x's screen: the
 // input line and, under it, the composer's footer "┃  Build · <model>
@@ -32,4 +36,15 @@ func openCodeComposer(home bool) func(int, string, string, string, bool) []strin
 		rows := OpenCodeFooter(cols, model, cwd, typed, busy)
 		return []string{"┃", rows[0], "┃", rows[1], "╹" + strings.Repeat("▀", cols-2)}
 	}
+}
+
+// OpenCode 2.2.5 draws a large paste as a badge and inserts a
+// separator after it. The editor retains the full text for submission.
+func openCodeBadge(text string) string {
+	text = strings.TrimSpace(text)
+	lines := 1 + strings.Count(text, "\n")
+	if lines <= 2 && len(utf16.Encode([]rune(text))) <= 150 {
+		return ""
+	}
+	return fmt.Sprintf("[Pasted ~%d lines]", lines)
 }

@@ -13,9 +13,17 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
+// waitStatus waits for a receipt to read want. A record that lands late
+// can leave the receipt uncertain first, and proof arriving after that
+// still settles it into applied: the proof candidates include uncertain
+// sends (store/proof.go). So an uncertain reading is waited out to a
+// longer cap instead of failing the run; a receipt stuck for real still
+// fails at the cap.
 func (r *rig) waitStatus(t *testing.T, id, want string) {
 	t.Helper()
-	for until := time.Now().Add(5 * time.Second); ; {
+	quick := time.Now().Add(5 * time.Second)
+	cap := time.Now().Add(30 * time.Second)
+	for {
 		got, err := r.db.ReadReceipt(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
@@ -23,7 +31,11 @@ func (r *rig) waitStatus(t *testing.T, id, want string) {
 		if got.State == want {
 			return
 		}
-		if time.Now().After(until) {
+		if got.State == "uncertain" {
+			if time.Now().After(cap) {
+				t.Fatal(id, got.State, got.Reason)
+			}
+		} else if time.Now().After(quick) {
 			t.Fatal(id, got.State, got.Reason)
 		}
 		time.Sleep(25 * time.Millisecond)
@@ -172,7 +184,11 @@ func TestTerminalHeadReturnsToPiProof(t *testing.T) {
 	}
 	for _, id := range []string{"first", "slash", "shell", "last"} {
 		rec, err := r.db.ReadReceipt(ctx, id)
-		if err != nil || rec.State != "applied" || (rec.Reason == "sent") != (id == "slash" || id == "shell") {
+		want := "applied"
+		if id == "slash" || id == "shell" {
+			want = "settled"
+		}
+		if err != nil || rec.State != want || (rec.Reason == "sent_only") != (want == "settled") {
 			t.Fatal(id, rec.State, rec.Reason, err)
 		}
 	}
@@ -273,5 +289,29 @@ func TestFirstPromptWaitsThroughTheMappersPartialTurn(t *testing.T) {
 	got, ok := l.admissionBinding(t.Context(), "now")
 	if !ok || !got.idle() || reads != 4 || len(r.Term.Log()) != 0 {
 		t.Fatal("lost the offered send", reads, ok)
+	}
+}
+
+func TestQueuedPromptCanWaitForAnOverlappingSourceSample(t *testing.T) {
+	r := newRig(t, false, nil)
+	b := &r.bind.b
+	r.lane.initial.Identity = "agent"
+	b.Identity, b.ActiveRun, b.Complete, b.Passing = "agent", "running", false, true
+	reads := 0
+	r.bind.check = func() {
+		reads++
+		if reads == 2 {
+			b.Complete, b.Passing = true, false
+		}
+	}
+	got, ok := r.lane.admissionBinding(t.Context(), "queue")
+	if !ok || reads != 2 || got.ActiveRun != "running" || len(r.Term.Log()) != 0 {
+		t.Fatal("lost a queued send during a transient sample", reads, ok)
+	}
+
+	// A passing probe for a different chat cannot authorize the send.
+	b.Native, b.Complete, b.Passing = "another", false, true
+	if _, ok := r.lane.admissionBinding(t.Context(), "queue"); ok || reads != 3 {
+		t.Fatal("waited across a chat change")
 	}
 }

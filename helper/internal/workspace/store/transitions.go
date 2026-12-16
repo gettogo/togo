@@ -6,21 +6,29 @@ import "database/sql"
 // never echo the input.
 const (
 	reasonDeliveryUnknown   = "delivery_unknown"
+	reasonInputUnavailable  = "input_unavailable"
 	reasonPossibleDuplicate = "possible_duplicate"
 	reasonOriginalApplied   = "original_applied"
 	reasonConflict          = "conflict"
 	reasonAlreadyClaimed    = "already_claimed"
-	reasonNotFound          = "not_found"
-	reasonGeneration        = "generation_changed"
-	reasonRequestClosed     = "request_closed"
-	reasonRequestPending    = "request_pending"
-	reasonBusy              = "busy"
-	reasonRunEnded          = "run_ended"
-	reasonEmpty             = "empty"
-	reasonUnknownChoice     = "unknown_choice"
-	reasonNotUncertain      = "not_uncertain"
-	reasonUnsafeRetry       = "unsafe_retry"
-	reasonNotSent           = "not_sent"
+	// An earlier answer may have reached the request, which is still
+	// open: it is in doubt until a person resolves that answer.
+	reasonAnswerUncertain = "answer_uncertain"
+	reasonNotFound        = "not_found"
+	reasonGeneration      = "generation_changed"
+	reasonRequestClosed   = "request_closed"
+	reasonRequestPending  = "request_pending"
+	reasonBusy            = "busy"
+	reasonRunEnded        = "run_ended"
+	reasonEmpty           = "empty"
+	reasonUnknownChoice   = "unknown_choice"
+	reasonNotUncertain    = "not_uncertain"
+	reasonUnsafeRetry     = "unsafe_retry"
+	reasonNotSent         = "not_sent"
+	// A settled answer: its request is closed, nothing ties the closure to it.
+	reasonClosedAsSent    = "closed_as_sent"
+	reasonClosedOtherwise = "closed_otherwise"
+	reasonClosedUnknown   = "closed_unknown"
 )
 
 // Effect and receipt states. An effect is the store's own record of one
@@ -33,6 +41,9 @@ const (
 	stateWithdrawn = "withdrawn"
 	stateAccepted  = "accepted"
 	stateRefused   = "refused"
+	// A settled command was submitted without proof of intake, or its
+	// request closed without proof that this answer closed it.
+	stateSettled = "settled"
 )
 
 // Request states. Open, claimed and uncertain requests are pending: a
@@ -190,7 +201,10 @@ func (tx *wtx) markUncertain(id, reason string) error {
 	}
 	switch e.Kind {
 	case kindPrompt:
-		return tx.setMessageState(e.Message, stateUncertain, e.Command)
+		if err := tx.setMessageState(e.Message, stateUncertain, e.Command); err != nil {
+			return err
+		}
+		return tx.refreshHolds(e.Conversation)
 	case kindAnswer:
 		return tx.requestFrom(e.Request, e.Command, "claimed", "uncertain", e.Command)
 	}

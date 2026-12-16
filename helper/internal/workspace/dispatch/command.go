@@ -38,6 +38,8 @@ func (s *Service) Command(ctx context.Context, principal, id string, in store.In
 		return s.prompt(ctx, principal, id, in, v.ConversationID, v.Generation, "")
 	case store.Stop:
 		return s.stop(ctx, principal, id, v)
+	case store.Answer:
+		return s.answer(ctx, principal, id, v)
 	default:
 		gate.Refuse = notSupported
 	}
@@ -86,7 +88,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 			gate.Refuse = "The prompt queue is full."
 		default:
 			if send, yes := in.(store.Send); yes && mode == "queue" {
-				send.QueueOwner = b.owner(true)
+				send.QueueOwner = b.owner(l.queueToken, true)
 				in = send
 			}
 			gate.CheckPrompt = func(m, text string, attachments []string) string {
@@ -103,7 +105,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 	r, w, err := s.db.Admit(ctx, principal, id, in, gate)
 	if err != nil {
 		if l != nil && !errors.Is(err, store.ErrCommandReused) {
-			l.Handback()
+			l.storageFailure(err)
 		}
 		return r, err
 	}
@@ -124,11 +126,14 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 
 // Pi creates its file on the first turn. Proof can name that file
 // before the mapper has opened it. During this gap the launch mark
-// correctly fails. Wait before admission, without storing or resending
-// anything. A new process, a different chat or a busy turn ends the wait.
+// correctly fails. In a named chat, a queue projection can also
+// overlap the next source sample. Wait only before admission and
+// only on the same target. No command has been stored or dispatched.
 func (l *Lane) admissionBinding(ctx context.Context, mode string) (Binding, bool) {
 	b, ok := l.binding(ctx)
-	if ok || mode == "" || l.initial.Identity != "launch" || b.Identity != "launch" || !b.Passing {
+	launch := l.initial.Identity == "launch" && b.Identity == "launch"
+	queue := mode == "queue" && b.Identity == "agent" && b.Native != ""
+	if ok || mode == "" || !b.Passing || (!launch && !queue) {
 		return b, ok
 	}
 	wait, cancel := context.WithTimeout(ctx, 5*time.Second)

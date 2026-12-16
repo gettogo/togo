@@ -25,7 +25,8 @@ func publishCodex(r *rig, s, native string, gen uint64, items ...harness.Item) {
 func TestARenewalWithOtherChoicesIsRecorded(t *testing.T) {
 	var renewed atomic.Bool
 	pending := func(string) ([]wire.Approval, bool) {
-		a := wire.Approval{RequestID: "a1", Title: "Permission", Agent: "codex", Source: wire.SourceHook, CreatedAt: t0}
+		// An ask a hook waits on: answered from here once it can be.
+		a := wire.Approval{RequestID: "a1", Title: "Permission", Agent: "codex", Source: wire.SourceAsk, CreatedAt: t0}
 		if !renewed.Load() {
 			no := false
 			a.Answerable = &no

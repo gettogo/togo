@@ -144,7 +144,7 @@ func (l *Lane) observe(r reader) (bool, error) {
 		if errors.Is(err, store.ErrStaleReading) {
 			return l.doubt(ctx, r, true)
 		}
-		l.Handback()
+		l.storageFailure(err)
 		return false, ErrUncertain
 	}
 	status, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
@@ -172,7 +172,7 @@ func (l *Lane) doubt(ctx context.Context, r reader, again bool) (bool, error) {
 	l.mu.Unlock()
 	if !notified {
 		if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
-			l.Handback()
+			l.storageFailure(err)
 			return false, ErrUncertain
 		}
 		l.unproven(r.work.CommandID, r.itemID, r.work.Text)
@@ -198,7 +198,7 @@ func (l *Lane) held(ctx context.Context) bool {
 	}
 	r, err := l.ledger.ReadReceipt(ctx, id)
 	if err != nil {
-		l.Handback()
+		l.storageFailure(err)
 		return true
 	}
 	if r.State != "applied" && r.Resolution == "" {

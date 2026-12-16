@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"slices"
 )
 
 const reasonRequestChanged = "request_changed"
@@ -58,9 +59,11 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 		if u.State != "open" {
 			return nil
 		}
-		// A request opened on a run that has ended can never be answered.
+		// If this reading ends the run, its own closures take precedence:
+		// runEnded cancels anything left open before commit. A run that
+		// ended earlier has already had that cleanup.
 		state := "open"
-		if runEnded != 0 {
+		if runEnded != 0 && !slices.Contains(tx.ending, run) {
 			state = "cancelled"
 		}
 		id = tx.s.opts.NewID()
@@ -109,6 +112,13 @@ func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices string)
 		WHERE id = ?`, u.Question, action, choices, u.ResponseMode, u.ExpiresAt, id); err != nil {
 		return err
 	}
+	return tx.requestRenewed(id)
+}
+
+// requestRenewed takes back what was answered to a request before it
+// changed or was asked again: an answer not sent yet is withdrawn, one
+// already sent becomes uncertain and stale, and the request is open again.
+func (tx *wtx) requestRenewed(id string) error {
 	tx.touch(kindRequest, id)
 	queued, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'queued'`, id)
 	if err != nil {
@@ -137,51 +147,18 @@ func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices string)
 	return tx.setRequestState(id, "open", "")
 }
 
-// closeRequest ends a request. A closure that carries a choice is the
-// evidence for an answer: it settles the one answer to this request with
-// that same choice, claimed in this source before the closure. An answer
-// still queued is withdrawn; one already sent but not proven becomes
-// uncertain rather than holding its conversation for ever. A request
-// already closed keeps its state and any owner proven before: a later
-// closure can still prove an answer, but not change how it ended.
+// closeRequest ends a request when a source that knows says it is closed.
+// The closure is about the request, never about who answered it: an
+// answer sent to it settles, closed as sent when the record names the
+// choice it sent, otherwise when the record names another, and unknown
+// when the record names none, the request expired or was cancelled, or
+// the answer went to an older revision. Only an acknowledgement of the
+// answer itself makes it applied. An answer still queued is withdrawn. A
+// request already closed keeps its state and how it ended.
 func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) error {
-	var state, owner string
-	if err := tx.row(`SELECT state, command FROM request WHERE id = ?`, id).Scan(&state, &owner); err != nil {
+	row, err := tx.request(id)
+	if err != nil {
 		return err
-	}
-	if state == "answered" && owner != "" {
-		return nil
-	}
-	closed := state == "answered" || state == "cancelled" || state == "expired"
-	owner = ""
-	if u.State == "answered" && u.ChoiceID != "" && r.Feed != "" && u.Position > 0 {
-		key := proofKey(r, u.Position) + "\x00" + id
-		used, err := tx.proofUsed(key)
-		if err != nil {
-			return err
-		}
-		ids, err := tx.candidates(r, generation, u.Position, `kind = 'answer' AND request = ?`, id)
-		if err != nil {
-			return err
-		}
-		var match []effectRow
-		for _, eid := range ids {
-			e, err := tx.effect(eid)
-			if err != nil {
-				return err
-			}
-			if p, err := decodePayload(e.Payload); err != nil {
-				return err
-			} else if p.ChoiceID == u.ChoiceID {
-				match = append(match, e)
-			}
-		}
-		if !used && len(match) == 1 {
-			if err := tx.applyEffect(match[0], key, ""); err != nil {
-				return err
-			}
-			owner = match[0].Command
-		}
 	}
 	queued, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'queued'`, id)
 	if err != nil {
@@ -192,22 +169,62 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 			return err
 		}
 	}
-	sent, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state = 'claimed'`, id)
+	sent, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state IN ('claimed', 'uncertain')`, id)
 	if err != nil {
 		return err
 	}
 	for _, eid := range sent {
-		if err := tx.markUncertain(eid, reasonDeliveryUnknown); err != nil {
+		if err := tx.settleAnswer(eid, u); err != nil {
 			return err
 		}
 	}
-	switch {
-	case owner != "":
-		return tx.setRequestState(id, "answered", owner)
-	case closed:
+	if row.State == "answered" || row.State == "cancelled" || row.State == "expired" {
 		return nil
 	}
-	return tx.setRequestState(id, u.State, owner)
+	decision, choice := "", ""
+	if u.State == "answered" {
+		decision = u.Decision
+		if u.ChoiceID != "" && row.hasChoice(u.ChoiceID) {
+			choice = u.ChoiceID
+		}
+		if decision == "" && choice != "" {
+			// The record names a choice but not what it means.
+			decision = "answered"
+		}
+	}
+	if _, err := tx.exec(`UPDATE request SET state = ?, command = '', decision = ?, choice = ?, rev = rev + 1 WHERE id = ?`,
+		u.State, decision, choice, id); err != nil {
+		return err
+	}
+	return tx.requestChanged(id)
+}
+
+// settleAnswer ends an answer that was sent to a request now closed.
+func (tx *wtx) settleAnswer(id string, u RequestUpdate) error {
+	e, err := tx.effect(id)
+	if err != nil {
+		return err
+	}
+	var stale bool
+	if err := tx.row(`SELECT stale FROM effect WHERE id = ?`, id).Scan(&stale); err != nil {
+		return err
+	}
+	p, err := decodePayload(e.Payload)
+	if err != nil {
+		return err
+	}
+	reason := reasonClosedUnknown
+	switch {
+	case stale || u.State != "answered" || u.ChoiceID == "":
+	case u.ChoiceID == p.ChoiceID:
+		reason = reasonClosedAsSent
+	default:
+		reason = reasonClosedOtherwise
+	}
+	if _, err := tx.exec(`UPDATE effect SET state = 'settled', hold = '', blocking = '', rev = rev + 1 WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.setCommand(e.Command, stateSettled, reason)
 }
 
 // runEnded closes what a run leaves behind: its open requests are
@@ -251,8 +268,8 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 		at = m.At.UnixMilli()
 	}
 	var id string
-	var firstProjection bool
-	err = tx.row(`SELECT id, command <> '' AND item = '' FROM message WHERE conversation = ? AND source_key = ?`, conversation, m.Key).Scan(&id, &firstProjection)
+	var firstProjection, fromPhone bool
+	err = tx.row(`SELECT id, command <> '' AND item = '', command <> '' FROM message WHERE conversation = ? AND source_key = ?`, conversation, m.Key).Scan(&id, &firstProjection, &fromPhone)
 	if err == sql.ErrNoRows && m.Author == "user" && m.Item != nil && m.Item.User != nil && m.Item.ID != "" && m.Item.ID != m.Key {
 		// The terminal mapper can arrive before the proof reader. Reuse
 		// the actual phone item, without settling the command or matching
@@ -265,7 +282,7 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 			return linkErr
 		}
 		if n == 1 {
-			id, err, firstProjection = m.Item.ID, nil, true
+			id, err, firstProjection, fromPhone = m.Item.ID, nil, true, true
 			step("projection.linked")
 		}
 	}
@@ -277,6 +294,12 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 	if err != nil {
 		return err
 	}
+	if fromPhone && m.Author == "user" {
+		item, err = tx.phoneSpelling(id, item)
+		if err != nil {
+			return err
+		}
+	}
 	// The command reserved a row when queued. Only its first transcript
 	// item knows the actual order, whether proof or the mapper came first.
 	if firstProjection && m.Author == "user" && m.Item != nil && m.Item.User != nil {
@@ -287,6 +310,9 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 		if _, err = tx.exec(`UPDATE message SET position=?,at=CASE WHEN ?=0 THEN at ELSE ? END WHERE id=?`, pos, at, at, id); err != nil {
 			return err
 		}
+	}
+	if err := tx.askedAgain(id, request, item); err != nil {
+		return err
 	}
 	n, err := tx.exec(`UPDATE message SET body = ?, item = ?, request = ?, run = ?,
 		state = CASE WHEN command <> '' THEN state ELSE ? END, rev = rev + 1
@@ -360,4 +386,31 @@ func (tx *wtx) moveRequest(r Reading, generation, run string, u RequestUpdate) (
 	// The question itself may have changed in the same update.
 	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Question: u.Question,
 		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, State: "open"})
+}
+
+// askedAgain gives a request a new revision when its message's item says
+// it was asked at another time than before: the same question asked again
+// under the same id, as Codex numbers its requests afresh in a new
+// app-server, is another ask, and an answer to the earlier one must not
+// count for it.
+func (tx *wtx) askedAgain(message, request, item string) error {
+	if request == "" || item == "" {
+		return nil
+	}
+	var was, now string
+	if err := tx.row(`SELECT COALESCE(json_extract(item, '$.at'), ''), COALESCE(json_extract(?, '$.at'), '') FROM message
+		WHERE id = ? AND request = ? AND item <> ''`, item, message, request).Scan(&was, &now); err != nil {
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		return err
+	}
+	if was == "" || now == "" || was == now {
+		return nil
+	}
+	n, err := tx.exec(`UPDATE request SET rev = rev + 1 WHERE id = ? AND state IN `+pendingRequest, request)
+	if err != nil || n == 0 {
+		return err
+	}
+	return tx.requestRenewed(request)
 }

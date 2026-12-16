@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestARestoredFileGetsANewEpochAndSetsWorkAside(t *testing.T) {
@@ -72,7 +73,7 @@ func TestMigrationCopiesTheFileFirst(t *testing.T) {
 	s2 := must[*Store](t)(Open(ctx, opts))
 	defer s2.Close()
 	copyPath := filepath.Join(opts.Dir, dbName+".v"+strconv.Itoa(len(saved))+".bak")
-	v, err := schemaVersionOf(ctx, copyPath)
+	v, err := opts.schemaVersionOf(ctx, copyPath)
 	if err != nil || v != len(saved) {
 		t.Fatalf("copy version %d, %v", v, err)
 	}
@@ -116,6 +117,36 @@ func TestAFullDiskAcceptsNothingAndKeepsReads(t *testing.T) {
 	s.db.Exec(`PRAGMA max_page_count = 1073741823`)
 	if r := send(t, s, "k1", "now there is room"); r.State != "accepted" {
 		t.Fatalf("after space returned: %+v", r)
+	}
+}
+
+// The last SQLite connection can still be closing its WAL when the
+// next helper gets the workspace lock. Hold its exclusive lock across
+// the first schema read, then release it within the configured wait.
+func TestReopenWaitsForTheSchemaLock(t *testing.T) {
+	opts, _ := testOptions(t.TempDir())
+	opts.BusyTimeout = 5 * time.Second
+	s := must[*Store](t)(Open(ctx, opts))
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	other := must[*sql.DB](t)(sql.Open("sqlite", fileURI(filepath.Join(opts.Dir, dbName))))
+	defer other.Close()
+	other.SetMaxOpenConns(1)
+	if _, err := other.Exec(`PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE`); err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(100*time.Millisecond, func() { released <- other.Close() })
+	reopened, err := Open(ctx, opts)
+	if err == nil {
+		defer reopened.Close()
+	}
+	if releaseErr := <-released; releaseErr != nil {
+		t.Fatal(releaseErr)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -217,7 +248,7 @@ func TestAVersionOneFileIsBroughtForward(t *testing.T) {
 	db.Close()
 	s2 := must[*Store](t)(Open(ctx, opts))
 	defer s2.Close()
-	if v, err := schemaVersionOf(ctx, filepath.Join(opts.Dir, dbName+".v1.bak")); err != nil || v != 1 {
+	if v, err := opts.schemaVersionOf(ctx, filepath.Join(opts.Dir, dbName+".v1.bak")); err != nil || v != 1 {
 		t.Fatalf("copy before migration: version %d, %v", v, err)
 	}
 	if s2.Epoch() != epoch {

@@ -94,3 +94,38 @@ func TestDamagedDecision(t *testing.T) {
 		}
 	}
 }
+
+// A settled receipt and an answered request's outcome are read as they
+// are; one that breaks their rules is unreadable, never actionable.
+func TestSettledAnswersAndOutcomes(t *testing.T) {
+	const request = `{"kind":"request","id":"q","rev":"1","conversationId":"c","generation":"g","runId":"r","state":"answered","responseMode":"live","question":"Run tests?","action":{"kind":"command","target":"project","command":"go test"},"choices":[{"id":"a","label":"Accept"},{"id":"d","label":"Deny"}],"outcome":{"decision":"denied","choiceId":"d"}}`
+	const settled = `{"kind":"receipt","id":"k","rev":"2","state":"settled","reason":"closed_otherwise","requestId":"q"}`
+	good := []string{request, settled,
+		strings.Replace(request, `,"choiceId":"d"`, ``, 1),
+		strings.Replace(settled, `closed_otherwise`, `closed_as_sent`, 1),
+		strings.Replace(settled, `closed_otherwise`, `closed_unknown`, 1)}
+	bad := []string{
+		strings.Replace(request, `"state":"answered"`, `"state":"expired"`, 1),
+		strings.Replace(request, `"denied"`, `"maybe"`, 1),
+		strings.Replace(request, `"choiceId":"d"`, `"choiceId":"x"`, 1),
+		strings.Replace(settled, `"reason":"closed_otherwise"`, `"reason":"delivery_unknown"`, 1),
+		strings.Replace(settled, `,"reason":"closed_otherwise"`, ``, 1)}
+	for _, raw := range good {
+		var values Items
+		if err := json.Unmarshal([]byte("["+raw+"]"), &values); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := values[0].(*Unreadable); ok {
+			t.Errorf("%s was unreadable", raw)
+		}
+	}
+	for _, raw := range bad {
+		var values Items
+		if err := json.Unmarshal([]byte("["+raw+"]"), &values); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := values[0].(*Unreadable); !ok {
+			t.Errorf("%s was readable", raw)
+		}
+	}
+}

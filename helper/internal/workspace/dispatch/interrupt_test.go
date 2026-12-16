@@ -118,9 +118,9 @@ func TestWorkspaceTerminalCommands(t *testing.T) {
 			if err != nil || first.State != "accepted" {
 				t.Fatal(first, err)
 			}
-			r.waitStatus(t, "terminal", "applied")
+			r.waitStatus(t, "terminal", "settled")
 			again, err := s.Command(ctx, "owner", "terminal", in)
-			if err != nil || again.Reason != "sent" || !slices.Equal(r.Term.Submitted(), []string{text}) {
+			if err != nil || again.State != "settled" || again.Reason != "sent_only" || !slices.Equal(r.Term.Submitted(), []string{text}) {
 				t.Fatal(again, err, r.Term.Submitted())
 			}
 		})

@@ -11,6 +11,7 @@ import (
 type piEditor struct {
 	rows     []string
 	scrolled bool
+	last     int
 }
 
 var piBorder = regexp.MustCompile(`^(?:─{10,}|─── ([↑↓]) [1-9][0-9]* more(?: ─*)?)$`)
@@ -40,7 +41,7 @@ func parsePiEditor(screen string) (piEditor, bool) {
 		if top[1] == "↓" {
 			return piEditor{}, false
 		}
-		return piEditor{rows[i+1 : n-3], top[1] != "" || bottom[1] != ""}, true
+		return piEditor{rows[i+1 : n-3], top[1] != "" || bottom[1] != "", n - 4}, true
 	}
 	return piEditor{}, false
 }
@@ -55,24 +56,7 @@ func (ed piEditor) matches(text string) bool {
 	if ed.scrolled || text == "" || piBadge.MatchString(text) {
 		return false
 	}
-	for i, row := range ed.rows {
-		rest, ok := strings.CutPrefix(text, row)
-		if !ok {
-			return false
-		}
-		text = rest
-		if i < len(ed.rows)-1 {
-			switch {
-			case strings.HasPrefix(text, "\n"):
-				text = text[1:]
-			case row == "" || text == "":
-				return false
-			case strings.HasPrefix(text, " "):
-				text = text[1:]
-			}
-		}
-	}
-	return text == ""
+	return visiblePaste(strings.Join(ed.rows, "\n"), text)
 }
 
 func (s *sess) piEditor(ctx context.Context) (piEditor, bool) {
@@ -84,9 +68,4 @@ func (s *sess) piEditor(ctx context.Context) (piEditor, bool) {
 		return piEditor{}, false
 	}
 	return parsePiEditor(screen)
-}
-
-func (s *sess) piLine(ctx context.Context, want string) bool {
-	ed, ok := s.piEditor(ctx)
-	return ok && ed.empty() == (want == "")
 }

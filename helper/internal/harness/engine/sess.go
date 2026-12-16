@@ -148,6 +148,15 @@ type sess struct {
 	failedHold bool
 	// relaunchedAt is when an action last restarted the agent.
 	relaunchedAt time.Time
+	// exits counts the times the hub saw the agent exit.
+	exits atomic.Uint64
+	// answered are the answers this process sent and the agent has not
+	// recorded yet (answer_lock.go). Guarded by mu.
+	answered map[string]sentAnswer
+	// answering marks the items an answer is going to, true once one
+	// closed meanwhile. Guarded by mu.
+	answering map[string]bool
+
 	// exit is what the agent's last exit ended (see exit.go); revive and
 	// lateDone are what a batch owes once published (exit_keep.go).
 	exit     *exitFence

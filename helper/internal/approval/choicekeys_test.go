@@ -197,6 +197,9 @@ func TestAnswerChoiceSingleQuestionMovesAndSelects(t *testing.T) {
 	}
 }
 
+// Words for a selection list's text row are typed in the terminal: no
+// selection list's field was recorded empty, its row and cursor, and with
+// words (field.go). Nothing of the answer is typed.
 func TestAnswerChoiceBatchWithMultiSelectAndTypedOther(t *testing.T) {
 	fastAsk(t)
 	sim := newChoiceSim(
@@ -208,19 +211,9 @@ func TestAnswerChoiceBatchWithMultiSelectAndTypedOther(t *testing.T) {
 		{Prompt: "Which areas should the new feature touch?", Multi: true, Labels: []string{"Backend", "Database"}},
 		{Prompt: "How should the feature ship?", Text: "Canary to 5 percent first"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !sim.closed || !reflect.DeepEqual(sim.checked[0], map[string]bool{"Backend": true, "Database": true}) || sim.text[1] != "Canary to 5 percent first" {
-		t.Fatalf("sim picked=%v checked=%v text=%v closed=%v", sim.picked, sim.checked, sim.text, sim.closed)
-	}
-	want := [][]string{
-		{"false", "Space"}, {"false", "Down"}, {"false", "Down"}, {"false", "Space"}, {"false", "Enter"}, // Backend, then Database, then next
-		{"false", "Down"}, {"false", "Down"}, {"false", "Enter"}, {"true", "Canary to 5 percent first"}, {"false", "Enter"}, // Other, type, submit
-		{"false", "Enter"}, // Review: Submit
-	}
-	if !reflect.DeepEqual(sim.sent, want) {
-		t.Fatalf("keys %v\nwant %v", sim.sent, want)
+	var ae *AskError
+	if !asAskError(err, &ae) || ae.Msg != textNotRecorded || len(sim.sent) != 0 {
+		t.Fatalf("err %v, sent %v", err, sim.sent)
 	}
 }
 
@@ -306,15 +299,51 @@ func (f followOnChoice) CapturePane(ctx context.Context, tgt string) (string, er
 func TestAnswerChoiceIsDoneWhenAnotherQuestionFollowsTheReview(t *testing.T) {
 	fastAsk(t)
 	sim := followOnChoice{newChoiceSim(
-		simQ{"Which areas should the new feature touch?", true, []string{"Backend", "Frontend"}},
+		simQ{"Which areas should the new feature touch?", false, []string{"Backend", "Frontend"}},
 		simQ{"How should the feature ship?", false, []string{"Feature flag", "Direct release"}},
 	)}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which areas should the new feature touch?", Multi: true, Labels: []string{"Backend"}},
+		{Prompt: "Which areas should the new feature touch?", Labels: []string{"Backend"}},
 		{Prompt: "How should the feature ship?", Labels: []string{"Direct release"}},
 	})
 	if err != nil {
 		t.Fatalf("answer applied, but: %v", err)
+	}
+}
+
+// Several choices are refused before the first key in every selection
+// list: a box ticked at the desk between two keys would go out with them.
+// Crush's two buttons too: no highlight shows the one a key chose.
+func TestAnswerChoiceRefusesSeveralChoicesAndTogglesBeforeAnyKey(t *testing.T) {
+	fastAsk(t)
+	for _, c := range []struct {
+		name  string
+		multi bool
+		a     AskAnswer
+	}{
+		{"several in a pick-any list", true, AskAnswer{Prompt: "Which fruits?", Multi: true, Labels: []string{"Pear"}}},
+		{"two labels in a one-choice list", false, AskAnswer{Prompt: "Which fruits?", Labels: []string{"Apple", "Pear"}}},
+		{"one label in a pick-any list", true, AskAnswer{Prompt: "Which fruits?", Labels: []string{"Pear"}}},
+	} {
+		sim := newChoiceSim(simQ{"Which fruits?", c.multi, []string{"Apple", "Pear"}})
+		err := New(Config{Tmux: sim, Pub: &fakePub{}}).AnswerChoice(context.Background(), sess, []AskAnswer{c.a})
+		var ae *AskError
+		if !asAskError(err, &ae) || ae.Msg != severalByKeys || len(sim.sent) != 0 {
+			t.Errorf("%s: err %v, keys %v", c.name, err, sim.sent)
+		}
+	}
+	b, err := os.ReadFile("../detect/testdata/crush/real-ask-yes-no.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"Yes", "No"} {
+		pane := &fakeTmux{screen: string(b)}
+		err := New(Config{Tmux: pane, Pub: &fakePub{}}).AnswerChoice(context.Background(), sess,
+			[]AskAnswer{{Prompt: "Delete the notes file?", Labels: []string{label}}})
+		var ae *AskError
+		if !asAskError(err, &ae) || len(pane.sent) != 0 {
+			t.Errorf("crush %s: err %v, keys %v", label, err, pane.sent)
+		}
 	}
 }

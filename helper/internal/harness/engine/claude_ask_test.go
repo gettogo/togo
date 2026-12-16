@@ -79,8 +79,8 @@ func TestClaudeQuestionFallsBackToKeys(t *testing.T) {
 	if err != nil || res.Result != harness.ResultApplied {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	want := []approval.AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}},
-		{Prompt: "Which fruits (pick any)", Multi: true, Labels: []string{"Pear", "Plum"}}}
+	want := []approval.AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}, Choices: []string{"Red", "Blue"}, Picks: []int{2}},
+		{Prompt: "Which fruits (pick any)", Multi: true, Labels: []string{"Pear", "Plum"}, Choices: []string{"Apple", "Pear", "Plum"}, Picks: []int{2, 3}}}
 	if !reflect.DeepEqual(ap.keyed, want) {
 		t.Fatalf("keyed %+v", ap.keyed)
 	}
@@ -138,5 +138,19 @@ func TestPlanQuestionAnswersThroughTheScreenPrompt(t *testing.T) {
 	defer ap.mu.Unlock()
 	if len(ap.answers) != 1 || ap.answers[0] != "rq_plan option:2" {
 		t.Fatalf("answers %v", ap.answers)
+	}
+}
+
+// Words go out by keys nowhere, but a waiting hook takes them without a
+// key: from version 1, and under WithoutKeys as the workspace calls.
+func TestClaudeQuestionWordsStillReachAWaitingHook(t *testing.T) {
+	t.Parallel()
+	for i, ctx := range []context.Context{context.Background(), WithoutKeys(context.Background())} {
+		ap := &askApprovals{hookWaits: true}
+		e, s := askEngine(t, []string{"s_claudewords1", "s_claudewords2"}[i], ap)
+		res, err := e.answerClaudeQuestion(ctx, s, "toolu_1", map[string][]string{"q1": {"Teal please"}, "q2": {"opt1"}})
+		if err != nil || res.Result != harness.ResultApplied || ap.hook["Which color?"] != "Teal please" || ap.keyed != nil {
+			t.Fatalf("res %+v err %v hook %v keyed %v", res, err, ap.hook, ap.keyed)
+		}
 	}
 }

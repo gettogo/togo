@@ -29,7 +29,8 @@ func (tx *wtx) withdrawOldNow() error {
 	if tx.s.recovered.Load() {
 		return nil
 	}
-	ids, err := tx.effectIDs(`state='queued' AND kind IN ('prompt','stop') AND mode='now'`)
+	// An answer is sent at once or never: one still queued was not sent.
+	ids, err := tx.effectIDs(`state='queued' AND (kind IN ('prompt','stop') AND mode='now' OR kind='answer')`)
 	if err != nil {
 		return err
 	}

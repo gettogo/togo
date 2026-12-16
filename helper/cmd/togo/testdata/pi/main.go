@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 )
 
 func must(err error) {
@@ -204,6 +205,7 @@ func main() {
 	screen("")
 	in := bufio.NewReader(os.Stdin)
 	var pending string
+	var pasteID int
 	waiting := false
 	// A held turn ends either under Escape or when the test touches
 	// .pi-turn; whoever gets there first writes the closing record.
@@ -255,6 +257,7 @@ func main() {
 				}
 			}
 			pending = strings.ReplaceAll(strings.TrimSuffix(data, "\033"), "\r", "\n")
+			pending = strings.ReplaceAll(pending, "\t", "    ")
 			logEvent("paste", pending)
 			if holdPaste {
 				// The paste is in and logged, but the input line never
@@ -263,10 +266,24 @@ func main() {
 					time.Sleep(50 * time.Millisecond)
 				}
 			}
-			screen("paste")
+			// Pi draws the whole draft or a numbered badge. Keep the
+			// original text for the record when Enter arrives.
+			shown := strings.ReplaceAll(pending, "\n", "\r\n")
+			lines := 1 + strings.Count(pending, "\n")
+			units := len(utf16.Encode([]rune(pending)))
+			if lines > 10 || units > 1000 {
+				pasteID++
+				if lines > 10 {
+					shown = fmt.Sprintf("[paste #%d +%d lines]", pasteID, lines)
+				} else {
+					shown = fmt.Sprintf("[paste #%d %d chars]", pasteID, units)
+				}
+			}
+			screen(shown)
 		case '\r':
 			logEvent("enter", pending)
-			held := pending
+			// Like the live editor, write the trimmed text to the transcript.
+			held := strings.TrimSpace(pending)
 			pending = ""
 			screen("")
 			if holdRecord {

@@ -135,14 +135,33 @@ and one more`
 	if before.ID != run.ID {
 		t.Fatal("restart replaced the active run")
 	}
+	// Both prompts belong to the conversation. The second keeps the
+	// next run open so a stale interrupt would appear in the Pi file.
+	if r := send("next", "queue", "hold"); r.State != "accepted" {
+		t.Fatalf("queued next turn %+v", r)
+	}
 	stopID := "stop1"
-	stop := commandPi(w, workspace.Command{Op: "stop", CommandID: stopID, ConversationID: c.ID, Generation: c.Generation, RunID: run.ID, RunRev: run.Rev})
+	target := workspace.Command{Op: "stop", CommandID: stopID, ConversationID: c.ID, Generation: c.Generation, RunID: run.ID, RunRev: run.Rev}
+	stop := commandPi(w, target)
 	if stop.State != "accepted" {
 		t.Fatalf("stop %+v", stop)
 	}
 	follower.until(from, stopID)
 	waitPiReceipt(w, stopID, "applied")
 	waitPiReceipt(w, "send2", "applied")
+	waitPiReceipt(w, "next", "applied")
+	_, replacement := piChat(w, true)
+	if replacement.ID == run.ID {
+		t.Fatal("next turn reused the stopped run")
+	}
+	if r := commandPi(w, target); r.State != "applied" {
+		t.Fatalf("replay %+v", r)
+	}
+	target.CommandID = "late"
+	if r := commandPi(w, target); r.State != "applied" || r.Reason != "run_ended" {
+		t.Fatalf("late Stop %+v", r)
+	}
+	touchPiRelease(t, ".pi-turn")
 	c, _ = piChat(w, false)
 	if r := send("send3", "queue", multi); r.State != "accepted" {
 		t.Fatalf("multi %+v", r)
@@ -162,14 +181,19 @@ and one more`
 			}
 		}
 	}
-	want := []string{"desk", "hold", long, multi}
+	want := []string{"desk", "hold", long, "hold", multi}
 	if !slices.Equal(got, want) {
 		t.Fatalf("history has %d prompts, want %d in order", len(got), len(want))
 	}
-	checkPiFile(t, want)
+	// Pi trims the final space. The workspace above keeps it.
+	want[2] = strings.TrimSpace(long)
+	if n := checkPiFile(t, want); n != 1 {
+		t.Fatalf("Pi recorded %d interrupts, want only the original Stop", n)
+	}
 }
 
-func checkPiFile(t *testing.T, want []string) {
+func checkPiFile(t *testing.T, want []string) int {
+	interrupts := 0
 	t.Helper()
 	paths, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
 	if len(paths) != 1 {
@@ -183,12 +207,15 @@ func checkPiFile(t *testing.T, want []string) {
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		var row struct {
 			Message struct {
-				Role    string
-				Content []struct{ Text string }
+				Role, StopReason string
+				Content          []struct{ Text string }
 			}
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			t.Fatal(err)
+		}
+		if row.Message.StopReason == "aborted" {
+			interrupts++
 		}
 		if row.Message.Role == "user" {
 			got = append(got, row.Message.Content[0].Text)
@@ -197,6 +224,7 @@ func checkPiFile(t *testing.T, want []string) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("Pi saw %d prompts, want %d in order", len(got), len(want))
 	}
+	return interrupts
 }
 
 func commandPi(w *wsClient, c workspace.Command) workspace.Receipt {
@@ -350,8 +378,8 @@ func TestWorkspacePiDraftAcrossRestart(t *testing.T) {
 	}
 	keys("draft")
 	actions("queue")
-	if r := send("later", "queue"); r.State != "accepted" {
-		t.Fatal(r.State, r.Reason)
+	if r := send("later", "queue"); r.State != "accepted" || r.HoldReason != "input_unavailable" {
+		t.Fatal(r)
 	}
 	if err := syscall.Kill(daemonPID(t, home), syscall.SIGKILL); err != nil {
 		t.Fatal(err)
@@ -363,6 +391,9 @@ func TestWorkspacePiDraftAcrossRestart(t *testing.T) {
 		t.Fatal(r.State, r.Reason)
 	}
 	waitPiReceipt(w, "later", "accepted")
+	if r := readPiReceipt(t, w, "later"); r.HoldReason != "input_unavailable" {
+		t.Fatal("desk draft lost its hold over restart", r)
+	}
 	screen, err := exec.Command("tmux", "-L", os.Getenv("TOGO_TMUX_LABEL"), "capture-pane", "-p", "-t", "="+sess.ID+":").Output()
 	if err != nil || !bytes.Contains(screen, []byte("draft")) {
 		t.Fatal("the draft did not survive the restart")

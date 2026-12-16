@@ -22,7 +22,7 @@ func TestKeyedAnswersKeepOptionalQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []approval.AskAnswer{{Prompt: "Which color?", Labels: []string{"Green"}}, {Prompt: "Notes", Keep: true}}
+	want := []approval.AskAnswer{{Prompt: "Which color?", Labels: []string{"Green"}, Choices: []string{"Red", "Green"}, Picks: []int{2}}, {Prompt: "Notes", Keep: true}}
 	if !reflect.DeepEqual(keyed, want) {
 		t.Fatalf("keyed %+v\nwant %+v", keyed, want)
 	}

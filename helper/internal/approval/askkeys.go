@@ -2,9 +2,7 @@ package approval
 
 import (
 	"context"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/detect"
@@ -17,7 +15,12 @@ type AskAnswer struct {
 	Prompt string
 	Multi  bool
 	Labels []string
-	Text   string
+	// Choices is the question's whole list of choices as the person saw
+	// it, in order, and Picks each label's place in it, from one: two
+	// choices can read the same (askpick.go). Empty says nothing.
+	Choices []string
+	Picks   []int
+	Text    string
 	// Keep leaves an optional question as the dialog holds it: only omp's
 	// form takes it (answerForm); the other drivers refuse it.
 	Keep bool
@@ -27,6 +30,36 @@ type AskAnswer struct {
 type AskError struct{ Msg string }
 
 func (e *AskError) Error() string { return e.Msg }
+
+// DoubtError is a stop after a key may have gone out: the agent may still
+// read the keys, so nothing more is typed for that question until it has
+// left the screen (the engine keeps it with the question).
+type DoubtError struct{ Err error }
+
+// doubtAfterKeys is the one way out of a question driver: once a key may
+// have gone out, any error, and any read that failed on the way, which a
+// wait could have taken for the dialog having left, is a doubt.
+func doubtAfterKeys(err error, sent, lost bool) error {
+	switch {
+	case !sent:
+		return err
+	case err != nil:
+		return &DoubtError{err}
+	case lost:
+		return &DoubtError{&AskError{"The terminal could not be read after the answer; check it there"}}
+	}
+	return nil
+}
+
+func (e *DoubtError) Error() string { return e.Err.Error() }
+func (e *DoubtError) Unwrap() error { return e.Err }
+
+// textNotRecorded refuses words typed by keys: no dialog was seen to take
+// them for certain, so they are typed in the terminal.
+const textNotRecorded = "This question's typed answer can only be given in the terminal"
+
+// severalByKeys refuses a question with several choices before any key.
+const severalByKeys = "A question with several choices can only be answered in the terminal"
 
 // Waits of the key driver: how often the pane is read back and how long a
 // step may take to show on screen. Tests shrink them.
@@ -54,13 +87,23 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 		}
 	}
 	for _, a := range answers {
-		if strings.ContainsAny(a.Text, "\n\r") {
-			return &AskError{"A typed answer with a line break can only be sent from the terminal"}
+		if a.Text != "" {
+			// Free text goes out by keys nowhere, Claude Code's own row
+			// included: the hook for the question takes it without a key.
+			return &AskError{textNotRecorded}
 		}
-		if a.Multi && a.Text != "" {
-			return &AskError{"Type that answer in the terminal: a typed answer to a pick-any question can't be sent"}
+		if a.Multi || len(a.Labels) > 1 {
+			// Each box's digit is a key on its own, and the rows can change
+			// between them: several choices go by the hook, never by keys.
+			return &AskError{severalByKeys}
 		}
 	}
+	// The session's answer lock first, then the pane: never the other way.
+	ctx, done, err := panelock.AcquireAnswers(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	ctx, release, err := panelock.Acquire(ctx, sessionID)
 	if err != nil {
 		return err
@@ -72,10 +115,12 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 			s.ClosePhone(req)
 		}
 	}()
-	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen()}
+	sent, lost := false, false
+	defer func() { err = doubtAfterKeys(err, sent, lost) }()
+	d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: &sent, lost: &lost}
 	var last detect.Ask
 	for i, a := range answers {
-		cur, ok := d.await(func(x detect.Ask) bool { return !x.Review && samePrompt(x.Prompt, a.Prompt) })
+		cur, ok := d.await(func(x detect.Ask) bool { return !x.Review && sameQuestion(x.Prompt, a.Prompt) })
 		if !ok {
 			if i == 0 {
 				return &AskError{"The question is not waiting at the terminal"}
@@ -111,11 +156,16 @@ type askDriver struct {
 	target string
 	id     string
 	gen    uint64 // the pane's stop generation when the answer began
+	sent   *bool  // set once a key may have gone out
+	lost   *bool  // set once a read failed after a key
 }
 
 func (d askDriver) read() (detect.Ask, bool) {
 	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 	if err != nil {
+		if *d.sent {
+			*d.lost = true
+		}
 		return detect.Ask{}, false
 	}
 	return detect.ParseAsk(screen)
@@ -139,6 +189,7 @@ func (d askDriver) keys(literal bool, keys ...string) error {
 	if panelock.Stopped(d.ctx, d.id, d.gen) {
 		return &AskError{"A stop was sent to the terminal; nothing more was typed"}
 	}
+	*d.sent = true
 	if err := d.s.cfg.Tmux.SendKeys(d.ctx, d.target, literal, keys...); err != nil {
 		return &AskError{"Sending keys to the terminal failed"}
 	}
@@ -146,46 +197,18 @@ func (d askDriver) keys(literal bool, keys ...string) error {
 }
 
 func (d askDriver) answer(cur detect.Ask, a AskAnswer) error {
-	if a.Text != "" {
-		if cur.TypeN == 0 {
-			return &AskError{"This question takes no typed answer"}
-		}
-		if err := d.keys(false, strconv.Itoa(cur.TypeN)); err != nil {
-			return err
-		}
-		if err := d.keys(true, a.Text); err != nil {
-			return err
-		}
-		return d.moved(cur, "Enter")
+	if cur.Multi {
+		// A digit in a pick-any dialog ticks a box and leaves it open.
+		return &AskError{severalByKeys}
 	}
-	if !a.Multi {
-		if len(a.Labels) != 1 {
-			return &AskError{"Pick one answer"}
-		}
-		n, ok := cur.OptionN(a.Labels[0])
-		if !ok {
-			return &AskError{"The terminal does not offer " + a.Labels[0]}
-		}
-		return d.moved(cur, strconv.Itoa(n))
+	if len(a.Labels) != 1 {
+		return &AskError{"Pick one answer"}
 	}
-	// Every label is checked before the first key: a missing one must not
-	// leave the other boxes half toggled.
-	for _, l := range a.Labels {
-		if _, ok := cur.OptionN(l); !ok {
-			return &AskError{"The terminal does not offer " + l}
-		}
+	rows, err := askRows(cur, a)
+	if err != nil {
+		return err
 	}
-	for _, o := range cur.Options {
-		if want := slices.Contains(a.Labels, o.Label); want != o.Checked {
-			if err := d.keys(false, strconv.Itoa(o.N)); err != nil {
-				return err
-			}
-		}
-	}
-	if _, ok := d.await(func(x detect.Ask) bool { return x.Prompt == cur.Prompt && checks(x, a.Labels) }); !ok {
-		return &AskError{"The choices did not stick; finish in the terminal"}
-	}
-	return d.moved(cur, "Tab")
+	return d.moved(cur, strconv.Itoa(cur.Options[rows[0]].N))
 }
 
 // moved sends key and waits for the dialog to leave cur's question.
@@ -220,13 +243,4 @@ func (d askDriver) gone(still func(detect.Ask) bool) error {
 		}
 		time.Sleep(askPoll)
 	}
-}
-
-func checks(a detect.Ask, labels []string) bool {
-	for _, o := range a.Options {
-		if o.Checked != slices.Contains(labels, o.Label) {
-			return false
-		}
-	}
-	return true
 }

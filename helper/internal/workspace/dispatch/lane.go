@@ -28,6 +28,7 @@ type Binding struct {
 
 // TerminalBinder reads the current terminal projection on every check.
 type TerminalBinder struct {
+	QueueTokens
 	Terminal   *terminal.Terminal
 	ServeFirst func(string) bool
 }
@@ -51,6 +52,7 @@ func (t TerminalBinder) Bind(ctx context.Context, id string) (Binding, error) {
 }
 
 type Binder interface {
+	QueueTokens
 	Bind(context.Context, string) (Binding, error)
 }
 
@@ -60,12 +62,12 @@ func (b Binding) process() engine.PromptProcess {
 
 // Only text can be restored. Image paths never leave this process.
 // A prompt queued before the agent first names the chat has no native ID yet.
-func (b Binding) owner(named bool) string {
+func (b Binding) owner(token string, named bool) string {
 	native := ""
 	if named {
 		native = b.Native
 	}
-	key := fmt.Sprintf("%q/%q/%q/%d/%d/%q", b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, b.Incarnation.Started.UnixNano(), native)
+	key := fmt.Sprintf("%q/%q/%q/%q/%d/%d/%q", token, b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, b.Incarnation.Started.UnixNano(), native)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }
 
@@ -75,6 +77,8 @@ func Serves(agent, adapter, action string) bool {
 	switch action {
 	case "send", "queue", "stop":
 		return (agent == "pi" || agent == "claude") && adapter == agent || (agent == "opencode" || agent == "opencode2") && adapter == "opencode2"
+	case "answer":
+		return answerServed(agent, adapter)
 	}
 	return false
 }
@@ -104,21 +108,22 @@ type Ledger interface {
 }
 
 type Lane struct {
-	wake      chan struct{}
-	recheck   atomic.Bool
-	ledger    Ledger
-	bind      Binder
-	initial   Binding
-	atAttach  string
-	target    *engine.PromptTarget
-	enabled   atomic.Bool
-	uncertain string
-	closed    chan struct{}
-	native    string
-	admit     sync.Mutex
-	writing   sync.Mutex
-	mu        sync.Mutex
-	items     map[string]*projection
+	wake       chan struct{}
+	recheck    atomic.Bool
+	ledger     Ledger
+	bind       Binder
+	initial    Binding
+	atAttach   string
+	queueToken string
+	target     *engine.PromptTarget
+	enabled    atomic.Bool
+	uncertain  string
+	closed     chan struct{}
+	native     string
+	admit      sync.Mutex
+	writing    sync.Mutex
+	mu         sync.Mutex
+	items      map[string]*projection
 }
 type projection struct {
 	item    harness.Item
@@ -154,9 +159,14 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 		l.target.Handback()
 		return nil, ErrUnavailable
 	}
+	l.queueToken, err = binder.QueueToken(ctx, b.SessionID)
+	if err != nil || l.queueToken == "" {
+		l.release(ErrUnavailable)
+		return nil, ErrUnavailable
+	}
 	pending, err := db.PendingPrompts(ctx, conversation)
 	if err != nil {
-		l.target.Handback()
+		l.release(err)
 		return nil, err
 	}
 	for _, p := range pending {
@@ -171,14 +181,14 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 			}
 			continue
 		}
-		if p.Mode == "queue" && p.Generation == b.Generation && (p.QueueOwner == b.owner(true) || p.QueueOwner == b.owner(false)) {
+		if p.Mode == "queue" && p.Generation == b.Generation && (p.QueueOwner == b.owner(l.queueToken, true) || p.QueueOwner == b.owner(l.queueToken, false)) {
 			item := l.target.Project(p.MessageID, p.Text, nil, true)
 			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID}
 			continue
 		}
 		ok, err := db.WithdrawPrompt(ctx, p.EffectID)
 		if err != nil || !ok {
-			l.target.Handback()
+			l.release(err)
 			return nil, ErrUnavailable
 		}
 		l.target.Reconcile(p.MessageID)
@@ -286,7 +296,7 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 	}
 	latest, readErr := l.ledger.ReadReceipt(ctx, id)
 	if readErr != nil {
-		l.Handback()
+		l.storageFailure(readErr)
 		return r, out, readErr
 	}
 	return latest, out, err
@@ -314,11 +324,11 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	if _, err := l.ledger.ReadReceipt(ctx, id); err == nil {
 		r, err := l.ledger.Accept(ctx, principal, id, in)
 		if err != nil && !errors.Is(err, store.ErrCommandReused) {
-			l.Handback()
+			l.storageFailure(err)
 		}
 		return r, nil, err
 	} else if !errors.Is(err, store.ErrNotFound) {
-		l.Handback()
+		l.storageFailure(err)
 		return workspace.Receipt{}, nil, err
 	}
 	b, ok := l.binding(ctx)
@@ -335,12 +345,12 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 		return workspace.Receipt{}, nil, harness.ErrBusy
 	}
 	if mode == "queue" && len(images) == 0 {
-		in.QueueOwner = b.owner(true)
+		in.QueueOwner = b.owner(l.queueToken, true)
 	}
 	r, err := l.ledger.Accept(ctx, principal, id, in)
 	if err != nil {
 		if !errors.Is(err, store.ErrCommandReused) {
-			l.Handback()
+			l.storageFailure(err)
 		}
 		return r, nil, err
 	}
@@ -349,7 +359,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	}
 	pending, err := l.ledger.PendingPrompts(ctx, b.ConversationID)
 	if err != nil || !l.current() {
-		l.Handback()
+		l.storageFailure(err)
 		return r, nil, ErrUncertain
 	}
 	for _, q := range pending {
@@ -367,7 +377,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 func (l *Lane) withdraw(ctx context.Context, p *projection) (bool, error) {
 	ok, err := l.ledger.WithdrawPrompt(ctx, p.effect)
 	if err != nil {
-		l.Handback()
+		l.storageFailure(err)
 		return false, err
 	}
 	if ok {

@@ -1,0 +1,40 @@
+
+           Claude Code v2.1.347
+ ▐▛███▛█   Opus 5.5
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/rec/work/path40/proj
+
+
+❯ go
+
+⏺ Reading
+  ⎿  $ cat
+     /private/tmp/averyveryverylongdirec
+     torynamethatdoesnotfit/file.txt
+
+
+
+
+
+
+────────────────────────────────────────
+ Bash command
+ Read
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ cat /private/tmp/averyveryverylongdire
+ ctorynamethatdoesnotfit/file.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, allow reading from
+      /private/tmp/averyveryverylongdir
+      ectorynamethatdoesnotfit from
+      this project
+   3. Yes, and switch to auto mode ·
+      auto mode handles these prompts
+      for you
+   4. No
+
+ tab to amend · esc to cancel

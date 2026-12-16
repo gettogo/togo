@@ -18,7 +18,7 @@ type Work struct {
 	RequestNative, ChoiceID string
 	Text, ReplyTo           string
 	AttachmentIDs           []string
-	// Replaces names the command this one is a second attempt of.
+	// Replaces names the preceding attempt at this message.
 	Replaces string
 }
 
@@ -266,7 +266,7 @@ func (tx *wtx) claimBlock(e effectRow, liveStop bool) (reason string, final bool
 }
 
 // EditorFailure is visible on the receipt even after a reconnect.
-const EditorFailure = "Not sent. Pi's editor could not be confirmed before Enter. Check the input before trying again."
+const EditorFailure = "Not sent. The draft could not be confirmed before Enter. Check the input before trying again."
 
 // Outcome is what the dispatcher knows after trying to type or call.
 type Outcome int
@@ -308,10 +308,10 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 				return invalid("terminal result without a terminal claim")
 			}
 			if outcome == TerminalSent {
-				if _, err := tx.exec(`UPDATE effect SET state='applied',hold='',blocking='',rev=rev+1 WHERE id=?`, e.ID); err != nil {
+				if _, err := tx.exec(`UPDATE effect SET state='settled',hold='',blocking='',rev=rev+1 WHERE id=?`, e.ID); err != nil {
 					return err
 				}
-				if err := tx.setCommand(e.Command, stateApplied, "sent"); err != nil {
+				if err := tx.setCommand(e.Command, stateSettled, "sent_only"); err != nil {
 					return err
 				}
 				return tx.setMessageState(e.Message, "complete", e.Command)
@@ -327,7 +327,10 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 				if _, err := tx.exec(`UPDATE effect SET payload=json_set(payload,'$.released',json('true')) WHERE id=?`, e.ID); err != nil {
 					return err
 				}
-				return tx.setCommand(e.Command, stateAccepted, AwaitingAgent)
+				if err := tx.setCommand(e.Command, stateAccepted, AwaitingAgent); err != nil {
+					return err
+				}
+				return tx.refreshHolds(e.Conversation)
 			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)

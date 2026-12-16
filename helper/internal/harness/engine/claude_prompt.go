@@ -85,15 +85,19 @@ func (t *PromptTarget) claudeIntake(ctx context.Context, p PromptProcess, a sour
 }
 
 var claudeRule = regexp.MustCompile(`^─{10,}$`)
-var claudePaste = regexp.MustCompile(`^\[Pasted text #[0-9]+(?: \+[0-9]+ lines)?\]$`)
 
 // Look between the last two rules, never at a prompt echoed in output.
 // A dim suggestion is empty. Identical words drawn normally are a draft,
 // even when the words happen to begin with Try.
 func claudeEditor(screen string) (string, bool) {
+	body, _, ok := claudeInput(screen)
+	return body, ok
+}
+
+func claudeInput(screen string) (string, int, bool) {
 	plain := ansiCSI.ReplaceAllString(screen, "")
 	if _, dialog := detect.Dialog(plain); dialog {
-		return "", false
+		return "", 0, false
 	}
 	lines := strings.Split(strings.TrimRight(screen, " \r\t\n"), "\n")
 	bottom := -1
@@ -103,66 +107,50 @@ func claudeEditor(screen string) (string, bool) {
 		}
 		if bottom < 0 {
 			if len(lines)-i > 6 {
-				return "", false
+				return "", 0, false
 			}
 			bottom = i
 			continue
 		}
 		if i+1 >= bottom {
-			return "", false
+			return "", 0, false
 		}
 		// Claude draws its insertion point as one inverse-video space
 		// after the last character, including after a paste badge.
 		// Strip just the cursor so a real trailing space still counts.
 		lines[bottom-1] = strings.TrimSuffix(lines[bottom-1], "\x1b[7m \x1b[0m")
 		line, dim := dimMap(lines[i+1])
-		line = plainSpaces(line)
+		if rest, ok := strings.CutPrefix(line, "❯\u00a0"); ok {
+			line = "❯ " + rest
+		}
 		if line != "❯" && !strings.HasPrefix(line, "❯ ") {
-			return "", false
+			return "", 0, false
 		}
 		body := strings.TrimPrefix(strings.TrimPrefix(line, "❯"), " ")
 		if i+2 == bottom && (strings.TrimSpace(body) == "" || allDim(line, dim, len("❯"), len(line))) {
-			return "", true
+			return "", bottom - 1, true
 		}
 		for _, rest := range lines[i+2 : bottom] {
-			body += "\n" + strings.TrimPrefix(plainSpaces(ansiCSI.ReplaceAllString(rest, "")), "  ")
+			body += "\n" + strings.TrimPrefix(ansiCSI.ReplaceAllString(rest, ""), "  ")
 		}
-		return body, true
+		return body, bottom - 1, true
 	}
-	return "", false
-}
-
-// A soft wrap may add line breaks on the screen. Every newline
-// we actually pasted must still be present at the right position.
-func claudeDraftMatches(body, want string) bool {
-	if body == "" {
-		return false
-	}
-	if body == want || claudePaste.MatchString(body) {
-		return true
-	}
-	for {
-		row, rest, more := strings.Cut(body, "\n")
-		tail, ok := strings.CutPrefix(want, row)
-		if !ok {
-			return false
-		}
-		if !more {
-			return tail == ""
-		}
-		want = strings.TrimPrefix(tail, "\n")
-		body = rest
-	}
+	return "", 0, false
 }
 
 func (s *sess) claudeLine(ctx context.Context) (string, bool) {
+	body, _, ok := s.claudeRows(ctx)
+	return body, ok
+}
+
+func (s *sess) claudeRows(ctx context.Context) (string, int, bool) {
 	read := s.e.cfg.StyledScreen
 	if read == nil {
 		read = s.e.cfg.Screen
 	}
 	screen, err := read(ctx, s.id)
 	if err != nil {
-		return "", false
+		return "", 0, false
 	}
-	return claudeEditor(screen)
+	return claudeInput(screen)
 }

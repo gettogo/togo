@@ -41,7 +41,7 @@ const otherPrefixCells = 11
 // Submit are never sent: they hand the keys to omp's composer. Typed words
 // that did not show as typed are removed again, only while their field
 // still has the focus. The caller holds the pane lock.
-func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskAnswer) (formDriver, error) {
+func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskAnswer, sent, lost *bool) (formDriver, error) {
 	for _, a := range answers {
 		t := a.Text
 		if strings.IndexFunc(t, unicode.IsControl) >= 0 {
@@ -51,7 +51,7 @@ func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskA
 			return formDriver{}, &AskError{"A typed answer that starts or ends with a space can only be sent from the terminal"}
 		}
 	}
-	d := formDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen()}
+	d := formDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost}
 	cur, ok := d.settled()
 	if !ok {
 		return d, &AskError{"The question is not waiting at the terminal"}
@@ -134,11 +134,21 @@ type formDriver struct {
 	target string
 	id     string
 	gen    uint64 // the pane's stop generation when the answer began
+	sent   *bool  // set once a key may have gone out
+	lost   *bool  // set once a read failed after a key
+}
+
+// lostRead notes a read that failed after a key (doubtAfterKeys).
+func (d formDriver) lostRead() {
+	if d.sent != nil && *d.sent && d.lost != nil {
+		*d.lost = true
+	}
 }
 
 func (d formDriver) read() (detect.Form, bool) {
 	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
 	if err != nil {
+		d.lostRead()
 		return detect.Form{}, false
 	}
 	return detect.ParseForm(screen)
@@ -156,6 +166,9 @@ func (d formDriver) press(expect func(detect.Form) bool, literal bool, keys ...s
 	}
 	if !expect(f) {
 		return &AskError{"The form changed at the terminal; stopped there. Finish in the terminal"}
+	}
+	if d.sent != nil {
+		*d.sent = true
 	}
 	if err := d.s.cfg.Tmux.SendKeys(d.ctx, d.target, literal, keys...); err != nil {
 		return &AskError{"Sending keys to the terminal failed"}
@@ -275,6 +288,11 @@ func (d formDriver) moveTo(cur detect.Form, idx int) (detect.Form, error) {
 func (d formDriver) dropdown(cur detect.Form, a AskAnswer) (detect.Form, error) {
 	if a.Text != "" || len(a.Labels) != 1 {
 		return cur, &AskError{"Pick one answer"}
+	}
+	if alikeChoices(a.Choices) {
+		// A dropdown shows one value at a time, by its words alone: two
+		// that read the same cannot be told apart there.
+		return cur, &AskError{twoAlike}
 	}
 	want := normalise(a.Labels[0])
 	for _, key := range []string{"Right", "Left"} {

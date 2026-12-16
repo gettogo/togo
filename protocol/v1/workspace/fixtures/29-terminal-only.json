@@ -1,0 +1,10 @@
+{
+  "description": "A form of two questions can only be answered in the terminal: the request says so in its responseMode and the conversation does not offer answer. An answer from a client that did not know is refused. Another answer lost to one given at the desk first.",
+  "frames": [
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s30","cursor":"s31","put":[{"kind":"request","id":"q7","rev":"1","conversationId":"c1","generation":"g1","runId":"u7","question":"Release settings","action":{"kind":"question","target":"shop"},"choices":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}],"state":"open","responseMode":"terminal"}],"remove":[]}},
+    {"jsonrpc":"2.0","id":21,"method":"workspace.command","params":{"commandId":"k9","op":"answer","conversationId":"c1","generation":"g1","runId":"u7","requestId":"q7","requestRev":"1","choiceId":"yes"}},
+    {"jsonrpc":"2.0","id":21,"result":{"kind":"receipt","id":"k9","rev":"1","state":"refused","reason":"terminal_only","currentRev":"1","conversationId":"c1","generation":"g1","runId":"u7","requestId":"q7"}},
+    {"jsonrpc":"2.0","id":22,"method":"workspace.command","params":{"commandId":"k10","op":"answer","conversationId":"c1","generation":"g1","runId":"u8","requestId":"q8","requestRev":"2","choiceId":"allow_once"}},
+    {"jsonrpc":"2.0","id":22,"result":{"kind":"receipt","id":"k10","rev":"1","state":"refused","reason":"answered_elsewhere","conversationId":"c1","generation":"g1","runId":"u8","requestId":"q8"}}
+  ]
+}

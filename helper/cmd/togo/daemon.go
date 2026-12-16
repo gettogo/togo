@@ -148,6 +148,13 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 					mu.Unlock()
 				}
 			}
+			if stopDelivery == nil {
+				// No workspace writer will own these terminals this time.
+				stop := retireLegacyQueues(ctx, c.API.Sessions.Tmux.RetireQueues, logger.Printf)
+				mu.Lock()
+				stopDelivery = stop
+				mu.Unlock()
+			}
 			return workspace.Wrap(c.Handler()), nil
 		},
 		Info: info,
@@ -366,4 +373,40 @@ func ensureDaemon(ctx context.Context, home string) error {
 	}
 	c.Close()
 	return nil
+}
+
+// Try once before serving. If tmux is slow, keep version 1 available
+// and retire the old queue stamps as soon as the server answers. Join
+// the retry before the daemon releases its lock to the next helper.
+func retireLegacyQueues(parent context.Context, retire func(context.Context) error, logf func(string, ...any)) func() {
+	ctx, cancel := context.WithCancel(parent)
+	attempt := func() error {
+		probe, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
+		return retire(probe)
+	}
+	if err := attempt(); err == nil || ctx.Err() != nil {
+		return cancel
+	} else {
+		logf("daemon: could not retire workspace queues, will retry: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for delay := 100 * time.Millisecond; ; delay = min(delay*2, 5*time.Second) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+			if attempt() == nil {
+				logf("daemon: retired workspace queues after retry")
+				return
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }

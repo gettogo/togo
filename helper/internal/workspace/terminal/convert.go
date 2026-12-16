@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -23,6 +24,10 @@ const textChoice = "text"
 // terminalChoice stands for an approval whose choices are not known: it
 // can only be answered in the terminal, and no answer is sent for it.
 const terminalChoice = "terminal"
+
+// terminalOnly is the response mode of a request only the terminal can
+// answer.
+const terminalOnly = "terminal"
 
 // runOf reads a turn of the main conversation as a run. Subagents' turns
 // are not the conversation's runs: a stop or an answer goes to the agent
@@ -92,23 +97,18 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		open = *prior
 		open.State = "open"
 	case known:
-		open.Question = a.Title
-		if a.Detail != nil && *a.Detail != "" {
-			open.Question += "\n" + *a.Detail
-		}
-		open.Action = approvalAction(a, cwd)
-		for _, o := range a.Options {
-			open.Choices = append(open.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
-		}
-		if a.AllowText {
-			yes := true
-			open.Choices = append(open.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
-		}
-		if a.ExpiresAt != nil {
-			open.ExpiresAt = a.ExpiresAt.UTC().Format(time.RFC3339Nano)
-		}
-		if a.Answerable != nil && !*a.Answerable {
+		asked := askedBy(a, cwd)
+		open.Question, open.Action, open.Choices, open.ExpiresAt = asked.Question, asked.Action, asked.Choices, asked.ExpiresAt
+		switch {
+		case a.Answerable != nil && !*a.Answerable:
 			r.unanswerable = "the terminal does not take an answer from here yet"
+		case a.Source != wire.SourceAsk:
+			// Answered with keys typed into the agent's dialog.
+			why, lasting := TypedOffer(a)
+			r.unanswerable = why
+			if lasting {
+				open.ResponseMode = terminalOnly
+			}
 		}
 	}
 	if open.Question == "" {
@@ -122,6 +122,7 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 			return request{}, false
 		}
 		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
+		open.ResponseMode = terminalOnly
 		r.unanswerable = "it can only be answered in the terminal"
 	}
 	r.updates = []store.RequestUpdate{open}
@@ -140,11 +141,39 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 	return r, true
 }
 
+// askedBy is what an approval asks, as its request records it.
+func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
+	var u store.RequestUpdate
+	u.Question = a.Title
+	if a.Detail != nil && *a.Detail != "" {
+		u.Question += "\n" + *a.Detail
+	}
+	u.Action = approvalAction(a, cwd)
+	if a.Change != "" {
+		// A file's change, as drawn in the dialog, named by the agent.
+		u.Question = a.Title + "\n\n" + a.Change
+		u.Action = workspace.Action{Kind: wire.SubjectFile, Target: a.Path}
+	}
+	for _, o := range a.Options {
+		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
+	}
+	if a.AllowText {
+		yes := true
+		u.Choices = append(u.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
+	}
+	if a.ExpiresAt != nil {
+		u.ExpiresAt = a.ExpiresAt.UTC().Format(time.RFC3339Nano)
+	}
+	return u
+}
+
 func approvalAction(a wire.Approval, cwd string) workspace.Action {
 	if s := a.Subject; s != nil && s.Text != "" {
 		switch s.Kind {
 		case wire.SubjectCommand:
-			return workspace.Action{Kind: "command", Target: folder(cwd), Command: s.Text}
+			// The whole command when the agent named it, not only the
+			// first line the subject holds.
+			return workspace.Action{Kind: "command", Target: folder(cwd), Command: cmp.Or(a.Command, s.Text)}
 		case wire.SubjectFile, wire.SubjectURL:
 			return workspace.Action{Kind: s.Kind, Target: s.Text}
 		}
@@ -188,15 +217,54 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	case q.Answerable != nil && !*q.Answerable:
 		r.unanswerable = "the agent takes no answer to it from here"
 	}
+	if r.unanswerable != "" {
+		// Nothing about it changes on its own: only the terminal answers it.
+		open.ResponseMode = terminalOnly
+	}
 	r.updates = []store.RequestUpdate{open}
 	if len(q.Answered) > 0 {
-		// The item says it was answered, not with which choice: proof of
-		// a particular answer is left to the dispatcher's evidence.
+		// The item is the agent's record of the answer. It names a choice
+		// only when it holds one value for a single question; who chose
+		// it is never said.
 		closed := open
 		closed.State = "answered"
+		closed.Decision, closed.ChoiceID = answeredWith(q, open.Choices)
 		r.updates = append(r.updates, closed)
 	}
 	return r, true
+}
+
+// answeredWith reads the decision and the choice from a question item's
+// record of its answer. A permission the adapter answers through its own
+// API names its deny option, so its answer is allowed or denied; any other
+// question was answered. A typed reply is the text choice. Nothing is
+// guessed: several questions or values, or one the request does not offer,
+// name no choice, and without a choice there is no decision either.
+func answeredWith(q *harness.QuestionBody, choices []workspace.Choice) (decision, choice string) {
+	if len(q.Questions) != 1 {
+		return "", ""
+	}
+	vals := q.Answered[q.Questions[0].ID]
+	if len(vals) != 1 || vals[0] == "" {
+		return "", ""
+	}
+	for _, c := range choices {
+		if c.ID == vals[0] && c.ID != textChoice {
+			choice = c.ID
+		}
+	}
+	if choice == "" && q.Questions[0].AllowText {
+		choice = textChoice
+	}
+	switch {
+	case choice == "":
+		return "", ""
+	case q.Deny != "" && choice == q.Deny:
+		return "denied", choice
+	case q.Deny != "" || q.Approve != "":
+		return "allowed", choice
+	}
+	return "answered", choice
 }
 
 func cmpLabel(label, id string) string {

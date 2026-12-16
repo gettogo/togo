@@ -168,3 +168,54 @@ func TestFirstProjectionPlacesPromptAfterTheTurnItWaitedFor(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneSpellingSurvivesTheTranscriptInEitherOrder(t *testing.T) {
+	for _, proofFirst := range []bool{false, true} {
+		s, _ := openTest(t)
+		recovered(t, s)
+		seedConversation(t, s, "c1")
+		f := newFeed(s, "c1")
+		const original = "hello "
+		rec := send(t, s, "k1", original)
+		e := effectOf(t, s, "k1")
+		key := PromptCorrelation("hello")
+		if !claim(t, s, e, f, key).Claimed {
+			t.Fatal("unclaimed")
+		}
+		if err := s.RecordDispatch(ctx, e, Sent); err != nil {
+			t.Fatal(err)
+		}
+		m := mappedPrompt("")
+		prove := func() {
+			f.read(t, 1, Reading{Evidence: []Evidence{{Correlation: key, Position: f.pos + 1, MessageKey: m.Key}}})
+		}
+		project := func() { f.read(t, 1, Reading{Messages: []SourceMessage{m}}) }
+		if proofFirst {
+			prove()
+			project()
+		} else {
+			project()
+			prove()
+		}
+		wantText := func(text string) {
+			t.Helper()
+			page := must[workspace.Page](t)(s.History(ctx, HistoryRequest{ConversationID: "c1", Direction: "after"}))
+			if len(page.Items) != 1 {
+				t.Fatal(len(page.Items))
+			}
+			msg := page.Items[0].(*workspace.Message)
+			if msg.ID != rec.MessageID || msg.Item == nil || msg.Item.User == nil || msg.Item.User.Text != text {
+				t.Fatal("wrong user text or message id", proofFirst)
+			}
+		}
+		wantText(original)
+		if m.Item.User.Text != "hello" {
+			t.Fatal("changed source item")
+		}
+		project()
+		wantText(original)
+		m.Item.User.Text = "[redacted]"
+		project()
+		wantText("[redacted]")
+	}
+}

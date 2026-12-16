@@ -1,0 +1,1 @@
+touch /usr/local/lib/one /usr/local/share/two /usr/local/include/three
