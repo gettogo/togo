@@ -89,11 +89,13 @@ func (s *session) askEffect(e entry, at time.Time) (harness.Item, bool) {
 	if len(qs) == 0 {
 		return harness.Item{}, false
 	}
+	body := &harness.QuestionBody{Questions: qs, UnrecordedTime: e.CreatedAt <= 0}
 	if prev, ok := s.asks[e.ID]; ok {
 		at = prev.At
+		body.UnrecordedTime = prev.Question.UnrecordedTime
 	}
 	x := harness.Item{ID: e.ID, TurnID: e.TurnID, Kind: harness.KindQuestion, At: at,
-		Question: &harness.QuestionBody{Questions: qs}}
+		Question: body}
 	switch e.State.Status {
 	case "", "running", "open":
 		s.asks[e.ID] = x
@@ -254,8 +256,10 @@ func (s *session) callbackOpened(c callbackEntry) []harness.Item {
 	}
 	body.Questions = []harness.Question{q}
 	at := ms(c.CreatedAt)
+	body.UnrecordedTime = c.CreatedAt <= 0
 	if prev, ok := s.asks[c.ID]; ok {
 		at = prev.At
+		body.UnrecordedTime = prev.Question.UnrecordedTime
 	}
 	_, items := s.open(c.TurnID, at)
 	x := harness.Item{ID: c.ID, TurnID: c.TurnID, Kind: harness.KindQuestion, At: at, Question: body}

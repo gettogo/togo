@@ -53,7 +53,7 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 			return &AskError{textNotRecorded}
 		}
 	}
-	return s.driveQuestion(held, sessionID, answers, func(sent, lost *bool) error {
+	return s.driveQuestion(held, sessionID, func(sent, lost *bool) error {
 		if open != nil && !open() {
 			return &AskError{"The question was already answered"}
 		}

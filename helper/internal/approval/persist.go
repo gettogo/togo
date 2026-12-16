@@ -38,7 +38,7 @@ import (
 // as new requests, answered in the app), asks (their caller's connection
 // ends with the helper) and anything the phone typed. For question
 // dialogs keep only the session, when typing began and a digest of
-// the question, until the agent records its answer or exits.
+// its item id and recorded time, until the agent records its answer or exits.
 //
 // Set and cleared: written whenever the open set changes (open, adopt,
 // extend, close); an approval leaves the file when it is answered by the
@@ -182,6 +182,7 @@ func (s *Store) load() []persistOf {
 	// still be open long after the screen approval has expired.
 	for _, m := range in.Questions {
 		if m.Session != "" && len(m.Digest) == 64 && len(s.marks) < persistMax {
+			m.restored = true
 			s.marks = append(s.marks, m)
 		}
 	}

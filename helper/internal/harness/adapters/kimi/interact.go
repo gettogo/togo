@@ -88,14 +88,15 @@ func (w *Wire) interaction(r record, at time.Time) []harness.Item {
 	json.Unmarshal(r.Request, &req)
 	switch r.Kind {
 	case "question":
-		return []harness.Item{w.ask(r.ID, req, at)}
+		return []harness.Item{w.ask(r, req, at)}
 	case "approval":
 		return w.approval(r, req, at)
 	}
 	return nil
 }
 
-func (w *Wire) ask(id string, req interaction, at time.Time) harness.Item {
+func (w *Wire) ask(r record, req interaction, at time.Time) harness.Item {
+	id := r.ID
 	var qs []harness.Question
 	for i, q := range req.Questions {
 		hq := harness.Question{ID: strconv.Itoa(i), Header: q.Header, Prompt: q.Question, Multi: q.MultiSelect,
@@ -109,7 +110,7 @@ func (w *Wire) ask(id string, req interaction, at time.Time) harness.Item {
 		qs = []harness.Question{{ID: "0", Prompt: "Kimi is asking", Options: []harness.Choice{}, AllowText: true}}
 	}
 	it := harness.Item{ID: id, TurnID: w.turnID(), Kind: harness.KindQuestion, At: at,
-		Question: &harness.QuestionBody{Questions: qs}}
+		Question: &harness.QuestionBody{Questions: qs, UnrecordedTime: r.Time <= 0}}
 	w.open[id] = it
 	return it
 }
@@ -117,7 +118,7 @@ func (w *Wire) ask(id string, req interaction, at time.Time) harness.Item {
 func (w *Wire) approval(r record, req interaction, at time.Time) []harness.Item {
 	var items []harness.Item
 	q := harness.Question{ID: "0", Prompt: headerFor(req.ToolName), Header: x.Title(req.Action), AllowText: true}
-	body := &harness.QuestionBody{}
+	body := &harness.QuestionBody{UnrecordedTime: r.Time <= 0}
 	if req.Display.Kind == "plan_review" || req.ToolName == "ExitPlanMode" {
 		if plan := strings.TrimSpace(req.Display.Plan); plan != "" {
 			call := firstNonEmpty(r.ToolCallID, r.ID)

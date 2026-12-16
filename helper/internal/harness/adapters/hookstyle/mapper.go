@@ -247,7 +247,7 @@ func (m *Mapper) mapRecord(rec harness.Record) ([]harness.Item, []harness.Op) {
 		return append(closed, u, m.turnItem(harness.StateRunning, nil)), nil
 	case PreToolUse:
 		if m.turn == "" {
-			m.begin(at)
+			m.begin(m.turnStart(at))
 		}
 		m.working(at)
 		call := p.ToolUseID

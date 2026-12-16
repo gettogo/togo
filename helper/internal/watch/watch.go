@@ -326,6 +326,12 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		w.revive(ctx, s)
 	}
 
+	if scan == 1 {
+		if keeper, ok := w.cfg.Prompts.(interface{ PruneQuestionMarks(map[string]bool) }); ok {
+			keeper.PruneQuestionMarks(live)
+		}
+	}
+
 	type vanished struct {
 		id       string
 		attached bool

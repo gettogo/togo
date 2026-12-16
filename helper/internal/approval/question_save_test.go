@@ -155,7 +155,7 @@ func TestRestartKeepsOnlyQuestionsOfLiveAgents(t *testing.T) {
 	st := New(cfg)
 	mark := func(id, print string) {
 		t.Helper()
-		if err := st.saveQuestion(t.Context(), questionMark{id, digestOf(print), now}); err != nil {
+		if err := st.saveQuestion(t.Context(), questionMark{Session: id, Digest: digestOf(print), Started: now}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,5 +174,47 @@ func TestRestartKeepsOnlyQuestionsOfLiveAgents(t *testing.T) {
 	if restart.QuestionInDoubt(sess, "before exit") || restart.QuestionInDoubt("gone", "before removal") ||
 		!restart.QuestionInDoubt(sess, "relaunch") || !restart.QuestionInDoubt("other", "other session") {
 		t.Fatal("the exit or session removal cleared the wrong marks")
+	}
+}
+
+func TestFirstListFreesRoomForAnswersAfterRestart(t *testing.T) {
+	cfg := Config{Tmux: newSim(), Pub: &fakePub{}, Path: keptPath(t)}
+	st := New(cfg)
+	st.mu.Lock()
+	for i := range persistMax {
+		st.marks = append(st.marks, questionMark{Session: fmt.Sprint(i), Digest: digestOf("ask"), Started: time.Now()})
+	}
+	st.saveLocked()
+	st.mu.Unlock()
+	st.Flush()
+
+	restart := New(cfg)
+	save := func() error {
+		return restart.saveQuestion(t.Context(), questionMark{Session: "new", Digest: digestOf("ask"), Started: time.Now()})
+	}
+	if save() == nil {
+		t.Fatal("expected a full store before the first listing")
+	}
+	restart.PruneQuestionMarks(map[string]bool{"0": true})
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	// The listing could have been taken just before "new" appeared.
+	restart.PruneQuestionMarks(map[string]bool{"0": true})
+	restart.Flush()
+	again := New(cfg)
+	defer again.Flush()
+	if len(again.marks) != 2 || !again.QuestionInDoubt("0", "ask") || !again.QuestionInDoubt("new", "ask") {
+		t.Fatal("lost a live mark or kept a vanished session")
+	}
+}
+
+func TestUnidentifiedQuestionNeverTypesWithPersistence(t *testing.T) {
+	pane, answers := questionPane("list")
+	tm := &questionCrash{Tmux: pane}
+	st := New(Config{Tmux: tm, Pub: &fakePub{}, Path: keptPath(t)})
+	defer st.Flush()
+	if err := st.AnswerChoice(t.Context(), sess, answers); err == nil || tm.sent != 0 {
+		t.Fatalf("without a question identity: %v, keys %d", err, tm.sent)
 	}
 }

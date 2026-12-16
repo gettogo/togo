@@ -52,6 +52,10 @@ func TestRestoredQuestionBlocksBothAnswerPaths(t *testing.T) {
 				it.Question.RequestID = link
 				q := &it.Question.Questions[0]
 				q.Prompt, q.Options = tc.prompt, nil
+				if link == "relinked" {
+					q.Header = "New heading after update"
+					q.Prompt += " (expanded)"
+				}
 				for i, label := range tc.labels {
 					q.Options = append(q.Options, harness.Choice{ID: []string{"n", "y", "z"}[i], Label: label})
 				}
@@ -96,5 +100,27 @@ func TestRestoredQuestionBlocksBothAnswerPaths(t *testing.T) {
 				t.Fatalf("new question: %+v, keys %d", res, tm.keys)
 			}
 		})
+	}
+}
+
+func TestQuestionIdentityUsesOnlyTheItemAndItsRecordedTime(t *testing.T) {
+	it := question("a", asked, false)
+	updated := cloneItem(it)
+	updated.At = it.At.In(time.FixedZone("east", 3600))
+	updated.Question.Questions[0].Prompt = "Changed after an update"
+	if questionIdentity(it) != questionIdentity(updated) || printOf(it) == printOf(updated) {
+		t.Fatal("an update must preserve the mark and invalidate the live pin")
+	}
+	updated.At = updated.At.Add(time.Nanosecond)
+	if questionIdentity(it) == questionIdentity(updated) {
+		t.Fatal("lost the time asked")
+	}
+	it.Question.UnrecordedTime, updated.Question.UnrecordedTime = true, true
+	if questionIdentity(it) != questionIdentity(updated) {
+		t.Fatal("used the read time")
+	}
+	updated.ID = "b"
+	if questionIdentity(it) == questionIdentity(updated) {
+		t.Fatal("lost the item id")
 	}
 }

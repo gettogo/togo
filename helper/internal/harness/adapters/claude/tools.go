@@ -16,6 +16,12 @@ import (
 // planTools change the plan; they show in mission control, not as steps.
 var planTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true}
 
+// stamp uses the helper clock if the transcript lacks a valid time.
+func missingTime(timestamp string) bool {
+	_, err := time.Parse(time.RFC3339Nano, timestamp)
+	return err != nil
+}
+
 // toolUse maps one tool call.
 func (t *transcript) toolUse(e entry, b block, at time.Time, turn, parent string) ([]harness.Item, []harness.Op) {
 	in := decodeObj(b.Input)
@@ -31,10 +37,13 @@ func (t *transcript) toolUse(e entry, b block, at time.Time, turn, parent string
 		t.NoteUnrecognisedPlan()
 	case b.Name == "AskUserQuestion":
 		it := t.question(b, in, at, turn, parent)
+		it.Question.UnrecordedTime = missingTime(e.Timestamp)
 		t.questions[b.ID] = &it
 		return []harness.Item{it}, nil
 	case b.Name == "ExitPlanMode":
-		return t.planExit(b, in, at, turn, parent), nil
+		items := t.planExit(b, in, at, turn, parent)
+		t.questions[b.ID].Question.UnrecordedTime = missingTime(e.Timestamp)
+		return items, nil
 	}
 	title, category, subj := describeTool(b.Name, in, t.cwd)
 	it := harness.Item{ID: b.ID, TurnID: turn, Parent: parent, Kind: harness.KindTool, At: at,

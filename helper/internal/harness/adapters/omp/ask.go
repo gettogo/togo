@@ -24,6 +24,22 @@ import (
 // the call is one HTML form instead (askform.go), drawn as a different
 // dialog that the same action drives (approval's formkeys.go).
 
+// An entry without its own time uses the message timestamp. If neither
+// supplied a usable time, the read time must not identify an ask.
+func (s *session) assistantEntry(e, m map[string]any, parent string, at time.Time) ([]harness.Item, []harness.Op) {
+	items, ops := s.assistant(str(e, "id"), parent, m, at)
+	for _, it := range items {
+		if it.Question != nil {
+			raw, ok := e["timestamp"]
+			if !ok {
+				raw = m["timestamp"]
+			}
+			it.Question.UnrecordedTime = stamp(raw, time.Time{}).IsZero()
+		}
+	}
+	return items, ops
+}
+
 // askQuestion turns an ask call into a question item, or nil when the
 // call asks nothing.
 //

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"slices"
 	"time"
 
@@ -14,9 +13,10 @@ import (
 // A form need not have a screen approval. Its durable identity comes from
 // the agent's question item, never a watcher id or the answer being sent.
 type questionMark struct {
-	Session string    `json:"session"`
-	Digest  string    `json:"digest"`
-	Started time.Time `json:"started"`
+	restored bool      // only marks read at startup can predate the first session list
+	Session  string    `json:"session"`
+	Digest   string    `json:"digest"`
+	Started  time.Time `json:"started"`
 }
 
 type questionKey struct{}
@@ -55,6 +55,20 @@ func (s *Store) QuestionClosed(session, print string) {
 	defer s.mu.Unlock()
 	if len(s.marks) != 0 {
 		s.removeMarksLocked(session, digestOf(print), time.Time{})
+	}
+}
+
+// PruneQuestionMarks drops sessions lost while the helper was down.
+// An answer can start in a new session while the watcher lists sessions.
+func (s *Store) PruneQuestionMarks(live map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.marks)
+	s.marks = slices.DeleteFunc(s.marks, func(m questionMark) bool {
+		return m.restored && !live[m.Session]
+	})
+	if len(s.marks) != n {
+		s.saveLocked()
 	}
 }
 
@@ -112,17 +126,12 @@ func (s *Store) finishQuestion(m questionMark, req string) {
 
 // driveQuestion runs under the answer and pane locks. Never clear the
 // mark in a defer: an interrupted driver may never report its last key.
-func (s *Store) driveQuestion(ctx context.Context, session string, answers []AskAnswer, drive func(sent, lost *bool) error) error {
+func (s *Store) driveQuestion(ctx context.Context, session string, drive func(sent, lost *bool) error) error {
 	q, ok := ctx.Value(questionKey{}).(pinnedQuestion)
 	if !ok && s.saver != nil {
-		// Direct callers have no item id. Ignore which answers they chose.
-		h := sha256.New()
-		for _, a := range answers {
-			fmt.Fprintf(h, "%q%t%q\n", a.Prompt, a.Multi, a.Choices)
-		}
-		q.digest = hex.EncodeToString(h.Sum(nil))
+		return &AskError{"Could not identify the question. Nothing was typed"}
 	}
-	m := questionMark{session, q.digest, s.cfg.Clock()}
+	m := questionMark{Session: session, Digest: q.digest, Started: s.cfg.Clock()}
 	if s.saver != nil {
 		if err := s.saveQuestion(ctx, m); err != nil {
 			return err

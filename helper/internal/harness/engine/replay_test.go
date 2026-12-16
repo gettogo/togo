@@ -15,6 +15,15 @@ import (
 func replaySession(t *testing.T, id, mapper string) (*Engine, *sess) {
 	t.Helper()
 	e, _ := newFake(t, id, "1.2.3")
+	useReplayMapper(e, mapper)
+	s, err := e.served(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, s
+}
+
+func useReplayMapper(e *Engine, mapper string) {
 	// Use the recorded mapper in the adapter's actual feed order, so
 	// working and the final status are read from it as in production.
 	a := *e.adapters["fake"]
@@ -26,11 +35,6 @@ func replaySession(t *testing.T, id, mapper string) (*Engine, *sess) {
 	}
 	a.Adapter = &definition
 	e.adapters["fake"] = &a
-	s, err := e.served(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return e, s
 }
 
 func TestRestoredTranscriptPublishesOnlyItsFinalState(t *testing.T) {

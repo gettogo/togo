@@ -109,7 +109,7 @@ func (s *Store) AnswerAsk(ctx context.Context, sessionID string, answers []AskAn
 		return err
 	}
 	defer release()
-	return s.driveQuestion(ctx, sessionID, answers, func(sent, lost *bool) error {
+	return s.driveQuestion(ctx, sessionID, func(sent, lost *bool) error {
 		d := askDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost}
 		return d.answerAll(answers)
 	})
