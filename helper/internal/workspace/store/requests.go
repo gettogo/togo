@@ -252,6 +252,22 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 	}
 	var id string
 	err = tx.row(`SELECT id FROM message WHERE conversation = ? AND source_key = ?`, conversation, m.Key).Scan(&id)
+	if err == sql.ErrNoRows && m.Author == "user" && m.Item != nil && m.Item.User != nil && m.Item.ID != "" && m.Item.ID != m.Key {
+		// The terminal mapper can arrive before the proof reader. Reuse
+		// the actual phone item, without settling the command or matching
+		// another prompt by text. Ordinary desk messages have no alias.
+		n, linkErr := tx.exec(`UPDATE message SET source_key=? WHERE id=? AND conversation=?
+			AND source_key IS NULL AND author='user' AND command IN
+			(SELECT command FROM effect WHERE conversation=? AND generation=? AND kind='prompt'
+			 AND state IN ('claimed','uncertain','applied'))`, m.Key, m.Item.ID, conversation, conversation, generation)
+		if linkErr != nil {
+			return linkErr
+		}
+		if n == 1 {
+			id, err = m.Item.ID, nil
+			step("projection.linked")
+		}
+	}
 	if err == sql.ErrNoRows {
 		_, err = tx.addMessage(conversation, message{Author: m.Author, Body: m.Body, Item: item, Request: request,
 			State: m.State, Run: run, SourceKey: m.Key, At: at})

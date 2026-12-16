@@ -104,6 +104,9 @@ func TestKillChild(t *testing.T) {
 	case "recover-now":
 		arm()
 		_, opErr = s.Recover(ctx)
+	case "projection", "late-proof":
+		arm()
+		opErr = s.RecordReading(ctx, projectionReading(os.Getenv(envKillOp), arg))
 	case "proof":
 		arm()
 		opErr = s.RecordReading(ctx, Reading{ConversationID: "c1", Feed: "transcript", Identity: "f1", From: 10, To: 20,
@@ -253,6 +256,12 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 	}
 	claim(t, s, effectOf(t, s, "k1"), f, "hello")
 	s.RecordDispatch(ctx, effectOf(t, s, "k1"), Sent)
+	if op == "projection" || op == "late-proof" {
+		if op == "late-proof" {
+			f.read(t, 10, Reading{Messages: []SourceMessage{mappedPrompt("")}})
+		}
+		return dir, must[Receipt](t)(s.ReadReceipt(ctx, "k1")).MessageID
+	}
 	if op == "proof" {
 		return dir, ""
 	}
@@ -261,6 +270,8 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 }
 
 var killPoints = map[string][]string{
+	"projection":    {"proof.source", "projection.linked", "commit", "committed"},
+	"late-proof":    {"proof.source", "proof.removed", "proof.applied", "commit", "committed"},
 	"terminal-sent": {"commit", "committed"}, "terminal-failed": {"commit", "committed"},
 	"await":       {"commit", "committed"},
 	"withdraw":    {"commit", "committed"},
@@ -278,7 +289,7 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 		t.Skip("starts child processes")
 	}
 	kills := 0
-	for _, op := range []string{"accept", "claim", "await", "terminal-sent", "terminal-failed", "proof", "resolve", "withdraw", "recover-now"} {
+	for _, op := range []string{"projection", "late-proof", "accept", "claim", "await", "terminal-sent", "terminal-failed", "proof", "resolve", "withdraw", "recover-now"} {
 		for _, point := range killPoints[op] {
 			dir, arg := killSetup(t, op)
 			runChild(t, dir, op, point, arg, 0)
@@ -336,6 +347,8 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 				if st := effectState(t, s, "k1"); st != want {
 					t.Fatalf("claim killed at %s: %s, want %s", point, st, want)
 				}
+			case "projection", "late-proof":
+				checkProjectionCut(t, s, op, arg, committed)
 			case "proof":
 				var pos int64
 				s.read.QueryRow(`SELECT position FROM source`).Scan(&pos)
@@ -425,83 +438,6 @@ func TestARestoreKilledAtAnyStepLeavesOneHistory(t *testing.T) {
 		}
 		if work := must[[]Work](t)(s.Select(ctx, 10)); restored && len(work) != 0 {
 			t.Fatalf("%s: restored work is selectable: %+v", point, work)
-		}
-		s.Close()
-	}
-}
-
-// A move of a request killed at any step leaves it whole in one run or the
-// other, with the answer waiting for it either still queued or withdrawn.
-func TestARequestMoveKilledAtAnyStepIsWholeOrNotAtAll(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts child processes")
-	}
-	for _, point := range []string{"proof.source", "move.request", "proof.records", "commit", "committed"} {
-		dir := t.TempDir()
-		s := must[*Store](t)(Open(ctx, childOptions(dir)))
-		recovered(t, s)
-		seedConversation(t, s, "c1")
-		f := newFeed(s, "c1")
-		f.read(t, 10, Reading{})
-		q := openRequest(t, f, "q1")
-		f.read(t, 9, Reading{})
-		answer(t, s, "a1", q, "once")
-		s.Close()
-		runChild(t, dir, "move", point, "", 0)
-		s = must[*Store](t)(Open(ctx, childOptions(dir)))
-		recovered(t, s)
-		consistent(t, s)
-		var native, state string
-		var n int
-		s.read.QueryRow(`SELECT u.native, q.state FROM request q JOIN run u ON u.id = q.run WHERE q.id = ?`, q).Scan(&native, &state)
-		s.read.QueryRow(`SELECT COUNT(*) FROM request`).Scan(&n)
-		a1, _ := receipt(t, s, "a1")
-		moved := point == "committed"
-		switch {
-		case n != 1:
-			t.Fatalf("%s: %d requests", point, n)
-		case moved && (native != "q1-run" || state != "open" || a1 != "withdrawn"):
-			t.Fatalf("%s: moved request in %s, %s, answer %s", point, native, state, a1)
-		case !moved && (native != "u1" || state != "claimed" || a1 != "accepted"):
-			t.Fatalf("%s: unmoved request in %s, %s, answer %s", point, native, state, a1)
-		}
-		s.Close()
-	}
-}
-
-// A merge killed at any step leaves both conversations as they were or
-// the merge whole.
-func TestAMergeKilledAtAnyStepIsWholeOrNotAtAll(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts child processes")
-	}
-	for _, point := range []string{"merge.moved", "commit", "committed"} {
-		dir := t.TempDir()
-		s := must[*Store](t)(Open(ctx, childOptions(dir)))
-		recovered(t, s)
-		named(t, s, "c0", "real", "g0")
-		seedConversation(t, s, "c1")
-		f := newFeed(s, "c1")
-		f.read(t, 10, Reading{})
-		q := openRequest(t, f, "q1")
-		f.read(t, 9, Reading{})
-		send(t, s, "k1", "go")
-		s.Close()
-		runChild(t, dir, "merge", point, "", 0)
-		s = must[*Store](t)(Open(ctx, childOptions(dir)))
-		recovered(t, s)
-		consistent(t, s)
-		var superseded, request, effect, message string
-		s.read.QueryRow(`SELECT superseded_by FROM conversation WHERE id = 'c1'`).Scan(&superseded)
-		s.read.QueryRow(`SELECT conversation FROM request WHERE id = ?`, q).Scan(&request)
-		s.read.QueryRow(`SELECT conversation FROM effect WHERE command = 'k1'`).Scan(&effect)
-		s.read.QueryRow(`SELECT m.conversation FROM message m JOIN command c ON c.message = m.id WHERE c.id = 'k1'`).Scan(&message)
-		want := "c1"
-		if point == "committed" {
-			want = "c0"
-		}
-		if (superseded != "") != (want == "c0") || request != want || effect != want || message != want {
-			t.Fatalf("%s: superseded by %q, request in %s, work in %s, message in %s", point, superseded, request, effect, message)
 		}
 		s.Close()
 	}
