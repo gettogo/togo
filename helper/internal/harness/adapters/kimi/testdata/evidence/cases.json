@@ -1,0 +1,128 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/wire.jsonl"
+  ],
+  "sent": "Fix the flaky evidence test in wire_test.go",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": "msg_01M7E0ACC0DE11F0A2B3C4D5E6",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(kimi/testdata/wire-prompts.jsonl turn.prompt and turn.ended shapes)",
+  "agentVersion": "2.0.2",
+  "why": "the record right after the claim mark is the prompt intake carrying the sent text; wire records carry no entry ids, so positions are record lines."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/wire.jsonl"
+  ],
+  "sent": "Fix the flaky evidence test in wire_test.go",
+  "claimAfter": 3,
+  "attempts": 2,
+  "proof": "msg_01M7E0BDF2EF33H4C5D6E7F8",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(kimi/testdata/wire-prompts.jsonl shapes)",
+  "agentVersion": "2.0.2",
+  "why": "two attempts typed the same text but the wire log records the prompt exactly once, so it cannot say which attempt it was."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/wire.jsonl"
+  ],
+  "sent": "Fix the flaky evidence test in wire_test.go",
+  "claimAfter": 8,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "msg_01M7E0CFA4G155J6E7F8A9B0",
+  "provenance": "generated(kimi/testdata/wire-prompts.jsonl shapes)",
+  "agentVersion": "2.0.2",
+  "why": "no record after the claim mark carries the text until a later prompt seals the window; assuming the log is complete and the pane held nothing unsent."
+ },
+ {
+  "name": "approval-closed-as-sent",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-closed-as-sent/wire.jsonl"
+  ],
+  "sent": "Approve once",
+  "claimAfter": 8,
+  "attempts": 1,
+  "proof": "approval_2c1f9b6a-4d7e-4a31-9c50-e8b2d7f41a63",
+  "requestId": "approval_2c1f9b6a-4d7e-4a31-9c50-e8b2d7f41a63",
+  "choice": "Approve once",
+  "sealedBy": null,
+  "provenance": "generated(kimi/testdata/wire-prompts.jsonl: a recorded approval request and its resolved pair)",
+  "agentVersion": "2.0.2",
+  "why": "the resolved record names the request and carries the approved decision we answered with."
+ },
+ {
+  "name": "approval-ambiguous",
+  "kind": "approval",
+  "outcome": "ambiguous",
+  "file": [
+   "approval-ambiguous/wire.jsonl"
+  ],
+  "sent": "Approve once",
+  "claimAfter": 9,
+  "attempts": 2,
+  "proof": "approval_d41e6f83-2b95-4c07-a3d8-67f1b90c4e2a",
+  "requestId": "approval_58b0c3d1-9a24-4e67-b8f3-1c7d92a5e04b",
+  "choice": "Approve once",
+  "sealedBy": null,
+  "provenance": "generated(kimi/testdata/wire-prompts.jsonl approval shapes; the re-issued request pair follows the same recorded shape)",
+  "agentVersion": "2.0.2",
+  "why": "the only resolved record names the re-issued request, so it cannot say which of two attempts answered the request we name."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/wire.jsonl"
+  ],
+  "sent": "Approve once",
+  "claimAfter": 7,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "approval_9a63d207-4f18-4b5c-8e29-03d7c6a1f8b5",
+  "choice": "Approve once",
+  "sealedBy": "msg_01M7E0D4F9L600O1D2E3F4G5",
+  "provenance": "generated(kimi/testdata/wire-prompts.jsonl approval shapes)",
+  "agentVersion": "2.0.2",
+  "why": "no record resolves the request we name and a later prompt seals the window; assuming the log is complete."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/wire.jsonl"
+  ],
+  "sent": "Approve once",
+  "claimAfter": 8,
+  "attempts": 1,
+  "proof": "approval_2c1f9b6a-4d7e-4a31-9c50-e8b2d7f41a63",
+  "requestId": "approval_2c1f9b6a-4d7e-4a31-9c50-e8b2d7f41a63",
+  "choice": "Approve once",
+  "sealedBy": null,
+  "provenance": "generated(kimi/testdata/wire-prompts.jsonl shapes on the approval-accepted scenario)",
+  "agentVersion": "2.0.2",
+  "why": "the resolved record for the request records a rejection although the answer we sent approved, so it must never count as delivered."
+ }
+]

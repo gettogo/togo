@@ -1,0 +1,131 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/events.sse",
+   "prompt-accepted/messages.json"
+  ],
+  "sent": "Reply with exactly ACK_ONE and nothing else.",
+  "claimAfter": "evt_000000000105e1e2e3e4e5e601",
+  "attempts": 1,
+  "proof": "evt_000000000106e1e2e3e4e5e601",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(opencode/testdata/v2/events.sse and v2/messages.json record shapes)",
+  "agentVersion": "2.2.5",
+  "why": "one inbox enqueue right after the claim mark carries the text verbatim, and the messages route repeats the same message under one id."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/events.sse"
+  ],
+  "sent": "Reply with exactly AMB_ONE and nothing else.",
+  "claimAfter": "evt_000000000205b2c3d4e5f6a702",
+  "attempts": 2,
+  "proof": "evt_000000000206b2c3d4e5f6a702",
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(opencode/testdata/v2/events.sse shape)",
+  "agentVersion": "2.2.5",
+  "why": "two attempts typed the same text but the stream enqueues it exactly once, so one enqueue cannot say which attempt it was."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/events.sse",
+   "prompt-negative/messages.json"
+  ],
+  "sent": "Reply with exactly NEG_ONE and nothing else.",
+  "claimAfter": "evt_000000000305c3d4e5f6a7b803",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": "evt_000000000306c3d4e5f6a7b803",
+  "provenance": "generated(opencode/testdata/v2/events.sse and v2/messages.json shapes)",
+  "agentVersion": "2.2.5",
+  "why": "no enqueue after the claim mark carries the text until a later enqueue seals the window; assuming the event stream lost nothing and the pane held nothing unsent."
+ },
+ {
+  "name": "approval-closed-as-sent",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-closed-as-sent/events.sse"
+  ],
+  "sent": "once",
+  "claimAfter": "evt_000000000407d4e5f6a7b8c904",
+  "attempts": 1,
+  "proof": "evt_000000000408d4e5f6a7b8c904",
+  "requestId": "per_00000000040111f2e3d4c5b604",
+  "choice": "once",
+  "sealedBy": null,
+  "provenance": "generated(opencode/testdata/v2/events.sse permission shapes)",
+  "agentVersion": "2.2.5",
+  "why": "the reply record names the request and carries the exact reply we sent."
+ },
+ {
+  "name": "approval-closed-as-sent-two-attempts",
+  "kind": "approval",
+  "outcome": "closed_as_sent",
+  "file": [
+   "approval-closed-as-sent-two-attempts/events.sse"
+  ],
+  "sent": "once",
+  "claimAfter": "evt_000000000507e5f6a7b8c9d005",
+  "attempts": 2,
+  "proof": "evt_000000000508e5f6a7b8c9d005",
+  "requestId": "per_00000000050122e3d4c5b6a705",
+  "choice": "once",
+  "sealedBy": null,
+  "provenance": "generated(opencode/testdata/v2/events.sse permission shapes)",
+  "agentVersion": "2.2.5",
+  "why": "one reply record stands for two attempts, so it cannot say which attempt it answered even though it names the request."
+ },
+ {
+  "name": "approval-negative",
+  "kind": "approval",
+  "outcome": "not_taken",
+  "file": [
+   "approval-negative/events.sse",
+   "approval-negative/messages.json"
+  ],
+  "sent": "once",
+  "claimAfter": "evt_000000000607f6a7b8c9d0e106",
+  "attempts": 1,
+  "proof": null,
+  "requestId": "per_00000000060133d4c5b6a7e806",
+  "choice": "once",
+  "sealedBy": "evt_000000000608f6a7b8c9d0e106",
+  "provenance": "generated(opencode/testdata/v2/events.sse shapes)",
+  "agentVersion": "2.2.5",
+  "why": "no reply ever names the request and a later enqueue seals the window; assuming the event stream lost nothing."
+ },
+ {
+  "name": "approval-other-choice",
+  "kind": "approval",
+  "outcome": "other_choice",
+  "file": [
+   "approval-other-choice/events.sse"
+  ],
+  "sent": "once",
+  "claimAfter": "evt_000000000407d4e5f6a7b8c904",
+  "attempts": 1,
+  "proof": "evt_000000000408d4e5f6a7b8c904",
+  "requestId": "per_00000000040111f2e3d4c5b604",
+  "choice": "once",
+  "sealedBy": null,
+  "provenance": "generated(opencode/testdata/v2/events.sse permission shapes on the approval-accepted scenario)",
+  "agentVersion": "2.2.5",
+  "why": "the reply record for the request says always although the answer we sent said once, so it records a different choice than ours."
+ }
+]
