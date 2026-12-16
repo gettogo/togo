@@ -38,9 +38,9 @@ type Options struct {
 	// SourceEnd checks whether the live source can be marked now. The
 	// writer still takes its own fresh mark under the target lease.
 	SourceEnd func(ctx context.Context, sessionID string) error
-	// RequireWriter keeps prompt actions out of the snapshot for these
-	// agents until the dispatcher has a writer for this live generation.
-	RequireWriter     func(agent string) bool
+	// WorkspaceAction reports which actions the dispatcher serves.
+	// Only sessions it can write to enter the writer roster.
+	WorkspaceAction   func(agent, adapter, action string) bool
 	RequirePiWriter   bool // legacy Pi-only option
 	OpenCodeLaunchEnd func(context.Context, string, engine.PromptProcess) error
 	// PiLaunchFile is the in-memory candidate for the first conversation.

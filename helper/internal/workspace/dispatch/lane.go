@@ -58,6 +58,16 @@ func (b Binding) owner(named bool) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }
 
+// Serves is the workspace command surface. Both OpenCode versions
+// register the same session agent, but only v2 has a private endpoint.
+func Serves(agent, adapter, action string) bool {
+	switch action {
+	case "send", "queue", "stop":
+		return agent == "pi" && adapter == "pi" || (agent == "opencode" || agent == "opencode2") && adapter == "opencode2"
+	}
+	return false
+}
+
 // RequiresWriter names agents whose send and queue actions use dispatch.
 func RequiresWriter(agent string) bool {
 	return agent == "pi" || agent == "opencode" || agent == "opencode2"

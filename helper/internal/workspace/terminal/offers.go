@@ -32,29 +32,28 @@ func (t *Terminal) offersOf(c *conv) map[string]store.Offer {
 		d = s.desc
 	}
 	out := map[string]store.Offer{}
+	// Bind still sees the full capability set while a writer attaches.
+	// Stop needs no writer, even when prompt delivery is unavailable.
+	require := t.opt.WorkspaceAction != nil || c.agent == "pi" && t.opt.RequirePiWriter
 	for name, a := range actions(d, t.bindingOf(c)) {
+		switch {
+		case !a.Available:
+		case !t.serves(c, name):
+			a = Action{Reason: "This action is not available in the workspace yet."}
+		case require && (name == "send" || name == "queue") && !t.hasWriter(c):
+			a = Action{Reason: "The agent is connecting"}
+		}
 		out[name] = store.Offer{Available: a.Available, Reason: a.Reason}
 	}
-	// Bind must still see the adapter's capabilities while attaching.
-	// Only the published send and queue actions require a live writer.
-	required := c.agent == "pi" && t.opt.RequirePiWriter
-	if t.opt.RequireWriter != nil {
-		required = t.opt.RequireWriter(c.agent)
-	}
-	// Both OpenCode versions share a session name. Only the second
-	// addresses an interrupt to the bound conversation on its own server.
-	if required && (c.agent == "opencode" || c.agent == "opencode2") && out["stop"].Available &&
-		(d.Adapter.ID != "opencode2" || !c.named || c.native == "") {
-		out["stop"] = store.Offer{Reason: "Stop needs a named OpenCode 2 conversation"}
-	}
-	if required && !t.hasWriter(c) {
-		for _, name := range []string{"send", "queue"} {
-			if out[name].Available {
-				out[name] = store.Offer{Reason: "The agent is connecting"}
-			}
-		}
-	}
 	return out
+}
+
+func (t *Terminal) serves(c *conv, action string) bool {
+	if t.opt.WorkspaceAction == nil {
+		return true
+	}
+	s := t.sessions[c.session]
+	return s != nil && s.desc.Adapter != nil && t.opt.WorkspaceAction(c.agent, s.desc.Adapter.ID, action)
 }
 
 // checkOffers marks the conversation to be written when what it offers
@@ -89,7 +88,13 @@ func (t *Terminal) refreshDescription(ctx context.Context, s *sessionState, vers
 			if err != nil {
 				return
 			}
+			before := s.desc.Adapter
 			s.desc, s.described, s.describedVersion = d, true, version
+			// A version change can add or remove a writer even with
+			// no new messages or change in the advertised actions.
+			if before == nil || d.Adapter == nil || before.ID != d.Adapter.ID {
+				t.announce()
+			}
 			for _, c := range t.convs {
 				if c.session == s.id {
 					t.checkOffers(c)

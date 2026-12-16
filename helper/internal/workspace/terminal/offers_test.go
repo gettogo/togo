@@ -124,7 +124,9 @@ func TestPiOffersWaitForTheMatchingWriter(t *testing.T) {
 func TestOpenCodeWriterRequiresTheLiveLaunch(t *testing.T) {
 	ready := false
 	r := newRig(t, t.TempDir(), Options{
-		RequireWriter: func(agent string) bool { return agent == "opencode" },
+		WorkspaceAction: func(agent, adapter, action string) bool {
+			return agent == "opencode" && adapter == "opencode2" && action != "answer"
+		},
 		Describe: func(ctx context.Context, id string) (harness.Descriptor, error) {
 			d, err := describe("opencode", false)(ctx, id)
 			d.Adapter.ID = "opencode2"

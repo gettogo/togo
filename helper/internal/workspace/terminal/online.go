@@ -7,7 +7,7 @@ type Ready struct {
 	ConversationID, SessionID, Agent, Generation string
 }
 
-// Online lists the conversations live agents serve now, as the worker
+// Online lists live conversations eligible for a writer, as the worker
 // last wrote them. It takes only this package's own lock.
 func (t *Terminal) Online() []Ready {
 	t.mu.Lock()
@@ -15,21 +15,19 @@ func (t *Terminal) Online() []Ready {
 	return slices.Clone(t.online)
 }
 
-// Changed returns a channel that is closed when the list Online gives, or
-// the readiness of a binding, may have changed. It is a hint: a caller
-// asks again for a new channel and keeps a slow tick of its own.
+// Changed signals a roster change. Transcript traffic in an unrelated
+// chat must not restart every waiting writer's attachment probes.
 func (t *Terminal) Changed() <-chan struct{} {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.changed
 }
 
-// announce publishes what the worker now knows: the list of conversations
-// served, and that bindings may read differently. Worker only.
+// announce publishes the current writer roster. Worker only.
 func (t *Terminal) announce() {
 	var list []Ready
 	for _, c := range t.convs {
-		if c.availability == "online" {
+		if c.availability == "online" && t.serves(c, "send") {
 			list = append(list, Ready{ConversationID: c.id, SessionID: c.session, Agent: c.agent, Generation: c.gen})
 		}
 	}
@@ -43,6 +41,10 @@ func (t *Terminal) announce() {
 		return 0
 	})
 	t.mu.Lock()
+	if slices.Equal(t.online, list) {
+		t.mu.Unlock()
+		return
+	}
 	t.online = list
 	close(t.changed)
 	t.changed = make(chan struct{})

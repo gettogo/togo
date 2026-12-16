@@ -19,7 +19,7 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 	svc := c.API.Sessions
 	t := terminal.New(terminal.Options{
 		Describe:          c.Harness.Describe,
-		RequireWriter:     dispatch.RequiresWriter,
+		WorkspaceAction:   dispatch.Serves,
 		OpenCodeLaunchEnd: c.Harness.OpenCodeLaunchEnd,
 		PiLaunchFile:      svc.PiLaunchFile,
 		PiLaunchEnd:       c.Harness.PiLaunchEnd,

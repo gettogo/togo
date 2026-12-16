@@ -112,7 +112,9 @@ func (s *Service) reconcile(rows []Ready) {
 func (s *Service) serve(ctx context.Context, x *entry) {
 	defer s.wg.Done()
 	defer x.cancel()
+	delay := time.Second
 	for ctx.Err() == nil {
+		changed := s.roster.Changed()
 		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 		l, err := Attach(probe, true, s.engine, s.db, s.bind, x.ConversationID)
 		cancel()
@@ -129,6 +131,7 @@ func (s *Service) serve(ctx context.Context, x *entry) {
 			if keep {
 				release := s.roster.PiWriter(x.Ready)
 				_ = l.Run(ctx)
+				delay = time.Second
 				release()
 				s.mu.Lock()
 				x.lane = nil
@@ -140,7 +143,10 @@ func (s *Service) serve(ctx context.Context, x *entry) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Second):
+		case <-changed:
+			delay = time.Second
+		case <-time.After(delay):
+			delay = min(delay*2, 8*time.Second)
 		}
 	}
 }
