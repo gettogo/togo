@@ -80,6 +80,7 @@ type entry struct {
 	edit               *wire.FileEdit // the change its dialog draws, as its hook named it
 	drawn              string         // what it asks about, as drawn (drawn.go)
 	doubt              bool           // keys went out and were not seen taken (typed.go)
+	alike              bool           // another announced command or edit draws the same (commands.go)
 }
 
 // notAnswerable is Approval.Answerable for a request the phone cannot

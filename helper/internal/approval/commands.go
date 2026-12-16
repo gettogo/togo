@@ -47,7 +47,14 @@ func (s *Store) askedNow(sessionID string, a asked) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rememberLocked(sessionID, a)
-	if cur := s.pendingForSession(sessionID); cur != nil && cur.a.Command == "" && cur.a.Change == "" && s.takeCommandLocked(cur) {
+	cur := s.pendingForSession(sessionID)
+	if cur != nil && !cur.alike && s.redrawnLocked(cur) {
+		// Kept with the request from the moment it is learned: a restart
+		// or later hooks that push this one out must not forget it.
+		cur.alike = true
+		s.saveLocked()
+	}
+	if cur != nil && cur.a.Command == "" && cur.a.Change == "" && s.takeCommandLocked(cur) {
 		s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
 	}
 }
@@ -175,19 +182,28 @@ func (s *Store) changeShownLocked(sessionID string, a wire.Approval) (path, chan
 	return path, change, edit
 }
 
-// redrawnLocked reports whether an edit announced after e opened, other
-// than the one e's dialog was tied to, draws the very same change: the
-// dialog on screen may be that one, and nothing tells them apart. Callers
-// hold s.mu.
+// redrawnLocked reports whether a command or edit announced after e
+// opened, other than the one e's dialog was tied to, draws the very same:
+// the dialog on screen may be that one, and nothing tells them apart.
+// Once learned it stays with e (alike), saved. Callers hold s.mu.
 func (s *Store) redrawnLocked(e *entry) bool {
-	if e.edit == nil || e.a.SessionID == nil {
+	if e.alike {
+		return true
+	}
+	if e.a.SessionID == nil || (e.edit == nil && e.a.Command == "") {
 		return false
 	}
 	for _, c := range s.recentLocked(*e.a.SessionID) {
-		if c.edit == nil || !c.at.After(e.a.CreatedAt) || *c.edit == *e.edit {
+		if !c.at.After(e.a.CreatedAt) {
 			continue
 		}
-		if shown, drawn := detect.ClaudeEdit(e.a.Snippet, *c.edit); shown == detect.ShownWhole && drawn == e.a.Change {
+		if e.edit != nil && c.edit != nil && *c.edit != *e.edit {
+			if shown, drawn := detect.ClaudeEdit(e.a.Snippet, *c.edit); shown == detect.ShownWhole && drawn == e.a.Change {
+				return true
+			}
+		}
+		if e.a.Command != "" && c.command != "" && c.command != e.a.Command &&
+			detect.ClaudeCommand(e.a.Snippet, c.command) == detect.ShownWhole {
 			return true
 		}
 	}

@@ -67,6 +67,9 @@ type persistOf struct {
 	Drawn string `json:"drawn,omitempty"`
 	// Doubt is set once keys went out and were not seen taken (typed.go).
 	Doubt bool `json:"doubt,omitempty"`
+	// Alike is set once another announced command or edit draws the same
+	// (commands.go).
+	Alike bool `json:"alike,omitempty"`
 	// Command, or Path, Change and Edit, are what the agent's hook named
 	// for the dialog (commands.go): a command without anything shaped like
 	// a key or token, a change as drawn and the sums of its edit. Kept so
@@ -95,7 +98,7 @@ func (s *Store) saveLocked() {
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt,
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt, Alike: e.alike,
 			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
 	}
 	var b []byte
@@ -186,7 +189,7 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, edit: p.Edit}
+		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
 		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e
