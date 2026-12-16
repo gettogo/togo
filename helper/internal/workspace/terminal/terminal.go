@@ -35,6 +35,9 @@ type Store interface {
 // Options are the services a Terminal reads from. Nil functions leave out
 // what they would tell.
 type Options struct {
+	// SourceEnd checks whether the live source can be marked now. The
+	// writer still takes its own fresh mark under the target lease.
+	SourceEnd func(ctx context.Context, sessionID string) error
 	// Describe is the engine's description of a session's adapter.
 	Describe func(ctx context.Context, session string) (harness.Descriptor, error)
 	// Resolve looks a session up: its folder, name and status.
