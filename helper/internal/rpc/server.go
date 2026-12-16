@@ -69,10 +69,11 @@ type helloHelper struct {
 
 // Serve reads framed JSON-RPC requests from r and writes responses to w until
 // r reaches a clean EOF, in which case it returns nil. Requests are handled
-// one at a time in arrival order, except methods listed in info.Concurrent,
-// which run on their own goroutine so a blocking handler does not stall the
-// stream. Calls other than hello get -32002 until a hello with a supported
-// protocol version succeeds. Handlers reach the stream through ConnFrom.
+// one at a time in arrival order, except methods listed in info.Concurrent
+// and negotiated optional methods. Those run off the read loop, subject
+// to the optional capability's scheduling rules. Calls other than hello
+// get -32002 until a hello with a supported protocol version succeeds.
+// Handlers reach the stream through ConnFrom.
 //
 // An oversized or truncated frame leaves the stream unframed, so Serve stops
 // without replying and returns ErrFrameTooLarge or io.ErrUnexpectedEOF.
@@ -120,32 +121,9 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, h Handler, info Helper
 		}
 		req, resp, done := parse(payload, info, opts, conn, &ready)
 		if lane := opts.byMethod[req.Method]; !done && lane != nil {
-			// At the bound the loop waits for a slot instead of reading on,
-			// which bounds what one stream can hold however it behaves.
-			select {
-			case lane.slots <- struct{}{}:
-			case <-conn.broken:
-				return conn.writeErr()
-			case <-ctx.Done():
-				return ctx.Err()
+			if err := lane.start(ctx, conn, &inflight, h, req); err != nil {
+				return err
 			}
-			var turn chan struct{}
-			admitted := true
-			if lane.queued[req.Method] {
-				turn, admitted = lane.fifo.take()
-			}
-			inflight.Go(func() {
-				defer func() { <-lane.slots }()
-				switch {
-				case !admitted:
-					_ = conn.reply(busy(req.ID))
-				case !lane.queued[req.Method]:
-					_ = conn.reply(call(ctx, h, req))
-				case lane.fifo.wait(ctx, conn, turn):
-					defer lane.fifo.done()
-					_ = conn.reply(call(ctx, h, req))
-				}
-			})
 			continue
 		}
 		if !done && concurrent[req.Method] {

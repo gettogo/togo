@@ -19,10 +19,13 @@ type Optional struct {
 	// Nil means always.
 	Available func() bool
 	// MaxInFlight bounds how many of its calls run at once on one stream.
-	// At the bound the stream reads nothing more until one finishes, so a
-	// client that sends faster than it reads holds a bounded share of the
-	// helper. Zero means defaultInFlight.
+	// Without Schedule the stream waits for a slot at the bound.
+	// Zero means defaultInFlight.
 	MaxInFlight int
+	// Schedule runs on the read loop before the handler starts. Non-empty
+	// keys serialize handlers with the same key on this stream. When set,
+	// the last slot is reserved for priority calls and excess calls get busy.
+	Schedule func(method string, params json.RawMessage) (key string, priority bool)
 	// Queued lists methods of which at most MaxRunning run at once; the
 	// rest wait their turn in the order they arrived, up to MaxQueued
 	// running and waiting, and past that are answered busy. A waiting call
@@ -76,9 +79,12 @@ type optionals struct {
 // optionalLane is one capability's share of a stream.
 type optionalLane struct {
 	Optional
-	slots  chan struct{}
-	queued map[string]bool
-	fifo   fifo
+	slots    chan struct{}
+	queued   map[string]bool
+	fifo     fifo
+	refusals chan struct{}
+	mu       sync.Mutex
+	tails    map[string]chan struct{}
 }
 
 func newOptionals(info HelperInfo) optionals {
@@ -89,7 +95,7 @@ func newOptionals(info HelperInfo) optionals {
 			n = defaultInFlight
 		}
 		lane := &optionalLane{Optional: opt, slots: make(chan struct{}, n), queued: map[string]bool{},
-			fifo: fifo{max: max(opt.MaxRunning, 1), bound: max(opt.MaxQueued, 1)}}
+			refusals: make(chan struct{}, 1), fifo: fifo{max: max(opt.MaxRunning, 1), bound: max(opt.MaxQueued, 1)}}
 		for _, m := range opt.Queued {
 			lane.queued[m] = true
 		}
