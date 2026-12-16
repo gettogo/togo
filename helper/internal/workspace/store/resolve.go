@@ -53,7 +53,7 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve) error {
 		return tx.refuse(c, reasonUnsafeRetry, current)
 	}
 	if in.Decision == "send_again" && e.Mode == "now" {
-		if hold, _, err := tx.promptHold(e.Conversation, e.Mode); err != nil || hold != "" {
+		if hold, err := tx.nowBlock(e.Conversation, ""); err != nil || hold != "" {
 			if err != nil {
 				return err
 			}

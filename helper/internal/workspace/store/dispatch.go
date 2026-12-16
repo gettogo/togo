@@ -136,6 +136,7 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 	}
 	var res ClaimResult
 	err := s.write(ctx, func(tx *wtx) error {
+		tx.flush = true
 		e, err := tx.effect(req.EffectID)
 		if err != nil {
 			return err
@@ -163,6 +164,10 @@ func (s *Store) Claim(ctx context.Context, req ClaimRequest) (ClaimResult, error
 			return err
 		}
 		step("claim.written")
+		// Work now in flight would hold a waiting "now" send, which may not wait.
+		if err := tx.refreshHolds(e.Conversation); err != nil {
+			return err
+		}
 		res.Claimed = true
 		res.Work, err = e.work()
 		return err

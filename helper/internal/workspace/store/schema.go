@@ -137,6 +137,7 @@ CREATE TABLE effect(
   mark_position INTEGER NOT NULL DEFAULT 0,
   correlation TEXT NOT NULL DEFAULT '',
   proof TEXT UNIQUE,
+  stale INTEGER NOT NULL DEFAULT 0,
   rev INTEGER NOT NULL) STRICT;
 CREATE INDEX effect_lane ON effect(conversation, state, seq);
 CREATE INDEX effect_state ON effect(state, seq);

@@ -29,7 +29,8 @@ type wtx struct {
 	changed []ref
 	seen    map[ref]bool
 	bumped  map[string]bool
-	head    int64
+	serial  int64
+	flush   bool
 }
 
 // bumpConversation gives a conversation a new revision once per
@@ -78,9 +79,9 @@ func (tx *wtx) now() int64 { return tx.s.opts.Now().UnixMilli() }
 // write runs fn in one immediate transaction on the single writing
 // connection. When fn changed records, the event batch is written in the
 // same transaction, and followers are woken only after the commit, so
-// nothing is announced that did not happen. after runs once the commit is
-// durable.
-func (s *Store) write(ctx context.Context, fn func(tx *wtx) error, after ...func()) error {
+// nothing is announced that did not happen. The commit's serial is then
+// noted beside the lock.
+func (s *Store) write(ctx context.Context, fn func(tx *wtx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sqlTx, err := s.db.BeginTx(ctx, nil)
@@ -98,18 +99,21 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error, after ...func
 			return unavailable("event", err)
 		}
 	}
+	// Every commit moves the serial, whether or not it announces anything:
+	// a claim changes no record a client sees, but a file that lost it has
+	// gone back in time.
+	if err := tx.row(`INSERT INTO meta(name, value) VALUES('serial', '1') ON CONFLICT(name)
+		DO UPDATE SET value = CAST(value AS INTEGER) + 1 RETURNING CAST(value AS INTEGER)`).Scan(&tx.serial); err != nil {
+		sqlTx.Rollback()
+		return unavailable("serial", err)
+	}
 	step("commit")
 	if err := sqlTx.Commit(); err != nil {
 		sqlTx.Rollback()
 		return unavailable("commit", err)
 	}
 	step("committed")
-	for _, f := range after {
-		f()
-	}
-	if tx.head > 0 {
-		s.writeLockRecord(tx.head, false)
-	}
+	s.writeLockRecord(tx.serial, tx.flush)
 	if len(tx.changed) > 0 {
 		s.wake()
 	}
@@ -142,7 +146,6 @@ func (s *Store) appendEvent(tx *wtx) error {
 	if err := tx.setMeta("head", strconv.FormatInt(head, 10)); err != nil {
 		return err
 	}
-	tx.head = head
 	_, err = tx.exec(`DELETE FROM event WHERE cursor <= ? OR at < ?`, head-s.opts.MaxEvents, now-s.opts.Retention.Milliseconds())
 	return err
 }

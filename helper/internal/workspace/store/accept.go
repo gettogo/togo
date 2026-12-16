@@ -194,7 +194,7 @@ func (s *Store) send(tx *wtx, c *command, in Send) error {
 		return tx.refuse(c, reasonEmpty, "")
 	}
 	if in.Mode == "now" {
-		if hold, err := tx.nowBlock(in.ConversationID); err != nil || hold != "" {
+		if hold, err := tx.nowBlock(in.ConversationID, ""); err != nil || hold != "" {
 			if err != nil {
 				return err
 			}

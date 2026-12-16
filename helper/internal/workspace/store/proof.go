@@ -17,12 +17,13 @@ func (tx *wtx) proofUsed(key string) (bool, error) {
 }
 
 // candidates lists the in-flight effects that a piece of evidence at
-// position could belong to: claimed or uncertain, of this generation, and
-// claimed in the same source before that position.
+// position could belong to: claimed or uncertain, of this generation,
+// claimed in the same source before that position, and not answers to a
+// question that has changed since.
 func (tx *wtx) candidates(r Reading, generation string, position int64, where string, args ...any) ([]string, error) {
 	args = append([]any{r.ConversationID, generation, r.Feed, r.Identity, position}, args...)
 	return tx.effectIDs(`conversation = ? AND generation = ? AND state IN ('claimed', 'uncertain')
-		AND mark_feed = ? AND mark_identity = ? AND mark_position < ? AND `+where, args...)
+		AND mark_feed = ? AND mark_identity = ? AND mark_position < ? AND stale = 0 AND `+where, args...)
 }
 
 // proveInput settles the one prompt, or the one reply to a question, that

@@ -19,7 +19,16 @@ func (tx *wtx) requestByNative(conversation, generation, runNative, native strin
 // upsertRequest opens, changes or closes a request named by its run.
 func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) error {
 	run, err := tx.runID(r.ConversationID, generation, u.RunNative)
+	if err == ErrNotFound {
+		// A run this generation never reported, or one of an earlier
+		// generation: no request of it can be answered now.
+		return nil
+	}
 	if err != nil {
+		return err
+	}
+	var runEnded int64
+	if err := tx.row(`SELECT ended_at FROM run WHERE id = ?`, run).Scan(&runEnded); err != nil {
 		return err
 	}
 	action, err := encodeJSON(u.Action)
@@ -37,10 +46,15 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 		if u.State != "open" {
 			return nil
 		}
+		// A request opened on a run that has ended can never be answered.
+		state := "open"
+		if runEnded != 0 {
+			state = "cancelled"
+		}
 		id = tx.s.opts.NewID()
 		if _, err := tx.exec(`INSERT INTO request(id, conversation, generation, run, native, question, action, choices,
-			state, mode, expires, rev) VALUES(?,?,?,?,?,?,?,?,'open',?,?,1)`, id, r.ConversationID, generation, run,
-			u.Native, u.Question, action, choices, u.ResponseMode, u.ExpiresAt); err != nil {
+			state, mode, expires, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID, generation, run,
+			u.Native, u.Question, action, choices, state, u.ResponseMode, u.ExpiresAt); err != nil {
 			return err
 		}
 		tx.touch(kindRequest, id)
@@ -72,9 +86,12 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 }
 
 // changeRequest records a request whose question, target or choices
-// changed. Its new revision makes an answer to the old one a conflict,
-// and an answer not yet sent is withdrawn, since the person chose against
-// something else.
+// changed. Its new revision makes an answer to the old one a conflict. An
+// answer not yet sent is withdrawn, since the person chose against
+// something else; one already sent may have reached the old question, so
+// it becomes uncertain and is marked stale: no later choice, even an equal
+// one, can prove it against the new question. The request is open again
+// for a new answer.
 func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices string) error {
 	if _, err := tx.exec(`UPDATE request SET question = ?, action = ?, choices = ?, mode = ?, expires = ?, rev = rev + 1
 		WHERE id = ?`, u.Question, action, choices, u.ResponseMode, u.ExpiresAt, id); err != nil {
@@ -90,15 +107,31 @@ func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices string)
 			return err
 		}
 	}
-	return nil
+	sent, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state IN ('claimed', 'uncertain')`, id)
+	if err != nil {
+		return err
+	}
+	for _, eid := range sent {
+		if err := tx.markUncertain(eid, reasonDeliveryUnknown); err != nil {
+			return err
+		}
+		if _, err := tx.exec(`UPDATE effect SET stale = 1 WHERE id = ?`, eid); err != nil {
+			return err
+		}
+	}
+	if len(sent) == 0 {
+		return nil
+	}
+	return tx.setRequestState(id, "open", "")
 }
 
 // closeRequest ends a request. A closure that carries a choice is the
 // evidence for an answer: it settles the one answer to this request with
 // that same choice, claimed in this source before the closure. An answer
 // still queued is withdrawn; one already sent but not proven becomes
-// uncertain rather than holding its conversation for ever. An owner once
-// proven stays, whatever later readings repeat.
+// uncertain rather than holding its conversation for ever. A request
+// already closed keeps its state and any owner proven before: a later
+// closure can still prove an answer, but not change how it ended.
 func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) error {
 	var state, owner string
 	if err := tx.row(`SELECT state, command FROM request WHERE id = ?`, id).Scan(&state, &owner); err != nil {
@@ -107,6 +140,7 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 	if state == "answered" && owner != "" {
 		return nil
 	}
+	closed := state == "answered" || state == "cancelled" || state == "expired"
 	owner = ""
 	if u.State == "answered" && u.ChoiceID != "" && r.Feed != "" && u.Position > 0 {
 		key := proofKey(r, u.Position) + "\x00" + id
@@ -155,12 +189,22 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 			return err
 		}
 	}
+	switch {
+	case owner != "":
+		return tx.setRequestState(id, "answered", owner)
+	case closed:
+		return nil
+	}
 	return tx.setRequestState(id, u.State, owner)
 }
 
 // runEnded closes what a run leaves behind: its open requests are
 // cancelled and the stops sent to it are settled.
-func (tx *wtx) runEnded(r Reading, generation, run, phase string) error {
+func (tx *wtx) runEnded(r Reading, generation, run string) error {
+	var phase string
+	if err := tx.row(`SELECT phase FROM run WHERE id = ?`, run).Scan(&phase); err != nil {
+		return err
+	}
 	ids, err := tx.strings(`SELECT id FROM request WHERE run = ? AND state IN `+pendingRequest, run)
 	if err != nil {
 		return err

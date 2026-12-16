@@ -145,20 +145,34 @@ func (tx *wtx) promptHold(conversation, mode string) (reason, blocking string, e
 	return "", "", nil
 }
 
-// nowBlock says why a "now" send cannot go at once: a pending request, or
-// other input in flight whose evidence it could be confused with. A "now"
-// send that cannot go is refused or withdrawn, never kept for later.
-func (tx *wtx) nowBlock(conversation string) (string, error) {
+const reasonOffline = "offline"
+
+// nowBlock says why a "now" send cannot go at the next selection of its
+// conversation: a pending request, an agent that is offline, other input in
+// flight whose evidence it could be confused with, or another "now" send
+// waiting ahead of it. self is the effect being checked, or empty for a
+// send not yet accepted. A "now" send that cannot go is refused or
+// withdrawn, never kept for later.
+func (tx *wtx) nowBlock(conversation, self string) (string, error) {
 	hold, _, err := tx.promptHold(conversation, "now")
 	if err != nil || hold != "" {
 		return hold, err
 	}
-	var busy bool
-	err = tx.row(`SELECT EXISTS(SELECT 1 FROM effect WHERE conversation = ? AND state = 'claimed')`, conversation).Scan(&busy)
-	if busy {
-		return reasonBusy, err
+	var offline, busy bool
+	err = tx.row(`SELECT availability = 'offline',
+		EXISTS(SELECT 1 FROM effect WHERE conversation = v.id AND state = 'claimed')
+		OR EXISTS(SELECT 1 FROM effect WHERE conversation = v.id AND state = 'queued' AND kind = 'prompt'
+			AND mode = 'now' AND id <> ? AND seq < COALESCE((SELECT seq FROM effect WHERE id = ?), 1 << 62))
+		FROM conversation v WHERE id = ?`, self, self, conversation).Scan(&offline, &busy)
+	switch {
+	case err != nil:
+		return "", err
+	case offline:
+		return reasonOffline, nil
+	case busy:
+		return reasonBusy, nil
 	}
-	return "", err
+	return "", nil
 }
 
 // refreshHolds brings the hold of every queued prompt in a conversation up
@@ -185,15 +199,21 @@ func (tx *wtx) refreshHolds(conversation string) error {
 		return err
 	}
 	for _, h := range all {
+		if h.mode == "now" {
+			reason, err := tx.nowBlock(conversation, h.id)
+			if err != nil {
+				return err
+			}
+			if reason != "" {
+				if err := tx.withdrawEffect(h.id, reason); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		hold, blocking, err := tx.promptHold(conversation, h.mode)
 		if err != nil {
 			return err
-		}
-		if hold != "" && h.mode == "now" {
-			if err := tx.withdrawEffect(h.id, hold); err != nil {
-				return err
-			}
-			continue
 		}
 		if hold == h.hold && blocking == h.blocking {
 			continue

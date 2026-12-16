@@ -85,7 +85,7 @@ func (tx *wtx) endGeneration(r Reading, old string) error {
 			return err
 		}
 		tx.touch(kindRun, run)
-		if err := tx.runEnded(r, old, run, "unknown"); err != nil {
+		if err := tx.runEnded(r, old, run); err != nil {
 			return err
 		}
 	}
@@ -110,24 +110,34 @@ func (tx *wtx) runID(conversation, generation, native string) (string, error) {
 }
 
 // upsertRun records a run of the current generation. A run with no end is
-// the conversation's active run; a run that ends takes its requests and
-// any stop sent to it along.
-func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) error {
+// the conversation's active run. A run that has ended stays ended, so a
+// late report of it running changes nothing. It reports whether the run
+// ended now, so the reading can clean up after it once its own closures
+// and proof are in.
+func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, bool, error) {
 	conversation := r.ConversationID
 	var ended int64
 	if !u.EndedAt.IsZero() {
 		ended = u.EndedAt.UnixMilli()
 	}
 	id, err := tx.runID(conversation, generation, u.Native)
-	if err == ErrNotFound {
+	switch {
+	case err == ErrNotFound:
 		id = tx.s.opts.NewID()
 		_, err = tx.exec(`INSERT INTO run(id, conversation, native, generation, phase, reason, started_at, ended_at, rev)
 			VALUES(?,?,?,?,?,?,?,?,1)`, id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended)
-	} else if err == nil {
+	case err == nil:
+		var was int64
+		if err := tx.row(`SELECT ended_at FROM run WHERE id = ?`, id).Scan(&was); err != nil {
+			return "", false, err
+		}
+		if was != 0 {
+			return id, false, nil
+		}
 		_, err = tx.exec(`UPDATE run SET phase = ?, reason = ?, ended_at = ?, rev = rev + 1 WHERE id = ?`, u.Phase, u.Reason, ended, id)
 	}
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	tx.touch(kindRun, id)
 	var n int64
@@ -137,15 +147,12 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) error {
 		n, err = tx.exec(`UPDATE conversation SET active_run = '' WHERE id = ? AND active_run = ?`, conversation, id)
 	}
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	if n > 0 {
 		if err := tx.bumpConversation(conversation); err != nil {
-			return err
+			return "", false, err
 		}
 	}
-	if ended != 0 {
-		return tx.runEnded(r, generation, id, u.Phase)
-	}
-	return nil
+	return id, ended != 0, nil
 }

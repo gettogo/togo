@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -78,12 +79,21 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 			}
 		}
 		step("proof.source")
-		for _, u := range r.Runs {
-			if err := tx.upsertRun(r, generation, u); err != nil {
+		// A reading is one observation, so its parts are applied in an order
+		// of their own and not the order they came in: runs that start
+		// before runs that end, openings before closures, proof before the
+		// cleanup a run's end brings, which would otherwise erase it.
+		var ended []string
+		for _, u := range runsInOrder(r.Runs) {
+			id, end, err := tx.upsertRun(r, generation, u)
+			if err != nil {
 				return err
 			}
+			if end {
+				ended = append(ended, id)
+			}
 		}
-		for _, u := range r.Requests {
+		for _, u := range requestsInOrder(r.Requests) {
 			if err := tx.upsertRequest(r, generation, u); err != nil {
 				return err
 			}
@@ -95,6 +105,11 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 			}
 		}
 		step("proof.settled")
+		for _, run := range ended {
+			if err := tx.runEnded(r, generation, run); err != nil {
+				return err
+			}
+		}
 		for _, m := range r.Messages {
 			if err := tx.upsertMessage(r.ConversationID, generation, m); err != nil {
 				return err
@@ -182,4 +197,49 @@ func (tx *wtx) advanceSource(r Reading) error {
 		ON CONFLICT(conversation, feed) DO UPDATE SET identity = excluded.identity, position = excluded.position`,
 		r.ConversationID, r.Feed, r.Identity, r.To)
 	return err
+}
+
+// runsInOrder puts runs still going before runs that ended, each by start
+// time, so the active run is the newest one going, however the source
+// listed them.
+func runsInOrder(runs []RunUpdate) []RunUpdate {
+	out := slices.Clone(runs)
+	slices.SortStableFunc(out, func(a, b RunUpdate) int {
+		if c := cmpBool(!a.EndedAt.IsZero(), !b.EndedAt.IsZero()); c != 0 {
+			return c
+		}
+		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Native, b.Native)
+	})
+	return out
+}
+
+// requestsInOrder puts openings first, then answers, then other closures,
+// so a request opened and closed in one reading ends the same way
+// whatever order they were listed in.
+func requestsInOrder(requests []RequestUpdate) []RequestUpdate {
+	rank := func(u RequestUpdate) int {
+		switch u.State {
+		case "open":
+			return 0
+		case "answered":
+			return 1
+		}
+		return 2
+	}
+	out := slices.Clone(requests)
+	slices.SortStableFunc(out, func(a, b RequestUpdate) int { return rank(a) - rank(b) })
+	return out
+}
+
+func cmpBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
