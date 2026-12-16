@@ -1,0 +1,27 @@
+data: {"id": "evt_000000000600f6a7b8c9d0e106", "created": 1795303000200, "type": "session.created", "data": {"sessionID": "ses_0000000006009e4c2f107db301", "title": "togo-evidence", "location": {"directory": "/Users/user/proj"}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000601f6a7b8c9d0e106", "created": 1795303000400, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_000000000601a7b8c9d0e1f206", "sessionID": "ses_0000000006009e4c2f107db301", "item": {"type": "user", "payload": {"text": "Use the shell tool to run exactly: echo hi > a.txt. Do nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000602f6a7b8c9d0e106", "created": 1795303000600, "type": "session.execution.started", "data": {"sessionID": "ses_0000000006009e4c2f107db301"}}
+
+
+data: {"id": "evt_000000000603f6a7b8c9d0e106", "created": 1795303000800, "type": "session.step.started", "data": {"sessionID": "ses_0000000006009e4c2f107db301", "agent": "build", "model": {"id": "qwen3.8-27b", "providerID": "local"}, "assistantMessageID": "msg_000000000602a7b8c9d0e1f206"}}
+
+
+data: {"id": "evt_000000000604f6a7b8c9d0e106", "created": 1795303001000, "type": "session.tool.input.started", "data": {"sessionID": "ses_0000000006009e4c2f107db301", "assistantMessageID": "msg_000000000602a7b8c9d0e1f206", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "name": "shell"}}
+
+
+data: {"id": "evt_000000000605f6a7b8c9d0e106", "created": 1795303001200, "type": "session.tool.input.ended", "data": {"sessionID": "ses_0000000006009e4c2f107db301", "assistantMessageID": "msg_000000000602a7b8c9d0e1f206", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "text": "{\"command\": \"echo hi > a.txt\"}"}}
+
+
+data: {"id": "evt_000000000606f6a7b8c9d0e106", "created": 1795303001400, "type": "session.tool.called", "data": {"sessionID": "ses_0000000006009e4c2f107db301", "assistantMessageID": "msg_000000000602a7b8c9d0e1f206", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "input": {"command": "echo hi > a.txt"}}}
+
+
+data: {"id": "evt_000000000607f6a7b8c9d0e106", "created": 1795303003000, "type": "permission.asked", "data": {"id": "per_00000000060133d4c5b6a7e806", "sessionID": "ses_0000000006009e4c2f107db301", "action": "shell", "resources": ["echo hi > a.txt"], "source": {"type": "tool", "messageID": "msg_000000000602a7b8c9d0e1f206", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV"}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_000000000608f6a7b8c9d0e106", "created": 1795303036200, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_000000000603a7b8c9d0e1f206", "sessionID": "ses_0000000006009e4c2f107db301", "item": {"type": "user", "payload": {"text": "Reply with exactly SEAL_TWO and nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+

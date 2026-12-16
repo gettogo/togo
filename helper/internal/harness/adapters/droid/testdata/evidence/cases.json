@@ -1,0 +1,72 @@
+[
+ {
+  "name": "prompt-accepted",
+  "kind": "prompt",
+  "outcome": "accepted",
+  "file": [
+   "prompt-accepted/hooks.jsonl"
+  ],
+  "sent": "Run the evidence check against the mapper.",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": 4,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(hookstyle/testdata/droid.jsonl and droid/testdata/hooks-real-exec.jsonl pin the UserPromptSubmit and SessionStart/Stop hook payloads; hookstyle/mapper.go:224-239 draws a UserPromptSubmit's prompt as the user intake and :160 binds the prompt field)",
+  "agentVersion": "1.5.0",
+  "why": "The sent text appears as the UserPromptSubmit at record line 4, after the Stop at line 3 that the helper's claim mark names and in the same session, so one intake proves the send was taken."
+ },
+ {
+  "name": "prompt-ambiguous",
+  "kind": "prompt",
+  "outcome": "ambiguous",
+  "file": [
+   "prompt-ambiguous/hooks.jsonl"
+  ],
+  "sent": "Summarize the changes in CHANGELOG.md.",
+  "claimAfter": 3,
+  "attempts": 2,
+  "proof": 4,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": null,
+  "provenance": "generated(hookstyle/testdata/droid.jsonl and droid/testdata/hooks-real-exec.jsonl pin the UserPromptSubmit and SessionStart/Stop hook payloads; hookstyle/mapper.go:224-239 draws a UserPromptSubmit's prompt as the user intake and :160 binds the prompt field)",
+  "agentVersion": "1.5.0",
+  "why": "Two attempts of one send left the single matching UserPromptSubmit at record line 4 and no hook field ties that intake to either attempt, so one match confirms neither."
+ },
+ {
+  "name": "prompt-negative",
+  "kind": "prompt",
+  "outcome": "not_taken",
+  "file": [
+   "prompt-negative/hooks.jsonl"
+  ],
+  "sent": "Summarize the changes in CHANGELOG.md.",
+  "claimAfter": 3,
+  "attempts": 1,
+  "proof": null,
+  "requestId": "",
+  "choice": "",
+  "sealedBy": 4,
+  "provenance": "generated(hookstyle/testdata/droid.jsonl and droid/testdata/hooks-real-exec.jsonl pin the UserPromptSubmit and SessionStart/Stop hook payloads; hookstyle/mapper.go:224-239 draws a UserPromptSubmit's prompt as the user intake and :160 binds the prompt field)",
+  "agentVersion": "1.5.0",
+  "why": "Observed: no UserPromptSubmit carries the sent text between the Stop at line 3 that the claim mark names and the later UserPromptSubmit at line 4 in the same session, which seals the interval; assumed: the hook stream is lossless and in order, the send was fenced and drained, and the editor was clean, so an unrecorded send never reached Droid."
+ },
+ {
+  "name": "approval-unsupported",
+  "kind": "approval",
+  "outcome": "unsupported",
+  "file": [],
+  "sent": null,
+  "claimAfter": null,
+  "attempts": 1,
+  "proof": null,
+  "requestId": null,
+  "choice": null,
+  "sealedBy": null,
+  "provenance": "none: Droid answers approvals on screen - the permission box is read off the pane (droid/droid.yaml:13 needs.approvals, detect/harnessgate.go:388 droidPermission, answered by the screen_answer action droid/droid.yaml:53-54) and no hook carries the answer, the dialect has no Answer shape (hookstyle/dialect.go:83) and Blocks waits only when d.Answer is set (hookstyle/reduce.go:92-93)",
+  "agentVersion": "1.5.0",
+  "why": "placeholder: no hook and no transcript record says who answered a Droid approval; the pane is the only source."
+ }
+]

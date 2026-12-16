@@ -69,7 +69,7 @@
   "sealedBy": null,
   "provenance": "generated(<shapes from testdata/db-sessions.jsonl, testdata/db-messages.jsonl and testdata/db-questions.jsonl>)",
   "agentVersion": "0.100.0",
-  "why": "The tool result naming request eSdiVeXdvmAfjtIHjCYbUmEPffqHa1hO records the choice Green, the same choice the human attempt sent, so the answer is proven taken."
+  "why": "The tool result naming request eSdiVeXdvmAfjtIHjCYbUmEPffqHa1hO records the choice Green, the same choice that was sent. It does not say who answered."
  },
  {
   "name": "approval-ambiguous",
