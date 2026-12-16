@@ -24,7 +24,11 @@ type gatedStore struct {
 
 func (g *gatedStore) RecordReading(ctx context.Context, r store.Reading) error {
 	if g.gate != nil {
-		<-g.gate
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	g.mu.Lock()
 	g.readings = append(g.readings, store.Reading{ConversationID: r.ConversationID, Messages: make([]store.SourceMessage, len(r.Messages)),
@@ -47,7 +51,6 @@ func TestLongHistoryInBoundedReadings(t *testing.T) {
 	term.Attach(g)
 
 	text := strings.Repeat("x", 2000)
-	start := time.Now()
 	for i := 0; i < n; i += 100 {
 		items := make([]harness.Item, 0, 100)
 		for j := i; j < i+100; j++ {
@@ -56,9 +59,13 @@ func TestLongHistoryInBoundedReadings(t *testing.T) {
 		}
 		term.Published(engine.Published{Session: "long", Adapter: "pi", Conversation: "c-long", Named: true, Mapped: true, Restoring: true, Items: items})
 	}
-	// The store is held the whole time: publishing is copying, not writing.
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("publishing 20,000 entries waited %s", d)
+	// The store was held the whole time, and publishing still returned:
+	// it copies, it never writes.
+	g.mu.Lock()
+	held := len(g.readings)
+	g.mu.Unlock()
+	if held != 0 {
+		t.Fatalf("%d readings went through a held store", held)
 	}
 	q := harness.Item{ID: "q1", TurnID: "t1", Kind: harness.KindQuestion, At: t0, Question: &harness.QuestionBody{
 		Questions: []harness.Question{{ID: "0", Prompt: "Go on?", Options: []harness.Choice{{ID: "y", Label: "Yes"}}}}}}
