@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 )
 
@@ -66,6 +67,9 @@ group:
 	err := e.cfg.Relaunch(ctx, s.id, argv)
 	replace := s.restartPending.Swap(false)
 	if err != nil {
+		if replace {
+			source.Hooks.FinishReplacement(s.id, false)
+		}
 		e.dropRelaunch(s.id)
 		if had {
 			e.noteRelaunch(s.id, prev)

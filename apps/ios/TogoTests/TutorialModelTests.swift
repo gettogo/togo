@@ -116,7 +116,8 @@ import TogoKit
         for os in MachineOS.allCases {
             let commands = SetupItem.helper.steps(for: os).compactMap(\.command)
             #expect(commands.first?.contains("tmux") == true)
-            #expect(commands.contains(HelperProbe.installCommand(os: os.unameName)))
+            #expect(commands.dropLast().last == "curl -fsSL https://togoapp.dev/install.sh | sh")
+            #expect(commands.allSatisfy { !$0.contains("github.com") && !$0.contains("gitlab.com") })
             #expect(commands.last == "togo service install")
         }
     }

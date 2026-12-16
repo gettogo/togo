@@ -4,12 +4,15 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -29,22 +32,31 @@ func main() {
 		fmt.Println("0.73.1")
 		return
 	}
-	if len(os.Args) != 1 && (len(os.Args) != 3 || os.Args[1] != "--session") {
-		return
+	// Pi takes --session <file> and --continue; anything else is not our
+	// Pi and exits like the unknown-argument path of the real one.
+	explicit, continueLast := "", false
+	for i := 1; i < len(os.Args); i++ {
+		switch os.Args[i] {
+		case "--continue":
+			continueLast = true
+		case "--session":
+			if i+1 >= len(os.Args) || explicit != "" {
+				return
+			}
+			explicit, i = os.Args[i+1], i+1
+		default:
+			return
+		}
 	}
 	cwd, err := os.Getwd()
 	must(err)
+	if f, err := os.OpenFile(filepath.Join(cwd, ".pi-argv"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
+		fmt.Fprintf(f, "%s %s\n", strings.Join(os.Args[1:], " "), cwd)
+		f.Close()
+	}
 	path := filepath.Join(os.Getenv("HOME"), ".pi", "agent", "sessions", "-"+strings.ReplaceAll(cwd, "/", "-")+"--", "legacy.jsonl")
-	if len(os.Args) == 3 {
-		path = os.Args[2]
-		if path == "private-pi" {
-			paths, err := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
-			must(err)
-			if len(paths) != 1 {
-				panic("resume needs one transcript")
-			}
-			path = paths[0]
-		}
+	if explicit != "" && explicit != "private-pi" {
+		path = explicit
 	}
 	must(os.MkdirAll(filepath.Dir(path), 0700))
 	stamp := func() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -81,18 +93,80 @@ func main() {
 	}
 	// A .pi-test file in the folder sets what a test needs: "quiet" starts
 	// with no prompt at all, "fill=N" first writes about N bytes of past
-	// turns, and "ask" shows a question on the screen and waits there.
+	// turns, "ask" shows a question on the screen and waits there,
+	// "holdpaste" logs a paste but never shows the input line as taken,
+	// and "holdrecord" clears the line on Enter yet writes the user record
+	// only after the test releases it. Every paste and every Enter is
+	// appended to .pi-events beside .pi-test as "paste <hash>" or
+	// "enter <hash>", the hash the first 12 hex of the text's sha256:
+	// tests count those lines to see how often a prompt really reached the
+	// terminal. A test releases a hold by touching a file beside .pi-test:
+	// .pi-turn ends a turn held open by "hold", .pi-paste lets a held
+	// paste draw its taken input line, and .pi-record lets the held user
+	// record be written.
 	mode, _ := os.ReadFile(".pi-test")
-	// A fresh Pi has no transcript, even a header, until its first turn.
-	if len(os.Args) == 3 && os.Args[2] == "private-pi" {
-		// Resume the existing file. Message IDs and parent IDs continue
-		// after the last entry, exactly one header at the beginning.
-		data, err := os.ReadFile(path)
+	eventsPath := filepath.Join(cwd, ".pi-events")
+	logEvent := func(kind, text string) {
+		sum := sha256.Sum256([]byte(text))
+		f, err := os.OpenFile(eventsPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		fmt.Fprintf(f, "%s %x\n", kind, sum[:6])
+	}
+	holdPaste := strings.Contains(string(mode), "holdpaste")
+	holdRecord := strings.Contains(string(mode), "holdrecord")
+	released := func(name string) bool { _, err := os.Stat(filepath.Join(cwd, name)); return err == nil }
+	// A resumed desk continues the file: message IDs and parent IDs follow
+	// the last entry, and the file keeps its one header.
+	resumeFrom := func(from string) {
+		data, err := os.ReadFile(from)
 		must(err)
 		seq = strings.Count(string(data), "\n") - 1
-		f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0600)
+		f, err = os.OpenFile(from, os.O_WRONLY|os.O_APPEND, 0600)
 		must(err)
 		enc = json.NewEncoder(f)
+		// A process killed mid-turn leaves its last user record with no
+		// answer. A resumed desk is interrupted, not still running: the
+		// stand-in closes the turn with the same record a stop writes.
+		var last struct {
+			Type    string `json:"type"`
+			Message struct {
+				Role string `json:"role"`
+			} `json:"message"`
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			if err := json.Unmarshal([]byte(line), &last); err != nil {
+				panic(err)
+			}
+		}
+		if last.Type == "message" && last.Message.Role == "user" {
+			entry("assistant", "stopped", "aborted")
+		}
+	}
+	// A fresh Pi has no transcript, even a header, until its first turn.
+	if continueLast || explicit == "private-pi" {
+		from := explicit
+		if from == "" || from == "private-pi" {
+			// The resume by id names this folder's one file; a bare
+			// --continue takes the newest one.
+			paths, err := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
+			must(err)
+			sort.Strings(paths)
+			if from == "" {
+				if len(paths) == 0 {
+					panic("continue needs a transcript")
+				}
+				from = paths[len(paths)-1]
+			} else {
+				if len(paths) != 1 {
+					panic("resume needs one transcript")
+				}
+				from = paths[0]
+			}
+		}
+		resumeFrom(from)
 	} else if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) {
 		openTranscript()
 		var fill int
@@ -128,6 +202,20 @@ func main() {
 	in := bufio.NewReader(os.Stdin)
 	var pending string
 	waiting := false
+	// A held turn ends either under Escape or when the test touches
+	// .pi-turn; whoever gets there first writes the closing record.
+	var turnMu sync.Mutex
+	finishTurn := func(text, reason string) bool {
+		turnMu.Lock()
+		defer turnMu.Unlock()
+		if !waiting {
+			return false
+		}
+		waiting = false
+		entry("assistant", text, reason)
+		screen("")
+		return true
+	}
 	for {
 		ch, err := in.ReadByte()
 		if err != nil {
@@ -143,10 +231,7 @@ func main() {
 				screen(pending)
 			}
 		case 27:
-			if waiting {
-				waiting = false
-				entry("assistant", "stopped", "aborted")
-				screen("")
+			if finishTurn("stopped", "aborted") {
 				continue
 			}
 			start := make([]byte, 5)
@@ -167,15 +252,54 @@ func main() {
 				}
 			}
 			pending = strings.ReplaceAll(strings.TrimSuffix(data, "\033"), "\r", "\n")
+			logEvent("paste", pending)
+			if holdPaste {
+				// The paste is in and logged, but the input line never
+				// shows it taken, so the typist waits before Enter.
+				for !released(".pi-paste") {
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
 			screen("paste")
 		case '\r':
-			entry("user", pending, "")
-			waiting = pending == "hold"
-			if !waiting {
-				entry("assistant", "ok", "stop")
-			}
+			logEvent("enter", pending)
+			held := pending
 			pending = ""
 			screen("")
+			if holdRecord {
+				// Enter landed and the input line shows it clear, yet
+				// the user record only joins the transcript when the
+				// test releases it.
+				for !released(".pi-record") {
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			entry("user", held, "")
+			turnMu.Lock()
+			waiting = held == "hold"
+			onHold := waiting
+			turnMu.Unlock()
+			if onHold {
+				// stdin sits blocked while the turn is held, so
+				// .pi-turn is watched here, apart from ReadByte.
+				go func() {
+					for {
+						time.Sleep(50 * time.Millisecond)
+						if released(".pi-turn") {
+							finishTurn("ok", "stop")
+							return
+						}
+						turnMu.Lock()
+						still := waiting
+						turnMu.Unlock()
+						if !still {
+							return
+						}
+					}
+				}()
+			} else {
+				entry("assistant", "ok", "stop")
+			}
 		}
 	}
 }

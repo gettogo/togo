@@ -19,10 +19,12 @@ const (
 	BusStatusline = "statusline"
 )
 
-// backlogSize is how many payloads a session keeps for a feed that starts
-// after they arrived (SessionStart reaches the daemon before the engine has
-// matched the session).
-const backlogSize = 64
+// Before a reader starts, keep up to one live queue per session and
+// kind. The byte limit also bounds a burst of large tool results.
+const (
+	backlogSize  = 256
+	backlogBytes = 8 << 20
+)
 
 // MaxPayload bounds a forwarded hook payload.
 const MaxPayload = 256 << 10
@@ -38,18 +40,38 @@ type Payload struct {
 // Bus carries hook payloads from local.hook to the hook and statusline
 // feeds of the session they belong to.
 type Bus struct {
-	mu      sync.Mutex
-	idle    *sync.Cond // signalled when a queued payload is done or a feed leaves
-	backlog map[string][]Payload
-	subs    map[string]map[*busSub]bool
+	mu        sync.Mutex
+	idle      *sync.Cond // signalled when a queued payload is done or a feed leaves
+	backlog   hookQueues
+	replacing hookQueues
+	subs      map[busKey]map[*busSub]bool
 	// OnDeliver, when set, is told the session of every delivery, so the
 	// engine can start serving a session the moment its agent speaks.
 	OnDeliver func(session string)
 }
 
+type busKey struct{ session, kind string }
+
+type pendingHooks struct {
+	items    []Payload
+	bytes    int
+	expected map[string]bool // named readers that have not taken their copy yet
+}
+
+func (q *pendingHooks) push(p Payload) {
+	q.items = append(q.items, p)
+	q.bytes += len(p.Data)
+	for len(q.items) > backlogSize || q.bytes > backlogBytes {
+		q.bytes -= len(q.items[0].Data)
+		q.items[0] = Payload{}
+		q.items = q.items[1:]
+	}
+}
+
 type busSub struct {
-	ch chan Payload
-	// queued counts the payloads sent to ch that the feed has not yet
+	ctx context.Context
+	ch  chan Payload
+	// queued counts startup and live payloads that the feed has not yet
 	// finished with (under Bus.mu).
 	queued int
 }
@@ -59,15 +81,79 @@ var Hooks = NewBus()
 
 // NewBus returns an empty bus.
 func NewBus() *Bus {
-	b := &Bus{backlog: map[string][]Payload{}, subs: map[string]map[*busSub]bool{}}
+	b := &Bus{
+		backlog:   map[busKey]*pendingHooks{},
+		replacing: map[busKey]*pendingHooks{},
+		subs:      map[busKey]map[*busSub]bool{},
+	}
 	b.idle = sync.NewCond(&b.mu)
 	return b
+}
+
+type hookQueues map[busKey]*pendingHooks
+
+func (queues hookQueues) pending(key busKey) *pendingHooks {
+	if queues[key] == nil {
+		queues[key] = new(pendingHooks)
+	}
+	return queues[key]
+}
+
+// Expect tells Drain a reader is starting. A stray hook for a session
+// without a matching feed must not hold up daemon shutdown.
+func (b *Bus) Expect(session, kind, name string) {
+	key := busKey{session, kind}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.backlog.pending(key).expect(name)
+}
+
+// ExpectReplacement holds incoming calls while the pane is being
+// respawned. Earlier calls still belong to the original readers.
+func (b *Bus) ExpectReplacement(session, kind, name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.replacing.pending(busKey{session, kind}).expect(name)
+}
+
+func (q *pendingHooks) expect(name string) {
+	if q.expected == nil {
+		q.expected = make(map[string]bool)
+	}
+	q.expected[name] = true
+}
+
+// FinishReplacement gives the waiting calls to the replacement, or
+// returns them to the original feeds in order if the pane did not change.
+// It reports whether the replacement needs to start to read them.
+func (b *Bus) FinishReplacement(session string, replaced bool) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	pending := false
+	for _, kind := range []string{BusHook, BusStatusline} {
+		key := busKey{session, kind}
+		q := b.replacing[key]
+		if q == nil {
+			continue
+		}
+		delete(b.replacing, key)
+		if replaced {
+			b.backlog[key] = q
+			pending = pending || len(q.items) > 0
+		} else {
+			for _, p := range q.items {
+				b.deliverLocked(key, p)
+			}
+		}
+	}
+	b.idle.Broadcast()
+	return pending
 }
 
 // Deliver hands a payload to the session's feeds. Oversized or malformed
 // payloads are dropped; the rest are redacted first.
 func (b *Bus) Deliver(session string, p Payload) {
-	if len(p.Data) == 0 || len(p.Data) > MaxPayload || !json.Valid(p.Data) {
+	if (p.Kind != BusHook && p.Kind != BusStatusline) || len(p.Data) == 0 || len(p.Data) > MaxPayload || !json.Valid(p.Data) {
 		return
 	}
 	p.Data = redact.JSON(p.Data)
@@ -75,19 +161,11 @@ func (b *Bus) Deliver(session string, p Payload) {
 		p.At = time.Now()
 	}
 	b.mu.Lock()
-	bl := append(b.backlog[session], p)
-	if len(bl) > backlogSize {
-		bl = bl[len(bl)-backlogSize:]
-	}
-	b.backlog[session] = bl
-	// Sent under the lock (it never blocks), so a feed that takes the
-	// payload at once finds it counted when it reports it done.
-	for s := range b.subs[session] {
-		select {
-		case s.ch <- p:
-			s.queued++
-		default: // a stuck feed loses payloads rather than blocking hooks
-		}
+	key := busKey{session, p.Kind}
+	if q := b.replacing[key]; q != nil {
+		q.push(p)
+	} else {
+		b.deliverLocked(key, p)
 	}
 	on := b.OnDeliver
 	b.mu.Unlock()
@@ -96,30 +174,68 @@ func (b *Bus) Deliver(session string, p Payload) {
 	}
 }
 
+func (b *Bus) deliverLocked(key busKey, p Payload) {
+	listening := false
+	// Each reader takes its backlog under this same lock. A call can
+	// be live for one feed and still pending for another.
+	for s := range b.subs[key] {
+		if s.ctx.Err() != nil {
+			continue
+		}
+		listening = true
+		select {
+		case s.ch <- p:
+			s.queued++
+		default: // a stuck feed loses payloads rather than blocking hooks
+		}
+	}
+	if q := b.backlog[key]; !listening || (q != nil && len(q.expected) > 0) {
+		b.backlog.pending(key).push(p)
+	}
+}
+
 // Forget drops a session's backlog.
 func (b *Bus) Forget(session string) {
 	b.mu.Lock()
-	delete(b.backlog, session)
+	for _, kind := range []string{BusHook, BusStatusline} {
+		key := busKey{session, kind}
+		delete(b.backlog, key)
+		delete(b.replacing, key)
+	}
+	b.idle.Broadcast()
 	b.mu.Unlock()
 }
 
-// subscribe returns the backlog and a channel for later payloads.
-func (b *Bus) subscribe(session string) (*busSub, []Payload) {
-	s := &busSub{ch: make(chan Payload, 256)}
+// subscribe transfers the startup queue once, without a gap in Drain.
+func (b *Bus) subscribe(ctx context.Context, key busKey, name string) (*busSub, []Payload) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.subs[session] == nil {
-		b.subs[session] = map[*busSub]bool{}
+	if ctx.Err() != nil {
+		return nil, nil
 	}
-	b.subs[session][s] = true
-	return s, slices.Clone(b.backlog[session])
+	s := &busSub{ctx: ctx, ch: make(chan Payload, backlogSize)}
+	if b.subs[key] == nil {
+		b.subs[key] = map[*busSub]bool{}
+	}
+	b.subs[key][s] = true
+	if q := b.backlog[key]; q != nil && (len(q.expected) == 0 || q.expected[name]) {
+		delete(q.expected, name)
+		s.queued = len(q.items)
+		if len(q.expected) > 0 {
+			// A later push may evict and clear the oldest slot.
+			return s, slices.Clone(q.items)
+		}
+		delete(b.backlog, key)
+		return s, q.items
+	}
+	return s, nil
 }
 
-func (b *Bus) unsubscribe(session string, s *busSub) {
+func (b *Bus) unsubscribe(key busKey, s *busSub) {
 	b.mu.Lock()
-	delete(b.subs[session], s)
-	if len(b.subs[session]) == 0 {
-		delete(b.subs, session)
+	delete(b.subs[key], s)
+	if len(b.subs[key]) == 0 {
+		delete(b.subs, key)
 	}
 	b.idle.Broadcast()
 	b.mu.Unlock()
@@ -136,23 +252,29 @@ func (b *Bus) done(s *busSub) {
 	b.mu.Unlock()
 }
 
-// Subscribed reports whether a feed reads the session's payloads. Tests
-// use it to wait until a payload they deliver is read, not only kept.
+// Subscribed reports whether a live feed reads the session's payloads.
 func (b *Bus) Subscribed(session string) bool { return b.subscribed(session) }
 
 // subscribed reports whether a feed reads the session's payloads.
 func (b *Bus) subscribed(session string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return len(b.subs[session]) > 0
+	return len(b.subs[busKey{session, BusHook}]) > 0 || len(b.subs[busKey{session, BusStatusline}]) > 0
 }
 
 // queuedLocked counts the payloads delivered to the session's feeds (all
 // sessions' for "") that the feeds have not finished with.
 func (b *Bus) queuedLocked(session string) int {
 	n := 0
-	for id, subs := range b.subs {
-		if session != "" && id != session {
+	for _, queues := range []hookQueues{b.backlog, b.replacing} {
+		for key, q := range queues {
+			if len(q.expected) > 0 && (session == "" || key.session == session) {
+				n += len(q.items)
+			}
+		}
+	}
+	for key, subs := range b.subs {
+		if session != "" && key.session != session {
 			continue
 		}
 		for s := range subs {
@@ -233,12 +355,13 @@ func (h Hook) Watch(ctx context.Context, s harness.SourceSpec, env harness.Env, 
 		want = BusStatusline
 	}
 	bus := h.busOrDefault()
-	sub, backlog := bus.subscribe(env.SessionID)
-	defer bus.unsubscribe(env.SessionID, sub)
+	key := busKey{env.SessionID, want}
+	sub, backlog := bus.subscribe(ctx, key, s.Name)
+	if sub == nil {
+		return nil
+	}
+	defer bus.unsubscribe(key, sub)
 	send := func(p Payload) {
-		if p.Kind != want {
-			return
-		}
 		if want == BusHook && len(events) > 0 && p.Event != "" && !slices.Contains(events, p.Event) {
 			return
 		}
@@ -250,6 +373,7 @@ func (h Hook) Watch(ctx context.Context, s harness.SourceSpec, env harness.Env, 
 	}
 	for _, p := range backlog {
 		send(p)
+		bus.done(sub)
 	}
 	for {
 		select {
