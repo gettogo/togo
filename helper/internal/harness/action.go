@@ -66,6 +66,9 @@ type ActionResult struct {
 	// Screen is the screen read again after the action, when the action
 	// came from one.
 	Screen *Screen `json:"screen,omitempty"`
+	// Acknowledged says, for an answer, that the agent's hook or server
+	// took this very answer. Never sent.
+	Acknowledged bool `json:"-"`
 }
 
 // Send modes.

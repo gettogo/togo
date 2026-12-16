@@ -1,0 +1,111 @@
+package engine
+
+import (
+	"context"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/spec"
+	"github.com/gettogo/togo/helper/internal/panelock"
+)
+
+// How an adapter's answer action reaches the agent.
+const (
+	// AnswerByHook: a waiting hook takes the reply (Claude Code's
+	// AskUserQuestion), and keys only when no hook waits.
+	AnswerByHook = "hook"
+	// AnswerByCall: a call to the agent's own server (OpenCode, Codex).
+	AnswerByCall = "call"
+	// AnswerByKeys: keys typed into the agent's dialog.
+	AnswerByKeys = "keys"
+)
+
+type noKeysKey struct{}
+
+// noKeys is why an answer that would have to be typed was not.
+const noKeys = "This answer would have to be typed into the terminal"
+
+// WithoutKeys returns a context under which an answer is given only by a
+// hook or a call, never typed: the caller has not checked the screen the
+// way a typed answer needs.
+func WithoutKeys(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noKeysKey{}, true)
+}
+
+func withoutKeys(ctx context.Context) bool {
+	v, _ := ctx.Value(noKeysKey{}).(bool)
+	return v
+}
+
+// AnswerRoute says how the session's adapter answers, or "" when it has no
+// answer action. affirms is set when the agent's server answers the call
+// for this very reply: OpenCode 2's reply endpoints do, recorded on 2.2.5.
+// Codex takes a reply to its server request without a word back.
+func (e *Engine) AnswerRoute(ctx context.Context, session string) (way string, affirms bool) {
+	s, err := e.served(ctx, session)
+	if err != nil || s.ad == nil {
+		return "", false
+	}
+	act, ok := s.ad.Actions[harness.ActionAnswer]
+	if !ok {
+		return "", false
+	}
+	routes := []spec.Routes{act.Routes}
+	if len(act.Branch) > 0 {
+		routes = routes[:0]
+		for _, b := range act.Branch {
+			routes = append(routes, b.Routes)
+		}
+	}
+	for _, r := range routes {
+		w := AnswerByKeys
+		switch {
+		case r.Builtin == "claude_ask":
+			w = AnswerByHook
+		case r.Builtin == "rpc_reply", r.HTTP != nil, r.RPC != nil:
+			w = AnswerByCall
+		}
+		if way != "" && way != w {
+			// Branches that answer in different ways: the strictest counts.
+			return AnswerByKeys, false
+		}
+		way = w
+	}
+	return way, way == AnswerByCall && s.ad.Adapter.Adapter == "opencode2"
+}
+
+// Question is an open question item as an answer sees it.
+type Question struct {
+	// First is the id of its first question, the one a single answer
+	// answers.
+	First string
+	// Open is false once the item is gone or the agent recorded an
+	// answer; Answered is set when an answer was recorded, or this
+	// process already sent one to the question as it is now.
+	Open, Answered bool
+}
+
+// QuestionAt reads the question item target of session. The caller holds
+// the session's answer lock, so what it reads stays true until it answers.
+func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Question, bool) {
+	s, err := e.served(ctx, session)
+	if err != nil {
+		return Question{}, false
+	}
+	if !panelock.HoldsAnswers(ctx, session) {
+		return Question{}, false
+	}
+	s.mu.Lock()
+	it, ok := e.log.Get(s.id, target)
+	s.mu.Unlock()
+	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
+		return Question{}, false
+	}
+	q := Question{First: it.Question.Questions[0].ID, Open: len(it.Question.Answered) == 0}
+	if was, ok := answeredHere.Load(s.id + "\x00" + target); ok && was == e.questionPrint(s, target) {
+		q.Answered = true
+	}
+	if !q.Open {
+		q.Answered = true
+	}
+	return q, true
+}

@@ -15,6 +15,11 @@ type questionHook interface {
 	AnswerQuestion(sessionID string, prompts []string, answers map[string]string) bool
 }
 
+// questionHookTaken also says whether the hook took the answers.
+type questionHookTaken interface {
+	AnswerQuestionTaken(sessionID string, prompts []string, answers map[string]string) (waiting, taken bool)
+}
+
 // askKeyer answers Claude Code's question dialog with keys.
 type askKeyer interface {
 	AnswerAsk(ctx context.Context, sessionID string, answers []approval.AskAnswer) error
@@ -35,6 +40,9 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 	if q == nil {
 		return res, err
 	}
+	if !takesText(q) && withoutKeys(ctx) {
+		return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
+	}
 	if !takesText(q) {
 		// Not an AskUserQuestion dialog but a menu Claude draws for a
 		// tool (ExitPlanMode's "Would you like to proceed?"): the prompt
@@ -46,8 +54,21 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 	if err != nil {
 		return harness.ActionResult{}, err
 	}
-	if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, texts) {
+	if h, ok := e.cfg.Approvals.(questionHookTaken); ok && withoutKeys(ctx) {
+		// The workspace waits to see the hook take it: its proof.
+		switch waiting, taken := h.AnswerQuestionTaken(s.id, prompts, texts); {
+		case taken:
+			return harness.ActionResult{Result: harness.ResultApplied, Acknowledged: true}, nil
+		case waiting:
+			// The hook gave up as the answers came: nothing reached the
+			// agent, whose own dialog now takes keys.
+			return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
+		}
+	} else if h, ok := e.cfg.Approvals.(questionHook); ok && h.AnswerQuestion(s.id, prompts, texts) {
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
+	}
+	if withoutKeys(ctx) {
+		return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
 	}
 	k, ok := e.cfg.Approvals.(askKeyer)
 	if !ok {

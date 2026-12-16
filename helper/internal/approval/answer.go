@@ -39,31 +39,48 @@ func invalid(msg string) error { return &session.InvalidParamsError{Msg: msg} }
 // and the approval closes as gone. Errors are *api.CodeError (-32006),
 // *session.InvalidParamsError, ErrUnknown, or a tmux failure.
 func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
+	_, err := s.answerWith(ctx, requestID, raw, by, false)
+	return err
+}
+
+// AnswerTaken is Answer that also reports whether the asker waiting on an
+// ask took the reply: the acknowledgement of this very answer. Typed keys
+// and an asker that gave up as the reply came report false.
+func (s *Store) AnswerTaken(ctx context.Context, requestID, raw, by string) (taken bool, err error) {
+	return s.answerWith(ctx, requestID, raw, by, true)
+}
+
+func (s *Store) answerWith(ctx context.Context, requestID, raw, by string, wait bool) (taken bool, err error) {
 	if by != wire.ByPhone {
-		return fmt.Errorf("approval: answerer %q is not the phone", by)
+		return false, fmt.Errorf("approval: answerer %q is not the phone", by)
 	}
 	d, err := wire.ParseDecision(raw)
 	if err != nil {
-		return invalid(err.Error())
+		return false, invalid(err.Error())
 	}
 	s.mu.Lock()
 	e, ok := s.entries[requestID]
 	s.mu.Unlock()
 	if !ok {
-		return ErrUnknown
+		return false, ErrUnknown
 	}
+	return s.answerEntry(ctx, e, d, by, wait)
+}
+
+func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by string, wait bool) (taken bool, err error) {
+	requestID := e.a.RequestID
 	if e.a.SessionID != nil {
 		// One answer at a time per session, from here, the engine or the
 		// workspace, before the pane and the store's own lock.
 		var done func()
 		if ctx, done, err = panelock.AcquireAnswers(ctx, *e.a.SessionID); err != nil {
-			return err
+			return false, err
 		}
 		defer done()
 	}
 	held, unlockPane, err := s.lockAnswer(ctx, e)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// A request can be past its expiry before its timer has renewed it:
 	// the answer took s.mu first, or waited on the pane lock across the
@@ -77,29 +94,42 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 		s.extendWith(ctx, requestID)
 		held, unlockPane, err = s.lockAnswer(ctx, e)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	defer unlockPane()
 	if err := s.checkOpenLocked(e); err != nil {
 		s.mu.Unlock()
-		return err
+		return false, err
 	}
 	if e.a.Answerable != nil && !*e.a.Answerable {
 		s.mu.Unlock()
-		return invalid("this request can only be answered in the terminal")
+		return false, invalid("this request can only be answered in the terminal")
 	}
 	opt, err := pick(e.a, d)
 	if err != nil {
 		s.mu.Unlock()
-		return err
+		return false, err
 	}
 	if e.a.Source == wire.SourceAsk {
+		ch := e.ask
 		e.ask <- answerFor(e, d, opt)
 		e.ask = nil
+		endedLocked(e, d, opt)
 		s.closeLocked(e, by)
 		s.mu.Unlock()
-		return nil
+		if !wait {
+			return false, nil
+		}
+		// Waited for outside the lock, which an asker giving up at this
+		// moment needs to expire its ask.
+		if taken = drained(func() int { return len(ch) }); !taken {
+			// Nobody took it: it decided nothing.
+			s.mu.Lock()
+			e.decision, e.choice = "", ""
+			s.mu.Unlock()
+		}
+		return taken, nil
 	}
 	a, fp := e.a, e.fingerprint
 	s.mu.Unlock()
@@ -107,17 +137,20 @@ func (s *Store) Answer(ctx context.Context, requestID, raw, by string) error {
 	if err := s.typeAnswer(held, a, fp, d, opt); err != nil {
 		if errors.Is(err, errPromptGone) {
 			s.closeIfPending(e, wire.ResolutionGone)
-			return conflict(wire.ConflictPromptGone, "")
+			return false, conflict(wire.ConflictPromptGone, "")
 		}
 		if errors.Is(err, errUnconfirmed) {
 			// The request stays open: answering it again reads the screen
 			// afresh, and the desk can still answer it.
-			return &api.CodeError{Code: rpc.CodeRefused, Data: map[string]string{"reason": wire.RefusedUnconfirmed}}
+			return false, &api.CodeError{Code: rpc.CodeRefused, Data: map[string]string{"reason": wire.RefusedUnconfirmed}}
 		}
-		return err
+		return false, err
 	}
+	s.mu.Lock()
+	endedLocked(e, d, opt)
+	s.mu.Unlock()
 	s.closeIfPending(e, by)
-	return nil
+	return false, nil
 }
 
 // lockAnswer takes or borrows the pane before the store mutex. A hook

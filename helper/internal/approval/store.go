@@ -70,6 +70,9 @@ type entry struct {
 	// its lifetime the ask is kept while keep reports the question open.
 	keep func() bool
 	gen  uint64 // lifetime, counted up by each renewal (expiry.go)
+	// decision and choice are what Togo's own answer chose, set when it
+	// was typed or taken (ending.go).
+	decision, choice string
 	// hookSubject is what the permission hook asked about; shown is what
 	// the prompt this approval answers asks about, as read off the screen
 	// (adopt.go).

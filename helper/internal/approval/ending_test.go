@@ -1,0 +1,106 @@
+package approval
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/wire"
+)
+
+func openDeploy(t *testing.T, st *Store, sid string) (wire.Approval, <-chan string) {
+	t.Helper()
+	return st.OpenAsk(context.Background(), wire.AskParams{SessionID: &sid, Title: "Run the tests?",
+		Options: []string{"Allow", "Deny"}, Approve: "Allow", Deny: "Deny"})
+}
+
+// The asker taking the reply is the acknowledgement, and the approval
+// keeps what was chosen; the version 1 answer is what it always was.
+func TestAnAskTakenByItsAskerIsAcknowledged(t *testing.T) {
+	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
+	a, asked := openDeploy(t, st, "s_endtaken1")
+	got := make(chan string, 1)
+	go func() { got <- <-asked }()
+	taken, err := st.AnswerTaken(context.Background(), a.RequestID, "option:2", wire.ByPhone)
+	if err != nil || !taken {
+		t.Fatalf("taken %v, %v", taken, err)
+	}
+	if label := <-got; label != "Deny" {
+		t.Fatalf("asker got %q", label)
+	}
+	if e, ok := st.Ended(a.RequestID); !ok || e != (Ending{Resolution: wire.ResolutionPhone, Decision: "denied", Choice: "2"}) {
+		t.Fatalf("ended %+v %v", e, ok)
+	}
+}
+
+// An asker that gave up the moment the reply came did not take it: the
+// reply decided nothing, though the approval closes as version 1 always
+// closed it.
+func TestAnAskWhoseAskerGaveUpIsNotAcknowledged(t *testing.T) {
+	old := handOverWait
+	handOverWait = 20 * time.Millisecond
+	t.Cleanup(func() { handOverWait = old })
+	pub := &fakePub{}
+	st := New(Config{Tmux: &fakeTmux{}, Pub: pub})
+	a, _ := openDeploy(t, st, "s_endgaveup")
+	taken, err := st.AnswerTaken(context.Background(), a.RequestID, "option:1", wire.ByPhone)
+	if err != nil || taken {
+		t.Fatalf("taken %v, %v", taken, err)
+	}
+	if c := pub.closed(); len(c) != 1 || c[0] != wire.ResolutionPhone {
+		t.Fatalf("closed %v", c)
+	}
+	if e, ok := st.Ended(a.RequestID); !ok || e.Decision != "" || e.Choice != "" {
+		t.Fatalf("ended %+v %v", e, ok)
+	}
+}
+
+// An approval closed at the desk, or still pending, says no choice.
+func TestOnlyTheAnswerFromHereNamesAChoice(t *testing.T) {
+	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
+	a, _ := openDeploy(t, st, "s_enddesk01")
+	if _, ok := st.Ended(a.RequestID); ok {
+		t.Fatal("a pending approval has ended")
+	}
+	if w, ok := st.Waiting(a.RequestID); !ok || w.RequestID != a.RequestID {
+		t.Fatalf("waiting %+v %v", w, ok)
+	}
+	st.CloseDesk(a.RequestID)
+	if e, ok := st.Ended(a.RequestID); !ok || e != (Ending{Resolution: wire.ResolutionDesk}) {
+		t.Fatalf("ended %+v %v", e, ok)
+	}
+}
+
+// A question hook takes the answers, or, when it timed out at that very
+// moment, was waiting but took nothing.
+func TestAQuestionHookTakingTheAnswersIsAcknowledged(t *testing.T) {
+	old := handOverWait
+	handOverWait = 50 * time.Millisecond
+	t.Cleanup(func() { handOverWait = old })
+	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
+	prompts := []string{"Which branch?"}
+	done := make(chan map[string]string, 1)
+	go func() {
+		a, _ := st.WaitQuestion(context.Background(), "s_endhook01", prompts)
+		done <- a
+	}()
+	for !st.QuestionWaiting("s_endhook01") {
+		time.Sleep(time.Millisecond)
+	}
+	if waiting, taken := st.AnswerQuestionTaken("s_endhook01", prompts, map[string]string{"Which branch?": "main"}); !waiting || !taken {
+		t.Fatalf("waiting %v, taken %v", waiting, taken)
+	}
+	if a := <-done; a["Which branch?"] != "main" {
+		t.Fatalf("hook got %v", a)
+	}
+
+	// A hook still listed that has stopped listening: it timed out and
+	// has not yet taken the lock to remove itself.
+	st.mu.Lock()
+	st.nextWait++
+	st.questions[st.nextWait] = &questionWait{session: "s_endhook02", prompts: prompts, ch: make(chan map[string]string, 1)}
+	st.mu.Unlock()
+	if waiting, taken := st.AnswerQuestionTaken("s_endhook02", prompts, map[string]string{"Which branch?": "main"}); !waiting || taken {
+		t.Fatalf("waiting %v, taken %v", waiting, taken)
+	}
+}

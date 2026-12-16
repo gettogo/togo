@@ -65,6 +65,27 @@ func (s *Store) AnswerQuestion(sessionID string, prompts []string, answers map[s
 	return false
 }
 
+// AnswerQuestionTaken is AnswerQuestion that also reports whether the hook
+// took the answers: the acknowledgement of this very answer. A hook that
+// timed out as the answers came was waiting but did not take them.
+func (s *Store) AnswerQuestionTaken(sessionID string, prompts []string, answers map[string]string) (waiting, taken bool) {
+	s.mu.Lock()
+	var w *questionWait
+	for id, q := range s.questions {
+		if q.session == sessionID && slices.Equal(q.prompts, prompts) {
+			w = q
+			w.ch <- answers
+			delete(s.questions, id)
+			break
+		}
+	}
+	s.mu.Unlock()
+	if w == nil {
+		return false, false
+	}
+	return true, drained(func() int { return len(w.ch) })
+}
+
 // QuestionWaiting reports whether a hook holds a question in the session.
 func (s *Store) QuestionWaiting(sessionID string) bool {
 	s.mu.Lock()
