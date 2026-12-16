@@ -15,6 +15,23 @@ func WithFirstRead(ctx context.Context, fn func()) context.Context {
 	return context.WithValue(ctx, firstReadKey{}, fn)
 }
 
+type readFailedKey struct{}
+
+// WithReadFailed returns a context whose runner calls fn each time it
+// fails to reach its source and goes on trying by itself (a stream or a
+// connection that is dialled again), so failures that never end Watch
+// are counted all the same.
+func WithReadFailed(ctx context.Context, fn func(error)) context.Context {
+	return context.WithValue(ctx, readFailedKey{}, fn)
+}
+
+// ReadFailed tells the engine that one attempt to reach the source failed.
+func ReadFailed(ctx context.Context, err error) {
+	if fn, ok := ctx.Value(readFailedKey{}).(func(error)); ok && fn != nil {
+		fn(err)
+	}
+}
+
 // FirstRead tells the engine that the runner's first read is delivered.
 func FirstRead(ctx context.Context) {
 	if fn, ok := ctx.Value(firstReadKey{}).(func()); ok && fn != nil {

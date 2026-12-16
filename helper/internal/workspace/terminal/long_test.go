@@ -111,3 +111,41 @@ func TestLongHistoryInBoundedReadings(t *testing.T) {
 		t.Fatalf("%d readings for %d entries of 2 KB", len(g.readings), n)
 	}
 }
+
+// The backlog of a session is what it published and is not written yet,
+// whether the worker took it in or not; other sessions do not count.
+func TestBacklogCountsWhatWaitsToBeWritten(t *testing.T) {
+	st := openStore(t, t.TempDir())
+	defer st.Close()
+	g := &gatedStore{Store: st, gate: make(chan struct{})}
+	term := New(Options{Page: 200})
+	defer term.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	// With no store nothing is written: there is nothing to wait for.
+	if _, err := term.Backlog(ctx, "long"); err == nil {
+		t.Fatal("a backlog with no store attached")
+	}
+	term.Attach(g)
+	for i := 0; i < 1000; i += 100 {
+		items := make([]harness.Item, 0, 100)
+		for j := i; j < i+100; j++ {
+			items = append(items, harness.Item{ID: fmt.Sprintf("m%05d", j), Kind: harness.KindAssistant,
+				At: t0.Add(time.Duration(j) * time.Millisecond), Assistant: &harness.TextBody{Text: "x"}})
+		}
+		term.Published(engine.Published{Session: "long", Adapter: "pi", Conversation: "c-long", Named: true, Mapped: true, Restoring: true, Items: items})
+	}
+	if n, err := term.Backlog(ctx, "long"); err != nil || n != 1000 {
+		t.Fatalf("backlog with the store held = %d, %v; want 1000", n, err)
+	}
+	if n, _ := term.Backlog(ctx, "other"); n != 0 {
+		t.Fatalf("backlog of a session that published nothing = %d", n)
+	}
+	close(g.gate)
+	if err := term.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := term.Backlog(ctx, "long"); err != nil || n != 0 {
+		t.Fatalf("backlog once written = %d, %v; want 0", n, err)
+	}
+}

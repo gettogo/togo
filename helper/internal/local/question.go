@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,12 @@ import (
 // AskUserQuestion hook until the phone answers its question item.
 type QuestionWaiter interface {
 	WaitQuestion(ctx context.Context, sessionID string, prompts []string) (map[string]string, bool)
+}
+
+// QuestionWaiterFor holds the hook for one ask, named by Claude's own
+// tool_use id, so that only an answer to that ask reaches it.
+type QuestionWaiterFor interface {
+	WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) (map[string]string, bool)
 }
 
 // question serves local.question: it blocks until the question item is
@@ -47,7 +54,12 @@ func (h *Handlers) question(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec)*time.Second)
 	defer cancel()
-	answers, ok := w.WaitQuestion(ctx, id, p.Questions)
+	var answers map[string]string
+	if f, named := w.(QuestionWaiterFor); named {
+		answers, ok = f.WaitQuestionFor(ctx, id, p.Questions, h.takeAsk(id, p.Questions))
+	} else {
+		answers, ok = w.WaitQuestion(ctx, id, p.Questions)
+	}
 	if !ok {
 		return wire.QuestionResult{Reason: wire.AskTimeout}, nil
 	}
@@ -77,4 +89,61 @@ func (h *Handlers) askingQuestion(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.asking[id]
+}
+
+// askNote is an AskUserQuestion call a PreToolUse hook named: Claude's
+// tool_use id and its question prompts. Claude's PermissionRequest hook
+// for the same call does not carry the id; it follows the PreToolUse hook
+// of that call with the same questions.
+type askNote struct {
+	tool    string
+	prompts []string
+}
+
+// maxAskNotes bounds the asks remembered per session.
+const maxAskNotes = 8
+
+// noteAsk remembers the ask a PreToolUse hook payload names.
+func (h *Handlers) noteAsk(id string, payload json.RawMessage) {
+	var p struct {
+		ToolUseID string `json:"tool_use_id"`
+		ToolInput struct {
+			Questions []struct {
+				Question string `json:"question"`
+			} `json:"questions"`
+		} `json:"tool_input"`
+	}
+	if len(payload) == 0 || json.Unmarshal(payload, &p) != nil || p.ToolUseID == "" || len(p.ToolInput.Questions) == 0 {
+		return
+	}
+	n := askNote{tool: p.ToolUseID}
+	for _, q := range p.ToolInput.Questions {
+		n.prompts = append(n.prompts, q.Question)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.asks == nil {
+		h.asks = map[string][]askNote{}
+	}
+	notes := append(h.asks[id], n)
+	if len(notes) > maxAskNotes {
+		notes = notes[len(notes)-maxAskNotes:]
+	}
+	h.asks[id] = notes
+}
+
+// takeAsk returns the id of the newest ask with these prompts that the
+// session's PreToolUse hook named, and forgets it; "" when none did.
+func (h *Handlers) takeAsk(id string, prompts []string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	notes := h.asks[id]
+	for i := len(notes) - 1; i >= 0; i-- {
+		if slices.Equal(notes[i].prompts, prompts) {
+			tool := notes[i].tool
+			h.asks[id] = append(notes[:i:i], notes[i+1:]...)
+			return tool
+		}
+	}
+	return ""
 }

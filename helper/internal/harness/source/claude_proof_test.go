@@ -71,6 +71,9 @@ func TestClaudeIntake(t *testing.T) {
 		{"wrong paste tag", user("two", "typed", "\n\n<pasted_content id=\"77d0\">\nsame\n</pasted_content id=\"77d1\">\n"), ErrNoEnd},
 		{"tool response", `{"type":"user","sessionId":"chat","message":{"role":"user","content":[{"type":"tool_result","content":"same"}]}}` + "\n", ErrPromptPending},
 		{"queued", enq + deq + queued, nil},
+		{"queued without dequeue hint", enq + queued, nil},
+		{"queued twice", enq + queued + user("three", "queued", "same"), ErrNoEnd},
+		{"typed after queue hint", enq + typed, nil},
 		{"long paste", user("two", "typed", "\n\n<pasted_content id=\"77d0\">\nsame\n</pasted_content id=\"77d0\">\n"), nil},
 		{"old only", "", ErrPromptPending},
 		{"not consumed", enq + deq, ErrPromptPending},
@@ -80,9 +83,9 @@ func TestClaudeIntake(t *testing.T) {
 		{"changed", user("two", "typed", "same "), ErrNoEnd},
 		{"twice", typed + user("three", "typed", "same"), ErrNoEnd},
 		{"old uuid", old, ErrNoEnd},
-		{"agent", user("two", "agent", "same"), ErrNoEnd},
+		{"agent", user("two", "agent", "same"), ErrPromptPending},
 		{"other chat", strings.Replace(typed, "chat", "other", 1), ErrNoEnd},
-		{"subagent", strings.Replace(typed, `"uuid"`, `"isSidechain":true,"uuid"`, 1), ErrNoEnd},
+		{"subagent", strings.Replace(typed, `"uuid"`, `"isSidechain":true,"uuid"`, 1), ErrPromptPending},
 		{"compact", `{"type":"system","subtype":"compact_boundary"}` + "\n" + typed, ErrNoEnd},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,6 +96,36 @@ func TestClaudeIntake(t *testing.T) {
 				t.Fatal(got, err)
 			}
 		})
+	}
+	// Every unrelated row can be seen on either side when the reader
+	// catches up after a delay. Report the exact end of the matching row.
+	other := user("other", "typed", "background")
+	for name, neighbor := range map[string]string{
+		"system notice":    `{"type":"system","message":"finished"}` + "\n",
+		"another prompt":   other,
+		"background queue": strings.Replace(enq, "same", "background", 1) + deq,
+		"remove":           strings.Replace(deq, "dequeue", "remove", 1),
+		"meta":             strings.Replace(other, `"uuid"`, `"isMeta":true,"uuid"`, 1),
+		"sidechain":        strings.Replace(other, `"uuid"`, `"isSidechain":true,"uuid"`, 1),
+		"summary":          strings.Replace(other, `"uuid"`, `"isCompactSummary":true,"uuid"`, 1),
+		"block":            strings.Replace(other, `"background"`, `[{"type":"text","text":"[Request interrupted by user]"}]`, 1),
+		"tool":             strings.Replace(other, `"background"`, `[{"type":"tool_result","content":"same"}]`, 1),
+		"no source":        strings.Replace(other, `"promptSource":"typed",`, "", 1),
+		"agent":            user("other", "agent", "same"),
+		"system":           user("other", "system", "same"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h = FileHistory{}
+			before := old + neighbor + enq + neighbor + queued
+			got, err := a.ClaudeIntake(env, path, sample(before+neighbor), "same")
+			if err != nil || got.ID != "two" || got.Position != int64(len(before)) {
+				t.Fatal(got, err)
+			}
+		})
+	}
+	h = FileHistory{}
+	if got, err := a.ClaudeIntake(env, path, sample(old+typed+`{"type":"system","subtype":"compact_boundary"}`+"\n"), "same"); err != nil || got.ID != "two" {
+		t.Fatal(got, err)
 	}
 	h = FileHistory{}
 	if _, err := a.ClaudeIntake(env, path, sample(strings.Replace(old, "one", "new", 1)+typed), "same"); err == nil {

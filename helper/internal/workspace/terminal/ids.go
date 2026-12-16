@@ -295,10 +295,10 @@ func (t *Terminal) baseNamed(ctx context.Context, base string) bool {
 const heldMax = 256
 
 // hold keeps a batch of an unplaced chat until it is placed.
-func (t *Terminal) hold(ctx context.Context, host string, s *sessionState, p engine.Published) {
-	s.held = append(s.held, p)
+func (t *Terminal) hold(ctx context.Context, host string, s *sessionState, h heldBatch) {
+	s.held = append(s.held, h)
 	if len(s.held) > heldMax {
-		t.place(ctx, host, s, p.Generation)
+		t.place(ctx, host, s, h.p.Generation)
 	}
 }
 
@@ -336,10 +336,18 @@ func (t *Terminal) holding(s *sessionState, w engine.Waiting, own []wire.Approva
 	return ""
 }
 
+// heldBatch is a batch held for an unplaced chat, with the count of its
+// entries that were not taken in.
+type heldBatch struct {
+	p    engine.Published
+	lost int
+}
+
 // release applies what was held for the chat now placed in c.
 func (t *Terminal) release(s *sessionState, c *conv) {
-	for _, p := range s.held {
-		c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
+	for _, h := range s.held {
+		c.lose(h.lost)
+		c.apply(h.p, t, t.opt.MaxPending, t.opt.Logf)
 	}
 	s.held = nil
 }
@@ -396,8 +404,8 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 		}
 		// One taken up in another terminal meanwhile is that session's.
 		if c.session == s.id {
-			c.readBack, c.historyOnly = false, false
 			c.endLoading() // the chat shows another: nothing more of it is read
+			c.readBack, c.historyOnly = false, false
 			c.closeOpen()
 			c.availability, c.dirty = "offline", true
 		}

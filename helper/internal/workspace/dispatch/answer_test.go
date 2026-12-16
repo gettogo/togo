@@ -57,12 +57,10 @@ func (f *fakeAgent) Act(ctx context.Context, req harness.ActionRequest) (harness
 	if act != nil {
 		act()
 	}
+	// No memory of its own: the engine's is tested against the engine
+	// (harness/engine/answer_memory_test.go).
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.result.Result == harness.ResultApplied {
-		// The agent recorded nothing yet; the engine remembers it answered.
-		f.q.Answered = true
-	}
 	return f.result, f.err
 }
 
@@ -135,6 +133,13 @@ const answerSession = "s_answerdisp"
 // through. Codex has no prompt writer, so no lane starts.
 func newAnswerRig(t *testing.T, mode string) *answerRig {
 	t.Helper()
+	yes := true
+	return newAnswerRigFor(t, mode, []workspace.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}, {ID: "text", Label: "Reply", AcceptsText: &yes}})
+}
+
+// newAnswerRigFor is newAnswerRig with q1 offering choices.
+func newAnswerRigFor(t *testing.T, mode string, choices []workspace.Choice) *answerRig {
+	t.Helper()
 	ctx := t.Context()
 	opts := store.Options{Dir: t.TempDir(), HostID: "h", Now: time.Now, NewID: rand.Text}
 	db, err := store.Open(ctx, opts)
@@ -145,20 +150,20 @@ func newAnswerRig(t *testing.T, mode string) *answerRig {
 		t.Fatal(err)
 	}
 	r := &answerRig{db: db, opts: opts, roster: &testRoster{},
-		agent: &fakeAgent{way: engine.AnswerByCall, found: true, q: engine.Question{First: "0", Open: true}, result: harness.ActionResult{Result: harness.ResultApplied}},
+		agent: &fakeAgent{way: engine.AnswerByCall, found: true, q: askedWhen(asShown(engine.Question{First: "0", Open: true}), askedAt), result: harness.ActionResult{Result: harness.ResultApplied}},
 		apr:   &fakeApprovals{waiting: map[string]wire.Approval{}, ended: map[string]approval.Ending{}}}
 	t.Cleanup(func() { r.db.Close() })
-	yes := true
 	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p", Title: "Test",
 		Agent: "codex", Route: "terminal", Generation: "g", Availability: "online", SessionID: answerSession,
 		Actions: map[string]store.Offer{"answer": {Available: true}}},
 		Runs: []store.RunUpdate{{Native: "u1", Phase: "waiting", StartedAt: time.Now()}},
 		Requests: []store.RequestUpdate{{RunNative: "u1", Native: "q1", Question: "Run the tests?", ResponseMode: mode, State: "open",
 			Action:  workspace.Action{Kind: "command", Target: "shop", Command: "go test"},
-			Choices: []workspace.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}, {ID: "text", Label: "Reply", AcceptsText: &yes}}}},
+			Choices: choices}},
 	}); err != nil {
 		t.Fatal(err)
 	}
+	r.recordAsked(t)
 	r.request = r.find(t, "q1")
 	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
 		Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{}}})
@@ -324,8 +329,9 @@ func TestVersionOneBetweenClaimAndCall(t *testing.T) {
 
 // approvalRig holds q1 in the approval store as an ask a hook waits on.
 func approvalRig(t *testing.T) *answerRig {
-	r := newAnswerRig(t, "live")
-	r.apr.waiting["q1"] = wire.Approval{RequestID: "q1", Source: wire.SourceAsk}
+	r := newAnswerRigFor(t, "live", []workspace.Choice{{ID: "1", Label: "Allow"}, {ID: "2", Label: "Deny"}})
+	r.apr.waiting["q1"] = wire.Approval{RequestID: "q1", Source: wire.SourceAsk, Title: "Run the tests?",
+		Options: []wire.Option{{N: 1, Label: "Allow"}, {N: 2, Label: "Deny"}}}
 	r.apr.taken = true
 	return r
 }
@@ -333,20 +339,21 @@ func approvalRig(t *testing.T) *answerRig {
 // The hook taking the reply is the acknowledgement: applied.
 func TestAHookTakingTheAnswerAppliesIt(t *testing.T) {
 	r := approvalRig(t)
-	wantState(t, r.answer(t, "k3", "deny"), "accepted", "")
+	wantState(t, r.answer(t, "k3", "2"), "accepted", "")
 	wantState(t, r.receipt(t, "k3"), "applied", "")
-	if len(r.apr.answers) != 1 || r.apr.answers[0] != "q1 option:deny" {
+	if len(r.apr.answers) != 1 || r.apr.answers[0] != "q1 option:2" {
 		t.Fatalf("answers %v", r.apr.answers)
 	}
 }
 
-// The hook's asker gives up at the moment of the answer: nothing reached
-// the agent, the answer is withdrawn and never sent again on its own.
-func TestAHookThatGaveUpTookNothing(t *testing.T) {
+// The asker did not take the reply in the time it is given: it may still
+// take it, so the answer is uncertain, never "not sent", and it is never
+// sent again on its own.
+func TestAReplyNotTakenInTimeIsUncertain(t *testing.T) {
 	r := approvalRig(t)
 	r.apr.taken = false
-	r.answer(t, "k3", "once")
-	wantState(t, r.receipt(t, "k3"), "withdrawn", "not_sent")
+	r.answer(t, "k3", "1")
+	wantState(t, r.receipt(t, "k3"), "uncertain", "delivery_unknown")
 	if work, err := r.db.Select(t.Context(), 10); err != nil || len(work) != 0 {
 		t.Fatalf("work %+v %v", work, err)
 	}
@@ -359,10 +366,12 @@ func TestARenewalBetweenClaimAndCallSendsNothing(t *testing.T) {
 	r.svc.beforeCall = func() {
 		later := time.Now().Add(time.Hour)
 		r.apr.mu.Lock()
-		r.apr.waiting["q1"] = wire.Approval{RequestID: "q1", Source: wire.SourceAsk, ExpiresAt: &later}
+		a := r.apr.waiting["q1"]
+		a.ExpiresAt = &later
+		r.apr.waiting["q1"] = a
 		r.apr.mu.Unlock()
 	}
-	r.answer(t, "k3", "once")
+	r.answer(t, "k3", "1")
 	wantState(t, r.receipt(t, "k3"), "withdrawn", requestChanged)
 	if len(r.apr.answers) != 0 {
 		t.Fatalf("answers %v", r.apr.answers)
@@ -468,4 +477,61 @@ func TestAnAnswerAfterACrashIsLeftToThePerson(t *testing.T) {
 	if n := r.agent.sent(); n != 1 {
 		t.Fatalf("%d answers reached the agent", n)
 	}
+}
+
+// The question changes after the claim, keeping its choice ids: the answer
+// the person gave to the old one never reaches the new one. The same for
+// the question item the agent shows, and for another agent process.
+func TestAQuestionChangedAfterTheClaimIsNotAnswered(t *testing.T) {
+	for name, change := range map[string]func(r *answerRig){
+		"record": func(r *answerRig) {
+			if err := r.db.RecordReading(context.Background(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{{
+				RunNative: "u1", Native: "q1", Question: "Delete the build folder?", ResponseMode: "live", State: "open",
+				Action:  workspace.Action{Kind: "command", Target: "shop", Command: "rm -r build"},
+				Choices: []workspace.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}}}}}); err != nil {
+				panic(err)
+			}
+		},
+		"item": func(r *answerRig) {
+			r.agent.mu.Lock()
+			r.agent.q.Print = "asked again"
+			r.agent.mu.Unlock()
+		},
+		"process": func(r *answerRig) {
+			r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
+				Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{},
+				Incarnation: terminal.Incarnation{PID: 42, Started: time.Unix(5, 0)}}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAnswerRig(t, "live")
+			r.svc.beforeCall = func() { change(r) }
+			r.answer(t, "k3", "once")
+			wantState(t, r.receipt(t, "k3"), "withdrawn", requestChanged)
+			if n := r.agent.sent(); n != 0 {
+				t.Fatalf("%d answers reached the agent", n)
+			}
+		})
+	}
+}
+
+// The answer goes to the question item pinned at admission.
+func TestTheCallCarriesThePinnedQuestion(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	r.agent.q.First = "pinned"
+	r.agent.affirms = true
+	r.answer(t, "k3", "once")
+	if got := string(r.agent.calls[0].Args["answers"]); got != `{"pinned":["once"]}` {
+		t.Fatalf("answers %s", got)
+	}
+}
+
+// An acknowledgement that takes longer than the time given to write it is
+// still written: that time starts when the call has ended.
+func TestASlowAcknowledgementIsStillRecorded(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	r.agent.affirms = true
+	r.agent.act = func() { time.Sleep(3250 * time.Millisecond) }
+	r.answer(t, "k3", "once")
+	wantState(t, r.receipt(t, "k3"), "applied", "")
 }

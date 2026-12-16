@@ -5,7 +5,29 @@ public struct WorkspaceConversation: Codable, Sendable {
     public let updatedAt: WireDate
     public let actions: [String]
     public let status: HarnessStatus?
-    public let sessionId, activeRunId, latestMessageId, readThroughId: String?
+    public let sessionId, activeRunId, readThroughId, supersededBy: String?
+
+    public enum History: String, Sendable {
+        case loading, complete, partial, unavailable
+    }
+
+    // Preserve the wire fields on disk. A later source can start loading
+    // again while the helper still names the previous last message.
+    private let recordedHistory, recordedReason, recordedLatest: String?
+    private enum CodingKeys: String, CodingKey {
+        case projectId, title, agent, route, generation, availability, updatedAt, actions, status
+        case sessionId, activeRunId, readThroughId, supersededBy
+        case recordedHistory = "history"
+        case recordedReason = "historyReason"
+        case recordedLatest = "latestMessageId"
+    }
+
+    /// Missing or unfamiliar history carries no claim about completeness.
+    public var history: History? { recordedHistory.flatMap(History.init(rawValue:)) }
+    public var historyReason: String? { history == .unavailable ? recordedReason : nil }
+    public var latestMessageId: String? {
+        supersededBy != nil || history == .loading || history == .unavailable ? nil : recordedLatest
+    }
 }
 
 public struct WorkspaceDraft: Codable, Sendable {
@@ -42,13 +64,26 @@ public struct WorkspaceRequest: Codable, Sendable {
         public let id, label: String
         public let acceptsText: Bool?
     }
+    /// What the agent recorded. Permission scope requires an explicit choice.
+    public struct Outcome: Codable, Sendable {
+        public enum Decision: String, Codable, Sendable {
+            case allowed, denied, answered
+        }
+        public let decision: Decision
+        public let choiceId: String?
+    }
     public let conversationId, generation, runId, question, state, responseMode: String
     public let action: Action
     public let choices: [Choice]
     public let expiresAt: WireDate?
     public let commandId: String?
+    public let outcome: Outcome?
 
     var valid: Bool {
+        if let outcome {
+            guard state == "answered" else { return false }
+            if let id = outcome.choiceId, !choices.contains(where: { $0.id == id }) { return false }
+        }
         let fields = [conversationId, generation, runId, question, action.kind, action.target]
         return fields.allSatisfy { !$0.isEmpty }
             && (action.kind != "command" || action.command?.isEmpty == false)
@@ -121,12 +156,22 @@ public struct WorkspaceAssignment: Codable, Sendable {
 public struct WorkspaceReceipt: Codable, Sendable {
     public enum State: String, Codable, Sendable {
         case accepted, applied, refused, withdrawn, uncertain
+        /// The request closed without an acknowledgement of this command.
+        case settled
     }
     public let state: State
     public let conversationId, generation, reason, currentRev, runId, requestId, messageId, draftId: String?
-    public let originalCommandId, resolutionCommandId, resolution, holdReason, blockingRequestId: String?
+    public let originalCommandId, resolutionCommandId, resolution, holdReason, blockingRequestId, supersededBy: String?
 
     var valid: Bool {
+        if reason == "conversation_merged" || supersededBy != nil {
+            guard state == .refused, reason == "conversation_merged",
+                  let supersededBy, !supersededBy.isEmpty, conversationId?.isEmpty == false,
+                  supersededBy != conversationId else { return false }
+        }
+        if state == .settled, !["closed_as_sent", "closed_otherwise", "closed_unknown"].contains(reason ?? "") {
+            return false
+        }
         if state == .uncertain || state == .refused, reason?.isEmpty != false { return false }
         if (resolution == nil) != (resolutionCommandId == nil) { return false }
         if let resolution, !["arrived", "send_again"].contains(resolution) { return false }

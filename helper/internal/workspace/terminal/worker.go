@@ -41,7 +41,7 @@ type sessionState struct {
 	namedFirst bool
 	// held are batches of a chat not yet placed in a conversation (see
 	// unplaced in ids.go).
-	held []engine.Published
+	held []heldBatch
 	// left: what an earlier process recorded as shown was settled (leave).
 	left bool
 	// desc is the engine's last description of the session, asked for off
@@ -152,9 +152,17 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		}
 		evs := t.inbox
 		t.inbox, t.inboxN = nil, 0
+		for _, ev := range evs {
+			if ev.pub != nil && len(ev.pub.Items) > 0 {
+				t.waiting[ev.pub.Session] += len(ev.pub.Items)
+			}
+		}
 		t.mu.Unlock()
 		for _, ev := range evs {
 			t.handle(ctx, host, ev)
+		}
+		if len(evs) > 0 {
+			t.noteBacklog()
 		}
 		t.logLost()
 		if read || len(evs) > 0 {
@@ -178,6 +186,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		if err := t.write(ctx, st, host, c); err != nil {
 			return t.opt.Retry
 		}
+		t.noteBacklog()
 		if c.idle() {
 			// Caught up: its binding may be ready now.
 			t.announce()
@@ -195,7 +204,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 	switch {
 	case ev.pub != nil:
-		t.published(ctx, host, *ev.pub)
+		t.published(ctx, host, *ev.pub, ev.lost)
 	case ev.session != nil:
 		t.sessionChanged(ctx, *ev.session)
 	case ev.relaunched != "":
@@ -207,8 +216,8 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 		s.removed = true
 		for _, c := range t.convs {
 			if c.session == ev.removed {
-				c.historyOnly = false
 				c.endLoading()
+				c.historyOnly = false
 				c.closeOpen()
 				if c.availability != "ended" {
 					c.availability, c.dirty = "ended", true
@@ -246,7 +255,7 @@ func (t *Terminal) sessionFor(id string) *sessionState {
 	return s
 }
 
-func (t *Terminal) published(ctx context.Context, host string, p engine.Published) {
+func (t *Terminal) published(ctx context.Context, host string, p engine.Published, lost int) {
 	s := t.sessionFor(p.Session)
 	if s.removed {
 		return
@@ -256,6 +265,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		// Only how far the history is read, before the agent's records
 		// named a conversation (a restart reads them again): it is said
 		// of the one the session shows, which it does not move from.
+		c.lose(lost)
 		c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
 		return
 	}
@@ -267,10 +277,11 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	s.restoring = p.Restoring
 	c := t.moveTo(ctx, host, s, p.Conversation, p.Named, p.Generation)
 	if c == nil {
-		t.hold(ctx, host, s, p)
+		t.hold(ctx, host, s, heldBatch{p, lost})
 		return
 	}
 	t.release(s, c)
+	c.lose(lost)
 	c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
 }
 

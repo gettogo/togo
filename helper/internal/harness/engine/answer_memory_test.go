@@ -10,6 +10,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
@@ -31,9 +32,22 @@ type countingAsk struct {
 	mu        sync.Mutex
 	hookWaits bool
 	sent      int
+	// during runs while the answer is under way.
+	during func()
+}
+
+func (a *countingAsk) duringAnswer() {
+	a.mu.Lock()
+	during := a.during
+	a.during = nil
+	a.mu.Unlock()
+	if during != nil {
+		during()
+	}
 }
 
 func (a *countingAsk) AnswerQuestion(string, []string, map[string]string) bool {
+	a.duringAnswer()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.hookWaits {
@@ -43,6 +57,7 @@ func (a *countingAsk) AnswerQuestion(string, []string, map[string]string) bool {
 }
 
 func (a *countingAsk) AnswerAsk(context.Context, string, []approval.AskAnswer) error {
+	a.duringAnswer()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.sent++
@@ -52,6 +67,7 @@ func (a *countingAsk) AnswerAsk(context.Context, string, []approval.AskAnswer) e
 // memoryRig is a question answered one way: by a hook, a call to the
 // agent's server, or keys.
 type memoryRig struct {
+	ask    *countingAsk
 	e      *Engine
 	s      *sess
 	id     string
@@ -80,6 +96,7 @@ func newMemoryRig(t *testing.T, way, id string) *memoryRig {
 	} else {
 		r.target = "toolu_9"
 		ask := &countingAsk{hookWaits: way == "hook"}
+		r.ask = ask
 		home := t.TempDir()
 		r.e = New(Config{
 			Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakeask", Managed: true, Cwd: home, Command: []string{"fakeask"}}},
@@ -238,5 +255,93 @@ func TestAForgottenSessionForgetsItsAnswers(t *testing.T) {
 	}
 	if len(s.answered) != 0 {
 		t.Fatalf("answers kept %v", s.answered)
+	}
+}
+
+// The workspace calls the engine with the session's answer lock already
+// held. Its answer is remembered and checked like any other: version 1
+// right after it, before the record arrived, sends nothing, and the other
+// way round.
+func TestAnAnswerUnderAHeldLockIsRemembered(t *testing.T) {
+	for _, first := range []string{"workspace", "version 1"} {
+		t.Run(first, func(t *testing.T) {
+			r := newMemoryRig(t, "call", "s_memheld"+first[:1])
+			workspace := func() harness.ActionResult {
+				ctx, release, err := panelock.AcquireAnswers(context.Background(), r.id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer release()
+				res, err := r.e.Act(ctx, harness.ActionRequest{Session: r.id, Action: harness.ActionAnswer, Target: r.target,
+					Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			if first == "workspace" {
+				applied(t, workspace())
+				refused(t, r.answer(t))
+			} else {
+				applied(t, r.answer(t))
+				refused(t, workspace())
+			}
+			if n := r.sent(); n != 1 {
+				t.Fatalf("sent %d", n)
+			}
+		})
+	}
+}
+
+// The question is asked again, or the endpoint replaced, while an answer
+// to it is under way: the new question is not the one it answered.
+func TestWhatChangesDuringTheCallIsNotMarkedAnswered(t *testing.T) {
+	for name, during := range map[string]func(r *memoryRig){
+		"asked again": func(r *memoryRig) {
+			r.publish(question(r.target, asked, true))
+			r.publish(question(r.target, asked, false))
+		},
+		"endpoint": func(r *memoryRig) {
+			r.e.eps.mu.Lock()
+			if r.e.eps.byID == nil {
+				r.e.eps.byID = map[string]endpoint{}
+			}
+			r.e.eps.byID[r.id] = endpoint{generation: "next"}
+			r.e.eps.mu.Unlock()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A hook and keys: a call to the server has no moment to step in.
+			for i, way := range []string{"hook", "keys"} {
+				t.Run(way, func(t *testing.T) {
+					r := newMemoryRig(t, way, "s_memdur"+name[:1]+string(rune('a'+i)))
+					r.ask.mu.Lock()
+					r.ask.during = func() { during(r) }
+					r.ask.mu.Unlock()
+					applied(t, r.answer(t))
+					applied(t, r.answer(t))
+				})
+			}
+		})
+	}
+}
+
+// The question closes while the workspace holds the answer lock: the call
+// to the agent's server is not made, as the hook's way already is not.
+func TestACallToAClosedQuestionIsNotMade(t *testing.T) {
+	r := newMemoryRig(t, "call", "s_memfence1")
+	ctx, release, err := panelock.AcquireAnswers(context.Background(), r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	r.publish(question(r.target, asked, true))
+	res, err := r.e.Act(WithoutKeys(ctx), harness.ActionRequest{Session: r.id, Action: harness.ActionAnswer, Target: r.target,
+		Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Result == harness.ResultApplied || r.sent() != 0 {
+		t.Fatalf("answer %+v, sent %d", res, r.sent())
 	}
 }

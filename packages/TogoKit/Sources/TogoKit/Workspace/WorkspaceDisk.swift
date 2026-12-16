@@ -66,6 +66,7 @@ struct WorkspaceDisk: Sendable {
         }
         if !recovered.isEmpty {
             snapshot = nil
+            for id in pending.keys { pending[id]?.basis = nil }
             if !pending.isEmpty { try saveIntents(pending) }
         }
         return (snapshot, pending, recovered)

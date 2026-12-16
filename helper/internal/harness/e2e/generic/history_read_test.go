@@ -1,6 +1,10 @@
 package generic
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -8,6 +12,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
+	"github.com/gettogo/togo/helper/internal/harness/spec"
 )
 
 // said is what one published batch told an observer: how far the history
@@ -100,6 +105,184 @@ func TestHistoryCompleteAfterTheLastOldEntry(t *testing.T) {
 			if last := seen[len(seen)-1]; last.history != engine.HistoryComplete {
 				t.Fatalf("the history ends %q", last.history)
 			}
+		})
+	}
+}
+
+// lateSource names the agents whose source is found only after the start,
+// with the reason: until then nothing is there to read, and the history
+// goes back to loading once it is found (allowed by the contract).
+var lateSource = map[string]string{
+	"vibe": "its journal is found by a guess a moment after the start",
+}
+
+// feedGate holds every feed's runner back until opened, and notes the
+// kinds of the feeds it held.
+type feedGate struct {
+	mu    sync.Mutex
+	open  chan struct{}
+	kinds map[string]bool
+	// w is what the engine published; from is how much of it there was
+	// when the first feed with a past of its own was held (lateSource).
+	w    *historyWatch
+	from int
+}
+
+func (g *feedGate) before(ctx context.Context, _, _, kind string) {
+	g.mu.Lock()
+	if past(kind) && g.from < 0 {
+		g.w.mu.Lock()
+		g.from = len(g.w.seen)
+		g.w.mu.Unlock()
+	}
+	g.kinds[kind] = true
+	open := g.open
+	g.mu.Unlock()
+	select {
+	case <-open:
+	case <-ctx.Done():
+	}
+}
+
+// readsPast reports whether a held feed reads a past of its own: hooks
+// are replayed by the engine, and a status line or command holds none.
+func (g *feedGate) readsPast() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for k := range g.kinds {
+		if past(k) {
+			return true
+		}
+	}
+	return false
+}
+
+func past(kind string) bool {
+	switch kind {
+	case spec.KindHook, spec.KindStatusline, spec.KindStatic, spec.KindCLI:
+		return false
+	}
+	return true
+}
+
+// For every agent: while its sources are held back after a restart,
+// nothing says the history is complete or partial; that is said only
+// once they deliver. Complete is never said by default. An app-server
+// agent is also held with no thread saved as followed: what it lists and
+// joins is its first read all the same.
+func TestHistoryIsLoadingWhileSourcesAreHeld(t *testing.T) {
+	agents := append(profiles(t), "codex, nothing followed")
+	for _, agent := range agents {
+		forget := strings.HasSuffix(agent, ", nothing followed")
+		agent := strings.TrimSuffix(agent, ", nothing followed")
+		name := agent
+		if forget {
+			name += ", nothing followed"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := &historyWatch{}
+			g := &feedGate{open: make(chan struct{}), kinds: map[string]bool{}, w: w, from: -1}
+			close(g.open)
+			lv := start(t, agent, func(o *enginetest.Options) { o.Observer, o.BeforeFeed = w, g.before })
+			lv.idle()
+			quiet(lv.r)
+			w.take()
+			g.mu.Lock()
+			g.open, g.kinds, g.from = make(chan struct{}), map[string]bool{}, -1
+			g.mu.Unlock()
+			lv.r.Stop()
+			if forget {
+				followed, _ := filepath.Glob(filepath.Join(lv.r.TogoHome, "run", "follow-"+lv.r.ID+".*"))
+				for _, f := range followed {
+					os.Remove(f)
+				}
+			}
+			lv.r.Start()
+			time.Sleep(1500 * time.Millisecond)
+			held := w.take()
+			if !g.readsPast() {
+				t.Skip("no feed of its own reads a past: hooks are replayed by the engine")
+			}
+			from := 0
+			if _, ok := lateSource[agent]; ok {
+				g.mu.Lock()
+				from = g.from
+				g.mu.Unlock()
+			}
+			for i, s := range held[from:] {
+				if s.history != engine.HistoryLoading && s.history != engine.HistoryUnavailable {
+					t.Fatalf("batch %d says %q while every source is held", i, s.history)
+				}
+			}
+			g.mu.Lock()
+			close(g.open)
+			g.mu.Unlock()
+			eventually(t, 30*time.Second, "the history to be read once its sources deliver", func() bool {
+				if held = append(held, w.take()...); len(held) == 0 {
+					return false
+				}
+				last := held[len(held)-1].history
+				return last == engine.HistoryComplete || last == engine.HistoryPartial
+			})
+		})
+	}
+}
+
+// last is the history the engine said last.
+func (w *historyWatch) last() (string, string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.seen) == 0 {
+		return "", ""
+	}
+	s := w.seen[len(w.seen)-1]
+	return s.history, s.reason
+}
+
+// An event stream that is refused, with no conversation known to read the
+// past of, is not complete: it is unavailable with a reason once refusals
+// go on, and complete once the stream opens. One whose server cannot be
+// dialled at all is unavailable too, not loading for ever.
+func TestAStreamThatNeverOpensIsNotComplete(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		refused bool
+	}{{"refused", true}, {"not dialled", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := &historyWatch{}
+			lv := start(t, "opencode", func(o *enginetest.Options) { o.Observer = w })
+			lv.idle()
+			quiet(lv.r)
+			api := lv.r.API()
+			lv.r.Stop()
+			if tc.refused {
+				api.RefuseStreams(503, 1000)
+			} else {
+				api.Stop()
+			}
+			// No conversation is known to the next engine.
+			os.Remove(filepath.Join(lv.r.TogoHome, "run", "harness", lv.r.ID+".conversation"))
+			w.take()
+			lv.r.Start()
+			eventually(t, 30*time.Second, "the history to be unavailable", func() bool {
+				h, why := w.last()
+				return h == engine.HistoryUnavailable && why != ""
+			})
+			for i, s := range w.take() {
+				if s.history == engine.HistoryComplete || s.history == engine.HistoryPartial {
+					t.Fatalf("batch %d says %q while the stream never opened", i, s.history)
+				}
+			}
+			if !tc.refused {
+				return
+			}
+			api.RefuseStreams(0, 0)
+			eventually(t, 30*time.Second, "the history to be complete once the stream opens", func() bool {
+				h, _ := w.last()
+				return h == engine.HistoryComplete
+			})
 		})
 	}
 }

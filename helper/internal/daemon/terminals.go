@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -19,11 +20,14 @@ import (
 // before Start, so no session publishes before it watches.
 func (c *Components) WatchTerminals() *terminal.Terminal {
 	svc := c.API.Sessions
+	var turns sync.Map // the sessions serveAll came to, by id
 	t := terminal.New(terminal.Options{
-		// Describing a session would serve it: one waiting for its turn
-		// to be read (serveAll) is not described, and offers nothing yet.
+		// Describing a session would serve it: one still waiting for its
+		// first turn to be read (serveAll) is not described, and offers
+		// nothing yet. One that had its turn is: the engine lets a session
+		// go when its agent is relaunched, and this serves it again.
 		Describe: func(ctx context.Context, id string) (harness.Descriptor, error) {
-			if !c.Harness.Serving(id) {
+			if _, had := turns.Load(id); !had && !c.Harness.Serving(id) {
 				return harness.Descriptor{}, errNotServed
 			}
 			return c.Harness.Describe(ctx, id)
@@ -76,7 +80,9 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 	c.stopServing = c.serveAll(func(id string) {
 		ctx, cancel := context.WithTimeout(context.Background(), serveReadWait)
 		defer cancel()
+		turns.Store(id, true)
 		c.Harness.ServeRead(ctx, id)
+		awaitWritten(ctx, t.Backlog, id)
 	})
 	return t
 }

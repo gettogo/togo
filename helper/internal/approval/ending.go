@@ -59,7 +59,8 @@ func endedLocked(e *entry, d wire.Decision, opt *wire.Option) {
 
 // Ended reports how approval requestID ended, while the store keeps it.
 // ok is false for one still pending or not known. Decision and Choice are
-// set only when the phone's answer closed it.
+// set only when the phone's answer closed it and the waiting asker took
+// that answer.
 func (s *Store) Ended(requestID string) (Ending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

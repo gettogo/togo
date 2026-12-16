@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
@@ -82,6 +84,26 @@ type Question struct {
 	// answer; Answered is set when an answer was recorded, or this
 	// process already sent one to the question as it is now.
 	Open, Answered bool
+	// Print identifies what the item asks, and when it was asked: an
+	// answer pinned to one print is never sent to another.
+	Print string
+	// Prompt, Options and AllowText are what its first question asks, as
+	// the workspace shows it to a person: the prompt, else the header,
+	// else "Question".
+	Prompt    string
+	Options   []harness.Choice
+	AllowText bool
+	// Count is how many questions the item asks, Multi whether its first
+	// takes several choices, and Answerable whether the adapter takes an
+	// answer to it from here: one answer is only for a one-question form
+	// that takes one choice.
+	Count      int
+	Multi      bool
+	Answerable bool
+	// At is when the agent asked it: the same question asked again under
+	// the same id, as Codex's request numbers start over in a new process,
+	// is asked at another time.
+	At time.Time
 }
 
 // QuestionAt reads the question item target of session. The caller holds
@@ -100,7 +122,11 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return Question{}, false
 	}
-	q := Question{First: it.Question.Questions[0].ID, Open: len(it.Question.Answered) == 0}
+	first := it.Question.Questions[0]
+	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: e.questionPrint(s, target),
+		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
+		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
+		At: it.At}
 	if e.answeredHere(s, target) {
 		q.Answered = true
 	}

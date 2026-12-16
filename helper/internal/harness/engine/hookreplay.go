@@ -6,6 +6,16 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 )
 
+// A hook can start the session. Count its readers before returning to
+// the hook command, even while the version gate is still running.
+func (s *sess) declareHookReaders(expect func(session, kind, name string)) {
+	for name, f := range s.ad.Feeds {
+		if f.Hook != nil || f.Statusline != nil {
+			expect(s.id, kindOf(f.Kinds), name)
+		}
+	}
+}
+
 // hooksOnly reports whether the session's chat comes from hooks alone:
 // every feed is a hook or a status line. Its hook records are stored
 // (hookstore.go); an agent with a transcript or a server is read back from

@@ -53,12 +53,25 @@ func (e *Engine) answerEra(s *sess) answerEra {
 	return answerEra{conv: s.convGen, relaunched: s.relaunchedAt, exits: s.exits.Load(), endpoint: ep.generation}
 }
 
+type answeringKey struct{}
+
+// insideAnswer reports that ctx is an answer's own call into Act, past the
+// lock and the memory.
+func insideAnswer(ctx context.Context) bool {
+	v, _ := ctx.Value(answeringKey{}).(bool)
+	return v
+}
+
+// answerLocked checks and keeps the memory of sent answers for every
+// answer, whoever holds the session's answer lock: one the workspace
+// already holds is not taken twice.
 func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRequest) (harness.ActionResult, error) {
 	ctx, release, err := panelock.AcquireAnswers(ctx, s.id)
 	if err != nil {
 		return harness.ActionResult{}, err
 	}
 	defer release()
+	ctx = context.WithValue(ctx, answeringKey{}, true)
 	// What Act refuses before anything else, it still refuses first.
 	if _, ok := s.ad.Actions[req.Action]; !ok {
 		return e.Act(ctx, req)
@@ -66,21 +79,37 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	if _, err := checkArgs(req.Args); err != nil {
 		return harness.ActionResult{}, err
 	}
-	if e.answeredHere(s, req.Target) {
+	// The record says it was answered: no call or reply goes, whichever
+	// way the adapter answers. The hook and keys ways look again inside.
+	if e.answeredHere(s, req.Target) || e.recordedAnswered(s, req.Target) {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
 	}
-	res, err := e.Act(ctx, req)
-	if err == nil && res.Result == harness.ResultApplied {
-		era := e.answerEra(s)
-		print := e.questionPrint(s, req.Target)
-		s.mu.Lock()
-		if s.answered == nil {
-			s.answered = map[string]sentAnswer{}
-		}
-		s.answered[req.Target] = sentAnswer{print: print, at: e.cfg.Now(), era: era}
-		s.mu.Unlock()
+	// What the answer goes to is taken before it goes: a question asked
+	// anew, or another endpoint, while the call is under way is not the
+	// one it answered.
+	era, print := e.answerEra(s), e.questionPrint(s, req.Target)
+	s.mu.Lock()
+	if s.answering == nil {
+		s.answering = map[string]bool{}
 	}
+	s.answering[req.Target] = false
+	s.mu.Unlock()
+	res, err := e.Act(ctx, req)
+	s.mu.Lock()
+	closed := s.answering[req.Target]
+	delete(s.answering, req.Target)
+	s.mu.Unlock()
+	if err != nil || res.Result != harness.ResultApplied || closed || print == "" ||
+		e.answerEra(s) != era || e.questionPrint(s, req.Target) != print {
+		return res, err
+	}
+	s.mu.Lock()
+	if s.answered == nil {
+		s.answered = map[string]sentAnswer{}
+	}
+	s.answered[req.Target] = sentAnswer{print: print, at: e.cfg.Now(), era: era}
+	s.mu.Unlock()
 	return res, err
 }
 
@@ -104,14 +133,34 @@ func (e *Engine) answeredHere(s *sess, target string) bool {
 }
 
 // answeredSeenLocked forgets the answer sent to an item the record shows
-// closed, or no longer a question. Called for every item published.
+// closed, or no longer a question, and notes it for an answer under way.
+// Called for every item published.
 func (s *sess) answeredSeenLocked(it harness.Item) {
-	if _, ok := s.answered[it.ID]; !ok {
+	if it.Question != nil && len(it.Question.Answered) == 0 {
+		if _, ok := s.seen[it.ID]; !ok {
+			if s.seen == nil {
+				s.seen = map[string]time.Time{}
+			}
+			s.seen[it.ID] = s.e.cfg.Now()
+		}
 		return
 	}
-	if it.Question == nil || len(it.Question.Answered) > 0 {
-		delete(s.answered, it.ID)
+	delete(s.seen, it.ID)
+	delete(s.answered, it.ID)
+	if _, ok := s.answering[it.ID]; ok {
+		// Closed while an answer to it is under way: whatever is open
+		// under the id afterwards was asked again.
+		s.answering[it.ID] = true
 	}
+}
+
+// recordedAnswered reports a question item target the agent's record shows
+// answered.
+func (e *Engine) recordedAnswered(s *sess, target string) bool {
+	s.mu.Lock()
+	it, ok := e.log.Get(s.id, target)
+	s.mu.Unlock()
+	return ok && it.Question != nil && len(it.Question.Answered) > 0
 }
 
 // questionPrint identifies what the item target asks now, apart from
@@ -135,4 +184,12 @@ func (e *Engine) questionPrint(s *sess, target string) string {
 		Asked any
 	}{it.Kind, it.At, asked})
 	return string(b)
+}
+
+// firstSeen is when the engine first saw question item target open, zero
+// when it has not.
+func (s *sess) firstSeen(target string) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen[target]
 }

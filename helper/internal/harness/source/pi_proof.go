@@ -115,6 +115,7 @@ func (a PromptAnchor) Intake(env harness.Env, path string, end End, text string)
 	scan := bufio.NewScanner(io.NewSectionReader(f, at, end.Size-at))
 	scan.Buffer(nil, MaxFileRead)
 	found := PromptIntake{Native: h.ID}
+	progressed := false
 	partial := a.Position < a.Size
 	for scan.Scan() {
 		raw := scan.Bytes()
@@ -141,17 +142,21 @@ func (a PromptAnchor) Intake(env harness.Env, path string, end End, text string)
 		case "":
 			return PromptIntake{}, ErrNoEnd
 		case "user":
-			if found.ID != "" || !exactPiText(e.Message.Content, text) {
+			if !exactPiText(e.Message.Content, text) {
+				progressed = true
+				continue
+			}
+			if found.ID != "" {
 				return PromptIntake{}, ErrNoEnd
 			}
 			found.ID, found.Position = e.ID, at
 		case "assistant":
-			if found.ID == "" && e.Message.StopReason != "" && e.Message.StopReason != "toolUse" {
-				return PromptIntake{}, ErrNoEnd
+			if e.Message.StopReason != "" && e.Message.StopReason != "toolUse" {
+				progressed = true
 			}
 		}
 	}
-	if scan.Err() != nil || at != end.Size {
+	if scan.Err() != nil || at != end.Size || (found.ID == "" && progressed) {
 		return PromptIntake{}, ErrNoEnd
 	}
 	return a.verifyTranscript(f, st, end, found, "id")

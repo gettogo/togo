@@ -46,6 +46,7 @@ func (l *Lane) resume(p store.PendingPrompt) error {
 func (l *Lane) watch(r reader) error {
 	pending, err := l.observe(r)
 	if !pending {
+		l.signal()
 		return err
 	}
 	go func() {
@@ -63,6 +64,7 @@ func (l *Lane) watch(r reader) error {
 			more, _ := l.observe(r)
 			l.writing.Unlock()
 			if !more {
+				l.signal()
 				return
 			}
 			delay = min(2*delay, time.Second)

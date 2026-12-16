@@ -68,6 +68,18 @@ const (
 
 var errNoOption = errors.New("approval: the chosen option is not on screen")
 
+// typedMemory is how long keys the workspace typed and could not confirm
+// hold back a phone answer to the same request, as the engine holds back
+// a second answer to a question it sent one to (its answerMemory): the
+// agent may still be taking the first. After it a person may answer.
+var typedMemory = 20 * time.Second
+
+// typedRecentlyLocked reports whether the workspace's keys left e in
+// doubt a moment ago. Callers hold s.mu.
+func (s *Store) typedRecentlyLocked(e *entry) bool {
+	return !e.typedAt.IsZero() && s.cfg.Clock().Sub(e.typedAt) < typedMemory
+}
+
 // AnswerTyped types option t.N into the dialog of approval t.RequestID
 // and says how far it went. The caller has committed its claim to the
 // answer before calling, and holds the session's answer lock in ctx or
@@ -116,7 +128,10 @@ func (s *Store) AnswerTyped(ctx context.Context, t Typed) (TypedEnd, string) {
 	case sent:
 		// The request stays open, as version 1 leaves it: the person
 		// decides what happened, and a key is never typed again on its
-		// own.
+		// own. A phone answer waits as for one the engine sent.
+		s.mu.Lock()
+		e.typedAt = s.cfg.Clock()
+		s.mu.Unlock()
 		return TypedDoubt, ""
 	case errors.Is(err, errPromptGone):
 		return TypedNone, TypedPromptGone

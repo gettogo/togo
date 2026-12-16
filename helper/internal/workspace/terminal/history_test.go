@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -336,7 +337,16 @@ func TestRecordedConversationsLoadAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What it offers is written once the session was described, which can
+	// come after its history.
 	before := read(t, r.st).convs[id]
+	for deadline := time.Now().Add(5 * time.Second); len(before.Actions) == 0; before = read(t, r.st).convs[id] {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing was offered before the restart")
+		}
+		time.Sleep(5 * time.Millisecond)
+		r.flush()
+	}
 	if before.History != engine.HistoryComplete {
 		t.Fatalf("history %q before the restart", before.History)
 	}
@@ -358,10 +368,76 @@ func TestRecordedConversationsLoadAfterARestart(t *testing.T) {
 		fmt.Sprint(after.Actions) != fmt.Sprint(before.Actions) {
 		t.Fatalf("the conversation changed while not placed: %+v, was %+v", after, before)
 	}
+	// Nothing serves it yet, so a stop waits for it rather than being
+	// refused for good.
+	if _, err := r.term.Bind(t.Context(), id); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("bound while not placed: %v", err)
+	}
 	named.Restoring = true
 	r.term.Published(named)
 	r.flush()
+	if b, err := r.term.Bind(t.Context(), id); err != nil || b.SessionID != "s1" {
+		t.Fatalf("not bound once shown: %+v %v", b, err)
+	}
 	if c := read(t, r.st).convs[id]; c.History != engine.HistoryComplete {
 		t.Fatalf("history %q once read again", c.History)
+	}
+}
+
+// A conversation the record holds partial, left after a restart for one
+// resumed meanwhile, keeps partial: nothing more of it was read.
+func TestALeftConversationKeepsItsRecordedHistory(t *testing.T) {
+	dir := t.TempDir()
+	opt := Options{Describe: describe("pi", false), Sessions: func(context.Context) ([]string, error) { return []string{"s1"}, nil },
+		Pending: func(string) ([]wire.Approval, bool) { return nil, true }}
+	r := newRig(t, dir, opt)
+	r.session("s1", "pi", "/w", 4)
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "a", Named: true, Mapped: true,
+		Items: old(3, 0), History: engine.HistoryPartial})
+	r.flush()
+	a, err := r.st.ConversationByNative(t.Context(), "pi", "a", "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.close()
+	r = newRig(t, dir, opt)
+	defer func() { r.close() }()
+	r.session("s1", "pi", "/w", 4)
+	for deadline := time.Now().Add(5 * time.Second); read(t, r.st).convs[a].History != engine.HistoryLoading; time.Sleep(5 * time.Millisecond) {
+		if r.flush(); time.Now().After(deadline) {
+			t.Fatal("the recorded conversation never said loading")
+		}
+	}
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "b", Named: true, Mapped: true,
+		Items: old(2, 10), History: engine.HistoryComplete})
+	r.flush()
+	if c := read(t, r.st).convs[a]; c.Availability != "offline" || c.History != engine.HistoryPartial {
+		t.Fatalf("the conversation left is %s and %q, want offline and partial", c.Availability, c.History)
+	}
+}
+
+// Entries not taken in are charged to the conversation their batch goes
+// to, not to the one the session shows once the inbox is read.
+func TestALossIsChargedToItsConversation(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{MaxInbox: 5})
+	defer r.close()
+	r.session("s1", "pi", "/w", 4)
+	held, go_ := make(chan struct{}), make(chan struct{})
+	if err := r.term.ask(t.Context(), func() { close(held); <-go_ }); err != nil {
+		t.Fatal(err)
+	}
+	<-held
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "a", Named: true, Mapped: true,
+		Items: old(20, 0), History: engine.HistoryComplete})
+	r.term.Published(engine.Published{Session: "s1", Adapter: "pi", Conversation: "b", Named: true, Mapped: true, Generation: 1,
+		Items: old(1, 50), History: engine.HistoryComplete})
+	close(go_)
+	r.flush()
+	st := read(t, r.st)
+	if c := st.convs[ConversationID(host, "s1", "a")]; c == nil || c.History != engine.HistoryUnavailable {
+		t.Fatalf("the conversation with the gap: %+v", c)
+	}
+	if c := st.convs[ConversationID(host, "s1", "b")]; c == nil || c.History != engine.HistoryComplete {
+		t.Fatalf("the conversation without a gap: %+v", c)
 	}
 }

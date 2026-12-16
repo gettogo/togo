@@ -35,6 +35,8 @@ type paneTmux struct {
 	screen string
 	sent   [][]string
 	react  func(keys []string) string
+	// look runs before each capture: what changes on screen just then.
+	look func()
 }
 
 func (f *paneTmux) ListSessions(context.Context) ([]tmux.SessionInfo, error) {
@@ -44,6 +46,12 @@ func (f *paneTmux) ListSessions(context.Context) ([]tmux.SessionInfo, error) {
 }
 
 func (f *paneTmux) CapturePane(context.Context, string) (string, error) {
+	f.mu.Lock()
+	look := f.look
+	f.mu.Unlock()
+	if look != nil {
+		look()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.screen, nil
@@ -88,6 +96,8 @@ type quietRoster struct{ *testRoster }
 func (quietRoster) Online() []Ready { return nil }
 
 type typedRig struct {
+	roster  *testRoster
+	agent   string
 	db      *store.Store
 	opts    store.Options
 	svc     *Service
@@ -163,8 +173,8 @@ func newTypedRigAs(t *testing.T, agent string, ttl time.Duration, screen string,
 	}
 	r.record(t, r.native)
 	roster := &testRoster{}
-	roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: agent,
-		Availability: "online", OpenRequests: []string{r.native}, Unanswerable: map[string]string{}}})
+	r.roster, r.agent = roster, agent
+	r.bindOpen(r.native)
 	r.svc = Start(ctx, db, nil, roster, quietRoster{roster})
 	r.svc.SetAnswers(r.apr, &fakeAgent{})
 	t.Cleanup(r.svc.Close)
@@ -184,6 +194,12 @@ func (r *typedRig) open(t *testing.T) string {
 		t.Fatalf("%d approvals open", len(open))
 	}
 	return open[0].RequestID
+}
+
+// bindOpen binds the conversation with natives as what it waits on.
+func (r *typedRig) bindOpen(natives ...string) {
+	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: r.agent,
+		Availability: "online", OpenRequests: natives, Unanswerable: map[string]string{}}})
 }
 
 // record reads approval native's request into the workspace.
@@ -448,6 +464,7 @@ func TestTheSameDialogTwiceInARow(t *testing.T) {
 	wantTyped(t, r.pane.keys(), "1")
 	r.record(t, second)
 	r.native = second
+	r.bindOpen(second)
 	r.answer(t, "k3", "1")
 	wantTyped(t, r.pane.keys(), "1", "1")
 }

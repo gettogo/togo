@@ -96,6 +96,9 @@ type Terminal struct {
 	// was too far behind; the worker logs them, never the publisher.
 	lost map[string]int
 	st   Store
+	// waiting counts, by session, the entries taken in and not written
+	// yet, as the worker last counted them (Backlog).
+	waiting map[string]int
 	// online is what Online gives; changed is closed when it, or a
 	// binding's readiness, may have changed.
 	writers  map[Ready]*Writer
@@ -124,7 +127,9 @@ type Terminal struct {
 }
 
 type event struct {
-	pub        *engine.Published
+	pub *engine.Published
+	// lost counts the batch's entries not taken in (Published).
+	lost       int
 	session    *session.Session
 	removed    string
 	relaunched string
@@ -165,7 +170,7 @@ func New(opt Options) *Terminal {
 	rand.Read(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Terminal{opt: opt, feed: "chat." + hex.EncodeToString(b), wake: make(chan struct{}, 1),
-		calls: make(chan func()), changed: make(chan struct{}), opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
+		calls: make(chan func()), changed: make(chan struct{}), waiting: map[string]int{}, opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
 		cancel: cancel, done: make(chan struct{})}
 	go t.run(ctx)
 	return t
@@ -199,16 +204,17 @@ func (t *Terminal) Published(p engine.Published) {
 	if len(p.Items) == 0 && p.Status == nil && p.History == "" {
 		return
 	}
-	var err error
-	if p.Items, err = copyItems(p.Items); err == nil {
+	// What is not taken in is counted with its batch, so the gap is
+	// charged to the conversation the batch is placed in.
+	lost := 0
+	items, err := copyItems(p.Items)
+	if err == nil {
 		p.Status, err = copyStatus(p.Status)
 	}
 	if err != nil {
-		t.mu.Lock()
-		t.countLost(p.Session, len(p.Items))
-		t.mu.Unlock()
-		return
+		lost, items, p.Status = len(p.Items), nil, nil
 	}
+	p.Items = items
 	p.Native = maps.Clone(p.Native)
 	t.mu.Lock()
 	if t.stopping {
@@ -224,10 +230,11 @@ func (t *Terminal) Published(p engine.Published) {
 				kept = append(kept, it)
 			}
 		}
-		t.countLost(p.Session, len(p.Items)-len(kept))
+		lost += len(p.Items) - len(kept)
 		p.Items = kept
 	}
-	t.inbox = append(t.inbox, event{pub: &p})
+	t.countLost(p.Session, lost)
+	t.inbox = append(t.inbox, event{pub: &p, lost: lost})
 	t.inboxN += len(p.Items)
 	t.mu.Unlock()
 	t.poke()
@@ -252,13 +259,6 @@ func (t *Terminal) logLost() {
 	t.mu.Unlock()
 	for session, n := range lost {
 		t.opt.Logf("terminal: %s: %d entries were not taken in; the workspace is behind", session, n)
-		if s := t.sessions[session]; s != nil {
-			if c := t.convs[s.current]; c != nil {
-				// Its history in the record has a gap: it is not complete.
-				c.dropped += n
-				c.dirty = true
-			}
-		}
 	}
 }
 
@@ -407,6 +407,48 @@ func (t *Terminal) Flush(ctx context.Context) error {
 	}
 }
 
+// Backlog is how many entries the session published that are not written
+// yet, taken in or not. A caller reading many histories waits on it, so
+// what is read does not pile up in memory ahead of the store.
+func (t *Terminal) Backlog(ctx context.Context, session string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.st == nil || t.stopping {
+		// Nothing is written now: waiting for it would only hold up
+		// reading the next history.
+		return 0, errNotWriting
+	}
+	n := t.waiting[session]
+	for _, ev := range t.inbox {
+		if ev.pub != nil && ev.pub.Session == session {
+			n += len(ev.pub.Items)
+		}
+	}
+	return n, nil
+}
+
+// noteBacklog counts again, for Backlog, the entries each session's
+// conversations hold unwritten. Worker only.
+func (t *Terminal) noteBacklog() {
+	by := map[string]int{}
+	for _, c := range t.convs {
+		if n := len(c.pending); n > 0 {
+			by[c.session] += n
+		}
+	}
+	for id, s := range t.sessions {
+		for _, h := range s.held {
+			by[id] += len(h.p.Items)
+		}
+	}
+	t.mu.Lock()
+	t.waiting = by
+	t.mu.Unlock()
+}
+
 // SessionOf names the session that shows the conversation, as this
 // process knows it; false when none does.
 func (t *Terminal) SessionOf(ctx context.Context, conversationID string) (string, bool) {
@@ -428,4 +470,7 @@ func (t *Terminal) SessionOf(ctx context.Context, conversationID string) (string
 	}
 }
 
-var errStopped = errors.New("terminal: stopped")
+var (
+	errStopped    = errors.New("terminal: stopped")
+	errNotWriting = errors.New("terminal: no store is attached")
+)

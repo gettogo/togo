@@ -116,6 +116,12 @@ type Options struct {
 	// Observer, when set, watches what each engine the rig starts
 	// publishes, from before it serves the session.
 	Observer engine.Observer
+	// NoOpen leaves the version 1 chat closed when an engine starts: the
+	// session is served only as the workspace serves it (Engine.ServeRead).
+	NoOpen bool
+	// BeforeFeed, when set, runs before each feed's runner starts
+	// (engine.Config.BeforeFeed).
+	BeforeFeed func(ctx context.Context, session, feed, kind string)
 	// OnEvent, when set, gets every event the helper publishes after the
 	// engine, as another consumer of the hub does.
 	OnEvent func(wire.Event)
@@ -291,7 +297,8 @@ func (r *Rig) start() harness.OpenResult {
 			defer r.mu.Unlock()
 			return r.status
 		},
-		Scale: cmp.Or(r.Opt.Scale, 0.05),
+		Scale:      cmp.Or(r.Opt.Scale, 0.05),
+		BeforeFeed: r.Opt.BeforeFeed,
 		// The engine's log goes to the test's, shown when a test fails.
 		Logf: func(format string, args ...any) {
 			r.mu.Lock()
@@ -337,6 +344,10 @@ func (r *Rig) start() harness.OpenResult {
 	r.mu.Unlock()
 	r.T.Cleanup(stop)
 	r.Sub = newSub()
+	if r.Opt.NoOpen {
+		go eng.ServeRead(context.Background(), r.ID)
+		return harness.OpenResult{}
+	}
 	res, err := r.Engine.Open(context.Background(), r.Sub, r.ID, 0, 1)
 	var fallback *harness.FallbackError
 	if err != nil && r.Opt.Version != "" && errors.As(err, &fallback) {

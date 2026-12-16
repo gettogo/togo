@@ -59,8 +59,19 @@ func (t *Terminal) announce() {
 type Writer struct {
 	SendBlock        string
 	WaitingForEditor bool
-	Busy             atomic.Bool
+	busy             atomic.Bool
+	OnBusyChange     func()
 }
+
+// SetBusy wakes only this writer, and only when its idle state changes.
+// The callback runs on the terminal worker and must not block.
+func (w *Writer) SetBusy(busy bool) {
+	if w.busy.Swap(busy) != busy && w.OnBusyChange != nil {
+		w.OnBusyChange()
+	}
+}
+
+func (w *Writer) Busy() bool { return w.busy.Load() }
 
 // Writer declares an attached writer. A reason disables immediate Send
 // while leaving Queue available. A replacement supersedes the old release.

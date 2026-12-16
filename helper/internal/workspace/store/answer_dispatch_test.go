@@ -160,3 +160,22 @@ func TestATerminalOnlyRequestTakesNoAnswer(t *testing.T) {
 		t.Fatalf("answer to a terminal-only request %+v", r)
 	}
 }
+
+// An answer this process claimed but did not send, whose request changed
+// meanwhile, is taken back with that reason, not left in doubt.
+func TestAClaimedAnswerWhoseRequestChangedIsWithdrawn(t *testing.T) {
+	s, f, q := claimedAnswer(t, "once")
+	if held := must[bool](t)(s.AnswerHeld(ctx, effectOf(t, s, "k3"))); !held {
+		t.Fatal("a fresh claim is not held")
+	}
+	f.read(t, 1, Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: "q1", Question: "Delete everything?",
+		ResponseMode: "live", State: "open", Action: actionFor(), Choices: choicesFor()}}})
+	if held := must[bool](t)(s.AnswerHeld(ctx, effectOf(t, s, "k3"))); held {
+		t.Fatal("a claim whose request changed is still held")
+	}
+	recordAnswer(t, s, AnswerNotSent, "request_changed")
+	wantReceipt(t, s, "k3", "withdrawn", "request_changed")
+	if state, owner := requestState(t, s, q); state != "open" || owner != "" {
+		t.Fatalf("request %s by %q", state, owner)
+	}
+}
