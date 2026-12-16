@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-21T08:00:08.000Z",
+  "agent": "lead",
+  "sessionId": "1795247999004_evcl04",
+  "origin": {
+    "source": "cli",
+    "mode": "user",
+    "sessionId": "1795247999004_evcl04",
+    "version": "3.0.74"
+  },
+  "messages": [
+    {
+      "id": "11e00004-0000-4000-8000-000000000001",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<user_input mode=\"act\">Ask me which colour the banner should use, then wait for my answer.</user_input>"
+        }
+      ],
+      "ts": 1795248000000
+    },
+    {
+      "id": "msg_4eQ00001",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "The user wants me to ask which colour the banner should use, then wait for the answer. I will ask with three options and do nothing until they answer.\n"
+        },
+        {
+          "type": "tool_use",
+          "id": "qA1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
+          "name": "ask_question",
+          "input": {
+            "question": "Which colour should the banner use?",
+            "options": [
+              "Red",
+              "Green",
+              "Blue"
+            ]
+          }
+        }
+      ],
+      "ts": 1795248002000,
+      "modelInfo": {
+        "id": "coder-fast",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 5970,
+        "outputTokens": 104,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "id": "msg_4eQ00002",
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "qA1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
+          "name": "ask_question",
+          "content": "Green"
+        }
+      ],
+      "ts": 1795248004000
+    },
+    {
+      "id": "msg_4eQ00003",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "<hook_context source=\"ToolSuccess\" tool_name=\"ask__question\" tool_call_id=\"qA1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6\">\nThe user has answered the question. Continue working on their task using that answer.\n</hook_context>"
+        }
+      ],
+      "ts": 1795248005000,
+      "metadata": {
+        "userRunSpan": 0,
+        "displayRole": "system"
+      }
+    },
+    {
+      "id": "msg_4eQ00004",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "The user chose Green. I will use Green for the banner and wait for the next task.\n"
+        },
+        {
+          "type": "text",
+          "text": "Green it is. I will use Green for the banner.\n"
+        }
+      ],
+      "ts": 1795248007000,
+      "modelInfo": {
+        "id": "coder-fast",
+        "provider": "openai-compatible"
+      },
+      "metrics": {
+        "inputTokens": 6130,
+        "outputTokens": 98,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      }
+    }
+  ]
+}

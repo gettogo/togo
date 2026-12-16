@@ -1,0 +1,42 @@
+data: {"id": "evt_111111111500d4e5f6a7b8c904", "created": 1795301800200, "type": "session.created", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "title": "togo-evidence", "location": {"directory": "/Users/user/proj"}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_111111111501d4e5f6a7b8c904", "created": 1795301800400, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_111111111501e5f6a7b8c9d004", "sessionID": "ses_111111111500c3f81a6e97b201", "item": {"type": "user", "payload": {"text": "Use the shell tool to run exactly: echo hi > a.txt. Do nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_111111111502d4e5f6a7b8c904", "created": 1795301800600, "type": "session.execution.started", "data": {"sessionID": "ses_111111111500c3f81a6e97b201"}}
+
+
+data: {"id": "evt_111111111503d4e5f6a7b8c904", "created": 1795301800800, "type": "session.step.started", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "agent": "build", "model": {"id": "qwen3.8-27b", "providerID": "local"}, "assistantMessageID": "msg_111111111502e5f6a7b8c9d004"}}
+
+
+data: {"id": "evt_111111111504d4e5f6a7b8c904", "created": 1795301801000, "type": "session.tool.input.started", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "assistantMessageID": "msg_111111111502e5f6a7b8c9d004", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "name": "shell"}}
+
+
+data: {"id": "evt_111111111505d4e5f6a7b8c904", "created": 1795301801200, "type": "session.tool.input.ended", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "assistantMessageID": "msg_111111111502e5f6a7b8c9d004", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "text": "{\"command\": \"echo hi > a.txt\"}"}}
+
+
+data: {"id": "evt_111111111506d4e5f6a7b8c904", "created": 1795301801400, "type": "session.tool.called", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "assistantMessageID": "msg_111111111502e5f6a7b8c9d004", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "input": {"command": "echo hi > a.txt"}}}
+
+
+data: {"id": "evt_111111111507d4e5f6a7b8c904", "created": 1795301803000, "type": "permission.asked", "data": {"id": "per_11111111150111f2e3d4c5b604", "sessionID": "ses_111111111500c3f81a6e97b201", "action": "shell", "resources": ["echo hi > a.txt"], "source": {"type": "tool", "messageID": "msg_111111111502e5f6a7b8c9d004", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV"}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_111111111508d4e5f6a7b8c904", "created": 1795301836200, "type": "permission.replied", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "requestID": "per_11111111150111f2e3d4c5b604", "reply": "always"}}
+
+
+data: {"id": "evt_111111111509d4e5f6a7b8c904", "created": 1795301836400, "type": "session.tool.success", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "assistantMessageID": "msg_111111111502e5f6a7b8c9d004", "id": "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV", "content": [{"type": "text", "text": "(no output)"}], "metadata": {"status": "completed", "truncated": false, "exit": 0}}}
+
+
+data: {"id": "evt_11111111150ad4e5f6a7b8c904", "created": 1795301836600, "type": "session.step.ended", "data": {"sessionID": "ses_111111111500c3f81a6e97b201", "assistantMessageID": "msg_111111111502e5f6a7b8c9d004", "tokens": {"input": 9073, "output": 56, "reasoning": 0, "cache": {"read": 0, "write": 0}}}}
+
+
+data: {"id": "evt_11111111150bd4e5f6a7b8c904", "created": 1795301836800, "type": "session.execution.succeeded", "data": {"sessionID": "ses_111111111500c3f81a6e97b201"}}
+
+
+data: {"id": "evt_11111111150cd4e5f6a7b8c904", "created": 1795301867000, "type": "session.inbox.enqueued", "data": {"inboxID": "msg_111111111503e5f6a7b8c9d004", "sessionID": "ses_111111111500c3f81a6e97b201", "item": {"type": "user", "payload": {"text": "Reply with exactly SEAL_TWO and nothing else."}}}, "location": {"directory": "/Users/user/proj"}}
+
+
+data: {"id": "evt_11111111150dd4e5f6a7b8c904", "created": 1795301867200, "type": "session.execution.started", "data": {"sessionID": "ses_111111111500c3f81a6e97b201"}}
+
+
