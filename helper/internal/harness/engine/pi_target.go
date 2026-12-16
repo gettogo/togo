@@ -105,11 +105,11 @@ func (t *PiTarget) Interrupt(ctx context.Context) (harness.ActionResult, error) 
 }
 
 // Project is a display item only. Nothing here starts a legacy drain.
-func (t *PiTarget) Project(id, text string, queued bool) harness.Item {
+func (t *PiTarget) Project(id, text string, images []string, queued bool) harness.Item {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	it := s.newUserItemLocked(text, nil, queued)
+	it := s.newUserItemLocked(text, harness.ImageRefs(images), queued)
 	it.ID = id
 	if queued && t.Current() {
 		s.publishLocked([]harness.Item{it}, nil)
@@ -154,4 +154,14 @@ func (t *PiTarget) Withdraw(it harness.Item) {
 	u.Queued, u.Withdrawn = false, true
 	it.User = &u
 	s.publishLocked([]harness.Item{it}, nil)
+}
+
+// NoMark tells a legacy caller why the prompt left its queue untouched.
+func (t *PiTarget) NoMark(text string) {
+	s := t.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t.Current() {
+		s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: "Pi's chat record was unavailable. Nothing was sent. " + clipNotice(text)}}}, nil)
+	}
 }

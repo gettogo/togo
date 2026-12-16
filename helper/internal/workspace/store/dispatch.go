@@ -260,7 +260,13 @@ const (
 	// Ambiguous means a write may have happened: a timeout, a partial write
 	// or an error after the target had the input.
 	Ambiguous
+	// TerminalSent and TerminalFailed report only the v1 writer result for
+	// an operation with no agent receipt, such as a slash command.
+	TerminalSent
+	TerminalFailed
 )
+
+const TerminalFeed = "terminal-input"
 
 // RecordDispatch records the outcome of a claim made by this process. A
 // claim left by an earlier process is never put back. If this commit
@@ -275,6 +281,20 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 		if e.State != stateClaimed || e.Incarnation != s.incarnation {
 			return nil
 		}
+		if outcome == TerminalSent || outcome == TerminalFailed {
+			if e.Kind != kindPrompt || e.MarkFeed != TerminalFeed {
+				return invalid("terminal result without a terminal claim")
+			}
+			if outcome == TerminalSent {
+				if _, err := tx.exec(`UPDATE effect SET state='applied',hold='',blocking='',rev=rev+1 WHERE id=?`, e.ID); err != nil {
+					return err
+				}
+				if err := tx.setCommand(e.Command, stateApplied, "sent"); err != nil {
+					return err
+				}
+				return tx.setMessageState(e.Message, "complete", e.Command)
+			}
+		}
 		switch outcome {
 		case Sent:
 			p, err := decodePayload(e.Payload)
@@ -286,12 +306,12 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
-		case NotSent:
+		case NotSent, TerminalFailed:
 			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', payload=json_remove(payload,'$.proof'),
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
 			}
-			if e.Mode == "now" {
+			if e.Mode == "now" || outcome == TerminalFailed {
 				// A "now" send that could not go is not kept for later.
 				return tx.withdrawEffect(e.ID, reasonNotSent)
 			}

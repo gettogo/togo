@@ -36,6 +36,7 @@ type rig struct {
 	db   *store.Store
 	bind *binding
 	opts store.Options
+	log  *sessiongen.Layout
 }
 
 func newRig(t *testing.T, first bool, wrap func(Ledger) Ledger) *rig {
@@ -122,7 +123,7 @@ func newRig(t *testing.T, first bool, wrap func(Ledger) Ledger) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(lane.Handback)
-	x := &rig{r, lane, db, binder, opts}
+	x := &rig{r, lane, db, binder, opts, log}
 	t.Cleanup(func() { x.db.Close() })
 	return x
 }

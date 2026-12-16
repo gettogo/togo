@@ -49,6 +49,22 @@ func TestAFilePutBackFromBeforeAnyKindOfCommitGetsANewEpoch(t *testing.T) {
 		{"claim", func(t *testing.T, e env) { send(t, e.s, "k1", "go") }, func(t *testing.T, e env) {
 			claim(t, e.s, effectOf(t, e.s, "k1"), e.f, "go")
 		}},
+		{"terminal Sent", func(t *testing.T, e env) {
+			send(t, e.s, "k1", "go")
+			must[ClaimResult](t)(e.s.Claim(ctx, ClaimRequest{EffectID: effectOf(t, e.s, "k1"), Mark: Mark{TerminalFeed, "generation", 0}, Correlation: "terminal"}))
+		}, func(t *testing.T, e env) {
+			if err := e.s.RecordDispatch(ctx, effectOf(t, e.s, "k1"), TerminalSent); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"terminal Failed", func(t *testing.T, e env) {
+			send(t, e.s, "k1", "go")
+			must[ClaimResult](t)(e.s.Claim(ctx, ClaimRequest{EffectID: effectOf(t, e.s, "k1"), Mark: Mark{TerminalFeed, "generation", 0}, Correlation: "terminal"}))
+		}, func(t *testing.T, e env) {
+			if err := e.s.RecordDispatch(ctx, effectOf(t, e.s, "k1"), TerminalFailed); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"awaiting agent", func(t *testing.T, e env) {
 			send(t, e.s, "k1", "go")
 			must[ClaimResult](t)(e.s.Claim(ctx, ClaimRequest{EffectID: effectOf(t, e.s, "k1"), Mark: e.f.mark(), Correlation: "go", Proof: "anchor"}))

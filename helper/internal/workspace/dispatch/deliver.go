@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -30,7 +31,7 @@ func (l *Lane) Run(ctx context.Context) error {
 		if !pending {
 			continue
 		}
-		if err := l.Step(ctx); err != nil && !errors.Is(err, harness.ErrBusy) && !errors.Is(err, source.ErrNoEnd) {
+		if err := l.Step(ctx); err != nil && !errors.Is(err, harness.ErrBusy) && !errors.Is(err, source.ErrNoEnd) && !errors.Is(err, ErrUncertain) {
 			return err
 		}
 	}
@@ -49,7 +50,7 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 	if !l.current() {
 		return none, harness.ErrBusy
 	}
-	if l.uncertain.Load() {
+	if l.held(ctx) {
 		return none, ErrUncertain
 	}
 	if !l.writing.TryLock() {
@@ -103,9 +104,19 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available)
 	}
 	correlation := fmt.Sprintf("%x", sha256.Sum256([]byte(w.Text)))
+	terminal := len(p.images) > 0 || !engine.PiText(w.Text)
 	claimed := false
 	claim := func(a source.PiAnchor) error {
-		result, err := l.ledger.Claim(ctx, store.ClaimRequest{EffectID: w.EffectID, Mark: store.Mark{Feed: proofFeed, Identity: a.Identity, Position: a.Size}, Correlation: correlation})
+		proof, err := (reader{PID: process.PID, Started: process.Started, Anchor: a}).encode()
+		if err != nil {
+			return err
+		}
+		mark := store.Mark{Feed: proofFeed, Identity: a.Identity, Position: a.Size}
+		if terminal {
+			proof = ""
+			mark = store.Mark{Feed: store.TerminalFeed, Identity: b.Generation}
+		}
+		result, err := l.ledger.Claim(ctx, store.ClaimRequest{Proof: proof, EffectID: w.EffectID, Mark: mark, Correlation: correlation})
 		if err != nil {
 			l.Handback()
 			return err
@@ -120,8 +131,19 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		claimed = true
 		return nil
 	}
-	out, err := l.target.Write(ctx, process, p.item.ID, w.Text, claim, valid)
+	text := w.Text
+	if terminal {
+		text = p.item.User.Text
+	}
+	out, err := l.target.Write(ctx, process, p.item.ID, text, p.images, claim, valid)
 	if !claimed {
+		if errors.Is(err, source.ErrNoEnd) && l.current() {
+			if ok, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+				return out.Result, cancelErr
+			} else if ok {
+				l.target.NoMark(w.Text)
+			}
+		}
 		return out.Result, err
 	}
 	// A dropped RPC cannot leave a reusable claim after a possible write.
@@ -137,6 +159,12 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	if out.Released {
 		outcome = store.Sent
 	}
+	if terminal && out.Attempted {
+		outcome = store.TerminalFailed
+		if out.Released {
+			outcome = store.TerminalSent
+		}
+	}
 	if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, outcome); saveErr != nil {
 		l.Handback()
 		return out.Result, ErrUncertain
@@ -151,60 +179,18 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		}
 		return out.Result, harness.ErrBusy
 	}
-	defer l.forget(p.item.ID)
-	proven := false
-	defer func() {
-		if !proven {
-			l.uncertain.Store(true)
-			l.target.Uncertain(p.item.ID, w.Text)
+	if terminal {
+		l.forget(p.item.ID)
+		if !out.Released {
+			l.target.Withdraw(p.item)
 		}
-	}()
+		return out.Result, err
+	}
 	if !out.Released {
+		l.unproven(w.CommandID, p.item.ID, w.Text)
 		return out.Result, ErrUncertain
 	}
-	// The pane is released before any wait for Pi's first assistant record.
-	deadline := time.Now().Add(2 * time.Second)
-	for l.current() && finish.Err() == nil {
-		got, readErr := l.target.Intake(finish, process, out.Anchor, w.Text)
-		if readErr == nil {
-			next, ok := l.binding(finish)
-			if !ok || next.Native != "" && next.Native != got.Native {
-				break
-			}
-			if err := l.record(finish, w, out.Anchor, got, correlation); err != nil {
-				if !errors.Is(err, store.ErrStaleReading) {
-					l.Handback()
-				}
-				break
-			}
-			r, err := l.ledger.ReadReceipt(finish, w.CommandID)
-			if err != nil {
-				l.Handback()
-				break
-			}
-			if r.State == "applied" {
-				proven = true
-				l.mu.Lock()
-				l.native = got.Native
-				l.mu.Unlock()
-				return out.Result, nil
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			break
-		}
-		select {
-		case <-finish.Done():
-		case <-time.After(60 * time.Millisecond):
-		}
-	}
-	if l.current() {
-		if err := l.ledger.RecordDispatch(finish, w.EffectID, store.Ambiguous); err != nil {
-			l.Handback()
-		}
-	}
-	return out.Result, ErrUncertain
+	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, work: w, itemID: p.item.ID, correlation: correlation})
 }
 
 func (l *Lane) record(ctx context.Context, w store.Work, a source.PiAnchor, got source.PiIntake, correlation string) error {

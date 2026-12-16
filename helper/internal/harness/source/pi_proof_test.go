@@ -84,3 +84,41 @@ func TestPiIntake(t *testing.T) {
 		})
 	}
 }
+
+func TestLargePiHistory(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "a.jsonl")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "{\"type\":\"session\",\"version\":3,\"id\":\"c\",\"cwd\":%q}\n", dir)
+	// An old oversized record must not enter a line scanner at all.
+	if _, err := fmt.Fprintf(f, "{\"type\":\"custom\",\"id\":\"big\",\"data\":\"%*s\"}\n", MaxFileRead, ""); err != nil {
+		t.Fatal(err)
+	}
+	env := harness.Env{Cwd: dir, SessionID: "s"}
+	var h FileHistory
+	sample := func() End {
+		m, err := h.TranscriptEnd(env, path, harness.FileRead{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Conversation = "c"
+		return m
+	}
+	a, err := AnchorPi(env, path, sample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintln(f, `{"type":"message","id":"new","message":{"role":"user","content":"hello"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Intake(env, path, sample(), "hello"); err != nil || got.ID != "new" {
+		t.Fatal(err, got)
+	}
+}

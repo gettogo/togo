@@ -13,18 +13,15 @@ import (
 	"github.com/gettogo/togo/helper/internal/panelock"
 )
 
-// PiText is the subset for which the visible editor can be checked
-// literally. Slash commands and shell escapes are separate actions.
+// PiText excludes terminal commands. A bracketed paste may contain
+// several lines, be wrapped on screen, or be folded into a paste badge.
 func PiText(text string) bool {
-	return text != "" && utf8.ValidString(text) && strings.TrimSpace(text) == text &&
-		text[0] != '/' && text[0] != '!' && strings.IndexFunc(text, unicode.IsControl) < 0
+	clean := strings.TrimSpace(text)
+	return clean != "" && utf8.ValidString(text) && clean[0] != '/' && clean[0] != '!' &&
+		strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' }) < 0
 }
 
 func (s *sess) piLine(ctx context.Context, want string) bool {
-	return s.piEditor(ctx, want, "")
-}
-
-func (s *sess) piEditor(ctx context.Context, want, insert string) bool {
 	if s.e.cfg.Screen == nil {
 		return false
 	}
@@ -44,10 +41,16 @@ func (s *sess) piEditor(ctx context.Context, want, insert string) bool {
 		row = strings.TrimRight(row, " \r")
 		return utf8.RuneCountInString(row) >= 10 && strings.Trim(row, "─") == ""
 	}
-	// Leave space for Pi's cursor. A wrapped or clipped line does not
-	// give an exact readback, so do not stage it in the first place.
-	width := utf8.RuneCountInString(strings.TrimRight(rows[n-3], " \r"))
-	return rule(rows[n-5]) && rule(rows[n-3]) && len(insert) < width && strings.TrimRight(rows[n-4], " \r") == want
+	if !rule(rows[n-3]) {
+		return false
+	}
+	for i := n - 5; i >= 0; i-- {
+		if rule(rows[i]) {
+			empty := i == n-5 && strings.TrimSpace(rows[i+1]) == ""
+			return empty == (want == "")
+		}
+	}
+	return false
 }
 
 func (t *PiTarget) ready(ctx context.Context, p PiProcess) bool {
@@ -87,9 +90,10 @@ func (t *PiTarget) awaitLine(ctx context.Context, text string) bool {
 
 // Write holds the same pane from the mark through the final key. claim
 // commits before any input, valid rechecks the binding at each write.
-func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, claim func(source.PiAnchor) error, valid func() bool) (out PiWrite, err error) {
+func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, images []string, claim func(source.PiAnchor) error, valid func() bool) (out PiWrite, err error) {
 	s := t.s
-	if !PiText(text) || !t.Current() {
+	terminal := len(images) > 0 || !PiText(text)
+	if !t.Current() {
 		return out, errNotSent
 	}
 	w := typingLock(s.id)
@@ -118,12 +122,14 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, clai
 		}
 		targets.Unlock()
 	}()
-	if !t.ready(ctx, p) || !s.piEditor(ctx, "", text) {
+	if !t.ready(ctx, p) || !s.piLine(ctx, "") {
 		return out, harness.ErrBusy
 	}
-	out.Anchor, err = t.anchor(ctx, p)
-	if err != nil {
-		return out, err
+	if !terminal {
+		out.Anchor, err = t.anchor(ctx, p)
+		if err != nil {
+			return out, err
+		}
 	}
 	if !valid() || !t.ready(ctx, p) {
 		return out, errNotSent
@@ -131,12 +137,13 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, clai
 	if err = claim(out.Anchor); err != nil {
 		return out, err
 	}
-	if !valid() || !t.ready(ctx, p) || !s.piEditor(ctx, "", text) || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
+	if !valid() || !t.ready(ctx, p) || !s.piLine(ctx, "") || !currentTarget(ctx, s.id) || panelock.Stopped(ctx, s.id, 0) {
 		return out, errNotSent
 	}
 	s.mu.Lock()
 	gen := s.convGen
-	s.pendPhoneLocked(id, text, nil)
+	refs := harness.ImageRefs(images)
+	s.pendPhoneLocked(id, text, refs)
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -145,9 +152,16 @@ func (t *PiTarget) Write(ctx context.Context, p PiProcess, id, text string, clai
 			s.settlePhoneLocked(id, false)
 			return
 		}
-		out.Result, _ = s.sentLocked(gen, id, text, nil, nil)
+		out.Result, _ = s.sentLocked(gen, id, text, refs, nil)
 	}()
 	out.Attempted = true
+	if terminal {
+		// Lend just this drained head to the existing typed route. Its
+		// paneSeq borrows our lease and Stop can interrupt it as usual.
+		err = s.e.typePrompt(ctx, s, text, images)
+		out.Released = err == nil
+		return out, err
+	}
 	if err = s.e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
 		return out, err
 	}

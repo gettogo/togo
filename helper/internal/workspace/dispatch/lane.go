@@ -6,13 +6,15 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
-	"github.com/gettogo/togo/helper/internal/harness/source"
+
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -67,7 +69,8 @@ type Lane struct {
 	initial   Binding
 	target    *engine.PiTarget
 	enabled   atomic.Bool
-	uncertain atomic.Bool
+	uncertain string
+	closed    chan struct{}
 	native    string
 	admit     sync.Mutex
 	writing   sync.Mutex
@@ -76,6 +79,7 @@ type Lane struct {
 }
 type projection struct {
 	item    harness.Item
+	images  []string
 	effect  string
 	stopped atomic.Bool
 }
@@ -95,7 +99,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	if err != nil || b.ConversationID != conversation || !b.usable() {
 		return nil, ErrUnavailable
 	}
-	l := &Lane{ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
+	l := &Lane{closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
 	l.target, err = e.BindPi(ctx, b.SessionID, l)
 	if err != nil {
 		return nil, err
@@ -106,6 +110,9 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 		return nil, err
 	}
 	for _, p := range pending {
+		if p.State == "claimed" && p.Reason == store.AwaitingAgent {
+			continue
+		}
 		if p.State != "queued" {
 			l.target.Handback()
 			return nil, harness.ErrBusy
@@ -117,9 +124,19 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 		}
 	}
 	for _, p := range pending {
-		l.target.Reconcile(p.MessageID)
+		if p.State == "queued" {
+			l.target.Reconcile(p.MessageID)
+		}
 	}
 	l.enabled.Store(true)
+	for _, p := range pending {
+		if p.State == "claimed" {
+			if err := l.resume(p); err != nil {
+				l.Handback()
+				return nil, err
+			}
+		}
+	}
 	return l, nil
 }
 
@@ -127,6 +144,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 // retains the pane but its next live check will fail.
 func (l *Lane) Handback() {
 	if l.enabled.Swap(false) {
+		close(l.closed)
 		l.target.Handback()
 	}
 }
@@ -141,6 +159,9 @@ func (l *Lane) binding(ctx context.Context) (Binding, bool) {
 	l.mu.Lock()
 	native := l.native
 	l.mu.Unlock()
+	if b.Native == "" && native != "" && a.Native == "" {
+		b.Native = native
+	}
 	return b, err == nil && b.usable() && b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation && (native == "" || native == b.Native) && l.current()
 }
 
@@ -157,21 +178,25 @@ func (l *Lane) forget(id string) {
 
 // Send preserves harness.send's immediate result and queued item ID.
 func (l *Lane) Send(ctx context.Context, r harness.SendRequest) (harness.SendResult, error) {
-	if r.Session != l.initial.SessionID || len(r.Images) > 0 {
+	if r.Session != l.initial.SessionID || harness.ValidateImagePaths(r.Images) != nil {
 		return harness.SendResult{}, ErrUnavailable
 	}
-	_, result, err := l.Submit(ctx, "phone", rand.Text(), r.Mode, r.Text)
+	_, result, err := l.submit(ctx, "phone", rand.Text(), r.Mode, r.Text, r.Images)
 	return result, err
 }
 
-// Submit admits only inline plain prompts. The caller supplies the
+// Submit accepts inline text. The caller supplies the
 // authenticated principal and original command id on every retry.
 func (l *Lane) Submit(ctx context.Context, principal, id, mode, text string) (workspace.Receipt, harness.SendResult, error) {
+	return l.submit(ctx, principal, id, mode, text, nil)
+}
+
+func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, images []string) (workspace.Receipt, harness.SendResult, error) {
 	var out harness.SendResult
-	if !engine.PiText(text) || (mode != "now" && mode != "queue") {
+	if (strings.TrimSpace(text) == "" && len(images) == 0) || (mode != "now" && mode != "queue") {
 		return workspace.Receipt{}, out, ErrUnavailable
 	}
-	r, p, err := l.accept(ctx, principal, id, mode, text)
+	r, p, err := l.accept(ctx, principal, id, mode, text, images)
 	if err != nil || p == nil {
 		return r, out, err
 	}
@@ -179,14 +204,14 @@ func (l *Lane) Submit(ctx context.Context, principal, id, mode, text string) (wo
 	if mode == "queue" {
 		// The idle head goes immediately. If held or behind another
 		// command, only Run may try it when its turn comes.
-		sent, err := l.deliver(ctx, p)
-		if errors.Is(err, harness.ErrBusy) || errors.Is(err, source.ErrNoEnd) {
+		var sent harness.SendResult
+		sent, err = l.deliver(ctx, p)
+		if errors.Is(err, harness.ErrBusy) {
 			return r, out, nil
 		}
-		if err != nil {
-			return r, out, err
+		if err == nil {
+			out = sent
 		}
-		out = sent
 	} else {
 		out, err = l.deliver(ctx, p)
 		if err != nil && l.current() {
@@ -206,13 +231,24 @@ func (l *Lane) Submit(ctx context.Context, principal, id, mode, text string) (wo
 	return latest, out, err
 }
 
-func (l *Lane) accept(ctx context.Context, principal, id, mode, text string) (workspace.Receipt, *projection, error) {
-	l.admit.Lock()
+func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, images []string) (workspace.Receipt, *projection, error) {
+	if mode == "now" {
+		if !l.admit.TryLock() {
+			return workspace.Receipt{}, nil, harness.ErrBusy
+		}
+	} else {
+		l.admit.Lock()
+	}
 	defer l.admit.Unlock()
 	if !l.current() {
 		return workspace.Receipt{}, nil, ErrUnavailable
 	}
-	in := store.Send{ConversationID: l.initial.ConversationID, Generation: l.initial.Generation, Mode: mode, Content: &store.Content{Text: text}}
+	// Local image paths stay in the legacy projection, not on the wire.
+	body := text
+	if body == "" && len(images) > 0 {
+		body = "Image"
+	}
+	in := store.Send{ConversationID: l.initial.ConversationID, Generation: l.initial.Generation, Mode: mode, Content: &store.Content{Text: body}}
 	// An idempotent replay must not be turned into a second attempt.
 	if _, err := l.ledger.ReadReceipt(ctx, id); err == nil {
 		r, err := l.ledger.Accept(ctx, principal, id, in)
@@ -231,7 +267,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string) (wo
 	l.mu.Lock()
 	n := len(l.items)
 	l.mu.Unlock()
-	if l.uncertain.Load() {
+	if l.held(ctx) {
 		return workspace.Receipt{}, nil, ErrUncertain
 	}
 	if n >= engine.MaxQueued || mode == "now" && (n > 0 || !b.idle()) {
@@ -254,7 +290,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string) (wo
 	}
 	for _, q := range pending {
 		if q.CommandID == id && q.State == "queued" {
-			p := &projection{item: l.target.Project(q.MessageID, text, mode == "queue"), effect: q.EffectID}
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID}
 			l.mu.Lock()
 			l.items[p.item.ID] = p
 			l.mu.Unlock()

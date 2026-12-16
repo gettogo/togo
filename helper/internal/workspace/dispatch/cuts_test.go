@@ -137,7 +137,7 @@ func TestAfterPasteFencesEvenLegacyEnter(t *testing.T) {
 }
 
 func TestNoProofDoesNotResend(t *testing.T) {
-	for _, name := range []string{"two copies", "no record", "another conversation", "other process"} {
+	for _, name := range []string{"two copies", "another conversation", "other process"} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, false, nil)
 			appendTurn := r.Term.OnSubmit
@@ -235,6 +235,10 @@ func TestFirstPromptWithoutFileTieIsUncertain(t *testing.T) {
 	r := newRig(t, true, nil)
 	r.bind.b.LaunchFile = ""
 	got, _, err := r.lane.Submit(t.Context(), "user", "first", "now", "hello")
+	if got.Reason == store.AwaitingAgent {
+		r.waitStatus(t, "first", "uncertain")
+		return
+	}
 	if !errors.Is(err, ErrUncertain) || got.State != "uncertain" || !slices.Equal(r.Term.Submitted(), []string{"hello"}) {
 		t.Fatal(err, got.State, r.Term.Log())
 	}

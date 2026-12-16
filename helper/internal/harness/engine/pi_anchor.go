@@ -113,7 +113,7 @@ func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, t
 			path = p.LaunchFile
 		}
 		if path == "" {
-			return source.PiIntake{}, source.ErrNoEnd
+			return source.PiIntake{}, source.ErrPiPending
 		}
 		if a.FileKey == "" {
 			held, err := v.env.Procs.Holders(ctx, []string{path})
@@ -125,6 +125,9 @@ func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, t
 		if err != nil {
 			return source.PiIntake{}, source.ErrNoEnd
 		}
+		if !end.MissingAt.IsZero() && !a.MissingAt.IsZero() {
+			return source.PiIntake{}, source.ErrPiPending
+		}
 		end.Feed, end.Conversation = "session", v.conv
 		if p.Native != "" {
 			end, err = t.s.e.SourceEnd(ctx, t.s.id)
@@ -134,9 +137,9 @@ func (t *PiTarget) Intake(ctx context.Context, p PiProcess, a source.PiAnchor, t
 		}
 		got, err := a.Intake(v.env, path, end, text)
 		after, check := t.s.piSource()
-		if err != nil || check != nil || !t.Current() || !p.live(ctx, v.env) || after.path != v.path || after.conv != v.conv {
+		if check != nil || !t.Current() || !p.live(ctx, v.env) || after.path != v.path || after.conv != v.conv {
 			return source.PiIntake{}, source.ErrNoEnd
 		}
-		return got, nil
+		return got, err
 	})
 }

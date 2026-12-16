@@ -80,6 +80,17 @@ func TestKillChild(t *testing.T) {
 		s.Recover(ctx)
 		arm()
 		_, opErr = s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello"})
+	case "terminal-sent", "terminal-failed":
+		s.Recover(ctx)
+		if _, err := s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{TerminalFeed, "generation", 0}, Correlation: "terminal"}); err != nil {
+			t.Fatal(err)
+		}
+		arm()
+		outcome := TerminalSent
+		if os.Getenv(envKillOp) == "terminal-failed" {
+			outcome = TerminalFailed
+		}
+		opErr = s.RecordDispatch(ctx, arg, outcome)
 	case "await":
 		s.Recover(ctx)
 		if _, err := s.Claim(ctx, ClaimRequest{EffectID: arg, Mark: Mark{"transcript", "f1", 10}, Correlation: "hello", Proof: "anchor"}); err != nil {
@@ -227,7 +238,7 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 		return dir, ""
 	}
 	send(t, s, "k1", "hello")
-	if op == "claim" || op == "await" || op == "withdraw" {
+	if op == "terminal-sent" || op == "terminal-failed" || op == "claim" || op == "await" || op == "withdraw" {
 		return dir, effectOf(t, s, "k1")
 	}
 	claim(t, s, effectOf(t, s, "k1"), f, "hello")
@@ -240,6 +251,7 @@ func killSetup(t *testing.T, op string) (dir, arg string) {
 }
 
 var killPoints = map[string][]string{
+	"terminal-sent": {"commit", "committed"}, "terminal-failed": {"commit", "committed"},
 	"await":       {"commit", "committed"},
 	"withdraw":    {"commit", "committed"},
 	"recover-now": {"commit", "committed"},
@@ -256,12 +268,25 @@ func TestAKillBetweenAnyTwoStepsLeavesAWholeChangeOrNone(t *testing.T) {
 		t.Skip("starts child processes")
 	}
 	kills := 0
-	for _, op := range []string{"accept", "claim", "await", "proof", "resolve", "withdraw", "recover-now"} {
+	for _, op := range []string{"accept", "claim", "await", "terminal-sent", "terminal-failed", "proof", "resolve", "withdraw", "recover-now"} {
 		for _, point := range killPoints[op] {
 			dir, arg := killSetup(t, op)
 			runChild(t, dir, op, point, arg, 0)
 			kills++
 			s := must[*Store](t)(Open(ctx, childOptions(dir)))
+			if op == "terminal-sent" || op == "terminal-failed" {
+				recovered(t, s)
+				want := "uncertain"
+				if point == "committed" {
+					want = map[string]string{"terminal-sent": "applied", "terminal-failed": "withdrawn"}[op]
+				}
+				if got := effectState(t, s, "k1"); got != want {
+					t.Fatal(op, point, got, want)
+				}
+				consistent(t, s)
+				s.Close()
+				continue
+			}
 			if op == "await" {
 				recovered(t, s)
 				r := must[Receipt](t)(s.ReadReceipt(ctx, "k1"))

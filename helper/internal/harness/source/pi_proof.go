@@ -1,138 +1,195 @@
 package source
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 )
 
-// PiAnchor is private to one attempt. Keep the digest of the entire
-// prefix, not just the offset: a rewrite may leave the same tail.
+// ErrPiPending means the agent has not yet written the end of this turn.
+// Elapsed time alone never establishes a failed delivery.
+var ErrPiPending = errors.New("waiting for Pi's record")
+
+// PiAnchor travels with the durable claim. It contains no local path.
 type PiAnchor struct {
 	End
-	prefix [32]byte
-	info   os.FileInfo
+	Prefix [32]byte
 }
 
-// AnchorPi seals an existing mark. An absent file instead needs a
-// verified birth and a separate tie to the launching process.
 func AnchorPi(env harness.Env, path string, end End) (PiAnchor, error) {
 	a := PiAnchor{End: end}
 	if !end.MissingAt.IsZero() {
 		return a, nil
 	}
-	data, info, err := piSnapshot(env, path, end)
+	f, st, err := openPi(env, path, end)
 	if err != nil {
 		return PiAnchor{}, err
 	}
-	a.prefix, a.info = sha256.Sum256(data), info
+	defer f.Close()
+	sum, err := prefixHash(f, end.Size)
+	if err != nil || !unchanged(f.Name(), st) {
+		return PiAnchor{}, ErrNoEnd
+	}
+	a.Prefix = sum
 	return a, nil
 }
 
-// A full scan also detects old entry ids replayed after the mark. Refuse
-// proof beyond the source budget rather than treating a suffix as history.
-func piSnapshot(env harness.Env, path string, end End) ([]byte, os.FileInfo, error) {
+func prefixHash(f *os.File, n int64) ([32]byte, error) {
+	h := sha256.New()
+	_, err := io.CopyN(h, io.NewSectionReader(f, 0, n), n)
+	return [32]byte(h.Sum(nil)), err
+}
+
+func openPi(env harness.Env, path string, end End) (*os.File, os.FileInfo, error) {
 	p, err := Confine(path, env)
-	if err != nil || end.FileKey != fileKey(env, p) || end.Size > MaxFileRead || end.Size <= 0 {
+	if err != nil || end.FileKey != fileKey(env, p) || end.Size <= 0 {
 		return nil, nil, ErrNoEnd
 	}
 	f, err := openRegular(p)
 	if err != nil {
 		return nil, nil, ErrNoEnd
 	}
-	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || st.Size() != end.Size || !fileBirth(f, st).Equal(end.Born) {
+	if err != nil || st.Size() < end.Size || !fileBirth(f, st).Equal(end.Born) {
+		f.Close()
 		return nil, nil, ErrNoEnd
 	}
-	b := make([]byte, end.Size)
-	if _, err := f.ReadAt(b, 0); err != nil {
-		return nil, nil, ErrNoEnd
-	}
-	now, err := os.Stat(p)
-	if err != nil || !os.SameFile(now, st) || now.Size() != st.Size() || !now.ModTime().Equal(st.ModTime()) {
-		return nil, nil, ErrNoEnd
-	}
-	return b, st, nil
+	return f, st, nil
 }
 
-// PiIntake names the single new user entry and its physical end.
 type PiIntake struct {
 	ID, Native string
 	Position   int64
 }
 
-// Intake requires the caller to have rechecked the live process, feed
-// and generation. For a process-only mark the caller must also have
-// observed that exact process holding the new file.
 func (a PiAnchor) Intake(env harness.Env, path string, end End, text string) (PiIntake, error) {
-	if end.Feed != a.Feed || end.Size != end.Position || end.Size <= a.Size || text == "" {
+	if end.Feed != a.Feed || end.Size < a.Size || a.Size < 0 || text == "" {
 		return PiIntake{}, ErrNoEnd
 	}
-	b, st, err := piSnapshot(env, path, end)
+	if a.MissingAt.IsZero() {
+		if end.Identity != a.Identity || end.Conversation != a.Conversation || end.FileKey != a.FileKey {
+			return PiIntake{}, ErrNoEnd
+		}
+	} else if !end.Born.After(a.MissingAt) || (a.FileKey != "" && end.FileKey != a.FileKey) {
+		return PiIntake{}, ErrNoEnd
+	}
+	if end.Size == a.Size || end.Size != end.Position {
+		return PiIntake{}, ErrPiPending
+	}
+	f, st, err := openPi(env, path, end)
 	if err != nil {
 		return PiIntake{}, err
 	}
-	if a.info != nil {
-		if end.Identity != a.Identity || end.Conversation != a.Conversation || !os.SameFile(a.info, st) || sha256.Sum256(b[:a.Size]) != a.prefix {
-			return PiIntake{}, ErrNoEnd
-		}
-	} else if a.MissingAt.IsZero() || !end.Born.After(a.MissingAt) || (a.FileKey != "" && end.FileKey != a.FileKey) {
+	defer f.Close()
+	// Scan only the header and new records. Even a very long history costs
+	// one streaming digest, with no allocation proportional to its length.
+	header := bufio.NewReaderSize(f, 64<<10)
+	line, err := header.ReadSlice('\n')
+	var h struct {
+		Type, ID, Cwd string
+		Version       int
+	}
+	if err != nil || json.Unmarshal(line, &h) != nil || h.Type != "session" || h.ID == "" || h.Version != 3 || h.Cwd != env.Cwd || end.Conversation != "" && end.Conversation != h.ID {
 		return PiIntake{}, ErrNoEnd
 	}
-	return piIntake(b, a.Size, end.Conversation, env.Cwd, text)
-}
-
-func piIntake(b []byte, cut int64, native, cwd, text string) (PiIntake, error) {
-	var found PiIntake
-	seen := make(map[string]bool)
-	if !utf8.Valid(b) {
+	at := max(int64(len(line)), a.Size)
+	if at > end.Size {
 		return PiIntake{}, ErrNoEnd
 	}
-	for start := int64(0); len(b) > 0; {
-		line, rest, ok := bytes.Cut(b, []byte{'\n'})
-		if !ok {
-			return PiIntake{}, ErrNoEnd
+	scan := bufio.NewScanner(io.NewSectionReader(f, at, end.Size-at))
+	scan.Buffer(nil, MaxFileRead)
+	found := PiIntake{Native: h.ID}
+	partial := a.Position < a.Size
+	for scan.Scan() {
+		raw := scan.Bytes()
+		at += int64(len(raw) + 1)
+		if partial {
+			partial = false
+			continue
 		}
-		pos := start + int64(len(line)) + 1
 		var e struct {
-			Type, ID, Cwd string
-			Version       int
-			Message       struct {
-				Role    string
-				Content json.RawMessage
+			Type, ID string
+			Message  struct {
+				Role       string
+				Content    json.RawMessage
+				StopReason string
 			}
 		}
-		if json.Unmarshal(line, &e) != nil || e.Type == "" || e.ID == "" || seen[e.ID] {
+		if !utf8.Valid(raw) || json.Unmarshal(raw, &e) != nil || e.Type == "" || e.ID == "" || e.Type == "session" {
 			return PiIntake{}, ErrNoEnd
 		}
-		seen[e.ID] = true
-		switch {
-		case start == 0:
-			if e.Type != "session" || e.Version != 3 || e.Cwd != cwd || (native != "" && e.ID != native) {
-				return PiIntake{}, ErrNoEnd
-			}
-			found.Native = e.ID
-		case e.Type == "session" || e.Type == "message" && e.Message.Role == "":
+		if e.Type != "message" {
+			continue
+		}
+		switch e.Message.Role {
+		case "":
 			return PiIntake{}, ErrNoEnd
-		case start >= cut && e.Type == "message" && e.Message.Role == "user":
+		case "user":
 			if found.ID != "" || !exactPiText(e.Message.Content, text) {
 				return PiIntake{}, ErrNoEnd
 			}
-			found.ID, found.Position = e.ID, pos
+			found.ID, found.Position = e.ID, at
+		case "assistant":
+			if found.ID == "" && e.Message.StopReason != "" && e.Message.StopReason != "toolUse" {
+				return PiIntake{}, ErrNoEnd
+			}
 		}
-		start, b = pos, rest
+	}
+	if scan.Err() != nil || at != end.Size {
+		return PiIntake{}, ErrNoEnd
+	}
+	if a.Size > 0 {
+		sum, err := prefixHash(f, a.Size)
+		if err != nil || sum != a.Prefix {
+			return PiIntake{}, ErrNoEnd
+		}
+		if found.ID != "" && oldPiID(f, a.Size, found.ID) {
+			return PiIntake{}, ErrNoEnd
+		}
+	}
+	now, err := os.Stat(f.Name())
+	if err != nil || !os.SameFile(st, now) {
+		return PiIntake{}, ErrNoEnd
+	}
+	if st.Size() != end.Size || now.Size() != end.Size || !now.ModTime().Equal(st.ModTime()) {
+		return PiIntake{}, ErrPiPending
 	}
 	if found.ID == "" {
-		return PiIntake{}, ErrNoEnd
+		return PiIntake{}, ErrPiPending
 	}
 	return found, nil
 }
 
+// Pi writes compact JSON. Check for the old native id in the prefix
+// without decoding history, including across buffer boundaries.
+func oldPiID(f *os.File, n int64, id string) bool {
+	if len(id) > 128 {
+		return true
+	}
+	encoded, _ := json.Marshal(id)
+	needle := append([]byte(`"id":`), encoded...)
+	buf := make([]byte, 65536)
+	r := io.NewSectionReader(f, 0, n)
+	keep := 0
+	for {
+		count, err := r.Read(buf[keep:])
+		total := count + keep
+		if bytes.Contains(buf[:total], needle) {
+			return true
+		}
+		if err != nil {
+			return err != io.EOF
+		}
+		keep = copy(buf, buf[max(0, total-len(needle)+1):total])
+	}
+}
 func exactPiText(raw json.RawMessage, text string) bool {
 	var plain string
 	if json.Unmarshal(raw, &plain) == nil {
