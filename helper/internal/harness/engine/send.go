@@ -31,7 +31,7 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	// time; if the agent moves to another conversation meanwhile, the
 	// prompt is not sent to it.
 	s.mu.Lock()
-	gen := s.convGen
+	gen, epoch := s.convGen, e.log.Epoch(s.id)
 	s.mu.Unlock()
 	if act, ok := s.ad.Actions[actionCommand]; ok && len(req.Images) == 0 {
 		// A command of the terminal's own is not the API's: it is typed below.
@@ -53,10 +53,6 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 			s.mu.Unlock()
 		}
 	}
-	api, viaAPI := e.sendAction(s)
-	if !viaAPI && e.cfg.Typist == nil {
-		return harness.SendResult{}, &harness.FallbackError{Reason: "source", Detail: "no typist"}
-	}
 	// Sending takes the session's typing lock, so a prompt never lands
 	// between the key presses of a mode cycle or a typed command; while
 	// prompts are queued a new one goes behind them. The rule is the same
@@ -66,8 +62,18 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 	l := typingLock(s.id)
 	l.Lock()
 	defer l.Unlock()
+	if s.ctx.Err() != nil {
+		ctx, s, gen, err = e.resumeSend(ctx, s, gen, epoch)
+		if err != nil {
+			return harness.SendResult{}, err
+		}
+	}
 	if !currentTarget(ctx, s.id) {
 		return harness.SendResult{}, errNotSent
+	}
+	api, viaAPI := e.sendAction(s)
+	if !viaAPI && e.cfg.Typist == nil {
+		return harness.SendResult{}, &harness.FallbackError{Reason: "source", Detail: "no typist"}
 	}
 	blocked := e.asking(ctx, s, viaAPI)
 	s.mu.Lock()
@@ -295,67 +301,6 @@ func slashCommand(text string) (name, args string, ok bool) {
 	}
 	return name, strings.TrimSpace(args), true
 }
-
-// typePrompt pastes a prompt and its image paths in the order the
-// adapter's images.insert asks for, pressing Enter once at the end.
-func (e *Engine) typePrompt(ctx context.Context, s *sess, text string, images []string) error {
-	// A prompt is real input: from here the pane changing is the agent
-	// working, whatever keys a list had a moment ago.
-	e.menuKeyAt.Delete(s.id)
-	insert := harness.InsertTogether
-	if im := s.ad.Images; im != nil {
-		insert = im.Insert
-	}
-	if err := e.heldNatively(s); err != nil {
-		return err
-	}
-	e.awaitReady(ctx, s)
-	ctx, release, err := e.paneSeq(ctx, s)
-	if err != nil {
-		return err
-	}
-	defer release()
-	if !currentTarget(ctx, s.id) {
-		return errNotSent
-	}
-	if err := e.screenClear(ctx, s); err != nil {
-		return err
-	}
-	if err := e.clearInput(ctx, s); err != nil {
-		return err
-	}
-	steps := harness.Insertions(text, images, insert)
-	for i, step := range steps {
-		if i > 0 {
-			// Let the input take one path before the next arrives.
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(insertGap):
-			}
-		}
-		if !currentTarget(ctx, s.id) {
-			return errNotSent
-		}
-		if step.Submit && s.ad.Input != nil && s.ad.Input.Suggestion && e.cfg.Screen != nil {
-			// Enter only once the line shows the prompt, not the suggestion.
-			if err := e.typeOverSuggestion(ctx, s, step.Text); err != nil {
-				return err
-			}
-		} else if err := e.cfg.Typist.Type(ctx, s.id, step.Text, step.Submit, false); err != nil {
-			return err
-		}
-		if step.Submit {
-			if err := e.confirmSubmit(ctx, s, step.Text); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// insertGap is the pause between two pastes of one prompt.
-var insertGap = 150 * time.Millisecond
 
 // publishSentLocked publishes a sent prompt as id. Its note stays, so the
 // agent's own record of it takes this item's place.

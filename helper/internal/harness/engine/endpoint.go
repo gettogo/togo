@@ -227,7 +227,11 @@ func (e *Engine) restart(id string) {
 	e.mu.Lock()
 	s, ok := e.sessions[id]
 	delete(e.sessions, id)
-	retireTarget(id)
+	// A new endpoint ends the old adapter's writes, but the physical
+	// session and its owner are unchanged.
+	if ok {
+		s.cancel()
+	}
 	e.mu.Unlock()
 	if !ok {
 		return

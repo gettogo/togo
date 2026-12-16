@@ -100,8 +100,9 @@ func (w *targetWriter) Unlock() {
 type dispatchKey struct{}
 
 type dispatchToken struct {
-	id    string
-	token uint64
+	id       string
+	token    uint64
+	endpoint context.Context
 }
 
 // Select while the session is still installed. A caller holding a stale
@@ -116,7 +117,7 @@ func (e *Engine) selectTarget(ctx context.Context, s *sess) (context.Context, bo
 	targets.Lock()
 	token := targetLocked(id).token
 	targets.Unlock()
-	return context.WithValue(ctx, dispatchKey{}, dispatchToken{id, token}), true
+	return context.WithValue(ctx, dispatchKey{}, dispatchToken{id, token, s.ctx}), true
 }
 
 func currentTarget(ctx context.Context, id string) bool {
@@ -124,8 +125,39 @@ func currentTarget(ctx context.Context, id string) bool {
 	if !ok {
 		return true // Non-prompt typing, e.g. a mode change.
 	}
+	return selected.endpoint.Err() == nil && selected.owns(id)
+}
+
+func (selected dispatchToken) owns(id string) bool {
 	targets.Lock()
 	defer targets.Unlock()
 	d := targets.byID[id]
 	return d != nil && selected.id == id && selected.token == d.token
+}
+
+// A mode change can replace the adapter while a prompt waits for the
+// writer. Only before the first write, resume on the new endpoint if
+// both the owner and the chat survived. Never renew an old owner's token.
+func (e *Engine) resumeSend(ctx context.Context, old *sess, gen uint64, epoch string) (context.Context, *sess, uint64, error) {
+	selected := ctx.Value(dispatchKey{}).(dispatchToken)
+	if !selected.owns(old.id) {
+		return ctx, nil, 0, errNotSent
+	}
+	old.mu.Lock()
+	conv, moved := old.conv, old.convGen != gen
+	old.mu.Unlock()
+	if moved {
+		return ctx, nil, 0, errNotSent
+	}
+	next, err := e.served(ctx, old.id)
+	if err != nil {
+		return ctx, nil, 0, err
+	}
+	next.mu.Lock()
+	defer next.mu.Unlock()
+	if next.ad.Adapter.Adapter != old.ad.Adapter.Adapter || next.convGen != 0 || (conv != "" && next.conv != conv) || e.log.Epoch(old.id) != epoch {
+		return ctx, nil, 0, errNotSent
+	}
+	selected.endpoint = next.ctx
+	return context.WithValue(ctx, dispatchKey{}, selected), next, next.convGen, nil
 }

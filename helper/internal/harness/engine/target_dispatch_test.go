@@ -104,38 +104,124 @@ func TestInterruptBypassesTheWriterAndPaneTogether(t *testing.T) {
 	}
 }
 
-func TestEndpointRestartRetiresASelectedPrompt(t *testing.T) {
-	t.Parallel()
-	const id = "s_retirer004"
-	p := &seqPane{}
-	e := statusEngine(t, id, p, &atomic.Value{})
-	s, err := e.served(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
+func TestWaitingSendAfterRelaunch(t *testing.T) {
+	for _, tc := range []struct {
+		name, id string
+		want     error
+	}{
+		{"same conversation", "s_retirer004", nil},
+		{"new conversation", "s_retirer005", errNotSent},
+		{"new owner", "s_retirer006", errNotSent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &seqPane{}
+			id := tc.id
+			e := statusEngine(t, id, p, &atomic.Value{})
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			old, err := e.served(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock := LockTyping(id)
+			done := make(chan error, 1)
+			go func() {
+				_, err := e.Send(ctx, harness.SendRequest{Session: id, Text: "after the switch", Mode: harness.SendNow})
+				done <- err
+			}()
+			for {
+				targets.Lock()
+				waiting := targets.byID[id].users == 2
+				targets.Unlock()
+				if waiting {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					unlock()
+					t.Fatal("prompt never waited for the writer")
+				case <-time.After(time.Millisecond):
+				}
+			}
+			if tc.name == "new owner" {
+				e.Unload(id)
+			} else {
+				e.restart(id)
+			}
+			next, err := e.served(ctx, id)
+			if err != nil {
+				unlock()
+				t.Fatal(err)
+			}
+			if tc.name == "new conversation" {
+				next.mu.Lock()
+				next.startOverLocked("")
+				next.mu.Unlock()
+			}
+			unlock()
+			if err := <-done; err != tc.want {
+				t.Errorf("send = %v, want %v", err, tc.want)
+			}
+			_, typed := p.snapshot()
+			if tc.want == nil {
+				if len(typed) != 1 || typed[0] != "after the switch" {
+					t.Errorf("typed %q", typed)
+				}
+				old.mu.Lock()
+				defer old.mu.Unlock()
+				if len(old.phone) != 0 {
+					t.Error("retired endpoint recorded the send")
+				}
+			} else if len(typed) > 0 {
+				t.Errorf("sent to another target: %q", typed)
+			}
+		})
 	}
-	old, live := e.selectTarget(context.Background(), s)
-	if !live {
-		t.Fatal("no owner before restart")
+}
+
+type relaunchPane struct {
+	seqPane
+	onType func(int) error
+}
+
+func (p *relaunchPane) Type(ctx context.Context, id, text string, submit, paste bool) error {
+	_, typed := p.snapshot()
+	if err := p.onType(len(typed)); err != nil {
+		return err
 	}
-	e.restart(id)
-	if _, ok := e.selectTarget(context.Background(), s); ok {
-		t.Fatal("retired session selected again")
-	}
-	replacement, err := e.served(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, live := e.selectTarget(context.Background(), replacement)
-	if !live {
-		t.Fatal("no owner after restart")
-	}
-	if currentTarget(old, id) || !currentTarget(next, id) {
-		t.Fatal("replacement endpoint inherited an old selection")
-	}
-	if err := e.typePrompt(old, s, "old", nil); err == nil {
-		t.Error("retired prompt succeeded")
-	}
-	if _, typed := p.snapshot(); len(typed) > 0 {
-		t.Fatalf("retired endpoint wrote %q", typed)
+	return p.seqPane.Type(ctx, id, text, submit, paste)
+}
+
+func TestRelaunchDuringImagePrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name, id string
+		at       int
+	}{
+		{"between pastes", "s_retirer007", 0},
+		{"inside typist", "s_retirer008", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			id := tc.id
+			p := &relaunchPane{}
+			e := statusEngine(t, id, p, &atomic.Value{})
+			p.onType = func(n int) error {
+				if n == tc.at {
+					e.restart(id)
+					if n > 0 {
+						return errNotSent
+					}
+				}
+				return nil
+			}
+			_, err := e.Send(context.Background(), harness.SendRequest{Session: id, Text: "describe", Images: []string{"/tmp/cat.png"}, Mode: harness.SendNow})
+			if err != errMoved {
+				t.Errorf("after the first paste got %v, want %v", err, errMoved)
+			}
+			if _, typed := p.snapshot(); len(typed) != 1 || typed[0] != "/tmp/cat.png " {
+				t.Errorf("typed %q", typed)
+			}
+		})
 	}
 }
