@@ -23,6 +23,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/state"
 	"github.com/gettogo/togo/helper/internal/wire"
 	wsrpc "github.com/gettogo/togo/helper/internal/workspace/rpc"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 func init() {
@@ -92,6 +93,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		built     *daemon.Components
 		finish    func(hurry <-chan struct{})
 		finishing atomic.Bool
+		terminals *terminal.Terminal
 	)
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -113,6 +115,12 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 				return nil, err
 			}
 			d.SetPending(c.PendingApprovals)
+			// Watching starts before any session is served, so the store
+			// gets every session's chat from its start.
+			var term *terminal.Terminal
+			if workspaceOn() {
+				term = c.WatchTerminals()
+			}
 			stop := c.Start(ctx)
 			mu.Lock()
 			built, finish = c, stop
@@ -120,8 +128,13 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			if workspaceOn() {
 				if st, err := openWorkspace(ctx, home); err != nil {
 					logger.Printf("daemon: workspace unavailable: %s", workspaceProblem(err))
+					c.StopWatchingTerminals(term)
 				} else {
 					workspace.Attach(st)
+					term.Attach(st)
+					mu.Lock()
+					terminals = term
+					mu.Unlock()
 				}
 			}
 			return workspace.Wrap(c.Handler()), nil
@@ -142,8 +155,14 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Finish: func() {
 			finishing.Store(true)
 			mu.Lock()
-			f := finish
+			f, term, c := finish, terminals, built
 			mu.Unlock()
+			// The watcher stops first: what stopping the services closes is
+			// not the agents' word. What it has not written yet is read again
+			// from the agents' records by the next daemon.
+			if term != nil {
+				c.StopWatchingTerminals(term)
+			}
 			if f != nil {
 				f(hurry)
 			}

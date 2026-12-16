@@ -1,0 +1,198 @@
+package terminal
+
+import (
+	"context"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
+)
+
+// The requests open in the record follow one state, not single events:
+// what the engine and the approval store say the session waits on now.
+// Every event that could change it marks the session, and the worker
+// reads the state again and brings the record in line before it writes.
+// A missed event then costs nothing, and the binding and the store take
+// their open requests from the same place.
+
+// reconcile brings the open requests of a session's conversations in line
+// with what it waits on now. Only a successful read closes anything: a
+// session the engine cannot tell about keeps its open requests, and the
+// binding says they cannot be answered for now.
+func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) {
+	s.dirty = false
+	if s.removed || (t.opt.Waiting == nil && t.opt.Pending == nil) {
+		return
+	}
+	if !s.recovered {
+		t.mu.Lock()
+		rd, ok := t.st.(reader)
+		t.mu.Unlock()
+		if ok && !t.recoverOpen(ctx, rd, s) {
+			s.dirty = true
+			t.soon(t.opt.Retry)
+			return
+		}
+		s.recovered = true
+	}
+	before := s.inc
+	var w engine.Waiting
+	known := false
+	if t.opt.Waiting != nil {
+		w, known = t.opt.Waiting(s.id)
+	}
+	// The approval store is the truth about approvals, whether or not the
+	// engine serves the session; questions only the engine knows.
+	var pending []wire.Approval
+	read := false
+	if t.opt.Pending != nil {
+		pending, read = t.opt.Pending(s.id)
+	}
+	if !known && !read {
+		s.unknown = true
+		return
+	}
+	s.unknown = !known
+	if !s.ended {
+		// A set read while the agent was replaced belongs to no one.
+		t.reidentify(ctx, s)
+		if before.Known() && s.inc != before {
+			s.dirty = true
+			return
+		}
+	}
+	switch {
+	case known && s.current != "" && (w.Generation != s.gen || ConversationID(host, s.id, w.Conversation) != s.current):
+		// The record has not caught up with the chat this set belongs to:
+		// read again once it has.
+		s.dirty = true
+		return
+	case known && s.current == "" && w.Conversation != "":
+		// Named, and nothing published in this process yet: a request
+		// appears at once all the same, where the batches will go.
+		t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation)
+	case s.current == "":
+		if !known && len(pending) == 0 {
+			return
+		}
+		// A live request appears at once, before the agent names its
+		// conversation or when the engine does not serve the session, in
+		// the session's own conversation.
+		t.moveTo(ctx, host, s, "", false, w.Generation)
+	}
+	c := t.convs[s.current]
+	live, linked := map[string]bool{}, map[string]bool{}
+	for _, id := range w.Linked {
+		linked[id] = true
+	}
+	for _, q := range w.Requests {
+		live[q.ID] = true
+		t.keepOpen(c, s, q)
+	}
+	for _, a := range pending {
+		if live[a.RequestID] || linked[a.RequestID] {
+			continue
+		}
+		a := a
+		live[a.RequestID] = true
+		t.keepOpen(c, s, engine.WaitingRequest{ID: a.RequestID, Approval: &a, Item: harness.Item{ID: "approval-" + a.RequestID,
+			Kind: harness.KindApproval, At: a.CreatedAt, Approval: &harness.ApprovalBody{RequestID: a.RequestID}}})
+	}
+	now := time.Now()
+	for _, other := range t.convs {
+		if other.session != s.id {
+			continue
+		}
+		for id, e := range other.reqs {
+			question := e.open.Action.Kind == "question"
+			if e.closed || (other == c && live[id]) || (question && !known) || (!question && !known && !read) {
+				// Open, or something that cannot be told about now: only a
+				// successful read may close it. The engine knows questions;
+				// approvals the approval store, and the engine through it.
+				delete(other.missing, id)
+				continue
+			}
+			// The item that says how it ended is published just after the
+			// approval store closes it: it gets a moment to arrive, so the
+			// record says answered or expired rather than cancelled.
+			since, seen := other.missing[id]
+			switch {
+			case !seen:
+				other.missing[id] = now
+				s.dirty = true
+				t.soon(t.opt.CloseGrace)
+			case now.Sub(since) >= t.opt.CloseGrace:
+				delete(other.missing, id)
+				other.closeRequest(id, "cancelled")
+			default:
+				s.dirty = true
+				t.soon(t.opt.CloseGrace - now.Sub(since))
+			}
+		}
+	}
+}
+
+// keepOpen makes sure a live request is open in c, on a run that is still
+// going: the store cancels the requests of a run that ended, so a request
+// that outlives its turn goes on a run of its own.
+func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
+	it := q.Item
+	if run := c.runs[it.TurnID]; it.TurnID == "" || (run != nil && !run.u.EndedAt.IsZero()) {
+		it.TurnID = "request:" + q.ID
+	}
+	var r request
+	ok := false
+	switch {
+	case it.Kind == harness.KindQuestion:
+		r, ok = questionRequest(it, c.cwd)
+	case q.Approval != nil:
+		r, ok = approvalRequest(it, *q.Approval, true, nil, c.cwd)
+	}
+	if !ok {
+		return
+	}
+	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
+	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) {
+		return
+	}
+	run := c.setRequest(r, it, t.opt.Logf)
+	m := messageOf(it, it.ID, q.ID)
+	m.RunNative = run
+	c.putMessage(m, t.opt.MaxPending, t.opt.Logf)
+}
+
+func sameRequest(a, b store.RequestUpdate, run string) bool {
+	return a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && len(a.Choices) == len(b.Choices)
+}
+
+// closeRequest closes a request this process knows, with state, and the
+// run made up for it.
+func (c *conv) closeRequest(id, state string) {
+	e := c.reqs[id]
+	if e == nil || e.closed {
+		return
+	}
+	closed := e.open
+	closed.State = state
+	e.updates, e.closed, e.dirty = []store.RequestUpdate{e.open, closed}, true, true
+	if e.alt != "" {
+		other := closed
+		other.RunNative = e.alt
+		e.updates = append(e.updates, other)
+	}
+	if r := c.runs[e.open.RunNative]; r != nil && r.forRequest == id && r.u.EndedAt.IsZero() {
+		r.u.Phase, r.u.EndedAt, r.dirty = "stopped", r.u.StartedAt, true
+	}
+}
+
+// runEnded mirrors the store: the requests of a run that ended can no
+// longer be answered, so the binding does not offer them either.
+func (c *conv) runEnded(native string) {
+	for id, e := range c.reqs {
+		if !e.closed && e.open.RunNative == native {
+			c.closeRequest(id, "cancelled")
+		}
+	}
+}

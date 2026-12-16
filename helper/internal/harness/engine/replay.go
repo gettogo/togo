@@ -64,7 +64,7 @@ func (s *sess) restoreLocked(ctx context.Context, mapper string, rec harness.Rec
 			continue
 		}
 		s.followedLocked()
-		s.publishLocked(items, ops)
+		s.publishMappedLocked(items, ops)
 		s.afterRecordLocked()
 	}
 	s.warnPlanLocked(m)
