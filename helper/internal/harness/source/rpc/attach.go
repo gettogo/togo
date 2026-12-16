@@ -51,11 +51,11 @@ func readLimits(ctx context.Context, c *Conn, push func(Message)) {
 	push(Message{Method: methodLimitsUpdated, Params: res})
 }
 
-// attach runs the feed's call on a fresh connection.
 // errFirstRead is an attempt at the first read that did not finish: the
 // list did not answer, or a thread it named could not be joined yet.
 var errFirstRead = errors.New("rpc: the loaded threads could not be read yet")
 
+// attach runs the feed's call on a fresh connection.
 func (r *Runner) attach(ctx context.Context, c *Conn, b spec.RPC, env harness.Env, tr *threads, push func(Message), read func(), failed func(error)) {
 	p := params(b.Params)
 	if b.Method != MethodResume {
