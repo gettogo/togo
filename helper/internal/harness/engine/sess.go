@@ -51,6 +51,7 @@ type sess struct {
 	// history.go).
 	hydrated string
 	held     *heldRecords
+	histGate historyGate // a read waiting for its stream (history_stream.go)
 	// resume is the conversation the session showed before the helper
 	// (or the agent's endpoint) restarted, kept while the chat does not
 	// yet know its own: a read of its past that failed is tried again on
@@ -196,6 +197,8 @@ type feedRun struct {
 	// route answered with a status other than 200, so waiting for the
 	// agent to listen will not help. Both die with the run.
 	stream, refused bool
+	// opened: its route answered 200 since this run started.
+	opened bool
 }
 
 func newSess(e *Engine, info session.Session) *sess {
@@ -592,6 +595,10 @@ func (s *sess) syncFeedsLocked() {
 			ctx = httpsrc.WithAnswered(ctx, func(status int) {
 				s.mu.Lock()
 				r.refused = status != http.StatusOK
+				r.opened = r.opened || !r.refused
+				if s.feeds[r.name] == r {
+					s.streamAnsweredLocked(r)
+				}
 				s.mu.Unlock()
 			})
 		}
