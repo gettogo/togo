@@ -118,7 +118,8 @@ func TestNowSendToAnAgentAtWorkIsRefusedAtOnce(t *testing.T) {
 
 // A question that opens while a send waits ends the wait; the send does
 // not go once it is answered. The same holds when the question came and
-// went between two looks: the record moved on since the send was admitted.
+// went between two looks: a request began and ended since the send was
+// admitted.
 func TestQuestionDuringTheWaitEndsIt(t *testing.T) {
 	for _, seen := range []string{"while open", "after its answer"} {
 		t.Run(seen, func(t *testing.T) {
@@ -136,7 +137,9 @@ func TestQuestionDuringTheWaitEndsIt(t *testing.T) {
 				}
 			}
 			answered := r.bind.b
-			answered.Read += 3 // the question and its answer were recorded
+			// The question opened and closed: two events, and the record grew.
+			answered.Events += 2
+			answered.Read += 3
 			f.set(answered)
 			l.writing.Unlock()
 			r.waitStatus(t, "behind", "withdrawn")
@@ -162,5 +165,22 @@ func TestNowSendTakenBackDuringTheWaitIsNotTyped(t *testing.T) {
 	time.Sleep(nowPatience / 5)
 	if typed := r.Term.Submitted(); len(typed) != 0 {
 		t.Fatal("typed after it was taken back", typed)
+	}
+}
+
+// The agent's record grows during the wait by entries that are no turn,
+// as a freshly started agent writes its header, model or title: nothing
+// happened the person did not see, and the send goes once.
+func TestRecordThatGrowsWithoutATurnDoesNotEndTheWait(t *testing.T) {
+	r, f, s, l := waitRig(t)
+	l.writing.Lock()
+	sendNow(t, s, "first", "first")
+	grown := r.bind.b
+	grown.Read += 4
+	f.set(grown)
+	time.AfterFunc(300*time.Millisecond, l.writing.Unlock)
+	r.waitStatus(t, "first", "applied")
+	if got := r.Term.Submitted(); !slices.Equal(got, []string{"first"}) {
+		t.Fatal("typed", got)
 	}
 }

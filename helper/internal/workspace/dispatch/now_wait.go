@@ -22,26 +22,28 @@ var (
 	// errAtWork is a settled no: a complete look shows a turn running or
 	// a question open. The send is refused at once, never held for later.
 	errAtWork = fmt.Errorf("%w: the agent is at work or asking", harness.ErrBusy)
-	// errMoved: the agent's record grew while the send waited, so it
-	// would land after something the person did not see when sending.
-	errMoved = fmt.Errorf("%w: the agent wrote while the send waited", harness.ErrBusy)
+	// errMoved: a run or request began or ended while the send waited, so
+	// it would land after something the person did not see when sending.
+	errMoved = fmt.Errorf("%w: a turn or a question came and went while the send waited", harness.ErrBusy)
 )
 
 func atWork(b Binding) bool {
 	return b.Complete && (b.ActiveRun != "" || len(b.OpenRequests) > 0)
 }
 
-// moved says a complete look finds the agent's record grown since the
-// complete look the send was admitted on.
+// moved says a run or request began or ended since the complete look the
+// send was admitted on: something happened the person did not see when
+// sending. Entries that are no turn, such as a header or a title, do not
+// count.
 func moved(seen *Binding, b Binding) bool {
-	return seen != nil && seen.Complete && b.Complete && b.Source == seen.Source && b.Read != seen.Read
+	return seen != nil && seen.Complete && b.Complete && b.Events != seen.Events
 }
 
 // retryNow tries a "now" send again while it is still this lane's, not
 // taken back, and refused only for a moment, until nowPatience has
 // passed. A claim makes a send final either way: it was typed, or the
 // store already took it back. A complete look at the agent at work, or
-// one whose record moved on since the send was admitted, ends the
+// a turn or a question that came and went since the send was admitted, ends the
 // wait. What is left is withdrawn by the caller as not sent, which is then true.
 func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResult, err error) (harness.SendResult, error) {
 	deadline := time.Now().Add(nowPatience)
