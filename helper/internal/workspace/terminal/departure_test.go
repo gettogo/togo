@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,7 +56,10 @@ func TestARefusedDepartureIsWrittenAlone(t *testing.T) {
 		}
 	}
 	n := 0
-	for _, line := range r.logs {
+	r.mu.Lock()
+	logs := slices.Clone(r.logs)
+	r.mu.Unlock()
+	for _, line := range logs {
 		if strings.Contains(line, "refused a reading") {
 			n++
 		}
