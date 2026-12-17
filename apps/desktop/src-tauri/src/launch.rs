@@ -109,10 +109,10 @@ pub fn home_from(
     }
 }
 
-/// Returns the home with symbolic links resolved, such as /tmp on macOS:
-/// the library's cache refuses a path through a link. The socket length
-/// is counted on that same path, the one the library connects to. A
-/// folder that is not there yet is accepted: the library waits for it.
+/// Returns the home as given; the library resolves links itself. The
+/// socket length is counted on the resolved path, as the library counts
+/// it, so a link to a long folder gets the plain message here. A folder
+/// that is not there yet is accepted: the library waits for it.
 pub fn check(home: &Path, user_home: Option<&Path>) -> Result<PathBuf, Problem> {
     if !home.is_absolute()
         || home
@@ -132,7 +132,7 @@ pub fn check(home: &Path, user_home: Option<&Path>) -> Result<PathBuf, Problem> 
     if path.join(SOCKET).as_os_str().as_bytes().len() > SOCKET_MAX {
         return Err(Problem::TooLong);
     }
-    Ok(path)
+    Ok(home.to_owned())
 }
 
 fn existing(

@@ -85,9 +85,8 @@ fn main_home_is_refused() {
 fn folder_must_be_private_and_a_folder() {
     let dir = scratch("private");
     let home = dir.join("home");
-    let real = dir.canonicalize().unwrap().join("home");
     // Not there yet: the library waits for it.
-    assert_eq!(check(&home, None), Ok(real.clone()));
+    assert_eq!(check(&home, None), Ok(home.clone()));
     fs::write(&home, b"").unwrap();
     assert_eq!(check(&home, None), Err(Problem::NotFolder));
     fs::remove_file(&home).unwrap();
@@ -95,7 +94,7 @@ fn folder_must_be_private_and_a_folder() {
     fs::set_permissions(&home, fs::Permissions::from_mode(0o777)).unwrap();
     assert_eq!(check(&home, None), Err(Problem::NotPrivate));
     fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(check(&home, None), Ok(real.clone()));
+    assert_eq!(check(&home, None), Ok(home.clone()));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -116,15 +115,20 @@ fn installation_id_is_made_once() {
 }
 
 #[test]
-fn links_are_resolved_and_counted() {
+fn a_link_is_kept_and_its_target_counted() {
     let dir = scratch("links");
     let real = dir.join("real");
     fs::create_dir(&real).unwrap();
     fs::set_permissions(&real, fs::Permissions::from_mode(0o700)).unwrap();
     let link = dir.join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    let resolved = check(&link, None).unwrap();
-    assert_eq!(resolved, real.canonicalize().unwrap());
-    assert!(fs::symlink_metadata(&resolved).unwrap().is_dir());
+    assert_eq!(check(&link, None), Ok(link.clone()));
+    // A short link to a folder whose socket path is too long.
+    let long = dir.join("a".repeat(90));
+    fs::create_dir(&long).unwrap();
+    fs::set_permissions(&long, fs::Permissions::from_mode(0o700)).unwrap();
+    let short = dir.join("s");
+    std::os::unix::fs::symlink(&long, &short).unwrap();
+    assert_eq!(check(&short, None), Err(Problem::TooLong));
     fs::remove_dir_all(dir).unwrap();
 }
