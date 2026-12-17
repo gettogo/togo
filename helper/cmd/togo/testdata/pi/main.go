@@ -212,15 +212,20 @@ func main() {
 	var pasteID int
 	waiting := false
 	// A held turn ends either under Escape or when the test touches
-	// .pi-turn; whoever gets there first writes the closing record.
+	// .pi-turn; whoever gets there first writes the closing record. A
+	// turn ended by a key logs that key first, under the same lock, so the
+	// log already holds it when the record shows the turn ended.
 	var turnMu sync.Mutex
-	finishTurn := func(text, reason string) bool {
+	finishTurn := func(text, reason, key string) bool {
 		turnMu.Lock()
 		defer turnMu.Unlock()
 		if !waiting {
 			return false
 		}
 		waiting = false
+		if key != "" {
+			logEvent(key, "")
+		}
 		entry("assistant", text, reason)
 		screen("")
 		return true
@@ -245,8 +250,7 @@ func main() {
 			// Every Escape is logged before anything reads on, so one that
 			// meets no running turn and starts no paste still shows.
 			logEvent("escape", "")
-			if finishTurn("stopped", "aborted") {
-				logEvent("stop", "")
+			if finishTurn("stopped", "aborted", "stop") {
 				continue
 			}
 			start := make([]byte, 5)
@@ -325,7 +329,7 @@ func main() {
 					for {
 						time.Sleep(50 * time.Millisecond)
 						if released(".pi-turn") {
-							finishTurn("ok", "stop")
+							finishTurn("ok", "stop", "")
 							return
 						}
 						turnMu.Lock()

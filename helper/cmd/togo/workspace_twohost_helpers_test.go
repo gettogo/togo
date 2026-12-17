@@ -274,13 +274,14 @@ func receipts(t *testing.T, w *wsClient, ids ...string) map[string]workspace.Rec
 func framesThrough(t *testing.T, w *wsClient, cursor, command string) [][]byte {
 	t.Helper()
 	var out [][]byte
+	end := time.Now().Add(eventsWait)
 	for {
 		var raw []byte
 		if len(w.events) > 0 {
 			raw, w.events = w.events[0], w.events[1:]
 		} else {
 			var err error
-			if raw, err = w.frame(); err != nil {
+			if raw, err = w.frameBy(end); err != nil {
 				t.Fatalf("waiting for %s after %s: %v", command, cursor, err)
 			}
 		}

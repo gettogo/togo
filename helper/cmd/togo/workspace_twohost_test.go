@@ -265,6 +265,13 @@ func TestKillingOneHostMidSendNeverDelaysTheOther(t *testing.T) {
 	if got := keyLog(t, b); got != keysB {
 		t.Errorf("b's agent got keys while a went down and came back:\n%s", got[len(keysB):])
 	}
+	// Over b's whole log, from before a's send: no paste or Enter of
+	// either of a's texts ever reached b's agent.
+	for _, s := range []string{text, "with the old generation"} {
+		if p, e := keys(t, b, "paste", s), keys(t, b, "enter", s); p != 0 || e != 0 {
+			t.Errorf("b's agent got a's %q in %d pastes and %d Enters", s, p, e)
+		}
+	}
 }
 
 // settledReceipt waits until the command's receipt leaves accepted.
@@ -371,30 +378,37 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 	if n := keys(t, b, "stop", ""); n != 1 {
 		t.Errorf("b's own Stop reached its agent %d times, want 1", n)
 	}
-	answer := func(w *wsClient, conv *workspace.Conversation, run *workspace.Run, r *workspace.Request) {
-		cmd := workspace.Command{Op: "answer", CommandID: "an1", ConversationID: conv.ID, Generation: conv.Generation, RunID: run.ID, RequestID: r.ID, RequestRev: r.Rev, ChoiceID: r.Choices[0].ID}
+	// a's own answer picks another choice than b's and the wrong one, so a
+	// swapped or late delivery shows in the label each agent took.
+	if len(req.Choices) < 2 || req.Choices[1].Label == reqB.Choices[0].Label {
+		t.Fatalf("a's question offers no second, different choice: %+v", req.Choices)
+	}
+	answer := func(w *wsClient, conv *workspace.Conversation, run *workspace.Run, r *workspace.Request, choice workspace.Choice) {
+		cmd := workspace.Command{Op: "answer", CommandID: "an1", ConversationID: conv.ID, Generation: conv.Generation, RunID: run.ID, RequestID: r.ID, RequestRev: r.Rev, ChoiceID: choice.ID}
 		if got := commandPi(w, cmd); got.State != "accepted" && got.State != "applied" {
 			t.Fatalf("own answer: %+v", got)
 		}
 		waitPiReceipt(w, "an1", "applied")
 	}
-	answer(cb, ocB, ocRunB, reqB)
+	answer(cb, ocB, ocRunB, reqB, reqB.Choices[0])
 	if got := awaitAnswers(t, b, 1); got[0].Answer != reqB.Choices[0].Label {
 		t.Errorf("b's OpenCode took %+v, want %q", got[0], reqB.Choices[0].Label)
 	}
 	if got := answerFiles(t, a); got != answersA {
 		t.Error("b's own answer reached a's OpenCode")
 	}
-	answer(ca, oc, ocRun, req)
-	awaitAnswers(t, a, 1)
+	answer(ca, oc, ocRun, req, req.Choices[1])
+	if got := awaitAnswers(t, a, 1); got[0].Answer != req.Choices[1].Label {
+		t.Errorf("a's OpenCode took %+v, want %q", got[0], req.Choices[1].Label)
+	}
 	// Late enough for a second delivery of either answer, or for the
 	// wrongly addressed queued prompt to drain behind b's ended turn.
 	time.Sleep(2 * time.Second)
-	if n := len(answersTaken(t, b)); n != 1 {
-		t.Errorf("b's OpenCode took %d answers, want 1", n)
+	if got := answersTaken(t, b); len(got) != 1 || got[0].Answer != reqB.Choices[0].Label {
+		t.Errorf("b's OpenCode took %+v, want only %q", got, reqB.Choices[0].Label)
 	}
-	if n := len(answersTaken(t, a)); n != 1 {
-		t.Errorf("a's OpenCode took %d answers, want 1", n)
+	if got := answersTaken(t, a); len(got) != 1 || got[0].Answer != req.Choices[1].Label {
+		t.Errorf("a's OpenCode took %+v, want only %q", got, req.Choices[1].Label)
 	}
 	for _, h := range []*piHost{a, b} {
 		if p, e := keys(t, h, "paste", text), keys(t, h, "enter", text); p != 0 || e != 0 {
