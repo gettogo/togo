@@ -23,6 +23,18 @@ import TogoTerminal
         #expect(PromptKeys.decision(for: keys[1], card: card) == .option(2))
     }
 
+    @Test func aPressedKeyCannotAnswerAnotherRequestOrAChangedOptionWithTheSameNumber() throws {
+        let shown = card([ApprovalOption(n: 1, label: "Allow once", role: .approve)])
+        let pressed = try #require(PromptKeys.plan(for: shown).first)
+        #expect(PromptKeys.decision(for: pressed, card: shown) == .option(1))
+        var replacement = shown
+        replacement.id = "next"
+        #expect(PromptKeys.decision(for: pressed, card: replacement) == nil)
+        var changed = shown
+        changed.options = [ApprovalOption(n: 1, label: "Deny", role: .deny)]
+        #expect(PromptKeys.decision(for: pressed, card: changed) == nil)
+    }
+
     @Test func textIsWelcomeSoMoreShowsTheWholeRequest() {
         let keys = PromptKeys.plan(for: card([ApprovalOption(n: 1, label: "Yes", role: .approve)], allowText: true))
         #expect(keys.map(\.id) == ["option-1", PromptKeys.moreID])
