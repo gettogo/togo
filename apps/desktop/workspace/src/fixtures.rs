@@ -278,7 +278,7 @@ fn receive_every_workspace_trace_in_wire_order() {
         outcomes::check(number, &trace);
     }
     assert_eq!(counts.reads, 13);
-    assert_eq!(counts.commands, 23);
+    assert_eq!(counts.commands, 24);
     assert_eq!(counts.receipts, 6);
     assert_eq!(counts.patches, 1);
 }
