@@ -25,10 +25,10 @@ func TestFenceOfComparesStartsWithinASession(t *testing.T) {
 		Requests: []RequestUpdate{{RunNative: "one", Native: "q1", Occurrence: "o1", Question: "Go?", ResponseMode: "live",
 			State: "open", Action: actionFor(), Choices: choicesFor(), Session: "s1", Start: 1}},
 	})
-	// Start 2 reads start 1's turn again under its own process: written
-	// with start 1, as the fence names it, beside a turn of its own.
+	// Start 2 reads start 1's turn again under its own process, here
+	// named as its own: it keeps start 1, which held it first.
 	f.read(t, 1, Reading{Conversation: &ConversationUpdate{Generation: "g2"}, Runs: []RunUpdate{
-		{Native: "one", Phase: "stopped", Reason: "exited", StartedAt: time1, EndedAt: time2, Session: "s1", Start: 1},
+		{Native: "one", Phase: "stopped", Reason: "exited", StartedAt: time1, EndedAt: time2, Session: "s1", Start: 2},
 		{Native: "two", Phase: "running", StartedAt: time2, Session: "s1", Start: 2}}})
 
 	runs, reqs, err := s.FenceOf(ctx, "c1", "s1", 2)

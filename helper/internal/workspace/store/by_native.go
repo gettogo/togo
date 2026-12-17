@@ -167,3 +167,36 @@ func (s *Store) FenceOf(ctx context.Context, conversation, session string, start
 	}
 	return runs, requests, nil
 }
+
+// ownerOf is the session and start a run or request recorded now belongs
+// to: the one the update names (an empty session is the conversation's),
+// unless the conversation already holds the same run, or the same ask
+// (id and occurrence), of that session under a lower start. Then it is
+// that start's, read again by a later process: a replay keeps its
+// original owner, also when it arrives in the reading that merges its
+// conversation into the one that held it. table is run or request.
+func (tx *wtx) ownerOf(table, conversation, native, occurrence, session string, start int) (string, int, error) {
+	if session == "" {
+		if err := tx.row(`SELECT session FROM conversation WHERE id = ?`, conversation).Scan(&session); err != nil {
+			return "", 0, err
+		}
+	}
+	same := `x.conversation = ? AND x.native = ? AND x.start < ?
+		AND CASE WHEN x.session <> '' THEN x.session ELSE (SELECT c.session FROM conversation c WHERE c.id = x.conversation) END = ?`
+	args := []any{conversation, native, start, session}
+	if table == "request" {
+		if occurrence == "" {
+			return session, start, nil
+		}
+		same += ` AND x.occurrence = ?`
+		args = append(args, occurrence)
+	}
+	var earlier sql.NullInt64
+	if err := tx.row(`SELECT MIN(x.start) FROM `+table+` x WHERE `+same, args...).Scan(&earlier); err != nil {
+		return "", 0, err
+	}
+	if earlier.Valid {
+		start = int(earlier.Int64)
+	}
+	return session, start, nil
+}
