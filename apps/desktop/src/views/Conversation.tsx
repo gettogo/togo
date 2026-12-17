@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { tailOf } from "./anchor";
 import { Line } from "./Line";
 import type { ConversationHead, LineItem, Question, Selection } from "./props";
-import { useReadingPosition } from "./useReadingPosition";
+import { positionKey, useReadingPosition } from "./useReadingPosition";
 
 export interface ConversationProps {
+  /** The host and epoch shown; a position is remembered within it only. */
+  readonly scope?: string;
   readonly head: ConversationHead;
   readonly items: readonly LineItem[];
   readonly questions: ReadonlyMap<string, Question>;
@@ -26,7 +28,7 @@ export function Conversation(p: ConversationProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const tail = tailOf(p.items);
-  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, p.head.id, tail, p.items, p.refind);
+  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, positionKey(p.scope ?? "", p.head.id), tail, p.items, p.refind);
 
   // Ask for an older page when the reader nears the top; the anchor keeps them in place.
   const top = useRef<HTMLDivElement>(null);

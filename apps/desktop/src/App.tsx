@@ -4,12 +4,20 @@ import { anchorFor, draft as draftOf, jobs, line as lineOf, question, redirect }
 import type { Store } from "./data/store";
 import { toDraft, toGroups, toHead, toItems, toMachine, toQuestion, toRun } from "./views/adapt";
 import type { Layout, Question } from "./views/props";
-import { useFirstJob } from "./views/firstJob";
+import { useFirstJob, useScope } from "./views/firstJob";
 import { Window, type OpenConversation } from "./views/Window";
 
 const params = new URLSearchParams(location.search);
 
+// Another host or epoch starts the window afresh: its first job, its
+// announcements and its reading positions. A reconnect keeps them.
 export function App({ store }: { store: Store }) {
+  const s = useSnapshot(store);
+  const scope = useScope(s.hostId, s.epoch);
+  return <Scoped key={scope} store={store} scope={scope} />;
+}
+
+function Scoped({ store, scope }: { store: Store; scope: string }) {
   const s = useSnapshot(store);
   const projects = useMemo(() => jobs(s), [s]);
   const all = projects.flatMap((p) => p.jobs);
@@ -61,6 +69,7 @@ export function App({ store }: { store: Store }) {
 
   return (
     <Window
+      scope={scope}
       groups={groups}
       machine={machine}
       openId={openId}

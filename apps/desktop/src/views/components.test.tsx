@@ -68,6 +68,19 @@ describe("reading position", () => {
     expect(screen.queryByText("New messages")).toBeNull();
   });
 
+  it("does not carry a remembered position into another host or epoch", () => {
+    const items = ["m1", "m2", "m3", "m4", "m5"].map((i) => msg(i));
+    const at = (scope: string) => (
+      <Conversation scope={scope} head={head} items={items} questions={new Map()} selection={null} facing running={false}
+        onSelect={() => {}} onOlder={() => {}} tools={null} banner={null} dock={null} />
+    );
+    const first = render(at("h\u0000e1"));
+    act(() => { scroller().scrollTop = 0; fireEvent.scroll(scroller()); });
+    first.unmount();
+    render(at("h\u0000e2"));
+    expect(scroller().scrollTop).toBe(200);
+  });
+
   it("follows new text only at the bottom, and otherwise offers New messages", () => {
     const items = ["m1", "m2", "m3", "m4", "m5"].map((i) => msg(i));
     const { rerender } = render(view(items));
