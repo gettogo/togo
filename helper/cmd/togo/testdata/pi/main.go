@@ -182,7 +182,10 @@ func main() {
 		}
 	}
 	// A fresh Pi has no transcript, even a header, until its first turn.
-	if continueLast || explicit == "private-pi" {
+	// --session with a file that exists continues it, as the real Pi does.
+	_, statErr := os.Stat(path)
+	if continueLast || explicit == "private-pi" || explicit != "" && statErr == nil {
+		opened = true
 		from := explicit
 		if from == "" || from == "private-pi" {
 			// The resume by id names this folder's one file; a bare
