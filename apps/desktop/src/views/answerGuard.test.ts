@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AnswerPress, GUARD_MS, QUIET_MS, type KeyInput, type Look, type Rule } from "./answerGuard";
+import { AnswerPress, GUARD_MS, QUIET_MS, RULES, type KeyInput, type Look, type Rule } from "./answerGuard";
 
 const ok: Look = { still: true, evidence: true, onTarget: true };
 const none = { shift: false, alt: false, ctrl: false, meta: false };
@@ -146,4 +146,10 @@ describe("switching one rule off", () => {
     expect(between.pointerUp(1, T + 10, ok).kind).toBe("answer");
   });
 
+  it("names every rule as a tag of a test in the WebKit suite", () => {
+    const specs = import.meta.glob<string>("../../webkit/*.spec.ts", { query: "?raw", import: "default", eager: true });
+    const text = Object.values(specs).join("\n");
+    expect(text.length).toBeGreaterThan(0);
+    for (const r of RULES) expect(text, r).toContain(`"@${r}"`);
+  });
 });

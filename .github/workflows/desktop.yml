@@ -143,3 +143,50 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm build
+
+  # The guard over a question, in a real WebKit against the sample build:
+  # the suite once whole, then once with each rule switched off, where
+  # exactly the tests of that rule must fail.
+  guard:
+    name: Answer guard in WebKit (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install the window dependencies
+        run: |
+          npm install --global --ignore-scripts pnpm@10.33.0
+          pnpm install --frozen-lockfile
+
+      - name: Install WebKit
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            pnpm exec playwright install --with-deps webkit
+          else
+            pnpm exec playwright install webkit
+          fi
+
+      - name: Run the suite whole and once per rule
+        run: pnpm webkit:matrix
+
+      - name: Keep the failures
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: guard-${{ matrix.os }}
+          path: apps/desktop/test-results
+          retention-days: 7
