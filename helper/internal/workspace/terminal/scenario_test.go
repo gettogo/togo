@@ -84,18 +84,18 @@ func TestRenameEndAndRelaunchKeepTheConversation(t *testing.T) {
 	id := ConversationID(host, "s1", piHeader)
 	gen := read(t, r.st).convs[id].Generation
 
-	r.term.SessionChanged(session.Session{ID: "s1", Name: "renamed", Agent: "pi", Cwd: "/Users/user/proj", Status: "running", Managed: true})
+	r.term.SessionChanged(session.Session{ID: "s1", Name: "renamed", Named: true, Agent: "pi", Cwd: "/Users/user/proj", Status: "running", Managed: true})
 	r.flush()
 	if c := read(t, r.st).convs[id]; c.Title != "renamed" || c.Generation != gen {
 		t.Fatalf("after rename %+v", c)
 	}
-	r.term.SessionChanged(session.Session{ID: "s1", Name: "renamed", Agent: "pi", Cwd: "/Users/user/proj", Status: "ended", Managed: true})
+	r.term.SessionChanged(session.Session{ID: "s1", Name: "renamed", Named: true, Agent: "pi", Cwd: "/Users/user/proj", Status: "ended", Managed: true})
 	r.flush()
 	if c := read(t, r.st).convs[id]; c.Availability != "ended" {
 		t.Fatalf("after the end %+v", c)
 	}
 	r.session("s1", "pi", "/Users/user/proj", 20) // the relaunched process
-	r.term.SessionChanged(session.Session{ID: "s1", Name: "renamed", Agent: "pi", Cwd: "/Users/user/proj", Status: "running", Managed: true})
+	r.term.SessionChanged(session.Session{ID: "s1", Name: "renamed", Named: true, Agent: "pi", Cwd: "/Users/user/proj", Status: "running", Managed: true})
 	publish(r.term, piBatches(t, "s1"))
 	r.flush()
 	st := read(t, r.st)

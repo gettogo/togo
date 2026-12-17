@@ -78,6 +78,7 @@ func (s *sess) restoreLocked(ctx context.Context, mapper string, rec harness.Rec
 		}
 		s.followedLocked()
 		s.publishMappedLocked(items, ops)
+		s.titleChangedLocked() // a title read again may be the last record
 		s.afterRecordLocked()
 	}
 	if rec.File != "" {

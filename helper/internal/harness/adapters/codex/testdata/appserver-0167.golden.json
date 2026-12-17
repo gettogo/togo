@@ -711,6 +711,7 @@
   "idle": "true",
   "mode": "on-request",
   "model": "gpt-6.1-sol",
+  "title": "Check example.com response",
   "turn": "01a1bbae-0f5e-7d41-80f5-b3a05ed572ee",
   "working": "false"
  }

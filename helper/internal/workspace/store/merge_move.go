@@ -23,7 +23,7 @@ func (tx *wtx) conversationState(id string) (conversationState, error) {
 // and sent work, messages at new positions after its own, sources, and an
 // unsent draft when it has none. The loser stays as an ended record that
 // points at the winner and offers nothing.
-func (tx *wtx) merge(winner, loser, live, native string) error {
+func (tx *wtx) merge(winner, loser, live, native string, dropped bool) error {
 	now, err := tx.conversationState(live)
 	if err != nil {
 		return err
@@ -73,6 +73,9 @@ func (tx *wtx) merge(winner, loser, live, native string) error {
 		return err
 	}
 	if err := tx.moveDraft(winner, loser); err != nil {
+		return err
+	}
+	if err := tx.carryTitle(winner, loser, live, dropped); err != nil {
 		return err
 	}
 	if _, err := tx.exec(`UPDATE conversation SET native = '', superseded_by = ?, availability = 'ended', offered = '',

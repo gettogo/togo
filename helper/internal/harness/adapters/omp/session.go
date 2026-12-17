@@ -44,6 +44,7 @@ type session struct {
 	headers   map[string]string // subagent header id -> agent item id
 	files     map[string]bool
 	byFile    agentFiles // which agent each subagent file is (files.go)
+	titles    titles     // the conversation's own title (title.go)
 	cost      float64
 	usage     map[string]any
 
@@ -152,8 +153,8 @@ func (s *session) mapEntry(rec harness.Record, e map[string]any) ([]harness.Item
 		// The conversation's own title, also when omp changes it later. A
 		// subagent's file opens with a title too, read before its header
 		// says whose it is.
-		if rec.Source != feedSubagents && parent == "" && str(e, "title") != "" {
-			s.state["title"] = str(e, "title")
+		if rec.Source != feedSubagents && parent == "" {
+			s.titleRecord(rec.File, str(e, "title"))
 		}
 		return nil, nil
 	case "custom_message":
@@ -245,14 +246,12 @@ func (s *session) header(e map[string]any, at time.Time, main bool, file string)
 			s.restart()
 		}
 		s.cur = ""
+		s.titleAtHeader(id, file, str(e, "title"))
 		if id != "" {
 			s.state["harness_session"] = id
 			// Naming the conversation lets the engine start the chat over
 			// when the terminal moves to another one (/new, /resume, /fork).
 			s.state["conversation"] = id
-		}
-		if t := str(e, "title"); t != "" {
-			s.state["title"] = t
 		}
 		return nil, nil
 	}

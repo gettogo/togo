@@ -62,6 +62,7 @@ func (s *sess) recordLocked(mapper string, rec harness.Record) {
 	s.liftMaskLocked(mapper, m, items)
 	s.warnPlanLocked(m)
 	s.publishMappedLocked(items, ops)
+	s.titleChangedLocked()
 	if s.needs.hint {
 		s.hookFiredLocked()
 	}

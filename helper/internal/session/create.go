@@ -75,7 +75,8 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	if name == "" {
+	given := name != ""
+	if !given {
 		name = a.Name
 	}
 	if err := s.checkTmux(ctx); err != nil {
@@ -88,6 +89,7 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 		optionName:    name,
 		optionCreated: created.Format(time.RFC3339),
 		optionRun:     "1",
+		optionNamed:   namedValue(given),
 	}
 	if o.Muted {
 		options[optionMuted] = "1"
@@ -125,27 +127,28 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 		})
 		s.begun(id, 1, err)
 		if err == nil {
-			s.remember(ManifestEntry{ID: id, Bib: bib, Name: name, Agent: a.ID, Cwd: dir, Command: launch.Argv(), CreatedAt: created, Muted: o.Muted, Run: 1})
+			s.remember(ManifestEntry{ID: id, Bib: bib, Name: name, Agent: a.ID, Cwd: dir, Command: launch.Argv(), CreatedAt: created, Muted: o.Muted, Named: &given, Run: 1})
 		}
 		return err
 	})
 	if err != nil {
 		return Session{}, fmt.Errorf("create session: %w", err)
 	}
-	return s.started(ctx, id, bib, name, a.ID, dir, created, launch.Argv(), 1)
+	return s.started(ctx, id, bib, name, a.ID, dir, created, launch.Argv(), 1, namedValue(given))
 }
 
 // started returns a session just started in tmux as List would. When the
 // pane's process already exited and tmux destroyed the session, the caller
-// still gets the session it started, as exited.
-func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string, created time.Time, argv []string, run int) (Session, error) {
+// still gets the session it started, as exited, at start run; named is
+// its optionNamed.
+func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string, created time.Time, argv []string, run int, named string) (Session, error) {
 	sess, err := s.find(ctx, id)
 	if errors.Is(err, ErrNotFound) {
 		cwd, evalErr := filepath.EvalSymlinks(dir)
 		if evalErr != nil {
 			cwd = dir
 		}
-		return Session{
+		return withNamed(Session{
 			ID:        id,
 			Bib:       &bib,
 			Name:      name,
@@ -156,7 +159,7 @@ func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string,
 			Managed:   true,
 			Command:   argv,
 			Run:       run,
-		}, nil
+		}, named), nil
 	}
 	return sess, err
 }

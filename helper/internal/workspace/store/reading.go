@@ -80,7 +80,7 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 				return err
 			}
 			if r.Conversation.Native != "" {
-				winner, err := tx.nameConversation(r.ConversationID, r.Conversation.Native)
+				winner, err := tx.nameConversation(r.ConversationID, r.Conversation.Native, r.Conversation.TitleDropped)
 				if err != nil {
 					return err
 				}

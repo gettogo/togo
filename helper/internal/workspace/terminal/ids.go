@@ -452,7 +452,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		c.native = native
 	}
 	c.agent = t.agentOf(s)
-	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
+	c.cwd, c.title, c.given, c.inc = s.info.Cwd, s.info.Name, s.info.Named, s.inc
 	if c.revived { // its process went with the removed session (settleRevived)
 		c.inc = Incarnation{}
 	}

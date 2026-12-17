@@ -11,7 +11,8 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaStarts}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8,
+	schemaTitles, schemaStarts}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -236,12 +237,27 @@ CREATE UNIQUE INDEX one_online ON conversation(session)
  WHERE availability = 'online' AND route = 'terminal' AND session <> '' AND superseded_by = '';
 `
 
+// schemaTitles keeps where each conversation's title came from (TitleGiven and
+// the rest), so a later title of a lower kind leaves it as it is, also
+// after a restart, and the subject of the first prompt read, and whether
+// it was read from the beginning of the history: the title of that kind,
+// kept for itself while another kind wins.
+// Conversations from before start with no source, so a name a person gave
+// earlier can be replaced once; no released helper wrote this store.
+// It is the migration to version 9 (migrations).
+const schemaTitles = `
+ALTER TABLE conversation ADD COLUMN title_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject_first INTEGER NOT NULL DEFAULT 0;
+`
+
 // schemaStarts records on each run and request the session it belongs to
 // and the start of that session (session.Session.Run), when it is first
 // recorded: what has the same session and a lower start is of a process
 // that went, however often the helper restarted since. Rows from before
 // have neither and count as start 0 of the session their conversation
 // shows.
+// It is the migration to version 10 (migrations).
 const schemaStarts = `
 ALTER TABLE run ADD COLUMN session TEXT NOT NULL DEFAULT '';
 ALTER TABLE run ADD COLUMN start INTEGER NOT NULL DEFAULT 0;

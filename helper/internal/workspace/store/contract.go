@@ -21,6 +21,20 @@ type ConversationUpdate struct {
 	ProjectName                                                         string
 	ProjectID, Title, Agent, Route, Generation, Availability, SessionID string
 	Status                                                              *harness.StatusBlock
+	// TitleFrom says where Title comes from: TitleGiven, TitleAgent,
+	// TitlePrompt, or "" for the session's default name. A title never
+	// replaces one from a higher kind, and a prompt's subject is set once.
+	TitleFrom string
+	// TitleDropped: the agent took back its own title, so a stored one of
+	// that kind gives way to Title. A name a person gave still stands.
+	TitleDropped bool
+	// Subject is what the first prompt read of the conversation is about;
+	// SubjectFirst says it was read from the beginning of its history. The
+	// store sets a subject once, replaces one that is not the first only
+	// with the first, and that never. It is the title of its kind
+	// (TitlePrompt) whenever that kind shows.
+	Subject      string
+	SubjectFirst bool
 	// Native is the agent's own name for the conversation. It may come
 	// later than the conversation, which then takes it; if an older
 	// conversation already has it, the two are merged into the older one.
@@ -39,6 +53,13 @@ type ConversationUpdate struct {
 	// on, where any other change of generation ends them.
 	Adopts string
 }
+
+// Where a conversation's title comes from, highest first.
+const (
+	TitleGiven  = "given"  // a name a person gave the session
+	TitleAgent  = "agent"  // the agent's own title for the conversation
+	TitlePrompt = "prompt" // what the conversation's first prompt is about
+)
 
 // HistoryCut is the reason a history is unavailable when it stopped
 // loading before all of it was read: nobody reads it any more.
