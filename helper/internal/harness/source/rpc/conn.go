@@ -77,10 +77,12 @@ func (c *Conn) finish(err error) {
 		pending := c.pending
 		c.pending, c.then = map[string]chan *Message{}, map[string]func(json.RawMessage){}
 		c.mu.Unlock()
-		_ = c.t.Close()
+		// Calls learn of the end first: a transport may take its time to
+		// close, and no response comes for them any more.
 		for _, ch := range pending {
 			close(ch)
 		}
+		_ = c.t.Close()
 		close(c.done)
 	})
 }
@@ -180,19 +182,21 @@ func (c *Conn) call(ctx context.Context, method string, params any, then func(js
 		delete(c.then, idKey(id))
 		return waiting
 	}
-	if err := c.write(ctx, Message{ID: id, Method: method, Params: raw}); err != nil {
-		drop()
-		return nil, err
-	}
 	var m *Message
 	var ok bool
-	select {
-	case m, ok = <-ch:
-	case <-ctx.Done():
-		if drop() || then == nil {
-			return nil, ctx.Err()
+	err = c.write(ctx, Message{ID: id, Method: method, Params: raw})
+	if err == nil {
+		select {
+		case m, ok = <-ch:
+		case <-ctx.Done():
+			err = ctx.Err()
 		}
-		// Its result was taken and is being handled in order: the call
+	}
+	if err != nil {
+		if drop() || then == nil {
+			return nil, err
+		}
+		// Its response was taken and is being handled in order: the call
 		// did answer, and what then did with it stands.
 		m, ok = <-ch
 	}
