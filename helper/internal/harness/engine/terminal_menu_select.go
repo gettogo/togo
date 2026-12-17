@@ -148,12 +148,20 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 		e.menuMu.Lock()
 		mark := e.composers[s.id]
 		if previous != nil && e.menus[s.id] == previous {
-			// The list this followed is over either way, and is not left
-			// behind as an open one. One opened since by another call is
-			// not this one's to end.
-			delete(e.menus, s.id)
+			// The list this followed stays the session's while the screen
+			// settles: whatever comes of it takes its place, and nobody
+			// else drives the screen meanwhile. Its time starts again.
+			previous.expires = time.Now().Add(menuLife)
 		}
 		e.menuMu.Unlock()
+		// notShown ends the list this followed, if it is still the
+		// session's, and says the screen cannot be shown here.
+		notShown := func() harness.ActionResult {
+			if !e.endMenu(s.id, previous) {
+				return overtaken(s)
+			}
+			return e.notShown(s, mark)
+		}
 		// A harness may show its input line for a moment before the list
 		// it is fetching opens (Kimi's model list comes a second or two
 		// after Enter). So the input line must stay, with no list, for a
@@ -170,7 +178,7 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 			// answered from an empty field: it is left to the terminal.
 			if p, is := e.readPrompt(ctx, s); is {
 				if !p.Empty {
-					return e.notShown(s, mark), nil
+					return notShown(), nil
 				}
 				return e.openPrompt(ctx, s, title, p, previous), nil
 			}
@@ -182,15 +190,19 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 				if backSince.IsZero() {
 					backSince = time.Now()
 				} else if time.Since(backSince) >= e.scaled(lateList) {
+					if previous != nil {
+						// A list was open and closed into the input line:
+						// that is an effect seen. The list is over.
+						if !e.endMenu(s.id, previous) {
+							return overtaken(s), nil
+						}
+						e.quietDone.Store(s.id, e.cfg.Now())
+						return harness.ActionResult{Result: harness.ResultApplied}, nil
+					}
 					// Nothing was shown in the time waited. That is not
 					// proof nothing will be: the screen is watched for a
 					// while longer before anything is typed (lateWatch).
 					e.quietDone.Store(s.id, e.cfg.Now())
-					if previous != nil {
-						// A list was open and closed into the input line:
-						// that is an effect seen.
-						return harness.ActionResult{Result: harness.ResultApplied}, nil
-					}
 					// Typed and submitted; nothing was seen to come of it.
 					// Not "done": the harness may yet open its list, and
 					// the screen is watched for it.
@@ -206,7 +218,7 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 			time.Sleep(e.scaled(menuQuiet))
 		}
 		if !ok {
-			return e.notShown(s, mark), nil
+			return notShown(), nil
 		}
 	}
 	rows, complete := e.wholeList(ctx, s, menu)
@@ -233,6 +245,8 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 // checks the cursor is on it, and presses Enter. A screen that is no longer
 // this list ends it without another key.
 func (e *Engine) selectRow(ctx context.Context, s *sess, m *terminalMenu, target int) (harness.ActionResult, error) {
+	// Every key this call sends goes only into this list.
+	ctx = withCallMenu(ctx, m.token)
 	want := m.rows[target]
 	fail := func(msg string) (harness.ActionResult, error) {
 		e.dropMenu(s.id, m)
@@ -388,8 +402,23 @@ func (e *Engine) menuStillOurs(ctx context.Context, s *sess) error {
 		e.menuMu.Unlock()
 		return errMenuMoved
 	}
+	// The menu the call drives must still be the session's, by its token:
+	// one released, replaced or taken up by another phone since the last
+	// reading takes no key from this call. A call that drives no menu yet
+	// (a command) presses no key while someone holds one.
+	token, _ := ctx.Value(callMenuKey{}).(string)
+	e.menuMu.Lock()
+	cur := e.currentLocked(s.id)
+	e.menuMu.Unlock()
+	if (token == "" && cur != nil) || (token != "" && (cur == nil || cur.token != token)) {
+		return errOvertaken
+	}
 	return nil
 }
+
+// errOvertaken ends a call whose menu is no longer the session's: no key
+// is pressed, and the call hands back what overtaken says.
+var errOvertaken = &harness.FallbackError{Reason: "closed", Detail: "This menu is no longer this phone's. Nothing was pressed."}
 
 // errMenuMoved ends a list whose session restarted or changed conversation.
 var errMenuMoved = &harness.FallbackError{Reason: "moved", Detail: "The session moved on. Nothing more was pressed."}

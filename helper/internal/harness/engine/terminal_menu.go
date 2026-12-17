@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -194,7 +195,13 @@ func (e *Engine) PhoneDriving(session string) bool {
 	return busy || e.drivingMenu(session)
 }
 
-func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionRequest) (harness.ActionResult, error) {
+func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionRequest) (res harness.ActionResult, err error) {
+	// A call whose menu was taken over before a key hands back "not shown".
+	defer func() {
+		if errors.Is(err, errOvertaken) {
+			res, err = overtaken(s), nil
+		}
+	}()
 	ctx = withMenuConv(ctx, s)
 	e.menuMu.Lock()
 	if e.commanding == nil {
@@ -344,9 +351,13 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 		}
 		if m.info {
 			closed, err := e.closePanel(ctx, s, m)
-			e.dropMenu(s.id, m)
+			// Ended only while it is still this phone's.
+			ours := e.swapMenu(s.id, m, nil)
 			if err != nil {
 				return harness.ActionResult{}, err
+			}
+			if !ours {
+				return overtaken(s), nil
 			}
 			if !closed {
 				return failed("The panel did not close. Open the terminal to close it.")
@@ -373,7 +384,9 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 					return failed("The prompt did not close. Open the terminal to close it.")
 				}
 			}
-			e.dropMenu(s.id, m)
+			if !e.swapMenu(s.id, m, nil) {
+				return overtaken(s), nil
+			}
 			return harness.ActionResult{Result: harness.ResultApplied}, nil
 		}
 		before, ok := e.readMenu(ctx, s)
@@ -414,7 +427,9 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 				}
 			}
 		}
-		e.dropMenu(s.id, m)
+		if !e.swapMenu(s.id, m, nil) {
+			return overtaken(s), nil
+		}
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
 	case "key":
 		m := e.menuOf(ctx, s.id, token)

@@ -136,6 +136,8 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 	failed := func(msg string) (harness.ActionResult, error) {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: msg}, nil
 	}
+	// Every key this call sends goes only into this prompt.
+	ctx = withCallMenu(ctx, m.token)
 	if value == "" || len(value) > maxPromptLen ||
 		strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f || r == 0x85 || r == 0x2028 || r == 0x2029 }) {
 		return failed("That entry cannot be typed.")
@@ -231,6 +233,9 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 				return e.notShown(s, composerMark{}), nil
 			}
 			return e.openPrompt(ctx, s, m.title, now, m), nil
+		}
+		if now.Empty && !e.promptOurs(s.id, m) {
+			return overtaken(s), nil
 		}
 		if now.Empty {
 			// The same field is shown empty again: the entry was refused.

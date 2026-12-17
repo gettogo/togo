@@ -94,6 +94,23 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
+// endMenu ends was, a menu whose screen is over, in one step and only
+// while it is still the session's (nil: only while the session has
+// none). Unlike a menu let go of, it is not remembered as left open: the
+// screen no longer shows it. It reports whether the session's menu was
+// was.
+func (e *Engine) endMenu(session string, was *terminalMenu) bool {
+	e.menuMu.Lock()
+	defer e.menuMu.Unlock()
+	if e.currentLocked(session) != was {
+		return false
+	}
+	if was != nil {
+		delete(e.menus, session)
+	}
+	return true
+}
+
 // dropMenu lets go of m only while it is still the session's menu: one
 // opened since, by another call or another phone, is left as it is.
 func (e *Engine) dropMenu(session string, m *terminalMenu) {

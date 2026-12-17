@@ -247,6 +247,12 @@ func (e *Engine) terminalMenuScreen(ctx context.Context, s *sess, fromName strin
 			after = termmenu.Menu{Title: m.panel, Search: true, Query: query, QueryKnown: true}
 		}
 		e.menuMu.Lock()
+		if e.currentLocked(s.id) != m {
+			// The list was let go of or taken up by another phone while
+			// the search was typed: it is not this phone's to show.
+			e.menuMu.Unlock()
+			return harness.Screen{}, errOvertaken
+		}
 		m.rows, m.query, m.search, m.scrolled, m.readQuery = after.Items, query, true, false, query
 		// Another search is another list: what was known of the old one's
 		// end says nothing about this one.
