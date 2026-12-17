@@ -27,6 +27,10 @@ type Published struct {
 	// SessionStart can name it before the transcript exists.
 	Conversation string
 	Named        bool
+	// Title is the agent's own title for the conversation, where its
+	// adapter reads one into the mappers' state: OMP's title records
+	// ("title"), Pi's session name ("session_title"). Empty when it has none.
+	Title string
 	// Generation counts the times the chat started over in this engine,
 	// which it does for a new conversation in the same terminal.
 	Generation uint64
@@ -81,11 +85,7 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 		return
 	}
 	st, _ := s.mapperStateLocked()
-	conv, named := st[StateConversation], true
-	if conv == "" {
-		conv = st["harness_session"]
-		named = s.claudePathLocked(conv) != ""
-	}
+	conv, named := s.conversationLocked(st)
 	var native map[string]string
 	for agentID, phoneID := range s.phoneAlias {
 		if native == nil {
@@ -95,8 +95,10 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	}
 	history, why := s.historyLocked()
 	s.histSaid = history + "\x00" + why
+	title := ConversationTitle(st)
+	s.titleSaid = title
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
+		Conversation: conv, Named: named, Title: title, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
 		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
 }
 
@@ -245,4 +247,44 @@ func (s *sess) publishNoticeLocked(items []harness.Item) {
 	s.fromNotice = true
 	s.publishLocked(items, nil)
 	s.fromNotice = false
+}
+
+// ConversationTitle is the agent's own title for the conversation in the
+// mappers' state: OMP's title records ("title"), Pi's session name
+// ("session_title"); "" when the agent gave none.
+func ConversationTitle(state map[string]string) string {
+	if t := state["title"]; t != "" {
+		return t
+	}
+	return state["session_title"]
+}
+
+// conversationLocked is the conversation the chat shows, from the mappers'
+// state, and whether a mapper named it itself (Published).
+func (s *sess) conversationLocked(st map[string]string) (string, bool) {
+	if conv := st[StateConversation]; conv != "" {
+		return conv, true
+	}
+	conv := st["harness_session"]
+	return conv, s.claudePathLocked(conv) != ""
+}
+
+// titleChangedLocked tells the observer the agent's own title for the
+// conversation when it changed since it was last told: a record that
+// names the conversation (OMP's title_change, Pi's session_info) may come
+// with nothing to show, and may be the last one for a while.
+func (s *sess) titleChangedLocked() {
+	box := s.e.observer.Load()
+	if box == nil || s.ad == nil {
+		return
+	}
+	st, _ := s.mapperStateLocked()
+	title := ConversationTitle(st)
+	conv, named := s.conversationLocked(st)
+	if title == "" || title == s.titleSaid || conv == "" {
+		return // one read before its conversation is named goes with it
+	}
+	s.titleSaid = title
+	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
+		Conversation: conv, Named: named, Title: title, Generation: s.convGen, Restoring: s.restoring})
 }

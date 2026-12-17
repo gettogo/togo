@@ -262,7 +262,7 @@ func mapped(t testing.TB, sessionID, mapperName string, env harness.Env, recs []
 	m := f(env)
 	var out []engine.Published
 	var gen uint64
-	last := ""
+	last, said := "", ""
 	for _, rec := range recs {
 		items, ops := m.Map(rec)
 		st := m.State()
@@ -280,11 +280,18 @@ func mapped(t testing.TB, sessionID, mapperName string, env harness.Env, recs []
 				status = op.Status
 			}
 		}
+		adapter, title := strings.Split(mapperName, ".")[0], engine.ConversationTitle(st)
 		if len(items) == 0 && status == nil {
+			// A title alone is told when it changed, as the engine does.
+			if title != "" && title != said && conv != "" {
+				said = title
+				out = append(out, engine.Published{Session: sessionID, Adapter: adapter, Conversation: conv, Named: named, Title: title, Generation: gen})
+			}
 			continue
 		}
-		out = append(out, engine.Published{Session: sessionID, Adapter: strings.Split(mapperName, ".")[0], Conversation: conv,
-			Named: named, Generation: gen, Mapped: true, Items: items, Status: status})
+		said = title
+		out = append(out, engine.Published{Session: sessionID, Adapter: adapter, Conversation: conv,
+			Named: named, Title: title, Generation: gen, Mapped: true, Items: items, Status: status})
 	}
 	return out
 }

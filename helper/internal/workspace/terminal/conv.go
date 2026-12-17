@@ -87,6 +87,14 @@ type conv struct {
 	// with why it cannot be (engine.HistoryLoading and the rest); empty
 	// for one no session shows in this process.
 	history, historyReason string
+
+	// given: a person gave the session its name (session.Session.Named).
+	// agentTitle is the agent's own title for the conversation and
+	// subject what its first prompt is about, as this process read them:
+	// a new conversation is a new conv, and the store keeps what a
+	// restart forgets (store.TitleGiven and the rest).
+	given               bool
+	agentTitle, subject string
 }
 
 type runEntry struct {
@@ -146,7 +154,11 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 	if p.Version != "" && p.Version != c.version {
 		c.version = p.Version
 	}
+	if t := cleanTitle(p.Title); t != "" && t != c.agentTitle {
+		c.agentTitle, c.dirty = t, true
+	}
 	for _, it := range p.Items {
+		c.takeSubject(it)
 		if u, ok := runOf(it); ok {
 			c.setRun(u)
 			continue

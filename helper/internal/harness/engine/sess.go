@@ -193,9 +193,10 @@ type sess struct {
 	hooks        *hookStore
 	hookReplayed map[string]bool
 	// histSaid is how far the history was read when the observer was last
-	// told (history_read.go); begun is set once the session is served.
-	histSaid string
-	begun    atomic.Bool
+	// told (history_read.go); titleSaid is the agent's title it was last
+	// told (observe.go); begun is set once the session is served.
+	histSaid, titleSaid string
+	begun               atomic.Bool
 }
 
 type queued struct {

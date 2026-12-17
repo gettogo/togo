@@ -1,0 +1,88 @@
+package terminal
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestSubjectOf(t *testing.T) {
+	for _, c := range []struct{ prompt, want string }{
+		{"fix the flaky parser test", "fix the flaky parser test"},
+		{"  fix   the\tparser  ", "fix the parser"},
+		{"\n\n# Fix the parser\n\nIt fails on empty input.", "Fix the parser"},
+		{"> quoted ask\nmore", "quoted ask"},
+		{"- [ ] add a --verbose flag", "add a --verbose flag"},
+		{"1. rename `parseArgs` to **parseFlags**", "rename parseArgs to parseFlags"},
+		{"see [the docs](https://example.com/x) first", "see the docs first"},
+		{"```go\nfunc main() {}\n```\nwhy does this panic?", "why does this panic?"},
+		{"    indented code\nexplain it", "explain it"},
+		{"/model opus", ""},
+		{"/review check the auth flow", ""},
+		{"/Users/me/Desktop/shot.png what is wrong here", "shot.png what is wrong here"},
+		{"'/Users/me/My Shots/a.png'", "a.png"},
+		{`/Users/me/My\ Shots/a.png explain`, "a.png explain"},
+		{"compare ./src/a/b.go and ~/proj/c.go.", "compare b.go and c.go."},
+		{"[Image #1] why is the button grey", "why is the button grey"},
+		{"<system-reminder>The date is today.</system-reminder>", ""},
+		{"<environment_context>\n<cwd>/p</cwd>\n</environment_context>\nadd tests", "add tests"},
+		{"<div> is not centred", "<div> is not centred"},
+		{"use my key sk-ant-api03-abcdefghijklmnop to call it", "use my key to call it"},
+		{"token ghp_abcdefghijklmnopqrstuvwxyz0123", "token"},
+		{"try hunter2 and a1b2c3d4e5f6a7b8c9d0e1f2 here", "try hunter2 and here"},
+		{"export OPENAI_API_KEY=abc123", "export"},
+		{"internationalization of task-management-service", "internationalization of task-management-service"},
+		{"fix __init__.py imports", "fix __init__.py imports"},
+		{"set primary_key=True on PROJ-1234 at 100%!", "set primary_key=True on PROJ-1234 at 100%!"},
+		{"12345\n---\nok go", "ok go"},
+		{"🔥🔥🔥\nmake it fast 🚀", "make it fast 🚀"},
+		{"أصلح اختبار المحلل", "أصلح اختبار المحلل"},
+		{"fix" + string(rune(0x202e)) + "this\u0007 now", "fixthis now"},
+		{"", ""},
+		{"   \n\t\n", ""},
+	} {
+		if got := subjectOf(c.prompt); got != c.want {
+			t.Errorf("subjectOf(%q) = %q, want %q", c.prompt, got, c.want)
+		}
+	}
+}
+
+func TestSubjectCut(t *testing.T) {
+	long := "make the conversation list show what each job is about instead of the agent name everywhere"
+	got := subjectOf(long)
+	if got != "make the conversation list show what each job is about…" {
+		t.Fatalf("cut %q", got)
+	}
+	word := strings.Repeat("ab", 40)
+	if got := subjectOf(word); utf8.RuneCountInString(got) != subjectRunes+1 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("a long word: %q", got)
+	}
+	got = strings.TrimSuffix(subjectOf("say xy"+strings.Repeat("\U0001F468"+zwj+"\U0001F469"+zwj+"\U0001F467", 30)), "…")
+	if n := utf8.RuneCountInString(strings.TrimPrefix(got, "say xy")); !utf8.ValidString(got) || n%5 != 0 {
+		t.Fatalf("an emoji was cut in half: %q", got)
+	}
+	got = strings.TrimSuffix(subjectOf("flag "+strings.Repeat("🇩🇪", 40)), "…")
+	if n := utf8.RuneCountInString(strings.TrimPrefix(got, "flag ")); n%2 != 0 {
+		t.Fatalf("a flag was cut in half: %q", got)
+	}
+	rtl := strings.Repeat("اختبار ", 20)
+	if got := subjectOf(rtl); !strings.HasSuffix(got, "اختبار…") {
+		t.Fatalf("right-to-left text: %q", got)
+	}
+}
+
+func TestCleanTitle(t *testing.T) {
+	for _, c := range []struct{ title, want string }{
+		{"Fix the parser test", "Fix the parser test"},
+		{"  Parser\n fix" + string(rune(0x202e)) + " ", "Parser fix"},
+		{"Deploy with sk-ant-api03-abcdefghijklmnop", "Deploy with"},
+		{strings.Repeat("a ", 150), strings.TrimSpace(strings.Repeat("a ", 100)) + "…"},
+	} {
+		if got := cleanTitle(c.title); got != c.want {
+			t.Errorf("cleanTitle(%q) = %q, want %q", c.title, got, c.want)
+		}
+	}
+}
+
+// zwj joins the people of a family emoji.
+var zwj = string(rune(0x200d))

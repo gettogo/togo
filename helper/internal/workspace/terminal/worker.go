@@ -343,8 +343,8 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	if c == nil {
 		return
 	}
-	if c.title != info.Name || c.cwd != info.Cwd {
-		c.title, c.cwd, c.dirty = info.Name, info.Cwd, true
+	if c.title != info.Name || c.given != info.Named || c.cwd != info.Cwd {
+		c.title, c.given, c.cwd, c.dirty = info.Name, info.Named, info.Cwd, true
 	}
 	want := "online"
 	if s.ended {
@@ -381,8 +381,9 @@ func (t *Terminal) next() *conv {
 
 func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) error {
 	t.resume(ctx, st, c)
-	u := store.ConversationUpdate{ProjectID: projectID(host, c.cwd), Title: c.title, Agent: c.agent, Route: "terminal",
+	u := store.ConversationUpdate{ProjectID: projectID(host, c.cwd), Agent: c.agent, Route: "terminal",
 		Generation: c.gen, Availability: c.availability, SessionID: c.session, Status: c.status, Actions: t.offers(ctx, c)}
+	u.Title, u.TitleFrom = c.titled()
 	// Only the helper's session directory can name a project.
 	if filepath.IsAbs(c.cwd) {
 		u.ProjectName = filepath.Base(c.cwd)
