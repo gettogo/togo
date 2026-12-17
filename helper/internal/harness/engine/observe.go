@@ -17,6 +17,9 @@ type Observer interface {
 // Published is one batch the engine published to a session's chat.
 type Published struct {
 	Session string
+	// Run is the start of the session (session.Session.Run) the batch was
+	// read under; 0 when it is not known.
+	Run int
 	// Adapter and Version name the adapter serving the session and the
 	// agent version its gate saw ("" when unknown).
 	Adapter, Version string
