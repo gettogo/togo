@@ -308,7 +308,7 @@ type restoreSink struct {
 	restored int
 }
 
-func (r *restoreSink) RestoreExit(id string, status string, exit *wire.SessionExit) {
+func (r *restoreSink) RestoreExit(id string, _ int, status string, exit *wire.SessionExit) {
 	r.restored++
 	r.SetExit(id, status, exit)
 }

@@ -58,6 +58,18 @@ func ValidateSendText(text string) error {
 // shell in the foreground of its pane, where the text would run as
 // a command. The text is never logged or put in an error.
 func (s *Service) SendText(ctx context.Context, id, text string, submit bool, status string, exit *wire.SessionExit) error {
+	return s.SendTextSeen(ctx, id, text, submit, func(sess Session) (string, *wire.SessionExit, bool) {
+		return cmp.Or(status, sess.Status), exit, true
+	})
+}
+
+// SendTextSeen is SendText with the session's status and exit as the app
+// sees them read by seen for the row found under the pane's lock, so they
+// are of the start that row is, and nothing can open an approval between
+// the look and the paste. seen reports false for a row that is not the
+// current start's: nothing is typed then.
+func (s *Service) SendTextSeen(ctx context.Context, id, text string, submit bool,
+	seen func(Session) (status string, exit *wire.SessionExit, ok bool)) error {
 	if err := requireManaged(id); err != nil {
 		return err
 	}
@@ -79,7 +91,11 @@ func (s *Service) SendText(ctx context.Context, id, text string, submit bool, st
 	if err != nil {
 		return err
 	}
-	if reason := replyRefusal(sess.Agent, cmp.Or(status, sess.Status), exit); reason != "" {
+	status, exit, current := seen(sess)
+	if !current {
+		return &ReplyRefusedError{Reason: wire.ConflictEnded}
+	}
+	if reason := replyRefusal(sess.Agent, status, exit); reason != "" {
 		return &ReplyRefusedError{Reason: reason}
 	}
 	if sess.Status == statusExited {

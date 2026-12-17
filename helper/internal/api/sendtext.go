@@ -27,18 +27,20 @@ func SendText(s *session.Service, decorate func([]session.Session) []session.Ses
 		if err := session.ValidateSendText(p.Text); err != nil {
 			return nil, err
 		}
-		sess, err := s.Resolve(ctx, p.ID)
-		if err != nil {
-			return nil, err
-		}
-		if decorate != nil {
-			// A start the registry calls late or ended is left out: its
-			// status is not the current one's, so tmux's is kept.
-			if d := decorate([]session.Session{sess}); len(d) == 1 {
-				sess = d[0]
+		// The status is read for the row found under the pane's lock: a
+		// row the hub leaves out (a start that ended or was replaced) is
+		// refused, never sent on what tmux reports.
+		seen := func(sess session.Session) (string, *wire.SessionExit, bool) {
+			if decorate == nil {
+				return sess.Status, nil, true
 			}
+			d := decorate([]session.Session{sess})
+			if len(d) != 1 {
+				return "", nil, false
+			}
+			return d[0].Status, d[0].Exit, true
 		}
-		err = s.SendText(ctx, p.ID, p.Text, p.Submit, sess.Status, sess.Exit)
+		err := s.SendTextSeen(ctx, p.ID, p.Text, p.Submit, seen)
 		if refused, ok := errors.AsType[*session.ReplyRefusedError](err); ok {
 			return nil, &CodeError{Code: rpc.CodeConflict, Data: map[string]string{"reason": refused.Reason}}
 		}

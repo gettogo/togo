@@ -41,7 +41,7 @@ func (h *Hub) SessionRelaunch(ctx context.Context, raw json.RawMessage) (any, er
 		return nil, err
 	}
 	h.markRelaunched(p.ID)
-	return h.PublishSession(sess), nil
+	return h.PublishCurrent(sess)
 }
 
 func errRunning() error {

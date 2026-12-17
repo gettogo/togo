@@ -402,7 +402,7 @@ func (p *publishingHandler) Handle(ctx context.Context, method string, params js
 				// the agent's first screen is seen.
 				go p.c.Watch.Reconcile(context.WithoutCancel(ctx))
 			}
-			return p.c.Hub.PublishSession(sess), nil
+			return p.c.answer(method, sess)
 		}
 	case "session.kill":
 		// The watcher announces session.removed for a session it was
