@@ -9,6 +9,10 @@ import { byPosition, isMessage, withText } from "./text";
 import type { Body, History, Snapshot, Stored } from "./view";
 
 const LIMIT = 4
+// After a fresh copy, history is read again as far back as the window had
+// it, within these bounds.
+const REFETCH_ENTRIES = 1_000
+const REFETCH_PAGES = 40
 const key = (kind: string, id: string) => `${kind}\u0000${id}`
 
 type Host = {
@@ -17,9 +21,13 @@ type Host = {
   stream(): string | null
   update(patch: Partial<Snapshot>): void
   broken(): void
+  // Whether the live set removed this message since the copy.
+  removed(messageId: string): boolean
 }
 
-const FRESH: History = { anchor: null, entries: new Map(), next: null, loading: false, done: false, error: null }
+const FRESH: History = {
+  anchor: null, entries: new Map(), next: null, loading: false, refreshing: false, done: false, error: null,
+}
 
 export class Reads {
   private gen = 0
@@ -34,9 +42,9 @@ export class Reads {
     this.active = 0
     this.queue = []
     const s = this.host.snapshot()
-    if ([...s.history.values()].some((h) => h.loading)) {
+    if ([...s.history.values()].some((h) => h.loading || h.refreshing)) {
       const history = new Map<string, History>()
-      for (const [c, h] of s.history) history.set(c, h.loading ? { ...h, loading: false } : h)
+      for (const [c, h] of s.history) history.set(c, h.loading || h.refreshing ? { ...h, loading: false, refreshing: false } : h)
       this.host.update({ history })
     }
   }
@@ -46,12 +54,57 @@ export class Reads {
     for (const [id, b] of this.host.snapshot().bodies) if (b.state === "loading") this.fetch(id, b.rev)
   }
 
+  // After a fresh copy from the same host the old continuation tokens are
+  // void and removals may have been missed. Each paged history is read
+  // again from the start; the old pages stay shown until the new ones are in.
+  refresh(): void {
+    for (const [c, h] of this.host.snapshot().history) {
+      if (h.entries.size > 0) this.refetch(c, Math.min(h.entries.size, REFETCH_ENTRIES))
+    }
+  }
+
+  private refetch(conversationId: string, wanted: number): void {
+    const stream = this.host.stream()
+    if (stream === null) return
+    const s = this.host.snapshot()
+    const old = s.history.get(conversationId) ?? FRESH
+    const anchor = earliest(s, conversationId)
+    if (anchor === null) {
+      // Nothing live to count back from: the old pages cannot be checked.
+      this.setHistory(conversationId, FRESH)
+      return
+    }
+    this.setHistory(conversationId, { ...old, loading: false, refreshing: true, error: null })
+    const entries = new Map<string, Stored>()
+    let page: string | null = null
+    let pages = 0
+    const step = (): void => this.run(async (gen) => {
+      const reply = await this.port.older({ stream, conversationId, before: anchor, ...(page !== null ? { page } : {}) })
+      if (gen !== this.gen) return
+      const now = this.host.snapshot().history.get(conversationId)
+      if (!now?.refreshing) return
+      if (!("items" in reply)) {
+        // Keep the old pages on screen; the next read starts a new selection.
+        this.setHistory(conversationId, { ...now, anchor: null, next: null, done: false, refreshing: false, error: errorOf(reply) })
+        return
+      }
+      for (const item of reply.items) this.addPage(entries, item, conversationId)
+      page = reply.next ?? null
+      pages++
+      if (page !== null && entries.size < wanted && pages < REFETCH_PAGES) return step()
+      this.setHistory(conversationId, {
+        anchor, entries, next: page, done: page === null, loading: false, refreshing: false, error: null,
+      })
+    })
+    step()
+  }
+
   older(conversationId: string): void {
     const stream = this.host.stream()
     if (stream === null) return
     const s = this.host.snapshot()
     const h = s.history.get(conversationId) ?? FRESH
-    if (h.loading || h.done) return
+    if (h.loading || h.refreshing || h.done) return
     // The selection stays fixed: the same anchor, then each next as page.
     const anchor = h.anchor ?? earliest(s, conversationId)
     if (anchor === null) return
@@ -64,8 +117,7 @@ export class Reads {
       if (!now || now.anchor !== anchor || !now.loading) return
       if ("items" in reply) {
         const entries = new Map(now.entries)
-        const live = this.host.snapshot().rows
-        for (const item of reply.items) addPage(entries, item, conversationId, live)
+        for (const item of reply.items) this.addPage(entries, item, conversationId)
         this.setHistory(conversationId, {
           ...now, entries, next: reply.next ?? null, done: reply.next === undefined, loading: false,
         })
@@ -144,6 +196,23 @@ export class Reads {
     this.pump()
   }
 
+  // History keeps messages of this conversation by id. Live rows and live
+  // removals win; a damaged entry stays as a placeholder when its identity
+  // survived.
+  private addPage(entries: Map<string, Stored>, item: Entry, conversationId: string): void {
+    const live = this.host.snapshot().rows
+    if (item.kind !== "unreadable" && isRow(item)) {
+      if (item.kind === "message" && item.conversationId === conversationId && !this.host.removed(item.id)) {
+        entries.set(item.id, item)
+      }
+      return
+    }
+    const k = item.kind === "unreadable" ? (item as { key: { kind: string, id: string } | null }).key : recoverKey(item)
+    if (k?.kind === "message" && !live.has(key(k.kind, k.id)) && !this.host.removed(k.id)) {
+      entries.set(k.id, { kind: "unreadable", key: k })
+    }
+  }
+
   private setHistory(conversationId: string, h: History): void {
     const history = new Map(this.host.snapshot().history)
     history.set(conversationId, h)
@@ -178,15 +247,4 @@ export function findMessage(s: Snapshot, id: string): Message | null {
     if (isMessage(m)) return m
   }
   return null
-}
-
-// History keeps messages of this conversation by id; a damaged entry stays as
-// a placeholder when its identity survived.
-function addPage(entries: Map<string, Stored>, item: Entry, conversationId: string, live: ReadonlyMap<string, Stored>): void {
-  if (item.kind !== "unreadable" && isRow(item)) {
-    if (item.kind === "message" && item.conversationId === conversationId) entries.set(item.id, item)
-    return
-  }
-  const k = item.kind === "unreadable" ? (item as { key: { kind: string, id: string } | null }).key : recoverKey(item)
-  if (k?.kind === "message" && !live.has(key(k.kind, k.id))) entries.set(k.id, { kind: "unreadable", key: k })
 }

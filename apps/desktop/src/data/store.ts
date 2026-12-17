@@ -3,11 +3,12 @@
 // snapshots. Plain TypeScript; the views read it through selectors.
 
 import type { Port } from "../seam/port";
-import { isRow, recoverKey, type Request } from "../seam/records";
+import { isRow, type Request } from "../seam/records";
 import type { Entry, Event, Grow, Key, Local, Reply } from "../seam/types";
+import { NO_DRAFT, put, removeFromHistory, savedDraft } from "./apply";
 import { Reads } from "./reads";
 import { baseText, growable, isMessage, withText } from "./text";
-import type { Body, DraftState, History, Snapshot, Stored } from "./view";
+import type { Body, DraftState, Snapshot, Stored } from "./view";
 
 export type Timers = {
   setTimeout(fn: () => void, ms: number): unknown
@@ -47,7 +48,6 @@ const EMPTY: Snapshot = Object.freeze({
   gone: new Map(), helperChange: null,
 })
 
-const NO_DRAFT: DraftState = { saved: null, unsaved: null, base: null, saving: false, conflict: null, error: null }
 
 export function createStore(port: Port, options: StoreOptions = {}): Store {
   return new WindowStore(port, options)
@@ -70,6 +70,9 @@ class WindowStore implements Store {
   // Changes when the scope is lost, so draft replies from before are dropped.
   private scope = 0
   private reads: Reads
+  // Messages the live set removed since the last copy; history never brings
+  // them back.
+  private removed = new Set<string>()
 
   constructor(private port: Port, options: StoreOptions) {
     this.timers = options.timers ?? {
@@ -82,6 +85,7 @@ class WindowStore implements Store {
       stream: () => this.readable() ? this.bound : null,
       update: (patch) => this.publish(patch),
       broken: () => this.broken(this.attempt),
+      removed: (id) => this.removed.has(id),
     })
   }
 
@@ -281,11 +285,14 @@ class WindowStore implements Store {
       }
     }
     this.failures = 0
+    this.removed = new Set()
+    // The known host is back after a helper change, or this is a new copy.
     this.publish({
-      sync: "live", hostId: e.hostId, epoch: e.epoch, cursor: e.cursor, connection: e.state,
+      sync: "live", hostId: e.hostId, epoch: e.epoch, cursor: e.cursor, connection: e.state, helperChange: null,
       rows, incomplete, gone, drafts, bodies, history: same ? this.snap.history : new Map(),
     })
     this.reads.resume()
+    if (same) this.reads.refresh()
   }
 
   private commitBatch(st: Staging, cursor: string): void {
@@ -310,7 +317,7 @@ class WindowStore implements Store {
       const old = rows.get(key)
       if (old?.kind === "request") gone.set(old.id, old as Request)
       rows.delete(key)
-      if (k.kind === "message") bodies.delete(k.id)
+      if (k.kind === "message") { bodies.delete(k.id); this.removed.add(k.id) }
     }
     for (const g of st.grow) {
       const key = rowKey(g.key.kind, g.key.id)
@@ -361,36 +368,4 @@ class WindowStore implements Store {
     this.snap = Object.freeze({ ...this.snap, ...patch })
     for (const l of [...this.listeners]) l()
   }
-}
-
-// Stores an entry by key; returns true when an unreadable entry has no key.
-function put(rows: Map<string, Stored>, entry: Entry): boolean {
-  if (entry.kind !== "unreadable" && isRow(entry)) {
-    rows.set(rowKey(entry.kind, entry.id), entry)
-    return false
-  }
-  const key = entry.kind === "unreadable" ? (entry as { key: Key | null }).key : recoverKey(entry)
-  if (key === null) return true
-  rows.set(rowKey(key.kind, key.id), { kind: "unreadable", key })
-  return false
-}
-
-function savedDraft(d: DraftState | undefined, saved: Local): DraftState {
-  const old = d ?? NO_DRAFT
-  const unsaved = old.unsaved === saved.text ? null : old.unsaved
-  // Unsaved text keeps the revision it was typed on.
-  return { ...old, saved, unsaved, base: unsaved === null ? saved.rev : old.base }
-}
-
-function removeFromHistory(history: ReadonlyMap<string, History>, remove: Key[]): ReadonlyMap<string, History> {
-  const ids = remove.filter((k) => k.kind === "message").map((k) => k.id)
-  if (ids.length === 0) return history
-  const out = new Map<string, History>()
-  for (const [c, h] of history) {
-    if (!ids.some((id) => h.entries.has(id))) { out.set(c, h); continue }
-    const entries = new Map(h.entries)
-    for (const id of ids) entries.delete(id)
-    out.set(c, { ...h, entries })
-  }
-  return out
 }

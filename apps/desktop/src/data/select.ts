@@ -164,8 +164,23 @@ export function line(s: Snapshot, conversationId: string): Line {
   const named = conversation?.latestMessageId
   const current = cut ? null : named !== undefined ? (messages.has(named) ? named : null) : last
   const canLoadOlder = sorted.length > 0 && !(history?.done ?? false) && !(history?.loading ?? false)
+    && !(history?.refreshing ?? false)
     && s.sync === "live"
   return { conversation, entries, current, history, canLoadOlder }
+}
+
+// Where to keep reading when the line changed under the reader: the anchor
+// message if it is still there, else the nearest later message, else null.
+export function anchorFor(l: Line, messageId: string, position: string): string | null {
+  const target = BigInt(position)
+  let later: Message | null = null
+  for (const e of l.entries) {
+    if (e.kind !== "message") continue
+    if (e.message.id === messageId) return messageId
+    const p = BigInt(e.message.position)
+    if (p > target && (later === null || p < BigInt(later.position))) later = e.message
+  }
+  return later?.id ?? null
 }
 
 // One request as the facing page shows it, open or closed.
