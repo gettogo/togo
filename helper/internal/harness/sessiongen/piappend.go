@@ -15,7 +15,9 @@ import (
 // desk wrote the header and the model records into that exact file, and
 // the engine follows it - a journal beside it is read by nobody. The
 // story records are appended to the file itself, carrying their own
-// older timestamps, chained to the file's last record.
+// older timestamps, chained to the file's last record. The first record
+// comes after start (or the file's last record, if that is older), each
+// one gap to one and a half gaps after the one before.
 func AppendPiJournal(file string, seed int64, start time.Time, gap time.Duration, turns []SeedTurn) error {
 	raw, err := os.ReadFile(file)
 	if err != nil {
@@ -37,7 +39,7 @@ func AppendPiJournal(file string, seed int64, start time.Time, gap time.Duration
 		}
 		if json.Unmarshal(line, &e) == nil {
 			lastID = e.ID
-			if at, err := time.Parse("2006-01-02T15:04:05.000Z", e.Timestamp); err == nil {
+			if at, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
 				lastAt = at
 			}
 		}
@@ -50,7 +52,7 @@ func AppendPiJournal(file string, seed int64, start time.Time, gap time.Duration
 	}
 	rnd := rand.New(rand.NewPCG(uint64(seed), uint64(seed)^0x9e3779b97f4a7c15))
 	at := lastAt
-	if start.Before(at) {
+	if at.IsZero() || start.Before(at) {
 		at = start
 	}
 	out, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -62,7 +64,7 @@ func AppendPiJournal(file string, seed int64, start time.Time, gap time.Duration
 	next := func() (string, time.Time) {
 		seq++
 		id := fmt.Sprintf("%08x%08x", rnd.Uint32(), rnd.Uint32()&0xffffff00|uint32(seq))
-		at = at.Add(gap + time.Duration(rnd.IntN(int(gap)/2+1))*time.Millisecond)
+		at = at.Add(gap + time.Duration(rnd.Int64N(int64(gap)/2+1)))
 		return id, at
 	}
 	write := func(e map[string]any) error {
