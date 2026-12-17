@@ -1,0 +1,14 @@
+{
+  "description": "The same snapshot without forms.v1 keeps the first question for display. Guessing a scalar answer cannot claim it.",
+  "frames": [
+    {"jsonrpc":"2.0","id":1,"method":"workspace.open","params":{"features":[],"maxFrame":1048576}},
+    {"jsonrpc":"2.0","id":1,"result":{"hostId":"h1","epoch":"e1","features":[],"maxFrame":1048576,"routes":[{"agent":"opencode","route":"terminal"}]}},
+    {"jsonrpc":"2.0","id":2,"method":"workspace.read","params":{"view":"snapshot"}},
+    {"jsonrpc":"2.0","id":2,"result":{"items":[{"kind":"conversation","id":"c1","rev":"2","generation":"g1","projectId":"p","title":"Check the report","agent":"opencode","route":"terminal","availability":"online","actions":["queue"],"activeRunId":"r1","updatedAt":"2026-12-15T12:00:09Z"},{"kind":"run","id":"r1","rev":"1","conversationId":"c1","generation":"g1","phase":"waiting","startedAt":"2026-12-15T12:00:00Z","endedAt":null},{"kind":"request","id":"q1","rev":"1","conversationId":"c1","generation":"g1","runId":"r1","question":"Where should the report go?","action":{"kind":"question","target":"shop"},"state":"open","responseMode":"terminal","choices":[{"id":"local","label":"Local"},{"id":"preview","label":"Preview"}]}],"cursor":"s1"}},
+    {"jsonrpc":"2.0","id":3,"method":"workspace.command","params":{"commandId":"k3","op":"answer","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","requestRev":"1","choiceId":"local"}},
+    {"jsonrpc":"2.0","id":3,"result":{"kind":"receipt","id":"k3","rev":"1","state":"refused","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","reason":"terminal_only","currentRev":"1"}},
+    {"jsonrpc":"2.0","id":4,"method":"workspace.follow","params":{"after":"s1"}},
+    {"jsonrpc":"2.0","id":4,"result":{"after":"s1"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s1","cursor":"s2","put":[{"kind":"request","id":"q1","rev":"2","conversationId":"c1","generation":"g1","runId":"r1","question":"Where should the report go?","action":{"kind":"question","target":"shop"},"state":"claimed","responseMode":"terminal","choices":[{"id":"local","label":"Local"},{"id":"preview","label":"Preview"}],"commandId":"k1"},{"kind":"receipt","id":"k1","rev":"1","state":"accepted","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1"},{"kind":"conversation","id":"c1","rev":"3","generation":"g1","projectId":"p","title":"Check the report","agent":"opencode","route":"terminal","availability":"online","actions":["queue"],"activeRunId":"r1","updatedAt":"2026-12-15T12:00:09Z"}],"remove":[]}}
+  ]
+}

@@ -1,0 +1,33 @@
+# Whole forms
+
+A person answers a form once. One request revision covers every question. One command claims it and one receipt tracks delivery. An agent may ask several questions with the same wording. Keep their identities separate.
+
+## Open a stream
+
+Offer `forms.v1` in the `features` of `workspace.open`. Use it only if the helper returns it on this stream. It adds two [command shapes](form.schema.json) and a form of the existing [request record](record.schema.json). The hello capability stays `workspace.v1`.
+
+- With agreement, send the complete `form` in place of `choices` on a form request. Keep `question` as the short summary. Only `action.kind` equal to `question` can carry a form. Permissions and ordinary single choices keep their existing commands.
+- Without agreement, keep the existing first question and choices for display. A request that needs a form stays `terminal` and a scalar answer to it gets `terminal_only`. Reject unnegotiated form commands as invalid parameters before admission. Never apply just the first field.
+- Use the same projection for snapshots and every follow event, including replay. Offer the conversation action `answer` only if an open request can be answered on that stream. A separate live request can still make it available. Keep IDs, revisions and receipts common to both streams. Bind cached records, pages and cursors to the negotiated projection. On a change in either direction replace the copy from a fresh snapshot before acting. Keep pending command IDs and reconcile by receipt.
+- Only enable an answer on a complete, current, open, live form with that action. Require a matching conversation, generation, run and request. Check the pending request even if history is loading. A transcript item alone never enables an answer. If the helper cannot describe or deliver the whole form faithfully, keep it terminal-only. Never shorten the form to fit a frame.
+
+Compare the [agreed stream](fixtures/forms/whole.json) and the [older client](fixtures/forms/legacy.json) at the same cursor.
+
+## Display and submit
+
+`form.questions` holds 1 to 64 ordered [harness questions](../schema.json#/$defs/HarnessQuestion). Preserve headers, prompts, option labels and details, order, defaults and conditions. Question IDs are unique within the form. Option IDs are unique within their question. Treat IDs as opaque, even when they look like labels or have punctuation.
+
+Send `op` equal to `answer` with the usual command, conversation, generation, run, request and displayed request revision. Supply `answers` instead of a top-level `choiceId` or `text`. Each entry has a `questionId` and one or both of `optionIds` and `text`. Send questions and selected options in display order.
+
+1. Evaluate `when` in order. Its `question` must name an earlier field. That field must be active and its current answer must contain one of `equals`. Compare exact option IDs or typed values. An inactive field contributes nothing to later conditions. Hide it and omit its answer.
+2. Show defaults as editable initial values. Send the values the person confirmed. The helper never fills missing answers from defaults. Each active question needs one entry unless `required` is false. Omit unanswered optional fields. An explicit empty `answers` array can submit a form with no required active fields.
+3. A single-choice field takes exactly one option ID or one text value. A pick-any field (`multi`) takes one or more distinct options, one text value, or both. Only `allowText` permits custom text. Preserve the submitted text exactly, including spaces. Check each submitted option ID and text value for at most 4096 UTF-8 bytes and no control characters other than tab and line feed. Apply this byte check in addition to JSON Schema validation. Violations get invalid parameters before admission. Never turn typed words into a selection, even if they match an ID. Refuse a route that cannot preserve the distinction.
+4. Check the shape before admission. A malformed command, including repeated option IDs or mixed scalar and form fields, gets invalid parameters. Check the complete answer against the displayed revision before claiming it. A [well-shaped but invalid answer](fixtures/forms/refused.json) gets one refused receipt with `invalid_form` and no effect. This includes duplicate question IDs, unknown or out-of-order IDs, the wrong number of values, and missing or inactive fields. A scalar answer to a negotiated live form or a form answer to a live scalar request also gets `invalid_form`.
+
+## Claim, deliver and recover
+
+- Compare a reused command ID against the entire frozen intent before comparing mutable state. Preserve field boundaries, option IDs and exact text. An identical replay returns the current receipt. Changed input under the same ID gives `command_id_reused` and leaves the original receipt intact. A different command racing the winner gets `already_claimed` while the claim stands.
+- Any change to the ask, including a later option detail, condition, default, order, deadline or a new occurrence under a reused ID, changes its revision. Refuse a stale revision with `conflict` and `currentRev`. Recheck the full live ask and route under the answer lock immediately before handoff. [Withdraw an unsent answer](fixtures/forms/changed.json) with `request_changed` if the ask changed. If delivery may have begun, mark the old attempt uncertain. Never credit it to the new ask.
+- Freeze the full answer and claim the request in the same transaction as its receipt and single delivery effect. Deliver once to the bound agent. Never send per-field commands, switch to keys after a failed call, or replay a partial interaction. A key route needs evidence for each step and the final submit. If the path cannot safely complete the form, leave it in the terminal.
+- Only proof of this submission makes the receipt `applied`. Follow the [settlement rules](README.md#write-and-recover) for an independent closure. Compare the complete answer when known. Partial or ambiguous evidence gives `closed_unknown`. A form outcome can say `answered` without naming a scalar choice. Never echo the submitted values in receipts, errors or logs.
+- After a lost reply read the receipt. For [uncertain delivery](fixtures/forms/uncertain.json), use `delivery.resolve` with `form: true`, the original command ID, current receipt revision and current conversation, generation, run, request and request revision. Verify that they name this form attempt. The helper already holds its frozen answer. No retyping or replacement fields are allowed. `arrived` records a person's observation. It gives no agent proof. Refuse `send_again` with `unsafe_retry` while non-consumption cannot be proved.

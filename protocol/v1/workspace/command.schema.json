@@ -8,7 +8,8 @@
     {"$ref": "#/$defs/Answer"},
     {"$ref": "#/$defs/Resolve"},
     {"$ref": "#/$defs/Stop"},
-    {"$ref": "#/$defs/Advance"}
+    {"$ref": "#/$defs/Advance"},
+    {"$ref": "urn:togo:protocol:v1:workspace:form"}
   ],
   "$defs": {
     "Start": {

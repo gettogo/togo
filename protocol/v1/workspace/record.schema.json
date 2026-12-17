@@ -119,6 +119,7 @@
             }
           ]
         },
+        "form": {"$ref": "urn:togo:protocol:v1:workspace:form#/$defs/Form"},
         "choices": {
           "type": "array",
           "items": {
@@ -149,11 +150,23 @@
         "runId",
         "question",
         "action",
-        "choices",
         "state",
         "responseMode"
       ],
       "additionalProperties": false,
+      "oneOf": [
+        {"properties": {"choices": true, "form": false}, "required": ["choices"]},
+        {
+          "properties": {
+            "form": true,
+            "choices": false,
+            "action": {"properties": {"kind": {"const": "question"}, "command": false}},
+            "responseMode": {"enum": ["live", "terminal"]},
+            "outcome": {"properties": {"decision": {"const": "answered"}, "choiceId": false}}
+          },
+          "required": ["form"]
+        }
+      ],
       "allOf": [
         {
           "if": {"properties": {"outcome": true}, "required": ["outcome"]},

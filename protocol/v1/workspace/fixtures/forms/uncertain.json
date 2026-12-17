@@ -1,0 +1,19 @@
+{
+  "description": "A form with only optional fields takes an explicit empty answer. After an uncertain handoff the person can record arrival, without retyping, resending or implying agent proof.",
+  "frames": [
+    {"jsonrpc":"2.0","id":1,"method":"workspace.open","params":{"features":["forms.v1"],"maxFrame":1048576}},
+    {"jsonrpc":"2.0","id":1,"result":{"hostId":"h1","epoch":"e1","features":["forms.v1"],"maxFrame":1048576,"routes":[{"agent":"opencode","route":"terminal"}]}},
+    {"jsonrpc":"2.0","id":2,"method":"workspace.follow","params":{"after":"s0"}},
+    {"jsonrpc":"2.0","id":2,"result":{"after":"s0"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s0","cursor":"s1","put":[{"kind":"request","id":"q1","rev":"1","conversationId":"c1","generation":"g1","runId":"r1","question":"Who should review?","action":{"kind":"question","target":"shop"},"form":{"questions":[{"id":"owner","prompt":"Who should review?","options":[],"multi":false,"allowText":true,"required":false}]},"state":"open","responseMode":"live"}],"remove":[]}},
+    {"jsonrpc":"2.0","id":3,"method":"workspace.command","params":{"commandId":"k9","op":"answer","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","requestRev":"1","answers":[]}},
+    {"jsonrpc":"2.0","id":3,"result":{"kind":"receipt","id":"k9","rev":"1","state":"accepted","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s1","cursor":"s2","put":[{"kind":"request","id":"q1","rev":"3","conversationId":"c1","generation":"g1","runId":"r1","question":"Who should review?","action":{"kind":"question","target":"shop"},"form":{"questions":[{"id":"owner","prompt":"Who should review?","options":[],"multi":false,"allowText":true,"required":false}]},"state":"uncertain","responseMode":"live","commandId":"k9"},{"kind":"receipt","id":"k9","rev":"2","state":"uncertain","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","reason":"delivery_unknown"}],"remove":[]}},
+    {"jsonrpc":"2.0","id":4,"method":"workspace.command","params":{"commandId":"k10","op":"delivery.resolve","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","requestRev":"3","form":true,"originalCommandId":"k9","receiptRev":"2","decision":"send_again"}},
+    {"jsonrpc":"2.0","id":4,"result":{"kind":"receipt","id":"k10","rev":"1","state":"refused","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","originalCommandId":"k9","reason":"unsafe_retry","currentRev":"2"}},
+    {"jsonrpc":"2.0","id":5,"method":"workspace.command","params":{"commandId":"k11","op":"delivery.resolve","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","requestRev":"3","form":true,"originalCommandId":"k9","receiptRev":"2","decision":"arrived"}},
+    {"jsonrpc":"2.0","id":5,"result":{"kind":"receipt","id":"k11","rev":"1","state":"applied","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","originalCommandId":"k9"}},
+    {"jsonrpc":"2.0","id":6,"method":"workspace.read","params":{"view":"receipt","commandId":"k9"}},
+    {"jsonrpc":"2.0","id":6,"result":{"kind":"receipt","id":"k9","rev":"3","state":"uncertain","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","reason":"delivery_unknown","resolution":"arrived","resolutionCommandId":"k11"}}
+  ]
+}
