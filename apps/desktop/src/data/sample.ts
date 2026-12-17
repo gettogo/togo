@@ -19,6 +19,11 @@ export type SamplePort = Port & {
   autoplay(intervalMs?: number): () => void
   helperChange(): void
   scopeLoss(): void
+  // Puts or removes rows at once, for driving a window by hand or from a test.
+  put(rows: Row[]): void
+  remove(keys: Key[]): void
+  // The stream breaks and comes back with the same rows on a new one.
+  reconnect(): void
 }
 
 type Change = { put?: Row[], remove?: Key[], grow?: Grow[], drafts?: Local[] }
@@ -316,6 +321,11 @@ export function samplePort(options: SampleOptions = {}): SamplePort {
     },
     scopeLoss() {
       if (s.stream) s.queue({ stream: s.stream, seq: 0, type: "reset", reason: "scope" })
+    },
+    put: (rows) => s.change({ put: rows }),
+    remove: (keys) => s.change({ remove: keys }),
+    reconnect() {
+      if (s.stream) s.queue({ stream: s.stream, seq: 0, type: "reset", reason: "lag" })
     },
   }
   return port

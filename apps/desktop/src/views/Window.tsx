@@ -40,6 +40,8 @@ export interface WindowProps {
   readonly refind?: (id: string) => string | null;
   /** Start with the list hidden instead of shown. */
   readonly initialLayout?: Layout;
+  /** The stream the window reads; a question seen again on a new one counts as new. */
+  readonly stream?: string | null;
 }
 
 /**
@@ -156,12 +158,18 @@ export function Window(p: WindowProps) {
     layout: setLayout,
     find: () => { setLayout("split"); setFinding(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".find input")?.focus()); },
     // Command-J goes to the question on purpose; it never takes the focus by itself.
-    question: () => { const el = document.querySelector<HTMLElement>(".plate"); el?.focus(); return !!el; },
+    // Going there again from the question itself counts as going there on purpose too.
+    question: () => {
+      const el = document.querySelector<HTMLElement>(".plate");
+      if (el && document.activeElement === el) el.blur();
+      el?.focus();
+      return !!el;
+    },
     escape: () => false,
   });
 
   const plate = c && q ? (
-    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} inPane={paned} now={now} onShowStep={pick} others={others} />
+    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} inPane={paned} now={now} onShowStep={pick} others={others} stream={p.stream ?? null} />
   ) : null;
   // The shortcut is shown only while something is still asked.
   const asking = !!q && questionWords(q.state).pending;

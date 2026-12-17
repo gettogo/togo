@@ -1,15 +1,19 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type Ref, type SyntheticEvent } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import type { Rule } from "./answerGuard";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
 import type { FormField, Question, Work } from "./props";
 import { Spring } from "./spring";
 import { isLive, isRunning } from "./steps";
+import { StandInChoices, standIn } from "./StandIn";
 import { stepState } from "./StepRows";
+import { useAnswerShield, type ShieldOptions } from "./useAnswerShield";
 import { lasting, questionStatus, questionWords } from "./words";
 
 // The question, attached at the foot of the work pane: what is asked, the
 // exact command or the choices, and where it runs. This window does not
-// answer yet, so in place of buttons it says where to answer. Once the
+// answer yet, so in place of buttons it says where to answer; the sample
+// build alone shows stand-in buttons that send nothing. Once the
 // record says it was answered, and the command it allowed has run, it folds
 // into one row that leads to that run.
 
@@ -25,16 +29,17 @@ export interface PlateProps {
   readonly onShowStep: (workId: string) => void;
   /** Further questions of the job still pending; each can be opened. */
   readonly others?: readonly Question[];
+  /** The stream the window reads; the same question on a new stream is a new question. */
+  readonly stream?: string | null;
 }
 
 const RESPONSE = 0.5;
-/** Nothing counts in the first moment after a question appears. */
-export const GUARD_MS = 550;
+const NO_RULES: ReadonlySet<Rule> = new Set();
 
 /** Folded: nothing is pending any more, and nothing it started is still running. */
 export const isFolded = (q: Question, run: Work | null): boolean => !questionWords(q.state).pending && !(run && isLive(run));
 
-export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, onShowStep, others = [] }: PlateProps, ref: Ref<HTMLElement>) {
+export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, onShowStep, others = [], stream = null }: PlateProps, ref: Ref<HTMLElement>) {
   const el = useRef<HTMLElement | null>(null);
   const folded = isFolded(q, run);
   const titleId = `ask-${q.id}`;
@@ -44,9 +49,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
   // conversation gives up its room frame by frame instead of all at once.
   // A second question can turn the spring around at any point.
   const slide = useRef<Spring | null>(null);
-  const arrivedAt = useRef(0);
   useLayoutEffect(() => {
-    arrivedAt.current = performance.now();
     const node = el.current;
     if (!node || !arrive) return;
     const full = node.offsetHeight;
@@ -62,17 +65,6 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
     s.to(inPane ? 0 : full);
     return () => { s.stop(); node.style.transform = ""; node.style.height = ""; if (inner) inner.style.transform = ""; };
   }, [arrive, q.id, inPane]);
-
-  // A press counts only when it went down after the question came to rest
-  // and after its first 550 ms. An earlier one is swallowed whole: it takes
-  // no focus, selects nothing, and its click reaches nothing.
-  const eaten = useRef(false);
-  const early = () => performance.now() - arrivedAt.current < GUARD_MS || !!(slide.current && !slide.current.resting);
-  const guard = {
-    onPointerDownCapture: (e: SyntheticEvent) => { eaten.current = early(); if (eaten.current) { e.preventDefault(); e.stopPropagation(); } },
-    onMouseDownCapture: (e: SyntheticEvent) => { if (eaten.current || early()) { e.preventDefault(); e.stopPropagation(); } },
-    onClickCapture: (e: SyntheticEvent) => { if (eaten.current || early()) { e.preventDefault(); e.stopPropagation(); } eaten.current = false; },
-  };
 
   // Folding: the height follows from what it was to the one row. The last
   // height is kept as it changes, so the fold measures only once, when it comes.
@@ -102,6 +94,20 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
   }, [folded]);
   useEffect(() => () => fold.current?.stop(), []);
 
+  // A press counts only when it went down after the question came to rest
+  // and after its first 550 ms; see useAnswerShield. Everything the plate
+  // draws is its signature: any change makes it a new question.
+  const sample = import.meta.env.MODE === "sample" ? standIn() : null;
+  const shield: ShieldOptions = {
+    request: q.id,
+    signature: JSON.stringify([q, others.map((o) => [o.id, o.rev, o.question, o.state]), stream]),
+    busy: () => !!(slide.current && !slide.current.resting) || !!(fold.current && !fold.current.resting),
+    off: sample?.off ?? NO_RULES,
+    approving: sample?.approving ?? null,
+    ...(sample ? { onAnswer: (choice: string, via: "pointer" | "key" | "activation") => sample.answer(q.id, choice, via), report: sample.report } : {}),
+  };
+  useAnswerShield(el, shield);
+
   const setRef = (n: HTMLElement | null) => {
     el.current = n;
     if (typeof ref === "function") ref(n);
@@ -110,7 +116,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
 
   if (folded) {
     return (
-      <section ref={setRef} className="plate folded" tabIndex={-1} aria-labelledby={titleId} data-request={q.id} {...guard}>
+      <section ref={setRef} className="plate folded" tabIndex={-1} aria-labelledby={titleId} data-request={q.id}>
         <Settled q={q} run={run} titleId={titleId} onShowStep={onShowStep} />
       </section>
     );
@@ -119,13 +125,14 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
   const words = questionWords(q.state);
   const allowed = q.state === "answered" && q.outcome?.decision === "allowed";
   return (
-    <section ref={setRef} className="plate" tabIndex={0} role="group" aria-labelledby={titleId} aria-describedby={`${titleId}-at`} data-request={q.id} {...guard}>
+    <section ref={setRef} className="plate" tabIndex={0} role="group" aria-labelledby={titleId} aria-describedby={`${titleId}-at`} data-request={q.id}>
       <div className="plate-in">
         <h2 id={titleId}>{q.question}</h2>
         {q.state !== "open" && (
           <p className="slot">{allowed ? "Allowed" : questionStatus(q)}{words.how && q.state === "uncertain" ? `. ${words.how}` : ""}</p>
         )}
         <Details q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} />
+        {sample && <StandInChoices q={q} />}
         {others.length > 0 && <Others qs={others} />}
       </div>
     </section>
