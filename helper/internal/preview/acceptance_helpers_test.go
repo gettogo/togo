@@ -58,8 +58,32 @@ type readyLine struct {
 // launch is a launcher started as a child process.
 type launch struct {
 	pid   int
+	proc  *os.Process
 	ready string
 	done  chan struct{}
+}
+
+// signal signals the launcher through its handle, which never reaches
+// another process once the launcher is gone.
+func (l *launch) signal(sig os.Signal) { _ = l.proc.Signal(sig) }
+
+// sandbox finds the folder this launcher made: the one whose marker
+// names it as the launcher.
+func (l *launch) sandbox(t *testing.T) string {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		dirs, _ := filepath.Glob(filepath.Join(tmpRoot(), sandboxPrefix+"*"))
+		for _, dir := range dirs {
+			raw, err := os.ReadFile(filepath.Join(dir, "marker.json"))
+			var m markerFile
+			if err == nil && json.Unmarshal(raw, &m) == nil && m.Launcher == l.pid {
+				return dir
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the launcher never wrote its marker")
+		}
+	}
 }
 
 // startUp starts the launcher with extra arguments and, when env is not
@@ -76,7 +100,7 @@ func (f *fixture) startUp(t *testing.T, jobs int, env []string, extra ...string)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	l := &launch{pid: cmd.Process.Pid, ready: ready, done: make(chan struct{})}
+	l := &launch{pid: cmd.Process.Pid, proc: cmd.Process, ready: ready, done: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(l.done) }()
 	return l
 }
@@ -106,10 +130,10 @@ func (l *launch) waitReady(t *testing.T) *readyLine {
 
 // runUp starts the launcher and waits until it is ready; killing the
 // returned pid is the crash the sweep must survive.
-func (f *fixture) runUp(t *testing.T, jobs int) (*readyLine, int) {
+func (f *fixture) runUp(t *testing.T, jobs int) (*readyLine, *launch) {
 	t.Helper()
 	l := f.startUp(t, jobs, nil)
-	return l.waitReady(t), l.pid
+	return l.waitReady(t), l
 }
 
 func (f *fixture) down(t *testing.T, sandbox string) {

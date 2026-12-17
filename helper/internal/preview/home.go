@@ -143,7 +143,7 @@ func (p *Preview) layout(root string) error {
 	p.socket, p.label = m.Socket, m.Label
 	for _, path := range []string{m.Socket, m.tmuxSocket()} {
 		if len(path) > maxSocketPath {
-			return fmt.Errorf("%s: socket path is %d bytes but macOS Unix sockets allow %d; run the preview with --root under a shorter folder", path, len(path), maxSocketPath)
+			return fmt.Errorf("%s: socket path is %d bytes but macOS Unix sockets allow %d; the sandbox folder name is too long", path, len(path), maxSocketPath)
 		}
 	}
 	return nil

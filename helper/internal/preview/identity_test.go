@@ -5,55 +5,18 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
 
-// A helper killed with SIGKILL leaves its pidfile; with the lock free a
-// later process of that pid - here a bystander with "daemon" in its
-// command line - is nobody the teardown may touch, nor its children.
-func TestStalePidfileIsNoEvidence(t *testing.T) {
-	p := makeSandbox(t)
-	by := exec.Command("/bin/sh", "-c", "sleep 60; :", "daemon")
-	if err := by.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = by.Process.Kill(); _ = by.Wait() }()
-	if err := os.WriteFile(p.m.pidPath(), []byte(strconv.Itoa(by.Process.Pid)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var child int
-	for deadline := time.Now().Add(5 * time.Second); child == 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		table, _ := procTable()
-		for _, row := range table {
-			if row.ppid == by.Process.Pid {
-				child = row.pid
-			}
-		}
-	}
-	if child == 0 {
-		t.Fatal("the bystander's child never showed")
-	}
-	if rows := daemonRows(&p.m); len(rows) != 0 {
-		t.Errorf("a stale pidfile names helper rows %v", rows)
-	}
-	if err := Down(context.Background(), p.root, nil); err != nil {
-		t.Fatal(err)
-	}
-	for _, pid := range []int{by.Process.Pid, child} {
-		if syscall.Kill(pid, 0) != nil {
-			t.Errorf("the teardown killed bystander pid %d", pid)
-		}
-	}
-}
-
-// TestLockHolderProcess is not a test: it is the process the next test
-// starts to hold a sandbox's lock, as a helper started again by hand would.
+// TestLockHolderProcess is not a test: it is the process other tests
+// start to hold a sandbox's lock, as a helper started by hand would.
 func TestLockHolderProcess(t *testing.T) {
 	lock := os.Getenv("PREVIEW_TEST_HOLD_LOCK")
 	if lock == "" {
-		t.Skip("only run as a child of TestHandStartedHelperIsStoppedByPid")
+		t.Skip("only run as a child of the identity tests")
 	}
 	f, err := os.OpenFile(lock, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -65,42 +28,99 @@ func TestLockHolderProcess(t *testing.T) {
 	select {}
 }
 
-// A helper started again by hand with the contract's environment sits in
-// a process group it does not lead: the teardown must stop it by its pid,
-// never signal the group (here: this test's own).
-func TestHandStartedHelperIsStoppedByPid(t *testing.T) {
-	p := makeSandbox(t)
+// holdLock starts a process that holds the sandbox's lock until stopped.
+func holdLock(t *testing.T, m *markerFile) (stop func()) {
+	t.Helper()
 	holder := exec.Command(os.Args[0], "-test.run=^TestLockHolderProcess$", "--", "daemon")
-	holder.Env = append(os.Environ(), "PREVIEW_TEST_HOLD_LOCK="+p.m.lockPath())
+	holder.Env = append(os.Environ(), "PREVIEW_TEST_HOLD_LOCK="+m.lockPath())
 	if err := holder.Start(); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
 	go func() { _ = holder.Wait(); close(done) }()
-	defer func() { _ = holder.Process.Kill(); <-done }()
-	if err := os.WriteFile(p.m.pidPath(), []byte(strconv.Itoa(holder.Process.Pid)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); !holdsLock(&p.m); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); !holdsLock(m); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the holder never took the lock")
 		}
 	}
-	if pgid, _ := syscall.Getpgid(holder.Process.Pid); pgid == holder.Process.Pid {
-		t.Fatal("the holder leads its own group; the test needs an inherited one")
+	stop = func() { _ = holder.Process.Kill(); <-done }
+	t.Cleanup(stop)
+	return stop
+}
+
+// A helper killed with SIGKILL leaves its pidfile, and a helper started
+// again by hand takes the lock before it replaces it. With the lock held
+// and no helper of the launch file running, a bystander of the stale pid
+// - "daemon" in its command line - and its children are nobody the
+// teardown may touch: Down refuses, says why and keeps the sandbox, and
+// works once the hand-started helper stopped.
+func TestStalePidfileIsNoEvidence(t *testing.T) {
+	p := makeSandbox(t)
+	by := exec.Command("/bin/sh", "-c", "sleep 60; :", "daemon")
+	if err := by.Start(); err != nil {
+		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	if err := Down(ctx, p.root, nil); err != nil {
-		t.Fatalf("Down: %v", err)
+	defer func() { _ = by.Process.Kill(); _ = by.Wait() }()
+	if err := os.WriteFile(p.m.pidPath(), []byte(strconv.Itoa(by.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Error("the hand-started helper still runs")
+	var child procRow
+	for deadline := time.Now().Add(5 * time.Second); child.pid == 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		table, _ := procTable()
+		for _, row := range table {
+			if row.ppid == by.Process.Pid {
+				child = row
+			}
+		}
 	}
-	if _, err := os.Lstat(p.root); !os.IsNotExist(err) {
-		t.Error("the sandbox stayed")
+	if child.pid == 0 {
+		t.Fatal("the bystander's child never showed")
+	}
+	stop := holdLock(t, &p.m)
+	if rows := daemonRows(&p.m); len(rows) != 0 {
+		t.Errorf("the pidfile named helper rows %v", rows)
+	}
+	err := Down(context.Background(), p.root, nil)
+	if err == nil || !strings.Contains(err.Error(), "started by hand") || !strings.Contains(err.Error(), p.m.lockPath()) {
+		t.Errorf("Down with a hand-started helper: %v", err)
+	}
+	if _, err := os.Lstat(p.m.markerPath()); err != nil {
+		t.Fatalf("Down removed the sandbox: %v", err)
+	}
+	if !signalIfSame(child, 0) {
+		t.Error("the teardown reached the bystander's child")
+	}
+	stop()
+	if err := Down(context.Background(), p.root, nil); err != nil {
+		t.Fatalf("Down once the hand-started helper stopped: %v", err)
+	}
+	if !signalIfSame(child, 0) {
+		t.Error("the teardown reached the bystander's child")
+	}
+}
+
+// A launch step of another run - the same path made again by a later up
+// - is refused before it writes anything.
+func TestLaunchRefusesAnotherRun(t *testing.T) {
+	p := makeSandbox(t)
+	other, err := newRun()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Launch(p.root, other, "/bin/false"); err == nil {
+		t.Fatal("a launch of another run went ahead")
+	}
+	if _, err := os.Lstat(p.m.launchPath()); !os.IsNotExist(err) {
+		t.Error("a refused launch wrote the launch file")
+	}
+	if err := DownRun(context.Background(), p.root, other, nil); err == nil {
+		t.Error("DownRun took down another run's sandbox")
+	}
+	if err := callOff(&p.m); err != nil {
+		t.Fatal(err)
+	}
+	if err := Launch(p.root, p.m.Run, "/bin/false"); err != errCalledOff {
+		t.Errorf("a called-off launch answered %v", err)
 	}
 }
 

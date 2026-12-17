@@ -21,8 +21,8 @@ import (
 func TestKilledMidBringUpIsClearedByDown(t *testing.T) {
 	f := buildAll(t)
 	for _, moment := range []string{"marker.json", "togo/run/daemon.pid", "tmux-" + strconv.Itoa(os.Getuid())} {
-		root := freshName(t)
-		l := f.startUp(t, 1, nil, "--root", root)
+		l := f.startUp(t, 1, nil)
+		root := l.sandbox(t)
 		at := filepath.Join(root, moment)
 		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(20 * time.Millisecond) {
 			if _, err := os.Lstat(at); err == nil {
@@ -32,9 +32,7 @@ func TestKilledMidBringUpIsClearedByDown(t *testing.T) {
 				t.Fatalf("%s never appeared", at)
 			}
 		}
-		if err := syscall.Kill(l.pid, syscall.SIGKILL); err != nil {
-			t.Fatal(err)
-		}
+		l.signal(syscall.SIGKILL)
 		<-l.done
 		f.down(t, root)
 		assertGone(t, &readyLine{Sandbox: root, Label: filepath.Base(root)})
@@ -97,7 +95,7 @@ func TestCallerEnvironmentStaysOut(t *testing.T) {
 	if !strings.HasPrefix(r.Env["PATH"], filepath.Join(r.Sandbox, "bin")+":") || r.Env["TMUX_TMPDIR"] != r.Sandbox {
 		t.Errorf("contract env %v cannot start the helper again", r.Env)
 	}
-	if seen := procEnv(t, daemonPidOf(t, r.Sandbox)); strings.Contains(seen, "sk-preview-hostile-test") ||
+	if seen := procEnv(t, helperOf(t, r.Sandbox).pid); strings.Contains(seen, "sk-preview-hostile-test") ||
 		strings.Contains(seen, nowhere) {
 		t.Errorf("the helper inherited the caller's environment")
 	}
@@ -144,8 +142,8 @@ func TestLateHelperCannotOutliveItsSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, how := range []string{"cancel", "kill"} {
-		root := freshName(t)
-		l := f.startUp(t, 1, nil, "--togo", slow, "--root", root)
+		l := f.startUp(t, 1, nil, "--togo", slow)
+		root := l.sandbox(t)
 		launchFile := filepath.Join(root, "launch.json")
 		var raw []byte
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
@@ -162,10 +160,10 @@ func TestLateHelperCannotOutliveItsSandbox(t *testing.T) {
 			t.Fatal(err)
 		}
 		if how == "cancel" {
-			_ = syscall.Kill(l.pid, syscall.SIGTERM)
+			l.signal(syscall.SIGTERM)
 			<-l.done
 		} else {
-			_ = syscall.Kill(l.pid, syscall.SIGKILL)
+			l.signal(syscall.SIGKILL)
 			<-l.done
 			f.down(t, root)
 		}
@@ -173,9 +171,10 @@ func TestLateHelperCannotOutliveItsSandbox(t *testing.T) {
 		if _, err := os.Lstat(root); !os.IsNotExist(err) {
 			t.Errorf("%s: %s came back or stayed", how, root)
 		}
-		if syscall.Kill(rec.PID, 0) == nil {
+		late := procRow{pid: rec.PID, started: time.Unix(rec.Started, 0).UTC()}
+		if signalIfSame(late, 0) {
 			t.Errorf("%s: the late helper pid %d still runs", how, rec.PID)
-			_ = syscall.Kill(rec.PID, syscall.SIGKILL)
+			signalIfSame(late, syscall.SIGKILL)
 		}
 	}
 }

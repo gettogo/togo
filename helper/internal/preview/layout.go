@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -36,12 +35,14 @@ import (
 // derived values.
 
 // markerVersion is the layout this code writes and accepts.
-const markerVersion = 2
+const markerVersion = 3
 
-// markerFile is the sandbox's contract on disk. Only Launcher and Started
-// are not derived from the folder; everything else must equal layoutOf.
+// markerFile is the sandbox's contract on disk. Only Run, Launcher and
+// Started are not derived from the folder; everything else must equal
+// layoutOf. Run is the identity of the up that made the sandbox.
 type markerFile struct {
 	Version  int
+	Run      string
 	Launcher int
 	Label    string
 	Home     string
@@ -73,6 +74,9 @@ func (m *markerFile) lockPath() string   { return daemon.LockPath(m.TogoHome) }
 // sandboxName is what a sandbox folder may be called: the prefix and a
 // plain name, which doubles as the tmux label.
 var sandboxName = regexp.MustCompile(`^tgp-[A-Za-z0-9._-]{1,40}$`)
+
+// runName is what a run identity looks like (newRun).
+var runName = regexp.MustCompile(`^[0-9a-f]{24}$`)
 
 // canonRoot names a sandbox folder by its real path without resolving
 // the folder itself: only the parent may be a link (/tmp on the Mac),
@@ -177,7 +181,10 @@ func checkLayout(path string) (*markerFile, error) {
 		return nil, fmt.Errorf("%s: unreadable marker: %w", root, err)
 	}
 	got := m
-	got.Launcher, got.Started = 0, time.Time{}
+	got.Run, got.Launcher, got.Started = "", 0, time.Time{}
+	if !runName.MatchString(m.Run) {
+		return nil, fmt.Errorf("%s: its marker names no run", root)
+	}
 	if got != want {
 		return nil, fmt.Errorf("%s: its marker names other paths than its own layout", root)
 	}
@@ -235,21 +242,6 @@ func writeMarker(m markerFile) error {
 	}
 	defer dir.Close()
 	return dir.Sync()
-}
-
-// currentDaemonPid reads the pid the sandbox's daemon wrote last; the
-// caller has checked the layout. It is evidence only while some process
-// holds the lock: a killed helper leaves its pidfile behind.
-func currentDaemonPid(m *markerFile) int {
-	raw, err := readOwnFile(m.pidPath())
-	if err != nil {
-		return 0
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 1 {
-		return 0
-	}
-	return pid
 }
 
 // holdsLock reports whether some process still holds the daemon's

@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,7 +29,7 @@ import (
 func TestUpShowsAWaitingQuestionThenDownCleansEverything(t *testing.T) {
 	f := buildAll(t)
 	for attempt := 1; attempt <= 2; attempt++ {
-		r, pid := f.runUp(t, 1)
+		r, l := f.runUp(t, 1)
 		if r.Sandbox == "" || r.Socket == "" || r.Label == "" {
 			t.Fatalf("attempt %d: incomplete ready line %+v", attempt, r)
 		}
@@ -54,7 +53,7 @@ func TestUpShowsAWaitingQuestionThenDownCleansEverything(t *testing.T) {
 		_ = decoy.Process.Kill()
 		_ = decoy.Wait()
 		assertGone(t, r)
-		t.Logf("attempt %d clean, decoy pid %d survived (launcher pid %d)", attempt, decoy.Process.Pid, pid)
+		t.Logf("attempt %d clean, decoy pid %d survived (launcher pid %d)", attempt, decoy.Process.Pid, l.pid)
 	}
 }
 
@@ -64,17 +63,14 @@ func TestUpShowsAWaitingQuestionThenDownCleansEverything(t *testing.T) {
 // is not a reason to sweep a live daemon out from under a client.
 func TestKilledLauncherLeavesServedPreview(t *testing.T) {
 	f := buildAll(t)
-	r, pid := f.runUp(t, 1)
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
-		t.Fatalf("kill launcher: %v", err)
-	}
-	time.Sleep(2 * time.Second)
+	r, l := f.runUp(t, 1)
+	l.signal(syscall.SIGKILL)
+	<-l.done
 	if _, err := os.Stat(r.Sandbox); err != nil {
 		t.Fatalf("expected the killed launcher to leave %s behind: %v", r.Sandbox, err)
 	}
-	dpid := daemonPidOf(t, r.Sandbox)
-	if err := syscall.Kill(dpid, 0); err != nil {
-		t.Errorf("daemon pid %d should still serve after the launcher died: %v", dpid, err)
+	if helper := helperOf(t, r.Sandbox); !signalIfSame(helper, 0) {
+		t.Errorf("the helper pid %d should still serve after the launcher died", helper.pid)
 	}
 	f.down(t, r.Sandbox)
 	assertGone(t, r)
@@ -86,17 +82,12 @@ func TestKilledLauncherLeavesServedPreview(t *testing.T) {
 // written. The next up must sweep that sandbox completely.
 func TestDoublyDeadPreviewIsSweptByNextUp(t *testing.T) {
 	f := buildAll(t)
-	r, pid := f.runUp(t, 1)
-	dpid := daemonPidOf(t, r.Sandbox)
-	if err := syscall.Kill(-dpid, syscall.SIGTERM); err != nil {
-		t.Fatalf("stop the daemon's group: %v", err)
-	}
-	deadline := time.Now().Add(30 * time.Second)
-	for syscall.Kill(pid, 0) == nil {
-		if time.Now().After(deadline) {
-			t.Fatal("launcher did not exit after its daemon stopped")
-		}
-		time.Sleep(500 * time.Millisecond)
+	r, l := f.runUp(t, 1)
+	signalHelper(helperOf(t, r.Sandbox), syscall.SIGTERM)
+	select {
+	case <-l.done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("launcher did not exit after its daemon stopped")
 	}
 	if _, err := os.Stat(r.Sandbox); err != nil {
 		t.Fatalf("doubly-dead sandbox %s should wait for the next sweep: %v", r.Sandbox, err)
@@ -113,18 +104,19 @@ func TestDoublyDeadPreviewIsSweptByNextUp(t *testing.T) {
 	assertGone(t, r2)
 }
 
-// daemonPidOf reads the daemon pid out of the sandbox's own pidfile.
-func daemonPidOf(t *testing.T, sandbox string) int {
+// helperOf is the helper the sandbox's launch file names, with its start
+// time, so a later signal can only reach that very process.
+func helperOf(t *testing.T, sandbox string) procRow {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(sandbox, "togo", "run", "daemon.pid"))
+	raw, err := os.ReadFile(filepath.Join(sandbox, "launch.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 1 {
-		t.Fatalf("no daemon pid in %s: %v", sandbox, err)
+	var rec launchRecord
+	if err := json.Unmarshal(raw, &rec); err != nil || rec.PID <= 1 {
+		t.Fatalf("no helper in %s: %v", sandbox, err)
 	}
-	return pid
+	return procRow{pid: rec.PID, started: time.Unix(rec.Started, 0).UTC()}
 }
 
 // TestInstalledHelperUntouched proves the preview never reaches into

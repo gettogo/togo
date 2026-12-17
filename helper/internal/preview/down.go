@@ -20,9 +20,19 @@ import (
 // The folder goes last, and only when nothing of it runs any more; when
 // something does, Down says what and keeps the sandbox.
 func Down(ctx context.Context, root string, log func(string, ...any)) error {
+	return DownRun(ctx, root, "", log)
+}
+
+// DownRun is Down for one run only: a sandbox whose marker names another
+// run - the same path made again by a later up - is left alone. An empty
+// run takes whichever run the sandbox holds.
+func DownRun(ctx context.Context, root, run string, log func(string, ...any)) error {
 	m, err := checkLayout(root)
 	if err != nil {
 		return err
+	}
+	if run != "" && m.Run != run {
+		return fmt.Errorf("%s now holds another preview run; it is left alone", m.Root)
 	}
 	return teardown(ctx, m, nil, log)
 }
@@ -46,10 +56,17 @@ func teardown(ctx context.Context, m *markerFile, made os.FileInfo, log func(str
 	if err := callOff(m); err != nil {
 		return err
 	}
+	// Only the launch file names the helper. A lock held with no live
+	// helper of the launch file is a helper someone started by hand:
+	// nothing proves which process it is, so nothing more is stopped.
+	rows := daemonRows(m)
+	if len(rows) == 0 && holdsLock(m) {
+		return handStarted(m)
+	}
 	// The processes under the helper are collected while it still runs:
 	// once it is gone they belong to no one we can prove.
 	under := sandboxDescendants(m, tmuxBin)
-	if rows := daemonRows(m); len(rows) > 0 || holdsLock(m) {
+	if len(rows) > 0 {
 		logf(log, "stopping the helper (pid %v)", pidsOf(rows))
 		if err := stopDaemon(ctx, m, rows); err != nil {
 			return fmt.Errorf("%w; the sandbox %s stays", err, m.Root)
@@ -67,11 +84,14 @@ func teardown(ctx context.Context, m *markerFile, made os.FileInfo, log func(str
 		return fmt.Errorf("processes %v of %s did not stop; the sandbox stays", left, m.Root)
 	}
 	if holdsLock(m) {
-		return fmt.Errorf("something holds %s again; the sandbox %s stays", m.lockPath(), m.Root)
+		return handStarted(m)
 	}
 	again, err := checkLayout(m.Root)
 	if err != nil {
 		return err
+	}
+	if again.Run != m.Run {
+		return fmt.Errorf("%s now holds another preview run; it stays", m.Root)
 	}
 	if now, err := os.Lstat(again.Root); err != nil || !os.SameFile(now, before) {
 		return fmt.Errorf("%s changed under the teardown; it stays", m.Root)
@@ -130,43 +150,48 @@ func killTmux(m *markerFile, tmuxBin string) error {
 	return fmt.Errorf("the private tmux server %s still runs after kill-server", m.tmuxSocket())
 }
 
-// stopDaemon shuts the sandbox's helper down politely - each verified
-// helper process gets a SIGTERM, its group too when it leads it - and
-// escalates to SIGKILL when that stalls. It is done when no verified
-// helper process runs and nothing holds the lock. Waits are bounded; a
-// helper that will not let go is an error.
+// stopDaemon shuts the sandbox's helper down politely - the helper the
+// launch file names gets one SIGTERM - and escalates to one SIGKILL when
+// that stalls. Waits are bounded; a helper that will not stop is an
+// error, and a lock still held once it stopped belongs to a helper
+// started by hand.
 func stopDaemon(ctx context.Context, m *markerFile, rows []procRow) error {
 	for _, row := range rows {
-		signalTree(row, syscall.SIGTERM)
+		signalHelper(row, syscall.SIGTERM)
 	}
 	deadline := time.Now().Add(20 * time.Second)
-	for holdsLock(m) || anyAlive(rows) {
+	for anyAlive(rows) {
 		if time.Now().After(deadline) {
 			for _, row := range rows {
-				signalTree(row, syscall.SIGKILL)
+				signalHelper(row, syscall.SIGKILL)
 			}
-			for end := time.Now().Add(10 * time.Second); holdsLock(m) || anyAlive(rows); time.Sleep(200 * time.Millisecond) {
+			for end := time.Now().Add(10 * time.Second); anyAlive(rows); time.Sleep(200 * time.Millisecond) {
 				if time.Now().After(end) {
-					return fmt.Errorf("the helper (pid %v) still runs or holds %s", pidsOf(rows), m.lockPath())
+					return fmt.Errorf("the helper (pid %v) did not stop", pidsOf(rows))
 				}
 			}
-			return nil
+			break
 		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("stopping the helper: %w", ctx.Err())
 		case <-time.After(200 * time.Millisecond):
 		}
-		// A helper still starting writes its pidfile late: signal it
-		// once it is provably the helper.
-		for _, row := range daemonRows(m) {
-			if !containsRow(rows, row) {
-				rows = append(rows, row)
-				signalTree(row, syscall.SIGTERM)
-			}
-		}
+	}
+	// The lock goes with the helper's last breath; give it that moment.
+	for end := time.Now().Add(2 * time.Second); holdsLock(m) && time.Now().Before(end); {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if holdsLock(m) {
+		return handStarted(m)
 	}
 	return nil
+}
+
+// handStarted is the refusal when a helper nobody can prove is running in
+// the sandbox: one started again by hand with the contract's environment.
+func handStarted(m *markerFile) error {
+	return fmt.Errorf("a helper started by hand still runs in %s and holds %s; stop it, then run down again. Nothing more was stopped and the sandbox stays", m.Root, m.lockPath())
 }
 
 func containsRow(rows []procRow, row procRow) bool {

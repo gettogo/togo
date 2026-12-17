@@ -51,7 +51,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  togo-preview up [--togo BIN] [--pi BIN] [--standin BIN] [--root /tmp/tgp-NAME] [--jobs N] [--ready-file FILE]
+  togo-preview up [--togo BIN] [--pi BIN] [--standin BIN] [--jobs N] [--ready-file FILE]
   togo-preview down --sandbox DIR`)
 }
 
@@ -64,7 +64,6 @@ func up(args []string) error {
 	togoBin := fs.String("togo", "", "built togo binary (default: next to this one)")
 	piBin := fs.String("pi", "", "built pi stand-in binary (default: next to this one)")
 	standinBin := fs.String("standin", "", "built togo-standin for omp and opencode jobs (default: next to this one)")
-	root := fs.String("root", "", "new sandbox folder to make, /tmp/tgp-NAME (default: a fresh one)")
 	readyFile := fs.String("ready-file", "", "write the ready JSON line to this file when serving")
 	jobs := fs.Int("jobs", 0, "seat only the first N plan entries (default: all twenty)")
 	if err := fs.Parse(args); err != nil {
@@ -91,7 +90,7 @@ func up(args []string) error {
 		return err
 	}
 	opt := preview.Options{PreviewBin: self, TogoBin: togo, PiBin: pi, StandinBin: standin,
-		Jobs: all, Root: *root, Log: say}
+		Jobs: all, Log: say}
 
 	// The first signal starts the teardown; later ones are only named,
 	// so an impatient second Ctrl-C cannot cut a teardown short.
@@ -120,16 +119,16 @@ func up(args []string) error {
 	err = p.WaitReady(upCtx)
 	upCancel()
 	if err != nil {
-		return takeDown(p.Root(), err)
+		return takeDown(p.Root(), p.Run(), err)
 	}
 	out, err := json.Marshal(p.Contract())
 	if err != nil {
-		return takeDown(p.Root(), err)
+		return takeDown(p.Root(), p.Run(), err)
 	}
 	fmt.Println(string(out))
 	if *readyFile != "" {
 		if err := os.WriteFile(*readyFile, append(out, '\n'), 0o600); err != nil {
-			return takeDown(p.Root(), err)
+			return takeDown(p.Root(), p.Run(), err)
 		}
 	}
 	say("serving; stop with Ctrl-C or togo-preview down --sandbox %s", p.Root())
@@ -140,21 +139,22 @@ func up(args []string) error {
 	go func() { gone <- p.WatchDaemon(ctx) }()
 	select {
 	case <-ctx.Done():
-		return takeDown(p.Root(), nil)
+		return takeDown(p.Root(), p.Run(), nil)
 	case err := <-gone:
 		if ctx.Err() != nil {
-			return takeDown(p.Root(), nil)
+			return takeDown(p.Root(), p.Run(), nil)
 		}
 		say("%v; if %s is still there, run togo-preview down --sandbox %s", err, p.Root(), p.Root())
 		return nil
 	}
 }
 
-// takeDown runs a bounded Down and reports the cause it was for.
-func takeDown(root string, cause error) error {
+// takeDown runs a bounded Down of one run (any run when run is "") and
+// reports the cause it was for.
+func takeDown(root, run string, cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), downBudget)
 	defer cancel()
-	if err := preview.Down(ctx, root, say); err != nil {
+	if err := preview.DownRun(ctx, root, run, say); err != nil {
 		if cause != nil {
 			return fmt.Errorf("%w; taking it down: %v", cause, err)
 		}
@@ -175,7 +175,7 @@ func down(args []string) error {
 	}
 	// A signal during a teardown must not cut it short.
 	signal.Ignore(syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	return takeDown(*sandbox, nil)
+	return takeDown(*sandbox, "", nil)
 }
 
 // resolveBin finds a binary: the given path if set, else one next to
@@ -203,12 +203,13 @@ func resolveBin(path, name string) (string, error) {
 func launch(args []string) error {
 	fs := flag.NewFlagSet("launch", flag.ContinueOnError)
 	sandbox := fs.String("sandbox", "", "sandbox directory")
+	run := fs.String("run", "", "the run this launch belongs to")
 	togo := fs.String("togo", "", "togo binary to become")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *sandbox == "" || *togo == "" {
-		return fmt.Errorf("launch: --sandbox and --togo are required")
+	if *sandbox == "" || *run == "" || *togo == "" {
+		return fmt.Errorf("launch: --sandbox, --run and --togo are required")
 	}
-	return preview.Launch(*sandbox, *togo)
+	return preview.Launch(*sandbox, *run, *togo)
 }

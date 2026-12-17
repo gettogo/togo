@@ -107,7 +107,11 @@ func makeSandbox(t *testing.T) *Preview {
 	if err := p.mkdir(); err != nil {
 		t.Fatal(err)
 	}
-	p.m.Launcher, p.m.Started = os.Getpid(), time.Now()
+	run, err := newRun()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.m.Run, p.m.Launcher, p.m.Started = run, os.Getpid(), time.Now()
 	if err := writeMarker(p.m); err != nil {
 		t.Fatal(err)
 	}

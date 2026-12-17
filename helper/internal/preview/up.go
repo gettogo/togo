@@ -13,6 +13,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/rpc"
+	"golang.org/x/sys/unix"
 )
 
 // Up starts the preview: sweep dead previews, make a fresh sandbox
@@ -57,7 +58,11 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 	if err := p.mkdir(); err != nil {
 		return nil, p.removeMade(err)
 	}
-	p.m.Launcher, p.m.Started = os.Getpid(), started
+	run, err := newRun()
+	if err != nil {
+		return nil, p.removeMade(err)
+	}
+	p.m.Run, p.m.Launcher, p.m.Started = run, os.Getpid(), started
 	if err := writeMarker(p.m); err != nil {
 		return nil, p.removeMade(err)
 	}
@@ -140,6 +145,9 @@ func (p *Preview) unwind(cause error) error {
 	if err != nil {
 		return fmt.Errorf("%w; the sandbox could not be checked and stays: %v", cause, err)
 	}
+	if m.Run != p.m.Run {
+		return fmt.Errorf("%w; %s holds another run now and stays", cause, p.root)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	if err := teardown(ctx, m, p.made, p.log); err != nil {
@@ -180,7 +188,7 @@ func (p *Preview) startDaemon(ctx context.Context, previewBin, togoBin string) e
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		cmd := exec.Command(previewBin, "launch", "--sandbox", p.root, "--togo", togoBin)
+		cmd := exec.Command(previewBin, "launch", "--sandbox", p.root, "--run", p.m.Run, "--togo", togoBin)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Env = envList(p.env)
 		cmd.Dir = p.home
@@ -214,8 +222,13 @@ func (p *Preview) stopChild() {
 			return
 		default:
 		}
-		_ = syscall.Kill(-p.child.Pid, sig) // it leads its own session
-		_ = p.child.Signal(sig)
+		// Not reaped yet, so the pid is still this child's: its whole
+		// group once while it leads its session, else the child alone.
+		if sid, err := unix.Getsid(p.child.Pid); err == nil && sid == p.child.Pid {
+			_ = syscall.Kill(-p.child.Pid, sig)
+		} else {
+			_ = p.child.Signal(sig)
+		}
 		select {
 		case <-p.childDone:
 			return
@@ -324,3 +337,6 @@ func socketAnswers(socket string) bool {
 	_, err = rpc.ReadFrame(c)
 	return err == nil
 }
+
+// Run is this preview's identity; DownRun takes only this run down.
+func (p *Preview) Run() string { return p.m.Run }
