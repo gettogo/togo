@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type Ref, type SyntheticEvent } from "react";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
-import type { Question, Work } from "./props";
+import type { FormField, Question, Work } from "./props";
 import { Spring } from "./spring";
 import { isLive } from "./steps";
 import { stepState } from "./StepRows";
@@ -148,6 +148,8 @@ function Details({ q, runningFor, atId }: { q: Question; runningFor: string | nu
     <>
       {q.action.command ? (
         <Command text={q.action.command} label="Command" />
+      ) : q.form ? (
+        <Form fields={q.form} />
       ) : (
         q.choices.length > 0 && (
           <ol className="choices" aria-label="Choices">
@@ -165,11 +167,33 @@ function Details({ q, runningFor, atId }: { q: Question; runningFor: string | nu
         <div className="keys" id={atId}>
           {where && <span className="where"><Icon name={where.icon} /><span>{where.text}</span></span>}
           {q.state === "open" && (
-            <span className="answer-at"><Icon name="term" />Answer in the terminal on {q.machine}</span>
+            <span className="answer-at"><Icon name="term" />{q.form ? "Fill it in" : "Answer"} in the terminal on {q.machine}</span>
           )}
         </div>
       )}
     </>
+  );
+}
+
+// A form's questions as the conversation recorded them, to read: each with
+// what it offers. This window does not fill forms in.
+function Form({ fields }: { fields: readonly FormField[] }) {
+  return (
+    <div className="form">
+      <p className="form-note">A form with {fields.length} questions.</p>
+      <ul aria-label="Questions of the form">
+        {fields.map((f) => {
+          const offers = [...f.options, ...(f.allowText ? [f.options.length ? "or your own words" : "Your own words"] : [])];
+          return (
+            <li key={f.id}>
+              {f.header && <small>{f.header}</small>}
+              <span>{f.prompt}</span>
+              {offers.length > 0 && <em>{offers.join(f.multi ? ", " : " · ")}{f.multi ? ", any of them" : ""}</em>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

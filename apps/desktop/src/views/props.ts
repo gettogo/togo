@@ -110,6 +110,16 @@ export interface RunSummary {
   readonly reason?: string;
 }
 
+/** One question of a form, read only. */
+export interface FormField {
+  readonly id: string;
+  readonly header?: string;
+  readonly prompt: string;
+  readonly options: readonly string[];
+  readonly allowText: boolean;
+  readonly multi: boolean;
+}
+
 /**
  * The record's request state, plus two the window works out: "gone" left the
  * live set with nothing recorded after, "old" is still pending in a record
@@ -129,6 +139,8 @@ export interface Question {
   readonly machine: string;
   readonly action: { readonly kind: string; readonly target: string; readonly command?: string };
   readonly choices: readonly { readonly id: string; readonly label: string }[];
+  /** The questions of a form, as the conversation recorded them; present only for a form of several. */
+  readonly form?: readonly FormField[];
   readonly responseMode: "live" | "message" | "terminal";
   readonly state: QuestionState;
   /** Present only when the helper recorded how it ended. */

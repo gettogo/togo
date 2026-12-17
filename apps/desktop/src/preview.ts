@@ -25,6 +25,8 @@ export async function openPreview(): Promise<{ store: Store; sample: true }> {
       if (store.getSnapshot().sync === "live") { off(); done(); }
     });
   });
+  // With no job named, the sample opens on the one that shows the most.
+  if (!p.has("open")) { p.set("open", "c01"); history.replaceState(null, "", `?${p}`); }
   const open = p.get("open");
   const typed = p.get("type");
   if (open && typed) store.editDraft(open, typed);

@@ -14,7 +14,9 @@
 .body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
 .body.paned { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr); }
 @media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr); } }
-.talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+/* One column for the conversation: text up to 640 wide, centred; the composer and a question at
+   its foot reach 10 px beyond the text on both sides, as rows do. */
+.talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(100% - 2 * var(--pad) + 20px)); }
 
 /* The connection said in words, a quiet row under the head; never a tinted panel. */
 .head { grid-row: 1; } .banner { grid-row: 2; } .body { grid-row: 3; }
@@ -23,13 +25,15 @@
 .banner code { font-size: .92em; overflow-wrap: anywhere; }
 
 /* ---------- the conversation ---------- */
-.talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px clamp(18px, 2.4vw, 36px) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain;
+.talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px var(--pad) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); }
 .talk-in > * { max-width: 640px; margin-left: auto; margin-right: auto; }
 .hist { display: block; margin-bottom: 18px; font-size: var(--t-step); color: var(--ink-3); }
 button.hist { color: var(--ink-2); padding: 4px 0; }
 @media (hover: hover) { button.hist:hover { color: var(--ink); } }
-.line > li { content-visibility: auto; contain-intrinsic-size: auto 60px; }
+/* A message clips what it paints to its own box, so the box itself reaches 11 px beyond the text:
+   a step row's outset and round corners stay inside it. */
+.line > li { content-visibility: auto; contain-intrinsic-size: auto 60px; margin: 0 -11px; padding: 0 11px; }
 .me { margin: 0 0 22px auto; width: fit-content; max-width: 88%; background: var(--fill); border-radius: var(--r2); padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .line > li + li > .me { margin-top: 14px; }
 .tag { font-size: var(--t-small); color: var(--ink-3); text-align: right; margin: -16px 0 18px; }
@@ -84,7 +88,7 @@ button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink);
 /* ---------- where you write ---------- */
 .foot { flex: none; position: relative; }
 .newer { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--t-small); color: var(--ink); white-space: nowrap; }
-.compose { margin: 0 clamp(14px, 2vw, 28px) 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
+.compose { width: var(--col); margin: 0 auto 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
 .compose:focus-within { box-shadow: inset 0 0 0 1px var(--ink-3); }
 .compose .field { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 12px 0 14px; }
 .compose textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: none; color: var(--ink); font: inherit; line-height: 1.4; padding: 10px 0; height: auto; max-height: 168px; }

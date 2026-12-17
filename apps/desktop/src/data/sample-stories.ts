@@ -1,7 +1,7 @@
 // Hand-written jobs for the sample, part one. Invented projects, names and
 // output. Times are minutes before the sample starts.
 
-import type { HarnessFileChange, HarnessItemNotice, HarnessItemTool } from "../seam/harness";
+import type { HarnessFileChange, HarnessItemNotice, HarnessItemTool, HarnessQuestion } from "../seam/harness";
 import type { Request, RunPhase } from "../seam/records";
 
 export type Tool = {
@@ -16,6 +16,9 @@ export type Stop = { id?: string } & (
   | { tool: Tool }
   // A message that asks; the story's request hangs on it.
   | { ask: string }
+  // A form the agent asks; its request carries only the first question, as
+  // a helper sends it to a window that does not take whole forms.
+  | { form: HarnessQuestion[] }
   | { notice: HarnessItemNotice }
   // Text read by reference, for very long output.
   | { long: string }

@@ -4,7 +4,7 @@
 
 import type { DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot } from "../data/view";
 import { projectMarkOf, type HarnessItem, type Message, type Run } from "../seam/records";
-import type { Attention, ConversationHead, Draft, DraftConflict, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
+import type { Attention, ConversationHead, Draft, DraftConflict, FormField, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
 
 const attention: Record<JobState, Attention> = {
   needsYou: "needs",
@@ -198,4 +198,24 @@ export function toDraft(v: DraftView): { draft: Draft; conflict: DraftConflict |
     draft: { conversationId: v.conversationId, text: v.text, rev: v.saved?.rev ?? null, status, ...(v.third ? { third: true } : {}) },
     conflict: v.conflict ? { mine: v.text, theirs: { rev: v.conflict.rev, text: v.conflict.text }, kept: v.kept } : null,
   };
+}
+
+/**
+ * The forms the conversation recorded, by request: a question item with
+ * several questions. The request itself may carry only the first one.
+ */
+export function formsOf(entries: readonly LineEntry[]): Map<string, FormField[]> {
+  const out = new Map<string, FormField[]>();
+  for (const e of entries) {
+    if (e.kind !== "message") continue;
+    const item = e.message.item;
+    if (item?.kind !== "question" || item.question.questions.length < 2) continue;
+    const id = e.message.requestId ?? item.question.requestId;
+    if (!id) continue;
+    out.set(id, item.question.questions.map((q) => ({
+      id: q.id, ...(q.header ? { header: q.header } : {}), prompt: q.prompt,
+      options: q.options.map((o) => o.label), allowText: q.allowText, multi: q.multi,
+    })));
+  }
+  return out;
 }

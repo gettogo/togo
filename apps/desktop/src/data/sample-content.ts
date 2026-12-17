@@ -58,6 +58,10 @@ function stopMessage(at: Clock, s: Story, stop: Stop, id: string, pos: number, m
     return message(at, s.id, id, pos, ms, { state: "streaming", item: assistant(at, `${id}-i`, pos, ms, "", true) })
   }
   if ("ask" in stop) return message(at, s.id, id, pos, ms, { body: stop.ask, requestId: `${s.id}-q1` })
+  if ("form" in stop) {
+    const requestId = `${s.id}-q1`
+    return message(at, s.id, id, pos, ms, { requestId, item: item({ kind: "question", question: { questions: stop.form, answerable: false, requestId } }) })
+  }
   if ("notice" in stop) return message(at, s.id, id, pos, ms, { item: item({ kind: "notice", notice: stop.notice }) })
   if ("long" in stop) {
     world.bodies.set(id, uploadLog())

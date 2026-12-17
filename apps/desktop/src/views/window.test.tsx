@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LineItem, Question, Work } from "./props";
+import { formsOf } from "./adapt";
+import { itemMsg } from "../data/rows";
 import { plateQuestion, runOf, Window, type OpenConversation } from "./Window";
 
 beforeEach(() => {
@@ -137,6 +139,33 @@ describe("several questions", () => {
     const { container } = render(win(conv(true, file)));
     expect(container.querySelector(".plate .where")!.textContent).toBe("src/money.ts");
     expect([...container.querySelectorAll(".plate .choices li")].map((l) => l.textContent)).toEqual(["Allow this edit"]);
+  });
+});
+
+describe("a form", () => {
+  const fields = [
+    { id: "port", header: "Database", prompt: "Which port?", options: [{ id: "a", label: "5432" }], multi: false, allowText: true },
+    { id: "data", prompt: "Load the sample data?", options: [{ id: "y", label: "Yes" }, { id: "n", label: "No" }], multi: false, allowText: false },
+    { id: "mail", prompt: "Which email?", options: [], multi: false, allowText: true },
+  ];
+
+  it("is read from the conversation's record, which holds all its questions", () => {
+    const entries = [{ kind: "message" as const, live: true, text: null, message: itemMsg("m9", "9", { id: "i9", seq: 9, at: "2026-12-16T10:00:00Z", kind: "question", question: { questions: fields, requestId: "q1" } }, { requestId: "q1" }) }];
+    expect(formsOf(entries).get("q1")!.map((f) => f.prompt)).toEqual(["Which port?", "Load the sample data?", "Which email?"]);
+  });
+
+  it("says it is a form, shows every question and says where to fill it in, with nothing numbered as a choice", () => {
+    const form: Question = { ...q, action: { kind: "question", target: "ledger" }, responseMode: "terminal",
+      choices: [{ id: "a", label: "5432" }], form: [
+        { id: "port", header: "Database", prompt: "Which port?", options: ["5432"], allowText: true, multi: false },
+        { id: "data", prompt: "Load the sample data?", options: ["Yes", "No"], allowText: false, multi: false },
+        { id: "mail", prompt: "Which email?", options: [], allowText: true, multi: false },
+      ] };
+    const { container } = render(win(conv(true, form)));
+    expect(container.querySelector(".plate .form-note")!.textContent).toBe("A form with 3 questions.");
+    expect([...container.querySelectorAll(".plate .form li span")].map((x) => x.textContent)).toEqual(["Which port?", "Load the sample data?", "Which email?"]);
+    expect(container.querySelector(".plate .choices")).toBeNull();
+    expect(container.querySelector(".plate .answer-at")!.textContent).toBe("Fill it in in the terminal on Sample machine");
   });
 });
 
