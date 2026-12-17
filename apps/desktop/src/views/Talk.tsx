@@ -1,8 +1,13 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { tailOf } from "./anchor";
+import { groupSteps } from "./steps";
 import { Line } from "./Line";
 import type { ConversationHead, LineItem, Question } from "./props";
-import { positionKey, useReadingPosition } from "./useReadingPosition";
+import { positionKey, rememberedAnchor, useReadingPosition } from "./useReadingPosition";
+
+/** Stops drawn at first, and how many more each time the reader nears the top. */
+const DRAWN = 300;
+const MORE = 120;
 
 export interface TalkProps {
   /** The host and epoch shown; a position is remembered within it only. */
@@ -32,28 +37,52 @@ export interface TalkProps {
 export function Talk(p: TalkProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const tail = tailOf(p.items);
-  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, positionKey(p.scope ?? "", p.head.id), tail, p.items, p.refind);
+  const key = positionKey(p.scope ?? "", p.head.id);
 
-  // Ask for an older page when the reader nears the top; the anchor keeps them in place.
+  // A long conversation draws its newest stops first. The first one drawn is
+  // kept by ID, so messages arriving at either end never move it; null draws all.
+  const ids = useMemo(() => groupSteps(p.items).map((u) => (u.kind === "steps" ? u.id : u.item.id)), [p.items]);
+  const [first, setFirst] = useState<{ key: string; id: string | null } | null>(null);
+  let firstId: string | null;
+  if (first?.key === key) firstId = first.id;
+  else {
+    // A place read before is drawn again, with some room above it.
+    const back = rememberedAnchor(key);
+    const at = back ? ids.indexOf(back) : -1;
+    const start = at >= 0 ? Math.max(0, Math.min(at - 50, ids.length - DRAWN)) : ids.length - DRAWN;
+    firstId = start > 0 ? ids[start]! : null;
+  }
+  useEffect(() => { if (first?.key !== key) setFirst({ key, id: firstId }); });
+  const found = firstId === null ? 0 : ids.indexOf(firstId);
+  const from = found < 0 ? Math.max(0, ids.length - DRAWN) : found;
+
+  const tail = tailOf(p.items);
+  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, key, tail, p.items, p.refind);
+
+  // Near the top: first draw the stops waiting above, then ask for an older
+  // page. Either way the anchor keeps the reader in place.
   const top = useRef<HTMLDivElement>(null);
   const { hasOlder, loadingOlder } = p.head;
-  const onOlder = useRef(p.onOlder);
-  onOlder.current = p.onOlder;
+  const near = useRef(() => {});
+  near.current = () => {
+    // Drawn as a transition, so the work can spread over frames while the reader scrolls.
+    if (from > 0) startTransition(() => setFirst({ key, id: from - MORE > 0 ? ids[from - MORE]! : null }));
+    else if (hasOlder && !loadingOlder) p.onOlder();
+  };
   useEffect(() => {
     const el = top.current;
-    if (!el || !hasOlder || loadingOlder || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && onOlder.current(), { root: scroller.current, rootMargin: "400px 0px 0px 0px" });
+    if (!el || (from === 0 && (!hasOlder || loadingOlder)) || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && near.current(), { root: scroller.current, rootMargin: "600px 0px 0px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [hasOlder, loadingOlder, p.head.id]);
+  }, [hasOlder, loadingOlder, p.head.id, from]);
 
   return (
     <section className="talk" aria-label="Conversation">
       <div className="talk-in" ref={scroller} tabIndex={0} aria-label={`Conversation: ${p.head.title}`}>
         <div ref={content}>
           <div ref={top} aria-live="polite">
-            <HistoryState head={p.head} onOlder={p.onOlder} />
+            {from > 0 ? <button className="hist" onClick={() => near.current()}>Show earlier messages</button> : <HistoryState head={p.head} onOlder={p.onOlder} />}
           </div>
           <Line
             items={p.items}
@@ -65,6 +94,7 @@ export function Talk(p: TalkProps) {
             onPlate={p.onPlate}
             now={p.now}
             onPick={p.onPick}
+            from={from}
             {...(p.onRetry ? { onRetry: p.onRetry } : {})}
           />
         </div>

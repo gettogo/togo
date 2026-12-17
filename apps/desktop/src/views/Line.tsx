@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AMark, Icon } from "./Icons";
 import { Markdown } from "./Markdown";
 import type { LineItem, MessageState, Question } from "./props";
@@ -22,29 +22,31 @@ export interface LineProps {
   readonly onPick: (workId: string) => void;
   /** Asks again for a message whose text could not be read. */
   readonly onRetry?: (messageId: string) => void;
+  /** The first stop drawn; older ones wait above until the reader nears them. */
+  readonly from?: number;
 }
 
 // What a person asked, what the agent said and did, in order. Each stop
 // carries its message ID in data-anchor, which the reading position holds on
 // to. The agent's name and the time stand once at the start of each answer.
-export function Line({ items, questions, agent, shown, covered, paned, onPlate, now, onPick, onRetry }: LineProps) {
-  const units = groupSteps(items);
+export function Line({ items, questions, agent, shown, covered, paned, onPlate, now, onPick, onRetry, from = 0 }: LineProps) {
+  const units = useMemo(() => groupSteps(items), [items]);
   let speaking = false;
   return (
     <ol className="line">
-      {units.map((u) => {
+      {units.map((u, index) => {
         const id = u.kind === "steps" ? u.id : u.item.id;
         const isPrompt = u.kind === "item" && u.item.kind === "prompt";
         const body = u.kind === "steps"
           ? <Steps works={u.works} shown={shown} covered={covered} paned={paned} onPick={onPick} />
           : <Stop it={u.item} agent={agent} questions={questions} onPlate={onPlate} onRetry={onRetry} />;
-        if (body === null) return null;
         let by: ReactNode = null;
         if (isPrompt) speaking = false;
         else if (!speaking && speaks(u)) {
           speaking = true;
           by = <p className="by"><AMark agent={agent} /><b>{agent}</b><small>{agoLong(at(u), now)}</small></p>;
         }
+        if (index < from) return null;
         return (
           <li key={id} data-anchor={id} data-works={u.kind === "steps" ? u.works.map((w) => w.id).join(" ") : undefined}>
             {by}

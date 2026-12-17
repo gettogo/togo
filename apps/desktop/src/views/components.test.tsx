@@ -81,6 +81,20 @@ describe("reading position", () => {
     expect(scroller().scrollTop).toBe(200);
   });
 
+  it("draws a long conversation's newest stops first and the earlier ones on request", () => {
+    const items = Array.from({ length: 500 }, (_, i) => msg(`m${i}`));
+    render(view(items));
+    expect(document.querySelectorAll(".line > li")).toHaveLength(300);
+    expect(document.querySelector(".line > li")!.getAttribute("data-anchor")).toBe("m200");
+    act(() => { fireEvent.click(screen.getByText("Show earlier messages")); });
+    expect(document.querySelectorAll(".line > li")).toHaveLength(420);
+    // A message at the end does not move the first one drawn.
+    cleanup();
+    const again = render(view(items));
+    again.rerender(view([...items, msg("m500")]));
+    expect(document.querySelector(".line > li")!.getAttribute("data-anchor")).toBe("m200");
+  });
+
   it("follows new text only at the bottom, and otherwise offers New messages", () => {
     const items = ["m1", "m2", "m3", "m4", "m5"].map((i) => msg(i));
     const { rerender } = render(view(items));
