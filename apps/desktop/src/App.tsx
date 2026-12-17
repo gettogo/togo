@@ -61,7 +61,7 @@ export function App() {
     }
     // A question the line has not reached yet still gets its own stop at the end.
     for (const id of ids) if (!items.some((i) => i.kind === "question" && i.requestId === id)) items.push({ kind: "question", id: `q-${id}`, rev: "", requestId: id });
-    return { head, items, questions, running: !!job.activeRun && !job.needsYou, lastRun: job.lastRun ? toRun(job.lastRun) : null };
+    return { head, items, questions, running: !!job.activeRun && !job.needsYou, lastRun: job.activeRun ? toRun(job.activeRun) : job.lastRun ? toRun(job.lastRun) : null };
   })();
 
   const d = openId ? s.drafts.get(openId) : undefined;

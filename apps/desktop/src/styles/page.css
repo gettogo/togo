@@ -41,12 +41,12 @@
   justify-content: flex-end;
 }
 
+/* Said in words above the page, in the flow, so it never covers text. */
 .banner {
-  position: absolute;
+  flex: none;
+  position: relative;
   z-index: 24;
-  top: 3.25rem;
-  left: 1.25rem;
-  right: 1.25rem;
+  margin: 3.25rem 1.25rem 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 0.5rem;
@@ -55,6 +55,14 @@
   font-size: var(--t-s);
   background: var(--btn);
   color: var(--ink);
+}
+
+.banner + .scroll .sheet {
+  padding-top: 1.75rem;
+}
+
+.banner + .blank {
+  margin-top: 0;
 }
 
 .banner.warn {

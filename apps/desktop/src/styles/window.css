@@ -10,7 +10,7 @@
 }
 
 .win.spread {
-  grid-template-columns: var(--index-w) minmax(0, 1fr) minmax(20rem, 0.92fr);
+  grid-template-columns: var(--index-w) minmax(0, 1fr) minmax(19rem, 0.8fr);
 }
 
 .win.focus {
@@ -26,10 +26,22 @@
   --sheet-pad: 1.75rem;
 }
 
+/* Placed by hand: an explicit item is placed first, which would push the page to a new row. */
+.win.narrow .idx {
+  grid-area: 1 / 1;
+}
+
+.win.narrow .apage,
 .win.narrow .two {
-  grid-column: 2;
-  grid-row: 1;
+  grid-area: 1 / 2;
+}
+
+.win.narrow .two {
   z-index: 40;
+}
+
+.win.narrow.focus .apage {
+  grid-area: 1 / 1;
 }
 
 @media (max-width: 1180px) {

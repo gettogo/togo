@@ -124,7 +124,7 @@ export function Window(p: WindowProps) {
           head={c.head}
           items={c.items}
           questions={c.questions}
-          selection={facingShown ? selection : null}
+          selection={facingShown && (!narrow || over) ? selection : null}
           facing={facingShown}
           running={c.running}
           onSelect={select}
