@@ -24,7 +24,7 @@ function snap(epoch: string, rows: Stored[], rest: Partial<Snapshot> = {}): Snap
   return {
     sync: "live", connection: null, stream: "w1", hostId: "h", epoch, cursor: "k",
     rows: map, incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
-    gone: new Map(), helperChange: null, ...rest,
+    gone: new Map(), helperChange: null, closing: false, ...rest,
   };
 }
 

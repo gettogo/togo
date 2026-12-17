@@ -23,7 +23,11 @@ type Host = {
   broken(): void
   // Whether the live set removed this message since the copy.
   removed(messageId: string): boolean
+  setTimeout(fn: () => void, ms: number): unknown
 }
+
+// Pause before reading history again after a refusal such as busy, per try.
+const AGAIN_MS = 1_000
 
 const FRESH: History = {
   anchor: null, entries: new Map(), next: null, loading: false, refreshing: false, done: false, error: null,
@@ -101,15 +105,25 @@ export class Reads {
       const now = this.host.snapshot().history.get(conversationId)
       if (!now?.refreshing) return
       if (!("items" in reply)) {
-        // The old pages are unchecked. They stay on screen and are read again
-        // once the stream follows; after three failures they are dropped.
+        // The old pages are unchecked. They stay on screen and are read
+        // again: after a pause while following (busy is no disconnect), else
+        // once the stream follows. After three failures they are dropped and
+        // the next read starts a new selection.
         const tries = (this.again.get(conversationId)?.tries ?? 0) + 1
         if (tries >= 3) {
           this.again.delete(conversationId)
           this.setHistory(conversationId, { ...FRESH, error: errorOf(reply) })
-        } else {
-          this.again.set(conversationId, { wanted, tries })
-          this.setHistory(conversationId, { ...now, error: errorOf(reply) })
+          return
+        }
+        this.again.set(conversationId, { wanted, tries })
+        this.setHistory(conversationId, { ...now, error: errorOf(reply) })
+        if (this.host.snapshot().connection?.phase === "following") {
+          this.host.setTimeout(() => {
+            const a = this.again.get(conversationId)
+            if (gen === this.gen && a?.tries === tries && this.host.snapshot().history.get(conversationId)?.refreshing) {
+              this.refetch(conversationId, a.wanted)
+            }
+          }, AGAIN_MS * tries)
         }
         return
       }

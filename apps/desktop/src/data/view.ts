@@ -73,6 +73,8 @@ export type Snapshot = {
   // can still be shown. Disappearance is never read as an answer.
   gone: ReadonlyMap<string, Request>
   helperChange: HelperChange | null
+  // The window is closing: drafts are being saved and cannot be edited.
+  closing: boolean
 }
 
 // --- Selector results

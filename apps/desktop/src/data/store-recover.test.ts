@@ -136,7 +136,7 @@ describe("draft conflict", () => {
     native.answer("draft", { error: "conflict", current: { conversationId: "c1", rev: "d7", text: "" } })
     await p
     expect(draft(store.getSnapshot(), "c1")).toMatchObject({ text: "mine", dirty: true, conflict: { rev: "d7", text: "" } })
-    void store.saveDraft("c1")
+    void store.keepDraft("c1")
     expect(native.open("draft")[0]).toMatchObject({ base: "d7", text: "mine" })
   })
 })

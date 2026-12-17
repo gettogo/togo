@@ -34,10 +34,15 @@ export interface Store {
   loadBody(messageId: string): void
   editDraft(conversationId: string, text: string): void
   saveDraft(conversationId: string): Promise<void>
+  // Keep mine: writes the unsaved text over the version a conflict shows.
+  keepDraft(conversationId: string): Promise<void>
   // Drops unsaved text and takes the saved version.
   discardDraft(conversationId: string): void
-  // Saves every unsaved draft; resolves within two seconds, for closing.
-  flushDrafts(): Promise<void>
+  // Closing: stops editing and saves every draft; resolves within two
+  // seconds with the conversations whose text could not be saved.
+  flushDrafts(): Promise<string[]>
+  // Closing was called off: editing returns.
+  cancelClosing(): void
 }
 
 export const rowKey = (kind: string, id: string): string => `${kind}\u0000${id}`
@@ -50,7 +55,7 @@ type Staging = {
 const EMPTY: Snapshot = Object.freeze({
   sync: "starting", connection: null, stream: null, hostId: null, epoch: null, cursor: null,
   rows: new Map(), incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
-  gone: new Map(), helperChange: null,
+  gone: new Map(), helperChange: null, closing: false,
 })
 
 
@@ -94,11 +99,12 @@ class WindowStore implements Store {
       update: (patch) => this.publish(patch),
       broken: () => this.broken(this.attempt),
       removed: (id) => this.removed.has(id),
+      setTimeout: (fn, ms) => this.timers.setTimeout(fn, ms),
     })
     this.drafts = new Drafts(port, {
       snapshot: () => this.snap,
       update: (patch) => this.publish(patch),
-      stream: () => this.readable() ? this.bound : null,
+      stream: () => this.draftable() ? this.bound : null,
       fence: () => ({ attempt: this.attempt, scope: this.scope }),
       broken: (attempt) => this.broken(attempt),
       setTimeout: (fn, ms) => this.timers.setTimeout(fn, ms),
@@ -140,7 +146,9 @@ class WindowStore implements Store {
   editDraft(conversationId: string, text: string): void { this.drafts.edit(conversationId, text) }
   discardDraft(conversationId: string): void { this.drafts.discard(conversationId) }
   saveDraft(conversationId: string): Promise<void> { return this.drafts.save(conversationId) }
-  flushDrafts(): Promise<void> { return this.drafts.flush() }
+  keepDraft(conversationId: string): Promise<void> { return this.drafts.keep(conversationId) }
+  flushDrafts(): Promise<string[]> { return this.drafts.flush() }
+  cancelClosing(): void { this.drafts.reopen() }
 
   // --- Stream
 
@@ -338,6 +346,12 @@ class WindowStore implements Store {
       rows: new Map(), incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
       gone: new Map(), hostId: null, epoch: null, cursor: null,
     })
+  }
+
+  // Drafts are written to this computer's copy of the known helper, so they
+  // also go out after a helper change; never while a fresh copy is coming.
+  private draftable(): boolean {
+    return this.running && this.bound !== null && (this.snap.sync === "live" || this.snap.sync === "stopped")
   }
 
   private readable(): boolean {

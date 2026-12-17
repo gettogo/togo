@@ -145,7 +145,7 @@ describe("drafts", () => {
     await saving
     const d = draftOf(store.getSnapshot(), "c1")
     expect(d).toMatchObject({ text: "mine", dirty: true, conflict: { rev: "d2", text: "theirs" }, saved: { rev: "d2" } })
-    const again = store.saveDraft("c1")
+    const again = store.keepDraft("c1")
     native.answer("draft", (a) => ({ stream: "w1", saved: { conversationId: "c1", rev: "d3", text: a.op === "draft" ? a.text : "" } }))
     await again
     expect(native.asks.filter((a) => a.ask.op === "draft").at(-1)!.ask).toMatchObject({ base: "d2" })
