@@ -127,3 +127,18 @@ func piOwnChoice(args []string) bool {
 	}
 	return true
 }
+
+// forgetFollows removes what the helper remembers of the conversation a
+// session followed (run/follow-<id>.json and run/follow-<id>.*.json beside
+// the manifest), for a session started fresh under its old id.
+func (s *Service) forgetFollows(id string) {
+	if s.Manifest == nil || id == "" || id != filepath.Base(id) || strings.HasPrefix(id, ".") {
+		return
+	}
+	base := filepath.Join(filepath.Dir(s.Manifest.Path), "run", "follow-"+id)
+	_ = os.Remove(base + ".json")
+	more, _ := filepath.Glob(base + ".*.json")
+	for _, m := range more {
+		_ = os.Remove(m)
+	}
+}

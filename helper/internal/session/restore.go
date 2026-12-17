@@ -105,6 +105,11 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		if launch, err = s.restoreCommand(ctx, e, resume); err != nil {
 			return err
 		}
+		if !resume || e.Command == nil || !resumable(e.Agent, e.Command) {
+			// A fresh conversation under the old id: what the former
+			// process was followed on is not this one's.
+			s.forgetFollows(id)
+		}
 		infos, err := s.Tmux.ListSessions(ctx)
 		if err != nil {
 			return err

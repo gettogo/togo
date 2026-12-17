@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // A session removed while the helper was down leaves its follow files:
@@ -33,6 +35,47 @@ func TestSweepFollowsRemovesUnknownSessions(t *testing.T) {
 	sweepFollows(context.Background(), fakeSessions{"s_livelive01": session.Session{ID: "s_livelive01"}}, home, time.Now)
 	got := source.FollowSessions(home)
 	if _, ok := got["s_gonegone01"]; ok || len(got) != 2 {
+		t.Fatalf("after the sweep: %v", got)
+	}
+}
+
+// restorableSessions is a session list that also names sessions a
+// restart ended.
+type restorableSessions struct {
+	fakeSessions
+	ended []string
+	err   error
+}
+
+func (r restorableSessions) Restorable(context.Context) ([]wire.RestorableSession, error) {
+	var out []wire.RestorableSession
+	for _, id := range r.ended {
+		out = append(out, wire.RestorableSession{ID: id})
+	}
+	return out, r.err
+}
+
+// A session a reboot ended keeps what it followed while it can be
+// restored: a restore goes back to that conversation. A list of them that
+// cannot be read keeps everything.
+func TestSweepFollowsKeepsRestorableSessions(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	for _, id := range []string{"s_endedend01", "s_gonegone02"} {
+		source.SaveFollowed(harness.Env{SessionID: id, Vars: map[string]string{source.VarTogoHome: home}}, "claude", "/p.jsonl")
+		p := filepath.Join(home, "run", "follow-"+id+".claude.json")
+		at := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweepFollows(context.Background(), restorableSessions{fakeSessions{}, []string{"s_endedend01"}, errors.New("tmux")}, home, time.Now)
+	if got := source.FollowSessions(home); len(got) != 2 {
+		t.Fatalf("an unreadable list swept: %v", got)
+	}
+	sweepFollows(context.Background(), restorableSessions{fakeSessions{}, []string{"s_endedend01"}, nil}, home, time.Now)
+	got := source.FollowSessions(home)
+	if _, ok := got["s_endedend01"]; !ok || len(got) != 1 {
 		t.Fatalf("after the sweep: %v", got)
 	}
 }
