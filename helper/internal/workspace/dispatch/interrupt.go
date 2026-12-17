@@ -93,7 +93,7 @@ func (s *Service) readStop(ctx context.Context, id string, prior Binding) (Bindi
 
 func (s *Service) stop(ctx context.Context, principal, id string, in store.Stop) (workspace.Receipt, error) {
 	b, ok := s.stopBinding(ctx, in)
-	gate := store.Admission{ConversationID: in.ConversationID, Generation: in.Generation, RunNative: b.ActiveRun}
+	gate := store.Admission{ConversationID: in.ConversationID, Generation: in.Generation, RunNative: b.ActiveRun, OpenRequests: b.OpenRequests}
 	var interrupt *engine.PromptInterrupt
 	if ok {
 		interrupt = s.engine.PromptInterrupt(ctx, b.SessionID, b.Agent, b.process())
@@ -117,7 +117,7 @@ func (s *Service) stop(ctx context.Context, principal, id string, in store.Stop)
 			next.ConversationID == b.ConversationID && next.Incarnation == b.Incarnation && next.Agent == b.Agent &&
 			next.Availability != "ended" && next.Availability != "offline" &&
 			(next.Native == b.Native || b.Native == "") &&
-			(next.ActiveRun == w.RunNative || next.ActiveRun == "" && !next.Complete)
+			(store.RunStands(w.RunNative, next.ActiveRun, next.OpenRequests) || next.ActiveRun == "" && !next.Complete)
 	}
 	attempted, err := interrupt.InterruptRun(ctx, valid)
 	outcome := store.NotSent

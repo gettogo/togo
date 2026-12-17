@@ -50,3 +50,23 @@ func TestAQuestionInDoubtAfterRestartIsNotAnsweredElsewhere(t *testing.T) {
 		t.Fatal("a question in doubt was sent or closed")
 	}
 }
+
+// A question the engine cannot find right now is not said to be closed: it
+// stays open in the record and can be answered once it is found.
+func TestAQuestionThatCannotBeFoundNowIsNotClosed(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	set := func(found bool) {
+		r.agent.mu.Lock()
+		r.agent.found = found
+		r.agent.mu.Unlock()
+	}
+	set(false)
+	wantState(t, r.answer(t, "early", "once"), "refused", answerNotReady)
+	if r.agent.sent() != 0 || r.find(t, "q1") == nil {
+		t.Fatal("a question not found was sent or closed")
+	}
+	set(true)
+	r.agent.affirms = true
+	r.answer(t, "again", "once")
+	wantState(t, r.receipt(t, "again"), "applied", "")
+}

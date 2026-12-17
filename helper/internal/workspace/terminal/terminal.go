@@ -204,17 +204,19 @@ func (t *Terminal) Published(p engine.Published) {
 	if len(p.Items) == 0 && p.Status == nil && p.History == "" {
 		return
 	}
-	// What is not taken in is counted with its batch, so the gap is
-	// charged to the conversation the batch is placed in.
+	// The engine may change what the items point to once its lock is
+	// released. What is not taken in, because it could not be recorded, is
+	// counted with its batch, so the gap is charged to the conversation
+	// the batch is placed in.
 	lost := 0
-	items, err := copyItems(p.Items)
-	if err == nil {
-		p.Status, err = copyStatus(p.Status)
-	}
+	_, err := json.Marshal(struct {
+		Items  []harness.Item
+		Status *harness.StatusBlock
+	}{p.Items, p.Status})
 	if err != nil {
-		lost, items, p.Status = len(p.Items), nil, nil
+		lost, p.Items, p.Status = len(p.Items), nil, nil
 	}
-	p.Items = items
+	p.Items, p.Status = harness.Clone(p.Items), harness.Clone(p.Status)
 	p.Native = maps.Clone(p.Native)
 	t.mu.Lock()
 	if t.stopping {
@@ -260,35 +262,6 @@ func (t *Terminal) logLost() {
 	for session, n := range lost {
 		t.opt.Logf("terminal: %s: %d entries were not taken in; the workspace is behind", session, n)
 	}
-}
-
-// copyStatus copies a status block deeply, as copyItems does items.
-func copyStatus(st *harness.StatusBlock) (*harness.StatusBlock, error) {
-	if st == nil {
-		return nil, nil
-	}
-	b, err := json.Marshal(st)
-	if err != nil {
-		return nil, err
-	}
-	var out harness.StatusBlock
-	err = json.Unmarshal(b, &out)
-	return &out, err
-}
-
-// copyItems copies items deeply: the engine may change what they point to
-// once its lock is released.
-func copyItems(items []harness.Item) ([]harness.Item, error) {
-	if len(items) == 0 {
-		return nil, nil
-	}
-	b, err := json.Marshal(items)
-	if err != nil {
-		return nil, err
-	}
-	var out []harness.Item
-	err = json.Unmarshal(b, &out)
-	return out, err
 }
 
 // SessionChanged takes the hub's word on a session: its name, folder and

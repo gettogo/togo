@@ -122,7 +122,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	// a question asked anew meanwhile is never half of what is returned.
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
-	it = cloneItem(it)
+	it = harness.Clone(it)
 	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return Question{}, false

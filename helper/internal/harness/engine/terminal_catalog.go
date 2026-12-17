@@ -261,7 +261,8 @@ func (e *Engine) walkCommandList(ctx context.Context, s *sess, conv uint64) (row
 	line, _, located := ownTextLine(before, after, "/")
 	// ours reports that the line the "/" went on still reads as we left it.
 	ours := func() bool {
-		if !e.stillServed(s, conv) {
+		// A menu a phone took up meanwhile takes no key from the walk.
+		if !e.stillServed(s, conv) || e.drivingMenu(s.id) {
 			return false
 		}
 		now, err := e.cfg.Screen(ctx, s.id)

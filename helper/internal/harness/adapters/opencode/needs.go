@@ -142,6 +142,7 @@ func (e *Events) answered(kind string, raw json.RawMessage) ([]harness.Item, []h
 		switch {
 		case kind == "permission.replied":
 			body.Answered[q.ID] = []string{p.Reply}
+			body.Decided = decidedBy(p.Reply)
 		case i < len(p.Answers):
 			body.Answered[q.ID] = p.Answers[i]
 		default:
@@ -150,6 +151,18 @@ func (e *Events) answered(kind string, raw json.RawMessage) ([]harness.Item, []h
 	}
 	x.Question = &body
 	return append([]harness.Item{x}, e.resume(p.RequestID)...), []harness.Op{{Op: harness.OpRemove, Section: harness.SectionNeeds, ID: p.RequestID}}
+}
+
+// decidedBy is what a permission's reply decided, empty for one it does
+// not know.
+func decidedBy(reply string) string {
+	switch reply {
+	case "once", "always":
+		return harness.DecidedAllowed
+	case "reject":
+		return harness.DecidedDenied
+	}
+	return ""
 }
 
 // resume sets the tool that waited on a request back to running: its

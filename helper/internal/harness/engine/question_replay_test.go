@@ -84,7 +84,7 @@ func TestQuestionIdentityOnReplay(t *testing.T) {
 			for i, line := range lines {
 				s.record(t.Context(), tc.mapper, harness.Record{Source: tc.feed, At: now.Add(time.Duration(i) * time.Millisecond), Data: line})
 				if it, ok := open(e); ok {
-					before = cloneItem(it)
+					before = harness.Clone(it)
 					lines = lines[:i+1]
 					break
 				}

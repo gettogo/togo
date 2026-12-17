@@ -212,6 +212,7 @@ func (e *Events2) permissionReplied(d ev2) ([]harness.Item, []harness.Op) {
 	}
 	delete(e.open, id)
 	x = closeQuestion(x, func(string) []string { return []string{d.Reply} })
+	x.Question.Decided = decidedBy(d.Reply) // closeQuestion made the body ours
 	return append([]harness.Item{x}, e.resume(id)...), []harness.Op{{Op: harness.OpRemove, Section: harness.SectionNeeds, ID: id}}
 }
 

@@ -21,8 +21,8 @@ func printedQuestion() harness.Item {
 }
 
 // leftOut are the fields a person's answer does not depend on, by name:
-// whether it was answered is looked at on its own.
-var leftOut = map[string]bool{"QuestionBody.Answered": true}
+// whether and how it was answered is looked at on its own.
+var leftOut = map[string]bool{"QuestionBody.Answered": true, "QuestionBody.Decided": true}
 
 // Every field of the question, including one added later, is in its print:
 // changing any one changes the print, except those left out by name.
@@ -70,6 +70,7 @@ func TestThePrintCoversTheWholeQuestion(t *testing.T) {
 	}
 	answered := printedQuestion()
 	answered.Question.Answered = map[string][]string{"a": {"y"}}
+	answered.Question.Decided = harness.DecidedAllowed
 	if printOf(answered) != base {
 		t.Error("an answer recorded made the question another one")
 	}

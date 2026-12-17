@@ -118,6 +118,7 @@ func (e *Engine) terminalMenuScreen(ctx context.Context, s *sess, fromName strin
 	if token == "" {
 		token = fromName
 	}
+	ctx = withCallMenu(ctx, token)
 	if e.terminalBarred(s.id) {
 		return harness.Screen{}, &harness.FallbackError{Reason: "source", Detail: terminalBarredText}
 	}
@@ -135,17 +136,17 @@ func (e *Engine) terminalMenuScreen(ctx context.Context, s *sess, fromName strin
 		if res, err := e.afterKey(ctx, s, m.title, m); err == nil && res.Screen != nil {
 			return *res.Screen, nil
 		}
-		e.setMenu(s.id, nil)
+		e.dropMenu(s.id, m)
 		return harness.Screen{}, &harness.FallbackError{Reason: "closed", Detail: "This panel has closed."}
 	}
 	if m.prompt {
 		p, is := e.readPrompt(ctx, s)
 		if !is {
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			return harness.Screen{}, &harness.FallbackError{Reason: "closed", Detail: "This prompt has closed."}
 		}
 		if p.Title != m.panel {
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			return harness.Screen{}, &harness.FallbackError{Reason: "moved", Detail: "The screen changed at the desk."}
 		}
 		return *e.promptScreen(m, p), nil
@@ -162,11 +163,11 @@ func (e *Engine) terminalMenuScreen(ctx context.Context, s *sess, fromName strin
 		}
 	}
 	if !ok {
-		e.setMenu(s.id, nil)
+		e.dropMenu(s.id, m)
 		return harness.Screen{}, &harness.FallbackError{Reason: "closed", Detail: "This menu has closed."}
 	}
 	if menu.Title != m.panel {
-		e.setMenu(s.id, nil)
+		e.dropMenu(s.id, m)
 		return harness.Screen{}, &harness.FallbackError{Reason: "moved", Detail: "The screen changed at the desk."}
 	}
 	// A search typed for the phone goes into the list's own search field:
@@ -240,12 +241,18 @@ func (e *Engine) terminalMenuScreen(ctx context.Context, s *sess, fromName strin
 		if !ok || after.Title != m.panel {
 			// No rows match, or the list went away.
 			if ok {
-				e.setMenu(s.id, nil)
+				e.dropMenu(s.id, m)
 				return harness.Screen{}, &harness.FallbackError{Reason: "moved", Detail: "The screen changed at the desk."}
 			}
 			after = termmenu.Menu{Title: m.panel, Search: true, Query: query, QueryKnown: true}
 		}
 		e.menuMu.Lock()
+		if e.currentLocked(s.id) != m {
+			// The list was let go of or taken up by another phone while
+			// the search was typed: it is not this phone's to show.
+			e.menuMu.Unlock()
+			return harness.Screen{}, errOvertaken
+		}
 		m.rows, m.query, m.search, m.scrolled, m.readQuery = after.Items, query, true, false, query
 		// Another search is another list: what was known of the old one's
 		// end says nothing about this one.
@@ -355,7 +362,7 @@ func (e *Engine) pageMenu(ctx context.Context, s *sess, m *terminalMenu) (*harne
 		menu, ok = e.readMenu(ctx, s)
 	}
 	if ok && menu.Title != m.panel {
-		e.setMenu(s.id, nil)
+		e.dropMenu(s.id, m)
 		return nil, &harness.FallbackError{Reason: "moved", Detail: "The screen changed at the desk."}
 	}
 	if ok && cursorOf(menu) < 0 {
@@ -365,7 +372,7 @@ func (e *Engine) pageMenu(ctx context.Context, s *sess, m *terminalMenu) (*harne
 		}
 		menu, ok = e.readMenu(ctx, s)
 		if ok && menu.Title != m.panel {
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			return nil, &harness.FallbackError{Reason: "moved", Detail: "The screen changed at the desk."}
 		}
 	}
@@ -416,7 +423,7 @@ func (e *Engine) pageMenu(ctx context.Context, s *sess, m *terminalMenu) (*harne
 			next, ok = e.readMenu(ctx, s)
 		}
 		if ok && next.Title != m.panel {
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			return nil, &harness.FallbackError{Reason: "moved", Detail: "The screen changed at the desk."}
 		}
 		if !ok || cursorOf(next) < 0 {

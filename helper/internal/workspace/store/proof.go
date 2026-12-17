@@ -179,7 +179,10 @@ func (tx *wtx) acknowledged(e effectRow) error {
 	if err != nil || n == 0 {
 		return err
 	}
-	return tx.requestChanged(e.Request)
+	if err := tx.requestChanged(e.Request); err != nil {
+		return err
+	}
+	return tx.endMadeUpRun(e.Request)
 }
 
 // settleStops runs when a run ends. A stop sent to it has done what it

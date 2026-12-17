@@ -16,7 +16,9 @@ func TestNoKeyIsPressedInAListForAPhoneThatHasGone(t *testing.T) {
 	e, pane := newFake(t, id, "1.2.3", func(c *Config) {
 		c.ClientGone = func(context.Context) bool { return gone.Load() }
 	})
-	ctx := context.Background()
+	// The call drives the list with token "t"; it lets go of that list
+	// and of no other.
+	ctx := withCallMenu(context.Background(), "t")
 	s, err := e.served(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -47,12 +49,20 @@ func TestNoKeyIsPressedInAListForAPhoneThatHasGone(t *testing.T) {
 	if left != "Select model" {
 		t.Errorf("the abandoned list is not remembered as left open: %q", left)
 	}
-	// A cancelled call stops it too.
+	// A cancelled call stops it too, and leaves a list another call
+	// opened since where it is.
 	gone.Store(false)
-	e.setMenu(id, &terminalMenu{token: "u", panel: "Select model"})
+	other := &terminalMenu{token: "u", panel: "Select model"}
+	e.setMenu(id, other)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if err := e.menuKeys(cancelled, s, "Enter"); !errors.Is(err, errMenuAbandoned) || pressed() != before+1 {
 		t.Errorf("cancelled call: err %v, keys %d", err, pressed()-before)
+	}
+	e.menuMu.Lock()
+	kept := e.menus[id] == other
+	e.menuMu.Unlock()
+	if !kept {
+		t.Error("the call let go of a list another call opened")
 	}
 }

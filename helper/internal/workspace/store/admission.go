@@ -13,7 +13,10 @@ type Admission struct {
 	ConversationID, Generation string
 	Refuse                     string
 	CheckPrompt                func(mode, text string, attachments []string) string
-	RunNative                  string
+	// RunNative is the run the agent is in now and OpenRequests the native
+	// names of what it waits on: a stop for another run has come late.
+	RunNative    string
+	OpenRequests []string
 	// LiveStop means the engine verified the interrupt directly. When
 	// the reader lags, the store still knows the active run's identity.
 	LiveStop bool

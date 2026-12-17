@@ -105,7 +105,7 @@ func TestRestoredQuestionBlocksBothAnswerPaths(t *testing.T) {
 
 func TestQuestionIdentityUsesOnlyTheItemAndItsRecordedTime(t *testing.T) {
 	it := question("a", asked, false)
-	updated := cloneItem(it)
+	updated := harness.Clone(it)
 	updated.At = it.At.In(time.FixedZone("east", 3600))
 	updated.Question.Questions[0].Prompt = "Changed after an update"
 	if questionIdentity(it) != questionIdentity(updated) || printOf(it) == printOf(updated) {
