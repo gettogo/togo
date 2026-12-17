@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
 // Effect kinds: what the dispatcher types or calls.
@@ -50,10 +52,13 @@ type Content struct {
 	AttachmentIDs []string
 }
 
-// Answer chooses one option of a request at the revision the person saw.
+// Answer binds one choice or the complete form to the displayed revision.
 type Answer struct {
 	ConversationID, Generation, RunID, RequestID, RequestRev, ChoiceID string
 	Text                                                               string
+	// Legacy selects the first-question projection. It is not part of the intent.
+	Legacy  bool                     `json:"-"`
+	Answers *[]workspace.FieldAnswer `json:"answers,omitempty"`
 }
 
 // Resolve records the person's word on an uncertain delivery: "arrived",
@@ -61,6 +66,7 @@ type Answer struct {
 type Resolve struct {
 	ConversationID, Generation, OriginalCommandID, ReceiptRev, Decision string
 	RunID, RequestID, RequestRev, ChoiceID                              string
+	Form                                                                bool `json:"form,omitempty"`
 }
 
 // Stop interrupts a run at the revision the person saw.
@@ -106,8 +112,11 @@ func (i Send) check() error {
 }
 
 func (i Answer) check() error {
-	if i.ConversationID == "" || i.Generation == "" || i.RunID == "" || i.RequestID == "" || i.RequestRev == "" || i.ChoiceID == "" {
-		return invalid("answer needs conversation, generation, run, request, request revision and choice")
+	if i.ConversationID == "" || i.Generation == "" || i.RunID == "" || i.RequestID == "" || i.RequestRev == "" {
+		return invalid("answer needs conversation, generation, run, request and request revision")
+	}
+	if (i.Answers == nil) == (i.ChoiceID == "") || i.Answers != nil && (i.Text != "" || *i.Answers == nil || !workspace.ValidAnswers(*i.Answers)) {
+		return invalid("answer needs one choice or a whole form")
 	}
 	return nil
 }
@@ -124,6 +133,12 @@ func (i Resolve) check() error {
 		if v != "" {
 			named++
 		}
+	}
+	if i.Form {
+		if named != 3 || i.ChoiceID != "" {
+			return invalid("form resolution needs run, request and request revision")
+		}
+		return nil
 	}
 	if named != 0 && named != 4 {
 		return invalid("delivery.resolve names all of run, request, request revision and choice, or none")
@@ -162,6 +177,8 @@ func intentHash(principal string, in Intent) (string, error) {
 
 // payload is the frozen input of an effect. A second attempt reuses it as is.
 type payload struct {
+	FormDigest    string   `json:"formDigest,omitempty"`
+	Typed         bool     `json:"typed,omitempty"`
 	QueueOwner    string   `json:"queueOwner,omitempty"`
 	Released      bool     `json:"released,omitempty"`
 	Proof         string   `json:"proof,omitempty"`

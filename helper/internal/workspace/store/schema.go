@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -203,6 +203,17 @@ const schemaV6 = `
 CREATE TABLE project_name(project TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
 CREATE INDEX last_ended ON run(conversation, ended_at DESC, started_at DESC, id DESC)
     WHERE ended_at <> 0;
+`
+
+// Older helpers stored scalar answer text in the delivery effect. An
+// answer is never dispatched from disk, even after recovery.
+const schemaV7 = `
+ALTER TABLE request ADD COLUMN form TEXT NOT NULL DEFAULT '';
+UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', json('true'))
+ WHERE kind = 'answer' AND json_type(payload, '$.text') IS NOT NULL;
+UPDATE message SET rev = rev + 1, item = json_set(item, '$.question.answered',
+    json((SELECT json_group_object(key, json('[]')) FROM json_each(item, '$.question.answered'))))
+ WHERE item <> '' AND json_type(item, '$.question.answered') = 'object';
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

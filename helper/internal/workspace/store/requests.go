@@ -46,15 +46,21 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if err != nil {
 		return err
 	}
+	var form string
+	if u.Form != nil {
+		if form, err = encodeJSON(u.Form); err != nil {
+			return err
+		}
+	}
 	if u.MovedFrom != "" {
 		moved, err := tx.moveRequest(r, generation, run, u)
 		if err != nil || moved {
 			return err
 		}
 	}
-	var id, state, question, oldAction, oldChoices, mode, expires string
-	err = tx.row(`SELECT id, state, question, action, choices, mode, expires FROM request WHERE run = ? AND native = ?`, run, u.Native).
-		Scan(&id, &state, &question, &oldAction, &oldChoices, &mode, &expires)
+	var id, state, question, oldAction, oldChoices, oldForm, mode, expires string
+	err = tx.row(`SELECT id, state, question, action, choices, form, mode, expires FROM request WHERE run = ? AND native = ?`, run, u.Native).
+		Scan(&id, &state, &question, &oldAction, &oldChoices, &oldForm, &mode, &expires)
 	if err == sql.ErrNoRows {
 		if u.State != "open" {
 			return nil
@@ -68,8 +74,8 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 		}
 		id = tx.s.opts.NewID()
 		if _, err := tx.exec(`INSERT INTO request(id, conversation, generation, run, native, question, action, choices,
-			state, mode, expires, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID, generation, run,
-			u.Native, u.Question, action, choices, state, u.ResponseMode, u.ExpiresAt); err != nil {
+			form, state, mode, expires, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID, generation, run,
+			u.Native, u.Question, action, choices, form, state, u.ResponseMode, u.ExpiresAt); err != nil {
 			return err
 		}
 		tx.touch(kindRequest, id)
@@ -84,8 +90,8 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if state != "open" && state != "claimed" && state != stateUncertain {
 		return nil
 	}
-	if question != u.Question || oldAction != action || oldChoices != choices || mode != u.ResponseMode || expires != u.ExpiresAt {
-		return tx.changeRequest(id, u, action, choices)
+	if question != u.Question || oldAction != action || oldChoices != choices || oldForm != form || mode != u.ResponseMode || expires != u.ExpiresAt {
+		return tx.changeRequest(id, u, action, choices, form)
 	}
 	// A request the store had stopped trusting is open after all.
 	if state == stateUncertain {
@@ -107,9 +113,9 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 // it becomes uncertain and is marked stale: no later choice, even an equal
 // one, can prove it against the new question. The request is open again
 // for a new answer.
-func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices string) error {
-	if _, err := tx.exec(`UPDATE request SET question = ?, action = ?, choices = ?, mode = ?, expires = ?, rev = rev + 1
-		WHERE id = ?`, u.Question, action, choices, u.ResponseMode, u.ExpiresAt, id); err != nil {
+func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices, form string) error {
+	if _, err := tx.exec(`UPDATE request SET question = ?, action = ?, choices = ?, form = ?, mode = ?, expires = ?, rev = rev + 1
+		WHERE id = ?`, u.Question, action, choices, form, u.ResponseMode, u.ExpiresAt, id); err != nil {
 		return err
 	}
 	return tx.requestRenewed(id)
@@ -129,7 +135,7 @@ func (tx *wtx) requestRenewed(id string) error {
 			return err
 		}
 	}
-	sent, err := tx.effectIDs(`kind = 'answer' AND request = ? AND state IN ('claimed', 'uncertain')`, id)
+	sent, err := tx.effectIDs(`kind = 'answer' AND request = ? AND stale = 0 AND state IN ('claimed', 'uncertain')`, id)
 	if err != nil {
 		return err
 	}
@@ -142,7 +148,7 @@ func (tx *wtx) requestRenewed(id string) error {
 		}
 	}
 	if len(sent) == 0 {
-		return nil
+		return tx.requestChanged(id)
 	}
 	return tx.setRequestState(id, "open", "")
 }
@@ -173,6 +179,10 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 	if err != nil {
 		return err
 	}
+	// Only a complete observation can distinguish matching and different answers.
+	if !row.acceptsForm(u.Answers) {
+		u.Answers = nil
+	}
 	for _, eid := range sent {
 		if err := tx.settleAnswer(eid, u); err != nil {
 			return err
@@ -182,7 +192,11 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 		return nil
 	}
 	decision, choice := "", ""
-	if u.State == "answered" {
+	if u.State == "answered" && row.Form != "" {
+		if u.Decision == "answered" || u.Answers != nil {
+			decision = "answered"
+		}
+	} else if u.State == "answered" {
 		decision = u.Decision
 		if u.ChoiceID != "" && row.hasChoice(u.ChoiceID) {
 			choice = u.ChoiceID
@@ -215,7 +229,15 @@ func (tx *wtx) settleAnswer(id string, u RequestUpdate) error {
 	}
 	reason := reasonClosedUnknown
 	switch {
-	case stale || u.State != "answered" || u.ChoiceID == "":
+	case stale || u.State != "answered":
+	case p.FormDigest != "":
+		if u.Answers != nil {
+			reason = reasonClosedOtherwise
+			if matchesDigest(p.FormDigest, formHash(*u.Answers)) {
+				reason = reasonClosedAsSent
+			}
+		}
+	case u.ChoiceID == "" || p.Typed && u.ChoiceID == p.ChoiceID:
 	case u.ChoiceID == p.ChoiceID:
 		reason = reasonClosedAsSent
 	default:
@@ -248,7 +270,7 @@ func (tx *wtx) runEnded(r Reading, generation, run string) error {
 
 // upsertMessage adds a source entry, or replaces the one with the same key.
 func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) error {
-	item, err := encodeItem(m.Item)
+	item, err := encodeItem(withoutAnswerText(m.Item))
 	if err != nil {
 		return err
 	}
@@ -310,9 +332,6 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 		if _, err = tx.exec(`UPDATE message SET position=?,at=CASE WHEN ?=0 THEN at ELSE ? END WHERE id=?`, pos, at, at, id); err != nil {
 			return err
 		}
-	}
-	if err := tx.askedAgain(id, request, item); err != nil {
-		return err
 	}
 	n, err := tx.exec(`UPDATE message SET body = ?, item = ?, request = ?, run = ?,
 		state = CASE WHEN command <> '' THEN state ELSE ? END, rev = rev + 1
@@ -385,32 +404,5 @@ func (tx *wtx) moveRequest(r Reading, generation, run string, u RequestUpdate) (
 	}
 	// The question itself may have changed in the same update.
 	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Question: u.Question,
-		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, State: "open"})
-}
-
-// askedAgain gives a request a new revision when its message's item says
-// it was asked at another time than before: the same question asked again
-// under the same id, as Codex numbers its requests afresh in a new
-// app-server, is another ask, and an answer to the earlier one must not
-// count for it.
-func (tx *wtx) askedAgain(message, request, item string) error {
-	if request == "" || item == "" {
-		return nil
-	}
-	var was, now string
-	if err := tx.row(`SELECT COALESCE(json_extract(item, '$.at'), ''), COALESCE(json_extract(?, '$.at'), '') FROM message
-		WHERE id = ? AND request = ? AND item <> ''`, item, message, request).Scan(&was, &now); err != nil {
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	}
-	if was == "" || now == "" || was == now {
-		return nil
-	}
-	n, err := tx.exec(`UPDATE request SET rev = rev + 1 WHERE id = ? AND state IN `+pendingRequest, request)
-	if err != nil || n == 0 {
-		return err
-	}
-	return tx.requestRenewed(request)
+		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, Form: u.Form, State: "open"})
 }

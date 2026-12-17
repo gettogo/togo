@@ -57,6 +57,12 @@ type RequestUpdate struct {
 	RunNative, Native, Question, ResponseMode, ExpiresAt string
 	Action                                               workspace.Action
 	Choices                                              []workspace.Choice
+	// Form holds the full ask. Choices keeps the first question for
+	// clients that did not negotiate forms.
+	Form *workspace.Form
+	// Answers is set only for a complete, unambiguous closure. An empty
+	// submission is distinct from a closure with no evidence.
+	Answers *[]workspace.FieldAnswer
 	// State is open, answered, cancelled or expired. Decision (allowed,
 	// denied or answered) and ChoiceID say how an answered request ended,
 	// each only when the agent's record says so, and Position where the
@@ -114,11 +120,11 @@ func IntentFrom(c workspace.Command) (Intent, error) {
 		in = s
 	case "answer":
 		in = Answer{ConversationID: c.ConversationID, Generation: c.Generation, RunID: c.RunID, RequestID: c.RequestID,
-			RequestRev: c.RequestRev, ChoiceID: c.ChoiceID, Text: text(c.Text)}
+			RequestRev: c.RequestRev, ChoiceID: c.ChoiceID, Text: text(c.Text), Answers: c.Answers}
 	case "delivery.resolve":
 		in = Resolve{ConversationID: c.ConversationID, Generation: c.Generation, OriginalCommandID: c.OriginalCommandID,
 			ReceiptRev: c.ReceiptRev, Decision: c.Decision, RunID: c.RunID, RequestID: c.RequestID,
-			RequestRev: c.RequestRev, ChoiceID: c.ChoiceID}
+			RequestRev: c.RequestRev, ChoiceID: c.ChoiceID, Form: c.Form}
 	case "stop":
 		in = Stop{ConversationID: c.ConversationID, Generation: c.Generation, RunID: c.RunID, RunRev: c.RunRev}
 	case "read.advance":
@@ -166,12 +172,17 @@ func loadReceipt(q querier, ctx context.Context, id string) (workspace.Receipt, 
 // loadItem reads the current complete record. A message body longer than
 // inline bytes is replaced by a reference to read in pages.
 func loadItem(q querier, ctx context.Context, kind, id string, inline int) (workspace.Item, error) {
+	return loadProjectedItem(q, ctx, kind, id, inline, false)
+}
+
+// Snapshots and replay read the same projection before measuring records.
+func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline int, forms bool) (workspace.Item, error) {
 	switch kind {
 	case kindReceipt:
 		r, err := loadReceipt(q, ctx, id)
 		return &r, err
 	case kindConversation:
-		return loadConversation(q, ctx, id)
+		return loadProjectedConversation(q, ctx, id, forms)
 	case kindDraft:
 		var d workspace.Draft
 		var n int64
@@ -208,6 +219,13 @@ func loadItem(q querier, ctx context.Context, kind, id string, inline int) (work
 		if err := json.Unmarshal([]byte(row.Action), &r.Action); err != nil {
 			return nil, err
 		}
+		if row.Form != "" {
+			if forms {
+				r.Form = &workspace.Form{}
+				return &r, json.Unmarshal([]byte(row.Form), r.Form)
+			}
+			r.ResponseMode = "terminal"
+		}
 		return &r, json.Unmarshal([]byte(row.Choices), &r.Choices)
 	case kindMessage:
 		return loadMessage(q, ctx, id, inline)
@@ -231,6 +249,10 @@ func idList(s string) *[]string {
 }
 
 func loadConversation(q querier, ctx context.Context, id string) (workspace.Item, error) {
+	return loadProjectedConversation(q, ctx, id, false)
+}
+
+func loadProjectedConversation(q querier, ctx context.Context, id string, forms bool) (workspace.Item, error) {
 	var c workspace.Conversation
 	var n, updated int64
 	var status, offered, superseded string
@@ -238,9 +260,10 @@ func loadConversation(q querier, ctx context.Context, id string) (workspace.Item
 	err := q.QueryRowContext(ctx, `SELECT project, COALESCE((SELECT name FROM project_name WHERE project = v.project), ''),
 		title, agent, route, generation, availability, session, status,
 		active_run, latest_message, read_through, updated_at, rev, offered, superseded_by, history, history_reason,
-		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'),
+		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'
+			AND mode <> 'terminal' AND (form = '' OR (? AND mode = 'live'))),
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state IN `+pendingRequest+`)
-		FROM conversation v WHERE id = ?`, id).Scan(&c.ProjectID, &c.ProjectName, &c.Title, &c.Agent, &c.Route, &c.Generation,
+		FROM conversation v WHERE id = ?`, forms, id).Scan(&c.ProjectID, &c.ProjectName, &c.Title, &c.Agent, &c.Route, &c.Generation,
 		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered, &superseded, &c.History, &c.HistoryReason,
 		&answerable, &held)
 	if err != nil {

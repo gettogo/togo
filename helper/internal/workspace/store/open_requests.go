@@ -16,6 +16,7 @@ type OpenRequest struct {
 	Question, ResponseMode, ExpiresAt string
 	Action                            workspace.Action
 	Choices                           []workspace.Choice
+	Form                              *workspace.Form
 	// Rev is the revision these are of: an answer names the one its
 	// person saw.
 	Rev int64
@@ -32,7 +33,7 @@ type OpenRequest struct {
 // reads.
 func (s *Store) OpenRequests(ctx context.Context, session string) ([]OpenRequest, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT q.conversation, q.id, q.generation, r.native, q.native, q.question,
-		q.mode, q.expires, q.action, q.choices, q.rev,
+		q.mode, q.expires, q.action, q.choices, q.form, q.rev,
 		COALESCE((SELECT json_extract(m.item, '$.question.requestId') FROM message m WHERE m.conversation = q.conversation AND m.request = q.id
 			AND m.item <> '' LIMIT 1), ''),
 		COALESCE((SELECT json_extract(m.item, '$.at') FROM message m WHERE m.conversation = q.conversation AND m.request = q.id
@@ -46,9 +47,9 @@ func (s *Store) OpenRequests(ctx context.Context, session string) ([]OpenRequest
 	var out []OpenRequest
 	for rows.Next() {
 		var o OpenRequest
-		var action, choices string
+		var action, choices, form string
 		if err := rows.Scan(&o.ConversationID, &o.ID, &o.Generation, &o.RunNative, &o.Native, &o.Question,
-			&o.ResponseMode, &o.ExpiresAt, &action, &choices, &o.Rev, &o.Linked, &o.AskedAt); err != nil {
+			&o.ResponseMode, &o.ExpiresAt, &action, &choices, &form, &o.Rev, &o.Linked, &o.AskedAt); err != nil {
 			return nil, unavailable("open requests", err)
 		}
 		if err := json.Unmarshal([]byte(action), &o.Action); err != nil {
@@ -56,6 +57,12 @@ func (s *Store) OpenRequests(ctx context.Context, session string) ([]OpenRequest
 		}
 		if err := json.Unmarshal([]byte(choices), &o.Choices); err != nil {
 			return nil, err
+		}
+		if form != "" {
+			o.Form = &workspace.Form{}
+			if err := json.Unmarshal([]byte(form), o.Form); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, o)
 	}

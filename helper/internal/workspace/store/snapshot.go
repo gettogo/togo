@@ -19,6 +19,8 @@ type SnapshotRequest struct {
 	// included. Zero means 50. Older ones are read with History.
 	Recent int
 	Inline int
+	// Forms selects the negotiated forms.v1 view for the entire snapshot.
+	Forms bool
 }
 
 // pageToken is where the next page starts. It carries the first page's
@@ -29,6 +31,7 @@ type pageToken struct {
 	Section  int    `json:"s"`
 	After    string `json:"a,omitempty"`
 	Position int64  `json:"p,omitempty"`
+	Forms    bool   `json:"f,omitempty"`
 }
 
 // The sections of a snapshot, in order. Messages come last because they are
@@ -70,9 +73,12 @@ func (s *Store) Snapshot(ctx context.Context, req SnapshotRequest) (workspace.Pa
 	if err != nil {
 		return workspace.Page{}, unavailable("snapshot", err)
 	}
-	tok := pageToken{Epoch: s.epoch, Cursor: h}
-	if req.Page != "" {
-		if !decodeToken(req.Page, &tok) || tok.Epoch != s.epoch || tok.Section >= len(snapshotSections) {
+	var tok pageToken
+	if req.Page == "" {
+		tok = pageToken{Epoch: s.epoch, Cursor: h, Forms: req.Forms}
+	} else {
+		if !decodeToken(req.Page, &tok) || tok.Epoch != s.epoch || tok.Forms != req.Forms ||
+			tok.Section < 0 || tok.Section >= len(snapshotSections) {
 			return workspace.Page{}, ErrPageExpired
 		}
 		if ok, err := kept(ctx, tx, tok.Cursor, h); err != nil || !ok {
@@ -100,11 +106,12 @@ func (s *Store) Snapshot(ctx context.Context, req SnapshotRequest) (workspace.Pa
 			return workspace.Page{}, err
 		}
 		if len(refs) == 0 {
-			tok = pageToken{Epoch: tok.Epoch, Cursor: tok.Cursor, Section: tok.Section + 1}
+			tok.Section++
+			tok.After, tok.Position = "", 0
 			continue
 		}
 		for _, r := range refs {
-			item, err := loadItem(tx, ctx, sec.kind, r.id, inlineOr(req.Inline))
+			item, err := loadProjectedItem(tx, ctx, sec.kind, r.id, inlineOr(req.Inline), req.Forms)
 			if err != nil {
 				return workspace.Page{}, err
 			}

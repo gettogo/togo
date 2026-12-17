@@ -49,6 +49,9 @@ func (s *Store) admit(ctx context.Context, principal, commandID string, in Inten
 	if commandID == "" || principal == "" || in == nil {
 		return workspace.Receipt{}, Work{}, invalid("a command needs an ID, a principal and an intent")
 	}
+	if a, ok := in.(Answer); ok && a.Answers != nil {
+		in = a.frozen()
+	}
 	if err := in.check(); err != nil {
 		return workspace.Receipt{}, Work{}, err
 	}
@@ -63,12 +66,15 @@ func (s *Store) admit(ctx context.Context, principal, commandID string, in Inten
 		err := tx.row(`SELECT intent FROM command WHERE id = ?`, commandID).Scan(&stored)
 		step("accept.lookup")
 		switch {
-		case err == nil && stored != hash:
+		case err == nil && !matchesDigest(stored, hash):
 			return ErrCommandReused
 		case err == nil:
 		case err != sql.ErrNoRows:
 			return err
 		default:
+			if _, ok := in.(Answer); ok {
+				hash = saltedDigest(hash)
+			}
 			c := &command{ID: commandID, Principal: principal, Op: in.op(), Intent: hash, State: stateAccepted}
 			if err := s.apply(tx, c, in, gate); err != nil {
 				return err
@@ -79,6 +85,9 @@ func (s *Store) admit(ctx context.Context, principal, commandID string, in Inten
 					return err
 				}
 				work, err = e.work()
+				if a, ok := in.(Answer); ok {
+					work.Answers, work.Text = a.Answers, a.Text
+				}
 				if err == nil && e.Kind == kindStop {
 					err = tx.row(`SELECT native FROM run WHERE id=?`, e.Run).Scan(&work.RunNative)
 				}
@@ -295,8 +304,12 @@ func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 		return tx.refuse(c, reasonRequestClosed, rev)
 	case rev != in.RequestRev:
 		return tx.refuse(c, reasonConflict, rev)
-	case r.Mode == "terminal":
+	case r.Mode == "terminal" || r.Form != "" && in.Legacy:
 		return tx.refuse(c, reasonTerminalOnly, rev)
+	case r.Form != "" || in.Answers != nil:
+		if !r.acceptsForm(in.Answers) {
+			return tx.refuse(c, "invalid_form", rev)
+		}
 	case !r.hasChoice(in.ChoiceID):
 		return tx.refuse(c, reasonUnknownChoice, "")
 	}
@@ -318,7 +331,11 @@ func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 	if err := tx.insertCommand(c); err != nil {
 		return err
 	}
-	return tx.newEffect(c, kindAnswer, "", r.Run, r.ID, payload{Text: in.Text, RequestNative: r.Native, ChoiceID: in.ChoiceID})
+	p := payload{RequestNative: r.Native, ChoiceID: in.ChoiceID, Typed: in.Text != ""}
+	if in.Answers != nil {
+		p.FormDigest = saltedDigest(formHash(*in.Answers))
+	}
+	return tx.newEffect(c, kindAnswer, "", r.Run, r.ID, p)
 }
 
 func (s *Store) stop(tx *wtx, c *command, in Stop, gate *Admission) error {
