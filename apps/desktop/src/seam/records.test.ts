@@ -71,4 +71,15 @@ describe("records", () => {
     expect(isRow({ kind: "receipt", id: "k", rev: "1", state: "settled", reason: "sent_only", messageId: "m" })).toBe(true)
     expect(isRow(null)).toBe(false)
   })
+
+  it("takes a project's mark when the helper sends one, and only in its shape", () => {
+    const conv = { kind: "conversation", id: "c", rev: "1", projectId: "p", updatedAt: "2026-12-16T10:00:00Z", title: "t",
+      agent: "pi", route: "terminal", generation: "g", availability: "online", actions: [] }
+    expect(isRow(conv)).toBe(true)
+    expect(isRow({ ...conv, projectMark: { mark: "atlas", tint: "brook" } })).toBe(true)
+    // A name the window does not know is still a readable record; the window shows the neutral mark.
+    expect(isRow({ ...conv, projectMark: { mark: "unknown", tint: "unknown" } })).toBe(true)
+    expect(isRow({ ...conv, projectMark: { mark: "atlas" } })).toBe(false)
+    expect(isRow({ ...conv, projectMark: { mark: "atlas", tint: "", extra: 1 } })).toBe(false)
+  })
 })

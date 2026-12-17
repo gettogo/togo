@@ -8,11 +8,12 @@ import type { Local } from "../seam/types";
 import { PASSAGES, STORIES_B, uploadLog } from "./sample-stories-more";
 import { STORIES_A, type Stop, type Story } from "./sample-stories";
 
+// Each project carries the mark a helper would keep for it.
 export const PROJECTS = [
-  { id: "p-atlas", name: "atlas" },
-  { id: "p-harbor", name: "harbor" },
-  { id: "p-ledger", name: "ledger" },
-  { id: "p-meadow", name: "meadow" },
+  { id: "p-atlas", name: "atlas", mark: "atlas" },
+  { id: "p-harbor", name: "harbor", mark: "harbor" },
+  { id: "p-ledger", name: "ledger", mark: "ledger" },
+  { id: "p-meadow", name: "meadow", mark: "meadow" },
 ] as const
 
 export const STORIES: Story[] = [...STORIES_A, ...STORIES_B]
@@ -114,6 +115,7 @@ export function buildWorld(at: Clock): World {
     }
     const conv: Conversation = {
       kind: "conversation", id: s.id, rev: "1", projectId: project.id, projectName: project.name,
+      projectMark: { mark: project.mark, tint: project.mark },
       updatedAt: at(end ?? last), title: s.title, agent: s.agent, route: "terminal", generation: "g1",
       availability: s.availability ?? "online",
       actions: s.availability === "offline" ? [] : end === null ? ["send", "stop"] : ["send"],

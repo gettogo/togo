@@ -3,7 +3,7 @@
 
 import type { HarnessItem, HarnessStatus, Timestamp } from "./harness";
 import {
-  array, bool, has, harnessItem, harnessStatus, id, nullable, object, oneOf, pattern, position,
+  array, bool, has, harnessItem, harnessStatus, id, idMax, nullable, object, oneOf, pattern, position,
   timestamp, type Check,
 } from "./check";
 
@@ -16,7 +16,13 @@ export type Conversation = {
   actions: string[], status?: HarnessStatus, sessionId?: string, activeRunId?: string,
   latestMessageId?: string, readThroughId?: string, supersededBy?: string,
   history?: "loading" | "complete" | "partial" | "unavailable", historyReason?: string,
+  // The project's mark and colour, kept by the helper with the project. Each
+  // names one of the sixteen marks; a name the window does not know shows
+  // the neutral mark.
+  projectMark?: ProjectMark,
 }
+
+export type ProjectMark = { mark: string, tint: string }
 
 export type Draft = {
   kind: "draft", id: string, rev: string, conversationId: string, text: string,
@@ -95,6 +101,7 @@ const checks: Record<RowKind, Check> = {
     status: harnessStatus, sessionId: id, activeRunId: id, latestMessageId: id,
     readThroughId: id, supersededBy: id,
     history: oneOf("loading", "complete", "partial", "unavailable"), historyReason: id,
+    projectMark: object({ mark: idMax(64), tint: idMax(64) }),
   }, (o) =>
     !(o.route === "direct" && has(o, "sessionId")) &&
     has(o, "historyReason") === (o.history === "unavailable")),

@@ -91,10 +91,11 @@ export function jobs(s: Snapshot): Project[] {
       state: jobState(c, needsYou, activeRun, last),
       hasDraft: (d?.unsaved ?? d?.saved?.text ?? "") !== "",
     }
-    const p = byProject.get(c.projectId) ?? { projectId: c.projectId, name: c.projectName ?? null, jobs: [], needsYou: 0 }
+    const p = byProject.get(c.projectId) ?? { projectId: c.projectId, name: c.projectName ?? null, mark: c.projectMark ?? null, jobs: [], needsYou: 0 }
     p.jobs.push(job)
     if (needsYou) p.needsYou++
     if (p.name === null && c.projectName !== undefined) p.name = c.projectName
+    if (p.mark === null && c.projectMark !== undefined) p.mark = c.projectMark
     byProject.set(c.projectId, p)
   }
   const recent = (j: Job) => Date.parse(j.conversation.updatedAt)
