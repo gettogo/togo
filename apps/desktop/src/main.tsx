@@ -4,7 +4,6 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { openStore } from "./data/open";
-import { openPreview, previewAsked } from "./preview";
 import "./styles/tokens.css";
 import "./styles/window.css";
 import "./styles/index.css";
@@ -13,8 +12,17 @@ import "./styles/line.css";
 import "./styles/facing.css";
 import "./styles/dock.css";
 
-// A query string holds the sample at a moment for pictures and checks; see preview.ts.
-const { store } = previewAsked() ? await openPreview() : await openStore()
+// In development a query string holds the sample at a moment for pictures
+// and checks; see preview.ts. A build has only the native port.
+async function open() {
+  if (import.meta.env.DEV) {
+    const preview = await import("./preview")
+    if (preview.previewAsked()) return preview.openPreview()
+  }
+  return openStore()
+}
+
+const { store } = await open()
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App store={store} />
