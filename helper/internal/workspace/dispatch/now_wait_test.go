@@ -184,3 +184,75 @@ func TestRecordThatGrowsWithoutATurnDoesNotEndTheWait(t *testing.T) {
 		t.Fatal("typed", got)
 	}
 }
+
+// The store takes a waiting send back itself when a real question comes
+// in. The lane ends it as if it had withdrawn it: the item is gone, and
+// once the question is answered a fresh send goes.
+func TestSendTheStoreTookBackFreesTheLane(t *testing.T) {
+	r, f, s, l := waitRig(t)
+	ctx := t.Context()
+	l.writing.Lock()
+	sendNow(t, s, "held", "held")
+	asked := r.bind.b
+	asked.ActiveRun, asked.OpenRequests = "u1", []string{"q1"}
+	f.set(asked)
+	if err := r.db.RecordReading(ctx, store.Reading{ConversationID: "chat",
+		Runs: []store.RunUpdate{{Native: "u1", Phase: "waiting", StartedAt: time.Now()}},
+		Requests: []store.RequestUpdate{{RunNative: "u1", Native: "q1", Question: "Go on?", State: "open",
+			Action: workspace.Action{Kind: "command", Target: "shop", Command: "go test"}, Choices: []workspace.Choice{{ID: "yes", Label: "Yes"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.waitStatus(t, "held", "withdrawn")
+	l.writing.Unlock()
+	if err := r.db.RecordReading(ctx, store.Reading{ConversationID: "chat",
+		Runs:     []store.RunUpdate{{Native: "u1", Phase: "completed", StartedAt: time.Now(), EndedAt: time.Now()}},
+		Requests: []store.RequestUpdate{{RunNative: "u1", Native: "q1", State: "answered", ChoiceID: "yes"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	idle := r.bind.b
+	idle.Events += 2
+	f.set(idle)
+	// The lane lets go of the send the store took back.
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		l.mu.Lock()
+		n := len(l.items)
+		l.mu.Unlock()
+		if n == 0 {
+			break
+		}
+	}
+	sendNow(t, s, "fresh", "fresh")
+	r.waitStatus(t, "fresh", "applied")
+	if got := r.Term.Submitted(); !slices.Equal(got, []string{"fresh"}) {
+		t.Fatal("typed", got)
+	}
+}
+
+// A turn and a question come and go after the writer's first look, at
+// the selection or right after the claim: the check before every key
+// sees it, and nothing is typed.
+func TestTurnBetweenLookAndEnterStopsTheSend(t *testing.T) {
+	for _, at := range []string{"selecting", "claimed"} {
+		t.Run(at, func(t *testing.T) {
+			c := &cut{}
+			r := newRig(t, false, c.wrap)
+			var once sync.Once
+			bump := func() { once.Do(func() { r.bind.b.Events += 2 }) }
+			if at == "selecting" {
+				c.selecting = bump
+			} else {
+				c.claimed = bump
+			}
+			receipt, _, _ := r.lane.Submit(t.Context(), "person", "x", "now", "late")
+			if receipt.MessageID == "" {
+				t.Fatal("not accepted")
+			}
+			r.waitStatus(t, "x", "withdrawn")
+			if len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 0 {
+				t.Fatal("typed", r.Term.Log())
+			}
+		})
+	}
+}
