@@ -34,9 +34,17 @@ function index(s: Snapshot): Index {
   return { conversations: all(s, "conversation"), runs, requests, receipts: all(s, "receipt"), unreadableRequests }
 }
 
-// Requests that wait for a person: open or in doubt, in the current generation.
+// A request asked now: pending in the conversation's current generation and,
+// when the conversation names an active run, in that run. Anything else on
+// the line is history.
+const current = (c: Conversation, r: Request) =>
+  r.conversationId === c.id && r.generation === c.generation
+  && (c.activeRunId === undefined || r.runId === c.activeRunId)
+  && (r.state === "open" || r.state === "claimed" || r.state === "uncertain")
+
+// Requests that wait for a person: current, and open or in doubt.
 const waiting = (c: Conversation, r: Request) =>
-  r.generation === c.generation && (r.state === "open" || r.state === "uncertain")
+  current(c, r) && (r.state === "open" || r.state === "uncertain")
 
 // The most recently ended run: latest endedAt, then startedAt, then id bytes.
 export function lastRun(runs: Run[]): Run | null {
@@ -192,8 +200,10 @@ export function question(s: Snapshot, requestId: string): QuestionView | null {
   const phase = gone ? "closed" : request.state === "open" ? "open"
     : request.state === "uncertain" || request.state === "claimed" ? "uncertain" : "closed"
   const receipt = all(s, "receipt").find((r) => r.requestId === requestId) ?? null
+  const c = s.rows.get(`conversation\u0000${request.conversationId}`)
   return {
     request, phase, gone, receipt,
+    current: !gone && c?.kind === "conversation" && current(c, request),
     outcome: !gone && request.state === "answered" ? request.outcome ?? null : null,
     terminalOnly: request.responseMode === "terminal",
   }

@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { conv, req } from "../data/rows";
+import { jobs, question } from "../data/select";
+import type { Snapshot, Stored } from "../data/view";
+import { rowKey } from "../data/store";
+import type { RequestState, Row } from "../seam/records";
+import { toGroups, toQuestion } from "./adapt";
+import { Line } from "./Line";
+import type { JobRow, Question } from "./props";
+import { QuestionStop } from "./Question";
+import { questionStatus, stateText } from "./words";
+
+afterEach(cleanup);
+
+function snap(rows: Stored[], rest: Partial<Snapshot> = {}): Snapshot {
+  const map = new Map<string, Stored>();
+  for (const r of rows) map.set(rowKey(r.kind, (r as Row).id), r);
+  return {
+    sync: "live", connection: null, stream: "w1", hostId: "h", epoch: "e", cursor: "k",
+    rows: map, incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
+    gone: new Map(), helperChange: null, ...rest,
+  };
+}
+const asQ = (s: Snapshot, id = "q1"): Question => toQuestion(question(s, id)!, "Sample machine");
+const lineText = (q: Question) => {
+  render(<Line items={[{ kind: "question", id: "m1", rev: "1", requestId: q.id }]} questions={new Map([[q.id, q]])} agent="Pi" by="" selection={null} facing running={false} onSelect={() => {}} />);
+  return document.querySelector(".qline small")!.textContent;
+};
+const row = (s: Snapshot): JobRow => toGroups(jobs(s))[0]!.rows[0] as JobRow;
+
+describe("question words", () => {
+  it("keeps a live request in doubt pending, in the same words on the index and the line", () => {
+    const s = snap([conv("c1"), req("q1", { state: "uncertain" })]);
+    const q = asQ(s);
+    expect(questionStatus(q)).toBe("Answer not confirmed");
+    expect(lineText(q)).toBe("Answer not confirmed");
+    expect(stateText(row(s))).toBe("Answer not confirmed");
+    const gone = asQ(snap([conv("c1")], { gone: new Map([["q1", req("q1", { state: "uncertain" })]]) }));
+    expect(questionStatus(gone)).toBe("Closed");
+  });
+
+  it("says an answer is on its way for a claimed request, names no device and offers no answer", () => {
+    const q = asQ(snap([conv("c1"), req("q1", { state: "claimed" })]));
+    expect(lineText(q)).toBe("Answer on its way");
+    cleanup();
+    const { container } = render(<QuestionStop q={q} />);
+    const text = container.textContent!;
+    expect(text).not.toMatch(/device|Answer in the terminal/);
+    expect(container.querySelectorAll(".acts button")).toHaveLength(0);
+  });
+
+  it("says only what the record holds for cancelled, expired and answered requests", () => {
+    const at = (state: RequestState) => questionStatus(asQ(snap([conv("c1"), req("q1", { state })])));
+    expect(at("cancelled")).toBe("Cancelled");
+    expect(at("expired")).toBe("Expired");
+    expect(at("answered")).toBe("Answered");
+  });
+});

@@ -102,7 +102,12 @@ export interface RunSummary {
   readonly reason?: string;
 }
 
-export type QuestionState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain";
+/**
+ * The record's request state, plus two the window works out: "gone" left the
+ * live set with nothing recorded after, "old" is still pending in a record
+ * that is no longer the conversation's current generation or run.
+ */
+export type QuestionState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain" | "gone" | "old";
 
 export interface Question {
   readonly id: string;

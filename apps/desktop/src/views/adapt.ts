@@ -18,7 +18,7 @@ const attention: Record<JobState, Attention> = {
 };
 
 function jobLine(j: Job): string {
-  if (j.needsYou) return j.requests.find((r) => r.state === "open")?.question ?? "";
+  if (j.needsYou) return (j.requests.find((r) => r.state === "open") ?? j.requests[0])?.question ?? "";
   if (j.activeRun) return "Working";
   return "";
 }
@@ -61,8 +61,10 @@ export function toMachine(s: Pick<Snapshot, "connection" | "helperChange" | "syn
 export function toQuestion(v: QuestionView, machine: string): Question {
   const r = v.request;
   const label = v.outcome?.choiceId ? r.choices.find((c) => c.id === v.outcome!.choiceId)?.label : undefined;
-  // Gone from the live set with no recorded outcome: the result is unknown.
-  const state = v.gone && !v.outcome ? "uncertain" : r.state;
+  // Gone from the live set: how it ended is unknown. Pending in a record that
+  // is no longer current: not what is asked now.
+  const pending = r.state === "open" || r.state === "claimed" || r.state === "uncertain";
+  const state = v.gone ? "gone" : pending && !v.current ? "old" : r.state;
   return {
     id: r.id,
     rev: r.rev,

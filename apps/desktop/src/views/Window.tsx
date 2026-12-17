@@ -8,6 +8,7 @@ import type { ConversationHead, Draft, DraftConflict, JobRow, Layout, LineItem, 
 import { Banner, Blank } from "./Status";
 import { currentSteps } from "./steps";
 import { useAnnouncer, useMedia, useTextSize, useWindowKeys } from "./windowHooks";
+import { questionWords } from "./words";
 
 export interface OpenConversation {
   readonly head: ConversationHead;
@@ -34,9 +35,10 @@ export interface WindowProps {
   readonly initialLayout?: Layout;
 }
 
+// The question asked now: one that needs the reader first, else one still pending.
 const openQuestion = (c: OpenConversation): Question | null => {
-  for (const q of c.questions.values()) if (q.state === "open" || q.state === "claimed") return q;
-  return null;
+  const qs = [...c.questions.values()];
+  return qs.find((q) => questionWords(q.state).needsYou) ?? qs.find((q) => questionWords(q.state).pending) ?? null;
 };
 
 export function Window(p: WindowProps) {
@@ -179,7 +181,7 @@ export function Window(p: WindowProps) {
               onResolve={(k) => p.onResolve(c.head.id, k)}
               onShowQuestion={(qid) => {
                 if (canFace) select({ kind: "question", id: qid });
-                document.querySelector<HTMLElement>(`[data-anchor] .qline.open, [data-anchor] .stop.open`)?.scrollIntoView({ block: "center" });
+                document.querySelector<HTMLElement>(`.line [data-request="${CSS.escape(qid)}"]`)?.scrollIntoView({ block: "center" });
               }}
             />
           }

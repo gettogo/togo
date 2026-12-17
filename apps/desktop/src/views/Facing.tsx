@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { QuestionStop } from "./Question";
 import type { Question, RunSummary, Selection, Work } from "./props";
 import { StepLabel } from "./StepsStop";
-import { clock, lasting, runText } from "./words";
+import { clock, lasting, questionWords, runText } from "./words";
 
 /** What the facing page has been asked to show, already resolved by the window. */
 export type Facing =
@@ -61,7 +61,7 @@ function keyOf(p: Facing): string {
 }
 
 function title(p: Facing): string {
-  if (p.kind === "question") return p.question.state === "open" ? "Waiting for you" : "Question";
+  if (p.kind === "question") return questionWords(p.question.state).needsYou ? "Waiting for you" : "Question";
   if (p.kind === "work") return p.work.title;
   return "This run";
 }
