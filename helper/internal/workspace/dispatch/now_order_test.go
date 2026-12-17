@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -138,5 +139,39 @@ func TestWaitStartsNoDeliveryPastItsBound(t *testing.T) {
 	}
 	if got := r.Term.Submitted(); len(got) != 0 {
 		t.Fatal("started delivery after wait expired", got, err)
+	}
+}
+
+// A queued terminal command is entered, but the acknowledgement of Enter
+// is lost: the store records the terminal result as withdrawn before the
+// writer lets go of it. A Stop in that gap cancelled nothing and must not
+// answer that it did.
+func TestStopAfterALostEnterReportsNoCancel(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t, false, nil)
+	r.bind.b.ActiveRun = "busy"
+	receipt, _, err := r.lane.Submit(ctx, "owner", "cmd", "queue", "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := r.lane.lookup(receipt.MessageID)
+	if p == nil {
+		t.Fatal("no queued projection")
+	}
+	r.bind.b.ActiveRun = ""
+	checked := false
+	r.Term.OnSubmit = func(text string) {
+		if err := r.db.RecordDispatch(ctx, p.effect, store.TerminalFailed); err != nil {
+			t.Fatal(err)
+		}
+		res, handled, err := r.lane.Stop(ctx, receipt.MessageID)
+		checked = true
+		if err == nil && handled && res.Result == harness.ResultApplied && !slices.Contains(r.Term.KeysSent(), "Escape") {
+			t.Errorf("reported taken back after Enter: sent=%q keys=%q", r.Term.Submitted(), r.Term.KeysSent())
+		}
+	}
+	err = r.lane.Step(ctx)
+	if !checked {
+		t.Fatal("missed after Enter", err)
 	}
 }
