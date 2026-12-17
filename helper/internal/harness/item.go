@@ -419,6 +419,9 @@ type Record struct {
 	Source string
 	At     time.Time
 	Data   json.RawMessage
+	// RequestOccurrence ties a live RPC request to its pending reply.
+	// Request numbers may be reused, even on the same connection.
+	RequestOccurrence string `json:"-"`
 	// Replay is a source's initial snapshot, in mapper order. The engine
 	// restores it atomically instead of publishing historical transitions.
 	// Nil means an ordinary live record; Data keeps its usual mapper shape.

@@ -95,7 +95,7 @@ func answersArg(args map[string]json.RawMessage) (map[string][]string, error) {
 // question the request asked; a question left out gets no answer.
 func answerUserInput(params json.RawMessage, args map[string]json.RawMessage) (json.RawMessage, error) {
 	var p userInput
-	if err := json.Unmarshal(params, &p); err != nil || p.hasSecret() {
+	if err := json.Unmarshal(params, &p); err != nil || !p.answerable() {
 		return nil, errAnswer
 	}
 	given, err := answersArg(args)
@@ -113,9 +113,12 @@ func answerUserInput(params json.RawMessage, args map[string]json.RawMessage) (j
 		}
 		clean := make([]string, 0, len(vals))
 		for _, v := range vals {
-			if v = strings.TrimSpace(v); v != "" {
+			if strings.TrimSpace(v) != "" {
 				clean = append(clean, v)
 			}
+		}
+		if len(clean) == 0 {
+			return nil, errAnswer
 		}
 		out[q.ID] = answer{Answers: clean}
 	}

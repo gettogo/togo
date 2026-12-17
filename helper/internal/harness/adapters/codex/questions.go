@@ -14,11 +14,15 @@ import (
 // request handles a server request: questions become question items and
 // needs rows; approval requests mark their tool waiting (the approval
 // itself reaches the phone through the PermissionRequest hook).
-func (a *AppServer) request(m msg, at time.Time) ([]harness.Item, []harness.Op) {
+func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.Item, []harness.Op) {
 	key := rpc.RequestKey(m.ID)
+	if occurrence == "" {
+		// A recording has no live runner. Still distinguish repeated asks.
+		occurrence = rand.Text()
+	}
 	switch m.Method {
 	case "item/tool/requestUserInput":
-		return a.question(key, m.Params, at)
+		return a.question(key, m.Params, at, occurrence)
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval":
 		var p struct {
 			ItemID             string            `json:"itemId"`
@@ -49,12 +53,12 @@ func (a *AppServer) request(m msg, at time.Time) ([]harness.Item, []harness.Op) 
 			items = append(items, x)
 		}
 		if m.Method == "item/permissions/requestApproval" {
-			if q, ok := a.permissions(key, m.Params, at); ok {
+			if q, ok := a.permissions(key, m.Params, at, occurrence); ok {
 				items = append(items, q)
 			}
 			return items, nil
 		}
-		if q, ok := a.approval(key, m.Method, x, ok, p.ThreadID, p.TurnID, p.Reason, decisions, at); ok {
+		if q, ok := a.approval(key, m.Method, x, ok, p.ThreadID, p.TurnID, p.Reason, decisions, at, occurrence); ok {
 			items = append(items, q)
 		}
 		return items, nil
@@ -90,24 +94,31 @@ type userInput struct {
 	} `json:"questions"`
 }
 
-// Codex takes one reply for the entire request. Even its ordinary fields
-// must stay in the terminal when another field asks for a secret.
-func (p userInput) hasSecret() bool {
-	for _, q := range p.Questions {
-		if q.IsSecret {
-			return true
-		}
+// Codex takes one reply keyed by question ID. A private field, a
+// question beyond the display limit or an ambiguous key rules out the
+// whole reply, even when the submitted fields alone would fit.
+func (p userInput) answerable() bool {
+	if len(p.Questions) == 0 || len(p.Questions) > harness.MaxQuestions {
+		return false
 	}
-	return false
+	seen := make(map[string]bool, len(p.Questions))
+	for _, q := range p.Questions {
+		if q.IsSecret || q.ID == "" || seen[q.ID] {
+			return false
+		}
+		seen[q.ID] = true
+	}
+	return true
 }
 
-func (a *AppServer) question(key string, params json.RawMessage, at time.Time) ([]harness.Item, []harness.Op) {
+func (a *AppServer) question(key string, params json.RawMessage, at time.Time, occurrence string) ([]harness.Item, []harness.Op) {
 	var p userInput
 	if json.Unmarshal(params, &p) != nil || len(p.Questions) == 0 {
 		return nil, nil
 	}
-	qs := make([]harness.Question, 0, len(p.Questions))
-	for _, q := range p.Questions {
+	shown := min(len(p.Questions), harness.MaxQuestions)
+	qs := make([]harness.Question, 0, shown)
+	for _, q := range p.Questions[:shown] {
 		hq := harness.Question{ID: q.ID, Header: q.Header, Prompt: q.Question, Secret: q.IsSecret}
 		if !q.IsSecret {
 			hq.AllowText = q.IsOther || len(q.Options) == 0
@@ -125,12 +136,13 @@ func (a *AppServer) question(key string, params json.RawMessage, at time.Time) (
 	}
 	row := harness.Row{ID: key, Title: truncate(title, harness.MaxTitle), Subtitle: truncate(qs[0].Prompt, harness.MaxTitle),
 		State: harness.StateWaiting, Started: ptr(at)}
-	if p.hasSecret() {
+	if !p.answerable() {
 		x.Question.Answerable = ptr(false)
+		row.Open = &harness.Open{Kind: harness.OpenTerminal, Ref: a.env.SessionID}
 	} else {
 		row.Actions = []harness.ActionRef{{ID: harness.ActionAnswer, Label: "Answer", Role: harness.RolePrimary}}
 	}
-	x.Question.Occurrence = rand.Text()
+	x.Question.Occurrence = occurrence
 	a.tools[key] = x // kept until resolved
 	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}}
 }
@@ -148,7 +160,7 @@ var approvalDecisions = []struct{ id, label string }{
 // question item: one question whose options are the decisions, answered
 // over the same request (rpc_reply) with {"decision": id}. Approve is
 // accept, deny is decline, so the engine offers it on the Lock Screen too.
-func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool, threadID, turnID, reason string, available []string, at time.Time) (harness.Item, bool) {
+func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool, threadID, turnID, reason string, available []string, at time.Time, occurrence string) (harness.Item, bool) {
 	prompt := "Would you like to run the following command?"
 	header := "Command"
 	if method == "item/fileChange/requestApproval" {
@@ -184,7 +196,7 @@ func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool
 		}
 	}
 	x := harness.Item{ID: key, TurnID: turnID, Parent: a.parentOf(threadID), Kind: harness.KindQuestion, At: at, Question: body}
-	x.Question.Occurrence = rand.Text()
+	x.Question.Occurrence = occurrence
 	a.tools[key] = x // kept until resolved
 	return x, true
 }
@@ -203,7 +215,7 @@ var permissionDecisions = []struct{ id, label string }{
 // into a question answered over the same request: answerPermissions
 // grants the profile asked for, scoped to the turn or session, or an empty
 // one. The first option's detail says what is asked.
-func (a *AppServer) permissions(key string, params json.RawMessage, at time.Time) (harness.Item, bool) {
+func (a *AppServer) permissions(key string, params json.RawMessage, at time.Time, occurrence string) (harness.Item, bool) {
 	var p struct {
 		ThreadID    string  `json:"threadId"`
 		TurnID      string  `json:"turnId"`
@@ -246,7 +258,7 @@ func (a *AppServer) permissions(key string, params json.RawMessage, at time.Time
 	}
 	body := &harness.QuestionBody{Questions: []harness.Question{q}, Approve: "accept", Deny: "decline"}
 	x := harness.Item{ID: key, TurnID: p.TurnID, Parent: a.parentOf(p.ThreadID), Kind: harness.KindQuestion, At: at, Question: body}
-	x.Question.Occurrence = rand.Text()
+	x.Question.Occurrence = occurrence
 	a.tools[key] = x // kept until resolved
 	return x, true
 }
