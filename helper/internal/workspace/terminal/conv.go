@@ -46,6 +46,9 @@ type conv struct {
 	// fromRecord: shown after a restart as the one the store had online,
 	// before any batch named the chat; a read naming none is of it.
 	fromRecord bool
+	// leaving: it went offline here and that is not written yet; it is
+	// written before any other conversation (next).
+	leaving bool
 	// before holds the runs and requests the conversation had when its
 	// agent was started again: the old process's, which end with it.
 	before map[string]bool

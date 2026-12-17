@@ -109,7 +109,13 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		} else if id := t.holding(s, w, own); id != "" {
 			t.release(s, t.show(ctx, s, id, "", false, w.Generation))
 		} else if len(w.Requests) > 0 || len(own) > 0 {
-			t.place(ctx, host, s, w.Generation)
+			// After a restart, before the records name the chat: the one
+			// conversation the store had online, else one of its own.
+			if c := t.showRecorded(ctx, s, w.Generation); c != nil {
+				t.release(s, c)
+			} else {
+				t.place(ctx, host, s, w.Generation)
+			}
 		}
 	}
 	// With nothing live and no conversation shown yet, c is nil and only

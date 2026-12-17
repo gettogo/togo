@@ -82,12 +82,6 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		}
 		if t.baseNamed(ctx, base) || t.namedShown(ctx, s) {
 			if cur == nil {
-				// After a restart, before the records name the chat: the one
-				// conversation the store had online goes on (moveTo), until
-				// they say otherwise. With none or several it cannot be told.
-				if o, ok := t.recordedOne(s); ok && !s.left {
-					return o.ID
-				}
 				return ""
 			}
 			// Another chat of this process was shown: this one is new.
@@ -350,12 +344,7 @@ func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, nat
 		// Which conversation this is cannot be told yet (unplaced).
 		return nil
 	}
-	c := t.show(ctx, s, id, native, named, gen)
-	if o, ok := t.recordedOne(s); ok && native == "" && o.ID == id && c.native == "" {
-		// The one the store had online, under the name it recorded.
-		c.native, c.nameSent, c.fromRecord = o.Native, o.Native != "", true
-	}
-	return c
+	return t.show(ctx, s, id, native, named, gen)
 }
 
 // onlineReader is the part of the store that says what a session showed.
@@ -401,7 +390,7 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 			c.endLoading() // the chat shows another: nothing more of it is read
 			c.readBack, c.historyOnly = false, false
 			c.closeOpen()
-			c.availability, c.dirty = "offline", true
+			c.availability, c.dirty, c.leaving = "offline", true, true
 		}
 	}
 }
@@ -425,7 +414,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	if old := t.convs[s.current]; old != nil {
 		old.closeOpen()
 		if old.availability == "online" {
-			old.availability, old.dirty = "offline", true
+			old.availability, old.dirty, old.leaving = "offline", true, true
 		}
 		// The chat moved past it: nothing more of it is read here.
 		old.endLoading()
@@ -484,4 +473,19 @@ func (t *Terminal) recordedOne(s *sessionState) (store.Online, bool) {
 		return store.Online{}, false
 	}
 	return on[0], true
+}
+
+// showRecorded shows, after a restart and before the records name the
+// chat, the one conversation the store had online for the session, under
+// the name it recorded, when there is one: reads and batches that name
+// no chat are then of it, until a batch names one. It returns nil when
+// there is none, or several, and which it is cannot be told.
+func (t *Terminal) showRecorded(ctx context.Context, s *sessionState, gen uint64) *conv {
+	o, ok := t.recordedOne(s)
+	if !ok || s.left {
+		return nil
+	}
+	c := t.show(ctx, s, o.ID, o.Native, false, gen)
+	c.fromRecord = true
+	return c
 }
