@@ -447,7 +447,12 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	}
 	c.agent = t.agentOf(s)
 	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
-	c.gen = generation(s.id, s.inc)
+	if c.revived {
+		// Its process went with the removed session: which one serves it
+		// now is settled once its past is read again (settleRevived).
+		c.inc = Incarnation{}
+	}
+	c.gen = generation(s.id, c.inc)
 	if !c.inc.Known() && c.shownAt.IsZero() {
 		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
 	}

@@ -48,6 +48,9 @@ type conv struct {
 	before map[string]bool
 	// beforeAll: the store could not say what it held; all is the old one's.
 	beforeAll bool
+	// revived: its session was removed and came back (revive.go); until a
+	// look names the process after the past was read again, it is held.
+	revived bool
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 

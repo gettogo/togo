@@ -64,9 +64,10 @@ func (t *Terminal) settle(s *sessionState) {
 			c.pidMoved = true
 		}
 	}
-	if !s.inc.Known() {
+	if !s.inc.Known() || c.revived && !t.pastRead(s) {
 		return
 	}
+	c.revived = false
 	g := generation(s.id, s.inc)
 	if c.inc.Known() && c.inc.Same(s.inc) {
 		// The start the conversation was named with stays.

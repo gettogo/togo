@@ -36,8 +36,15 @@ type sessionState struct {
 	current string // the conversation the terminal shows
 	gen     uint64 // the engine's count of start-overs for it
 	ended   bool
-	// removed is final: a session removed from Togo takes nothing more.
-	removed bool
+	// removed: the session was removed from Togo and takes nothing more,
+	// unless one created after removedBar comes back under its id
+	// (revive.go). created is when the session known now was created.
+	removed             bool
+	created, removedBar time.Time
+	// revivedAt: when it came back so; pastRead, that a batch not read
+	// from its past came since.
+	revivedAt time.Time
+	pastRead  bool
 	// dirty: something may have changed what the session waits on;
 	// unknown: the last read could not tell.
 	dirty, unknown bool
@@ -185,6 +192,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 				// a move away from the record that is still owed.
 				t.knowRecorded(ctx, s)
 				t.leaveOwed(ctx, s)
+				t.settleRevived(s)
 				if s.dirty {
 					t.reconcile(ctx, host, s)
 				}
@@ -243,9 +251,7 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 			t.relaunched(ctx, s)
 		}
 	case ev.removed != "":
-		s := t.sessionFor(ev.removed)
-		s.removed = true
-		t.removeConvs(ev.removed)
+		t.remove(t.sessionFor(ev.removed))
 	case ev.approvals:
 		if a := ev.opened; a != nil {
 			// Bounded: an approval only needs it until it closes.
@@ -297,6 +303,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		t.reidentify(ctx, s)
 	}
 	s.restoring = p.Restoring
+	s.pastRead = s.pastRead || !p.Restoring
 	c := t.moveTo(ctx, host, s, p.Conversation, p.Named, p.Generation)
 	if c == nil {
 		t.hold(ctx, host, s, heldBatch{p, lost})
@@ -308,6 +315,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	t.release(s, c)
 	c.lose(lost)
 	c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
+	t.settleRevived(s)
 }
 
 // describe learns the session's folder, name and agent process once.
@@ -315,6 +323,7 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 	if !s.known && t.opt.Resolve != nil {
 		if info, err := t.opt.Resolve(ctx, s.id); err == nil {
 			s.info, s.known = info, true
+			s.created = later(s.created, info.CreatedAt)
 			s.ended = info.Status == "ended" || info.Status == "failed"
 		}
 	}
@@ -329,9 +338,13 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 // saying the agent ended.
 func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	s := t.sessionFor(info.ID)
-	if s.removed {
+	switch {
+	case s.removed && s.restored(info):
+		s = t.revive(ctx, s)
+	case s.removed || s.older(info):
 		return
 	}
+	s.created = later(s.created, info.CreatedAt)
 	s.info, s.known, s.dirty = info, true, true
 	s.ended = info.Status == "ended" || info.Status == "failed"
 	if !s.ended {
