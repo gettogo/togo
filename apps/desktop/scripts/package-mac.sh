@@ -3,7 +3,7 @@
 # No notarisation, no updater, nothing uploaded. Needs pnpm and a Rust
 # toolchain on PATH. Prints the path of the finished app.
 #
-#   scripts/package-mac.sh [folder to copy the app into]
+#   scripts/package-mac.sh [existing folder to copy the app into]
 set -eu
 
 [ "$(uname -s)" = Darwin ] || { echo "This script builds the Mac app." >&2; exit 1; }
@@ -39,7 +39,8 @@ if grep -rqF 'autoplay' "$here/dist"; then
 fi
 
 if [ $# -gt 0 ]; then
-  mkdir -p "$1"
+  # Creating it could write into the signed app.
+  [ -d "$1" ] || { echo "No such folder: $1" >&2; exit 1; }
   # Compare real paths before removing anything: the build's own folder,
   # reached by any route, already holds the signed app.
   out=$(cd "$1" && pwd -P)
