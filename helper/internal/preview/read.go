@@ -7,16 +7,25 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// conversationsSeen counts the conversations the workspace snapshot
-// reports for seated sessions: every managed session gets an item whose
-// sessionId is the daemon's own, so counting distinct sessionIds tells
-// the poller when the engine has caught up with the seeding.
-func (p *Preview) conversationsSeen() (int, error) {
-	seen := map[string]bool{}
-	mine := map[string]bool{}
-	for _, id := range p.created {
-		mine[id] = true
+// messagesOf counts, per seated session, the message items the
+// workspace snapshot reports for it. A conversation appearing is not
+// enough - the engine catches up in rounds and a row can sit loading -
+// so readiness means every session has at least one message the window
+// could show. Messages hang off conversation ids, not session ids, so
+// the snapshot is read twice: conversation items give the mapping,
+// message items are counted through it.
+func (p *Preview) messagesOf() (map[string]int, error) {
+	return snapshotMessageCounts(p.conn, p.created)
+}
+
+// snapshotMessageCounts reads the whole snapshot page by page over cl
+// and counts message items per wanted session id.
+func snapshotMessageCounts(cl *client, wanted []string) (map[string]int, error) {
+	counts := map[string]int{}
+	for _, id := range wanted {
+		counts[id] = 0
 	}
+	convOf := map[string]string{} // conversation id -> session id
 	page := ""
 	for {
 		var out struct {
@@ -28,16 +37,28 @@ func (p *Preview) conversationsSeen() (int, error) {
 		if page != "" {
 			params["page"] = page
 		}
-		if err := p.conn.call(wire.MethodWorkspaceRead, params, &out); err != nil {
-			return 0, err
+		if err := cl.call(wire.MethodWorkspaceRead, params, &out); err != nil {
+			return nil, err
 		}
 		for _, raw := range out.Items {
 			var rec struct {
-				Kind      string `json:"kind"`
-				SessionID string `json:"sessionId"`
+				Kind          string `json:"kind"`
+				ID            string `json:"id"`
+				SessionID     string `json:"sessionId"`
+				ConversationD string `json:"conversationId"`
 			}
-			if json.Unmarshal(raw, &rec) == nil && mine[rec.SessionID] {
-				seen[rec.SessionID] = true
+			if json.Unmarshal(raw, &rec) != nil {
+				continue
+			}
+			switch rec.Kind {
+			case "conversation":
+				if _, mine := counts[rec.SessionID]; mine {
+					convOf[rec.ID] = rec.SessionID
+				}
+			case "message":
+				if sid, mine := convOf[rec.ConversationD]; mine {
+					counts[sid]++
+				}
 			}
 		}
 		if out.Next == "" {
@@ -45,10 +66,10 @@ func (p *Preview) conversationsSeen() (int, error) {
 		}
 		page = out.Next
 		if page == "" {
-			return 0, fmt.Errorf("snapshot paging without a cursor")
+			return nil, fmt.Errorf("snapshot paging without a cursor")
 		}
 	}
-	return len(seen), nil
+	return counts, nil
 }
 
 // jobsOf picks the plan an Up call will seat, so the staging check and

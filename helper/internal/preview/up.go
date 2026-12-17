@@ -114,11 +114,11 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 	if len(jobs) == 0 {
 		jobs = DefaultJobs()
 	}
-	if err := seat(ctx, cl, p, jobs); err != nil {
+	p.jobs = jobs
+	if err := seat(ctx, p, jobs); err != nil {
 		p.abort()
 		return nil, err
 	}
-	p.jobs = jobs
 	logf(p.log, "preview up on %s (label %s)", p.socket, p.label)
 	return p, nil
 }
@@ -134,28 +134,36 @@ func (p *Preview) Contract() Contract {
 		Socket: p.socket, Workspace: true, Jobs: p.jobs, Env: env}
 }
 
-// WaitReady polls the workspace view until every seated session shows a
-// conversation, so a caller can trust the ready line the moment it
-// prints. The engine serves managed sessions a few at a time on a
-// minute scale, so twenty of them need several rounds and the poll gets
-// a budget sized for that.
+// WaitReady polls the workspace view until every seated session has at
+// least one message - a bare conversation sitting in loading is not a
+// row a window could show - and names the jobs still empty when the
+// budget runs out. Someone waiting on this is waiting to open a
+// window, so the budget is two minutes, not eight.
 func (p *Preview) WaitReady(ctx context.Context) error {
-	deadline := time.Now().Add(8 * time.Minute)
+	deadline := time.Now().Add(2 * time.Minute)
 	for {
-		seen, err := p.conversationsSeen()
+		counts, err := p.messagesOf()
 		if err != nil {
 			return err
 		}
-		if seen >= len(p.created) {
+		var missing []string
+		for i, id := range p.created {
+			if counts[id] == 0 && i < len(p.jobs) {
+				missing = append(missing, fmt.Sprintf("%s/%s %q",
+					p.jobs[i].Agent, p.jobs[i].Project, Stories[i].Title))
+			}
+		}
+		if len(missing) == 0 {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("preview: %d of %d sessions surfaced in time", seen, len(p.created))
+			return fmt.Errorf("preview: no messages yet for %d of %d jobs: %v",
+				len(missing), len(p.created), strings.Join(missing, ", "))
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(3 * time.Second):
+		case <-time.After(2 * time.Second):
 		}
 	}
 }

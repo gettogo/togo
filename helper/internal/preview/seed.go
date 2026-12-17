@@ -7,7 +7,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
@@ -15,6 +17,10 @@ import (
 	"github.com/gettogo/togo/helper/internal/standin/ctl"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
+
+// msTail is the milliseconds of a desk file's name stamp, as written:
+// the dot replaced by a dash, and not always zero.
+var msTail = regexp.MustCompile(`-(\d{3})Z$`)
 
 // client is the raw call channel to the preview daemon: hello with the
 // workspace capability first, then any method the daemon answers.
@@ -106,74 +112,190 @@ func (cl *client) call(method string, params, result any) error {
 }
 
 // seat puts every job in place: the folder and its mode file first, the
-// session created through the daemon itself second, and the seeded
-// journal third - the pi watcher takes the newest journal file written
-// after the session began, so seeding before creation would be ignored.
-func seat(ctx context.Context, cl *client, p *Preview, jobs []Job) error {
+// session created through the daemon itself second, and the history
+// third - in the file this agent's conversation actually lives in, the
+// desk journal for pi, the stand-in's own seed reply for omp and
+// opencode. Jobs in different project folders seat side by side, each
+// group on its own daemon connection; jobs sharing a folder go one
+// after the other, because a pi desk reads the folder's behavior file
+// when it starts and the next desk's mode may only replace it after
+// that. The created ids keep the job order.
+func seat(ctx context.Context, p *Preview, jobs []Job) error {
+	created := make([]string, len(jobs))
+	groups := map[string][]int{}
 	for i, job := range jobs {
 		if !validSpecial(job.Special) {
 			return fmt.Errorf("job %d: unknown special %q", i, job.Special)
 		}
-		st := Stories[i]
 		cwd, err := p.projectDir(job)
 		if err != nil {
 			return err
 		}
-		if job.Agent == "pi" {
-			if err := modeFile(job, cwd); err != nil {
-				return err
-			}
+		groups[cwd] = append(groups[cwd], i)
+	}
+	var mu sync.Mutex
+	var firstErr error
+	fail := func(err error) {
+		mu.Lock()
+		if firstErr == nil {
+			firstErr = err
 		}
-		started := time.Now()
-		var made struct {
-			ID string `json:"id"`
-		}
-		if err := cl.call("session.create", wire.SessionCreateParams{
-			Agent: job.Agent, Cwd: cwd, Name: st.Title, Muted: true,
-		}, &made); err != nil {
-			return fmt.Errorf("seat %s job on %s: %w", job.Agent, job.Project, err)
-		}
-		if made.ID == "" {
-			return fmt.Errorf("seat %s job on %s: daemon created no session", job.Agent, job.Project)
-		}
-		p.created = append(p.created, made.ID)
-		if job.Agent == "omp" || job.Agent == "opencode" {
-			// The stand-in writes its own conversation, and it is the
-			// file the engine follows, so its history comes from a seed
-			// request the stand-in answers itself: it replays finished
-			// earlier turns into its own journal.
-			n := len(st.Turns)
-			if job.Special == "long" {
-				n = 12
-			}
-			sctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-			err := ctl.RequestSeed(sctx, p.home, made.ID, n)
-			cancel()
+		mu.Unlock()
+	}
+	var wg sync.WaitGroup
+	for cwd, idxs := range groups {
+		wg.Add(1)
+		go func(cwd string, idxs []int) {
+			defer wg.Done()
+			cl, err := openWorkspace(ctx, p.socket)
 			if err != nil {
-				return fmt.Errorf("seed %s job on %s: %w", job.Agent, job.Project, err)
+				fail(err)
+				return
 			}
-		}
-		journal := ""
-		if job.Agent == "pi" {
-			// The desk reads the folder's behavior file when it starts,
-			// and it starts when the session is created: the next pi
-			// desk in this folder may only rewrite that file once this
-			// one has read it, which its own journal appearing proves.
-			// The journal the helper started the desk with is also the
-			// only file the engine follows, so it is where the story's
-			// records go.
-			file, err := waitDeskJournal(ctx, p.home, cwd, started)
-			if err != nil {
-				return fmt.Errorf("seat %s job on %s: %w", job.Agent, job.Project, err)
+			defer cl.c.Close()
+			// Two desks of the same agent in one folder may not start
+			// side by side: served within a second of each other, the
+			// helper can attribute one desk's journal to the other. The
+			// first must have its messages in the record before the
+			// same agent starts again in this folder.
+			last := map[string]string{}
+			for _, i := range idxs {
+				if prev := last[jobs[i].Agent]; prev != "" {
+					if err := waitSessionMessages(ctx, cl, prev); err != nil {
+						fail(fmt.Errorf("folder %s: %w", cwd, err))
+						return
+					}
+				}
+				id, err := seatOne(ctx, cl, p, i, jobs[i], cwd)
+				if err != nil {
+					fail(err)
+					return
+				}
+				created[i] = id
+				last[jobs[i].Agent] = id
 			}
-			journal = file
+		}(cwd, idxs)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	p.created = created
+	return nil
+}
+
+// seatOne seats a single job on its folder's connection: mode file,
+// create, seed reply or journal append, in that order; it reports the
+// session id the daemon made.
+func seatOne(ctx context.Context, cl *client, p *Preview, i int, job Job, cwd string) (string, error) {
+	st := Stories[i]
+	if job.Agent == "pi" {
+		if err := modeFile(job, cwd); err != nil {
+			return "", err
 		}
-		if err := seedJournal(p.home, i, job, cwd, journal); err != nil {
-			return err
+	}
+	started := time.Now()
+	var made struct {
+		ID string `json:"id"`
+	}
+	if err := cl.call("session.create", wire.SessionCreateParams{
+		Agent: job.Agent, Cwd: cwd, Name: st.Title, Muted: true,
+	}, &made); err != nil {
+		return "", fmt.Errorf("seat %s job on %s: %w", job.Agent, job.Project, err)
+	}
+	if made.ID == "" {
+		return "", fmt.Errorf("seat %s job on %s: daemon created no session", job.Agent, job.Project)
+	}
+	if job.Agent == "omp" || job.Agent == "opencode" {
+		// The stand-in writes its own conversation, and it is the
+		// file the engine follows, so its history comes from a seed
+		// request that brings the story itself: the stand-in replays
+		// the hand-written prompts and replies into its journal.
+		story := ctlTurns(st)
+		if job.Special == "long" {
+			story = passagesTurns()
 		}
+		sctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		err := ctl.RequestSeedTurns(sctx, p.home, made.ID, story)
+		cancel()
+		if err != nil {
+			return "", fmt.Errorf("seed %s job on %s: %w", job.Agent, job.Project, err)
+		}
+	}
+	journal := ""
+	if job.Agent == "pi" {
+		// The desk reads the folder's behavior file when it starts,
+		// and it starts when the session is created: the next pi desk
+		// in this folder may only rewrite that file once this one has
+		// read it, which its own journal appearing proves. The journal
+		// the helper started the desk with is also the only file the
+		// engine follows, so it is where the story's records go.
+		file, err := waitDeskJournal(ctx, p.home, cwd, started)
+		if err != nil {
+			return "", fmt.Errorf("seat %s job on %s: %w", job.Agent, job.Project, err)
+		}
+		journal = file
+	}
+	if err := seedJournal(p.home, i, job, cwd, journal); err != nil {
+		return "", err
+	}
+	muLog.Lock()
+	if journal != "" {
+		logf(p.log, "seated %s/%s (%s) journal %s", job.Agent, job.Project,
+			orNone(job.Special), filepath.Base(journal))
+	} else {
 		logf(p.log, "seated %s/%s (%s)", job.Agent, job.Project, orNone(job.Special))
 	}
-	return nil
+	muLog.Unlock()
+	return made.ID, nil
+}
+
+var muLog sync.Mutex
+
+// ctlTurns is the story's finished turns in the words the seed request
+// carries; a turn with tool steps brings one read step with its output.
+func ctlTurns(st JobStory) []ctl.Turn {
+	out := make([]ctl.Turn, 0, len(st.Turns))
+	for _, t := range st.Turns {
+		ct := ctl.Turn{Prompt: t.Prompt, Reply: t.Reply}
+		if t.Tools > 0 {
+			ct.Tool = &ctl.Tool{Kind: "read", Path: "src/" + st.Project + "/main.ts",
+				Output: "read 42 lines"}
+		}
+		out = append(out, ct)
+	}
+	return out
+}
+
+// passagesTurns is the long row's history: the queue-worker passages,
+// each question and answer one finished turn.
+func passagesTurns() []ctl.Turn {
+	out := make([]ctl.Turn, 0, len(Passages))
+	for _, qa := range Passages {
+		out = append(out, ctl.Turn{Prompt: qa[0], Reply: qa[1]})
+	}
+	return out
+}
+
+// waitSessionMessages blocks until the snapshot shows a message for the
+// session, so the next desk of the same agent in the same folder starts
+// only after this one is in the record.
+func waitSessionMessages(ctx context.Context, cl *client, session string) error {
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		counts, err := snapshotMessageCounts(cl, []string{session})
+		if err == nil && counts[session] > 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("session %s never showed a message within 60 s", session)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // waitDeskJournal blocks until the pi desk's own conversation file
@@ -188,15 +310,39 @@ func waitDeskJournal(ctx context.Context, home, cwd string, after time.Time) (st
 		entries, err := os.ReadDir(dir)
 		if err == nil {
 			for _, e := range entries {
-				info, err := e.Info()
-				if err == nil && strings.HasSuffix(e.Name(), ".jsonl") &&
-					!info.ModTime().Before(after.Add(-time.Second)) {
-					return filepath.Join(dir, e.Name()), nil
+				// Match on the stamp in the file name, which Pi fixes
+				// when the desk starts and never rewrites. Mtime would
+				// do the wrong thing for the second desk in a folder:
+				// the first desk keeps writing to its own file, so the
+				// newest file would still be the first one's.
+				name := e.Name()
+				if !strings.HasSuffix(name, ".jsonl") {
+					continue
+				}
+				stamp, _, _ := strings.Cut(name, "_")
+				// Pi wrote this name with the dot of the timestamp
+				// replaced by a dash; put the dot back so the stamp
+				// parses as a time. The milliseconds are not always
+				// zero, so match any three digits.
+				stamp = msTail.ReplaceAllString(stamp, ".${1}Z")
+				t, err := time.Parse("2006-01-02T15-04-05.000Z", stamp)
+				// No slack: the desk's own stamp is written when the
+				// daemon starts this session, which is never before
+				// the seat began. The desk of a job seated earlier in
+				// this folder has an older stamp and cannot be picked
+				// up again here - the wait for its messages already
+				// proved its journal exists.
+				if err == nil && !t.Before(after) {
+					return filepath.Join(dir, name), nil
 				}
 			}
 		}
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("the pi desk of %s never opened a conversation within 30 s", cwd)
+			var seen []string
+			for _, e := range entries {
+				seen = append(seen, e.Name())
+			}
+			return "", fmt.Errorf("the pi desk of %s never opened a conversation within 30 s (dir %s, seen %v)", cwd, dir, seen)
 		}
 		select {
 		case <-ctx.Done():
@@ -230,8 +376,11 @@ func modeFile(job Job, cwd string) error {
 	if job.Agent == "pi" && mode == "" {
 		mode = "quiet"
 	}
+	// The file is the folder's one behavior file, and desks in the
+	// folder run one after the other: each seat rewrites it with its
+	// own mode, having waited for the desk before it to have started.
 	name := filepath.Join(cwd, ".pi-test")
-	if _, err := os.Stat(name); err == nil {
+	if old, err := os.ReadFile(name); err == nil && string(old) == mode {
 		return nil
 	}
 	return os.WriteFile(name, []byte(mode), 0o644)
