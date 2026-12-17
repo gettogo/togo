@@ -11,11 +11,8 @@ fn permitted(url: &tauri::Url) -> bool {
     {
         return false;
     }
-    match (url.scheme(), url.port()) {
-        ("tauri", None) => true,
-        ("http", Some(1420)) => cfg!(debug_assertions),
-        _ => false,
-    }
+    let origin = (url.scheme(), url.port());
+    origin == ("tauri", None) || (cfg!(debug_assertions) && origin == ("http", Some(1420)))
 }
 
 fn workspace<R: Runtime>(window: &WebviewWindow<R>) -> Option<Workspace> {
@@ -270,5 +267,9 @@ mod tests {
             assert!(!permitted(&url.parse().unwrap()));
         }
         assert!(permitted(&"tauri://localhost/index.html".parse().unwrap()));
+        assert_eq!(
+            permitted(&"http://localhost:1420/".parse().unwrap()),
+            cfg!(debug_assertions)
+        );
     }
 }

@@ -145,13 +145,12 @@ fn dial(endpoint: &Path) -> Result<UnixStream, Error> {
             len,
         )
     };
-    if rc != 0 {
-        if io::Error::last_os_error().raw_os_error() != Some(libc::EINPROGRESS)
+    if rc != 0
+        && (io::Error::last_os_error().raw_os_error() != Some(libc::EINPROGRESS)
             || !wait(&socket, libc::POLLOUT, until)?
-            || socket.take_error().map_err(|_| Error::Offline)?.is_some()
-        {
-            return Err(Error::Offline);
-        }
+            || socket.take_error().map_err(|_| Error::Offline)?.is_some())
+    {
+        return Err(Error::Offline);
     }
     Ok(socket)
 }
