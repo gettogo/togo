@@ -120,6 +120,7 @@ export function Window(p: WindowProps) {
 
   useWindowKeys({
     toggleLayout: () => setLayout((l) => (l === "split" ? "focus" : "split")),
+    layout: setLayout,
     find: () => {
       setLayout("split");
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".idx .find")?.focus());

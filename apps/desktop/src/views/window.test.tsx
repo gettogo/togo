@@ -83,3 +83,18 @@ describe("what is current", () => {
     expect(container.querySelector("#facing")!.textContent).toMatch(/No steps from this run are shown here/);
   });
 });
+
+describe("app menu", () => {
+  it("takes Find, Split and Focus as events from the native menu", async () => {
+    const { container } = render(win(false));
+    fireEvent(window, new Event("togo:focus"));
+    expect(container.querySelector(".win.focus")).not.toBeNull();
+    fireEvent(window, new Event("togo:split"));
+    expect(container.querySelector(".win.split")).not.toBeNull();
+    fireEvent(window, new Event("togo:focus"));
+    fireEvent(window, new Event("togo:find"));
+    expect(container.querySelector(".win.split")).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement).toBe(container.querySelector(".idx .find"));
+  });
+});

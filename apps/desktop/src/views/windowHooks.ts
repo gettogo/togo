@@ -59,6 +59,7 @@ export function useTextSize(): void {
 
 export interface WindowKeys {
   readonly toggleLayout: () => void;
+  readonly layout: (layout: "split" | "focus") => void;
   readonly find: () => void;
   /** Returns true when it handled Escape. */
   readonly escape: () => boolean;
@@ -66,7 +67,11 @@ export interface WindowKeys {
 
 const REGIONS = [".idx .find", ".apage .scroll", ".dock textarea", "#facing"];
 
-/** Window-wide keys. F6 moves between the index, the page, the dock and the facing page. */
+/**
+ * Window-wide keys. F6 moves between the index, the page, the dock and the facing page.
+ * The app's menu sends Find, Split and Focus as togo:find, togo:split and togo:focus,
+ * because its shortcuts reach the menu before the page.
+ */
 export function useWindowKeys(keys: WindowKeys): void {
   const ref = useRef(keys);
   ref.current = keys;
@@ -90,7 +95,16 @@ export function useWindowKeys(keys: WindowKeys): void {
         next.focus();
       }
     };
+    const menu: [string, () => void][] = [
+      ["togo:find", () => ref.current.find()],
+      ["togo:split", () => ref.current.layout("split")],
+      ["togo:focus", () => ref.current.layout("focus")],
+    ];
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    for (const [name, f] of menu) window.addEventListener(name, f);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      for (const [name, f] of menu) window.removeEventListener(name, f);
+    };
   }, []);
 }

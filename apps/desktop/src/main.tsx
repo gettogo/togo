@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { openStore } from "./data/open";
+import { listenToShell } from "./shell";
 import "./styles/tokens.css";
 import "./styles/window.css";
 import "./styles/index.css";
@@ -23,6 +24,7 @@ async function open() {
 }
 
 const { store } = await open()
+listenToShell(store)
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App store={store} />
