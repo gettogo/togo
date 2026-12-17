@@ -7,8 +7,8 @@
 #
 # --jobs N   seat only the first N jobs (default: all of them)
 # --app PATH the app to open (default: the one scripts/package-mac.sh built)
-# --bin DIR  a folder with togo, togo-preview and pi already built;
-#            without it they are built from this checkout with Go.
+# --bin DIR  a folder with togo, togo-preview, pi and togo-standin already
+#            built; without it they are built from this checkout with Go.
 set -eu
 
 say() { echo "preview: $*" >&2; }
@@ -66,14 +66,19 @@ if [ -z "$bin" ]; then
   (cd "$repo/helper" &&
     go build -o "$bin/togo" ./cmd/togo &&
     go build -o "$bin/togo-preview" ./cmd/togo-preview &&
-    go build -o "$bin/pi" ./cmd/togo/testdata/pi) || die "the helper did not build"
+    go build -o "$bin/pi" ./cmd/togo/testdata/pi &&
+    go build -o "$bin/togo-standin" ./cmd/togo-standin) || die "the helper did not build"
 fi
-for b in togo togo-preview pi; do
+[ -d "$bin" ] || die "no folder $bin"
+# The helper hands these paths to its sessions, so they must be absolute.
+bin=$(cd "$bin" && pwd)
+for b in togo togo-preview pi togo-standin; do
   [ -x "$bin/$b" ] || die "no $b in $bin"
 done
 
 say "starting the preview helper"
-set -- --togo "$bin/togo" --pi "$bin/pi" --ready-file "$work/ready.json"
+set -- --togo "$bin/togo" --pi "$bin/pi" --standin "$bin/togo-standin" \
+  --ready-file "$work/ready.json"
 [ -n "$jobs" ] && set -- "$@" --jobs "$jobs"
 "$bin/togo-preview" up "$@" >/dev/null 2>"$work/helper.log" &
 up=$!
