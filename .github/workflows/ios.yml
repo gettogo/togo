@@ -1,0 +1,60 @@
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "protocol/**"
+      - ".github/workflows/ios.yml"
+  push:
+    branches: ["2.0"]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "protocol/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: TogoKit and app unit tests
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: helper/go.mod
+          cache: false
+
+      - name: Prepare the helper and app tools
+        run: |
+          xcodebuild -version
+          scripts/ci/install-helper-test-tools.sh
+          brew install xcodegen
+
+      # The integration suite starts the helper built by this target.
+      - name: Test TogoKit
+        run: make togokit-test
+
+      - name: Build the app and run its unit tests
+        run: |
+          make ios-gen lint-motion
+          xcodebuild test -project apps/ios/Togo.xcodeproj -scheme Togo \
+            -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
+            -only-testing:TogoTests -parallel-testing-enabled NO \
+            -skipPackagePluginValidation -skipMacroValidation -quiet \
+            CODE_SIGNING_ALLOWED=NO
