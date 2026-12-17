@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { LineItem, Question } from "./props";
-import { Window, type OpenConversation } from "./Window";
+import type { LineItem, Question, Work } from "./props";
+import { plateQuestion, runOf, Window, type OpenConversation } from "./Window";
 
-// A wide window: the facing page stands beside the conversation.
 beforeEach(() => {
   window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 });
@@ -18,83 +17,85 @@ const q: Question = {
   id: "q1", rev: "1", conversationId: "c1", question: "Run the tests?", agent: "Pi", projectName: "atlas", machine: "Sample machine",
   action: { kind: "command", target: "atlas", command: "pnpm test" }, choices: [{ id: "y", label: "Allow once" }], responseMode: "live", state: "open",
 };
-const conv = (asking: boolean): OpenConversation => {
+const tests = (state: Work["state"]): LineItem => ({
+  kind: "work", id: "m3", rev: "1", runId: "r1",
+  work: { id: "m3", title: "Run the tests", category: "shell", state, input: "pnpm test", output: state === "running" ? null : "ok 12", exitCode: state === "running" ? null : 0, startedAt: "2026-12-16T10:00:00Z", endedAt: state === "running" ? null : "2026-12-16T10:00:02Z", files: [] },
+});
+const conv = (asking: boolean, qs: Question = q, more: LineItem[] = []): OpenConversation => {
   const items: LineItem[] = [{ kind: "prompt", id: "m1", rev: "1", text: "Fix it.", at: "", state: "complete" }];
-  if (asking) items.push({ kind: "question", id: "m2", rev: "1", requestId: "q1" });
+  if (asking) items.push({ kind: "question", id: "m2", rev: "1", requestId: qs.id }, ...more);
   return {
-    head: { id: "c1", title: "Fix it", agent: "Pi", projectName: "atlas", availability: "online", history: "complete", hasOlder: false, loadingOlder: false },
-    items, questions: asking ? new Map([["q1", q]]) : new Map(), running: !asking, lastRun: null,
+    head: { id: "c1", title: "Fix it", agent: "Pi", projectName: "atlas", projectMark: null, availability: "online", history: "complete", hasOlder: false, loadingOlder: false },
+    items, questions: asking ? new Map([[qs.id, qs]]) : new Map(), running: !asking, lastRun: null,
   };
 };
-const win = (asking: boolean) => (
-  <Window groups={[]} machine={{ name: "Sample machine", phase: "following", verifiedAt: null }} openId="c1" conversation={conv(asking)}
+const win = (c: OpenConversation) => (
+  <Window groups={[]} machine={{ name: "Sample machine", phase: "following", verifiedAt: null }} openId="c1" conversation={c}
     draft={{ conversationId: "c1", text: "", rev: null, status: "saved" }} conflict={null}
     onOpen={() => {}} onOlder={() => {}} onDraft={() => {}} onResolve={() => {}} />
 );
 
-describe("facing page", () => {
-  it("stays closed when a question arrives, and opens when the reader chooses it", () => {
-    const { rerender, getByText, container } = render(win(false));
-    fireEvent.click(container.querySelector("#facing .shut")!);
-    expect(container.querySelector("#facing")).toBeNull();
-
-    rerender(win(true));
-    expect(container.querySelector("#facing")).toBeNull();
-    // The focus is wherever the reader left it, not on the question.
+describe("the question", () => {
+  it("stands at the foot when it arrives and never takes the focus", () => {
+    const { rerender, container } = render(win(conv(false)));
+    expect(container.querySelector(".plate")).toBeNull();
+    rerender(win(conv(true)));
+    expect(container.querySelector(".plate h2")!.textContent).toBe("Run the tests?");
     expect(document.activeElement).toBe(document.body);
-
-    fireEvent.click(getByText("Run the tests?", { selector: ".qline mark" }));
-    expect(container.querySelector("#facing")).not.toBeNull();
+    // It says where to answer and offers no answer of its own.
+    expect(container.querySelector(".plate")!.textContent).toContain("Answer in the terminal on Sample machine");
+    expect(container.querySelectorAll(".plate button:not(.copy)")).toHaveLength(0);
   });
 
-  it("remembers being closed for the next window", () => {
-    const first = render(win(false));
-    fireEvent.click(first.container.querySelector("#facing .shut")!);
-    first.unmount();
-    const again = render(win(true));
-    expect(again.container.querySelector("#facing")).toBeNull();
-  });
-});
-
-describe("what is current", () => {
-  it("does not put a question that is no longer current on the facing page or the dock", () => {
-    const c = conv(true);
-    const old: Question = { ...q, state: "old" };
-    const { container } = render(
-      <Window groups={[]} machine={{ name: "Sample machine", phase: "following", verifiedAt: null }} openId="c1"
-        conversation={{ ...c, questions: new Map([["q1", old]]) }}
-        draft={{ conversationId: "c1", text: "", rev: null, status: "saved" }} conflict={null}
-        onOpen={() => {}} onOlder={() => {}} onDraft={() => {}} onResolve={() => {}} />,
-    );
-    expect(container.querySelector("#facing-title")!.textContent).toBe("This run");
-    expect(container.querySelector(".dock .dq")).toBeNull();
-    expect(container.querySelector(".qline small")!.textContent).toBe("No longer current");
+  it("is reached on purpose with Command-J", () => {
+    const { container } = render(win(conv(true)));
+    fireEvent.keyDown(window, { key: "j", metaKey: true });
+    expect(document.activeElement).toBe(container.querySelector(".plate"));
   });
 
-  it("speaks only of the steps it can see for a run", () => {
-    const c = conv(false);
-    const { container } = render(
-      <Window groups={[]} machine={{ name: "Sample machine", phase: "following", verifiedAt: null }} openId="c1"
-        conversation={{ ...c, running: false, lastRun: { id: "r1", phase: "completed", startedAt: "2026-12-16T10:00:00Z", endedAt: "2026-12-16T10:01:00Z", steps: null, filesChanged: null } }}
-        draft={{ conversationId: "c1", text: "", rev: null, status: "saved" }} conflict={null}
-        onOpen={() => {}} onOlder={() => {}} onDraft={() => {}} onResolve={() => {}} />,
-    );
-    expect(container.querySelector("#facing")!.textContent).not.toMatch(/took no/);
-    expect(container.querySelector("#facing")!.textContent).toMatch(/No steps from this run are shown here/);
+  it("is not on the line as well while it stands at the foot", () => {
+    const { container } = render(win(conv(true)));
+    expect(container.querySelector(".line [data-request]")).toBeNull();
+  });
+
+  it("does not show a question that is no longer current", () => {
+    expect(plateQuestion(conv(true, { ...q, state: "old" }))).toBeNull();
+    const { container } = render(win(conv(true, { ...q, state: "old" })));
+    expect(container.querySelector(".plate")).toBeNull();
+    expect(container.querySelector(".line [data-request] em")!.textContent).toBe("No longer current");
+  });
+
+  it("finds the run of an allowed command only by its exact text after the question", () => {
+    const allowed: Question = { ...q, state: "answered", outcome: { decision: "allowed" } };
+    expect(runOf(conv(true, allowed, [tests("ok")]), allowed)?.id).toBe("m3");
+    const other = tests("ok") as Extract<LineItem, { kind: "work" }>;
+    expect(runOf(conv(true, allowed, [{ ...other, work: { ...other.work, input: "pnpm test --watch" } }]), allowed)).toBeNull();
+    expect(runOf(conv(true, q, [tests("ok")]), q)).toBeNull();
+  });
+
+  it("keeps the command in view while its run goes on, then folds into one row", () => {
+    const allowed: Question = { ...q, state: "answered", outcome: { decision: "allowed" } };
+    const { rerender, container } = render(win(conv(true, allowed, [tests("running")])));
+    expect(container.querySelector(".plate .running")!.textContent).toContain("Running");
+    rerender(win(conv(true, allowed, [tests("ok")])));
+    const row = container.querySelector(".plate.folded .settled")!;
+    expect(row.textContent).toContain("Run the tests");
+    expect(row.tagName).toBe("BUTTON");
   });
 });
 
 describe("app menu", () => {
   it("takes Find, Split and Focus as events from the native menu", async () => {
-    const { container } = render(win(false));
+    const { container } = render(win(conv(false)));
     fireEvent(window, new Event("togo:focus"));
     expect(container.querySelector(".win.focus")).not.toBeNull();
+    expect(container.querySelector(".list")).toBeNull();
     fireEvent(window, new Event("togo:split"));
     expect(container.querySelector(".win.split")).not.toBeNull();
     fireEvent(window, new Event("togo:focus"));
     fireEvent(window, new Event("togo:find"));
     expect(container.querySelector(".win.split")).not.toBeNull();
     await new Promise((r) => setTimeout(r, 50));
-    expect(document.activeElement).toBe(container.querySelector(".idx .find"));
+    expect(document.activeElement).toBe(container.querySelector(".find input"));
   });
 });

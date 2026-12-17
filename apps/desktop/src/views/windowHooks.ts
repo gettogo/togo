@@ -1,18 +1,4 @@
-import { createElement, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-
-export function useMedia(query: string): boolean {
-  const get = () => typeof matchMedia !== "undefined" && matchMedia(query).matches;
-  const [on, setOn] = useState(get);
-  useEffect(() => {
-    if (typeof matchMedia === "undefined") return;
-    const m = matchMedia(query);
-    const f = () => setOn(m.matches);
-    f();
-    m.addEventListener("change", f);
-    return () => m.removeEventListener("change", f);
-  }, [query]);
-  return on;
-}
+import { createElement, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 /** A polite live region: says what changed without taking focus from the reader. */
 export function useAnnouncer(): { announce: (text: string) => void; region: ReactNode } {
@@ -25,11 +11,11 @@ export function useAnnouncer(): { announce: (text: string) => void; region: Reac
     timer.current = setTimeout(() => setText(t), 60);
   }, []);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const region = createElement("div", { className: "sr", role: "status", "aria-live": "polite" }, text);
+  const region = createElement("div", { id: "announcer", className: "sr", role: "status", "aria-live": "polite" }, text);
   return { announce, region };
 }
 
-const SIZES = [0.875, 1, 1.125, 1.25, 1.5];
+const SIZES = [0.875, 1, 1.125, 1.25, 1.5, 1.75, 2];
 const SIZE_KEY = "togo.textSize";
 
 /** Larger text with Command or Control and plus, minus or zero; every size is in rem. */
@@ -61,14 +47,17 @@ export interface WindowKeys {
   readonly toggleLayout: () => void;
   readonly layout: (layout: "split" | "focus") => void;
   readonly find: () => void;
+  /** Goes to the question; returns true when there was one. */
+  readonly question: () => boolean;
   /** Returns true when it handled Escape. */
   readonly escape: () => boolean;
 }
 
-const REGIONS = [".idx .find", ".apage .scroll", ".dock textarea", "#facing"];
+const REGIONS = [".list [data-row][tabindex='0']", ".talk-in", ".compose textarea", ".work-scroll"];
 
 /**
- * Window-wide keys. F6 moves between the index, the page, the dock and the facing page.
+ * Window-wide keys. F6 moves between the list, the conversation, the draft and the work pane;
+ * Command-J goes to the question.
  * The app's menu sends Find, Split and Focus as togo:find, togo:split and togo:focus,
  * because its shortcuts reach the menu before the page.
  */
@@ -81,6 +70,8 @@ export function useWindowKeys(keys: WindowKeys): void {
       if (mod && e.key === "\\") {
         e.preventDefault();
         ref.current.toggleLayout();
+      } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") {
+        if (ref.current.question()) e.preventDefault();
       } else if (mod && e.key.toLowerCase() === "f" && !e.shiftKey) {
         e.preventDefault();
         ref.current.find();
@@ -106,5 +97,45 @@ export function useWindowKeys(keys: WindowKeys): void {
       window.removeEventListener("keydown", onKey);
       for (const [name, f] of menu) window.removeEventListener(name, f);
     };
+  }, []);
+}
+
+/** The time now, moved on every half minute, for "4m" and "6 min ago". */
+export function useNow(every = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(t);
+  }, [every]);
+  return now;
+}
+
+/** The conversation and the work pane fit side by side: 300 and 360 pixels at least. */
+export const PANE_ROOM = 680;
+
+/** True while the element is wide enough for the work pane beside the conversation. */
+export function useRoomy(el: RefObject<HTMLElement | null>): boolean {
+  const [roomy, setRoomy] = useState(true);
+  useEffect(() => {
+    const node = el.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => { if (e) setRoomy(e.contentRect.width >= PANE_ROOM); });
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [el]);
+  return roomy;
+}
+
+/** Marks the window as in the background while it is, so it can go quiet like a Mac window. */
+export function useActive(): void {
+  useEffect(() => {
+    const root = document.documentElement;
+    const set = (on: boolean) => { root.dataset.active = on ? "1" : "0"; };
+    set(document.hasFocus());
+    const on = () => set(true);
+    const off = () => set(false);
+    window.addEventListener("focus", on);
+    window.addEventListener("blur", off);
+    return () => { window.removeEventListener("focus", on); window.removeEventListener("blur", off); };
   }, []);
 }

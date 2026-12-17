@@ -2,11 +2,11 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Command } from "./Command";
-import { Conversation } from "./Conversation";
-import { Dock } from "./Dock";
-import { Index } from "./Index";
-import { StepsStop } from "./StepsStop";
+import { Composer } from "./Composer";
+import { List } from "./List";
 import type { ConversationHead, LineItem, Machine, ProjectGroup, Work } from "./props";
+import { Steps } from "./StepRows";
+import { Talk } from "./Talk";
 import { forgetReadingPositions } from "./useReadingPosition";
 
 afterEach(() => {
@@ -18,20 +18,20 @@ const machine: Machine = { name: "Sample machine", phase: "following", verifiedA
 const row = (id: string, attention: "needs" | "working" = "working") =>
   ({ id, title: `Job ${id}`, agent: "Pi", attention, line: "", updatedAt: "2026-12-16T09:00:00Z", waiting: attention === "needs" ? 1 : 0 });
 const groups = (ids: string[], needs: string[] = []): ProjectGroup[] =>
-  [{ id: "p", name: "atlas", rows: ids.map((i) => row(i, needs.includes(i) ? "needs" : "working")) }];
+  [{ id: "p", name: "atlas", mark: null, rows: ids.map((i) => row(i, needs.includes(i) ? "needs" : "working")) }];
 
-describe("index", () => {
+describe("list", () => {
   it("keeps focus on the same job when a new question arrives above it", () => {
     const onOpen = vi.fn();
-    const props = { machine, openId: "a", find: "", onFind: () => {}, onOpen };
-    const { rerender } = render(<Index {...props} groups={groups(["a", "b", "c"])} />);
+    const props = { machine, openId: "a", find: "", finding: false, onFind: () => {}, onFinding: () => {}, onOpen, onHide: () => {}, now: Date.parse("2026-12-16T09:05:00Z") };
+    const { rerender } = render(<List {...props} groups={groups(["a", "b", "c"])} />);
     const b = screen.getByText("Job b").closest("button")!;
     const a = screen.getByText("Job a").closest("button")!;
     a.focus();
     fireEvent.keyDown(a, { key: "ArrowDown" });
     expect(document.activeElement).toBe(b);
 
-    rerender(<Index {...props} groups={groups(["new", "a", "b", "c"], ["new"])} />);
+    rerender(<List {...props} groups={groups(["new", "a", "b", "c"], ["new"])} />);
     expect(document.activeElement).toBe(screen.getByText("Job b").closest("button"));
     expect(onOpen).not.toHaveBeenCalled();
     // Only Return opens, and it opens the focused job.
@@ -46,17 +46,17 @@ describe("reading position", () => {
     const index = (el: HTMLElement) => [...el.parentElement!.children].indexOf(el);
     Object.defineProperty(HTMLElement.prototype, "offsetTop", { configurable: true, get() { return this.dataset.anchor ? index(this) * 100 : 0; } });
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return this.dataset.anchor ? 100 : 0; } });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return this.classList.contains("scroll") ? 300 : 0; } });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return this.classList.contains("talk-in") ? 300 : 0; } });
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return this.querySelectorAll("[data-anchor]").length * 100; } });
   });
 
-  const head: ConversationHead = { id: "c1", title: "Job", agent: "Pi", projectName: "atlas", availability: "online", history: "complete", hasOlder: false, loadingOlder: false };
+  const head: ConversationHead = { id: "c1", title: "Job", agent: "Pi", projectName: "atlas", projectMark: null, availability: "online", history: "complete", hasOlder: false, loadingOlder: false };
   const msg = (id: string, t = "text"): LineItem => ({ kind: "text", id, rev: "1", text: t, by: "", at: "", state: "complete" });
   const view = (items: LineItem[]) => (
-    <Conversation head={head} items={items} questions={new Map()} selection={null} facing running={false}
-      onSelect={() => {}} onOlder={() => {}} tools={null} banner={null} dock={null} />
+    <Talk head={head} items={items} questions={new Map()} shown={null} paned onPlate={null} now={0}
+      onPick={() => {}} onOlder={() => {}} composer={null} />
   );
-  const scroller = () => document.querySelector<HTMLElement>(".apage .scroll")!;
+  const scroller = () => document.querySelector<HTMLElement>(".talk-in")!;
 
   it("keeps the line being read in place when older messages arrive above", () => {
     const live = ["m6", "m7", "m8", "m9", "m10"].map((i) => msg(i));
@@ -71,8 +71,8 @@ describe("reading position", () => {
   it("does not carry a remembered position into another host or epoch", () => {
     const items = ["m1", "m2", "m3", "m4", "m5"].map((i) => msg(i));
     const at = (scope: string) => (
-      <Conversation scope={scope} head={head} items={items} questions={new Map()} selection={null} facing running={false}
-        onSelect={() => {}} onOlder={() => {}} tools={null} banner={null} dock={null} />
+      <Talk scope={scope} head={head} items={items} questions={new Map()} shown={null} paned onPlate={null} now={0}
+        onPick={() => {}} onOlder={() => {}} composer={null} />
     );
     const first = render(at("h\u0000e1"));
     act(() => { scroller().scrollTop = 0; fireEvent.scroll(scroller()); });
@@ -100,7 +100,7 @@ describe("draft conflict", () => {
     const onChange = vi.fn();
     const onResolve = vi.fn();
     render(
-      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={onChange} onResolve={onResolve} onShowSaved={() => {}}
+      <Composer agent="Pi" asking={false} onChange={onChange} onResolve={onResolve} onShowSaved={() => {}}
         draft={{ conversationId: "c1", text: "Mine.", rev: "d2", status: "unsaved" }}
         conflict={{ mine: "Mine.", theirs: { rev: "d2", text: "Theirs." }, kept: true }} />,
     );
@@ -117,7 +117,7 @@ describe("draft conflict", () => {
 
   it("says when mine is not kept yet", () => {
     render(
-      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={() => {}} onResolve={() => {}} onShowSaved={() => {}}
+      <Composer agent="Pi" asking={false} onChange={() => {}} onResolve={() => {}} onShowSaved={() => {}}
         draft={{ conversationId: "c1", text: "Mine.", rev: "d2", status: "saving" }}
         conflict={{ mine: "Mine.", theirs: { rev: "d2", text: "Theirs." }, kept: false }} />,
     );
@@ -129,7 +129,7 @@ describe("draft conflict", () => {
     const onResolve = vi.fn();
     const onShowSaved = vi.fn();
     render(
-      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={() => {}} onResolve={onResolve} onShowSaved={onShowSaved}
+      <Composer agent="Pi" asking={false} onChange={() => {}} onResolve={onResolve} onShowSaved={onShowSaved}
         draft={{ conversationId: "c1", text: "Third.", rev: "d4", status: "unsaved", third: true }} conflict={null} />,
     );
     expect(screen.getByText("Two other versions of this draft are saved. This one is not.")).toBeTruthy();
@@ -149,7 +149,7 @@ describe("draft conflict", () => {
     const writeText = vi.fn(() => new Promise<void>((done) => { copied = done; }));
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const dock = (text: string, conversationId = "c1") => (
-      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={() => {}} onResolve={() => {}} onShowSaved={onShowSaved}
+      <Composer agent="Pi" asking={false} onChange={() => {}} onResolve={() => {}} onShowSaved={onShowSaved}
         draft={{ conversationId, text, rev: "d4", status: "unsaved", third: true }} conflict={null} />
     );
     const { rerender } = render(dock("Third."));
@@ -174,32 +174,57 @@ describe("draft conflict", () => {
 });
 
 describe("command", () => {
-  it("keeps the command's exact text while breaking only between words", () => {
-    const cmd = "pnpm vitest run --coverage.include='src/**'  --bail=1\n-- --locale=en";
+  it("keeps the command's exact text and holds each argument together", () => {
+    const cmd = "pnpm vitest run --coverage.include='src/**'  --bail=1\n-- --locale=en --testNamePattern 'round(s|ing)? (totals)'";
     const { container } = render(<Command text={cmd} />);
     const pre = container.querySelector("pre")!;
     expect(pre.textContent).toBe(cmd);
-    expect([...pre.querySelectorAll(".w")].map((w) => w.textContent)).toContain("--coverage.include='src/**'");
+    const args = [...pre.querySelectorAll(".arg")].map((w) => w.textContent);
+    expect(args).toContain("--coverage.include='src/**'");
+    expect(args).toContain("'round(s|ing)? (totals)'");
+    expect(pre.querySelector(".arg")!.className).toContain("prog");
+  });
+
+  it("copies the record's string, not what is drawn", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    render(<Command text={"make  test\tquick"} />);
+    await act(async () => { fireEvent.click(screen.getByLabelText("Copy the exact command")); });
+    expect(writeText).toHaveBeenCalledWith("make  test\tquick");
+    expect(screen.getByText("Copied the exact command.")).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 });
 
 describe("history", () => {
   it("says the terminal holds earlier messages when the history is partial", () => {
-    const head: ConversationHead = { id: "c9", title: "Job", agent: "Pi", projectName: null, availability: "online", history: "partial", hasOlder: false, loadingOlder: false };
-    render(<Conversation head={head} items={[]} questions={new Map()} selection={null} facing running={false}
-      onSelect={() => {}} onOlder={() => {}} tools={null} banner={null} dock={null} />);
+    const head: ConversationHead = { id: "c9", title: "Job", agent: "Pi", projectName: null, projectMark: null, availability: "online", history: "partial", hasOlder: false, loadingOlder: false };
+    render(<Talk head={head} items={[]} questions={new Map()} shown={null} paned onPlate={null} now={0}
+      onPick={() => {}} onOlder={() => {}} composer={null} />);
     expect(document.querySelector(".hist")!.textContent).toBe("Earlier messages are in the terminal.");
   });
 });
 
-describe("tool steps stop", () => {
-  const edit = (id: string, state: Work["state"]): Work => ({ id, title: `Edit ${id}`, category: "edit", state, input: null, output: null, exitCode: null, startedAt: "", endedAt: "", files: [] });
-  it("shows the check mark only when every step is recorded as done", () => {
-    const { container } = render(<StepsStop works={[edit("a", "cancelled"), edit("b", "interrupted")]} selection={null} facing onSelect={() => {}} />);
+describe("tool steps", () => {
+  const edit = (id: string, state: Work["state"], files: Work["files"] = []): Work => ({ id, title: `Edit ${id}`, category: "edit", state, input: null, output: null, exitCode: null, startedAt: "", endedAt: "", files });
+
+  it("says when steps did not finish, and claims no counts for them", () => {
+    const { container } = render(<Steps works={[edit("a", "cancelled"), edit("b", "interrupted")]} shown={null} paned onPick={() => {}} />);
     expect(container.textContent).toContain("2 edits, not finished");
-    expect(container.querySelector("svg.ic:not(.chev)")).toBeNull();
-    cleanup();
-    const done = render(<StepsStop works={[edit("a", "ok"), edit("b", "ok")]} selection={null} facing onSelect={() => {}} />);
-    expect(done.container.querySelector("svg.ic:not(.chev)")).not.toBeNull();
+  });
+
+  it("lists the files the steps changed, each leading to the step that recorded it", () => {
+    const onPick = vi.fn();
+    render(<Steps works={[edit("a", "ok", [{ path: "src/x/a.ts", add: 3, del: 1 }]), edit("b", "ok", [{ path: "src/x/b.ts", add: 5, del: 0 }])]} shown={null} paned onPick={onPick} />);
+    expect(screen.getByText("Changed 2 files", { exact: false })).toBeTruthy();
+    fireEvent.click(screen.getByText("b.ts"));
+    expect(onPick).toHaveBeenCalledWith("b");
+  });
+
+  it("opens a step in place when no work pane stands beside the conversation", () => {
+    const run: Work = { ...edit("a", "ok"), category: "shell", title: "Run the tests", input: "make test", output: "ok 12" };
+    const { container } = render(<Steps works={[run]} shown={null} paned={false} onPick={() => {}} />);
+    fireEvent.click(screen.getByText("Run the tests"));
+    expect(container.querySelector(".inplace pre[aria-label^='Output']")!.textContent).toBe("ok 12");
   });
 });

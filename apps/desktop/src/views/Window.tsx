@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Conversation } from "./Conversation";
-import { Dock } from "./Dock";
-import { FacingPage, type Facing } from "./Facing";
-import { Icon } from "./Icon";
-import { Index } from "./Index";
-import type { ConversationHead, Draft, DraftConflict, JobRow, Layout, LineItem, Machine, ProjectGroup, Question, RunSummary, Selection } from "./props";
+import { Composer } from "./Composer";
+import { AMark, Icon, PMark } from "./Icons";
+import { List } from "./List";
+import { isFolded, Plate } from "./Plate";
+import type { ConversationHead, Draft, DraftConflict, JobRow, Layout, LineItem, Machine, ProjectGroup, Question, RunSummary, Work } from "./props";
 import { Banner, Blank } from "./Status";
-import { currentSteps } from "./steps";
+import { Talk } from "./Talk";
 import { keepReadingPositions } from "./useReadingPosition";
-import { useAnnouncer, useMedia, useTextSize, useWindowKeys } from "./windowHooks";
+import { useActive, useAnnouncer, useNow, useRoomy, useTextSize, useWindowKeys } from "./windowHooks";
 import { questionWords } from "./words";
+import { CHANGES, defaultPage, pagesOf, WorkPane } from "./Work";
 
 export interface OpenConversation {
   readonly head: ConversationHead;
@@ -38,205 +38,186 @@ export interface WindowProps {
   readonly onShowSaved?: (conversationId: string) => void;
   /** Finds the message that took the place of one that left the line. */
   readonly refind?: (id: string) => string | null;
-  /** Start in Focus instead of Split; the window remembers the switch after that. */
+  /** Start with the list hidden instead of shown. */
   readonly initialLayout?: Layout;
 }
 
-// The question asked now: one that needs the reader first, else one still pending.
-const openQuestion = (c: OpenConversation): Question | null => {
+/**
+ * The question at the foot of the work pane: one still pending, the one that
+ * needs the reader first; else the last one asked since the last prompt, once
+ * the record says how it ended. A question no longer current never stands there.
+ */
+export function plateQuestion(c: OpenConversation): Question | null {
   const qs = [...c.questions.values()];
-  return qs.find((q) => questionWords(q.state).needsYou) ?? qs.find((q) => questionWords(q.state).pending) ?? null;
-};
+  const pending = qs.find((q) => questionWords(q.state).needsYou) ?? qs.find((q) => questionWords(q.state).pending);
+  if (pending) return pending;
+  for (let i = c.items.length - 1; i >= 0; i--) {
+    const it = c.items[i]!;
+    if (it.kind === "prompt") return null;
+    if (it.kind === "question") {
+      const q = c.questions.get(it.requestId);
+      return q && (q.state === "answered" || q.state === "expired" || q.state === "cancelled") ? q : null;
+    }
+  }
+  return null;
+}
+
+/** The step that ran an answered question's command: the same exact text, recorded after it. */
+export function runOf(c: OpenConversation, q: Question): Work | null {
+  if (q.state !== "answered" || !q.action.command) return null;
+  const at = c.items.findIndex((it) => it.kind === "question" && it.requestId === q.id);
+  if (at < 0) return null;
+  for (const it of c.items.slice(at + 1)) if (it.kind === "work" && it.work.input === q.action.command) return it.work;
+  return null;
+}
 
 export function Window(p: WindowProps) {
   const [layout, setLayout] = useState<Layout>(p.initialLayout ?? "split");
   const [find, setFind] = useState("");
-  // What each conversation's facing page shows, chosen by the reader; null is the run's steps.
-  const [picked, setPicked] = useState<ReadonlyMap<string, Selection | null>>(new Map());
-  const [facingOpen, setFacingOpen] = useRemembered(FACING_KEY);
-  const [over, setOver] = useState(false);
-  // Below this width the conversation keeps the room and details lie over it on demand.
-  const narrow = useMedia("(max-width: 1199px)");
+  const [finding, setFinding] = useState(false);
+  // The page each conversation's work pane shows, chosen by the reader; absent is the default.
+  const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const { announce, region } = useAnnouncer();
+  const now = useNow();
+  const body = useRef<HTMLDivElement>(null);
+  const roomy = useRoomy(body);
+  const plateRef = useRef<HTMLElement | null>(null);
   useTextSize();
+  useActive();
 
-  const facingRef = useRef<HTMLElement>(null);
-  const returnTo = useRef<HTMLElement | null>(null);
   const c = p.conversation;
   const id = c?.head.id ?? null;
-  const canFace = layout === "split" && !!c;
-  const beside = canFace && !narrow && facingOpen;
-  const shown = beside || (canFace && narrow && over);
-  const q = c ? openQuestion(c) : null;
+  const runId = c?.lastRun?.id ?? null;
+  const pages = useMemo(() => (c ? pagesOf(c.items, runId) : []), [c, runId]);
+  const chosen = id ? picked.get(id) : undefined;
+  const page = chosen && pages.some((x) => (x.kind === "work" ? x.work.id : CHANGES) === chosen) ? chosen : c ? defaultPage(c.items, pages, runId) : null;
+  const q = c ? plateQuestion(c) : null;
+  const run = c && q ? runOf(c, q) : null;
+  const paned = roomy && !!c && (!!q || (!!page && !(id && closed.has(id))));
 
-  // A reader's own choice wins; otherwise an open question is what an open facing page shows.
-  const selection: Selection | null = id && picked.has(id) ? (picked.get(id) ?? null) : q ? { kind: "question", id: q.id } : null;
-  const page = useMemo<Facing>(() => resolve(c, selection), [c, selection]);
+  // A question that comes while its conversation is open slides in; one there already does not.
+  const known = useRef(new Map<string, Set<string>>());
+  const arrived = useRef(new Set<string>());
+  if (c && id) {
+    const seen = known.current.get(id);
+    if (!seen) known.current.set(id, new Set(c.questions.keys()));
+    else for (const k of c.questions.keys()) if (!seen.has(k)) { seen.add(k); arrived.current.add(k); }
+  }
 
-  // Choosing a stop opens the facing page; nothing else ever does.
-  const select = useCallback(
-    (s: Selection) => {
-      if (!id) return;
-      returnTo.current = document.activeElement as HTMLElement | null;
-      setPicked((m) => new Map(m).set(id, s));
-      if (narrow) setOver(true);
-      else setFacingOpen(true);
-    },
-    [id, narrow, setFacingOpen],
-  );
+  const pick = useCallback((workId: string) => {
+    if (!id) return;
+    setPicked((m) => new Map(m).set(id, workId));
+    setClosed((s) => { const n = new Set(s); n.delete(id); return n; });
+  }, [id]);
 
-  // From the facing page's list: also bring that stop into view on the line.
-  const selectFromList = useCallback(
-    (s: Selection) => {
-      select(s);
-      const at = document.querySelector<HTMLElement>(`.line [data-works~="${CSS.escape(s.id)}"], .line [data-anchor="${CSS.escape(s.id)}"]`);
-      at?.scrollIntoView({ block: "center" });
-    },
-    [select],
-  );
-
-  const back = useCallback(() => { if (id) setPicked((m) => new Map(m).set(id, null)); }, [id]);
-
-  const closeFacing = useCallback(() => {
-    if (narrow) {
-      setOver(false);
-      // Back to the same stop on the line, which never moved underneath.
-      requestAnimationFrame(() => returnTo.current?.focus());
-      return;
-    }
-    setFacingOpen(false);
-  }, [narrow, setFacingOpen]);
+  // From the pane's list of files: also bring that step into view on the line.
+  const pickAndShow = useCallback((workId: string) => {
+    pick(workId);
+    document.querySelector<HTMLElement>(`.line [data-works~="${CSS.escape(workId)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [pick]);
 
   // Positions from another host or epoch would land on the wrong messages.
   useEffect(() => { if (p.scope !== undefined) keepReadingPositions(p.scope); }, [p.scope]);
-  useEffect(() => setOver(false), [id, narrow]);
-  useEffect(() => {
-    if (over) facingRef.current?.focus();
-  }, [over]);
 
   // Announce new questions without moving focus or selection.
   const needs = useMemo(() => p.groups.flatMap((g) => g.rows.filter((r): r is JobRow => !r.unreadable && r.attention === "needs")), [p.groups]);
-  const known = useRef<Set<string> | null>(null);
+  const told = useRef<Set<string> | null>(null);
   useEffect(() => {
-    const now = new Set(needs.map((r) => r.id));
     // The first copy sets the baseline; only questions after it are news.
     if (!p.groups.length) return;
-    if (known.current) for (const r of needs) if (!known.current.has(r.id)) announce(`${r.title} needs you.`);
-    known.current = now;
+    if (told.current) for (const r of needs) if (!told.current.has(r.id)) announce(`${r.title} needs you.`);
+    told.current = new Set(needs.map((r) => r.id));
   }, [needs, announce, p.groups.length]);
 
   useWindowKeys({
     toggleLayout: () => setLayout((l) => (l === "split" ? "focus" : "split")),
     layout: setLayout,
-    find: () => {
-      setLayout("split");
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".idx .find")?.focus());
-    },
-    escape: () => (over ? (closeFacing(), true) : false),
+    find: () => { setLayout("split"); setFinding(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".find input")?.focus()); },
+    // Command-J goes to the question on purpose; it never takes the focus by itself.
+    question: () => { const el = document.querySelector<HTMLElement>(".plate"); el?.focus(); return !!el; },
+    escape: () => false,
   });
 
-  const jobs = p.groups.reduce((n, g) => n + g.rows.length, 0);
-  const tools = (
-    <>
-      {canFace && (
-        <button
-          className="tool"
-          aria-pressed={narrow ? over : facingOpen}
-          aria-controls="facing"
-          onClick={() => {
-            if (!narrow) return setFacingOpen(!facingOpen);
-            returnTo.current = document.activeElement as HTMLElement | null;
-            setOver(!over);
-          }}
-        >
-          Details
-        </button>
-      )}
-      <div className="seg" role="group" aria-label="Layout">
-        <button aria-pressed={layout === "split"} onClick={() => setLayout("split")} title="Split (⌘\\)">
-          <Icon name="split" /><span>Split</span>
-        </button>
-        <button aria-pressed={layout === "focus"} onClick={() => setLayout("focus")} title="Focus (⌘\\)">
-          <Icon name="focus" /><span>Focus</span>
-        </button>
-      </div>
-    </>
-  );
+  const plate = c && q ? (
+    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} now={now} onShowStep={pick} />
+  ) : null;
+  const asking = !!q && !isFolded(q, run);
 
   return (
-    <div className={`win ${layout}${narrow ? " narrow" : ""}${beside ? " spread" : ""}`}>
+    <div className={`win ${layout}`}>
       {layout === "split" && (
-        <Index groups={p.groups} machine={p.machine} openId={p.openId} find={find} onFind={setFind} onOpen={p.onOpen} />
+        <List groups={p.groups} machine={p.machine} openId={p.openId} find={find} finding={finding} onFind={setFind} onFinding={setFinding}
+          onOpen={p.onOpen} onHide={() => setLayout("focus")} now={now} />
       )}
-      {c && p.draft ? (
-        <Conversation
-          {...(p.scope !== undefined ? { scope: p.scope } : {})}
-          head={c.head}
-          items={c.items}
-          questions={c.questions}
-          selection={shown ? selection : null}
-          facing={canFace}
-          running={c.running}
-          onSelect={select}
-          onOlder={() => p.onOlder(c.head.id)}
-          {...(p.onRetry ? { onRetry: p.onRetry } : {})}
-          {...(p.refind ? { refind: p.refind } : {})}
-          tools={tools}
-          banner={<Banner machine={p.machine} />}
-          dock={
-            <Dock
-              agent={c.head.agent}
-              draft={p.draft}
-              conflict={p.conflict}
-              question={q && !(beside && page.kind === "question" && page.question.id === q.id) ? q : null}
-              onChange={(t) => p.onDraft(c.head.id, t)}
-              onResolve={(k) => p.onResolve(c.head.id, k)}
-              onShowSaved={() => p.onShowSaved?.(c.head.id)}
-              onShowQuestion={(qid) => {
-                if (canFace) select({ kind: "question", id: qid });
-                document.querySelector<HTMLElement>(`.line [data-request="${CSS.escape(qid)}"]`)?.scrollIntoView({ block: "center" });
-              }}
-            />
-          }
-        />
-      ) : (
-        <main className="apage" aria-label="Start">
-          <header className="ahd" data-tauri-drag-region>{tools}</header>
-          <Banner machine={p.machine} />
-          <Blank machine={p.machine} jobs={jobs} waiting={needs.length} />
-        </main>
-      )}
-      {shown && <FacingPage ref={facingRef} page={page} over={narrow} onClose={closeFacing} onBack={back} onSelect={selectFromList} />}
+      <main className="sheet" aria-labelledby={c ? "page-title" : undefined} aria-label={c ? undefined : "Start"}>
+        <header className="head" data-tauri-drag-region>
+          {layout === "focus" && (
+            <button className="tool" onClick={() => setLayout("split")} aria-label="Show the list" title="Show the list (⌘\)">
+              <Icon name="side" />
+            </button>
+          )}
+          {c && (
+            <>
+              <span className="crumb">
+                <PMark mark={c.head.projectMark} />
+                {c.head.projectName && <><span className="proj">{c.head.projectName}</span><span className="sl" aria-hidden="true">/</span></>}
+                <h1 id="page-title">{c.head.title}</h1>
+              </span>
+              <span className="who"><AMark agent={c.head.agent} />{c.head.agent}</span>
+            </>
+          )}
+        </header>
+        <Banner machine={p.machine} />
+        <div className={`body${paned ? " paned" : ""}`} ref={body}>
+          {c && p.draft ? (
+            <>
+              <Talk
+                {...(p.scope !== undefined ? { scope: p.scope } : {})}
+                head={c.head}
+                items={c.items}
+                questions={c.questions}
+                shown={paned ? page : null}
+                paned={roomy}
+                onPlate={q?.id ?? null}
+                now={now}
+                onPick={pick}
+                onOlder={() => p.onOlder(c.head.id)}
+                {...(p.onRetry ? { onRetry: p.onRetry } : {})}
+                {...(p.refind ? { refind: p.refind } : {})}
+                plate={!paned ? plate : null}
+                composer={
+                  <Composer
+                    agent={c.head.agent}
+                    draft={p.draft}
+                    conflict={p.conflict}
+                    asking={asking}
+                    onChange={(t) => p.onDraft(c.head.id, t)}
+                    onResolve={(k) => p.onResolve(c.head.id, k)}
+                    onShowSaved={() => p.onShowSaved?.(c.head.id)}
+                  />
+                }
+              />
+              {paned && (
+                <WorkPane
+                  pages={pages}
+                  page={page ?? ""}
+                  now={now}
+                  onPage={pick}
+                  onFile={pickAndShow}
+                  {...(q ? {} : { onClose: () => id && setClosed((s) => new Set(s).add(id)) })}
+                  plate={plate}
+                  plateRef={plateRef}
+                  plateKey={q?.id ?? ""}
+                />
+              )}
+            </>
+          ) : (
+            <Blank machine={p.machine} jobs={p.groups.reduce((n, g) => n + g.rows.length, 0)} waiting={needs.length} />
+          )}
+        </div>
+      </main>
       {region}
     </div>
   );
-}
-
-const FACING_KEY = "togo.facingPage";
-
-/** An open or closed state this window keeps between launches. */
-function useRemembered(key: string): [boolean, (v: boolean) => void] {
-  const [on, setOn] = useState(() => {
-    try { return localStorage.getItem(key) !== "closed"; } catch { return true; }
-  });
-  const set = useCallback((v: boolean) => {
-    setOn(v);
-    try { localStorage.setItem(key, v ? "open" : "closed"); } catch { /* private mode: keep it for this session */ }
-  }, [key]);
-  return [on, set];
-}
-
-function resolve(c: OpenConversation | null, s: Selection | null): Facing {
-  const none: Facing = { kind: "none", run: c?.lastRun ?? null, steps: c ? currentSteps(c.items, c.lastRun?.id ?? null) : [], running: c?.running ?? false };
-  if (!c || !s) return none;
-  if (s.kind === "question") {
-    const q = c.questions.get(s.id);
-    return q ? { kind: "question", question: q } : none;
-  }
-  if (s.kind === "work") {
-    const w = c.items.find((i) => i.kind === "work" && i.work.id === s.id);
-    return w && w.kind === "work" ? { kind: "work", work: w.work } : none;
-  }
-  const r = c.items.find((i) => i.kind === "result" && i.run.id === s.id);
-  return r && r.kind === "result" ? { kind: "run", run: r.run } : none;
 }

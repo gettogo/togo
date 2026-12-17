@@ -8,8 +8,8 @@ import { rowKey } from "../data/store";
 import type { RequestState, Row } from "../seam/records";
 import { toGroups, toItems, toMachine, toQuestion } from "./adapt";
 import { Line } from "./Line";
+import { Plate } from "./Plate";
 import type { JobRow, Question } from "./props";
-import { QuestionStop } from "./Question";
 import { questionStatus, runText, stateText } from "./words";
 
 afterEach(cleanup);
@@ -25,8 +25,8 @@ function snap(rows: Stored[], rest: Partial<Snapshot> = {}): Snapshot {
 }
 const asQ = (s: Snapshot, id = "q1"): Question => toQuestion(question(s, id)!, "Sample machine");
 const lineText = (q: Question) => {
-  render(<Line items={[{ kind: "question", id: "m1", rev: "1", requestId: q.id }]} questions={new Map([[q.id, q]])} agent="Pi" by="" selection={null} facing running={false} onSelect={() => {}} />);
-  return document.querySelector(".qline small")!.textContent;
+  render(<Line items={[{ kind: "question", id: "m1", rev: "1", requestId: q.id }]} questions={new Map([[q.id, q]])} agent="Pi" shown={null} paned onPlate={null} now={0} onPick={() => {}} />);
+  return document.querySelector("[data-request] em")!.textContent;
 };
 const row = (s: Snapshot): JobRow => toGroups(jobs(s))[0]!.rows[0] as JobRow;
 
@@ -45,10 +45,12 @@ describe("question words", () => {
     const q = asQ(snap([conv("c1"), req("q1", { state: "claimed" })]));
     expect(lineText(q)).toBe("Answer on its way");
     cleanup();
-    const { container } = render(<QuestionStop q={q} />);
+    const { container } = render(<Plate q={q} run={null} arrive={false} now={0} onShowStep={() => {}} />);
     const text = container.textContent!;
+    expect(text).toContain("Answer on its way");
     expect(text).not.toMatch(/device|Answer in the terminal/);
-    expect(container.querySelectorAll(".acts button")).toHaveLength(0);
+    // Only copying the command is offered; nothing answers.
+    expect([...container.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the exact command"]);
   });
 
   it("says only what the record holds for cancelled, expired and answered requests", () => {

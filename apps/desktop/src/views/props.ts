@@ -2,7 +2,10 @@
 // into these shapes; views never see a raw record, a socket or a path they
 // could act on. Every string here is terminal text: shown, never run.
 
+import type { ProjectMark } from "../seam/records";
 import type { State } from "../seam/types";
+
+export type { ProjectMark };
 
 export type Phase = State["phase"];
 
@@ -34,6 +37,8 @@ export interface ProjectGroup {
   readonly id: string;
   /** Null until the helper supplies a trusted name. */
   readonly name: string | null;
+  /** As the helper sent it; null shows the neutral mark. */
+  readonly mark: ProjectMark | null;
   readonly rows: readonly IndexRow[];
 }
 
@@ -53,6 +58,7 @@ export interface ConversationHead {
   readonly title: string;
   readonly agent: string;
   readonly projectName: string | null;
+  readonly projectMark: ProjectMark | null;
   readonly availability: "online" | "offline" | "ended" | "unknown";
   readonly history: History | null;
   readonly historyReason?: string;
@@ -150,4 +156,5 @@ export interface DraftConflict {
   readonly kept: boolean;
 }
 
+/** Split shows the list of jobs beside the conversation; Focus hides it. */
 export type Layout = "split" | "focus";

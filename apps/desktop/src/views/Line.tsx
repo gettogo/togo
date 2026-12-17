@@ -1,66 +1,75 @@
-import { useState } from "react";
-import { Icon } from "./Icon";
-import { NeedsMark } from "./Needs";
-import { QuestionStop } from "./Question";
-import type { LineItem, MessageState, Question, Selection } from "./props";
-import { groupSteps } from "./steps";
-import { StepsStop } from "./StepsStop";
-import { questionLine, questionWords, runText } from "./words";
+import { Fragment, useState, type ReactNode } from "react";
+import { AMark, Icon } from "./Icons";
+import type { LineItem, MessageState, Question } from "./props";
+import { groupSteps, type Unit } from "./steps";
+import { Steps } from "./StepRows";
+import { agoLong, questionStatus, runText } from "./words";
 
 export interface LineProps {
   readonly items: readonly LineItem[];
   readonly questions: ReadonlyMap<string, Question>;
   readonly agent: string;
-  /** "OpenCode in Ferry Times", under the first prompt. */
-  readonly by: string;
-  readonly selection: Selection | null;
-  /** True when a facing page can show details; otherwise details open in place. */
-  readonly facing: boolean;
-  /** The run is still going, so the line continues dotted below the last stop. */
-  readonly running: boolean;
-  readonly onSelect: (s: Selection) => void;
+  /** The step shown in the work pane. */
+  readonly shown: string | null;
+  /** True when the work pane can show a step beside the conversation. */
+  readonly paned: boolean;
+  /** The question the work pane holds at its foot; the line leaves it out. */
+  readonly onPlate: string | null;
+  readonly now: number;
+  readonly onPick: (workId: string) => void;
   /** Asks again for a message whose text could not be read. */
   readonly onRetry?: (messageId: string) => void;
 }
 
-// Prompt, work, question and result on one line. Each stop carries its
-// message ID in data-anchor, which is what the reading position holds on to.
-export function Line({ items, questions, agent, by, selection, facing, running, onSelect, onRetry }: LineProps) {
-  const firstPrompt = items[0]?.kind === "prompt" ? items[0].id : null;
+// What a person asked, what the agent said and did, in order. Each stop
+// carries its message ID in data-anchor, which the reading position holds on
+// to. The agent's name and the time stand once at the start of each answer.
+export function Line({ items, questions, agent, shown, paned, onPlate, now, onPick, onRetry }: LineProps) {
+  const units = groupSteps(items);
+  let speaking = false;
   return (
-    <ol className={`line${running ? " running" : ""}`}>
-      {groupSteps(items).map((u) =>
-        u.kind === "steps" ? (
-          <li key={u.id} data-anchor={u.id} data-works={u.works.map((w) => w.id).join(" ")} className="st work">
-            <StepsStop works={u.works} selection={selection} facing={facing} onSelect={onSelect} />
+    <ol className="line">
+      {units.map((u) => {
+        const id = u.kind === "steps" ? u.id : u.item.id;
+        const isPrompt = u.kind === "item" && u.item.kind === "prompt";
+        const body = u.kind === "steps"
+          ? <Steps works={u.works} shown={shown} paned={paned} onPick={onPick} />
+          : <Stop it={u.item} agent={agent} questions={questions} onPlate={onPlate} onRetry={onRetry} />;
+        if (body === null) return null;
+        let by: ReactNode = null;
+        if (isPrompt) speaking = false;
+        else if (!speaking && speaks(u)) {
+          speaking = true;
+          by = <p className="by"><AMark agent={agent} /><b>{agent}</b><small>{agoLong(at(u), now)}</small></p>;
+        }
+        return (
+          <li key={id} data-anchor={id} data-works={u.kind === "steps" ? u.works.map((w) => w.id).join(" ") : undefined}>
+            {by}
+            {body}
           </li>
-        ) : (
-          <li key={u.item.id} data-anchor={u.item.id} className={`st ${u.item.kind}`}>
-            <Stop it={u.item} agent={agent} by={by} first={u.item.id === firstPrompt} questions={questions} selection={selection} facing={facing} onSelect={onSelect} onRetry={onRetry} />
-          </li>
-        ),
-      )}
+        );
+      })}
     </ol>
   );
 }
 
-function Stop({ it, agent, by, first, questions, selection, facing, onSelect, onRetry }: { it: LineItem; agent: string; by: string; first: boolean; questions: ReadonlyMap<string, Question>; selection: Selection | null; facing: boolean; onSelect: (s: Selection) => void; onRetry?: ((id: string) => void) | undefined }) {
-  const picked = (kind: Selection["kind"], id: string) => selection?.kind === kind && selection.id === id;
+// The agent's own words and steps open an answer; notices and results do not.
+const speaks = (u: Unit) => u.kind === "steps" || (u.item.kind === "text" && !u.item.by);
+const at = (u: Unit) => (u.kind === "steps" ? u.works[0]?.startedAt : u.item.kind === "text" ? u.item.at : undefined);
+
+function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent: string; questions: ReadonlyMap<string, Question>; onPlate: string | null; onRetry?: ((id: string) => void) | undefined }): ReactNode {
   switch (it.kind) {
-    case "prompt": {
-      const H = first ? "h1" : "h2";
+    case "prompt":
       return (
         <>
-          <H className={`you${first ? "" : " next"}${it.text.length > 90 ? " long" : ""}`}>{it.text}</H>
-          {first && <p className="by">{by}</p>}
+          <p className="me">{it.text}</p>
           <State state={it.state} />
         </>
       );
-    }
     case "text":
       if (it.failed) {
         return (
-          <p className="txt">
+          <p className="say">
             <span className="quiet">This message could not be read. </span>
             {onRetry && <button className="hist" onClick={() => onRetry(it.id)}>Try again</button>}
           </p>
@@ -69,9 +78,9 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect, on
       if (!it.pending && lineCount(it.text) > LONG_LINES) return <LongText text={it.text} />;
       return (
         <>
-          <p className={`txt${it.state === "streaming" ? " live" : ""}${it.state === "withdrawn" ? " gone" : ""}`}>
-            {it.by && it.by !== agent && <b className="who">{it.by} </b>}
-            {it.pending ? <span className="quiet">Reading this message…</span> : it.text}
+          <p className={`say${it.state === "withdrawn" ? " gone" : ""}`}>
+            {it.by && it.by !== agent && <b className="who">{it.by}: </b>}
+            {it.pending ? <span className="quiet">Reading this message…</span> : <Inline text={it.text} />}
           </p>
           <State state={it.state} />
         </>
@@ -79,47 +88,40 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect, on
     case "work":
       return null;
     case "question": {
+      if (it.requestId === onPlate) return null;
       const q = questions.get(it.requestId);
-      if (!q) return <p className="quiet">A question that this window could not read.</p>;
-      if (!facing) return <QuestionStop q={q} />;
-      const needs = questionWords(q.state).needsYou;
+      if (!q) return <p className="unread">A question that this window could not read.</p>;
       return (
-        <button
-          data-request={q.id}
-          className={`qline${needs ? " open" : ""}${picked("question", q.id) ? " picked" : ""}`}
-          aria-pressed={picked("question", q.id)}
-          aria-controls="facing"
-          onClick={() => onSelect({ kind: "question", id: q.id })}
-        >
-          <span className="qh"><NeedsMark on={needs}>{q.question}</NeedsMark></span>
-          <small>{questionLine(q)}</small>
-        </button>
+        <div className="step" data-request={q.id}>
+          <p className="step-h"><Icon name="ask" /><span>{q.question}</span><em>{questionStatus(q)}</em></p>
+        </div>
       );
     }
     case "result": {
-      const body = (
-        <>
-          {it.run.phase === "completed" && <Icon name="check" />}
-          <span>{runText(it.run)}</span>
-        </>
-      );
-      if (!facing) return <p className="note res">{body}</p>;
+      const ok = it.run.phase === "completed";
+      const bad = it.run.phase === "failed";
       return (
-        <button
-          className={`note res${picked("run", it.run.id) ? " picked" : ""}`}
-          aria-pressed={picked("run", it.run.id)}
-          aria-controls="facing"
-          onClick={() => onSelect({ kind: "run", id: it.run.id })}
-        >
-          {body}
-        </button>
+        <div className="step">
+          <p className="step-h">
+            <Icon name={ok ? "check" : bad ? "x" : "step"} />
+            <span className={bad ? "bad" : undefined}>{runText(it.run)}</span>
+          </p>
+          {it.run.reason && <p className="say notice">{it.run.reason}</p>}
+        </div>
       );
     }
     case "notice":
-      return <p className={`notice ${it.level}`}>{it.text}</p>;
+      return <p className={`say notice ${it.level}`}>{it.text}</p>;
     case "unreadable":
-      return <p className="quiet unread">This message could not be read. It will show again after a refresh.</p>;
+      return <p className="unread">This message could not be read. It will show again after a refresh.</p>;
   }
+}
+
+// Text between backticks reads as code; nothing else in the words is changed.
+function Inline({ text }: { text: string }) {
+  const parts = text.split(/(`[^`\n]+`)/);
+  if (parts.length === 1) return <>{text}</>;
+  return <>{parts.map((p, i) => (p.length > 2 && p.startsWith("`") && p.endsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : <Fragment key={i}>{p}</Fragment>))}</>;
 }
 
 function State({ state }: { state: MessageState }) {
@@ -142,8 +144,8 @@ function LongText({ text }: { text: string }) {
   const lines = text.split("\n");
   return (
     <div className="longtext">
-      <pre className="out mono" tabIndex={0}>{all ? text : lines.slice(-TAIL).join("\n")}</pre>
-      <button className="hist older" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+      <pre tabIndex={0}>{all ? text : lines.slice(-TAIL).join("\n")}</pre>
+      <button className="hist" aria-expanded={all} onClick={() => setAll((a) => !a)}>
         {all ? "Show the last lines only" : `Show all ${lines.length} lines`}
       </button>
     </div>

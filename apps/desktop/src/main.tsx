@@ -6,12 +6,9 @@ import { App } from "./App";
 import { openStore } from "./data/open";
 import { listenToShell } from "./shell";
 import "./styles/tokens.css";
-import "./styles/window.css";
-import "./styles/index.css";
-import "./styles/page.css";
-import "./styles/line.css";
-import "./styles/facing.css";
-import "./styles/dock.css";
+import "./styles/list.css";
+import "./styles/sheet.css";
+import "./styles/work.css";
 
 // In development a query string holds the sample at a moment for pictures
 // and checks; see preview.ts. A build has only the native port.

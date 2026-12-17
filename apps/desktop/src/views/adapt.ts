@@ -27,6 +27,7 @@ export function toGroups(projects: readonly Project[], unreadable = 0): ProjectG
   const groups: ProjectGroup[] = projects.map((p) => ({
     id: p.projectId,
     name: p.name,
+    mark: p.mark,
     rows: p.jobs.map((j): IndexRow => ({
       id: j.conversation.id,
       title: j.conversation.title,
@@ -38,7 +39,7 @@ export function toGroups(projects: readonly Project[], unreadable = 0): ProjectG
     })),
   }));
   if (unreadable > 0) {
-    groups.push({ id: "unreadable", name: "Not readable", rows: Array.from({ length: unreadable }, (_, i) => ({ id: `unreadable-${i}`, unreadable: true as const })) });
+    groups.push({ id: "unreadable", name: "Not readable", mark: null, rows: Array.from({ length: unreadable }, (_, i) => ({ id: `unreadable-${i}`, unreadable: true as const })) });
   }
   return groups;
 }
@@ -182,7 +183,8 @@ export function toHead(line: Line): ConversationHead | null {
   const c = line.conversation;
   if (!c) return null;
   return {
-    id: c.id, title: c.title, agent: agentName(c.agent), projectName: c.projectName ?? null, availability: c.availability,
+    id: c.id, title: c.title, agent: agentName(c.agent), projectName: c.projectName ?? null,
+    projectMark: c.projectMark ?? null, availability: c.availability,
     history: line.history?.loading ? "loading" : c.history ?? null,
     ...(c.historyReason ? { historyReason: c.historyReason } : {}),
     hasOlder: line.canLoadOlder, loadingOlder: line.history?.loading ?? false,
