@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"github.com/gettogo/togo/helper/internal/session"
 	"sync"
 	"unicode/utf8"
 
@@ -37,7 +38,7 @@ func NewID() string {
 // relaunch is the engine's Config.Relaunch: the daemon kills the pane's
 // program and starts argv in its place (session.Service.RelaunchWith).
 // Here the pane's program runs again and the input line is empty.
-func (r *Rig) relaunch(_ context.Context, _ string, _ int, argv []string) error {
+func (r *Rig) relaunch(_ context.Context, _ string, _ int, argv []string, mark session.Mark) error {
 	if f := r.Opt.BeforeRelaunch; f != nil {
 		f()
 	}
@@ -49,8 +50,9 @@ func (r *Rig) relaunch(_ context.Context, _ string, _ int, argv []string) error 
 	}
 	r.mu.Unlock()
 	if err != nil {
-		return err
+		return err // refused before the service marks anything
 	}
+	mark()
 	r.Term.SetGone(false)
 	r.Term.CloseDialog()
 	r.relaunchAPI()

@@ -55,25 +55,34 @@ group:
 	if err := e.waitIdle(ctx, s); err != nil {
 		return harness.ActionResult{}, err
 	}
-	prev, had := e.relaunchedArgv(s.id)
-	// Noted first: the relaunch drops the session's state, and what is
-	// rebuilt reads the agent as it now runs.
-	e.noteRelaunch(s.id, argv)
-	// The restarted agent may open another conversation: the one this
-	// session showed is no longer what a helper restart should load.
-	e.forgetConversation(s.id)
 	s.relaunching.Store(true)
 	defer s.relaunching.Store(false)
-	err := e.cfg.Relaunch(ctx, s.id, s.info.Run, argv)
+	// What the engine keeps by id changes only once the service checked
+	// that the id is still this start, just before the restart, and goes
+	// back when the restart failed (session.Mark).
+	mark := func() func() {
+		prev, had := e.relaunchedArgv(s.id)
+		// Noted first: the relaunch drops the session's state, and what
+		// is rebuilt reads the agent as it now runs.
+		e.noteRelaunch(s.id, argv)
+		// The restarted agent may open another conversation: the one this
+		// session showed is no longer what a helper restart should load.
+		conv := e.loadConversation(s.id)
+		e.forgetConversation(s.id)
+		return func() {
+			e.dropRelaunch(s.id)
+			if had {
+				e.noteRelaunch(s.id, prev)
+				e.launched(s.id)
+			}
+			e.saveConversation(s.id, conv)
+		}
+	}
+	err := e.cfg.Relaunch(ctx, s.id, s.info.Run, argv, mark)
 	replace := s.restartPending.Swap(false)
 	if err != nil {
 		if replace {
 			source.Hooks.FinishReplacement(s.id, false)
-		}
-		e.dropRelaunch(s.id)
-		if had {
-			e.noteRelaunch(s.id, prev)
-			e.launched(s.id)
 		}
 		e.cfg.Logf("harness: %s relaunch: %v", s.ad.Adapter.Adapter, err)
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The agent could not be restarted"}, nil

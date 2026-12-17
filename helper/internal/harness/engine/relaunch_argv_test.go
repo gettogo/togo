@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"github.com/gettogo/togo/helper/internal/session"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func TestRebuiltSessionReadsTheRelaunchedArgv(t *testing.T) {
 	t.Parallel()
 	const id = "s_relargv01"
 	pane := &seqPane{}
-	e := newSeq(t, id, pane, func(context.Context, string, int, []string) error { return nil })
+	e := newSeq(t, id, pane, func(_ context.Context, _ string, _ int, _ []string, mark session.Mark) error { mark(); return nil })
 	s, err := e.served(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

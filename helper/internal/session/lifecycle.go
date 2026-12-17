@@ -25,7 +25,7 @@ var ErrRunning = errors.New("session: the agent is still running")
 // was stored, and is validated again as session.create would before it
 // runs. The start found is the one respawned (hold.go): another start in
 // its place is ErrNotFound.
-func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
+func (s *Service) Relaunch(ctx context.Context, id string, mark Mark) (Session, error) {
 	if err := requireManaged(id); err != nil {
 		return Session{}, err
 	}
@@ -61,16 +61,8 @@ func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
 		return Session{}, err
 	}
 	launch = s.prepareRun(ctx, id, sess.Agent, dir, launch)
-	if err := s.setRunEnv(ctx, id, launch.Env); err != nil {
-		return Session{}, notFoundOr(err, id)
-	}
-	// The pane starts a fresh run: an exit it reported earlier is no
-	// longer its own.
-	if err := s.SaveExit(ctx, id, nil); err != nil {
+	if err := s.respawn(ctx, id, dir, launch, mark); err != nil {
 		return Session{}, err
-	}
-	if err := s.Tmux.RespawnPane(ctx, "="+id+":", dir, launchWrapper(s.shell(), s.TogoPath, launch)); err != nil {
-		return Session{}, notFoundOr(err, id)
 	}
 	sess, err = s.find(ctx, id)
 	if err == nil {
@@ -87,7 +79,7 @@ func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
 // them. The session's stored argv is kept, so a later Relaunch or restore
 // starts the agent as the user created it. Only start run is restarted
 // (hold.go): another start in its place is ErrNotFound.
-func (s *Service) RelaunchWith(ctx context.Context, id string, run int, argv []string) error {
+func (s *Service) RelaunchWith(ctx context.Context, id string, run int, argv []string, mark Mark) error {
 	if err := requireManaged(id); err != nil {
 		return err
 	}
@@ -122,6 +114,19 @@ func (s *Service) RelaunchWith(ctx context.Context, id string, run int, argv []s
 		return err
 	}
 	launch = s.prepareRun(ctx, id, sess.Agent, dir, launch)
+	return s.respawn(ctx, id, dir, launch, mark)
+}
+
+// respawn starts launch in session id's pane in place of what runs there.
+// The caller holds the pane and checked the start. mark runs just before,
+// and its undo when the respawn failed, before the pane is let go.
+func (s *Service) respawn(ctx context.Context, id, dir string, launch Launch, mark Mark) (err error) {
+	undo := marked(mark)
+	defer func() {
+		if err != nil {
+			undo()
+		}
+	}()
 	if err := s.setRunEnv(ctx, id, launch.Env); err != nil {
 		return notFoundOr(err, id)
 	}

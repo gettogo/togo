@@ -61,7 +61,7 @@ func TestRelaunchRespawnsSameIDAndBib(t *testing.T) {
 	created := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: runCounter(t, dir), Args: []string{"--flag", "a b;"}, Cwd: dir})
 	waitRuns(t, dir, 1)
 	waitAgent(t, s, created.ID, true)
-	got, err := s.Relaunch(context.Background(), created.ID)
+	got, err := s.Relaunch(context.Background(), created.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,17 +87,17 @@ func TestRelaunchRefusesRunning(t *testing.T) {
 	s.Path = fakeBin(t, "claude")
 	created := mustCreate(t, s, session.CreateOpts{Agent: "claude"})
 	waitAgent(t, s, created.ID, false)
-	if _, err := s.Relaunch(context.Background(), created.ID); !errors.Is(err, session.ErrRunning) {
+	if _, err := s.Relaunch(context.Background(), created.ID, nil); !errors.Is(err, session.ErrRunning) {
 		t.Fatalf("err %v, want ErrRunning", err)
 	}
 }
 
 func TestRelaunchUnmanaged(t *testing.T) {
 	s := newService(t)
-	if _, err := s.Relaunch(context.Background(), "u_6d79"); !errors.Is(err, session.ErrNotManaged) {
+	if _, err := s.Relaunch(context.Background(), "u_6d79", nil); !errors.Is(err, session.ErrNotManaged) {
 		t.Fatalf("err %v, want ErrNotManaged", err)
 	}
-	if _, err := s.Relaunch(context.Background(), "s_bbbbbbbbbb"); !errors.Is(err, session.ErrNotFound) {
+	if _, err := s.Relaunch(context.Background(), "s_bbbbbbbbbb", nil); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("err %v, want ErrNotFound", err)
 	}
 }
@@ -115,7 +115,7 @@ func TestRelaunchChecksProgramAgain(t *testing.T) {
 	if err := os.Rename(prog, prog+".gone"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.Relaunch(context.Background(), created.ID)
+	_, err := s.Relaunch(context.Background(), created.ID, nil)
 	if reason(t, err) != wire.ReasonNotInstalled {
 		t.Fatalf("reason %q, want not_installed", reason(t, err))
 	}
@@ -127,7 +127,7 @@ func TestRelaunchShellSession(t *testing.T) {
 	created := mustCreate(t, s, session.CreateOpts{})
 	waitAgent(t, s, created.ID, true)
 	var ipe *session.InvalidParamsError
-	if _, err := s.Relaunch(context.Background(), created.ID); !errors.As(err, &ipe) {
+	if _, err := s.Relaunch(context.Background(), created.ID, nil); !errors.As(err, &ipe) {
 		t.Fatalf("err %v, want invalid params", err)
 	}
 }
@@ -223,7 +223,7 @@ func TestRelaunchWaitsOutLoginShellStartUp(t *testing.T) {
 	if err := os.Rename(prog, prog+".gone"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Relaunch(context.Background(), created.ID); reason(t, err) != wire.ReasonNotInstalled {
+	if _, err := s.Relaunch(context.Background(), created.ID, nil); reason(t, err) != wire.ReasonNotInstalled {
 		t.Fatalf("reason %q, want not_installed (%v)", reason(t, err), err)
 	}
 }
@@ -248,7 +248,7 @@ func TestRelaunchNeverKillsProgramInLoginShell(t *testing.T) {
 	goneSettled(t, s, created.ID)
 	startPaneChild(t, s, created.ID, "sleep 30")
 	paneChildRuns(t, s, created.ID, "sleep")
-	if _, err := s.Relaunch(context.Background(), created.ID); !errors.Is(err, session.ErrRunning) {
+	if _, err := s.Relaunch(context.Background(), created.ID, nil); !errors.Is(err, session.ErrRunning) {
 		t.Fatalf("err %v, want ErrRunning", err)
 	}
 	paneChildRuns(t, s, created.ID, "sleep") // the person's program is still running
@@ -270,7 +270,7 @@ func TestRelaunchClearsTheOldExit(t *testing.T) {
 	created := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: prog, Cwd: dir})
 	waitRuns(t, dir, 1)
 	goneSettled(t, s, created.ID)
-	if _, err := s.Relaunch(context.Background(), created.ID); err != nil {
+	if _, err := s.Relaunch(context.Background(), created.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	waitRuns(t, dir, 2)

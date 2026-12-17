@@ -19,12 +19,37 @@ import (
 //   - Whatever looks at a session and acts on what it saw (a reply, keys,
 //     an answer, a relaunch, a mute, a rename) looks and acts under that
 //     same lock, without letting go between.
+//   - A caller changes nothing it keeps of the session (a mark, a cleared
+//     exit, a forgotten conversation, a noted argv, a timer, an event)
+//     before the start was checked: it hands that to the service as a
+//     Mark, which runs it under the pane just before the act and undoes it
+//     there when the act failed, or it does it after a success, about the
+//     start the service returned.
 //
 // Under it run only tmux calls and launch preparation, each with a
 // timeout of its own, and the session record; nothing waits for the
 // registry of starts, another goroutine or a lock someone holds while
 // waiting for the pane. Lock order: the bib lock (LockFile), the pane,
 // the record's lock.
+
+// Mark changes what a caller keeps of a session for an act about to
+// happen, and returns what puts it back. The service calls it under the
+// pane, once the start was checked, just before the act, and the undo,
+// still under the pane, when the act failed. A caller changes nothing of
+// the session before the call returns: a start that is refused never
+// sees a mark meant for another.
+type Mark func() (undo func())
+
+// marked runs mark, when there is one, and returns its undo, never nil.
+func marked(mark Mark) func() {
+	if mark == nil {
+		return func() {}
+	}
+	if undo := mark(); undo != nil {
+		return undo
+	}
+	return func() {}
+}
 
 // holdPane takes session id's pane for one look and the act that follows
 // it. A request that ends while it waits gets panelock.ErrBusy.

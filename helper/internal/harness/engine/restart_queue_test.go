@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"github.com/gettogo/togo/helper/internal/session"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -137,7 +138,7 @@ func TestFailedRespawnKeepsQueue(t *testing.T) {
 	p := &seqPane{}
 	var e *Engine
 	e = statusEngine(t, id, p, &status, func(c *Config) {
-		c.Relaunch = func(context.Context, string, int, []string) error {
+		c.Relaunch = func(context.Context, string, int, []string, session.Mark) error {
 			e.restart(id) // EndpointArgs succeeded, then RespawnPane failed.
 			return errors.New("respawn failed")
 		}

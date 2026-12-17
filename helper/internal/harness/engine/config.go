@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"github.com/gettogo/togo/helper/internal/session"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/gitx"
@@ -58,7 +59,9 @@ type Config struct {
 	Exit func(id string) *wire.SessionExit
 	// Relaunch restarts start run of the agent with argv in its pane, and
 	// fails when the pane holds another start.
-	Relaunch func(ctx context.Context, id string, run int, argv []string) error
+	// mark is called under the pane, once the start was checked, just
+	// before the restart (session.Mark).
+	Relaunch func(ctx context.Context, id string, run int, argv []string, mark session.Mark) error
 	Git      func(ctx context.Context, dir string) (gitx.Status, error)
 	Ports    func(ctx context.Context, id string) ([]ports.Listener, error)
 	// PanePIDs lists the pane processes of a session's tmux session; with

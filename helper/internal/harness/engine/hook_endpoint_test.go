@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gettogo/togo/helper/internal/session"
 	"slices"
 	"testing"
 	"time"
@@ -78,13 +79,15 @@ func TestCodexHooksAcrossEndpointReplacement(t *testing.T) {
 			}
 			var old *sess
 			var want []string
-			e.cfg.Relaunch = func(context.Context, string, int, []string) error {
+			e.cfg.Relaunch = func(_ context.Context, _ string, _ int, _ []string, mark session.Mark) error {
+				undo := mark()
 				launch()
 				if !old.restartPending.Load() {
 					t.Fatal("endpoint replacement was not pending")
 				}
 				if tc.fail {
 					want = append(want, send("old", "UserPromptSubmit", ""))
+					undo()
 					return errors.New("respawn failed")
 				}
 				if tc.burst > 0 {
