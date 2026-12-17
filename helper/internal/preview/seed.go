@@ -127,10 +127,7 @@ func seat(ctx context.Context, p *Preview, jobs []Job) error {
 		if !validSpecial(job.Special) {
 			return fmt.Errorf("job %d: unknown special %q", i, job.Special)
 		}
-		cwd, err := p.projectDir(job)
-		if err != nil {
-			return err
-		}
+		cwd := p.projectDir(job)
 		groups[cwd] = append(groups[cwd], i)
 	}
 	var mu sync.Mutex
@@ -236,7 +233,7 @@ func seatOne(ctx context.Context, cl *client, p *Preview, i int, job Job, cwd st
 		}
 		journal = file
 	}
-	if err := seedJournal(p.home, i, job, cwd, journal); err != nil {
+	if err := seedJournal(i, job, journal); err != nil {
 		return "", err
 	}
 	muLog.Lock()
@@ -252,15 +249,19 @@ func seatOne(ctx context.Context, cl *client, p *Preview, i int, job Job, cwd st
 
 var muLog sync.Mutex
 
-// ctlTurns is the story's finished turns in the words the seed request
-// carries; a turn with tool steps brings one read step with its output.
+// ctlTurns is the story's turns in the words the seed request carries; a
+// turn with tool steps brings one read step with its output, and the
+// last turn of a failed or stopped row ends that way.
 func ctlTurns(st JobStory) []ctl.Turn {
 	out := make([]ctl.Turn, 0, len(st.Turns))
-	for _, t := range st.Turns {
+	for n, t := range st.Turns {
 		ct := ctl.Turn{Prompt: t.Prompt, Reply: t.Reply}
 		if t.Tools > 0 {
 			ct.Tool = &ctl.Tool{Kind: "read", Path: "src/" + st.Project + "/main.ts",
 				Output: "read 42 lines"}
+		}
+		if n == len(st.Turns)-1 && (st.Special == "failed" || st.Special == "stopped") {
+			ct.End = st.Special
 		}
 		out = append(out, ct)
 	}
@@ -283,8 +284,8 @@ func passagesTurns() []ctl.Turn {
 func waitSessionMessages(ctx context.Context, cl *client, session string) error {
 	deadline := time.Now().Add(60 * time.Second)
 	for {
-		counts, err := snapshotMessageCounts(cl, []string{session})
-		if err == nil && counts[session] > 0 {
+		rows, err := snapshotRows(cl, []string{session})
+		if err == nil && rows[session].msgs > 0 {
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -386,77 +387,49 @@ func modeFile(job Job, cwd string) error {
 	return os.WriteFile(name, []byte(mode), 0o644)
 }
 
-// seedJournal puts a job's hand-written story where its agent's
-// conversation lives. The pi desk runs on the file the helper named in
-// its --session argument, so the story is appended to that very file
-// with its own older timestamps; the question row answers for itself,
-// the live desk writes that one. The omp rows need nothing here: their
-// titles ride on the session the daemon created and their earlier
-// turns came from the stand-in's own seed reply (see seat). The
-// opencode rows still take the seeded file; their turn at the seed
-// request comes next.
-func seedJournal(home string, i int, job Job, cwd, journal string) error {
-	st := Stories[i]
-	if job.Special == "question" {
+// seedJournal puts a pi job's hand-written story where its conversation
+// lives: the desk runs on the file the helper named in its --session
+// argument, so the story is appended to that very file with its own
+// older timestamps. The question row answers for itself - the live desk
+// writes that one - and the omp and opencode rows took their turns from
+// the stand-in's own seed reply (see seatOne).
+func seedJournal(i int, job Job, journal string) error {
+	if job.Special == "question" || job.Agent != "pi" {
 		return nil
 	}
-	span := time.Duration(max(st.Ran, 1)) * time.Minute
-	start := time.Now().Add(-time.Duration(st.Began) * time.Minute)
-	if job.Agent == "omp" || job.Agent == "opencode" {
-		return nil // its story title is on the session; its turns came from its own seed reply
+	if journal == "" {
+		return fmt.Errorf("seed pi job %d: no desk journal", i)
 	}
-	if job.Agent == "pi" {
-		if journal == "" {
-			return fmt.Errorf("seed pi job %d: no desk journal", i)
+	return seedPi(journal, i, time.Now())
+}
+
+// seedPi appends story i to a pi journal so every record lies inside the
+// story's own window: from Began minutes before now, spanning Ran
+// minutes, and never after now. AppendPiJournal puts each record one to
+// one and a half gaps after the one before, so the gap is the window
+// over one and a half times the number of records.
+func seedPi(journal string, i int, now time.Time) error {
+	st := Stories[i]
+	turns := make([]sessiongen.SeedTurn, 0, len(st.Turns))
+	records := 0
+	for _, t := range st.Turns {
+		var tool *sessiongen.StoryTool
+		records += 2
+		if t.Tools > 0 {
+			tool = &sessiongen.StoryTool{Kind: "read",
+				Path: "src/" + st.Project + "/main.ts", Output: "read 42 lines"}
+			records += 2
 		}
-		turns := make([]sessiongen.SeedTurn, 0, len(st.Turns))
-		for _, t := range st.Turns {
-			var tool *sessiongen.StoryTool
-			if t.Tools > 0 {
-				tool = &sessiongen.StoryTool{Kind: "read",
-					Path: "src/" + st.Project + "/main.ts", Output: "read 42 lines"}
-			}
-			turns = append(turns, sessiongen.SeedTurn{Prompt: t.Prompt, Reply: t.Reply, Tool: tool})
-		}
-		gap := span / time.Duration(max(len(turns)*2, 1))
-		if gap < time.Minute {
-			gap = time.Minute
-		}
-		return sessiongen.AppendPiJournal(journal, int64(2000+i), start, gap, turns)
+		turns = append(turns, sessiongen.SeedTurn{Prompt: t.Prompt, Reply: t.Reply, Tool: tool})
 	}
-	turns := make([]sessiongen.Turn, 0, len(st.Turns)+1)
-	if job.Special == "long" {
-		for _, qa := range Passages {
-			turns = append(turns, sessiongen.Turn{
-				Prompt: qa[0], Reply: qa[1], Tools: 2, Output: 300,
-			})
-		}
-	} else {
-		for n, t := range st.Turns {
-			tr := sessiongen.Turn{
-				Prompt: t.Prompt, Reply: t.Reply,
-				Say: len(t.Reply), Tools: t.Tools, Output: 200,
-			}
-			final := n == len(st.Turns)-1
-			if final && job.Special == "failed" {
-				tr.Error = true
-			}
-			if final && job.Special == "stopped" {
-				tr.Interrupt = true
-			}
-			turns = append(turns, tr)
-		}
+	if records == 0 {
+		return nil
 	}
-	gap := span / time.Duration(max(len(turns), 1))
-	if gap < time.Minute {
-		gap = time.Minute
+	start := now.Add(-time.Duration(st.Began) * time.Minute)
+	span := time.Duration(min(st.Ran, st.Began)) * time.Minute
+	gap := span * 2 / time.Duration(3*records)
+	if gap <= 0 {
+		return fmt.Errorf("story %d: no room for %d records in %d minutes", i, records, st.Ran)
 	}
-	_, err := sessiongen.Write(home, sessiongen.For(job.Agent), sessiongen.Script{
-		Seed:  int64(1000 + i),
-		Start: start,
-		Gap:   gap,
-		Cwd:   cwd,
-		Turns: turns,
-	})
-	return err
+	return sessiongen.AppendPiJournal(journal, int64(2000+i), start, gap, turns)
 }

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -64,7 +65,7 @@ func TestUpShowsAWaitingQuestionThenDownCleansEverything(t *testing.T) {
 func TestKilledLauncherLeavesServedPreview(t *testing.T) {
 	f := buildAll(t)
 	r, pid := f.runUp(t, 1)
-	if err := exec.Command("kill", "-KILL", fmt.Sprint(pid)).Run(); err != nil {
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill launcher: %v", err)
 	}
 	time.Sleep(2 * time.Second)
@@ -72,7 +73,7 @@ func TestKilledLauncherLeavesServedPreview(t *testing.T) {
 		t.Fatalf("expected the killed launcher to leave %s behind: %v", r.Sandbox, err)
 	}
 	dpid := daemonPidOf(t, r.Sandbox)
-	if err := exec.Command("kill", "-0", fmt.Sprint(dpid)).Run(); err != nil {
+	if err := syscall.Kill(dpid, 0); err != nil {
 		t.Errorf("daemon pid %d should still serve after the launcher died: %v", dpid, err)
 	}
 	f.down(t, r.Sandbox)
@@ -87,11 +88,11 @@ func TestDoublyDeadPreviewIsSweptByNextUp(t *testing.T) {
 	f := buildAll(t)
 	r, pid := f.runUp(t, 1)
 	dpid := daemonPidOf(t, r.Sandbox)
-	if err := exec.Command("kill", "-TERM", fmt.Sprintf("-%d", dpid)).Run(); err != nil {
-		t.Fatalf("kill daemon group: %v", err)
+	if err := syscall.Kill(-dpid, syscall.SIGTERM); err != nil {
+		t.Fatalf("stop the daemon's group: %v", err)
 	}
 	deadline := time.Now().Add(30 * time.Second)
-	for exec.Command("kill", "-0", fmt.Sprint(pid)).Run() == nil {
+	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("launcher did not exit after its daemon stopped")
 		}
@@ -112,20 +113,18 @@ func TestDoublyDeadPreviewIsSweptByNextUp(t *testing.T) {
 	assertGone(t, r2)
 }
 
-// daemonPidOf reads the daemon pid out of the sandbox's own marker.
+// daemonPidOf reads the daemon pid out of the sandbox's own pidfile.
 func daemonPidOf(t *testing.T, sandbox string) int {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(sandbox, "marker.json"))
+	raw, err := os.ReadFile(filepath.Join(sandbox, "togo", "run", "daemon.pid"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m struct {
-		PID int `json:"pid"`
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 1 {
+		t.Fatalf("no daemon pid in %s: %v", sandbox, err)
 	}
-	if err := json.Unmarshal(raw, &m); err != nil || m.PID <= 0 {
-		t.Fatalf("no daemon pid in %s marker: %v", sandbox, err)
-	}
-	return m.PID
+	return pid
 }
 
 // TestInstalledHelperUntouched proves the preview never reaches into
@@ -155,49 +154,55 @@ func TestInstalledHelperUntouched(t *testing.T) {
 }
 
 // TestForeignFoldersSurviveSweepAndDown plants decoys a sloppy cleanup
-// would eat: a marker-less tgp-* folder, a tgp-* folder whose marker
-// points outside itself, and a tgp-* symlink to a folder elsewhere.
-// sweepDead must pass all three by, Down must refuse them, and the
-// folders must still be there afterwards.
+// would eat, each under a name of its own: a marker-less tgp-* folder, a
+// tgp-* folder whose marker points outside itself, and a tgp-* link to a
+// folder elsewhere. The sweep must pass all three by, Down must refuse
+// them, and they must still be there afterwards. The test removes only
+// what it made.
 func TestForeignFoldersSurviveSweepAndDown(t *testing.T) {
-	base := t.TempDir() // the symlink's real target, outside /tmp
-	plain := filepath.Join(tmpRoot(), "tgp-acct-plain")
-	foreign := filepath.Join(tmpRoot(), "tgp-acct-foreign")
-	link := filepath.Join(tmpRoot(), "tgp-acct-link")
-	for _, d := range []string{plain, foreign} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(d)
+	base := t.TempDir() // the link's real target, outside /tmp
+	keep := filepath.Join(base, "keep")
+	if err := os.WriteFile(keep, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	defer os.Remove(link)
+	plain, err := os.MkdirTemp(tmpRoot(), "tgp-acct-plain-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(plain)
+	foreign, err := os.MkdirTemp(tmpRoot(), "tgp-acct-foreign-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(foreign)
+	link := freshName(t)
 	if err := os.Symlink(base, link); err != nil {
 		t.Fatal(err)
 	}
+	defer os.Remove(link)
 	bogus, _ := json.Marshal(map[string]any{
-		"version": 1, "pid": 0, "launcher": 0, "label": "tgp-wrong",
-		"home": "/tmp", "togoHome": "/tmp", "root": foreign,
+		"version": markerVersion, "launcher": 0, "label": filepath.Base(foreign),
+		"home": "/tmp", "togoHome": "/tmp", "bin": "/tmp", "root": foreign,
 		"socket": "/tmp/x.sock", "started": time.Now().Format(time.RFC3339),
 	})
 	if err := os.WriteFile(filepath.Join(foreign, "marker.json"), bogus, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var swept []string
-	sweepDead(func(format string, args ...any) { swept = append(swept, fmt.Sprintf(format, args...)) }, "")
-	for _, d := range []string{plain, foreign, link} {
+	sweepDead(func(format string, args ...any) { swept = append(swept, fmt.Sprintf(format, args...)) })
+	for _, d := range []string{plain, foreign, link, keep} {
 		if _, err := os.Lstat(d); err != nil {
-			t.Errorf("sweep removed foreign folder %s: %v\nsweep log: %v", d, err, swept)
+			t.Errorf("sweep removed %s: %v\nsweep log: %v", d, err, swept)
 		}
 	}
-	if err := Down(context.Background(), plain); err == nil {
-		t.Error("Down accepted a marker-less folder")
-	}
-	if err := Down(context.Background(), foreign); err == nil {
-		t.Error("Down accepted a marker pointing outside its folder")
-	}
 	for _, d := range []string{plain, foreign, link} {
+		if err := Down(context.Background(), d, nil); err == nil {
+			t.Errorf("Down accepted %s", d)
+		}
+	}
+	for _, d := range []string{plain, foreign, link, keep, filepath.Join(foreign, "marker.json")} {
 		if _, err := os.Lstat(d); err != nil {
-			t.Errorf("Down removed foreign folder %s on refusal: %v", d, err)
+			t.Errorf("Down removed %s on refusal: %v", d, err)
 		}
 	}
 }

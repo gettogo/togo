@@ -7,10 +7,13 @@ import (
 )
 
 // TestFullBoardMatchesPlan seats all twenty jobs and demands that what
-// a reader sees is exactly the plan: one conversation per row with the
-// planned agent, project and title, at least one message each, exactly
-// one open question - the planned one - a failed run for the failed
-// row and a stopped run for the stopped row, and nothing extra.
+// a reader sees is exactly the plan: one online conversation per row
+// with the planned agent, project and title, at least one message each,
+// exactly one open question - the planned one - a failed run for the
+// failed row and a stopped run for the stopped row, and nothing extra.
+// The helper's known fault may add one offline double of a row; the
+// order of rows is never certain, so rows are grouped first and judged
+// after.
 func TestFullBoardMatchesPlan(t *testing.T) {
 	f := buildAll(t)
 	jobs := DefaultJobs()
@@ -20,106 +23,105 @@ func TestFullBoardMatchesPlan(t *testing.T) {
 	r, _ := f.runUp(t, len(jobs))
 	defer f.down(t, r.Sandbox)
 
-	type row struct {
-		msgs      int
-		runPhases []string
-		openAsk   bool
+	type item struct {
+		Kind           string `json:"kind"`
+		ID             string `json:"id"`
+		Agent          string `json:"agent"`
+		Title          string `json:"title"`
+		ProjectName    string `json:"projectName"`
+		Availability   string `json:"availability"`
+		ConversationID string `json:"conversationId"`
+		Phase          string `json:"phase"`
+		State          string `json:"state"`
 	}
-	rows := map[string]*row{}
-	convOf := map[string]string{} // conversation id -> row key
-	planned := map[string]bool{}
-	for i, job := range jobs {
-		planned[job.Agent+"|"+job.Project+"|"+Stories[i].Title] = true
-	}
+	var items []item
 	for _, raw := range mustItems(t, r.Sandbox) {
-		var it struct {
-			Kind           string `json:"kind"`
-			ID             string `json:"id"`
-			Agent          string `json:"agent"`
-			Title          string `json:"title"`
-			ProjectName    string `json:"projectName"`
-			Availability   string `json:"availability"`
-			ConversationID string `json:"conversationId"`
-			Phase          string `json:"phase"`
-			State          string `json:"state"`
-		}
+		var it item
 		if err := json.Unmarshal([]byte(raw), &it); err != nil {
 			t.Fatalf("item is not readable: %v", err)
 		}
-		switch it.Kind {
-		case "conversation":
-			key := it.Agent + "|" + it.ProjectName + "|" + it.Title
-			if _, dup := convOf[it.ID]; dup {
-				t.Errorf("conversation %s reported twice", it.ID)
-				continue
-			}
-			if !planned[key] {
-				t.Errorf("record shows a conversation that is not in the plan: %q", key)
-				continue
-			}
-			if _, had := convOf["primary|"+key]; had {
-				// A ghost: the helper's known fault of standing an
-				// offline second conversation for one seated row. The
-				// engine's own task carries it; a preview run may
-				// show it, so only an offline double is tolerated.
-				if it.Availability != "offline" {
-					t.Errorf("row %q appears twice, the second one online", key)
-					continue
-				}
-				convOf[it.ID] = "ghost|" + key
-				break
-			}
-			convOf["primary|"+key] = key
-			convOf[it.ID] = key
-			rows[key] = &row{}
-		case "message":
-			if key, ok := convOf[it.ConversationID]; ok && key != "ghost" {
-				if rw, ok := rows[key]; ok {
-					rw.msgs++
-				}
-			}
-		case "run":
-			if key, ok := convOf[it.ConversationID]; ok && key != "ghost" {
-				if rw, ok := rows[key]; ok {
-					rw.runPhases = append(rw.runPhases, it.Phase)
-				}
-			}
-		case "request":
-			if key, ok := convOf[it.ConversationID]; ok && it.State == "open" {
-				if rw, ok := rows[key]; ok {
-					rw.openAsk = true
-				}
-			}
-		}
+		items = append(items, it)
 	}
-	for key := range rows {
-		if !planned[key] {
-			t.Errorf("unexpected row %q", key)
-		}
+	type conv struct {
+		online bool
+		msgs   int
+		phases map[string]int
+		asks   int
 	}
-
-	asks := 0
-	for i, job := range jobs {
-		key := job.Agent + "|" + job.Project + "|" + Stories[i].Title
-		rw, ok := rows[key]
-		if !ok {
-			t.Errorf("job %d (%s) is not in the record", i, key)
+	convs := map[string]*conv{}   // conversation id -> what it shows
+	byKey := map[string][]*conv{} // agent|project|title -> its conversations
+	for _, it := range items {
+		if it.Kind != "conversation" {
 			continue
 		}
-		if rw.msgs == 0 {
+		if _, dup := convs[it.ID]; dup {
+			t.Errorf("conversation %s reported twice", it.ID)
+			continue
+		}
+		c := &conv{online: it.Availability != "offline", phases: map[string]int{}}
+		convs[it.ID] = c
+		key := it.Agent + "|" + it.ProjectName + "|" + it.Title
+		byKey[key] = append(byKey[key], c)
+	}
+	for _, it := range items {
+		c := convs[it.ConversationID]
+		if c == nil {
+			continue
+		}
+		switch it.Kind {
+		case "message":
+			c.msgs++
+		case "run":
+			c.phases[it.Phase]++
+		case "request":
+			if it.State == "open" {
+				c.asks++
+			}
+		}
+	}
+	planned := map[string]Job{}
+	for i, job := range jobs {
+		planned[job.Agent+"|"+job.Project+"|"+Stories[i].Title] = job
+	}
+	asks := 0
+	for key, cs := range byKey {
+		job, ok := planned[key]
+		if !ok {
+			t.Errorf("record shows a conversation that is not in the plan: %q", key)
+			continue
+		}
+		var online []*conv
+		for _, c := range cs {
+			if c.online {
+				online = append(online, c)
+			}
+		}
+		if len(online) != 1 || len(cs)-len(online) > 1 {
+			t.Errorf("row %q: %d online and %d offline conversations, want one online and at most one offline",
+				key, len(online), len(cs)-len(online))
+			continue
+		}
+		c := online[0]
+		if c.msgs == 0 {
 			t.Errorf("row %q has no messages", key)
 		}
-		if job.Special == "question" {
-			asks++
-			if !rw.openAsk {
-				t.Errorf("row %q was planned to wait on a question but has none open", key)
-			}
-		} else if rw.openAsk {
-			t.Errorf("row %q has an open question but none was planned", key)
+		asks += c.asks
+		if (job.Special == "question") != (c.asks == 1) || c.asks > 1 {
+			t.Errorf("row %q (%s) has %d open questions", key, orNone(job.Special), c.asks)
 		}
-		// failed and stopped rows are in the record like any other;
-		// the run states the plan promises for them are the stand-in's
-		// own work, not something this test can read yet.
+		if want := endPhase(job.Special); want != "" && c.phases[want] == 0 {
+			t.Errorf("row %q was planned to end %s; its runs are %v", key, want, c.phases)
+		}
+		for _, bad := range []string{"failed", "stopped"} {
+			if c.phases[bad] > 0 && endPhase(job.Special) != bad {
+				t.Errorf("row %q shows a %s run it was not planned with", key, bad)
+			}
+		}
+	}
+	for key := range planned {
+		if len(byKey[key]) == 0 {
+			t.Errorf("planned row %q is not in the record", key)
+		}
 	}
 	if asks != 1 {
 		t.Errorf("record has %d open questions, plan has exactly 1", asks)

@@ -11,9 +11,17 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/preview"
+)
+
+// Bounds on the slow steps, so no path waits forever.
+const (
+	upBudget   = 8 * time.Minute
+	downBudget = 2 * time.Minute
 )
 
 func main() {
@@ -41,16 +49,20 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  togo-preview up --togo BIN --pi BIN [--standin BIN] [--root DIR] [--ready-file FILE]
+  togo-preview up [--togo BIN] [--pi BIN] [--standin BIN] [--root /tmp/tgp-NAME] [--jobs N] [--ready-file FILE]
   togo-preview down --sandbox DIR`)
+}
+
+func say(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "togo-preview: "+format+"\n", args...)
 }
 
 func up(args []string) error {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
 	togoBin := fs.String("togo", "", "built togo binary (default: next to this one)")
 	piBin := fs.String("pi", "", "built pi stand-in binary (default: next to this one)")
-	standinBin := fs.String("standin", "", "built togo-standin for omp and opencode jobs")
-	root := fs.String("root", "", "sandbox folder (default: a fresh one under /tmp)")
+	standinBin := fs.String("standin", "", "built togo-standin for omp and opencode jobs (default: next to this one)")
+	root := fs.String("root", "", "new sandbox folder to make, /tmp/tgp-NAME (default: a fresh one)")
 	readyFile := fs.String("ready-file", "", "write the ready JSON line to this file when serving")
 	jobs := fs.Int("jobs", 0, "seat only the first N plan entries (default: all twenty)")
 	if err := fs.Parse(args); err != nil {
@@ -64,54 +76,86 @@ func up(args []string) error {
 	if err != nil {
 		return err
 	}
+	standin, err := resolveBin(*standinBin, "togo-standin")
+	if err != nil && *standinBin != "" {
+		return err
+	}
 	all := preview.DefaultJobs()
 	if *jobs > 0 && *jobs <= len(all) {
 		all = all[:*jobs]
 	}
-	opt := preview.Options{TogoBin: togo, PiBin: pi, StandinBin: *standinBin,
-		Jobs: all, Root: *root, Log: func(format string, args ...any) {
-			fmt.Fprintf(os.Stderr, "togo-preview: "+format+"\n", args...)
-		}}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	p, err := preview.Up(ctx, opt)
+	opt := preview.Options{TogoBin: togo, PiBin: pi, StandinBin: standin,
+		Jobs: all, Root: *root, Log: say}
+
+	// The first signal starts the teardown; later ones are only named,
+	// so an impatient second Ctrl-C cannot cut a teardown short.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	var stopping atomic.Bool
+	go func() {
+		for s := range sigs {
+			if stopping.Swap(true) {
+				say("%v again: still taking the preview down, please wait", s)
+				continue
+			}
+			say("%v: taking the preview down", s)
+			cancel()
+		}
+	}()
+
+	upCtx, upCancel := context.WithTimeout(ctx, upBudget)
+	p, err := preview.Up(upCtx, opt)
 	if err != nil {
-		return err
+		upCancel()
+		return err // Up has taken apart what it started
 	}
-	if err := p.WaitReady(ctx); err != nil {
-		_ = preview.Down(context.WithoutCancel(ctx), p.Root())
-		return err
+	err = p.WaitReady(upCtx)
+	upCancel()
+	if err != nil {
+		return takeDown(p.Root(), err)
 	}
-	rootName := p.Root()
-	go func() {
-		<-ctx.Done()
-		if err := preview.Down(context.WithoutCancel(ctx), rootName); err != nil {
-			fmt.Fprintln(os.Stderr, "togo-preview: teardown:", err)
-		}
-		os.Exit(0)
-	}()
-	// Someone else running `down` from another shell stops the daemon
-	// under us; watch for it so this launcher exits instead of blocking
-	// on a signal nobody will send.
-	go func() {
-		if err := p.WatchDaemon(ctx); err != nil && ctx.Err() == nil {
-			fmt.Fprintln(os.Stderr, "togo-preview:", err)
-			os.Exit(0)
-		}
-	}()
 	out, err := json.Marshal(p.Contract())
 	if err != nil {
-		_ = preview.Down(context.WithoutCancel(ctx), rootName)
-		return err
+		return takeDown(p.Root(), err)
 	}
 	fmt.Println(string(out))
 	if *readyFile != "" {
-		if err := os.WriteFile(*readyFile, out, 0o600); err != nil {
-			_ = preview.Down(context.WithoutCancel(ctx), rootName)
-			return err
+		if err := os.WriteFile(*readyFile, append(out, '\n'), 0o600); err != nil {
+			return takeDown(p.Root(), err)
 		}
 	}
-	select {}
+	say("serving; stop with Ctrl-C or togo-preview down --sandbox %s", p.Root())
+	// Someone else running down from another shell stops the helper under
+	// us; watch for it so this launcher exits instead of waiting for a
+	// signal nobody will send.
+	gone := make(chan error, 1)
+	go func() { gone <- p.WatchDaemon(ctx) }()
+	select {
+	case <-ctx.Done():
+		return takeDown(p.Root(), nil)
+	case err := <-gone:
+		if ctx.Err() != nil {
+			return takeDown(p.Root(), nil)
+		}
+		say("%v; if %s is still there, run togo-preview down --sandbox %s", err, p.Root(), p.Root())
+		return nil
+	}
+}
+
+// takeDown runs a bounded Down and reports the cause it was for.
+func takeDown(root string, cause error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), downBudget)
+	defer cancel()
+	if err := preview.Down(ctx, root, say); err != nil {
+		if cause != nil {
+			return fmt.Errorf("%w; taking it down: %v", cause, err)
+		}
+		return err
+	}
+	say("down; nothing of %s is left", root)
+	return cause
 }
 
 func down(args []string) error {
@@ -123,7 +167,9 @@ func down(args []string) error {
 	if *sandbox == "" {
 		return fmt.Errorf("down: --sandbox is required")
 	}
-	return preview.Down(context.Background(), *sandbox)
+	// A signal during a teardown must not cut it short.
+	signal.Ignore(syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	return takeDown(*sandbox, nil)
 }
 
 // resolveBin finds a binary: the given path if set, else one next to
@@ -131,7 +177,7 @@ func down(args []string) error {
 func resolveBin(path, name string) (string, error) {
 	if path != "" {
 		if _, err := os.Stat(path); err == nil {
-			return path, nil
+			return filepath.Abs(path)
 		}
 		return "", fmt.Errorf("%s: no such file", path)
 	}

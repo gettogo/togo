@@ -20,11 +20,11 @@
 package preview
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -35,13 +35,10 @@ type Options struct {
 	// PiBin is a stand-in agent answering to `pi --version` with a
 	// version the pi adapter accepts; required.
 	PiBin string
-	// Root is where the sandbox lives; default a fresh /tmp folder,
-	// short enough that <home>/run/togo.sock stays inside the
-	// 103-byte socket path limit.
+	// Root is the sandbox folder to make: a new name directly in /tmp
+	// starting with tgp-, short enough for the socket path budget. Up
+	// makes it itself and refuses one that exists. Default: a fresh one.
 	Root string
-	// Label overrides the private tmux label; it always keeps the
-	// togo-test- prefix so the shared stale-server sweep understands it.
-	Label string
 	// StandinBin is the journal stand-in linked as omp and opencode;
 	// without it only pi jobs can be seated.
 	StandinBin string
@@ -68,13 +65,14 @@ type Job struct {
 // connection and the job list its conversations must show.
 type Preview struct {
 	root     string
-	home     string // the HOME panes and agents live under
-	togoHome string // TOGO_HOME: the daemon's own state folder
-	bin      string // staged binaries (the pi stand-in lives here)
-	label    string // the private tmux label
-	socket   string // the daemon's control socket
-	pid      int    // the daemon's process id
-	marker   string // where the contract file lives
+	home     string            // the HOME panes and agents live under
+	togoHome string            // TOGO_HOME: the daemon's own state folder
+	bin      string            // staged binaries (the pi stand-in lives here)
+	label    string            // the private tmux label
+	socket   string            // the daemon's control socket
+	m        markerFile        // the derived layout, as the marker records it
+	made     os.FileInfo       // the sandbox folder as this run made it
+	env      map[string]string // the helper's whole environment
 	conn     *client
 	jobs     []Job
 	created  []string  // session ids the daemon made for the jobs
@@ -89,7 +87,15 @@ func stageBin(from, to string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(to, data, 0o755)
+	f, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // Contract is what a client needs to reach the preview, and what up
@@ -107,32 +113,10 @@ type Contract struct {
 // Root is the sandbox folder Down takes apart.
 func (p *Preview) Root() string { return p.root }
 
-// markerFile is the sandbox's contract on disk: down and the sweep read
-// it to find exactly what to stop, and nothing else.
-type markerFile struct {
-	Version  int
-	PID      int
-	Launcher int
-	Label    string
-	Home     string
-	TogoHome string
-	Root     string
-	Socket   string
-	Started  time.Time
-}
-
-// homeDir is the HOME folder the marker recorded.
-func (m *markerFile) homeDir() string { return m.Home }
-
-// underRoot reports whether p sits inside the sandbox folder, which is
-// everything the preview may lawfully touch.
-func (m *markerFile) underRoot(p string) bool {
-	return p == m.Root || strings.HasPrefix(p, m.Root+string(os.PathSeparator))
-}
-
-// labelFor keeps the tmux label as short as the sandbox folder itself,
-// because the label is the socket file name under TMUX_TMPDIR and that
-// path shares the 103-byte budget macOS gives every Unix socket.
+// labelFor is the tmux label of a sandbox: its folder name, which starts
+// with the preview prefix. It stays as short as the folder because it is
+// the socket file name under TMUX_TMPDIR, and that path shares the
+// 103-byte budget macOS gives every Unix socket.
 func labelFor(root string) string {
 	base := filepath.Base(root)
 	if strings.HasPrefix(base, sandboxPrefix) {
@@ -144,19 +128,15 @@ func labelFor(root string) string {
 // sandboxPrefix starts both sandbox folder names and labels.
 const sandboxPrefix = "tgp-"
 
-// layout fixes every folder inside the sandbox and refuses the sandbox
-// before anything starts if either Unix socket path - the daemon's or
-// tmux's own - would not fit in the 103 bytes macOS allows.
+// layout fixes every path inside the sandbox from its folder and refuses
+// the sandbox before anything starts if either Unix socket path - the
+// daemon's or tmux's own - would not fit in the 103 bytes macOS allows.
 func (p *Preview) layout(root string) error {
-	p.root = root
-	p.home = filepath.Join(root, "home")
-	p.togoHome = filepath.Join(root, "togo")
-	p.bin = filepath.Join(root, "bin")
-	p.marker = filepath.Join(root, "marker.json")
-	p.socket = filepath.Join(p.togoHome, "run", "togo.sock")
-	p.label = labelFor(filepath.Base(root))
-	tmuxSocket := filepath.Join(root, fmt.Sprintf("tmux-%d", os.Getuid()), p.label)
-	for _, path := range []string{p.socket, tmuxSocket} {
+	m := layoutOf(root)
+	p.m = m
+	p.root, p.home, p.togoHome, p.bin = m.Root, m.Home, m.TogoHome, m.Bin
+	p.socket, p.label = m.Socket, m.Label
+	for _, path := range []string{m.Socket, m.tmuxSocket()} {
 		if len(path) > maxSocketPath {
 			return fmt.Errorf("%s: socket path is %d bytes but macOS Unix sockets allow %d; run the preview with --root under a shorter folder", path, len(path), maxSocketPath)
 		}
@@ -166,59 +146,6 @@ func (p *Preview) layout(root string) error {
 
 // maxSocketPath is the byte budget macOS gives a Unix socket path.
 const maxSocketPath = 103
-
-// writeMarker records the contract; down reads it back, so every stop
-// after a kill is driven by this file and by nothing a live process
-// remembers.
-func (p *Preview) writeMarker() error {
-	m := markerFile{Version: 1, PID: p.pid, Launcher: os.Getpid(),
-		Label: labelFor(filepath.Base(p.root)), Home: p.home,
-		TogoHome: p.togoHome, Root: p.root, Socket: p.socket, Started: p.started}
-	raw, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	tmp := p.marker + ".new"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p.marker)
-}
-
-// readMarker loads a sandbox's contract and refuses a marker whose label
-// is not the preview family: a stop is only ever allowed on a sandbox
-// this tool recognises as its own.
-func readMarker(root string) (*markerFile, error) {
-	// /tmp is a symlink to /private/tmp on the Mac, and the sweep walks
-	// one name while the marker records the other: resolve before
-	// comparing, or every sandbox looks foreign.
-	if resolved, err := filepath.EvalSymlinks(root); err == nil {
-		root = resolved
-	}
-	raw, err := os.ReadFile(filepath.Join(root, "marker.json"))
-	if err != nil {
-		return nil, fmt.Errorf("%s: not a preview sandbox: %w", root, err)
-	}
-	var m markerFile
-	if err := json.Unmarshal(raw, &m); err != nil || m.Version != 1 ||
-		!previewLabel(m.Label) || filepath.Clean(m.Root) != filepath.Clean(root) {
-		return nil, fmt.Errorf("%s: unreadable or foreign marker", root)
-	}
-	m.Root = filepath.Clean(m.Root)
-	// Everything a stop may touch must live inside the sandbox the
-	// marker sits in, and the label must be the one this folder names:
-	// a marker that points its daemon home or tmux label at someone
-	// else's folders is refused, not obeyed.
-	if m.Label != labelFor(filepath.Base(m.Root)) ||
-		!m.underRoot(m.Home) || !m.underRoot(m.TogoHome) || !m.underRoot(m.Socket) {
-		return nil, fmt.Errorf("%s: marker points outside its sandbox", m.Root)
-	}
-	return &m, nil
-}
-
-func previewLabel(label string) bool {
-	return strings.HasPrefix(label, sandboxPrefix) && len(label) > len(sandboxPrefix)
-}
 
 // logf writes through the caller's sink, or not at all.
 func logf(fn func(string, ...any), format string, args ...any) {

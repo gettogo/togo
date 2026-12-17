@@ -49,39 +49,67 @@ func buildAll(t *testing.T) *fixture {
 }
 
 type readyLine struct {
-	Sandbox string `json:"sandbox"`
-	Socket  string `json:"daemon_socket"`
-	Label   string `json:"tmux_label"`
+	Sandbox string            `json:"sandbox"`
+	Socket  string            `json:"daemon_socket"`
+	Label   string            `json:"tmux_label"`
+	Env     map[string]string `json:"env"`
 }
 
-// runUp starts the launcher as a child process and waits for its ready
-// file; killing the returned pid is the crash the sweep must survive.
-func (f *fixture) runUp(t *testing.T, jobs int) (*readyLine, int) {
+// launch is a launcher started as a child process.
+type launch struct {
+	pid   int
+	ready string
+	done  chan struct{}
+}
+
+// startUp starts the launcher with extra arguments and, when env is not
+// nil, that whole environment instead of the test's.
+func (f *fixture) startUp(t *testing.T, jobs int, env []string, extra ...string) *launch {
 	t.Helper()
 	ready := filepath.Join(t.TempDir(), "ready.json")
-	cmd := exec.Command(f.bin, "up", "--togo", f.togoBin, "--pi", f.piBin,
-		"--standin", f.standinBin, "--jobs", fmt.Sprint(jobs), "--ready-file", ready)
+	args := append([]string{"up", "--togo", f.togoBin, "--pi", f.piBin,
+		"--standin", f.standinBin, "--jobs", fmt.Sprint(jobs), "--ready-file", ready}, extra...)
+	cmd := exec.Command(f.bin, args...)
+	cmd.Env = env
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	pid := cmd.Process.Pid
-	go func() { _ = cmd.Wait() }()
+	l := &launch{pid: cmd.Process.Pid, ready: ready, done: make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(l.done) }()
+	return l
+}
+
+// waitReady waits for the launcher's ready file.
+func (l *launch) waitReady(t *testing.T) *readyLine {
+	t.Helper()
 	deadline := time.Now().Add(12 * time.Minute)
 	for {
-		if raw, err := os.ReadFile(ready); err == nil {
+		if raw, err := os.ReadFile(l.ready); err == nil {
 			var r readyLine
-			if err := json.Unmarshal(raw, &r); err != nil {
-				t.Fatalf("ready file: %v", err)
+			if json.Unmarshal(raw, &r) == nil {
+				return &r
 			}
-			return &r, pid
+		}
+		select {
+		case <-l.done:
+			t.Fatalf("the launcher exited before it was ready")
+		default:
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("preview did not become ready within the budget")
 		}
-		time.Sleep(2 * time.Second)
+		time.Sleep(time.Second)
 	}
+}
+
+// runUp starts the launcher and waits until it is ready; killing the
+// returned pid is the crash the sweep must survive.
+func (f *fixture) runUp(t *testing.T, jobs int) (*readyLine, int) {
+	t.Helper()
+	l := f.startUp(t, jobs, nil)
+	return l.waitReady(t), l.pid
 }
 
 func (f *fixture) down(t *testing.T, sandbox string) {
