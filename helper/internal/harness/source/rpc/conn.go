@@ -20,6 +20,10 @@ type Transport interface {
 type Handler struct {
 	Notification func(Message)
 	Request      func(Message)
+	// answered runs, in tests, when a call's response was received and
+	// before the caller sees it: what the caller does with the result then
+	// comes late, as it may on a busy machine.
+	answered func(method string)
 }
 
 // ErrClosed is returned for calls on a closed connection.
@@ -198,8 +202,8 @@ func (c *Conn) call(ctx context.Context, method string, params any, then func(js
 	if m.Error != nil {
 		return nil, m.Error
 	}
-	if afterResponse != nil {
-		afterResponse(method)
+	if c.h.answered != nil {
+		c.h.answered(method)
 	}
 	return resultOf(m), nil
 }
@@ -211,11 +215,6 @@ func resultOf(m *Message) json.RawMessage {
 	}
 	return m.Result
 }
-
-// afterResponse runs, in tests, when a call's response was received and
-// before the caller sees it: what the caller does with the result then
-// comes late, as it may on a busy machine.
-var afterResponse func(method string)
 
 // Notify sends a notification.
 func (c *Conn) Notify(ctx context.Context, method string, params any) error {

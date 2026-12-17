@@ -303,7 +303,9 @@ func observe(ctx context.Context, t target, apr Approvals, eng Answerer) (string
 	q, ok := eng.QuestionAt(ctx, t.session, t.native)
 	switch {
 	case !ok:
-		return requestClosed, q, wire.Approval{}
+		// Not found is not closed: the session may not be served yet, or its
+		// chat is being read again. The record says when it is closed.
+		return answerNotReady, q, wire.Approval{}
 	case q.InDoubt:
 		return approval.TypedInDoubt, q, wire.Approval{}
 	case q.Answered:

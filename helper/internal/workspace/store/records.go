@@ -101,10 +101,13 @@ func (tx *wtx) requestGone(r requestRow) (string, error) {
 	if r.Mode == "live" {
 		var ended int64
 		var again bool
+		// Later is by when the runs started and, for two in the same
+		// millisecond, by which request was recorded first. Whether the
+		// later one is still open does not matter: the agent asked anew.
 		err := tx.row(`SELECT u.ended_at, EXISTS(SELECT 1 FROM request o JOIN run v ON v.id = o.run
-			WHERE o.conversation = ? AND o.generation = ? AND o.native = ? AND o.id <> ?
-			AND o.state IN `+pendingRequest+` AND v.started_at >= u.started_at)
-			FROM run u WHERE u.id = ?`, r.Conversation, r.Generation, r.Native, r.ID, r.Run).Scan(&ended, &again)
+			WHERE o.conversation = q.conversation AND o.generation = q.generation AND o.native = q.native AND o.id <> q.id
+			AND (v.started_at, o.rowid) > (u.started_at, q.rowid))
+			FROM request q JOIN run u ON u.id = q.run WHERE q.id = ?`, r.ID).Scan(&ended, &again)
 		if err != nil {
 			return "", err
 		}

@@ -407,7 +407,7 @@ func TestResumeResultIsFedBeforeWhatTheServerSentAfterIt(t *testing.T) {
 	rec := &recorder{}
 	// The caller of the resume runs late, as on a busy machine: by the time
 	// it sees the result, the read loop has handled what followed it.
-	afterResponse = func(method string) {
+	late := func(method string) {
 		for end := time.Now().Add(2 * time.Second); method == MethodResume && !rec.has(ask) && time.Now().Before(end); {
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -417,9 +417,9 @@ func TestResumeResultIsFedBeforeWhatTheServerSentAfterIt(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		<-done
-		afterResponse = nil
 	})
 	r := NewRunner()
+	r.answered = late
 	env := harness.Env{SessionID: "s_x", Endpoint: "unix://" + sock}
 	go func() {
 		defer close(done)

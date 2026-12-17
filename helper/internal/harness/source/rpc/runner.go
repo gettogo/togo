@@ -35,6 +35,8 @@ type Runner struct {
 	Dial func(ctx context.Context, endpoint string) (Transport, error)
 	// Poll is how often a feed looks for newly loaded threads.
 	Poll time.Duration
+	// answered is the Handler's of every connection it watches, in tests.
+	answered func(method string)
 
 	mu      sync.Mutex
 	pool    map[string]*Conn
@@ -270,7 +272,7 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 	if err != nil {
 		return false, err
 	}
-	c := NewConn(t, Handler{Notification: notification, Request: push})
+	c := NewConn(t, Handler{Notification: notification, Request: push, answered: r.answered})
 	defer func() {
 		c.Close()
 		r.dropConn(env.Endpoint, c)
