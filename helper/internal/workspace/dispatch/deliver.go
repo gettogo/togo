@@ -237,7 +237,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)
 	claimed := false
 	claim := func(a source.PromptAnchor) error {
-		proof, err := (reader{PID: process.PID, Started: process.Started, Anchor: a}).encode()
+		proof, err := (reader{PID: process.PID, Started: process.Started, Birth: process.Birth, Anchor: a}).encode()
 		if err != nil {
 			return err
 		}
@@ -333,7 +333,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		l.unproven(w.CommandID, p.item.ID, w.Text)
 		return out.Result, ErrUncertain
 	}
-	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, work: w, itemID: p.item.ID, correlation: correlation})
+	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation})
 }
 
 func (l *Lane) record(ctx context.Context, w store.Work, a source.PromptAnchor, got source.PromptIntake, correlation string) error {

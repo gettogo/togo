@@ -197,8 +197,10 @@ func (s *Service) record(ctx context.Context, effect string, outcome store.Answe
 // and why it cannot be answered from here, if it cannot.
 func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, eng Answerer) (target, string) {
 	b, err := s.bindAnswer(ctx, in.ConversationID)
+	// Nothing is answered for a process not identified: its generation
+	// cannot say the request is the one it asks.
 	if err != nil || b.ConversationID != in.ConversationID || b.SessionID == "" || b.Generation != in.Generation ||
-		b.Availability != "online" || apr == nil || eng == nil {
+		b.Availability != "online" || !b.Incarnation.Known() || apr == nil || eng == nil {
 		return target{}, answerNotReady
 	}
 	open, err := s.db.OpenRequests(ctx, b.SessionID)
@@ -366,13 +368,18 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	b, err := s.bind.Bind(probe, t.conversation)
-	if err != nil || b.SessionID != t.session || b.Generation != t.generation || b.Incarnation != t.incarnation ||
+	if err != nil && !errors.Is(err, terminal.ErrUnknown) || err == nil && !b.Incarnation.Known() {
+		// A look that could not be made says nothing changed: nothing is
+		// sent, and the person is told it could not be checked.
+		return answerNotReady
+	}
+	if err != nil || b.SessionID != t.session || b.Generation != t.generation || !b.Incarnation.Same(t.incarnation) ||
 		b.Availability != "online" || !slices.Contains(b.OpenRequests, t.native) || b.Unanswerable[t.native] != "" {
 		return requestChanged
 	}
 	open, err := s.db.OpenRequests(ctx, t.session)
 	if err != nil {
-		return requestChanged
+		return answerNotReady
 	}
 	i := slices.IndexFunc(open, func(o store.OpenRequest) bool { return o.ID == t.asked.ID })
 	if i < 0 || !sameRequest(open[i], t.asked) {

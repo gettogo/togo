@@ -41,18 +41,18 @@ func (a *OpenCode) story(ctx context.Context, t *term, text string, d Directive)
 	return nil
 }
 
-// seed writes n earlier turns into the conversation, a minute apart and dated
+// seed writes the earlier turns s asks for into the conversation, a minute apart and dated
 // before now, as the first thing the conversation holds when none was
 // started. When one was, they follow it, dated now.
-func (a *OpenCode) seed(n int) error {
+func (a *OpenCode) seed(s ctl.Seed) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	gap := time.Minute
 	if a.layout != nil {
 		gap = 0
 	}
-	if err := a.openAt(a.now().Add(-time.Duration(n+1) * gap)); err != nil {
+	if err := a.openAt(a.now().Add(-time.Duration(s.Turns+1) * gap)); err != nil {
 		return err
 	}
-	return a.prof.Seed(a.layout, seedContent(n), gap)
+	return a.prof.Seed(a.layout, seedTurns(s), gap)
 }

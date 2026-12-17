@@ -82,7 +82,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	if !s.ended {
 		// A set read while the agent was replaced belongs to no one.
 		t.reidentify(ctx, s)
-		if before.Known() && s.inc != before {
+		if before.Known() && !s.inc.Same(before) {
 			s.dirty = true
 			return
 		}
@@ -96,7 +96,9 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	case known && s.current == "" && w.Conversation != "":
 		// Named, and nothing published in this process yet: a request
 		// appears at once all the same, where the batches will go.
-		t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation)
+		if c := t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation); c != nil {
+			c.ahead = true
+		}
 	case s.current == "" && (known || len(own) > 0):
 		// A live request appears at once, before the agent names its
 		// conversation or when the engine does not serve the session, in
@@ -197,6 +199,10 @@ func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
 			c = newConv(o.ID, s.id, "", t.feed)
 			c.created, c.readBack = true, true
 			t.convs[o.ID] = c
+		}
+		if c.stored == "" && c.session == s.id {
+			c.stored = o.Generation
+			t.recordedBefore(ctx, c)
 		}
 		if !c.readBack || c.session != s.id || o.History == "" {
 			// A record that never said how far it was read says nothing now.

@@ -320,16 +320,16 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 		{"not_found", workspace.Command{CommandID: "w1", Op: "send", ConversationID: convA.ID, Generation: convA.Generation, Mode: "now", Content: content}},
 		{"not_found", workspace.Command{CommandID: "w2", Op: "send", ConversationID: convA.ID, Generation: convA.Generation, Mode: "queue", Content: content}},
 		{"not_found", workspace.Command{CommandID: "w3", Op: "stop", ConversationID: convA.ID, Generation: convA.Generation, RunID: runA.ID, RunRev: runA.Rev}},
-		{"not_found", workspace.Command{CommandID: "w4", Op: "answer", ConversationID: oc.ID, Generation: oc.Generation, RunID: ocRun.ID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
+		{"not_found", workspace.Command{CommandID: "w4", Op: "answer", ConversationID: oc.ID, Generation: oc.Generation, RunID: req.RunID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
 		{"not_found", workspace.Command{CommandID: "w5", Op: "delivery.resolve", ConversationID: convA.ID, Generation: convA.Generation, OriginalCommandID: "ask1", ReceiptRev: recA["ask1"].Rev, Decision: "send_again"}},
 		{"not_found", workspace.Command{CommandID: "w6", Op: "draft.put", ConversationID: convA.ID, Generation: convA.Generation, DraftRev: "1", Text: &text}},
 		// b's own conversation with a's generation, run and request.
 		{"generation_changed", workspace.Command{CommandID: "w7", Op: "send", ConversationID: convB.ID, Generation: convA.Generation, Mode: "now", Content: content}},
 		{"not_found", workspace.Command{CommandID: "w8", Op: "stop", ConversationID: convB.ID, Generation: convB.Generation, RunID: runA.ID, RunRev: runA.Rev}},
-		{"not_found", workspace.Command{CommandID: "w9", Op: "answer", ConversationID: convB.ID, Generation: convB.Generation, RunID: ocRun.ID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
+		{"not_found", workspace.Command{CommandID: "w9", Op: "answer", ConversationID: convB.ID, Generation: convB.Generation, RunID: req.RunID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
 		// b's own asking conversation, generation and run, which have a
 		// question open, with a's request and choice.
-		{"not_found", workspace.Command{CommandID: "w10", Op: "answer", ConversationID: ocB.ID, Generation: ocB.Generation, RunID: ocRunB.ID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
+		{"not_found", workspace.Command{CommandID: "w10", Op: "answer", ConversationID: ocB.ID, Generation: ocB.Generation, RunID: reqB.RunID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
 	} {
 		if r := commandPi(wrong, c.cmd); r.State != "refused" || r.Reason != c.want {
 			t.Errorf("%s %s: %+v, want refused with %s", c.cmd.CommandID, c.cmd.Op, r, c.want)
@@ -383,21 +383,21 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 	if len(req.Choices) < 2 || req.Choices[1].Label == reqB.Choices[0].Label {
 		t.Fatalf("a's question offers no second, different choice: %+v", req.Choices)
 	}
-	answer := func(w *wsClient, conv *workspace.Conversation, run *workspace.Run, r *workspace.Request, choice workspace.Choice) {
-		cmd := workspace.Command{Op: "answer", CommandID: "an1", ConversationID: conv.ID, Generation: conv.Generation, RunID: run.ID, RequestID: r.ID, RequestRev: r.Rev, ChoiceID: choice.ID}
+	answer := func(w *wsClient, conv *workspace.Conversation, r *workspace.Request, choice workspace.Choice) {
+		cmd := workspace.Command{Op: "answer", CommandID: "an1", ConversationID: conv.ID, Generation: conv.Generation, RunID: r.RunID, RequestID: r.ID, RequestRev: r.Rev, ChoiceID: choice.ID}
 		if got := commandPi(w, cmd); got.State != "accepted" && got.State != "applied" {
 			t.Fatalf("own answer: %+v", got)
 		}
 		waitPiReceipt(w, "an1", "applied")
 	}
-	answer(cb, ocB, ocRunB, reqB, reqB.Choices[0])
+	answer(cb, ocB, reqB, reqB.Choices[0])
 	if got := awaitAnswers(t, b, 1); got[0].Answer != reqB.Choices[0].Label {
 		t.Errorf("b's OpenCode took %+v, want %q", got[0], reqB.Choices[0].Label)
 	}
 	if got := answerFiles(t, a); got != answersA {
 		t.Error("b's own answer reached a's OpenCode")
 	}
-	answer(ca, oc, ocRun, req, req.Choices[1])
+	answer(ca, oc, req, req.Choices[1])
 	if got := awaitAnswers(t, a, 1); got[0].Answer != req.Choices[1].Label {
 		t.Errorf("a's OpenCode took %+v, want %q", got[0], req.Choices[1].Label)
 	}

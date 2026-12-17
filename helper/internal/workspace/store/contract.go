@@ -33,6 +33,11 @@ type ConversationUpdate struct {
 	// complete, partial, or unavailable with HistoryReason. Empty keeps
 	// what was said before.
 	History, HistoryReason string
+	// Adopts names the generation a process was recorded under before it
+	// was identified. When it is the stored one, a new Generation is that
+	// same process named: its runs and requests move to Generation and go
+	// on, where any other change of generation ends them.
+	Adopts string
 }
 
 // Offer is one action as a source declares it.

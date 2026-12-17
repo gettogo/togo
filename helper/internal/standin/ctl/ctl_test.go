@@ -3,6 +3,7 @@ package ctl
 import (
 	"context"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -46,11 +47,11 @@ func TestSeedRequestIsTakenOnceAndAnswered(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- RequestSeed(t.Context(), home, "s_abc", 7) }()
-	var n int
+	var seed Seed
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		var ok bool
-		if n, ok = TakeSeed(home, "s_abc"); ok {
+		if seed, ok = TakeSeed(home, "s_abc"); ok {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -58,8 +59,8 @@ func TestSeedRequestIsTakenOnceAndAnswered(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if n != 7 {
-		t.Errorf("turns = %d", n)
+	if seed.Turns != 7 || seed.Story != nil {
+		t.Errorf("seed = %+v", seed)
 	}
 	if _, ok := TakeSeed(home, "s_abc"); ok {
 		t.Error("a request is taken once")
@@ -67,6 +68,38 @@ func TestSeedRequestIsTakenOnceAndAnswered(t *testing.T) {
 	FinishSeed(home, "s_abc", nil)
 	if err := <-done; err != nil {
 		t.Errorf("RequestSeed: %v", err)
+	}
+}
+
+// A story arrives word for word; one that says nothing is refused before
+// any agent sees it.
+func TestSeedStoryReachesTheAgent(t *testing.T) {
+	home := t.TempDir()
+	story := []Turn{
+		{Prompt: "Why is it slow?", Reply: "It formats each row twice.", Tool: &Tool{Kind: "shell", Command: "go test ./...", Output: "ok"}},
+		{Prompt: "Fix it.", Reply: "Done.", End: "stopped"},
+	}
+	done := make(chan error, 1)
+	go func() { done <- RequestSeedTurns(t.Context(), home, "s_abc", story) }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if seed, ok := TakeSeed(home, "s_abc"); ok {
+			if seed.Turns != 2 || !reflect.DeepEqual(seed.Story, story) {
+				t.Errorf("seed = %+v", seed)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the request never appeared")
+		}
+	}
+	FinishSeed(home, "s_abc", nil)
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	for _, bad := range [][]Turn{nil, {{Prompt: "a"}}, {{Reply: "b"}}, {{Prompt: "a", Reply: "b", Tool: &Tool{Kind: "dance"}}}, {{Prompt: "a", Reply: "b", End: "lost"}}} {
+		if err := RequestSeedTurns(t.Context(), home, "s_abc", bad); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
 	}
 }
 
