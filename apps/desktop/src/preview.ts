@@ -1,0 +1,33 @@
+// Holds the sample at a chosen moment, for pictures and checks in a browser.
+// ?at=13000 moves the clock, ?type=text types into the opened job's draft
+// first, ?helper shows a second helper and ?play keeps the clock running.
+// ?open and ?layout are read by the window itself.
+
+import { samplePort } from "./data/sample";
+import { createStore, type Store } from "./data/store";
+
+const params = () => new URLSearchParams(location.search);
+const KEYS = ["at", "type", "helper", "play", "still"];
+
+export const previewAsked = (): boolean => KEYS.some((k) => params().has(k));
+
+export async function openPreview(): Promise<{ store: Store; sample: true }> {
+  const p = params();
+  const port = samplePort();
+  const store = createStore(port);
+  store.start();
+  // Wait for the first copy, so the clock moves the same world every time.
+  await new Promise<void>((done) => {
+    const off = store.subscribe(() => {
+      if (store.getSnapshot().sync === "live") { off(); done(); }
+    });
+  });
+  const open = p.get("open");
+  const typed = p.get("type");
+  if (open && typed) store.editDraft(open, typed);
+  const at = Number(p.get("at") ?? 0);
+  if (at) port.step(at);
+  if (p.has("helper")) port.helperChange();
+  if (p.has("play")) port.autoplay();
+  return { store, sample: true };
+}

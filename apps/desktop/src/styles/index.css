@@ -1,0 +1,312 @@
+/* The index: Find, jobs by project and the connected machine. */
+
+.idx {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--side-bg);
+  padding: 0 0.625rem 0.75rem;
+  border-right: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.ihd {
+  height: 2.25rem;
+  flex: none;
+}
+
+.ibrand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 0.375rem 0 0.25rem;
+  min-height: 2rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
+}
+
+.brand b {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.tally {
+  font-size: var(--t-xs);
+  color: var(--need-ink);
+  background: var(--need);
+  border-radius: 3px;
+  padding: 0.05rem 0.375rem;
+  white-space: nowrap;
+}
+
+.find {
+  margin: 0.875rem 0.25rem 0.25rem;
+  height: 1.875rem;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  outline: none;
+  flex: none;
+}
+
+.find:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--line), 0 0 0 2.5px var(--focus);
+}
+
+.find::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
+.ilist {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0.5rem;
+}
+
+.ilist > section {
+  flex: none;
+}
+
+.ilist h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--t-s);
+  font-weight: 600;
+  color: var(--ink2);
+  margin: 1.125rem 0.625rem 0.25rem;
+}
+
+.ilist h2 > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin {
+  flex: none;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ink2);
+  border-radius: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fin:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.row {
+  display: block;
+  width: 100%;
+  padding: 0.4375rem 0.625rem 0.5rem;
+  border-radius: 8px;
+  line-height: 1.35;
+  transition: background-color 120ms ease;
+}
+
+.row .t {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.row small {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.125rem;
+  font-size: var(--t-xs);
+  color: var(--ink2);
+  min-width: 0;
+}
+
+.row small > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row small .who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.row.needs small {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.row.needs small .who {
+  font-weight: 400;
+  color: var(--ink2);
+}
+
+.row .ring {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border-width: 2.5px;
+}
+
+.row .pulse {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.7;
+  flex: none;
+}
+
+.row.failed small > span:first-of-type {
+  color: var(--del);
+}
+
+.row.on {
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  .row.on {
+    background: var(--sel);
+    box-shadow: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:not(.on):hover {
+    background: color-mix(in srgb, var(--sel) 70%, transparent);
+  }
+}
+
+.row:focus-visible {
+  outline-offset: -1px;
+}
+
+.row.unread {
+  color: var(--ink2);
+  font-style: italic;
+}
+
+.row.unread small {
+  font-style: normal;
+}
+
+.ilist .empty {
+  padding: 1rem 0.625rem;
+}
+
+/* Pointers to waiting jobs out of sight. They stand on the index's own
+   ground, with a fade, so no row is ever seen cut through behind them. */
+.more {
+  position: sticky;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  background: var(--side-bg);
+}
+
+.more.down {
+  bottom: 0;
+  margin-top: auto;
+  /* Cover the list's own padding below the pointer. */
+  box-shadow: 0 0.75rem 0 0 var(--side-bg);
+}
+
+.more.up {
+  top: 0;
+  order: -1;
+}
+
+/* A fade on the side facing the list, so rows pass behind it, never under a hard cut. */
+.more::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2.5rem;
+  pointer-events: none;
+}
+
+.more.down::before {
+  bottom: 100%;
+  background: linear-gradient(color-mix(in srgb, var(--side-bg) 0%, transparent), var(--side-bg) 55%);
+}
+
+.more.up::before {
+  top: 100%;
+  background: linear-gradient(var(--side-bg) 45%, color-mix(in srgb, var(--side-bg) 0%, transparent));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .more:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.mach {
+  flex: none;
+  display: grid;
+  gap: 0.0625rem;
+  padding: 0.625rem 0.625rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  font-size: var(--t-xs);
+  color: var(--ink2);
+}
+
+.mach b {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+
+.mach span::before {
+  content: "";
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-right: 0.375rem;
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: 0.05em;
+}
+
+.mach.offline span::before,
+.mach.unsupported span::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink2);
+}
+
+.mach.connecting span::before,
+.mach.refreshing span::before {
+  background: var(--ink2);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.3;
+  }
+}

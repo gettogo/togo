@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { conv, itemMsg, req, run } from "../data/rows";
+import { jobs, question } from "../data/select";
+import type { Snapshot, Stored } from "../data/view";
+import { rowKey } from "../data/store";
+import type { RequestState, Row } from "../seam/records";
+import { toGroups, toItems, toMachine, toQuestion } from "./adapt";
+import { Line } from "./Line";
+import type { JobRow, Question } from "./props";
+import { QuestionStop } from "./Question";
+import { questionStatus, runText, stateText } from "./words";
+
+afterEach(cleanup);
+
+function snap(rows: Stored[], rest: Partial<Snapshot> = {}): Snapshot {
+  const map = new Map<string, Stored>();
+  for (const r of rows) map.set(rowKey(r.kind, (r as Row).id), r);
+  return {
+    sync: "live", connection: null, stream: "w1", hostId: "h", epoch: "e", cursor: "k",
+    rows: map, incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
+    gone: new Map(), helperChange: null, closing: false, ...rest,
+  };
+}
+const asQ = (s: Snapshot, id = "q1"): Question => toQuestion(question(s, id)!, "Sample machine");
+const lineText = (q: Question) => {
+  render(<Line items={[{ kind: "question", id: "m1", rev: "1", requestId: q.id }]} questions={new Map([[q.id, q]])} agent="Pi" by="" selection={null} facing running={false} onSelect={() => {}} />);
+  return document.querySelector(".qline small")!.textContent;
+};
+const row = (s: Snapshot): JobRow => toGroups(jobs(s))[0]!.rows[0] as JobRow;
+
+describe("question words", () => {
+  it("keeps a live request in doubt pending, in the same words on the index and the line", () => {
+    const s = snap([conv("c1"), req("q1", { state: "uncertain" })]);
+    const q = asQ(s);
+    expect(questionStatus(q)).toBe("Answer not confirmed");
+    expect(lineText(q)).toBe("Answer not confirmed");
+    expect(stateText(row(s))).toBe("Answer not confirmed");
+    const gone = asQ(snap([conv("c1")], { gone: new Map([["q1", req("q1", { state: "uncertain" })]]) }));
+    expect(questionStatus(gone)).toBe("Closed");
+  });
+
+  it("says an answer is on its way for a claimed request, names no device and offers no answer", () => {
+    const q = asQ(snap([conv("c1"), req("q1", { state: "claimed" })]));
+    expect(lineText(q)).toBe("Answer on its way");
+    cleanup();
+    const { container } = render(<QuestionStop q={q} />);
+    const text = container.textContent!;
+    expect(text).not.toMatch(/device|Answer in the terminal/);
+    expect(container.querySelectorAll(".acts button")).toHaveLength(0);
+  });
+
+  it("says only what the record holds for cancelled, expired and answered requests", () => {
+    const at = (state: RequestState) => questionStatus(asQ(snap([conv("c1"), req("q1", { state })])));
+    expect(at("cancelled")).toBe("Cancelled");
+    expect(at("expired")).toBe("Expired");
+    expect(at("answered")).toBe("Answered");
+  });
+});
+
+describe("job states", () => {
+  it("says a job whose run waits is waiting, not working", () => {
+    const s = snap([conv("c1", { activeRunId: "u1" }), run("u1", { id: "u1", phase: "waiting" })]);
+    expect(stateText(row(s))).toBe("Waiting");
+  });
+});
+
+describe("turn results", () => {
+  const turn = (state: string, ended: string | null = "2026-12-16T10:00:00Z") =>
+    toItems([{ kind: "message", live: true, text: null, message: itemMsg("t1", "1", { kind: "turn", turn: { state, startedAt: "2026-12-16T10:00:00Z", endedAt: ended, steps: null, filesChanged: null } }) }]);
+  const phase = (state: string) => { const it = turn(state)[0]!; return it.kind === "result" ? it.run.phase : null; };
+
+  it("reads turn states as the helper does", () => {
+    expect(phase("interrupted")).toBe("stopped");
+    expect(phase("cancelled")).toBe("stopped");
+    expect(phase("denied")).toBe("failed");
+    expect(phase("idle")).toBe("completed");
+    expect(phase("waiting")).toBe("waiting");
+    expect(phase("mystery")).toBe("unknown");
+    const it = turn("interrupted")[0]!;
+    expect(it.kind === "result" && runText(it.run)).toBe("Stopped after 0 s");
+  });
+});
+
+describe("machine name", () => {
+  it("says this machine until a helper has named it", () => {
+    const first = { phase: "offline", machine: "", verifiedAt: null } as const;
+    expect(toMachine({ connection: first, helperChange: null, sync: "live" } as never).name).toBe("This machine");
+    expect(toMachine({ connection: { ...first, machine: "Studio" }, helperChange: null, sync: "live" } as never).name).toBe("Studio");
+  });
+});

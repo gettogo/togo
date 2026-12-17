@@ -56,26 +56,29 @@ func (c *codexRun) approvalTurn() (int, func()) {
 	c.p.Approval = true
 	path := c.p.Journal()
 	support.Now(c.l)
-	before, _ := os.ReadFile(path)
-	if err := c.l.Append(sessiongen.Turn{Say: 20}); err != nil {
-		t.Fatal(err)
-	}
-	after, _ := os.ReadFile(path)
-	tail := after[len(before):]
-	id, cut := 0, 0
-	for cut < len(tail) {
-		j := bytes.IndexByte(tail[cut:], '\n')
-		var m map[string]any
-		_ = json.Unmarshal(tail[cut:cut+j], &m)
-		cut += j + 1
-		if m["method"] == "item/fileChange/requestApproval" {
-			id = int(m["id"].(float64))
-			break
+	var id, cut int
+	var tail []byte
+	c.er.Codex().Unread(func() {
+		before, _ := os.ReadFile(path)
+		if err := c.l.Append(sessiongen.Turn{Say: 20}); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(path, after[:len(before)+cut], 0o644); err != nil {
-		t.Fatal(err)
-	}
+		after, _ := os.ReadFile(path)
+		tail = after[len(before):]
+		for cut < len(tail) {
+			j := bytes.IndexByte(tail[cut:], '\n')
+			var m map[string]any
+			_ = json.Unmarshal(tail[cut:cut+j], &m)
+			cut += j + 1
+			if m["method"] == "item/fileChange/requestApproval" {
+				id = int(m["id"].(float64))
+				break
+			}
+		}
+		if err := os.WriteFile(path, after[:len(before)+cut], 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
 	held := append([]byte(nil), tail[cut:]...)
 	return id, func() {
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
