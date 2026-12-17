@@ -62,6 +62,9 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		if err := tx.route(&r); err != nil {
 			return err
 		}
+		if r.Conversation != nil && r.Conversation.Departs {
+			return tx.depart(r.ConversationID, r.Conversation.SessionID)
+		}
 		if r.Conversation != nil {
 			if err := tx.upsertConversation(r, *r.Conversation); err != nil {
 				return err
@@ -144,6 +147,10 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 func (r Reading) check() error {
 	if r.ConversationID == "" {
 		return invalid("reading needs a conversation")
+	}
+	if c := r.Conversation; c != nil && c.Departs && (c.SessionID == "" || r.Feed != "" || len(r.Runs) > 0 ||
+		len(r.Requests) > 0 || len(r.Evidence) > 0 || len(r.Messages) > 0) {
+		return invalid("a departure names its session and carries nothing else")
 	}
 	if r.Feed != "" && (r.Identity == "" || r.From < 0 || r.To < r.From) {
 		return invalid("reading needs a source identity and a forward range")
