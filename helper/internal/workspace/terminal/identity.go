@@ -74,11 +74,14 @@ func (t *Terminal) settle(s *sessionState) {
 		}
 		return
 	}
+	held, before := t.held(c), c.before
+	c.before = nil
 	if !c.inc.Known() {
 		unidentified := generation(s.id, Incarnation{})
 		switch {
 		case g == c.gen || g == c.stored:
-			// The process the store names: nothing changed.
+			// The process the store names: nothing changed, and what was
+			// held goes on under it.
 			if c.gen != g {
 				c.gen, c.dirty, s.dirty = g, true, true
 			}
@@ -95,9 +98,10 @@ func (t *Terminal) settle(s *sessionState) {
 			return
 		}
 	}
-	// Another birth is another process, whatever its start reads.
+	// Another birth is another process, whatever its start reads. What was
+	// held, begun since the old one was last known, is the new one's.
 	c.gen, c.inc, c.unidentified, c.dirty = g, s.inc, false, true
-	c.newGeneration(time.Now())
+	c.newGeneration(time.Now(), func(native string) bool { return held && !before[native] })
 	s.dirty = true
 }
 
@@ -116,4 +120,29 @@ func (c *conv) adoptable(inc Incarnation, now time.Time) bool {
 		return false
 	}
 	return inc.Started.Before(c.shownAt.Truncate(time.Second))
+}
+
+// held says the conversation's runs, requests and entries wait: the store
+// holds it under a known process, and the one serving it now is not known
+// (after a relaunch, or a helper restart), so what comes now may be
+// another process's. They are written once a look names the process. A
+// session's pending entries are bounded (Options.MaxPending). Worker only.
+func (t *Terminal) held(c *conv) bool {
+	s := t.sessions[c.session]
+	return t.opt.Incarnation != nil && s != nil && s.current == c.id && c.availability == "online" && !c.inc.Known() &&
+		c.stored != "" && c.stored != generation(c.session, Incarnation{})
+}
+
+// caughtUp says nothing of c is to be written now.
+func (t *Terminal) caughtUp(c *conv) bool {
+	return c.idle() || t.held(c) && c.created && !c.dirty
+}
+
+// markBefore records native as a run or request of the process before
+// the one now serving the conversation, whatever process is found next.
+func (c *conv) markBefore(native string) {
+	if c.before == nil {
+		c.before = map[string]bool{}
+	}
+	c.before[native] = true
 }

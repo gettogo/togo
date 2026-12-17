@@ -122,6 +122,14 @@ func (t *Terminal) relaunched(ctx context.Context, s *sessionState) {
 	s.inc, s.backedOff = Incarnation{}, false
 	s.relaunches++
 	if c := t.convs[s.current]; c != nil {
+		// What it ran and asked so far is the old process's.
+		c.before = map[string]bool{}
+		for n := range c.runs {
+			c.before[n] = true
+		}
+		for n := range c.reqs {
+			c.before[n] = true
+		}
 		c.inc, c.dirty = Incarnation{}, true
 	}
 	t.reidentify(ctx, s)

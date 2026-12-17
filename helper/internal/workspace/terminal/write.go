@@ -17,10 +17,20 @@ const pageBytes = 256 << 10
 // first seen, so positions in the store follow the agent's own order. A
 // long history goes as several short readings, and the store's writer is
 // never held for all of it at once. commit marks what was written.
-func (c *conv) reading(page int, u store.ConversationUpdate) (r store.Reading, commit func()) {
+// A held reading says only what is known of the conversation: its runs,
+// requests and entries wait until the process they are of is known.
+func (c *conv) reading(page int, u store.ConversationUpdate, held bool) (r store.Reading, commit func()) {
 	r.ConversationID = c.id
 	if !c.created || c.dirty {
 		r.Conversation = &u
+	}
+	if held {
+		if r.Conversation != nil {
+			h := u
+			h.History, h.HistoryReason = c.historyAfter(0)
+			r.Conversation = &h
+		}
+		return r, func() { c.created, c.dirty = true, false }
 	}
 	var runs []string
 	for native, e := range c.runs {

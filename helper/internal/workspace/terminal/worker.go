@@ -362,10 +362,10 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 func (t *Terminal) next() *conv {
 	var pick *conv
 	for _, c := range t.convs {
-		if c.idle() {
+		if t.caughtUp(c) {
 			continue
 		}
-		if c.hasRequests() {
+		if c.hasRequests() && !t.held(c) {
 			return c
 		}
 		if pick == nil || c.turn < pick.turn {
@@ -405,7 +405,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		u.Native = c.native
 		c.dirty = true
 	}
-	r, commit := c.reading(t.opt.Page, u)
+	r, commit := c.reading(t.opt.Page, u, t.held(c))
 	err := st.RecordReading(ctx, r)
 	switch {
 	case err == nil:

@@ -331,10 +331,11 @@ func answerable(b Binding) Action {
 	return Action{Reason: why}
 }
 
-// allIdle reports whether every conversation is written. Worker only.
+// allIdle reports whether every conversation is written, but for what is
+// held until its process is known. Worker only.
 func (t *Terminal) allIdle() bool {
 	for _, c := range t.convs {
-		if !c.idle() {
+		if !t.caughtUp(c) {
 			return false
 		}
 	}
