@@ -121,7 +121,7 @@ import TogoKit
             value: nil, updatedAt: now.addingTimeInterval(1), deviceID: "pad", mergedInto: synced.uuidString
         )
         local.set(try JSONEncoder().encode(deletion), forKey: "host.\(added.uuidString)")
-        services.reconcile(await services.hostStore.hosts())
+        await services.refreshHosts()
 
         #expect(services.hosts.map(\.id) == [synced])
         #expect(!services.deviceMachines.needsSetUp(synced, reach: .authNeeded), "this device's set-up moved to the kept record")
