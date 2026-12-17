@@ -22,3 +22,23 @@ func TestQueuedTextKeepsItsOwnerOverAnUpdate(t *testing.T) {
 		}
 	}
 }
+
+// A send an earlier helper kept a proof of has no birth in it. Once the
+// live binding is found to be its process, the agent's record is read for
+// that process by its birth, so setting the clock does not make it look
+// gone, and the mark keeps the start the proof was made with.
+func TestAnOldProofReadsForTheBirthOfItsProcess(t *testing.T) {
+	at := time.Unix(1_700_000_000, 123_000_000)
+	r := reader{PID: 42, Started: at}
+	b := Binding{terminal.Binding{LaunchFile: "/f", Incarnation: terminal.Incarnation{PID: 42, Started: at, Birth: "boot:4321"}}}
+	if !b.Incarnation.Same(r.process()) {
+		t.Fatal("the proof's process is not the binding's")
+	}
+	p := r.promptProcess(b)
+	if p.Birth != "boot:4321" || !p.Started.Equal(at) || p.PID != 42 || p.LaunchFile != "/f" {
+		t.Fatalf("the process read for: %+v", p)
+	}
+	if kept := (reader{PID: 42, Started: at, Birth: "boot:1"}).promptProcess(b); kept.Birth != "boot:1" {
+		t.Fatalf("a proof's own birth was replaced: %+v", kept)
+	}
+}

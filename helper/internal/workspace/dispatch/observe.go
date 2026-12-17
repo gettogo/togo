@@ -30,6 +30,18 @@ func (r reader) process() terminal.Incarnation {
 	return terminal.Incarnation{PID: r.PID, Started: r.Started, Birth: r.Birth}
 }
 
+// promptProcess is the process the reader reads for, once b was found to
+// be it. A reader an earlier helper kept has no birth; it takes the one of
+// b, so the process stays live when the clock is set, while its start, and
+// with it the identity of the mark, stays as the reader kept it.
+func (r reader) promptProcess(b Binding) engine.PromptProcess {
+	birth := r.Birth
+	if birth == "" {
+		birth = b.Incarnation.Birth
+	}
+	return engine.PromptProcess{PID: r.PID, Started: r.Started, Birth: birth, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
+}
+
 func (r reader) encode() (string, error) {
 	b, err := json.Marshal(r)
 	return string(b), err
@@ -130,8 +142,7 @@ func (l *Lane) observe(r reader) (bool, error) {
 	if !ready {
 		return true, nil
 	}
-	process := engine.PromptProcess{PID: r.PID, Started: r.Started, Birth: r.Birth, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
-	got, err := l.target.Intake(ctx, process, r.Anchor, r.work.Text)
+	got, err := l.target.Intake(ctx, r.promptProcess(b), r.Anchor, r.work.Text)
 	if errors.Is(err, source.ErrPromptPending) || errors.Is(err, context.DeadlineExceeded) {
 		return true, nil
 	}

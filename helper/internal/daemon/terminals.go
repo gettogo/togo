@@ -26,10 +26,6 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 	if c.Push != nil && c.Push.Home != "" {
 		starts = terminal.NewStarts(filepath.Join(c.Push.Home, "run", "agent-starts.json"))
 	}
-	starts.Forget(func(pid int, birth string) bool {
-		b, err := procs.Birth(pid)
-		return err == nil && b == birth
-	})
 	t := terminal.New(terminal.Options{
 		// Describing a session would serve it: one still waiting for its
 		// first turn to be read (serveAll) is not described, and offers
