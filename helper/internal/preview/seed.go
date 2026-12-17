@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
@@ -57,6 +58,9 @@ func (cl *client) next() int { cl.id++; return cl.id }
 // it; a daemon error becomes a Go error.
 func (cl *client) read(id int) (*frame, error) {
 	for {
+		// A stalled daemon must not hang the launcher past its polite
+		// shutdown: every answer carries a deadline.
+		_ = cl.c.SetReadDeadline(time.Now().Add(30 * time.Second))
 		payload, err := rpc.ReadFrame(cl.c)
 		if err != nil {
 			return nil, err
@@ -109,24 +113,80 @@ func seat(ctx context.Context, cl *client, p *Preview, jobs []Job) error {
 		if !validSpecial(job.Special) {
 			return fmt.Errorf("job %d: unknown special %q", i, job.Special)
 		}
-		cwd, err := p.projectDir(job.Project)
+		st := Stories[i]
+		cwd, err := p.projectDir(job)
 		if err != nil {
 			return err
 		}
-		if err := modeFile(job, cwd); err != nil {
-			return err
+		if job.Agent == "pi" {
+			if err := modeFile(job, cwd); err != nil {
+				return err
+			}
+		}
+		started := time.Now()
+		var made struct {
+			ID string `json:"id"`
 		}
 		if err := cl.call("session.create", wire.SessionCreateParams{
-			Agent: job.Agent, Cwd: cwd, Muted: true,
-		}, &struct{}{}); err != nil {
+			Agent: job.Agent, Cwd: cwd, Name: st.Title, Muted: true,
+		}, &made); err != nil {
 			return fmt.Errorf("seat %s job on %s: %w", job.Agent, job.Project, err)
 		}
-		if err := seedJournal(p.home, i, job, cwd); err != nil {
+		if made.ID == "" {
+			return fmt.Errorf("seat %s job on %s: daemon created no session", job.Agent, job.Project)
+		}
+		p.created = append(p.created, made.ID)
+		journal := ""
+		if job.Agent == "pi" {
+			// The desk reads the folder's behavior file when it starts,
+			// and it starts when the session is created: the next pi
+			// desk in this folder may only rewrite that file once this
+			// one has read it, which its own journal appearing proves.
+			// The journal the helper started the desk with is also the
+			// only file the engine follows, so it is where the story's
+			// records go.
+			file, err := waitDeskJournal(ctx, p.home, cwd, started)
+			if err != nil {
+				return fmt.Errorf("seat %s job on %s: %w", job.Agent, job.Project, err)
+			}
+			journal = file
+		}
+		if err := seedJournal(p.home, i, job, cwd, journal); err != nil {
 			return err
 		}
 		logf(p.log, "seated %s/%s (%s)", job.Agent, job.Project, orNone(job.Special))
 	}
 	return nil
+}
+
+// waitDeskJournal blocks until the pi desk's own conversation file
+// shows up in its sessions folder: the desk writes that file as it
+// starts, so its presence means the desk has read the folder's
+// behavior file and the file is free to be rewritten for the next one.
+func waitDeskJournal(ctx context.Context, home, cwd string, after time.Time) (string, error) {
+	dir := filepath.Join(home, ".pi", "agent", "sessions",
+		"-"+strings.ReplaceAll(cwd, "/", "-")+"--")
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		entries, err := os.ReadDir(dir)
+		if err == nil {
+			for _, e := range entries {
+				info, err := e.Info()
+				if err == nil && strings.HasSuffix(e.Name(), ".jsonl") &&
+					!info.ModTime().Before(after.Add(-time.Second)) {
+					return filepath.Join(dir, e.Name()), nil
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return "", fmt.Errorf("the pi desk of %s never opened a conversation within 30 s", cwd)
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 func orNone(s string) string {
@@ -140,6 +200,9 @@ func orNone(s string) string {
 // the desk on an unanswered question, fill builds a long history first,
 // quiet leaves the desk silent so the seeded journal is the whole story.
 func modeFile(job Job, cwd string) error {
+	if job.Agent != "pi" {
+		return nil
+	}
 	mode := ""
 	switch job.Special {
 	case "question":
@@ -157,26 +220,71 @@ func modeFile(job Job, cwd string) error {
 	return os.WriteFile(name, []byte(mode), 0o644)
 }
 
-// seedJournal writes the quiet jobs' histories; question and long carry
-// their own, written by the live stand-in itself.
-func seedJournal(home string, i int, job Job, cwd string) error {
-	if job.Special == "question" || job.Special == "long" {
+// seedJournal puts a job's hand-written story where its agent's
+// conversation lives. The pi desk runs on the file the helper named in
+// its --session argument, so the story is appended to that very file
+// with its own older timestamps; the question row answers for itself,
+// the live desk writes that one. The omp and opencode rows keep their
+// seeded files for now; they take their history through the stand-in's
+// own seed request, which writes into the conversation the engine
+// follows.
+func seedJournal(home string, i int, job Job, cwd, journal string) error {
+	st := Stories[i]
+	if job.Special == "question" {
 		return nil
 	}
-	turns := make([]sessiongen.Turn, 0, job.Turns+1)
-	for n := 0; n < job.Turns; n++ {
-		turns = append(turns, sessiongen.Turn{Say: 300 + 120*n, Tools: 1, Output: 90})
+	span := time.Duration(max(st.Ran, 1)) * time.Minute
+	start := time.Now().Add(-time.Duration(st.Began) * time.Minute)
+	if job.Agent == "pi" {
+		if journal == "" {
+			return fmt.Errorf("seed pi job %d: no desk journal", i)
+		}
+		turns := make([]sessiongen.SeedTurn, 0, len(st.Turns))
+		for _, t := range st.Turns {
+			var tool *sessiongen.StoryTool
+			if t.Tools > 0 {
+				tool = &sessiongen.StoryTool{Kind: "read",
+					Path: "src/" + st.Project + "/main.ts", Output: "read 42 lines"}
+			}
+			turns = append(turns, sessiongen.SeedTurn{Prompt: t.Prompt, Reply: t.Reply, Tool: tool})
+		}
+		gap := span / time.Duration(max(len(turns)*2, 1))
+		if gap < time.Minute {
+			gap = time.Minute
+		}
+		return sessiongen.AppendPiJournal(journal, int64(2000+i), start, gap, turns)
 	}
-	switch job.Special {
-	case "failed":
-		turns = append(turns, sessiongen.Turn{Say: 120, Error: true})
-	case "stopped":
-		turns = append(turns, sessiongen.Turn{Say: 120, Interrupt: true})
+	turns := make([]sessiongen.Turn, 0, len(st.Turns)+1)
+	if job.Special == "long" {
+		for _, qa := range Passages {
+			turns = append(turns, sessiongen.Turn{
+				Prompt: qa[0], Reply: qa[1], Tools: 2, Output: 300,
+			})
+		}
+	} else {
+		for n, t := range st.Turns {
+			tr := sessiongen.Turn{
+				Prompt: t.Prompt, Reply: t.Reply,
+				Say: len(t.Reply), Tools: t.Tools, Output: 200,
+			}
+			final := n == len(st.Turns)-1
+			if final && job.Special == "failed" {
+				tr.Error = true
+			}
+			if final && job.Special == "stopped" {
+				tr.Interrupt = true
+			}
+			turns = append(turns, tr)
+		}
+	}
+	gap := span / time.Duration(max(len(turns), 1))
+	if gap < time.Minute {
+		gap = time.Minute
 	}
 	_, err := sessiongen.Write(home, sessiongen.For(job.Agent), sessiongen.Script{
 		Seed:  int64(1000 + i),
-		Start: time.Now().Add(-time.Duration(job.Turns+2) * 6 * time.Minute),
-		Gap:   6 * time.Minute,
+		Start: start,
+		Gap:   gap,
 		Cwd:   cwd,
 		Turns: turns,
 	})

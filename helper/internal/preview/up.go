@@ -17,12 +17,14 @@ import (
 	"github.com/gettogo/togo/helper/internal/rpc"
 )
 
-// Up starts the preview: sweep older crashed previews, lay out a fresh
-// sandbox, start the daemon detached with the workspace on against the
-// sandbox home and label, seat the jobs through the daemon's own
-// session.create, and return once the daemon answers hello on its
-// socket. The caller must Down what Up returns.
+// Up starts the preview: sweep dead previews, lay out a fresh sandbox,
+// start the daemon detached with the workspace on against the sandbox
+// home and label, seat the jobs through the daemon's own session.create,
+// and return once the daemon answers a workspace hello on its socket.
+// The caller owns the returned Preview and must Down it (SIGTERM/SIGINT
+// on the launcher runs Down).
 func Up(ctx context.Context, opt Options) (*Preview, error) {
+	started := time.Now()
 	if opt.TogoBin == "" || opt.PiBin == "" {
 		return nil, fmt.Errorf("preview: TogoBin and PiBin are required")
 	}
@@ -34,27 +36,26 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 		}
 		root = dir
 	}
+	// /tmp is a symlink to /private/tmp on the Mac. Everything downstream
+	// - the socket paths, the marker, tmux's TMPDIR - must use one
+	// canonical name or teardown and sweep keep disagreeing about which
+	// folder a sandbox is.
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
+	} else if dir, err := filepath.EvalSymlinks(filepath.Dir(root)); err == nil {
+		root = filepath.Join(dir, filepath.Base(root))
 	}
+	p := &Preview{log: opt.Log, started: started}
 	if !opt.NoSweep {
-		sweepDead(opt.Log)
+		sweepDead(opt.Log, root)
 	}
-	p := &Preview{log: opt.Log}
 	if err := p.layout(root); err != nil {
 		return nil, err
 	}
-	for _, name := range ProjectNames {
-		if err := os.MkdirAll(filepath.Join(p.home, "projects", name), 0o755); err != nil {
-			return nil, err
-		}
+	if err := guardSandbox(root); err != nil {
+		return nil, err
 	}
-	for _, dir := range []string{p.togoHome, p.bin} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, err
-		}
-	}
-	if err := os.MkdirAll(filepath.Join(p.togoHome, "run"), 0o700); err != nil {
+	if err := p.mkdir(); err != nil {
 		return nil, err
 	}
 	if err := stageBin(opt.PiBin, filepath.Join(p.bin, "pi")); err != nil {
@@ -69,7 +70,7 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 	} else if hasNonPi(jobsOf(opt)) {
 		return nil, fmt.Errorf("preview: omp and opencode jobs need StandinBin")
 	}
-	daemonLog, err := os.OpenFile(filepath.Join(root, "daemon.log"),
+	daemonLog, err := os.OpenFile(filepath.Join(p.root, "daemon.log"),
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
@@ -79,27 +80,32 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 		"HOME="+p.home, "TOGO_HOME="+p.togoHome, "TOGO_TMUX_LABEL="+p.label,
 		"TMUX_TMPDIR="+p.root, "TOGO_WORKSPACE=1", "TOGO_TEST_AWAKE_OFF=1",
 		"PATH="+p.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var daemonCmd *exec.Cmd
 	start := func() error {
-		cmd := exec.Command(opt.TogoBin, "daemon")
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		cmd.Env = daemonEnv
-		cmd.Stderr = daemonLog
-		return cmd.Start()
+		daemonCmd = exec.Command(opt.TogoBin, "daemon")
+		daemonCmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		daemonCmd.Env = daemonEnv
+		daemonCmd.Stderr = daemonLog
+		return daemonCmd.Start()
 	}
 	conn, err := daemon.Connect(ctx, p.socket, start, 90*time.Second)
 	if err != nil {
+		// Connect calls start once; if the daemon started but never
+		// greeted, it is ours and it must not outlive this failure.
+		p.reap()
 		return nil, err
 	}
-	conn.Close()
+	defer conn.Close()
+	if daemonCmd != nil && daemonCmd.Process != nil {
+		go func() { _ = daemonCmd.Wait() }()
+	}
 	cl, err := openWorkspace(ctx, p.socket)
 	if err != nil {
 		p.abort()
 		return nil, err
 	}
 	p.conn = cl
-	if raw, err := os.ReadFile(daemon.PIDPath(p.togoHome)); err == nil {
-		fmt.Sscanf(string(raw), "%d", &p.pid)
-	}
+	p.readPid()
 	if err := p.writeMarker(); err != nil {
 		p.abort()
 		return nil, err
@@ -117,8 +123,8 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 	return p, nil
 }
 
-// Contract is the ready line's content: everything a client needs to
-// dial this preview and nothing it has to guess.
+// Contract is what a client needs to dial the preview: everything to
+// reach it and nothing it has to guess.
 func (p *Preview) Contract() Contract {
 	env := map[string]string{
 		"TOGO_HOME": p.togoHome, "TOGO_TMUX_LABEL": p.label,
@@ -128,22 +134,23 @@ func (p *Preview) Contract() Contract {
 		Socket: p.socket, Workspace: true, Jobs: p.jobs, Env: env}
 }
 
-// WaitReady polls the workspace view until every seated job shows its
+// WaitReady polls the workspace view until every seated session shows a
 // conversation, so a caller can trust the ready line the moment it
-// prints. The engine serves managed sessions in small rounds on a
-// minute scale, so the poll gets a generous budget.
+// prints. The engine serves managed sessions a few at a time on a
+// minute scale, so twenty of them need several rounds and the poll gets
+// a budget sized for that.
 func (p *Preview) WaitReady(ctx context.Context) error {
-	deadline := time.Now().Add(3 * time.Minute)
+	deadline := time.Now().Add(8 * time.Minute)
 	for {
 		seen, err := p.conversationsSeen()
 		if err != nil {
 			return err
 		}
-		if seen >= len(p.jobs) {
+		if seen >= len(p.created) {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("preview: %d of %d sessions surfaced in time", seen, len(p.jobs))
+			return fmt.Errorf("preview: %d of %d sessions surfaced in time", seen, len(p.created))
 		}
 		select {
 		case <-ctx.Done():
@@ -153,44 +160,84 @@ func (p *Preview) WaitReady(ctx context.Context) error {
 	}
 }
 
-// projectDir returns a job's project folder inside the sandbox.
-func (p *Preview) projectDir(name string) (string, error) {
-	dir := filepath.Join(p.home, "projects", name)
+// WatchDaemon returns when the preview's daemon stops answering on its
+// socket, so a launcher blocked waiting for a signal also unblocks when
+// someone else downed the sandbox out from under it.
+func (p *Preview) WatchDaemon(ctx context.Context) error {
+	for {
+		if !socketAnswers(p.socket) {
+			return fmt.Errorf("daemon stopped answering on %s", p.socket)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// projectDir is the folder the job's agent runs in: the project folder
+// itself, because the engine names a project after the last folder of
+// the cwd, so every job of atlas must work in projects/atlas. pi desks
+// in one folder share one behavior file; seat serializes them.
+func (p *Preview) projectDir(job Job) (string, error) {
+	dir := filepath.Join(p.home, "projects", job.Project)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	return dir, nil
 }
 
-// stageBin copies a binary into the sandbox under a fixed name and
-// marks it executable; the pane PATH then resolves agents to it.
-func stageBin(from, to string) error {
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
+// mkdir creates the sandbox's fixed folders.
+func (p *Preview) mkdir() error {
+	for _, name := range ProjectNames {
+		if err := os.MkdirAll(filepath.Join(p.home, "projects", name), 0o755); err != nil {
+			return err
+		}
 	}
-	if err := os.WriteFile(to, data, 0o755); err != nil {
-		return err
+	for _, dir := range []string{p.togoHome, filepath.Join(p.togoHome, "run"), p.bin} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
-
 	return nil
 }
 
-// abort takes back the daemon Up started when a later step fails, so a
-// failed bring-up never leaves a preview running with nobody owning it.
+// readPid records the daemon pid from the sandbox's own pidfile; the
+// daemon writes it before it answers anything.
+func (p *Preview) readPid() {
+	if p.pid > 0 {
+		return
+	}
+	if raw, err := os.ReadFile(daemon.PIDPath(p.togoHome)); err == nil {
+		fmt.Sscanf(string(raw), "%d", &p.pid)
+	}
+}
+
+// abort takes the whole preview apart when a bring-up step fails after
+// the daemon started, so a failed up never leaves a preview running with
+// nobody owning it.
 func (p *Preview) abort() {
 	if p.conn != nil {
 		p.conn.c.Close()
 	}
-	if p.pid > 0 && syscall.Kill(p.pid, 0) == nil {
-		_ = syscall.Kill(-p.pid, syscall.SIGTERM)
-		if !waitLockFree(p.togoHome, 15*time.Second) && syscall.Kill(p.pid, 0) == nil {
-			_ = syscall.Kill(-p.pid, syscall.SIGKILL)
-			waitLockFree(p.togoHome, 10*time.Second)
-		}
+	p.reap()
+}
+
+// reap runs the same verified teardown Down uses, for the sandbox Up is
+// bringing up and therefore owns.
+func (p *Preview) reap() {
+	m := markerFile{Version: 1, Label: labelFor(filepath.Base(p.root)),
+		Home: p.home, TogoHome: p.togoHome, Root: p.root, Socket: p.socket,
+		Started: p.started}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_ = stopDaemon(ctx, &m)
+	stopStrays(&m)
+	killTmux(&m)
+	if guardSandbox(m.Root) == nil {
+		_ = os.RemoveAll(m.Root)
 	}
-	_ = exec.Command("tmux", "-L", p.label, "kill-server").Run()
-	_ = os.RemoveAll(p.root)
 }
 
 // openWorkspace completes the handshake on a fresh connection, retrying
@@ -224,23 +271,34 @@ func openWorkspace(ctx context.Context, socket string) (*client, error) {
 
 var errNoDaemon = errors.New("daemon not up")
 
-// launcherLives reports whether the preview's own launcher process is
-// still running. A bare pid kill-check is not enough: pids are recycled
-// fast enough for a dead preview to look owned by someone else, so the
-// process must have started when the marker says the launcher did.
+// launcherLives reports whether the preview's own launcher is still
+// running. A bare pid check is not enough - pids are recycled - so the
+// process must also have started no later than the marker was written
+// (the marker is written by the launcher itself, after startup) and no
+// earlier than ten minutes before it, which a recycled long-lived
+// process never satisfies. ps lstart is local-zone, English under
+// LC_ALL=C, and parsed accordingly.
 func launcherLives(m *markerFile) bool {
 	if m.Launcher <= 0 || syscall.Kill(m.Launcher, 0) != nil {
 		return false
 	}
-	out, err := exec.Command("ps", "-p", strconv.Itoa(m.Launcher), "-o", "lstart=").Output()
+	cmd := exec.Command("ps", "-p", strconv.Itoa(m.Launcher), "-o", "lstart=,command=")
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
 	if err != nil {
 		return false
 	}
-	started, err := time.Parse("Mon Jan _2 15:04:05 2006", strings.TrimSpace(string(out)))
+	fields := strings.Fields(string(out))
+	if len(fields) < 6 {
+		return false
+	}
+	started, err := time.ParseInLocation("Mon Jan 2 15:04:05 2006",
+		strings.Join(fields[:5], " "), time.Local)
 	if err != nil {
 		return false
 	}
-	return m.Started.Sub(started) < 30*time.Second && started.Sub(m.Started) < 30*time.Second
+	return !started.After(m.Started.Add(time.Minute)) &&
+		!started.Before(m.Started.Add(-10*time.Minute))
 }
 
 // socketAnswers greets the daemon on its socket: a live preview is one
@@ -261,30 +319,36 @@ func socketAnswers(socket string) bool {
 	return err == nil
 }
 
-// sweepDead tears down previews whose launcher is gone (a demo killed
-// mid-run leaves its sandbox behind) or whose daemon no longer greets:
-// the next up clears them rather than stacking sandboxes.
-func sweepDead(log func(string, ...any)) {
+// sweepDead reaps previews nobody owns any more: a folder is touched
+// only when it carries this user's own valid marker, is a plain folder
+// rather than a link, and its launcher AND its daemon are both gone.
+// A folder with no marker - someone else's tgp-* guess, a sandbox whose
+// teardown was itself interrupted - is only named, never removed,
+// because nothing inside a marker-less folder is provably ours.
+func sweepDead(log func(string, ...any), mine string) {
 	dirs, _ := filepath.Glob(filepath.Join("/tmp", sandboxPrefix+"*"))
 	for _, dir := range dirs {
+		info, err := os.Lstat(dir)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() ||
+			info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
+			continue
+		}
+		if mine != "" {
+			if same, err := os.Lstat(mine); err == nil && os.SameFile(info, same) {
+				continue // the folder this very up just created
+			}
+		}
 		m, err := readMarker(dir)
 		if err != nil {
-			// A marker-less folder is a sandbox whose bring-up died
-			// before the marker was written, or whose teardown was
-			// itself killed. It belongs to no running preview, so an
-			// old one goes; a fresh one might still be mid-setup.
-			if info, err := os.Stat(dir); err == nil && time.Since(info.ModTime()) > time.Hour {
-				logf(log, "sweeping marker-less sandbox %s", dir)
-				_ = os.RemoveAll(dir)
-			}
+			logf(log, "leaving marker-less folder %s: %v", dir, err)
 			continue
 		}
-		if launcherLives(m) && socketAnswers(m.Socket) {
+		if launcherLives(m) || daemonAt(m, currentDaemonPid(m)) {
 			continue
 		}
-		logf(log, "sweeping dead preview %s", dir)
-		if err := Down(context.Background(), dir); err != nil {
-			logf(log, "sweep %s: %v", dir, err)
+		logf(log, "sweeping dead preview %s", m.Root)
+		if err := Down(context.Background(), m.Root); err != nil {
+			logf(log, "sweep %s: %v", m.Root, err)
 		}
 	}
 }

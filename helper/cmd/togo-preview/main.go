@@ -90,13 +90,24 @@ func up(args []string) error {
 		}
 		os.Exit(0)
 	}()
+	// Someone else running `down` from another shell stops the daemon
+	// under us; watch for it so this launcher exits instead of blocking
+	// on a signal nobody will send.
+	go func() {
+		if err := p.WatchDaemon(ctx); err != nil && ctx.Err() == nil {
+			fmt.Fprintln(os.Stderr, "togo-preview:", err)
+			os.Exit(0)
+		}
+	}()
 	out, err := json.Marshal(p.Contract())
 	if err != nil {
+		_ = preview.Down(context.WithoutCancel(ctx), rootName)
 		return err
 	}
 	fmt.Println(string(out))
 	if *readyFile != "" {
 		if err := os.WriteFile(*readyFile, out, 0o600); err != nil {
+			_ = preview.Down(context.WithoutCancel(ctx), rootName)
 			return err
 		}
 	}

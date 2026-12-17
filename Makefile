@@ -19,11 +19,12 @@ lint:
 	cd helper && go vet ./...
 
 # The end-to-end suite (the engine driven through recorded and generated
-# agent sessions) runs in e2e-test, its own CI job.
-E2E_PKGS := ./internal/harness/e2e/... ./internal/harness/enginetest/... ./cmd/togo-tape/...
+# agent sessions, and the preview launcher over real tmux) runs in
+# e2e-test, its own CI job.
+E2E_PKGS := ./internal/harness/e2e/... ./internal/harness/enginetest/... ./cmd/togo-tape/... ./internal/preview/...
 
 test:
-	cd helper && go test -race $$(go list ./... | grep -v -e /internal/harness/e2e/ -e /internal/harness/enginetest -e /cmd/togo-tape)
+	cd helper && go test -race $$(go list ./... | grep -v -e /internal/harness/e2e/ -e /internal/harness/enginetest -e /cmd/togo-tape -e /internal/preview)
 
 # The suite's packages, two at a time. The race detector runs on the rig
 # (enginetest) alone: across the scenarios it multiplies their time

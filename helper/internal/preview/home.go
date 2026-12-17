@@ -78,7 +78,19 @@ type Preview struct {
 	marker   string // where the contract file lives
 	conn     *client
 	jobs     []Job
+	created  []string  // session ids the daemon made for the jobs
+	started  time.Time // when Up began, before any slow step
 	log      func(string, ...any)
+}
+
+// stageBin copies a binary into the sandbox under a fixed name; the
+// daemon's pane PATH then resolves agent names to the staged stand-ins.
+func stageBin(from, to string) error {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, 0o755)
 }
 
 // Contract is what a client needs to reach the preview, and what up
@@ -108,6 +120,15 @@ type markerFile struct {
 	Root     string
 	Socket   string
 	Started  time.Time
+}
+
+// homeDir is the HOME folder the marker recorded.
+func (m *markerFile) homeDir() string { return m.Home }
+
+// underRoot reports whether p sits inside the sandbox folder, which is
+// everything the preview may lawfully touch.
+func (m *markerFile) underRoot(p string) bool {
+	return p == m.Root || strings.HasPrefix(p, m.Root+string(os.PathSeparator))
 }
 
 // labelFor keeps the tmux label as short as the sandbox folder itself,
@@ -152,8 +173,8 @@ const maxSocketPath = 103
 // remembers.
 func (p *Preview) writeMarker() error {
 	m := markerFile{Version: 1, PID: p.pid, Launcher: os.Getpid(),
-		Label: p.label, Home: p.home,
-		TogoHome: p.togoHome, Root: p.root, Socket: p.socket, Started: time.Now()}
+		Label: labelFor(filepath.Base(p.root)), Home: p.home,
+		TogoHome: p.togoHome, Root: p.root, Socket: p.socket, Started: p.started}
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -185,6 +206,14 @@ func readMarker(root string) (*markerFile, error) {
 		return nil, fmt.Errorf("%s: unreadable or foreign marker", root)
 	}
 	m.Root = filepath.Clean(m.Root)
+	// Everything a stop may touch must live inside the sandbox the
+	// marker sits in, and the label must be the one this folder names:
+	// a marker that points its daemon home or tmux label at someone
+	// else's folders is refused, not obeyed.
+	if m.Label != labelFor(filepath.Base(m.Root)) ||
+		!m.underRoot(m.Home) || !m.underRoot(m.TogoHome) || !m.underRoot(m.Socket) {
+		return nil, fmt.Errorf("%s: marker points outside its sandbox", m.Root)
+	}
 	return &m, nil
 }
 

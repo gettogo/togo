@@ -13,6 +13,10 @@ import (
 // the poller when the engine has caught up with the seeding.
 func (p *Preview) conversationsSeen() (int, error) {
 	seen := map[string]bool{}
+	mine := map[string]bool{}
+	for _, id := range p.created {
+		mine[id] = true
+	}
 	page := ""
 	for {
 		var out struct {
@@ -32,7 +36,7 @@ func (p *Preview) conversationsSeen() (int, error) {
 				Kind      string `json:"kind"`
 				SessionID string `json:"sessionId"`
 			}
-			if json.Unmarshal(raw, &rec) == nil && rec.SessionID != "" {
+			if json.Unmarshal(raw, &rec) == nil && mine[rec.SessionID] {
 				seen[rec.SessionID] = true
 			}
 		}

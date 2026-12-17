@@ -222,7 +222,11 @@ func (p *Pi) Turn(g *Gen, t Turn) error {
 		a["message"].(map[string]any)["errorMessage"] = "401 Incorrect API key provided"
 		err = p.entry(g, a)
 	default:
-		blocks := textBlock(g.Text(max(t.Say, 1)))
+		text := g.Text(max(t.Say, 1))
+		if t.Reply != "" {
+			text = t.Reply
+		}
+		blocks := textBlock(text)
 		if x.Think {
 			blocks = append([]any{map[string]any{"type": "thinking", "thinking": g.Text(20)}}, blocks...)
 		}
