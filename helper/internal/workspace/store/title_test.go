@@ -121,10 +121,10 @@ func TestMergeKeepsTheHigherTitle(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := openTest(t)
-			record(t, s, Reading{ConversationID: "old", Conversation: &ConversationUpdate{
+			recordOK(t, s, Reading{ConversationID: "old", Conversation: &ConversationUpdate{
 				ProjectID: "p", Title: c.old, TitleFrom: c.oldFrom, Agent: "codex", Route: "terminal", Generation: "g0",
 				Availability: "ended", Native: "thread-1"}})
-			record(t, s, Reading{ConversationID: "live", Conversation: &ConversationUpdate{
+			recordOK(t, s, Reading{ConversationID: "live", Conversation: &ConversationUpdate{
 				ProjectID: "p", Title: c.live, TitleFrom: c.liveFrom, Agent: "codex", Route: "terminal", Generation: "g1",
 				Availability: "online", Native: "thread-1"}})
 			var superseded string
