@@ -40,6 +40,13 @@ import UIKit
             try await until("The latest reply must be visible at the foot before restarting the helper") {
                 atBottom(before) && readerOffset(lastReply, in: before) != nil
             }
+        } else {
+            // Materializing the tail can leave the viewport below its last text.
+            // Establish a reader in history before measuring the effect of a restart.
+            store.chatScroll.go(.row("reply-4-14"), reduce: true)
+            try await until("A reply in history must be visible before restarting the helper") {
+                readerOffset("Response 4.14, paragraph 0.", in: before) != nil && !store.chatScroll.followsEnd
+            }
         }
         host.view.layoutIfNeeded()
         let viewport = visible(before)
