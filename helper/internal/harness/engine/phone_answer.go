@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -116,22 +117,28 @@ func (e *Engine) settle(p *phoneAnswer) {
 }
 
 // verdict is who answered: the phone when its answer went out and the
-// record shows what it sent, or, when the record cannot be compared, when
-// its answer was confirmed.
+// record shows what it sent, or, when the record says nothing of the
+// choice, when its answer was confirmed. An answer still under way (its
+// question reset before it returned) counts only if the record shows it.
 func (p *phoneAnswer) verdict() string {
-	if !p.delivered {
-		return wire.ResolutionDesk
-	}
 	same, known := sameAnswer(*p.record, p.sent)
-	if same || !known && !p.doubt {
+	switch {
+	case known:
+		if same && (p.going || p.delivered) {
+			return wire.ResolutionPhone
+		}
+	case p.delivered && !p.doubt && !p.going:
 		return wire.ResolutionPhone
 	}
 	return wire.ResolutionDesk
 }
 
 // sameAnswer compares the values sent with the record, question by
-// question, as option ids: known is false when the record cannot say
-// (it lost the words, or lacks a question the phone answered).
+// question: known is false when the record says nothing of any choice the
+// phone sent. A question it lists with no value says nothing: Codex
+// records every question so, and the others do when the agent's reply
+// could not be read (dismissed, failed, dropped), which the body does not
+// tell apart from a choice left empty on purpose.
 func sameAnswer(q harness.QuestionBody, sent map[string][]string) (same, known bool) {
 	if q.JoinedAnswer || len(q.AnsweredInWords) > 0 {
 		return false, false
@@ -139,14 +146,11 @@ func sameAnswer(q harness.QuestionBody, sent map[string][]string) (same, known b
 	compared := false
 	for _, qu := range q.Questions {
 		want := nonEmpty(sent[qu.ID])
-		if len(want) == 0 {
+		got := nonEmpty(q.Answered[qu.ID])
+		if len(want) == 0 || len(got) == 0 {
 			continue
 		}
-		got, ok := q.Answered[qu.ID]
-		if !ok {
-			return false, false
-		}
-		if !slices.Equal(choiceIDs(qu, want), choiceIDs(qu, got)) {
+		if !slices.Equal(answerKeys(qu, want), answerKeys(qu, got)) {
 			return false, true
 		}
 		compared = true
@@ -154,13 +158,18 @@ func sameAnswer(q harness.QuestionBody, sent map[string][]string) (same, known b
 	return compared, compared
 }
 
-// choiceIDs is values as option ids where they name one by id or label,
-// the rest as typed words, in a fixed order.
-func choiceIDs(qu harness.Question, values []string) []string {
+// answerKeys is values as they compare: option ids where they name one by
+// id or label, a number field's values as numbers, the rest as words
+// without surrounding space, in a fixed order.
+func answerKeys(qu harness.Question, values []string) []string {
+	number := strings.HasSuffix(qu.ID, "#") // as the form template marks one
 	out := make([]string, 0, len(values))
 	for _, v := range values {
 		v = strings.TrimSpace(v)
 		id := "\x00" + v
+		if f, err := strconv.ParseFloat(v, 64); number && err == nil {
+			id = "\x00" + strconv.FormatFloat(f, 'g', -1, 64)
+		}
 		for _, o := range qu.Options {
 			if v == o.ID || v == o.Label {
 				id = o.ID
@@ -193,4 +202,24 @@ func (e *Engine) closeAs(id, how string) {
 		}
 	}
 	ask.CloseDesk(id)
+}
+
+// dropPhoneLocked forgets every answer noted for the session's questions
+// (the agent exited, the chat started over) and settles the requests they
+// hold: by the record as far as it says, and as withdrawn without one. An
+// ask whose only id an answer under way held would otherwise stay pending:
+// asks outlive their agent on purpose.
+func (s *sess) dropPhoneLocked() {
+	for id, p := range s.needs.phone {
+		delete(s.needs.phone, id)
+		if p.offer == "" {
+			continue
+		}
+		how := wire.ResolutionGone
+		if p.record != nil {
+			how = p.verdict()
+		}
+		go s.e.closeAs(p.offer, how)
+	}
+	s.needs.phone = nil
 }

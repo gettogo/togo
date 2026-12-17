@@ -279,7 +279,7 @@ func (s *sess) unansweredLocked() []harness.Item {
 // exited as needing the user and takes their Needs rows away. Left open,
 // they kept the session at "needs you" and held back every later done.
 func (s *sess) forgetQuestionsLocked() {
-	s.needs.phone = nil
+	s.dropPhoneLocked()
 	if len(s.needs.open) == 0 {
 		return
 	}

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,6 +30,8 @@ func (f *sourceApprovals) end(id, how string) {
 	if _, done := f.ends[id]; !done {
 		f.ends[id] = how
 	}
+	// Closed, it is no longer pending.
+	f.pending = slices.DeleteFunc(f.pending, func(a wire.Approval) bool { return a.RequestID == id })
 }
 
 func (f *sourceApprovals) CloseDesk(id string)  { f.end(id, wire.ResolutionDesk) }
@@ -68,11 +71,18 @@ func offeredColor(t *testing.T, id, builtin string) (*Engine, *sess, *sourceAppr
 	return e, s, ap, req
 }
 
+// noEcho is a record that says the question was answered and not with
+// what, as Codex's serverRequest/resolved (codex/questions.go resolved).
+const noEcho = "\x00"
+
 // recordColor publishes the agent's record of the color question answered
-// with option c.
+// with option c, or with no echo of it.
 func recordColor(s *sess, c string) {
 	it := pickColor()
 	it.Question.Answered = map[string][]string{"color": {c}}
+	if c == noEcho {
+		it.Question.Answered = map[string][]string{"color": {}}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.publishLocked([]harness.Item{it}, nil)
@@ -112,6 +122,14 @@ func TestOfferedQuestionClosesByWhatWasAnswered(t *testing.T) {
 		{name: "nothing typed, the desk answered the same", builtin: "screen_answer", during: "c2",
 			err: &approval.AskError{Msg: "The question is not waiting at the terminal"}, want: wire.ResolutionDesk},
 		{name: "answered through the request, recorded after", builtin: "approval_answer", after: "c2", want: wire.ResolutionPhone},
+		// Codex records the question resolved with an empty list: no
+		// evidence either way, so the delivery decides.
+		{name: "codex: no echo before the confirmation", builtin: "screen_answer", during: noEcho, want: wire.ResolutionPhone},
+		{name: "codex: no echo after the confirmation", builtin: "approval_answer", after: noEcho, want: wire.ResolutionPhone},
+		{name: "codex: no echo after a doubt", builtin: "screen_answer", after: noEcho,
+			err: &approval.DoubtError{Err: &approval.AskError{Msg: "The dialog is still open; check the terminal"}}, want: wire.ResolutionDesk},
+		{name: "codex: no echo, nothing sent", builtin: "screen_answer", during: noEcho,
+			err: &approval.AskError{Msg: "The question is not waiting at the terminal"}, want: wire.ResolutionDesk},
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -152,5 +170,61 @@ func TestOfferTakenOverByTheScreenIsNotADeskAnswer(t *testing.T) {
 	waitFor(t, func() bool { return ap.ended(req) != "" })
 	if got := ap.ended(req); got != wire.ResolutionGone {
 		t.Fatalf("offer closed as %q, want %q", got, wire.ResolutionGone)
+	}
+}
+
+// An ask whose question the agent recorded answered while the phone's
+// answer was still under way is settled when the question is forgotten
+// before the answer returns (the agent exited, the chat started over):
+// never left pending. The next question's ask is not touched.
+func TestOfferHeldByAnAnswerUnderWayIsSettledOnReset(t *testing.T) {
+	t.Parallel()
+	resets := map[string]func(s *sess){
+		"the chat started over": func(s *sess) { s.startOverLocked("") },
+		"the agent exited":      func(s *sess) { s.unansweredLocked(); s.forgetQuestionsLocked() },
+	}
+	i := 0
+	for name, reset := range resets {
+		id := "s_src2" + string(rune('a'+i))
+		i++
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, s, ap, req := offeredColor(t, id, "screen_answer")
+			next := ""
+			ap.choice = func() error {
+				recordColor(s, "c2")
+				s.mu.Lock()
+				reset(s)
+				s.mu.Unlock()
+				// Before the answer returns, the old ask is settled.
+				for deadline := time.Now().Add(3 * time.Second); ap.ended(req) == ""; time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Error("the old ask is still pending after the reset")
+						return nil
+					}
+				}
+				it := pickColor()
+				it.ID = "q2"
+				s.mu.Lock()
+				s.publishLocked([]harness.Item{it}, nil)
+				s.mu.Unlock()
+				waitFor(t, func() bool {
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					next = s.needs.asked["q2"]
+					return next != ""
+				})
+				return nil
+			}
+			answerColor(t, e, id, "c2")
+			waitFor(t, func() bool { return ap.ended(req) != "" })
+			if got := ap.ended(req); got != wire.ResolutionPhone {
+				t.Fatalf("old ask closed as %q, want %q", got, wire.ResolutionPhone)
+			}
+			time.Sleep(50 * time.Millisecond)
+			if got := ap.ended(next); got != "" {
+				t.Fatalf("the next question's ask closed as %q", got)
+			}
+		})
 	}
 }
