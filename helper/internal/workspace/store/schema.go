@@ -216,12 +216,17 @@ UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', 
  WHERE kind = 'answer' AND json_type(payload, '$.text') IS NOT NULL;
 `
 
-// schemaStarts records on each conversation the start of its session
-// (session.Session.Run) it was last taken up under: a later start that
-// takes it up, after a restore, also one across a helper restart, finds
-// what it held before and fences it.
+// schemaStarts records on each run and request the session it belongs to
+// and the start of that session (session.Session.Run), when it is first
+// recorded: what has the same session and a lower start is of a process
+// that went, however often the helper restarted since. Rows from before
+// have neither and count as start 0 of the session their conversation
+// shows.
 const schemaStarts = `
-ALTER TABLE conversation ADD COLUMN start INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE run ADD COLUMN session TEXT NOT NULL DEFAULT '';
+ALTER TABLE run ADD COLUMN start INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE request ADD COLUMN session TEXT NOT NULL DEFAULT '';
+ALTER TABLE request ADD COLUMN start INTEGER NOT NULL DEFAULT 0;
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

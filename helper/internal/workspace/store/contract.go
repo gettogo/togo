@@ -38,9 +38,6 @@ type ConversationUpdate struct {
 	// same process named: its runs and requests move to Generation and go
 	// on, where any other change of generation ends them.
 	Adopts string
-	// Start is the start of its session (session.Session.Run) the
-	// conversation is taken up under. It only goes up; 0 keeps it.
-	Start int
 }
 
 // Offer is one action as a source declares it.
@@ -84,6 +81,10 @@ type RequestUpdate struct {
 	// is still the same question to the person, so it keeps its id. It
 	// must come no later than the reading that ends that run.
 	MovedFrom string
+	// Session and Start name the session and its start the ask belongs
+	// to, as RunUpdate's do; a new occurrence takes them anew.
+	Session string
+	Start   int
 }
 
 // The values sources may report for enumerated fields, as the stream

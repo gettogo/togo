@@ -342,7 +342,7 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 		if !s.removed {
 			t.remove(s, s.run)
 		}
-		s = t.revive(ctx, s)
+		s = t.revive(ctx, s, info.Run)
 	}
 	s.run = info.Run
 	s.info, s.known, s.dirty = info, true, true
@@ -409,7 +409,6 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		u.Generation = ""
 	}
 	u.Adopts = c.adopts
-	u.Start = c.start
 	if c.historyOnly {
 		// Recorded by an earlier process and not placed yet: only how far
 		// its history is read is said of it (knowRecorded).
@@ -420,6 +419,11 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		c.dirty = true
 	}
 	r, commit := c.reading(t.opt.Page, u, t.held(c))
+	run := 0
+	if s := t.sessions[c.session]; s != nil {
+		run = s.run
+	}
+	c.stamp(&r, run)
 	err := st.RecordReading(ctx, r)
 	switch {
 	case err == nil:

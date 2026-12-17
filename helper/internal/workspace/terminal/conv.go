@@ -54,10 +54,9 @@ type conv struct {
 	// the new process's, whenever they come again.
 	revived, fenceRead bool
 	fence              *fence
-	// start is the start of its session it was last taken up under, as the
-	// store recorded it once startRead (takeUp).
-	start     int
-	startRead bool
+	// taken is the session and start it was last taken up under, once
+	// what the store holds of earlier starts was read (takeUp).
+	taken owner
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 

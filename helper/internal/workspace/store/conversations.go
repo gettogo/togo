@@ -57,9 +57,9 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
 		}
 		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability, session,
-			status, offered, history, history_reason, start, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
+			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
 			u.Title, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
-			u.Start, tx.now()); err != nil {
+			tx.now()); err != nil {
 			return err
 		}
 		if _, err := tx.exec(`INSERT INTO draft(conversation, text, rev) VALUES(?, '', 1)`, id); err != nil {
@@ -97,15 +97,14 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		active_run = CASE WHEN ? <> '' AND ? <> generation THEN '' ELSE active_run END,
 		history_reason = CASE WHEN ? <> '' THEN ? ELSE history_reason END,
 		history = CASE WHEN ? <> '' THEN ? ELSE history END,
-		start = MAX(start, ?),
 		rev = rev + 1
 		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
 			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered)
-			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason) OR ? > start)`,
+			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason))`,
 		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
 		status, status, offered, offered, u.Generation, u.Generation, cleared, cleared,
-		u.History, u.HistoryReason, u.History, u.History, u.Start,
-		id, u.Title, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason, u.Start)
+		u.History, u.HistoryReason, u.History, u.History,
+		id, u.Title, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
 	if n > 0 {
 		tx.touch(kindConversation, id)
 	}
@@ -217,8 +216,9 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 	switch {
 	case err == ErrNotFound:
 		id = tx.s.opts.NewID()
-		_, err = tx.exec(`INSERT INTO run(id, conversation, native, generation, phase, reason, started_at, ended_at, rev)
-			VALUES(?,?,?,?,?,?,?,?,1)`, id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended)
+		_, err = tx.exec(`INSERT INTO run(id, conversation, native, generation, phase, reason, started_at, ended_at, session, start, rev)
+			VALUES(?,?,?,?,?,?,?,?,COALESCE(NULLIF(?, ''), (SELECT session FROM conversation WHERE id = ?), ''),?,1)`,
+			id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended, u.Session, conversation, u.Start)
 	case err == nil:
 		var was int64
 		var phase, reason string

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 )
 
 // ConversationByNative finds the conversation that carries an agent's own
@@ -113,40 +112,47 @@ func (s *Store) NativesOf(ctx context.Context, conversation string) ([]string, e
 	return out, nil
 }
 
-// FencedRequest is a request a conversation recorded: the agent's id for
-// it, the occurrence it was asked under ("" when its transport gives
-// none) and the agent's id of its run.
-type FencedRequest struct{ Native, Occurrence, Run string }
+// Fenced names a run or request of an earlier start: the agent's id for
+// it, for a request the occurrence it was asked under ("" when its
+// transport gives none) and the agent's id of its run, and the start of
+// the session it belongs to.
+type Fenced struct {
+	Native, Occurrence, Run string
+	Start                   int
+}
 
-// FenceOf lists every run and request a conversation holds, of any
-// process, with what tells a request apart when its id is used again: a
-// process started later may reuse an id its transport numbers afresh,
-// under another occurrence or on another run.
-func (s *Store) FenceOf(ctx context.Context, conversation string) (runs []string, requests []FencedRequest, err error) {
-	runRows, err := s.read.QueryContext(ctx, `SELECT native FROM run WHERE conversation = ?`, conversation)
+// FenceOf lists the runs and requests a conversation holds of session at
+// a start before start: those of processes that went, however often the
+// helper restarted since. Starts compare only within one session; a row
+// recorded before starts were has none and counts as start 0 of the
+// session its conversation shows.
+func (s *Store) FenceOf(ctx context.Context, conversation, session string, start int) (runs, requests []Fenced, err error) {
+	const owner = `CASE WHEN x.session <> '' THEN x.session ELSE (SELECT c.session FROM conversation c WHERE c.id = x.conversation) END = ? AND x.start < ?`
+	runRows, err := s.read.QueryContext(ctx, `SELECT x.native, x.start FROM run x WHERE x.conversation = ? AND `+owner,
+		conversation, session, start)
 	if err != nil {
 		return nil, nil, unavailable("recorded runs", err)
 	}
 	defer runRows.Close()
 	for runRows.Next() {
-		var n string
-		if err := runRows.Scan(&n); err != nil {
+		var f Fenced
+		if err := runRows.Scan(&f.Native, &f.Start); err != nil {
 			return nil, nil, unavailable("recorded runs", err)
 		}
-		runs = append(runs, n)
+		runs = append(runs, f)
 	}
 	if err := runRows.Err(); err != nil {
 		return nil, nil, unavailable("recorded runs", err)
 	}
-	rows, err := s.read.QueryContext(ctx, `SELECT q.native, q.occurrence, COALESCE(r.native, '') FROM request q
-		LEFT JOIN run r ON r.id = q.run WHERE q.conversation = ?`, conversation)
+	rows, err := s.read.QueryContext(ctx, `SELECT x.native, x.occurrence, COALESCE(r.native, ''), x.start FROM request x
+		LEFT JOIN run r ON r.id = x.run WHERE x.conversation = ? AND `+owner, conversation, session, start)
 	if err != nil {
 		return nil, nil, unavailable("recorded requests", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var f FencedRequest
-		if err := rows.Scan(&f.Native, &f.Occurrence, &f.Run); err != nil {
+		var f Fenced
+		if err := rows.Scan(&f.Native, &f.Occurrence, &f.Run, &f.Start); err != nil {
 			return nil, nil, unavailable("recorded requests", err)
 		}
 		requests = append(requests, f)
@@ -155,18 +161,4 @@ func (s *Store) FenceOf(ctx context.Context, conversation string) (runs []string
 		return nil, nil, unavailable("recorded requests", err)
 	}
 	return runs, requests, nil
-}
-
-// StartOf returns the start of its session a conversation was last taken
-// up under (ConversationUpdate.Start), and false for one not recorded.
-func (s *Store) StartOf(ctx context.Context, conversation string) (int, bool, error) {
-	var n int
-	err := s.read.QueryRowContext(ctx, `SELECT start FROM conversation WHERE id = ?`, conversation).Scan(&n)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, unavailable("recorded start", err)
-	}
-	return n, true, nil
 }

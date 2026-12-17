@@ -199,7 +199,7 @@ func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
 		}
 		// What either fenced stays fenced: the older one's past is not
 		// the new process's for being merged into the chat it names.
-		c.fence, c.start = c.fence.join(into.fence), max(c.start, into.start)
+		c.fence = c.fence.join(into.fence)
 		c.dirty = true
 	} else if s := t.sessions[c.session]; s != nil {
 		t.fenceMerged(ctx, s, c, id)

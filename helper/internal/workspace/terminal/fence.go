@@ -8,48 +8,124 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
-// fence is what a conversation ran and asked before its session was
-// restored (revive.go). The agents' run ids do not come again from
-// another process: Claude Code's and Pi's are record ids, Codex's turn
-// ids are UUIDs. A request id may: Codex numbers its server requests
-// afresh in each process. So a request is fenced by its id together with
-// the occurrence it was asked under, or, when its transport gives none,
-// by the run it was asked on.
+// fence is what a conversation ran and asked under earlier starts of its
+// session (revive.go), each with the start it belongs to. The agents' run
+// ids do not come again from another process: Claude Code's and Pi's are
+// record ids, Codex's turn ids are UUIDs. A request id may: Codex numbers
+// its server requests afresh in each process. So a request is fenced by
+// its id together with the occurrence it was asked under, or, when its
+// transport gives none, by the run it was asked on.
+//
+// The store records on each run and request the session and start it
+// belongs to, so what a fence holds is found again after any number of
+// helper restarts (store.FenceOf); what a replay brings is written with
+// the start it is fenced for, not the one that reads it again.
 type fence struct {
-	runs map[string]bool
-	reqs map[string]bool // native + "\x00" + occurrence
+	runs map[string]owner
+	reqs map[string]owner // native + "\x00" + occurrence
 }
 
-// with is f, made when nil, with what c holds now.
-func (f *fence) with(c *conv) *fence {
+// owner is the session and start a run or request belongs to.
+type owner struct {
+	session string
+	start   int
+}
+
+func newFence() *fence { return &fence{runs: map[string]owner{}, reqs: map[string]owner{}} }
+
+// with is f, made when nil, with what c holds now, as of start o.
+func (f *fence) with(c *conv, o owner) *fence {
 	if f == nil {
-		f = &fence{runs: map[string]bool{}, reqs: map[string]bool{}}
+		f = newFence()
 	}
 	for n := range c.runs {
-		f.runs[n] = true
+		if _, ok := f.runs[n]; !ok {
+			f.runs[n] = o
+		}
 	}
 	for _, e := range c.reqs {
-		f.addRequest(e.open.Native, e.open.Occurrence, e.open.RunNative)
+		f.addRequest(e.open.Native, e.open.Occurrence, e.open.RunNative, o)
 	}
 	return f
 }
 
-func (f *fence) addRequest(native, occurrence, run string) {
-	if occurrence != "" {
-		f.reqs[native+"\x00"+occurrence] = true
-	} else if run != "" {
-		f.runs[run] = true
+func (f *fence) addRequest(native, occurrence, run string, o owner) {
+	key, m := native+"\x00"+occurrence, f.reqs
+	if occurrence == "" {
+		if run == "" {
+			return
+		}
+		key, m = run, f.runs
+	}
+	if _, ok := m[key]; !ok {
+		m[key] = o
 	}
 }
 
-func (f *fence) hasRun(run string) bool { return f != nil && run != "" && f.runs[run] }
+func (f *fence) hasRun(run string) bool {
+	if f == nil || run == "" {
+		return false
+	}
+	_, ok := f.runs[run]
+	return ok
+}
 
 // has reports a request asked before the restore, or on a run of then.
 func (f *fence) has(u store.RequestUpdate) bool {
+	_, ok := f.ownerOf(u)
+	return ok
+}
+
+func (f *fence) ownerOf(u store.RequestUpdate) (owner, bool) {
 	if f == nil {
-		return false
+		return owner{}, false
 	}
-	return f.hasRun(u.RunNative) || u.Occurrence != "" && f.reqs[u.Native+"\x00"+u.Occurrence]
+	if u.Occurrence != "" {
+		if o, ok := f.reqs[u.Native+"\x00"+u.Occurrence]; ok {
+			return o, true
+		}
+	}
+	if u.RunNative == "" {
+		return owner{}, false
+	}
+	o, ok := f.runs[u.RunNative]
+	return o, ok
+}
+
+// join is f, made when nil, with what g fences too.
+func (f *fence) join(g *fence) *fence {
+	if g == nil {
+		return f
+	}
+	if f == nil {
+		f = newFence()
+	}
+	maps.Copy(f.runs, g.runs)
+	maps.Copy(f.reqs, g.reqs)
+	return f
+}
+
+// stamp names in r the session and start each run and request belongs
+// to: a fenced one keeps its earlier start, anything else is of the start
+// its session runs now. The store keeps what it first recorded.
+func (c *conv) stamp(r *store.Reading, run int) {
+	now := owner{c.session, run}
+	for i := range r.Runs {
+		o := now
+		if c.fence != nil {
+			if was, ok := c.fence.runs[r.Runs[i].Native]; ok {
+				o = was
+			}
+		}
+		r.Runs[i].Session, r.Runs[i].Start = o.session, o.start
+	}
+	for i := range r.Requests {
+		o, ok := c.fence.ownerOf(r.Requests[i])
+		if !ok {
+			o = now
+		}
+		r.Requests[i].Session, r.Requests[i].Start = o.session, o.start
+	}
 }
 
 // fencedNative reports a run of c, or a request c holds, from before.
@@ -61,30 +137,47 @@ func (c *conv) fencedNative(native string) bool {
 	return e != nil && c.fence.has(e.open)
 }
 
-// readFence adds what the store holds of the conversation to its fence.
-// One that cannot be read is read again at the next step; meanwhile the
-// conversation stays held. Worker only.
+// fenceStore is a store that says what a conversation holds of earlier
+// starts of a session.
+type fenceStore interface {
+	FenceOf(ctx context.Context, conversation, session string, start int) (runs, requests []store.Fenced, err error)
+}
+
+// readStored adds to f what the store holds of conversation from starts
+// of session before start. It reports how much that was.
+func (f *fence) readStored(ctx context.Context, st fenceStore, conversation, session string, start int) (int, error) {
+	runs, reqs, err := st.FenceOf(ctx, conversation, session, start)
+	if err != nil {
+		return 0, err
+	}
+	for _, r := range runs {
+		if _, ok := f.runs[r.Native]; !ok {
+			f.runs[r.Native] = owner{session, r.Start}
+		}
+	}
+	for _, q := range reqs {
+		f.addRequest(q.Native, q.Occurrence, q.Run, owner{session, q.Start})
+	}
+	return len(runs) + len(reqs), nil
+}
+
+// readFence adds what the store holds of the conversation from earlier
+// starts of its session to its fence. One that cannot be read is read
+// again at the next step; meanwhile the conversation stays held. Worker
+// only.
 func (t *Terminal) readFence(ctx context.Context, c *conv) {
 	if c.fenceRead || c.fence == nil {
 		return
 	}
-	rd, ok := t.store().(interface {
-		FenceOf(ctx context.Context, conversation string) ([]string, []store.FencedRequest, error)
-	})
-	if !ok {
+	rd, ok := t.store().(fenceStore)
+	s := t.sessions[c.session]
+	if !ok || s == nil {
 		c.fenceRead = true
 		return
 	}
-	runs, reqs, err := rd.FenceOf(ctx, c.id)
-	if err != nil {
+	if _, err := c.fence.readStored(ctx, rd, c.id, s.id, s.run); err != nil {
 		t.soon(t.opt.Retry)
 		return
-	}
-	for _, n := range runs {
-		c.fence.runs[n] = true
-	}
-	for _, r := range reqs {
-		c.fence.addRequest(r.Native, r.Occurrence, r.Run)
 	}
 	c.fenceRead = true
 }
@@ -121,99 +214,60 @@ func (c *conv) fenceRequest(r request) request {
 	return r
 }
 
-// fenceConv fences what c ran and asked so far, here and in the store:
-// its session was started again, and what comes of before is the earlier
-// process's. c is held until a look names the new process. Worker only.
-func (t *Terminal) fenceConv(ctx context.Context, c *conv) {
-	c.fence = c.fence.with(c)
+// fenceConv fences what c ran and asked so far, as of start was, here and
+// in the store: its session was started again, and what comes of before
+// is the earlier process's. c is held until a look names the new process.
+// Worker only.
+func (t *Terminal) fenceConv(ctx context.Context, c *conv, was owner) {
+	c.fence = c.fence.with(c, was)
 	c.fenceRead = false
 	t.readFence(ctx, c)
 	c.inc, c.revived, c.readBack, c.historyOnly = Incarnation{}, true, false, false
 	c.pid, c.pidMoved, c.shownAt = 0, false, time.Time{}
 }
 
-// takeUp is c shown for session s: when the store recorded it under an
-// earlier start of the session than s runs, after a helper restart or
-// under another name, what it held then is fenced as a restore seen here
-// fences it. The start is recorded with the conversation. A store that
-// cannot say is asked again at the next step; meanwhile nothing is fenced
-// and nothing recorded. Worker only.
+// takeUp is c shown for session s: what the store holds of it from an
+// earlier start of s, after a helper restart or under another name, is
+// fenced as a restore seen here fences it. It is asked once for each
+// start; a store that cannot say is asked again at the next step, and
+// meanwhile nothing is fenced. Worker only.
 func (t *Terminal) takeUp(ctx context.Context, s *sessionState, c *conv) {
-	if s.run <= c.start {
+	if c.taken == (owner{s.id, s.run}) {
 		return
 	}
-	if !c.startRead {
-		rd, ok := t.store().(interface {
-			StartOf(ctx context.Context, conversation string) (int, bool, error)
-		})
-		if !ok {
-			return
-		}
-		n, recorded, err := rd.StartOf(ctx, c.id)
-		if err != nil {
-			t.soon(t.opt.Retry)
-			return
-		}
-		c.start, c.startRead = n, true
-		if !recorded || s.run <= n {
-			c.start = max(n, s.run)
-			return
-		}
+	rd, ok := t.store().(fenceStore)
+	if !ok {
+		return
+	}
+	f := newFence()
+	n, err := f.readStored(ctx, rd, c.id, s.id, s.run)
+	if err != nil {
+		t.soon(t.opt.Retry)
+		return
+	}
+	c.taken = owner{s.id, s.run}
+	if n == 0 {
+		return
 	}
 	if !c.revived {
-		t.fenceConv(ctx, c)
+		t.fenceConv(ctx, c, owner{s.id, s.run - 1})
 	}
-	c.start, c.dirty = s.run, true
-}
-
-// join is f, made when nil, with what g fences too.
-func (f *fence) join(g *fence) *fence {
-	if g == nil {
-		return f
-	}
-	if f == nil {
-		f = &fence{runs: map[string]bool{}, reqs: map[string]bool{}}
-	}
-	maps.Copy(f.runs, g.runs)
-	maps.Copy(f.reqs, g.reqs)
-	return f
+	c.fence = c.fence.join(f)
 }
 
 // fenceMerged follows the store's merge of c into the recorded
 // conversation into, which the worker does not hold (after a helper
-// restart): when into was recorded under an earlier start than s runs,
-// what it ran and asked is fenced; what c brought is its own. A store
+// restart): what into holds of earlier starts of s is fenced. A store
 // that cannot say leaves it unfenced and says so in the log. Worker only.
 func (t *Terminal) fenceMerged(ctx context.Context, s *sessionState, c *conv, into string) {
-	rd, ok := t.store().(interface {
-		StartOf(ctx context.Context, conversation string) (int, bool, error)
-		FenceOf(ctx context.Context, conversation string) ([]string, []store.FencedRequest, error)
-	})
+	rd, ok := t.store().(fenceStore)
 	if !ok {
 		return
 	}
-	n, recorded, err := rd.StartOf(ctx, into)
-	if err == nil && (!recorded || n >= s.run) {
-		return
-	}
-	var runs []string
-	var reqs []store.FencedRequest
-	if err == nil {
-		runs, reqs, err = rd.FenceOf(ctx, into)
-	}
-	if err != nil {
+	f := newFence()
+	if _, err := f.readStored(ctx, rd, into, s.id, s.run); err != nil {
 		t.opt.Logf("workspace: %s merged into %s; its earlier start could not be fenced: %v", c.id, into, err)
 		return
 	}
-	c.fence = c.fence.join(&fence{runs: map[string]bool{}, reqs: map[string]bool{}})
-	for _, r := range runs {
-		if c.runs[r] == nil {
-			c.fence.runs[r] = true
-		}
-	}
-	for _, q := range reqs {
-		if e := c.reqs[q.Native]; (e == nil || e.open.Occurrence != q.Occurrence) && c.runs[q.Run] == nil {
-			c.fence.addRequest(q.Native, q.Occurrence, q.Run)
-		}
-	}
+	c.fence = c.fence.join(f)
 }

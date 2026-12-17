@@ -46,18 +46,20 @@ func (t *Terminal) taken(info session.Session) bool {
 // request it had before, here or in the store, is fenced for good (fence.go):
 // the new process's feed reads them again as it reads its past, at any
 // time, and they are never taken for its own. A fresh chat is a conversation of
-// its own, also one the agent has not named yet. Worker only.
-func (t *Terminal) revive(ctx context.Context, old *sessionState) *sessionState {
+// its own, also one the agent has not named yet. run is the start taken
+// up. Worker only.
+func (t *Terminal) revive(ctx context.Context, old *sessionState, run int) *sessionState {
 	// What the record had online was taken in when it was first seen; the
 	// removal settled it.
-	s := &sessionState{id: old.id, names: map[string]string{}, listed: true, recordKnown: true, left: true}
+	s := &sessionState{id: old.id, run: run, names: map[string]string{}, listed: true, recordKnown: true, left: true}
 	t.sessions[s.id] = s
 	for _, c := range t.convs {
 		if c.session != s.id {
 			continue
 		}
 		s.namedFirst = true
-		t.fenceConv(ctx, c)
+		t.fenceConv(ctx, c, owner{old.id, old.run})
+		c.taken = owner{s.id, run} // what the store holds of before is read with the fence
 	}
 	return s
 }
