@@ -1,0 +1,173 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Conversation } from "./Conversation";
+import { Dock } from "./Dock";
+import { FacingPage, type Facing } from "./Facing";
+import { Icon } from "./Icon";
+import { Index } from "./Index";
+import type { ConversationHead, Draft, DraftConflict, JobRow, Layout, LineItem, Machine, ProjectGroup, Question, RunSummary, Selection } from "./props";
+import { Banner, Blank } from "./Status";
+import { useAnnouncer, useMedia, useTextSize, useWindowKeys } from "./windowHooks";
+
+export interface OpenConversation {
+  readonly head: ConversationHead;
+  readonly items: readonly LineItem[];
+  readonly questions: ReadonlyMap<string, Question>;
+  readonly running: boolean;
+  readonly lastRun: RunSummary | null;
+}
+
+export interface WindowProps {
+  readonly groups: readonly ProjectGroup[];
+  readonly machine: Machine;
+  readonly openId: string | null;
+  readonly conversation: OpenConversation | null;
+  readonly draft: Draft | null;
+  readonly conflict: DraftConflict | null;
+  readonly onOpen: (id: string) => void;
+  readonly onOlder: (conversationId: string) => void;
+  readonly onDraft: (conversationId: string, text: string) => void;
+  readonly onResolve: (conversationId: string, keep: "mine" | "theirs") => void;
+  /** Start in Focus instead of Split; the window remembers the switch after that. */
+  readonly initialLayout?: Layout;
+}
+
+const openQuestion = (c: OpenConversation): Question | null => {
+  for (const q of c.questions.values()) if (q.state === "open" || q.state === "claimed") return q;
+  return null;
+};
+
+export function Window(p: WindowProps) {
+  const [layout, setLayout] = useState<Layout>(p.initialLayout ?? "split");
+  const [find, setFind] = useState("");
+  // What each conversation's facing page shows, chosen by the reader.
+  const [picked, setPicked] = useState<ReadonlyMap<string, Selection | null>>(new Map());
+  const [over, setOver] = useState(false);
+  const narrow = useMedia("(max-width: 1020px)");
+  const { announce, region } = useAnnouncer();
+  useTextSize();
+
+  const facingRef = useRef<HTMLElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const c = p.conversation;
+  const id = c?.head.id ?? null;
+  const facingShown = layout === "split" && !!c;
+  const q = c ? openQuestion(c) : null;
+
+  // A reader's own choice wins; otherwise an open question is what the facing page is for.
+  const selection: Selection | null = id && picked.has(id) ? (picked.get(id) ?? null) : q ? { kind: "question", id: q.id } : null;
+  const page = useMemo<Facing>(() => resolve(c, selection), [c, selection]);
+
+  const select = useCallback(
+    (s: Selection) => {
+      if (!id) return;
+      returnTo.current = document.activeElement as HTMLElement | null;
+      setPicked((m) => new Map(m).set(id, s));
+      if (narrow) setOver(true);
+    },
+    [id, narrow],
+  );
+
+  const closeFacing = useCallback(() => {
+    if (narrow) {
+      setOver(false);
+      // Back to the same stop on the line, which never moved underneath.
+      requestAnimationFrame(() => returnTo.current?.focus());
+      return;
+    }
+    if (id) setPicked((m) => new Map(m).set(id, null));
+  }, [id, narrow]);
+
+  useEffect(() => setOver(false), [id, narrow]);
+  useEffect(() => {
+    if (over) facingRef.current?.focus();
+  }, [over]);
+
+  // Announce new questions without moving focus or selection.
+  const needs = useMemo(() => p.groups.flatMap((g) => g.rows.filter((r): r is JobRow => !r.unreadable && r.attention === "needs")), [p.groups]);
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const now = new Set(needs.map((r) => r.id));
+    if (known.current) for (const r of needs) if (!known.current.has(r.id)) announce(`${r.title} needs you.`);
+    known.current = now;
+  }, [needs, announce]);
+
+  useWindowKeys({
+    toggleLayout: () => setLayout((l) => (l === "split" ? "focus" : "split")),
+    find: () => {
+      setLayout("split");
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".idx .find")?.focus());
+    },
+    escape: () => (over ? (closeFacing(), true) : false),
+  });
+
+  const jobs = p.groups.reduce((n, g) => n + g.rows.length, 0);
+  const tools = (
+    <div className="seg" role="group" aria-label="Layout">
+      <button aria-pressed={layout === "split"} onClick={() => setLayout("split")} title="Split (⌘\\)">
+        <Icon name="split" /><span>Split</span>
+      </button>
+      <button aria-pressed={layout === "focus"} onClick={() => setLayout("focus")} title="Focus (⌘\\)">
+        <Icon name="focus" /><span>Focus</span>
+      </button>
+    </div>
+  );
+
+  return (
+    <div className={`win ${layout}${narrow ? " narrow" : ""}${facingShown ? " spread" : ""}`}>
+      {layout === "split" && (
+        <Index groups={p.groups} machine={p.machine} openId={p.openId} find={find} onFind={setFind} onOpen={p.onOpen} />
+      )}
+      {c && p.draft ? (
+        <Conversation
+          head={c.head}
+          items={c.items}
+          questions={c.questions}
+          selection={facingShown ? selection : null}
+          facing={facingShown}
+          running={c.running}
+          onSelect={select}
+          onOlder={() => p.onOlder(c.head.id)}
+          tools={tools}
+          banner={<Banner machine={p.machine} />}
+          dock={
+            <Dock
+              agent={c.head.agent}
+              draft={p.draft}
+              conflict={p.conflict}
+              question={q}
+              onChange={(t) => p.onDraft(c.head.id, t)}
+              onResolve={(k) => p.onResolve(c.head.id, k)}
+              onShowQuestion={(qid) => {
+                select({ kind: "question", id: qid });
+                document.querySelector<HTMLElement>(`[data-anchor] .qline.open, [data-anchor] .stop.open`)?.scrollIntoView({ block: "center" });
+              }}
+            />
+          }
+        />
+      ) : (
+        <main className="apage" aria-label="Start">
+          <header className="ahd" data-tauri-drag-region>{tools}</header>
+          <Banner machine={p.machine} />
+          <Blank machine={p.machine} jobs={jobs} waiting={needs.length} />
+        </main>
+      )}
+      {facingShown && (!narrow || over) && <FacingPage ref={facingRef} page={page} over={narrow} onClose={closeFacing} />}
+      {region}
+    </div>
+  );
+}
+
+function resolve(c: OpenConversation | null, s: Selection | null): Facing {
+  const none: Facing = { kind: "none", run: c?.lastRun ?? null };
+  if (!c || !s) return none;
+  if (s.kind === "question") {
+    const q = c.questions.get(s.id);
+    return q ? { kind: "question", question: q } : none;
+  }
+  if (s.kind === "work") {
+    const w = c.items.find((i) => i.kind === "work" && i.work.id === s.id);
+    return w && w.kind === "work" ? { kind: "work", work: w.work } : none;
+  }
+  const r = c.items.find((i) => i.kind === "result" && i.run.id === s.id);
+  return r && r.kind === "result" ? { kind: "run", run: r.run } : none;
+}

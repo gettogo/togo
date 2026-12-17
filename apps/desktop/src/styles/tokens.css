@@ -1,0 +1,318 @@
+/* Page: white paper, ink and one highlighter. The highlighter only ever means
+   "this needs you", and it always comes with a ring and words. */
+
+:root {
+  color-scheme: light dark;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Cantarell, Ubuntu, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace;
+
+  --bg: #fff;
+  --side-bg: #f0f2f1;
+  --two: #f5f7f6;
+  --ink: #151817;
+  --ink2: #5a615e;
+  --line: #dfe3e1;
+  --line2: #b9c0bd;
+  --btn: #eaedeb;
+  --btn-h: #dfe3e1;
+  --sel: #dfe3e1;
+  --go: #151817;
+  --go-ink: #fff;
+  --need: #ffdf3d;
+  --need-ink: #151817;
+  /* The ring's outer edge, so yellow still reads on white paper. */
+  --need-edge: #8f7300;
+  --glass: rgb(250 251 250 / 0.78);
+  --rim: rgb(0 0 0 / 0.1);
+  --rim2: rgb(255 255 255 / 0.9);
+  --codebg: #f3f5f4;
+  --add: #146c3a;
+  --del: #b3261e;
+  --warn-bg: #fff6d6;
+  --warn-ink: #5c4800;
+  --ok: #1f8a4c;
+  --focus: #151817;
+  --select: color-mix(in srgb, var(--need) 55%, transparent);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Type steps in rem, so larger text grows the whole window together. */
+  --t-xs: 0.75rem;
+  --t-s: 0.8125rem;
+  --t-m: 0.875rem;
+  --t-body: 1.0625rem;
+  --t-h3: 1.25rem;
+  --t-h2: 1.3125rem;
+  --t-h1: 1.875rem;
+
+  --index-w: 14.75rem;
+  --sheet-pad: 3rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1e1e;
+    --side-bg: #121414;
+    --two: #232625;
+    --ink: #eff2f0;
+    --ink2: #a5aca9;
+    --line: #343837;
+    --line2: #59605d;
+    --btn: #313534;
+    --btn-h: #3b403f;
+    --sel: #2c302f;
+    --go: #eff2f0;
+    --go-ink: #151817;
+    --need: #f7d83f;
+    --need-ink: #191700;
+    --need-edge: #f7d83f;
+    --glass: rgb(44 48 47 / 0.8);
+    --rim: rgb(255 255 255 / 0.16);
+    --rim2: rgb(255 255 255 / 0.12);
+    --codebg: #262928;
+    --add: #79d69b;
+    --del: #ff9d94;
+    --warn-bg: #3a3315;
+    --warn-ink: #f4e6a6;
+    --ok: #79d69b;
+    --focus: #eff2f0;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--t-m) / 1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+pre,
+ol,
+ul {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  cursor: default;
+}
+
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: var(--select);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::placeholder {
+  color: var(--ink2);
+  opacity: 1;
+}
+
+.mono,
+code,
+pre {
+  font-family: var(--mono);
+}
+
+.tok {
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  color: var(--ink2);
+}
+
+.sp {
+  flex: 1;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ic {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mark {
+  width: 2.5rem;
+  height: 1.125rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mark circle {
+  fill: var(--need);
+  stroke: none;
+}
+
+.mark.calm circle {
+  fill: currentColor;
+}
+
+.mark .dots {
+  stroke-width: 2.8;
+  opacity: 0.6;
+}
+
+/* The highlighter. Wraps across lines like a real one. */
+.hl {
+  color: var(--need-ink);
+  background: var(--need);
+  padding: 0.06em 0.22em 0.1em;
+  margin: 0 -0.12em;
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* The ring: the shape half of "needs you". */
+.ring {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--need);
+  box-shadow: 0 0 0 1px var(--need-edge), inset 0 0 0 1px var(--need-edge);
+}
+
+.cnt {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cnt b {
+  font-weight: 600;
+}
+
+.add {
+  color: var(--add);
+}
+
+.del {
+  color: var(--del);
+}
+
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(1.7);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow: inset 0 0 0 0.5px var(--rim), inset 0 1px 0 var(--rim2), 0 6px 22px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 2.125rem;
+  padding: 0 0.95rem;
+  border-radius: 99px;
+  font-weight: 600;
+  background: var(--btn);
+  color: var(--ink);
+  white-space: nowrap;
+  transition: transform 140ms var(--ease-out), background-color 140ms ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    background: var(--btn-h);
+  }
+}
+
+.btn:disabled {
+  color: var(--ink2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+/* Scrollbars belong to the page too: thin, quiet and the colour of the ink. */
+.scroll,
+.ilist,
+.two,
+.cmd,
+.out {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink2) 45%, transparent) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, background-color, color !important;
+  }
+}
