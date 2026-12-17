@@ -218,7 +218,18 @@ type QuestionBody struct {
 	// option. Never sent.
 	Approve string `json:"-"`
 	Deny    string `json:"-"`
+	// Decided is what the agent's record says became of an answered
+	// permission, DecidedAllowed or DecidedDenied, set by an adapter whose
+	// record says it: a rejection may carry any text as its answer, even
+	// one that reads like an option. Empty when it does not say. Never sent.
+	Decided string `json:"-"`
 }
+
+// What became of a permission (QuestionBody.Decided).
+const (
+	DecidedAllowed = "allowed"
+	DecidedDenied  = "denied"
+)
 
 // MarshalJSON writes an absent question list as [], never null: the app
 // reads the list as required and drops an item that has null there.

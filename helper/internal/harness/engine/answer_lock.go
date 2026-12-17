@@ -203,7 +203,7 @@ func printOf(it harness.Item) string {
 	fmt.Fprintf(&b, "%s|%s|%s|", it.Kind, it.ID, it.At.UTC().Format(time.RFC3339Nano))
 	if q := it.Question; q != nil {
 		c := *q
-		c.Answered = nil
+		c.Answered, c.Decided = nil, ""
 		printValue(&b, reflect.ValueOf(c))
 	} else {
 		printValue(&b, reflect.ValueOf(it.Approval))

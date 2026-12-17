@@ -81,6 +81,15 @@ func TestRecordedPrompts(t *testing.T) {
 		t.Fatalf("session %v", got)
 	}
 
+	// What was decided is the record's word, not read from the answer.
+	for id, want := range map[string]string{"approval_283e3abf-762f-4224-b348-52c9a1fb2cc8": harness.DecidedDenied,
+		"approval_fa26bdcd-2c0e-4041-a1a3-3fdf57bfe72d": harness.DecidedAllowed, "approval_01195676-50f4-4519-9d9c-b32b26e2f1a7": harness.DecidedDenied,
+		"approval_e0a63bce-e5bd-4876-925c-3c2ffc1b1bd9": harness.DecidedDenied, "question_93352955-5739-4d19-954c-7e8509551b64": ""} {
+		if got := out.items[id].Question.Decided; got != want {
+			t.Errorf("%s decided %q, want %q", id, got, want)
+		}
+	}
+
 	// The plan review: the plan as an assistant item, then the question.
 	plan := out.items["QhzMxTPw4OKJ1s5afsK9XZkBwcaEMQQX-plan"]
 	if plan.Kind != harness.KindAssistant || !strings.Contains(plan.Assistant.Text, "Buy eggs") {

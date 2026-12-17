@@ -235,9 +235,10 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 }
 
 // answeredWith reads the decision and the choice from a question item's
-// record of its answer. A permission the adapter answers through its own
-// API names its deny option, so its answer is allowed or denied; any other
-// question was answered. A typed reply is the text choice. Nothing is
+// record of its answer. A permission was allowed or denied where the
+// agent's record says so (Decided) or the answer is the very option named
+// to allow or deny it; any other question, and any other choice, was
+// answered. A typed reply is the text choice. Nothing is
 // guessed: several questions or values, or one the request does not offer,
 // name no choice, and without a choice there is no decision either.
 func answeredWith(q *harness.QuestionBody, choices []workspace.Choice) (decision, choice string) {
@@ -257,13 +258,21 @@ func answeredWith(q *harness.QuestionBody, choices []workspace.Choice) (decision
 		choice = textChoice
 	}
 	switch {
+	case q.Decided == harness.DecidedDenied && choice != q.Deny && choice != textChoice,
+		q.Decided == harness.DecidedAllowed && choice == q.Deny:
+		// The text of a rejection can read like an option that allows.
+		return q.Decided, ""
+	case q.Decided != "":
+		return q.Decided, choice
 	case choice == "":
 		return "", ""
 	case q.Deny != "" && choice == q.Deny:
 		return "denied", choice
-	case q.Deny != "" || q.Approve != "":
+	case q.Approve != "" && choice == q.Approve:
 		return "allowed", choice
 	}
+	// Any other choice of a permission may allow or deny: it is named, and
+	// what it decided is not guessed.
 	return "answered", choice
 }
 
