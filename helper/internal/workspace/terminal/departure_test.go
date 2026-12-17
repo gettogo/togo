@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,42 +13,73 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
-// refuseBundle refuses, as invalid, every reading of a conversation going
-// offline that carries anything besides the conversation itself.
-type refuseBundle struct {
+// refuseDeparture refuses, as invalid, the first departures it is given,
+// and notes when each was tried and whether session s1 had another
+// conversation written online before one went through.
+type refuseDeparture struct {
 	*store.Store
-	refused atomic.Int32
+	refuse  int
+	mu      sync.Mutex
+	tries   []time.Time
+	written bool
+	early   []string
 }
 
-func (o *refuseBundle) RecordReading(ctx context.Context, r store.Reading) error {
-	if r.Conversation != nil && r.Conversation.Availability == "offline" &&
-		(len(r.Runs) > 0 || len(r.Requests) > 0 || len(r.Messages) > 0) {
-		o.refused.Add(1)
-		return fmt.Errorf("bundled with a departure: %w", store.ErrInvalid)
+func (o *refuseDeparture) RecordReading(ctx context.Context, r store.Reading) error {
+	u := r.Conversation
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if u != nil && u.Departs {
+		o.tries = append(o.tries, time.Now())
+		if len(o.tries) <= o.refuse {
+			return fmt.Errorf("refused: %w", store.ErrInvalid)
+		}
 	}
-	return o.Store.RecordReading(ctx, r)
+	err := o.Store.RecordReading(ctx, r)
+	switch {
+	case err != nil:
+	case u != nil && u.Departs:
+		o.written = true
+	case u != nil && u.SessionID == "s1" && u.Availability == "online" && !o.written:
+		o.early = append(o.early, r.ConversationID)
+	}
+	return err
 }
 
-// The store refuses a departure as invalid for what is bundled with it,
-// again and again. The departure is said once in the log, tried again
-// alone, never counted as written before it is, and then written; the
-// next conversation goes online only after it.
+// The store refuses a departure as invalid, again and again. The refusal
+// is said once in the log; the departure is tried again alone, each time
+// later, and is never counted as written before it is. The next
+// conversation goes online only after it, and what the one that left
+// still had to say is written in a reading of its own.
 func TestARefusedDepartureIsWrittenAlone(t *testing.T) {
 	l, items := liveTurn()
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd, Retry: 5 * time.Millisecond})
+	retry := 5 * time.Millisecond
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd, Retry: retry})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
 	publishCodex(r, "s1", "n", 0, items...)
-	spy := &refuseBundle{Store: r.st}
+	spy := &refuseDeparture{Store: r.st, refuse: 3}
 	r.term.Attach(spy)
 	l.set(true, engine.Waiting{Session: "s1", Conversation: "n2", Named: true})
 	publishCodex(r, "s1", "n2", 0, harness.Item{ID: "u2", Kind: harness.KindUser, At: t0, User: &harness.UserBody{Text: "next", Source: "desk"}})
 	got := conversationsOf(t, r)
-	if got[ConversationID(host, "s1", "n")] != "offline" || got[ConversationID(host, "s1", "n2")] != "online" {
-		t.Fatalf("after a refused departure: %v (refused %d)", got, spy.refused.Load())
+	left := ConversationID(host, "s1", "n")
+	if got[left] != "offline" || got[ConversationID(host, "s1", "n2")] != "online" {
+		t.Fatalf("after a refused departure: %v", got)
 	}
-	if spy.refused.Load() == 0 {
-		t.Fatal("setup: nothing was refused")
+	spy.mu.Lock()
+	tries, early := spy.tries, spy.early
+	spy.mu.Unlock()
+	if len(tries) != 4 || len(early) > 0 {
+		t.Fatalf("%d tries, online before the departure: %v", len(tries), early)
+	}
+	if gap := tries[3].Sub(tries[2]); gap < 4*retry {
+		t.Fatalf("the third retry came after %v, want a growing delay", gap)
+	}
+	for _, q := range read(t, r.st).requests {
+		if q.ConversationID == left && q.State == "open" {
+			t.Fatalf("the question of the one that left is still open: %+v", q)
+		}
 	}
 	n := 0
 	for _, line := range r.logs {

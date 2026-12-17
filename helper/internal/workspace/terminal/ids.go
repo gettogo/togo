@@ -390,7 +390,8 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 			c.endLoading() // the chat shows another: nothing more of it is read
 			c.readBack, c.historyOnly = false, false
 			c.closeOpen()
-			c.availability, c.dirty, c.leaving = "offline", true, true
+			c.availability, c.dirty = "offline", true
+			t.owe(s.id, c.id)
 		}
 	}
 }
@@ -414,7 +415,8 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	if old := t.convs[s.current]; old != nil {
 		old.closeOpen()
 		if old.availability == "online" {
-			old.availability, old.dirty, old.leaving = "offline", true, true
+			old.availability, old.dirty = "offline", true
+			t.owe(s.id, old.id)
 		}
 		// The chat moved past it: nothing more of it is read here.
 		old.endLoading()
@@ -430,6 +432,9 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		// The agent's conversation was taken up in another terminal: it
 		// belongs to this session now, and the one it left shows nothing
 		// until its own agent publishes again.
+		if c.created && c.availability == "online" {
+			t.owe(c.session, id) // the record has it online there
+		}
 		if prev := t.sessions[c.session]; prev != nil {
 			if prev.current == id {
 				prev.current = ""
@@ -452,7 +457,8 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	if !c.inc.Known() && c.shownAt.IsZero() {
 		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
 	}
-	c.availability, c.leaving = "online", false // shown again: it does not leave
+	c.availability = "online"
+	t.stay(s.id, id) // shown again before its departure was written
 	if s.ended {
 		c.availability = "ended"
 	}
