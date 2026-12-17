@@ -66,8 +66,12 @@ func (tx *wtx) leaveSession(session, keep string) error {
 // as they are: the agent's records end them.
 func (tx *wtx) leave(id string) error {
 	var generation string
-	if err := tx.row(`UPDATE conversation SET availability = 'offline', rev = rev + 1 WHERE id = ? RETURNING generation`, id).
-		Scan(&generation); err != nil {
+	// A history still loading is read by nobody now: it ends as the writer
+	// ends one it stops reading.
+	if err := tx.row(`UPDATE conversation SET availability = 'offline',
+		history_reason = CASE WHEN history = 'loading' THEN ? ELSE history_reason END,
+		history = CASE WHEN history = 'loading' THEN 'unavailable' ELSE history END,
+		rev = rev + 1 WHERE id = ? RETURNING generation`, HistoryCut, id).Scan(&generation); err != nil {
 		return err
 	}
 	tx.touch(kindConversation, id)
