@@ -346,10 +346,6 @@ func (h *Hub) trackLocked(ev wire.Event) {
 	case *wire.ApprovalClosedEvent:
 		delete(h.approvals, p.RequestID)
 	}
-	if ev.Kind == wire.EventSessionRemoved && ev.SessionID != nil {
-		delete(h.sessions, *ev.SessionID)
-		h.activity.Forget(*ev.SessionID)
-	}
 }
 
 // publishSession looks the session up and publishes it decorated. A session
@@ -370,7 +366,7 @@ func (h *Hub) publishSession(id string) {
 func (h *Hub) PublishSession(sess session.Session) session.Session {
 	var decorated session.Session
 	id := sess.ID
-	h.emit(wire.EventSession, &id, func() any {
+	h.emit(wire.EventSession, &id, sess.Run, sess.Managed, func() any {
 		decorated = h.decorateLocked([]session.Session{sess})[0]
 		return wire.SessionEvent{Session: decorated}
 	})

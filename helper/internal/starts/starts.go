@@ -9,7 +9,11 @@
 // whether the newest is still starting (begun, not yet confirmed by tmux,
 // a listing or a publish) and a lock that orders everything that happens
 // to the id. A start that ended never comes back, nor does an earlier one.
-// Letting go is always "up to start n", never "by id".
+// Letting go is always "up to start n", never "by id". Begin and a later
+// start observed end every start before it, so the owners are told of an
+// end only for the newest start known or a later one: when an end
+// function runs, nothing of a later start exists yet, and what it holds
+// by id is all of the starts that ended.
 //
 // Who calls what:
 //   - session.Service: Begin before it prepares a start (endpoint, tmux),

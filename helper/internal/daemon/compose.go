@@ -34,6 +34,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/push"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/surface"
 	"github.com/gettogo/togo/helper/internal/upload"
 	"github.com/gettogo/togo/helper/internal/watch"
@@ -113,9 +114,11 @@ type Components struct {
 	Will      *push.WillKeeper
 	Browser   *browser.Service
 	Harness   *engine.Engine
+	Starts    *starts.Registry
 	Surface   *surface.Service
 
 	logf       func(format string, args ...any)
+	dedupe     *doneDedupe
 	followups  chan string
 	stopMarker string
 	// stopServing stops serving every session (serve_all.go); nil while
@@ -139,10 +142,14 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	c := &Components{API: base, logf: logf, followups: make(chan string, 64)}
+	c := &Components{API: base, logf: logf, followups: make(chan string, 64), Starts: starts.New()}
+	// Every part that keeps state per session id lets go of it, in the
+	// order they are made here, when a start of the session ends.
+	svc.Starts = c.Starts
 	c.Hub = hub.New(svc, nil)
 	pub := newDoneDedupe(c.Hub, time.Now)
-	ap := approval.Config{Tmux: svc.Tmux, Pub: c.Hub, Logf: logf, TTL: approvalTTLFromEnv(getenv, logf)}
+	c.dedupe = pub
+	ap := approval.Config{Tmux: svc.Tmux, Pub: c.Hub, Logf: logf, TTL: approvalTTLFromEnv(getenv, logf), Starts: c.Starts}
 	if o.Home != "" {
 		// Open requests outlive a helper restart (`togo update`).
 		ap.Path = filepath.Join(o.Home, "run", "approvals.json")
@@ -151,7 +158,7 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	w, err := watch.New(watch.Config{
 		Tmux: svc.Tmux, Sessions: svc, TogoPath: o.TogoPath, Home: o.Home,
 		Status: c.Hub, Activity: c.Hub, Prompts: ownScreens{Store: c.Approvals, c: c}, Pub: pub,
-		Later: c.Hub.Later, Shell: deliverShell,
+		Shell: deliverShell,
 	})
 	if err != nil {
 		return nil, err
@@ -196,7 +203,8 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	if svc.Manifest != nil {
 		svc.Manifest.Logf = logf
 	}
-	c.Local = &local.Handlers{Hub: c.Hub, Approvals: c.Approvals, Pub: pub, Reach: c.reach, DoneGrace: 3 * time.Second, TurnStarted: pub.newTurn}
+	c.Local = &local.Handlers{Hub: c.Hub, Approvals: c.Approvals, Pub: pub, Reach: c.reach, DoneGrace: 3 * time.Second, TurnStarted: pub.forget}
+	c.Starts.Own(c.ended)
 	c.Local.Agents = &local.AgentCache{Lookup: func(ctx context.Context, id string) string {
 		sess, err := svc.Resolve(ctx, id)
 		if err != nil {
@@ -261,7 +269,6 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	base.Ext = ext
 	base.Logf = logf
 
-	c.Hub.OnEvent(c.went)
 	// Status follows approvals: a session is needs_you while one is open.
 	// The hub cannot publish from inside its own consumer, so the session
 	// id is handed to Run.
@@ -394,7 +401,6 @@ func (p *publishingHandler) Handle(ctx context.Context, method string, params js
 	case "session.create", "session.rename":
 		if sess, ok := result.(session.Session); ok {
 			if method == "session.create" {
-				p.c.Watch.Expect(sess.ID, sess.Run) // announced removed even if it dies unseen
 				// Attach the tap now rather than at the next reconcile, so
 				// the agent's first screen is seen.
 				go p.c.Watch.Reconcile(context.WithoutCancel(ctx))
@@ -406,6 +412,12 @@ func (p *publishingHandler) Handle(ctx context.Context, method string, params js
 		// tapping when it finds it gone; reconciling now makes that
 		// immediate without a second announcement.
 		p.c.Watch.Reconcile(ctx)
+		var k struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(params, &k) == nil {
+			p.c.Starts.Forget(k.ID) // ended now; it does not come back
+		}
 	}
 	return result, nil
 }
@@ -441,17 +453,13 @@ func (d *doneDedupe) Publish(kind string, sessionID *string, payload any) {
 		d.last[*sessionID] = now
 		d.mu.Unlock()
 	}
-	if kind == wire.EventSessionRemoved && sessionID != nil {
-		d.mu.Lock()
-		delete(d.last, *sessionID)
-		d.mu.Unlock()
-	}
 	d.pub.Publish(kind, sessionID, payload)
 }
 
-// newTurn forgets the session's last done: a prompt started another turn,
-// and its end is a new thing to report however soon it comes.
-func (d *doneDedupe) newTurn(sessionID string) {
+// forget drops the session's last done: a prompt started another turn,
+// whose end is a new thing to report however soon it comes, or the start
+// of the session ended.
+func (d *doneDedupe) forget(sessionID string) {
 	d.mu.Lock()
 	delete(d.last, sessionID)
 	d.mu.Unlock()

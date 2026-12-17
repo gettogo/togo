@@ -15,6 +15,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/activity"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -50,32 +51,47 @@ type Hub struct {
 	sessions  map[string]*sessionState
 	activity  *activity.Tracker
 	approvals map[string]wire.Approval
-	// runs is the highest count of starts published for each session id,
-	// gone the highest a removal ended (runs.go).
-	runs, gone map[string]int
+	// starts decides which start of a session id an event is about
+	// (runs.go).
+	starts *starts.Registry
 	// mission reads a session's harness summary (Session.mission); nil
 	// leaves it out.
 	mission func(id string) (wire.MissionSummary, bool)
 }
 
 // New returns a Hub over svc. clock stamps events; nil means time.Now.
+// The hub follows the starts of svc.Starts, its own when svc has none,
+// and lets go of a session's state first when one ends.
 func New(svc *session.Service, clock func() time.Time) *Hub {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Hub{
+	var reg *starts.Registry
+	if svc != nil {
+		reg = svc.Starts
+	}
+	if reg == nil {
+		reg = starts.New()
+	}
+	h := &Hub{
 		svc:       svc,
 		clock:     clock,
 		subs:      map[*rpc.Conn]*subscriber{},
 		sessions:  map[string]*sessionState{},
 		activity:  activity.New(),
 		approvals: map[string]wire.Approval{},
+		starts:    reg,
 	}
+	reg.Own(h.ended)
+	return h
 }
 
 // OnEvent registers fn to receive every later event, in seq order, on the
 // publishing goroutine. fn holds up all publishing while it runs, so slow
 // work such as a relay call must be handed off; fn must not call Publish.
+// An event about a session's start comes while the registry of starts
+// holds its id, so fn must not call the registry for it either, nor wait
+// for anything that does.
 func (h *Hub) OnEvent(fn func(wire.Event)) {
 	h.mu.Lock()
 	h.consumers = append(h.consumers, fn)
@@ -85,33 +101,38 @@ func (h *Hub) OnEvent(fn func(wire.Event)) {
 // Publish assigns the next seq and delivers the event to every subscriber
 // and consumer. It never waits on a subscriber's connection.
 func (h *Hub) Publish(kind string, sessionID *string, payload any) {
-	h.emit(kind, sessionID, func() any { return payload })
+	run, managed := startOf(kind, payload)
+	h.emit(kind, sessionID, run, managed, func() any { return payload })
 }
 
 // emit builds the payload and numbers the event in one critical section, so
 // an event with a higher seq never carries older state than a lower one.
-func (h *Hub) emit(kind string, sessionID *string, build func() any) {
+// An event about a start of a managed session goes through the registry
+// of starts first (runs.go), never while pubMu is held.
+func (h *Hub) emit(kind string, sessionID *string, run int, managed bool, build func() any) {
+	if sessionID != nil && managed {
+		h.emitStart(kind, *sessionID, run, build)
+		return
+	}
+	h.emitNow(kind, sessionID, build)
+}
+
+func (h *Hub) emitNow(kind string, sessionID *string, build func() any) {
 	h.pubMu.Lock()
 	defer h.pubMu.Unlock()
 
 	h.mu.Lock()
-	payload := build()
-	if h.lateRemovalLocked(kind, sessionID, payload) {
-		h.mu.Unlock()
-		return
+	h.seq++
+	ev := wire.Event{Seq: h.seq, TS: wire.Stamp(h.clock()), Kind: kind, SessionID: sessionID, Payload: build()}
+	h.trackLocked(ev)
+	for _, s := range h.subs {
+		s.enqueue(ev)
 	}
-	var evs []wire.Event
-	if run, ok := h.replacedLocked(kind, sessionID, payload); ok {
-		evs = append(evs, h.madeUpRemovalLocked(sessionID, run))
-	}
-	evs = append(evs, h.eventLocked(kind, sessionID, payload))
 	consumers := h.consumers
 	h.mu.Unlock()
 
-	for _, ev := range evs {
-		for _, fn := range consumers {
-			fn(ev)
-		}
+	for _, fn := range consumers {
+		fn(ev)
 	}
 }
 

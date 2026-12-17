@@ -7,43 +7,22 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/hub"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/tmux/tmuxtest"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// A removal names the start of the session it is about. Once a restore
-// published a later start of the id, a removal of the earlier one, as a
-// listing taken before the restore sends it, reaches no consumer; a
-// removal of the start known does.
-func TestALateRemovalIsNotPublished(t *testing.T) {
-	h := hub.New(&session.Service{Tmux: tmuxtest.New(t)}, nil)
-	var removed []int
-	h.OnEvent(func(ev wire.Event) {
-		if ev.Kind == wire.EventSessionRemoved {
-			removed = append(removed, ev.Payload.(wire.SessionRemovedEvent).Run)
-		}
-	})
-	id := "s_restored01"
-	h.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: 1})
-	h.PublishSession(session.Session{ID: id, Managed: true, Run: 2})
-	if !h.Later(id, 1) || h.Later(id, 2) {
-		t.Fatalf("Later(1) %t, Later(2) %t; want true, false", h.Later(id, 1), h.Later(id, 2))
-	}
-	h.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: 1})
-	h.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: 2})
-	if len(removed) != 2 || removed[0] != 1 || removed[1] != 2 {
-		t.Fatalf("removals published %v, want [1 2]", removed)
-	}
-}
-
-// A later start whose session event comes before any removal of the
-// start it replaces is a replacement by itself: every consumer sees the
-// earlier start removed first, once, and the late removal never.
-func TestALaterStartRemovesTheEarlierOneFirst(t *testing.T) {
-	for name, removedFirst := range map[string]bool{"no removal": false, "removal first": true} {
-		t.Run(name, func(t *testing.T) {
-			h := hub.New(&session.Service{Tmux: tmuxtest.New(t)}, nil)
+// A later start of the id comes after the earlier one, with the earlier
+// one's removal before it, after it or never. Consumers see the removal
+// only when it came first; the owners of state hear the end of start 1
+// exactly once, before start 2 is published.
+func TestALaterStartEndsTheEarlierOneOnce(t *testing.T) {
+	for _, removal := range []string{"none", "first", "late"} {
+		t.Run(removal, func(t *testing.T) {
+			reg := starts.New()
 			var seen []string
+			reg.Own(func(_ string, n int) { seen = append(seen, fmt.Sprintf("end %d", n)) })
+			h := hub.New(&session.Service{Tmux: tmuxtest.New(t), Starts: reg}, nil)
 			h.OnEvent(func(ev wire.Event) {
 				switch p := ev.Payload.(type) {
 				case wire.SessionRemovedEvent:
@@ -54,24 +33,26 @@ func TestALaterStartRemovesTheEarlierOneFirst(t *testing.T) {
 			})
 			id := "s_restored02"
 			h.PublishSession(session.Session{ID: id, Managed: true, Run: 1})
-			if removedFirst {
+			want := []string{"start 1", "end 1", "start 2"}
+			if removal == "first" {
 				h.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: 1})
+				want = []string{"start 1", "end 1", "removed 1", "start 2"}
 			}
 			h.PublishSession(session.Session{ID: id, Managed: true, Run: 2})
-			h.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: 1})
-			want := []string{"start 1", "removed 1", "start 2"}
+			if removal == "late" {
+				h.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: 1})
+			}
 			if !slices.Equal(seen, want) {
-				t.Fatalf("consumers saw %v, want %v", seen, want)
+				t.Fatalf("saw %v, want %v", seen, want)
 			}
 		})
 	}
 }
 
 // Over the wire a later start that comes first is only its session
-// event, with the next seq: the removal the hub makes up for its own
-// consumers would close a person's view of the session in the app. A
-// genuine removal still goes out.
-func TestAMadeUpRemovalStaysOffTheWire(t *testing.T) {
+// event, with the next seq: a removal would close a person's view of the
+// session in the app. A genuine removal still goes out.
+func TestALaterStartIsOnlyItsSessionEventOnTheWire(t *testing.T) {
 	for name, removedFirst := range map[string]bool{"no removal": false, "removal first": true} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)

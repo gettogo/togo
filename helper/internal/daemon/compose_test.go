@@ -51,7 +51,7 @@ func TestDoneOfAQuickSecondTurnIsReported(t *testing.T) {
 	done := wire.NotifyEvent{Title: "Claude finished", Level: wire.LevelDone}
 	d.Publish(wire.EventNotify, &a, done)
 	now = now.Add(20 * time.Second)
-	d.newTurn(a)
+	d.forget(a)
 	d.Publish(wire.EventNotify, &a, done)
 	d.Publish(wire.EventNotify, &a, done) // the idle timer after the Stop hook
 	if got := strings.Join(rec.kinds, " "); got != "notify:done notify:done" {

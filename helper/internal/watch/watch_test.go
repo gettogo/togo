@@ -40,8 +40,6 @@ type harness struct {
 	removed  []string
 	// removedRuns are the starts the removals named.
 	removedRuns []int
-	// sessionsGone lists SessionGone calls.
-	sessionsGone []string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -71,6 +69,7 @@ func newHarness(t *testing.T) *harness {
 		h.captures++
 		return h.screen, h.capErr
 	}
+	w.useStarts(nil)
 	h.w = w
 	return h
 }
@@ -91,12 +90,6 @@ func (h *harness) PromptGone(context.Context, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.gone++
-}
-
-func (h *harness) SessionGone(_ context.Context, id string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.sessionsGone = append(h.sessionsGone, id)
 }
 
 func (h *harness) Publish(kind string, id *string, payload any) {
@@ -253,17 +246,6 @@ func TestReconcileAttachesNewAndRemovesGone(t *testing.T) {
 	h.w.Reconcile(ctx)
 	if len(h.removed) != 1 {
 		t.Fatalf("removal repeated: %v", h.removed)
-	}
-}
-
-func TestVanishedSessionWithoutPromptReportedGone(t *testing.T) {
-	h := newHarness(t)
-	ctx := context.Background()
-	h.w.Reconcile(ctx)
-	h.sessions = nil
-	h.w.Reconcile(ctx)
-	if len(h.sessionsGone) != 1 || h.sessionsGone[0] != sid {
-		t.Fatalf("SessionGone calls %v, want [%s]", h.sessionsGone, sid)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/redact"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -46,9 +47,7 @@ type Engine struct {
 	eps         endpoints
 	srv         servers
 	endpointOps endpointOperations
-	// lifeOps orders, per session id, installing a session (track) and
-	// forgetting one (forget, Unload), clean-up by id included.
-	lifeOps endpointOperations
+	starts      *starts.Registry
 
 	mu       sync.Mutex
 	sessions map[string]*sess
@@ -125,6 +124,11 @@ func New(cfg Config) *Engine {
 	if e.red == nil {
 		e.red = redact.Redactor{}
 	}
+	e.starts = cfg.Starts
+	if e.starts == nil {
+		e.starts = starts.New()
+	}
+	e.starts.Own(e.ended)
 	e.adapters = loadAdapters(cfg.AdapterDir, cfg.Logf)
 	sweepHookStores(cfg.TogoHome, cfg.Now())
 	go sweepFollows(context.Background(), cfg.Sessions, cfg.TogoHome, cfg.Now)
@@ -161,7 +165,9 @@ func (e *Engine) session(ctx context.Context, id string) (*sess, error) {
 		if err != nil {
 			return nil, err
 		}
-		s = e.track(info)
+		if s = e.track(info); s == nil {
+			return nil, session.ErrNotFound
+		}
 	}
 	s.begin()
 	return s, nil
@@ -181,11 +187,15 @@ func (e *Engine) Observe(ev wire.Event) {
 	case wire.EventSession:
 		if p, ok := ev.Payload.(wire.SessionEvent); ok {
 			if info, ok := p.Session.(session.Session); ok && info.Managed {
-				go e.track(info).statusChanged()
+				// Off the hub's goroutine, which holds the id in the
+				// registry of starts that track waits for.
+				go func() {
+					if s := e.track(info); s != nil {
+						s.statusChanged()
+					}
+				}()
 			}
 		}
-	case wire.EventSessionRemoved:
-		go e.forgetRun(id, removedRun(ev.Payload))
 	case wire.EventApprovalOpen:
 		go e.approvalOpened(id, ev)
 	case wire.EventApprovalClosed:

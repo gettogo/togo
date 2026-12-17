@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/tap"
 	"github.com/gettogo/togo/helper/internal/tmux"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -17,6 +18,7 @@ import (
 func (w *Watcher) Reconcile(ctx context.Context) {
 	w.reconciling.Lock()
 	defer w.reconciling.Unlock()
+	mark := w.starts.Mark()
 	all, err := w.list(ctx)
 	if err != nil {
 		return
@@ -48,9 +50,12 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 			continue
 		}
 		live[s.ID] = true
+		if w.starts.Observe(s.ID, s.Run) != starts.Current {
+			continue // an earlier or ended start, listed before it went
+		}
 		e := w.entry(s.ID)
 		e.mu.Lock()
-		e.agent, e.run = s.Agent, max(e.run, s.Run)
+		e.agent = s.Agent
 		if e.attached && piped != nil && !piped[s.ID] {
 			e.attached = false
 		}
@@ -75,22 +80,19 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		}
 	}
 
-	type vanished struct {
-		id       string
-		attached bool
-		run      int
-	}
-	var gone []vanished
-	w.mu.Lock()
-	for id, e := range w.sessions {
-		if live[id] {
+	// A start the listing missed ends, unless it was still being started
+	// or was seen after the listing began (starts.Registry.Gone); its
+	// going is announced once, tapped or not.
+	var gone []starts.Start
+	for _, st := range w.starts.Live() {
+		if live[st.ID] {
 			continue
 		}
-		delete(w.sessions, id)
-		e.mu.Lock()
-		gone = append(gone, vanished{id, e.attached || e.expected, e.run})
-		e.mu.Unlock()
+		if n, ended := w.starts.Gone(st.ID, mark); ended {
+			gone = append(gone, starts.Start{ID: st.ID, Run: n})
+		}
 	}
+	w.mu.Lock()
 	prune := w.pruneRecord != nil && (!w.pruned || len(gone) > 0)
 	w.pruned = true
 	w.mu.Unlock()
@@ -100,17 +102,9 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		_ = w.pruneRecord(ctx)
 	}
 	for _, g := range gone {
-		if w.cfg.Later != nil && w.cfg.Later(g.id, g.run) {
-			// Listed before a restore started it again: the session that
-			// went is an earlier one, and the one known now stays.
-			continue
-		}
-		if w.cfg.Prompts != nil {
-			w.cfg.Prompts.SessionGone(ctx, g.id)
-		}
-		if g.attached && w.cfg.Pub != nil {
-			id := g.id
-			w.cfg.Pub.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: g.run})
+		if w.cfg.Pub != nil {
+			id := g.ID
+			w.cfg.Pub.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: g.Run})
 		}
 	}
 }

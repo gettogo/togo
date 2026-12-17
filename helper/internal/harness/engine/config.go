@@ -7,13 +7,17 @@ import (
 	"github.com/gettogo/togo/helper/internal/gitx"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/ports"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Config holds the engine's collaborators. Nil fields turn the features
 // that need them off.
 type Config struct {
-	Sessions  Sessions
+	Sessions Sessions
+	// Starts says which start of a session id is current; the engine lets
+	// go of a start when it ends. Nil means one of its own.
+	Starts    *starts.Registry
 	Typist    harness.Typist
 	Marker    harness.Marker
 	Redactor  harness.Redactor
