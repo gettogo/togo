@@ -36,6 +36,7 @@ const attentionWords: Record<Attention, string> = {
   failed: "Failed",
   updated: "Updated",
   ended: "Ended",
+  offline: "Offline",
 };
 
 /** The short state under a job title. Never colour alone: this text is always there. */

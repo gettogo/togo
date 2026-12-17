@@ -114,7 +114,7 @@ export function Index({ groups, machine, openId, find, onFind, onOpen }: IndexPr
           </section>
         ))}
         {!shown.length && <p className="quiet empty">{find ? "No job with that name." : "No jobs on this machine yet."}</p>}
-        <Below list={list} deps={order} />
+        <Below list={list} deps={order.join("\n")} />
       </div>
       <div className={`mach ${machine.phase}`} role="status">
         <b>{machine.name}</b>
@@ -162,7 +162,7 @@ function Row({ row, open, tab, onOpen, onFocus }: { row: IndexRow; open: boolean
 }
 
 /** Points to waiting jobs scrolled out of sight, so none is missed on a busy day. */
-function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: readonly string[] }) {
+function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: string }) {
   const [out, setOut] = useState({ above: [] as string[], below: [] as string[] });
   useEffect(() => {
     const root = list.current;

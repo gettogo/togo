@@ -40,7 +40,7 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: 
       const H = first ? "h1" : "h2";
       return (
         <>
-          <H className={first ? "you" : "you next"}>{it.text}</H>
+          <H className={`you${first ? "" : " next"}${it.text.length > 90 ? " long" : ""}`}>{it.text}</H>
           {first && <p className="by">{by}</p>}
           <State state={it.state} />
         </>
@@ -50,7 +50,7 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: 
       return (
         <>
           <p className={`txt${it.state === "streaming" ? " live" : ""}${it.state === "withdrawn" ? " gone" : ""}`}>
-            {it.by !== agent && <b className="who">{it.by} </b>}
+            {it.by && it.by !== agent && <b className="who">{it.by} </b>}
             {it.pending ? <span className="quiet">Reading this message…</span> : it.text}
           </p>
           <State state={it.state} />

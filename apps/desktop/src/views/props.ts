@@ -7,7 +7,7 @@ import type { State } from "../seam/types";
 export type Phase = State["phase"];
 
 /** What a job needs from a person, in the order the index explains it. */
-export type Attention = "needs" | "working" | "finished" | "stopped" | "failed" | "updated" | "ended";
+export type Attention = "needs" | "working" | "finished" | "stopped" | "failed" | "updated" | "ended" | "offline";
 
 export interface JobRow {
   readonly id: string;

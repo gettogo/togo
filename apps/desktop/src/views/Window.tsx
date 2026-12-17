@@ -134,7 +134,7 @@ export function Window(p: WindowProps) {
               agent={c.head.agent}
               draft={p.draft}
               conflict={p.conflict}
-              question={q}
+              question={q && !(facingShown && !narrow && page.kind === "question" && page.question.id === q.id) ? q : null}
               onChange={(t) => p.onDraft(c.head.id, t)}
               onResolve={(k) => p.onResolve(c.head.id, k)}
               onShowQuestion={(qid) => {

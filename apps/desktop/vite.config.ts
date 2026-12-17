@@ -3,8 +3,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 
-// The development server needs its reload socket and the inline refresh
-// preamble. Only the local dev page gets these; a build keeps index.html as is.
+// The development server needs its reload socket, the inline refresh
+// preamble and inline styles, which is how it serves CSS. Only the local dev page gets these; a build keeps index.html as is.
 function devPolicy(): Plugin {
   return {
     name: "dev-policy",
@@ -12,6 +12,7 @@ function devPolicy(): Plugin {
     transformIndexHtml: (html) =>
       html
         .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+        .replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
         .replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:1420"),
   };
 }
