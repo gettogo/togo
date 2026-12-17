@@ -34,6 +34,10 @@ func (s *Store) EndStart(sessionID string) (announce func()) {
 	delete(s.commands, sessionID)
 	s.mu.Unlock()
 	return func() {
+		// Under s.mu, as closeLocked publishes: the publisher keeps the
+		// store's file in step and expects it held.
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		for _, c := range closed {
 			s.cfg.Pub.Publish(wire.EventApprovalClosed, c.session, wire.ApprovalClosedEvent{
 				RequestID: c.request, Resolution: wire.ResolutionGone,
