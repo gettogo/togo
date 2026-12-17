@@ -1,0 +1,73 @@
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+)
+
+// nowPatience bounds how long an accepted "now" send waits for a moment
+// in which it may go. A refusal before the claim is often only "not this
+// instant" or "could not look": the lane is reading the pane, a look at
+// the agent's process or record could not finish, the input line is not
+// drawn yet. None of these says the agent is gone or at work, so none
+// ends the send at once. It stays below laneSafety and well inside the
+// writer's 30 seconds.
+const nowPatience = 5 * time.Second
+
+var (
+	// errAtWork is a settled no: a complete look shows a turn running or
+	// a question open. The send is refused at once, never held for later.
+	errAtWork = fmt.Errorf("%w: the agent is at work or asking", harness.ErrBusy)
+	// errMoved: the agent's record grew while the send waited, so it
+	// would land after something the person did not see when sending.
+	errMoved = fmt.Errorf("%w: the agent wrote while the send waited", harness.ErrBusy)
+)
+
+func atWork(b Binding) bool {
+	return b.Complete && (b.ActiveRun != "" || len(b.OpenRequests) > 0)
+}
+
+// moved says a complete look finds the agent's record grown since the
+// complete look the send was admitted on.
+func moved(seen *Binding, b Binding) bool {
+	return seen != nil && seen.Complete && b.Complete && b.Source == seen.Source && b.Read != seen.Read
+}
+
+// retryNow tries a "now" send again while it is still this lane's, not
+// taken back, and refused only for a moment, until nowPatience has
+// passed. A claim makes a send final either way: it was typed, or the
+// store already took it back. A complete look at the agent at work, or
+// one whose record moved on since the send was admitted, ends the
+// wait. What is left is withdrawn by the caller as not sent, which is then true.
+func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResult, err error) (harness.SendResult, error) {
+	deadline := time.Now().Add(nowPatience)
+	for wait := 50 * time.Millisecond; momentary(err) && time.Now().Before(deadline); wait = min(2*wait, 500*time.Millisecond) {
+		if !l.current() || p.stopped.Load() || l.lookup(p.item.ID) != p {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, err
+		case <-l.closed:
+			return out, err
+		case <-time.After(min(wait, time.Until(deadline))):
+		}
+		// Looked at even while the writer is held, so a turn or a
+		// question that begins meanwhile ends the wait at once.
+		if b, _ := l.binding(ctx); atWork(b) {
+			return out, errAtWork
+		} else if moved(p.seen, b) {
+			return out, errMoved
+		}
+		out, err = l.deliver(ctx, p)
+	}
+	return out, err
+}
+
+func momentary(err error) bool {
+	return errors.Is(err, harness.ErrBusy) && !errors.Is(err, errAtWork) && !errors.Is(err, errMoved)
+}

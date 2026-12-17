@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
@@ -171,18 +172,21 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 		defer l.signal()
 	}
 	if !l.current() {
-		return none, harness.ErrBusy
+		return none, fmt.Errorf("%w: the lane was handed back", harness.ErrBusy)
 	}
 	if !l.writing.TryLock() {
-		return none, harness.ErrBusy
+		return none, fmt.Errorf("%w: the writer is held", harness.ErrBusy)
 	}
 	defer l.writing.Unlock()
 	if l.held(ctx) {
 		return none, ErrUncertain
 	}
 	b, ok := l.binding(ctx)
+	if atWork(b) {
+		return none, errAtWork
+	}
 	if !ok || !b.idle() {
-		return none, harness.ErrBusy
+		return none, fmt.Errorf("%w: binding not ready (%s)", harness.ErrBusy, b.Reason)
 	}
 	heads, err := l.ledger.Select(ctx, math.MaxInt)
 	if err != nil {
@@ -209,11 +213,14 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 		}
 		l.mu.Unlock()
 		if p == nil || p.stopped.Load() {
-			return none, harness.ErrBusy
+			return none, fmt.Errorf("%w: the send was taken back", harness.ErrBusy)
+		}
+		if w.Mode == "now" && moved(p.seen, b) {
+			return none, errMoved
 		}
 		return l.write(ctx, b, p, w)
 	}
-	return none, harness.ErrBusy
+	return none, fmt.Errorf("%w: the send is no longer queued here", harness.ErrBusy)
 }
 
 // Evidence has its own cursor. The terminal projection counts mapped

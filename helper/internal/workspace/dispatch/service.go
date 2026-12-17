@@ -2,12 +2,11 @@ package dispatch
 
 import (
 	"context"
-	"errors"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 	"github.com/gettogo/togo/helper/internal/workspace/terminal"
@@ -256,41 +255,11 @@ func (s *Service) write(l *Lane, p *projection, now bool) {
 			_, err = l.retryNow(ctx, p, out, err)
 		}
 		if err != nil && now {
+			log.Printf("workspace: a send was not sent: %v", err)
 			l.recheckEditor()
 			finish, done := context.WithTimeout(context.Background(), 3*time.Second)
 			defer done()
 			_, _ = l.withdraw(finish, p)
 		}
 	}()
-}
-
-// nowPatience bounds how long an accepted "now" send waits for a moment
-// in which it may go. Busy before a claim is often only "not this
-// instant": the lane is reading the pane, a look at the agent's process
-// or record could not finish, the input line is not drawn yet. None of
-// these says the agent is gone, so none ends the send at once. It stays
-// below laneSafety and well inside the writer's 30 seconds.
-const nowPatience = 5 * time.Second
-
-// retryNow tries a "now" send again while it is still this lane's,
-// still queued and nothing about it was claimed, until nowPatience has
-// passed. A claim makes a send final either way: it was typed, or the
-// store already took it back. What is left after the bound is withdrawn
-// by the caller as not sent, which is then true.
-func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResult, err error) (harness.SendResult, error) {
-	deadline := time.Now().Add(nowPatience)
-	for wait := 50 * time.Millisecond; errors.Is(err, harness.ErrBusy) && time.Now().Before(deadline); wait = min(2*wait, 500*time.Millisecond) {
-		if !l.current() || p.stopped.Load() || l.lookup(p.item.ID) != p {
-			return out, err
-		}
-		select {
-		case <-ctx.Done():
-			return out, err
-		case <-l.closed:
-			return out, err
-		case <-time.After(min(wait, time.Until(deadline))):
-		}
-		out, err = l.deliver(ctx, p)
-	}
-	return out, err
 }

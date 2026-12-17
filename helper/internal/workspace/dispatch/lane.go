@@ -132,6 +132,9 @@ type projection struct {
 	images  []string
 	effect  string
 	stopped atomic.Bool
+	// seen is the binding the send was admitted on: a "now" send that
+	// waits goes only while the agent's record stays where it was.
+	seen *Binding
 }
 
 var (
@@ -367,7 +370,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	}
 	for _, q := range pending {
 		if q.CommandID == id && q.State == "queued" {
-			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID}
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, seen: &b}
 			l.mu.Lock()
 			l.items[p.item.ID] = p
 			l.mu.Unlock()
