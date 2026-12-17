@@ -50,7 +50,7 @@ fn ask(attempt: u64) -> String {
         "(() => {{ const c = globalThis.togoClosing; \
          if (!c || c.attempt !== {attempt}) return 'unknown'; \
          if (c.saving === true) return 'saving'; \
-         if (!Array.isArray(c.unsaved)) return 'unknown'; \
+         if (c.saving !== false || !Array.isArray(c.unsaved)) return 'unknown'; \
          return c.unsaved.length === 0 ? 'saved' : 'unsaved'; }})()"
     )
 }

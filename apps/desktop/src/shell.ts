@@ -30,12 +30,15 @@ export function listenToShell(store: Pick<Store, "flushDrafts" | "cancelClosing"
     if (attempt === null) return
     current = attempt
     globalThis.togoClosing = { attempt, saving: true }
-    const run = running ? running.then(() => store.flushDrafts()) : store.flushDrafts()
+    // An attempt called off while it waited must not stop editing again.
+    const run = running
+      ? running.then(() => current === attempt ? store.flushDrafts() : undefined)
+      : store.flushDrafts()
     const done = run.catch(() => undefined)
     running = done
     void done.then(() => { if (running === done) running = null })
     run.then(
-      (unsaved) => { if (current === attempt) globalThis.togoClosing = { attempt, saving: false, unsaved } },
+      (unsaved) => { if (unsaved && current === attempt) globalThis.togoClosing = { attempt, saving: false, unsaved } },
       // A failed flush proves nothing: no list.
       () => { if (current === attempt) globalThis.togoClosing = { attempt, saving: false } },
     )

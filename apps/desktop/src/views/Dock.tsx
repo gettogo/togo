@@ -19,15 +19,18 @@ export interface DockProps {
 
 // A third text: neither of two saved versions. It can be copied, or dropped
 // to see the saved ones; dropping asks for a second press unless it was copied.
+// Both count only for the very text they were given for: it can still be edited.
 function Third({ text, onShowSaved }: { text: string; onShowSaved: () => void }) {
-  const [copied, setCopied] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [copiedText, setCopied] = useState<string | null>(null);
+  const [confirmedText, setConfirmed] = useState<string | null>(null);
+  const copied = copiedText === text;
+  const confirm = confirmedText === text;
   const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
+    void navigator.clipboard?.writeText(text).then(() => setCopied(text), () => setCopied(null));
   };
   const show = () => {
     if (copied || confirm) onShowSaved();
-    else setConfirm(true);
+    else setConfirmed(text);
   };
   return (
     <div className="clash third" role="alert">
@@ -81,7 +84,7 @@ export function Dock({ agent, draft, conflict, question, onChange, onResolve, on
           <span className="dqa">{question.state === "open" ? "Read the question" : questionStatus(question)}</span>
         </button>
       )}
-      {draft.third && <Third text={draft.text} onShowSaved={onShowSaved} />}
+      {draft.third && <Third key={draft.conversationId} text={draft.text} onShowSaved={onShowSaved} />}
       {conflict && (
         <div className="clash" role="alert">
           <p>

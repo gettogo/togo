@@ -142,6 +142,35 @@ describe("draft conflict", () => {
     expect(onShowSaved).toHaveBeenCalledTimes(1);
     expect(onResolve).not.toHaveBeenCalled();
   });
+
+  it("lets a third text go only as it was copied or confirmed", async () => {
+    const onShowSaved = vi.fn();
+    let copied = () => {};
+    const writeText = vi.fn(() => new Promise<void>((done) => { copied = done; }));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const dock = (text: string, conversationId = "c1") => (
+      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={() => {}} onResolve={() => {}} onShowSaved={onShowSaved}
+        draft={{ conversationId, text, rev: "d4", status: "unsaved", third: true }} conflict={null} />
+    );
+    const { rerender } = render(dock("Third."));
+    // The copy ends after one more letter was typed: it is not this text.
+    fireEvent.click(screen.getByText("Copy this one"));
+    rerender(dock("Third.x"));
+    await act(async () => { copied(); });
+    fireEvent.click(screen.getByText("Show the saved versions"));
+    expect(onShowSaved).not.toHaveBeenCalled();
+    // A confirming press counts for the text it was given for.
+    rerender(dock("Third.xy"));
+    fireEvent.click(screen.getByText("Show the saved versions"));
+    expect(onShowSaved).not.toHaveBeenCalled();
+    // And for its conversation.
+    rerender(dock("Third.xy", "c2"));
+    fireEvent.click(screen.getByText("Show the saved versions"));
+    expect(onShowSaved).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Press again to drop this one"));
+    expect(onShowSaved).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
 });
 
 describe("command", () => {

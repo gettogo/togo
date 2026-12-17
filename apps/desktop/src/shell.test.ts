@@ -88,6 +88,23 @@ describe("closing", () => {
     expect(globalThis.togoClosing).toBeUndefined()
   })
 
+  it("does not start a waiting flush whose attempt was called off", async () => {
+    listenToShell(store, target)
+    store.editDraft("c1", "one")
+    closing(1)
+    await flush()
+    cancelled(1)
+    closing(2)
+    cancelled(2)
+    saved("one")
+    await flush()
+    await flush()
+    // Nobody closes any more, so typing must be possible again.
+    store.editDraft("c1", "one more")
+    expect(store.getSnapshot().drafts.get("c1")?.unsaved).toBe("one more")
+    expect(globalThis.togoClosing).toBeUndefined()
+  })
+
   it("ignores a closing without a number, and proves at once when nothing is unsaved", async () => {
     listenToShell(store, target)
     closing()
