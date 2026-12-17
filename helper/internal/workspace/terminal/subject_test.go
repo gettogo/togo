@@ -36,7 +36,7 @@ func TestSubjectOf(t *testing.T) {
 		{"the db password hunter2 fails", ""},
 		{"fix the password reset form", "fix the password reset form"},
 		{"token refresh breaks after an hour", "token refresh breaks after an hour"},
-		{"tune the tokenizer and max_tokens = 5", "tune the tokenizer and max_tokens = 5"},
+		{"tune the tokenizer and max_tokens = 5", ""},
 		{"Passwort: geheim123\nfix the tests", "fix the tests"},
 		{"la contraseña es gato", ""},
 		{"mot de passe = chat", ""},
@@ -50,7 +50,7 @@ func TestSubjectOf(t *testing.T) {
 		{"Please inspect (/tmp/FictionalMarker/project/log.txt)", "Please inspect (log.txt)"},
 		{"Check file:///tmp/FictionalMarker/project/log.txt", "Check log.txt"},
 		{"try hunter2 and a1b2c3d4e5f6a7b8c9d0e1f2 here", "try hunter2 and here"},
-		{"export OPENAI_API_KEY=abc123", "export"},
+		{"export OPENAI_API_KEY=abc123", ""},
 		{"internationalization of task-management-service", "internationalization of task-management-service"},
 		{"fix __init__.py imports", "fix __init__.py imports"},
 		{"set primary_key=True on PROJ-1234 at 100%!", "set primary_key=True on PROJ-1234 at 100%!"},
@@ -108,3 +108,27 @@ func TestCleanTitle(t *testing.T) {
 
 // zwj joins the people of a family emoji.
 var zwj = string(rune(0x200d))
+
+// A secret's name given a value is no title in whatever form it is
+// written: an identifier, a sentence, markdown, quotes, another language.
+// The same rule reads prompts and agents' titles. Only a plain sentence,
+// the name followed by ordinary lower-case words, stays.
+func TestSecretInAnyForm(t *testing.T) {
+	for _, f := range []struct {
+		name  string
+		clean func(string) string
+	}{{"prompt", subjectOf}, {"agent", cleanTitle}} {
+		for _, label := range []string{"DB_PASSWORD = ", "The service_token is ", "__password__: ", "**Passwort**: ",
+			`"contraseña": `, "password: ", "--password ", "apiKey ", "the private key was ", "set the Token to "} {
+			if got := f.clean(label + "FictionalMarker"); strings.Contains(got, "FictionalMarker") {
+				t.Errorf("%s: %q kept the value: %q", f.name, label, got)
+			}
+		}
+		for _, plain := range []string{"fix the password reset form", "token refresh breaks after an hour",
+			"la clave estaba mal", "cambia la contraseña del usuario"} {
+			if got := f.clean(plain); got != plain {
+				t.Errorf("%s: %q became %q", f.name, plain, got)
+			}
+		}
+	}
+}
