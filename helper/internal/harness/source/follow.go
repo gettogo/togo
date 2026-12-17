@@ -223,12 +223,13 @@ func RemoveFollows(togoHome, id string) {
 var nameStamp = regexp.MustCompile(`^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_`)
 
 // birth is when a file was created: the stamp in its name when it has one,
-// else the file system's birth time where it keeps one. Zero when unknown.
+// else the file system's birth time where it keeps one (statx on Linux).
+// Zero when unknown.
 func birth(path string, st os.FileInfo) time.Time {
 	if m := nameStamp.FindStringSubmatch(filepath.Base(path)); m != nil {
 		if t, err := time.Parse("2006-01-02T15:04:05.000Z", m[1]+"T"+m[2]+":"+m[3]+":"+m[4]+"."+m[5]+"Z"); err == nil {
 			return t
 		}
 	}
-	return birthTime(st)
+	return pathBirth(path, st)
 }
