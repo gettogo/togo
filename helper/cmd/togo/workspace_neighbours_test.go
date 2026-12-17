@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
@@ -146,19 +149,62 @@ func fault(rec map[string][]recorded, ns []neighbour, done bool) string {
 	return ""
 }
 
-// watchRecord reads the record over and over until every session shows
-// its own words, failing at the first look that is wrong; then it keeps
-// looking for settle more.
-func watchRecord(t *testing.T, w *wsClient, ns []neighbour, settle time.Duration) {
+// chatTexts is what version 1's chat of the session shows.
+func chatTexts(v1 *wsClient, session string) []string {
+	v1.t.Helper()
+	// A chat not open yet (the session is new) shows nothing.
+	var r struct {
+		Result struct{ Items []harness.Item }
+		Error  *rpc.Error
+	}
+	if json.Unmarshal(v1.reply(v1.send("harness.open", map[string]any{"id": session, "limit": 500})), &r) != nil || r.Error != nil {
+		return nil
+	}
+	res := r.Result
+	var texts []string
+	for _, it := range res.Items {
+		if it.User != nil {
+			texts = append(texts, it.User.Text)
+		}
+		if it.Assistant != nil {
+			texts = append(texts, it.Assistant.Text)
+		}
+	}
+	return texts
+}
+
+// chatFault is fault for version 1's chats.
+func chatFault(v1 *wsClient, ns []neighbour, done bool) string {
+	for _, n := range ns {
+		own := false
+		for _, text := range chatTexts(v1, n.id) {
+			own = own || strings.Contains(text, n.words)
+			for _, m := range ns {
+				if m.id != n.id && strings.Contains(text, m.words) {
+					return fmt.Sprintf("the chat of %s shows %q, words of session %s", n.id, text, m.id)
+				}
+			}
+		}
+		if done && !own {
+			return fmt.Sprintf("the chat of %s lacks its own words", n.id)
+		}
+	}
+	return ""
+}
+
+// watchRecord reads the record and every chat over and over until every
+// session shows its own words, failing at the first look that is wrong;
+// then it keeps looking for settle more.
+func watchRecord(t *testing.T, w, v1 *wsClient, ns []neighbour, settle time.Duration) {
 	t.Helper()
 	var last string
 	done := time.Time{}
-	for deadline := time.Now().Add(40 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		rec := readRecord(w, ns)
-		if f := fault(rec, ns, false); f != "" {
+		if f := fault(rec, ns, false) + chatFault(v1, ns, false); f != "" {
 			t.Fatal(f)
 		}
-		last = fault(rec, ns, true)
+		last = fault(rec, ns, true) + chatFault(v1, ns, true)
 		if last == "" && done.IsZero() {
 			done = time.Now()
 		}
@@ -196,13 +242,19 @@ func words(i int) string { return fmt.Sprintf("neighbour%dwords", i) }
 // has its prompt in the record. The record keeps one conversation per
 // session with only its own words, at every look; also after the helper
 // restarts and every session is prompted again.
-func testNeighbours(t *testing.T, agent string, n int, together bool) {
+func testNeighbours(t *testing.T, agent string, n int, together bool, late string) {
 	home := standInHome(t)
 	runWorkspaceDaemon(t, home, true)
 	awaitWorkspace(t, home)
 	w := dialWorkspace(t, home)
 	v1 := legacyClient(t, home)
 	dir := neighbourFolder(t, agent)
+	if late != "" {
+		// omp writes its terminal record only this long after the file.
+		if err := os.WriteFile(filepath.Join(dir, ".omp-late-record"), []byte(late), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var ns []neighbour
 	if together {
 		for i := range n {
@@ -215,7 +267,7 @@ func testNeighbours(t *testing.T, agent string, n int, together bool) {
 			typeInto(t, s.id, "ECHO "+s.words)
 			time.Sleep([]time.Duration{2500 * time.Millisecond, 400 * time.Millisecond}[i%2])
 		}
-		watchRecord(t, w, ns, 3*time.Second)
+		watchRecord(t, w, v1, ns, 3*time.Second)
 	} else {
 		for i := range n {
 			s := neighbour{id: startIn(v1, agent, dir), words: words(i)}
@@ -227,7 +279,7 @@ func testNeighbours(t *testing.T, agent string, n int, together bool) {
 			}
 			ns = append(ns, s)
 			typeInto(t, s.id, "ECHO "+s.words)
-			watchRecord(t, w, ns, time.Second)
+			watchRecord(t, w, v1, ns, time.Second)
 		}
 	}
 	if err := exec.Command("kill", "-9", fmt.Sprint(daemonPID(t, home))).Run(); err != nil {
@@ -237,19 +289,25 @@ func testNeighbours(t *testing.T, agent string, n int, together bool) {
 	runWorkspaceDaemon(t, home, true)
 	awaitWorkspace(t, home)
 	w = dialWorkspace(t, home)
-	watchRecord(t, w, ns, 3*time.Second)
+	v1 = legacyClient(t, home)
+	watchRecord(t, w, v1, ns, 3*time.Second)
 	for i := range ns {
 		ns[i].words += "again"
 	}
 	for i := len(ns) - 1; i >= 0; i-- {
 		typeInto(t, ns[i].id, "ECHO "+ns[i].words)
 	}
-	watchRecord(t, w, ns, 3*time.Second)
+	watchRecord(t, w, v1, ns, 3*time.Second)
 }
 
-func TestNeighbourOMPsTogether(t *testing.T) { testNeighbours(t, "omp", 2, true) }
-func TestNeighbourOMPsInTurn(t *testing.T)   { testNeighbours(t, "omp", 2, false) }
-func TestThreeNeighbourOMPs(t *testing.T)    { testNeighbours(t, "omp", 3, true) }
-func TestNeighbourPisTogether(t *testing.T)  { testNeighbours(t, "pi", 2, true) }
-func TestNeighbourPisInTurn(t *testing.T)    { testNeighbours(t, "pi", 2, false) }
-func TestThreeNeighbourPis(t *testing.T)     { testNeighbours(t, "pi", 3, true) }
+func TestNeighbourOMPsTogether(t *testing.T) { testNeighbours(t, "omp", 2, true, "") }
+func TestNeighbourOMPsInTurn(t *testing.T)   { testNeighbours(t, "omp", 2, false, "") }
+func TestThreeNeighbourOMPs(t *testing.T)    { testNeighbours(t, "omp", 3, true, "") }
+func TestNeighbourPisTogether(t *testing.T)  { testNeighbours(t, "pi", 2, true, "") }
+func TestNeighbourPisInTurn(t *testing.T)    { testNeighbours(t, "pi", 2, false, "") }
+func TestThreeNeighbourPis(t *testing.T)     { testNeighbours(t, "pi", 3, true, "") }
+
+// No word from omp on which file is whose for twelve seconds, twice the
+// longest any guess was ever held back: nothing of a neighbour is shown,
+// and each session shows its own once the word comes.
+func TestNeighbourOMPsWithoutWord(t *testing.T) { testNeighbours(t, "omp", 2, true, "12s") }

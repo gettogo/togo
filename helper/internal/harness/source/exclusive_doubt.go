@@ -9,18 +9,23 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 )
 
-// guessHold is how long a session waits before it takes a file by its
-// times alone while another session of the agent could have written it.
-// The agent's own word (omp's terminal record, read within a state look)
-// or its open file settles whose the file is in that time; until then
-// nothing of the file is read, and the session shows as not read yet.
-func guessHold() time.Duration { return 3 * globEvery }
+// endedWatch is a session that stopped watching a pattern before it had a
+// file: the files it could have written stay out of its neighbours'
+// guesses (rivalled).
+type endedWatch struct {
+	id          string
+	created, at time.Time
+	saw         map[string]bool
+}
+
+// maxEnded bounds the ended sessions remembered per pattern.
+const maxEnded = 64
 
 // claimSure records that session id follows path on evidence: its own
 // process holds the file, the agent's record names it, or the session's
 // command line does. It takes the file from a session that only guessed
-// it, which drops it (lostTo). Two sessions with evidence for one file
-// (one conversation resumed in two terminals) both keep reading it.
+// it, which lets go of it (lostTo). It fails when another session already
+// follows the file on evidence.
 func claimSure(pattern, id, path string) bool {
 	claims.Lock()
 	defer claims.Unlock()
@@ -45,8 +50,8 @@ func lostTo(id, path string) bool {
 	return ok && o != id
 }
 
-// unfile undoes the count claimOwn or claim made for a file that was
-// taken back, so the session waits for its own first file again.
+// unfile undoes the count a claim made for a file that was taken back, so
+// the session waits for its own first file again.
 func unfile(pattern, id string) {
 	claims.Lock()
 	defer claims.Unlock()
@@ -55,38 +60,62 @@ func unfile(pattern, id string) {
 	}
 }
 
-// contested reports whether another session watching the pattern has no
-// file yet and began early enough to have written a file born at born.
-func contested(pattern, id string, born time.Time) bool {
+// endWatchLocked notes a watcher that ends with no file. Callers hold
+// claims.
+func endWatchLocked(pattern, id string, w *claimWatch) {
+	if w.files > 0 {
+		return
+	}
+	e := append(claims.ended[pattern], endedWatch{id: id, created: w.created, at: time.Now(), saw: w.saw})
+	if len(e) > maxEnded {
+		e = e[len(e)-maxEnded:]
+	}
+	claims.ended[pattern] = e
+}
+
+// rivalled reports whether a session other than id could have written m:
+// one still watching without a file of its own that began before m was
+// born, or one that ended so, while m was being written, and follows no
+// file elsewhere now. Such a file is never taken by its times, however
+// long it waits: only evidence gives it to a session. A file born after
+// such a session ended is not its.
+func rivalled(pattern, id string, m match) bool {
 	claims.Lock()
 	defer claims.Unlock()
 	for other, w := range claims.watchers[pattern] {
-		if other == id || w.files > 0 {
+		if other != id && w.files == 0 && couldWrite(w.created, m.born) {
+			return true
+		}
+	}
+	for _, e := range claims.ended[pattern] {
+		if e.id == id || claims.watchers[pattern][e.id] != nil || followsLocked(e.id) || !couldWrite(e.created, m.born) {
 			continue
 		}
-		if born.IsZero() || w.created.IsZero() || !w.created.After(born.Add(2*time.Second)) {
+		// It wrote nothing after it ended: a file born before then, or
+		// one of unknown birth it saw, may be its.
+		if (!m.born.IsZero() && m.born.Before(e.at)) || (m.born.IsZero() && e.saw[m.path]) {
 			return true
 		}
 	}
 	return false
 }
 
-// doubt remembers, per file, when the session first could have taken it
-// by its times alone.
-type doubt map[string]time.Time
+// couldWrite reports whether a session that began at created could have
+// written a file born at born (a little after, for clocks that lose the
+// fraction of a second); true when either is unknown.
+func couldWrite(created, born time.Time) bool {
+	return born.IsZero() || created.IsZero() || !created.After(born.Add(2*time.Second))
+}
 
-// waits reports whether a guess at path must wait still: while unsure,
-// a file is taken only once it was a candidate for guessHold.
-func (d doubt) waits(path string, unsure bool) bool {
-	if !unsure {
-		return false
+// followsLocked reports whether session id follows some file now. Callers
+// hold claims.
+func followsLocked(id string) bool {
+	for _, o := range claims.owner {
+		if o == id {
+			return true
+		}
 	}
-	first, ok := d[path]
-	if !ok {
-		d[path] = time.Now()
-		return true
-	}
-	return time.Since(first) < guessHold()
+	return false
 }
 
 // argFile is the transcript the session's command line names with
@@ -151,4 +180,15 @@ func splitCommand(s string) []string {
 		out = append(out, b.String())
 	}
 	return out
+}
+
+// sawAll records the files a watcher's look found.
+func sawAll(w *claimWatch, ms []match) {
+	saw := make(map[string]bool, len(ms))
+	for _, m := range ms {
+		saw[m.path] = true
+	}
+	claims.Lock()
+	w.saw = saw
+	claims.Unlock()
 }

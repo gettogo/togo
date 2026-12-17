@@ -357,7 +357,7 @@ func TestExclusiveResumesRememberedFile(t *testing.T) {
 	writeLine(t, remembered, `{"f":"remembered"}`)
 	writeLine(t, other, `{"f":"other"}`)
 	touch(t, remembered, time.Now().Add(-30*time.Minute))
-	saveFollow(env, remembered)
+	saveFollow(env, remembered, true)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -422,10 +422,10 @@ func TestExclusiveNamedFileIsFollowed(t *testing.T) {
 }
 
 // Two Pi sessions started 30 s apart in one folder, neither has a file
-// yet. The first prompt is typed in the second; its file is born after
-// both sessions began. It must go to the second, whichever watcher polls
-// first.
-func TestExclusiveTwoFilelessSessionsFileGoesToLatest(t *testing.T) {
+// yet and neither gives evidence. The first prompt is typed in the
+// second; its file is born after both sessions began, so either could
+// have written it: neither reads it on its times.
+func TestExclusiveTwoFilelessSessionsFileGoesToNeither(t *testing.T) {
 	envA, h := testEnv(t)
 	envA.SessionID, envA.Agent = "s_fileless0a", "pi"
 	envA.Vars["created"] = time.Now().Add(-60 * time.Second).UTC().Format(time.RFC3339)
@@ -442,13 +442,7 @@ func TestExclusiveTwoFilelessSessionsFileGoesToLatest(t *testing.T) {
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), envB, b.emit) }()
 	time.Sleep(50 * time.Millisecond)
 	writeLine(t, filepath.Join(h, stamped(time.Now().Add(-25*time.Second), "bfile")), `{"f":"b1"}`)
-	b.wait(t, 1)
-	time.Sleep(300 * time.Millisecond)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if len(a.recs) != 0 {
-		t.Fatalf("A took B's file: %v", a.recs)
-	}
+	none(t, 500*time.Millisecond, "a guess between two file-less sessions", a, b)
 }
 
 // countProcs counts how often each path is put to the process view.

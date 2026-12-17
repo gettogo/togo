@@ -51,15 +51,17 @@ func followFile(env harness.Env) string {
 }
 
 // saveFollow remembers the file a session follows so that, after a helper
-// restart, it goes back to it instead of guessing. Best effort.
-func saveFollow(env harness.Env, path string) {
+// restart, it goes back to it instead of guessing, and whether it follows it
+// on evidence (the agent named or held it) or by its times. Best effort.
+func saveFollow(env harness.Env, path string, sure bool) {
 	p := followFile(env)
 	if p == "" {
 		return
 	}
 	b, _ := json.Marshal(struct {
 		Path string `json:"path"`
-	}{path})
+		Sure *bool  `json:"sure"`
+	}{path, &sure})
 	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}
@@ -72,22 +74,32 @@ func saveFollow(env harness.Env, path string) {
 // FollowedFile returns the path a file watcher remembered, if any. The
 // caller must still confine it to the session's allowed paths.
 func FollowedFile(env harness.Env) string {
+	path, _ := followed(env)
+	return path
+}
+
+// followed is FollowedFile with whether the file was followed on
+// evidence. A record an earlier helper wrote does not say; it counts as
+// evidence: it is what the session followed after it was launched, so it
+// is newer than anything its command line says.
+func followed(env harness.Env) (string, bool) {
 	p := followFile(env)
 	if p == "" {
-		return ""
+		return "", false
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	var v struct {
 		Path string `json:"path"`
+		Sure *bool  `json:"sure"`
 	}
 	if json.Unmarshal(b, &v) != nil {
 		_ = os.Remove(p) // torn or not ours: forgotten
-		return ""
+		return "", false
 	}
-	return v.Path
+	return v.Path, v.Sure == nil || *v.Sure
 }
 
 // SaveFollowed remembers, under the name of the thing followed, which
