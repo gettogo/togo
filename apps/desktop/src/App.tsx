@@ -15,9 +15,12 @@ function useStore() {
   const [store] = useState(() => {
     const port = samplePort();
     const s = new StandIn(port);
-    return { port, s };
+    return { port, s, started: false };
   });
   useEffect(() => {
+    // Development mode runs effects twice; the port is opened and stepped once.
+    if (!store.started) store.started = true;
+    else return params.has("still") ? undefined : store.port.autoplay(100);
     void store.s.start().then(() => {
       const at = Number(params.get("at") ?? 0);
       if (at) store.port.step(at);

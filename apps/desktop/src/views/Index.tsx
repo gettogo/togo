@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Mark } from "./Icon";
+import { activeRow, moveRow } from "./rowCursor";
 import type { IndexRow, JobRow, Machine, ProjectGroup } from "./props";
 import { machineText, plural, stateText } from "./words";
 
@@ -42,7 +43,7 @@ export function Index({ groups, machine, openId, find, onFind, onOpen }: IndexPr
     [groups, find, unfolded, openId],
   );
   const order = useMemo(() => shown.flatMap((x) => x.rows.map((r) => r.id)), [shown]);
-  const active = cursor && order.includes(cursor) ? cursor : openId && order.includes(openId) ? openId : order[0] ?? null;
+  const active = activeRow(order, cursor, openId);
   const waiting = groups.reduce((n, g) => n + g.rows.filter((r) => isJob(r) && r.attention === "needs").length, 0);
 
   const focusRow = (id: string | undefined) => {
@@ -52,13 +53,11 @@ export function Index({ groups, machine, openId, find, onFind, onOpen }: IndexPr
   };
 
   const onListKey = (e: KeyboardEvent) => {
-    const i = active ? order.indexOf(active) : -1;
-    if (e.key === "ArrowDown") focusRow(order[Math.min(order.length - 1, i + 1)]);
-    else if (e.key === "ArrowUp") i <= 0 ? findRef.current?.focus() : focusRow(order[i - 1]);
-    else if (e.key === "Home") focusRow(order[0]);
-    else if (e.key === "End") focusRow(order[order.length - 1]);
-    else return;
+    const to = moveRow(order, active, e.key);
+    if (to === null) return;
     e.preventDefault();
+    if (to === "find") findRef.current?.focus();
+    else focusRow(to);
   };
 
   const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {

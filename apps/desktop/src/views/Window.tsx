@@ -87,9 +87,11 @@ export function Window(p: WindowProps) {
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
     const now = new Set(needs.map((r) => r.id));
+    // The first copy sets the baseline; only questions after it are news.
+    if (!p.groups.length) return;
     if (known.current) for (const r of needs) if (!known.current.has(r.id)) announce(`${r.title} needs you.`);
     known.current = now;
-  }, [needs, announce]);
+  }, [needs, announce, p.groups.length]);
 
   useWindowKeys({
     toggleLayout: () => setLayout((l) => (l === "split" ? "focus" : "split")),

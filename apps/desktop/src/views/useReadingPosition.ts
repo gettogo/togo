@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { atBottom, capture, grewAtEnd, restore, type Anchor, type Box, type Tail } from "./anchor";
+import { atBottom, capture, grewAtEnd, placement, type Anchor, type Box, type Tail } from "./anchor";
 
 // Where each conversation was being read, for as long as the window is open,
 // so switching jobs or between Split and Focus comes back to the same line.
@@ -46,9 +46,7 @@ export function useReadingPosition(
     const c = content.current;
     if (!s || !c) return;
     const st = state.current;
-    let target: number | null = null;
-    if (st.following) target = s.scrollHeight - s.clientHeight;
-    else if (st.anchor) target = restore(st.anchor, measure(c));
+    const target = placement(st.following, st.anchor, st.following ? [] : measure(c), s.clientHeight, s.scrollHeight);
     if (target === null || Math.abs(s.scrollTop - target) < 1) return;
     // The scroll event this causes reads back the same anchor, so no flag is needed.
     s.scrollTop = target;

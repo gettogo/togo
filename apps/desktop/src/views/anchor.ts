@@ -66,3 +66,9 @@ export function grewAtEnd(before: Tail | null, after: Tail | null): boolean {
   if (!before || !after) return false;
   return before.id !== after.id || before.rev !== after.rev || before.length !== after.length;
 }
+
+/** Where to scroll after anything changed: the end while following, else back to the anchor. */
+export function placement(following: boolean, anchor: Anchor | null, boxes: readonly Box[], clientHeight: number, scrollHeight: number): number | null {
+  if (following) return Math.max(0, scrollHeight - clientHeight);
+  return anchor ? restore(anchor, boxes) : null;
+}

@@ -15,6 +15,7 @@ export class StandIn {
   rows = new Map<string, Stored>();
   gone = new Map<string, Request>();
   drafts = new Map<string, DraftState>();
+  bodies = new Map<string, { rev: string; text: string | null }>();
   older = new Map<string, { items: Message[]; next: string | null; loading: boolean; done: boolean }>();
   connection: State | null = null;
   helperChange: HelperChange | null = null;
@@ -176,7 +177,7 @@ export class StandIn {
     const msgs = [...(h?.items.filter((m) => !ids.has(m.id)) ?? []), ...live].sort((a, b) => (BigInt(a.position) < BigInt(b.position) ? -1 : 1));
     const entries: LineEntry[] = msgs.map((m) => ({
       kind: "message", message: m, live: m.state === "streaming",
-      text: m.body !== undefined ? { state: "ready", text: m.body } : m.bodyRef ? { state: "loading" } : null,
+      text: m.body !== undefined ? { state: "ready", text: m.body } : m.bodyRef ? this.body(m) : null,
     }));
     const referenced = new Set(msgs.map((m) => m.requestId).filter(Boolean));
     for (const r of this.all("request")) if (r.conversationId === conversationId && !referenced.has(r.id)) entries.push({ kind: "request", request: r });
@@ -188,6 +189,22 @@ export class StandIn {
       history: h ? { anchor: null, entries: new Map(), next: null, loading: h.loading, done: h.done, error: null } : null,
       canLoadOlder: archived && !(h?.done ?? false),
     };
+  }
+
+  // A body by reference is asked for once per revision; a late reply for an old revision is dropped.
+  private body(m: Message): { state: "ready"; text: string } | { state: "loading" } {
+    const b = this.bodies.get(m.id);
+    if (b?.rev === m.rev) return b.text === null ? { state: "loading" } : { state: "ready", text: b.text };
+    this.bodies.set(m.id, { rev: m.rev, text: null });
+    if (this.stream) {
+      void this.port.body({ stream: this.stream, messageId: m.id, rev: m.rev }).then((r) => {
+        if ("body" in r && this.bodies.get(m.id)?.rev === r.rev) {
+          this.bodies.set(m.id, { rev: r.rev, text: r.body });
+          this.changed();
+        }
+      });
+    }
+    return { state: "loading" };
   }
 
   question(id: string): QuestionView | null {

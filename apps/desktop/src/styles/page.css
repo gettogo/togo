@@ -265,6 +265,7 @@
   letter-spacing: -0.006em;
   max-width: 38em;
   overflow-wrap: break-word;
+  white-space: pre-wrap;
 }
 
 .txt .who {
