@@ -77,6 +77,12 @@ func teardown(ctx context.Context, m *markerFile, made os.FileInfo, log func(str
 		return fmt.Errorf("%s changed under the teardown; it stays", m.Root)
 	}
 	logf(log, "removing %s", m.Root)
+	// The marker goes first. A launch step that comes late finds either
+	// the launch called off or no marker, and refuses; removing the folder
+	// in any order could take the first away before the second.
+	if err := os.Remove(m.markerPath()); err != nil {
+		return err
+	}
 	return os.RemoveAll(m.Root)
 }
 
