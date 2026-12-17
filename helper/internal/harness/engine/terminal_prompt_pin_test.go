@@ -155,10 +155,49 @@ func TestARecordedSignInIsTakenUpOnlyThroughItsOwnField(t *testing.T) {
 	}
 }
 
-// A refused answer is followed by the next field: the box shows its
-// field empty again under the same title, with another label, and the
-// next entry is answered through the re-pin.
-func TestARefusedAnswerIsFollowedByTheNextField(t *testing.T) {
+// inputAct sends an entry the way the app does: to the prompt's field,
+// with the screen's interaction and, where given, the entry's request id.
+func inputAct(t *testing.T, r *fieldRig, token, value, request string) harness.ActionResult {
+	t.Helper()
+	v, _ := json.Marshal(value)
+	tok, _ := json.Marshal(token)
+	args := map[string]json.RawMessage{"value": v, "interaction": tok}
+	if request != "" {
+		args["requestId"], _ = json.Marshal(request)
+	}
+	res, err := r.e.Act(context.Background(), harness.ActionRequest{
+		Session: r.id, Action: "terminal.input", Target: promptField, Args: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func (r *fieldRig) counts() (typed, enters int) {
+	r.pane.mu.Lock()
+	defer r.pane.mu.Unlock()
+	for _, k := range r.pane.keys {
+		if k == "Enter" {
+			enters++
+		}
+	}
+	return len(r.pane.typed), enters
+}
+
+func (r *fieldRig) attach(t *testing.T) *harness.Screen {
+	t.Helper()
+	res, err := r.e.Act(context.Background(), harness.ActionRequest{Session: r.id, Action: "terminal.attach"})
+	if err != nil || res.Screen == nil || res.Screen.Interaction == "" {
+		t.Fatalf("attach: %v", err)
+	}
+	return res.Screen
+}
+
+// The sign-in's next field takes the place of the one answered, under
+// the same title: the entry was taken, and the next field comes with a
+// token of its own. The request for the field before, sent again, is
+// refused before anything is typed.
+func TestTheNextFieldHasATokenOfItsOwn(t *testing.T) {
 	const entry, next = "neutral-entry 73", "second-entry 73"
 	b := loadFieldBox(t, "omp-move-prompt.ansi")
 	r := newFieldRig(t, func(typed, enters int) []string {
@@ -174,47 +213,69 @@ func TestARefusedAnswerIsFollowedByTheNextField(t *testing.T) {
 		}
 		return []string{b.draw("")}
 	})
-	res, _, _ := r.answer(t, entry)
-	if res.Result != harness.ResultFailed || !strings.Contains(res.Message, "did not accept") {
-		t.Fatalf("result = %q (%s), want the entry refused", res.Result, res.Message)
+	first := r.attach(t)
+	res := inputAct(t, r, first.Interaction, entry, "")
+	if res.Result != harness.ResultApplied || res.Screen == nil || res.Screen.Interaction == first.Interaction {
+		t.Fatalf("result %q, want the entry taken and the next field with a new token", res.Result)
+	}
+	if label := res.Screen.Settings.Sections[0].Fields[0].Label; label != "Name" {
+		t.Errorf("next field label %q, want Name", label)
+	}
+	if again := inputAct(t, r, first.Interaction, entry, ""); again.Result == harness.ResultApplied {
+		t.Errorf("the request for the field before was taken by the next one")
+	}
+	if typed, enters := r.counts(); typed != 1 || enters != 1 {
+		t.Fatalf("typed %d, Enter %d after the old request again; want 1 and 1", typed, enters)
+	}
+	if done := inputAct(t, r, res.Screen.Interaction, next, ""); done.Result != harness.ResultApplied {
+		t.Errorf("result %q (%s), want the next field taken", done.Result, done.Message)
+	}
+	if typed, enters := r.counts(); typed != 2 || enters != 2 {
+		t.Errorf("typed %d, Enter %d; want 2 and 2", typed, enters)
+	}
+}
+
+// The same field shown empty again: the entry was refused. The field can
+// be answered again through the same prompt, which the app keeps open
+// only under the same token, but the same request sent again is not
+// typed a second time. Nothing of the entry is in the refusal or the log.
+func TestARefusedEntryCanBeEnteredAgainButNotReplayed(t *testing.T) {
+	const entry, retry = "neutral-entry 73", "second-entry 73"
+	b := loadFieldBox(t, "omp-move-prompt.ansi")
+	r := newFieldRig(t, func(typed, enters int) []string {
+		switch {
+		case enters == 2:
+			return []string{afterList}
+		case typed > enters:
+			return []string{b.draw([]string{entry, retry}[typed-1])}
+		}
+		return []string{b.draw("")}
+	})
+	first := r.attach(t)
+	res := inputAct(t, r, first.Interaction, entry, "req-1")
+	if res.Result != harness.ResultFailed || !strings.Contains(res.Message, "did not accept") ||
+		res.Screen == nil || res.Screen.Interaction != first.Interaction {
+		t.Fatalf("result %q (%s), want the entry refused under the same token", res.Result, res.Message)
 	}
 	if strings.Contains(res.Message, entry) {
 		t.Errorf("the refusal repeats the entry")
 	}
 	if items, _, _ := r.e.log.Since(r.id, 0, 100); len(items) > 0 {
-		for _, it := range items {
-			wire, _ := json.Marshal(it)
-			if strings.Contains(string(wire), entry) || strings.Contains(string(wire), next) {
-				t.Errorf("the log carries an entry")
-			}
+		wire, _ := json.Marshal(items)
+		if strings.Contains(string(wire), entry) {
+			t.Errorf("the log carries the entry")
 		}
 	}
-	// The next field is answered through the re-pin.
-	v, _ := json.Marshal(next)
-	tok, _ := json.Marshal(res.Screen.Interaction)
-	res2, err := r.e.Act(context.Background(), harness.ActionRequest{
-		Session: r.id, Action: "terminal.input", Target: promptField,
-		Args: map[string]json.RawMessage{"value": v, "interaction": tok},
-	})
-	if err != nil {
-		t.Fatal(err)
+	if again := inputAct(t, r, first.Interaction, entry, "req-1"); again.Result == harness.ResultApplied {
+		t.Errorf("the same request was taken twice")
 	}
-	r.pane.mu.Lock()
-	typed, keys := r.pane.typed, r.pane.keys
-	r.pane.mu.Unlock()
-	if len(typed) != 2 || typed[0] != entry || typed[1] != next {
-		t.Errorf("typed %d entries, want both once and in order", len(typed))
+	if typed, _ := r.counts(); typed != 1 {
+		t.Fatalf("typed %d after the same request again, want 1", typed)
 	}
-	entered := 0
-	for _, k := range keys {
-		if k == "Enter" {
-			entered++
-		}
+	if done := inputAct(t, r, first.Interaction, retry, "req-2"); done.Result != harness.ResultApplied {
+		t.Errorf("result %q (%s), want the new entry taken", done.Result, done.Message)
 	}
-	if entered != 2 {
-		t.Errorf("the pane saw %d Enters, want 2", entered)
-	}
-	if res2.Result != harness.ResultApplied {
-		t.Errorf("result = %q (%s), want the next field taken", res2.Result, res2.Message)
+	if typed, enters := r.counts(); typed != 2 || enters != 2 {
+		t.Errorf("typed %d, Enter %d; want 2 and 2", typed, enters)
 	}
 }

@@ -66,33 +66,50 @@ func (e *Engine) readPrompt(ctx context.Context, s *sess) (termmenu.Prompt, bool
 }
 
 // promptPin is the whole field a prompt's entry is taken in: the box's
-// title, the field's label, whether the field hides its text, the
+// title, the field's own label (none for a field after a mark), the
 // field's place in the box, and the menu it belongs to. A sign-in can
-// show a second field under the same title — a code's box, then a name's
-// box — and the pin tells the fields apart. Nothing secret is in the
-// pin: the field's own name and look, never the text entered in it.
+// show a second field under the same title (a code's box, then a name's
+// box) and the pin tells the fields apart. Nothing secret is in the pin:
+// the field's own name and place, never the text entered in it. Whether
+// the field hides its text is not pinned: it is seen only once text is
+// in the field, and is decided on the reading that holds the entry.
 type promptPin struct {
-	title  string
-	label  string
-	secure bool
-	pos    int
-	token  string
+	title string
+	label string
+	pos   int
+	token string
+	// requests are the entries' request ids this field has taken: the
+	// same request sent again is not typed a second time.
+	requests map[string]bool
 }
 
 func pinOf(token string, p termmenu.Prompt) promptPin {
-	return promptPin{title: p.Title, label: promptLabel(p), secure: p.Secure, pos: p.Pos, token: token}
+	return promptPin{title: p.Title, label: p.Label, pos: p.Pos, token: token}
 }
 
 // pinField reports that the screen shows the pinned field: the same
-// title, label and place in the box.
+// title, the same label of its own and the same place in the box.
 func (m *terminalMenu) pinField(p termmenu.Prompt) bool {
-	return p.Title == m.pin.title && promptLabel(p) == m.pin.label && p.Pos == m.pin.pos
+	return p.Title == m.pin.title && p.Label == m.pin.label && p.Pos == m.pin.pos
 }
 
-// pinStillHolds reports that the screen shows the pinned field as it
-// was pinned, the way it hides its text included.
-func (m *terminalMenu) pinStillHolds(p termmenu.Prompt) bool {
-	return m.pinField(p) && p.Secure == m.pin.secure
+// promptOurs reports that m is still the session's prompt, the one this
+// call began with: not released, replaced or answered by another call.
+func (e *Engine) promptOurs(session string, m *terminalMenu) bool {
+	e.menuMu.Lock()
+	defer e.menuMu.Unlock()
+	return e.menus[session] == m && m.token == m.pin.token
+}
+
+// dropPrompt lets go of m only while it is still the session's prompt: a
+// prompt opened since, by another call, is left as it is.
+func (e *Engine) dropPrompt(session string, m *terminalMenu) {
+	e.menuMu.Lock()
+	defer e.menuMu.Unlock()
+	if e.menus[session] == m {
+		e.markLeftLocked(session, m)
+		delete(e.menus, session)
+	}
 }
 
 // openPrompt holds the prompt for the caller and returns its screen.
@@ -142,8 +159,8 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 	// The pin is checked before the first character: the entry goes to
 	// the pinned field, not to any field under the title.
 	p, is := e.readPrompt(ctx, s)
-	if !is || !m.pinStillHolds(p) {
-		e.setMenu(s.id, nil)
+	if !is || !m.pinField(p) {
+		e.dropPrompt(s.id, m)
 		return failed("This prompt has closed. Nothing was typed.")
 	}
 	if !p.Empty {
@@ -152,33 +169,54 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 	if err := e.menuStillOurs(ctx, s); err != nil {
 		return harness.ActionResult{}, err
 	}
+	// The prompt is still this call's, after the reading and right
+	// before the first character: one released or replaced meanwhile
+	// takes nothing, and the same request is not typed twice. The app
+	// names each entry it sends; older apps send no name.
+	request, _ := ctx.Value(requestIDKey{}).(string)
+	e.menuMu.Lock()
+	again := request != "" && m.pin.requests[request]
+	e.menuMu.Unlock()
+	if again || !e.promptOurs(s.id, m) {
+		return failed("This prompt has closed. Nothing was typed.")
+	}
 	e.menuKeyAt.Store(s.id, e.cfg.Now())
 	if !e.noteEntry(s.id, value) {
 		return failed("This session has taken too many entries to keep them out of what is shown. Use the terminal.")
 	}
+	if request != "" {
+		e.menuMu.Lock()
+		if m.pin.requests == nil {
+			m.pin.requests = map[string]bool{}
+		}
+		m.pin.requests[request] = true
+		e.menuMu.Unlock()
+	}
 	if err := e.cfg.Typist.Type(ctx, s.id, value, false, false); err != nil {
 		return harness.ActionResult{}, err
 	}
-	// Enter goes only once the field is seen to hold the entry, and only
-	// on a reading that shows the pinned field: an agent may draw the
-	// entry in several steps, so the field is read until it holds it or
-	// the time is up. Whether the field hides its text is learnt from the
-	// first reading that shows text in it, and must hold from then on.
-	ready, seen := false, false
+	// Enter goes only on a reading that shows the pinned field holding the
+	// whole entry, as text or as marks. An agent may draw the entry in
+	// several steps, so the field is read until it holds it or the time
+	// is up. A reading with no box (the agent redrawing) changes nothing;
+	// one with another field, label, title or place ends the wait for
+	// good, even if the pinned field comes back.
+	ready := false
 	for deadline := time.Now().Add(e.scaled(1500 * time.Millisecond)); time.Now().Before(deadline); {
-		if now, is := e.readPrompt(ctx, s); is && m.pinField(now) && !now.Empty {
-			if !seen {
-				m.pin.secure, seen = now.Secure, true
+		if now, is := e.readPrompt(ctx, s); is {
+			if !m.pinField(now) {
+				break
 			}
-			if m.pinStillHolds(now) && fieldHolds(now, value) {
+			if !now.Empty && fieldHolds(now, value) {
 				ready = true
 				break
 			}
 		}
 		time.Sleep(e.scaled(60 * time.Millisecond))
 	}
-	if !ready {
-		e.setMenu(s.id, nil)
+	// Still this call's prompt, after that reading and right before Enter.
+	if !ready || !e.promptOurs(s.id, m) {
+		e.dropPrompt(s.id, m)
 		return e.notShown(s, composerMark{}), nil
 	}
 	if err := e.menuKeys(ctx, s, "Enter"); err != nil {
@@ -192,21 +230,28 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 		if !is || now.Title != m.panel {
 			return e.afterKey(ctx, s, m.title, m)
 		}
+		if now.Empty && !m.pinField(now) {
+			// Another field took the entry's place under the same title:
+			// the sign-in's next field. The entry was taken; the next
+			// field is a prompt of its own with its own token, and a
+			// request for the field before cannot reach it.
+			if !e.promptOurs(s.id, m) {
+				return e.notShown(s, composerMark{}), nil
+			}
+			return e.openPrompt(ctx, s, m.title, now), nil
+		}
 		if now.Empty {
-			// The field is shown empty again: the entry was refused,
-			// or the sign-in's next field took its place under the
-			// same title. The menu pins the field the screen shows, so
-			// the entry can be taken again or the next field answered.
-			// The message never repeats the entry or what the harness
-			// said about it.
-			m.pin = pinOf(m.token, now)
+			// The same field is shown empty again: the entry was refused.
+			// It can be entered again through the same prompt; the same
+			// request is not typed twice. The message never repeats the
+			// entry or what the harness said about it.
 			return harness.ActionResult{Result: harness.ResultFailed,
 				Message: s.ad.Name + " did not accept this entry.", Screen: e.promptScreen(m, now)}, nil
 		}
 		time.Sleep(e.scaled(80 * time.Millisecond))
 	}
 	// Still showing the entry: not known to be taken or refused.
-	e.setMenu(s.id, nil)
+	e.dropPrompt(s.id, m)
 	return e.notShown(s, composerMark{}), nil
 }
 
@@ -225,8 +270,8 @@ func promptLabel(p termmenu.Prompt) string {
 // an entry that fits must be the text itself, and one that does not must
 // end with the text, the text filling the field so that not one more
 // character of the entry would fit. Where it hides its text, the marks
-// count the entry's characters, or fill the field for an entry longer
-// than it. Shorter, other or added-to text does not hold. The screen's
+// count the entry's characters, or fill the field exactly for an entry
+// longer than it. Shorter, other or added-to text does not hold. The screen's
 // own text is compared; nothing of the entry is kept or repeated.
 func fieldHolds(p termmenu.Prompt, entry string) bool {
 	if p.Secure {
@@ -234,7 +279,7 @@ func fieldHolds(p termmenu.Prompt, entry string) bool {
 		if p.Width <= 0 || n <= p.Width {
 			return marks == n
 		}
-		return marks >= p.Width && marks <= n
+		return marks == p.Width
 	}
 	// Without a drawn cursor the field's trailing spaces cannot be seen.
 	if !p.Focused {

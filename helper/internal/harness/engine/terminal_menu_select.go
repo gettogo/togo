@@ -147,9 +147,10 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 		// the harness shows something the phone cannot.
 		e.menuMu.Lock()
 		mark := e.composers[s.id]
-		if previous != nil {
+		if previous != nil && e.menus[s.id] == previous {
 			// The list this followed is over either way, and is not left
-			// behind as an open one.
+			// behind as an open one. One opened since by another call is
+			// not this one's to end.
 			delete(e.menus, s.id)
 		}
 		e.menuMu.Unlock()
@@ -362,7 +363,15 @@ func (e *Engine) menuKeysJustNow(session string, now time.Time) bool {
 // session, in the conversation the call began in.
 func (e *Engine) menuStillOurs(ctx context.Context, s *sess) error {
 	if ctx.Err() != nil || (e.cfg.ClientGone != nil && e.cfg.ClientGone(ctx)) {
-		e.setMenu(s.id, nil)
+		// Only this phone's own list is let go of: one another phone
+		// opened since is not this call's to end.
+		me := e.client(ctx)
+		e.menuMu.Lock()
+		if m := e.menus[s.id]; m != nil && (m.client == nil || m.client == me) {
+			e.markLeftLocked(s.id, m)
+			delete(e.menus, s.id)
+		}
+		e.menuMu.Unlock()
 		return errMenuAbandoned
 	}
 	if conv, ok := ctx.Value(menuConvKey{}).(uint64); ok && !e.stillServed(s, conv) {
