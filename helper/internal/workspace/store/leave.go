@@ -1,0 +1,76 @@
+package store
+
+import "database/sql"
+
+// A session's terminal shows one conversation at a time, so the record has
+// at most one conversation online in a session (schemaV8's one_online).
+// The store keeps that itself, in the transaction that brings a
+// conversation online: whatever else the session had online leaves first,
+// completely, so no later write is needed for it.
+
+// makeRoom lets every other conversation the record has online under the
+// session the update puts the conversation in leave it, before the
+// conversation's own row says online: SQLite checks one_online at once. It
+// runs only for an update that itself says online; where the update leaves
+// session or route out, the stored row decides. Superseded and direct
+// conversations are not shown by a terminal and make no room.
+func (tx *wtx) makeRoom(id string, u ConversationUpdate) error {
+	if u.Availability != "online" {
+		return nil
+	}
+	var session, route, superseded string
+	if err := tx.row(`SELECT session, route, superseded_by FROM conversation WHERE id = ?`, id).
+		Scan(&session, &route, &superseded); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if u.SessionID != "" {
+		session = u.SessionID
+	}
+	if u.Route != "" {
+		route = u.Route
+	}
+	if session == "" || route != "terminal" || superseded != "" {
+		return nil
+	}
+	return tx.leaveSession(session, id)
+}
+
+// leaveSession takes offline every conversation but keep that the record
+// has online in the session.
+func (tx *wtx) leaveSession(session, keep string) error {
+	ids, err := tx.strings(`SELECT id FROM conversation WHERE session = ? AND availability = 'online'
+		AND route = 'terminal' AND superseded_by = '' AND id <> ?`, session, keep)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := tx.leave(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// leave takes a conversation offline: the session shows another now. What
+// it asked can no longer be answered there, so its open requests are
+// cancelled with it, as when its process ends; otherwise a question the
+// session asks again in the next one would be open twice. Its runs stay
+// as they are: the agent's records end them.
+func (tx *wtx) leave(id string) error {
+	var generation string
+	if err := tx.row(`UPDATE conversation SET availability = 'offline', rev = rev + 1 WHERE id = ? RETURNING generation`, id).
+		Scan(&generation); err != nil {
+		return err
+	}
+	tx.touch(kindConversation, id)
+	open, err := tx.strings(`SELECT id FROM request WHERE conversation = ? AND state IN `+pendingRequest, id)
+	if err != nil {
+		return err
+	}
+	for _, q := range open {
+		if err := tx.closeRequest(Reading{ConversationID: id}, generation, q, RequestUpdate{State: "cancelled"}); err != nil {
+			return err
+		}
+	}
+	return tx.refreshHolds(id)
+}

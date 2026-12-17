@@ -79,6 +79,10 @@ func (tx *wtx) merge(winner, loser, live, native string) error {
 		active_run = '', rev = rev + 1 WHERE id = ?`, winner, loser); err != nil {
 		return err
 	}
+	// The winner takes the live one's place; it makes room as any arrival does.
+	if err := tx.makeRoom(winner, ConversationUpdate{Availability: now.availability, SessionID: now.session}); err != nil {
+		return err
+	}
 	if _, err := tx.exec(`UPDATE conversation SET native = ?, generation = ?, availability = ?, session = ?, status = ?,
 		offered = ?, active_run = ?, updated_at = MAX(updated_at, ?), rev = rev + 1 WHERE id = ?`, native, now.generation,
 		now.availability, now.session, now.status, now.offered, now.activeRun, tx.now(), winner); err != nil {

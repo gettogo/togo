@@ -36,20 +36,25 @@ func currentOf(q querier, ctx context.Context, id string) (string, error) {
 	return "", invalid("conversation merges form a loop")
 }
 
-// nameConversation gives a conversation its agent's own name, at the
-// moment it is named; nothing is merged later. Normally nothing else has
-// the name and the conversation keeps its id. When a conversation of the
+// nameConversation gives a conversation its agent's own name. Normally
+// nothing else has the name and the conversation keeps its id. When a conversation of the
 // same agent that no live agent serves has it, the two are one
 // conversation to the person: the older one wins and the other is merged
 // into it. It returns the conversation the rest of the reading belongs to.
 func (tx *wtx) nameConversation(id, native string) (string, error) {
 	var agent, name string
-	if err := tx.row(`SELECT agent, native FROM conversation WHERE id = ?`, id).Scan(&agent, &name); err != nil {
+	var online bool
+	if err := tx.row(`SELECT agent, native, availability = 'online' FROM conversation WHERE id = ?`, id).
+		Scan(&agent, &name, &online); err != nil {
 		return "", err
 	}
 	switch {
-	case name == native:
+	case name == native && !online:
 		return id, nil
+	case name == native:
+		// Named before, live now: one of its name that was live then, and
+		// left since, was passed over and is merged now, also after a
+		// restart that remembers nothing of it.
 	case name != "":
 		return "", invalid("a named conversation cannot take another name")
 	}
@@ -60,6 +65,9 @@ func (tx *wtx) nameConversation(id, native string) (string, error) {
 	err := tx.row(`SELECT id FROM conversation WHERE agent = ? AND native = ? AND id <> ? AND superseded_by = ''
 		AND availability <> 'online' ORDER BY rowid LIMIT 1`, agent, native, id).Scan(&other)
 	if err == sql.ErrNoRows {
+		if name == native {
+			return id, nil
+		}
 		_, err := tx.exec(`UPDATE conversation SET native = ? WHERE id = ?`, native, id)
 		return id, err
 	}

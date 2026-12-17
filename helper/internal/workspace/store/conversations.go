@@ -50,8 +50,8 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
-	var generation string
-	err = tx.row(`SELECT generation FROM conversation WHERE id = ?`, id).Scan(&generation)
+	var generation, session string
+	err = tx.row(`SELECT generation, session FROM conversation WHERE id = ?`, id).Scan(&generation, &session)
 	if err == sql.ErrNoRows {
 		if u.ProjectID == "" || u.Agent == "" || u.Generation == "" || u.Availability == "" || (u.Route != "terminal" && u.Route != "direct") {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
@@ -71,6 +71,11 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 	}
 	if err != nil {
 		return err
+	}
+	if u.Availability != "" && u.Availability != "online" && u.SessionID != "" && session != "" && u.SessionID != session {
+		// A late word of a session the conversation left: it is shown in
+		// another one now, which alone says whether it is online.
+		u.Availability, u.SessionID = "", ""
 	}
 	// cleared is the generation whose change clears the active run: none
 	// when the process that ran it is only named now.
