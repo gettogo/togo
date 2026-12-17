@@ -16,9 +16,22 @@ func TestUserInputPreservesTheWholeValue(t *testing.T) {
 	if err != nil || string(reply) != `{"answers":{"note":{"answers":["  First\nlast\t "]},"pick":{"answers":["  A  "]}}}` {
 		t.Fatal("a typed reply or a selected label changed")
 	}
-	args["answers"] = json.RawMessage(`{"note":[" \t\n"],"pick":["  A  "]}`)
-	if reply, err := answerUserInput(params, args); err != errAnswer || reply != nil {
-		t.Fatal("a blank field produced a partial reply")
+}
+
+func TestUserInputKeepsLegacyAnswerShapes(t *testing.T) {
+	params := json.RawMessage(`{"questions":[{"id":"scope","options":[{"label":"Local"}]},{"id":"note"}]}`)
+	for _, tc := range []struct{ name, args, want string }{
+		{"iOS", `{"scope":["Local"],"note":["why"]}`, `{"answers":{"note":{"answers":["why"]},"scope":{"answers":["Local"]}}}`},
+		{"omitted", `{"scope":["Local"]}`, `{"answers":{"scope":{"answers":["Local"]}}}`},
+		{"recorder", `{"scope":["Local"],"note":null}`, `{"answers":{"note":{"answers":[]},"scope":{"answers":["Local"]}}}`},
+		{"blanks", `{"scope":["Local"],"note":["  "]}`, `{"answers":{"note":{"answers":[]},"scope":{"answers":["Local"]}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := answerUserInput(params, map[string]json.RawMessage{"answers": json.RawMessage(tc.args)})
+			if err != nil || string(got) != tc.want {
+				t.Fatal("changed legacy answer")
+			}
+		})
 	}
 }
 

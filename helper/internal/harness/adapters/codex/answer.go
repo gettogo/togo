@@ -117,9 +117,8 @@ func answerUserInput(params json.RawMessage, args map[string]json.RawMessage) (j
 				clean = append(clean, v)
 			}
 		}
-		if len(clean) == 0 {
-			return nil, errAnswer
-		}
+		// Older direct callers can supply an empty list. Workspace
+		// admission separately checks every required value.
 		out[q.ID] = answer{Answers: clean}
 	}
 	if len(out) == 0 {
