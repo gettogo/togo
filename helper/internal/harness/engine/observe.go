@@ -131,6 +131,8 @@ type WaitingRequest struct {
 	ID       string
 	Item     harness.Item
 	Approval *wire.Approval
+	// FormAdapter names a live hook or server route, never a key driver.
+	FormAdapter string
 }
 
 // Waiting reads what the session waits on now. ok is false when it cannot
@@ -164,14 +166,17 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 	}
 	for id, q := range s.needs.open {
 		it, ok := s.e.log.Get(s.id, id)
+		var formAdapter string
 		if !ok || it.Question == nil {
 			// Its item fell out of the chat's bounded log, but the agent
 			// still waits on it: it is given an item from what the engine
 			// keeps of it, so the set stays complete.
 			q := q
 			it = harness.Item{ID: id, Kind: harness.KindQuestion, Question: &q}
+		} else {
+			formAdapter = s.formAdapterLocked(it)
 		}
-		w.Requests = append(w.Requests, WaitingRequest{ID: id, Item: it})
+		w.Requests = append(w.Requests, WaitingRequest{ID: id, Item: it, FormAdapter: formAdapter})
 	}
 	if e.cfg.Approvals != nil {
 		// An approval is the same prompt as a question item when the
