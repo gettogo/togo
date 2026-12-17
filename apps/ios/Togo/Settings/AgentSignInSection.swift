@@ -68,8 +68,16 @@ struct AgentSignInSection: View {
                 let machine = machine
                 Task {
                     // The agent's interface takes a few seconds to come up before it reads input.
-                    try? await Task.sleep(for: .seconds(8))
-                    _ = try? await tools.call(machine) { try await $0.sendText(id: row.id, text: text, submit: true) }
+                    do {
+                        try await Task.sleep(for: .seconds(8))
+                        try await tools.call(machine) { try await $0.sendText(id: row.id, text: text, submit: true) }
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        store.unsentReplies.append(UnsentReply(
+                            title: AgentSignInCopy.title, message: ReplyCopy.failed(command.title, reason: ServiceErrors.message(error)),
+                            draft: ""
+                        ))
+                    }
                 }
             }
         } catch {

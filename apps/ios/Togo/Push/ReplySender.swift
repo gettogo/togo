@@ -1,5 +1,4 @@
 import Foundation
-import OSLog
 import TogoKit
 import TogoPush
 import TogoTerminal
@@ -73,6 +72,11 @@ enum ReplyText {
 }
 
 enum ReplyCopy {
+    static func title(_ target: String) -> String {
+        String(localized: "reply.check", defaultValue: "Reply to \(target)")
+    }
+    static let copy = String(localized: "reply.copy", defaultValue: "Copy Reply")
+
     static func sent(_ name: String) -> String {
         String(localized: "reply.sent", defaultValue: "Sent to \(name)")
     }
@@ -178,8 +182,6 @@ enum ReplyCopy {
 }
 
 extension AppStore {
-    fileprivate static let replyLog = Logger(subsystem: "app.togo", category: "reply")
-
     /// How a reply names its session: "01 Claude Code", else the request's bib and agent.
     func replyLabel(_ reply: Reply) -> String {
         func row(_ session: String?) -> SessionRow? {
@@ -198,42 +200,87 @@ extension AppStore {
         return ReplyCopy.theAgent
     }
 
-    /// Sends a reply typed in a notification and says how it went. Words that were not typed
-    /// wait for the session's input (`pendingInput`): its chat composer, or its terminal.
-    @discardableResult
-    func deliverReply(_ reply: Reply, session: String? = nil, via sender: ReplySender) async -> ReplyOutcome {
-        let outcome = await sender.send(reply)
-        switch outcome {
-        case .sent:
-            notice = Notice(text: ReplyCopy.sent(replyLabel(reply)), isError: false)
-        case .refused(let text), .failed(let text):
-            notice = Notice(text: text, isError: true)
-            keepDraft(reply, session: session)
-        case .needsPhone:
-            notice = Notice(text: ReplyCopy.notReached, isError: true)
-            keepDraft(reply, session: session)
-        }
-        return outcome
-    }
-
     /// The words waiting for a tab's input, taken once.
     func takePendingInput(_ id: TabID) -> String? {
         pendingInput.removeValue(forKey: id)
     }
+}
 
-    private func keepDraft(_ reply: Reply, session: String?) {
-        guard !ReplyText.clean(reply.text).isEmpty else { return }
-        let target: String? = switch reply {
-        case .prompt(_, let session, _): session
-        case .answer(let host, let requestID, _):
-            session ?? controlCenter.requests.first { $0.id == requestID && $0.hostID == host }?.sessionID
+/// A failed notification reply stays on this device until the person copies or dismisses it.
+/// Putting it into pendingInput would paste it into a live terminal, possibly a second time.
+struct UnsentReply: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let draft: String
+    var target: TabID?
+    var onShow: @MainActor () -> Void = {}
+
+    /// The first window can open before its list arrives. Read the live row, never an ID.
+    @MainActor func title(in store: AppStore) -> String {
+        guard let target, let machine = store.machine(for: target.hostID),
+              let row = machine.sessions.first(where: { $0.id == target.sessionID }) else { return title }
+        let name = SessionActions.label(row)
+        return ReplyCopy.title(machine.name.isEmpty ? name : "\(name) · \(machine.name)")
+    }
+}
+
+/// The warning never receives the text, the helper's explanation or any session identifier.
+@MainActor protocol ReplyWarnings: AnyObject {
+    func scheduleReplyWarning(id: UUID, after delay: TimeInterval?) async
+    func clearReplyWarning(id: UUID)
+}
+
+@MainActor final class NotificationReplies {
+    private let isActive: @MainActor () -> Bool
+    private let warnings: any ReplyWarnings
+    private var waiting: [UnsentReply] = []
+
+    init(isActive: @escaping @MainActor () -> Bool, warnings: any ReplyWarnings) {
+        self.isActive = isActive
+        self.warnings = warnings
+    }
+
+    /// A notification can start the app before the first window exists. Ask the system to
+    /// warn even if iOS suspends us during the send. The helper call can wait 30 seconds
+    /// for its frame to go out and 10 more for a reply. A slow connection can take longer.
+    @discardableResult
+    func deliver(
+        _ reply: Reply, session: String? = nil, via sender: ReplySender, to activeStore: @MainActor () -> AppStore?
+    ) async -> ReplyOutcome {
+        let id = UUID()
+        await warnings.scheduleReplyWarning(id: id, after: 45)
+        let outcome = await sender.send(reply)
+        let message: String
+        switch outcome {
+        case .sent:
+            warnings.clearReplyWarning(id: id)
+            if let store = activeStore() { store.notice = Notice(text: ReplyCopy.sent(store.replyLabel(reply)), isError: false) }
+            return outcome
+        case .refused(let reason), .failed(let reason):
+            message = reason
+        case .needsPhone:
+            message = ReplyCopy.notReached
         }
-        guard let target else {
-            // A request with no session has no input to wait in; the notice says what happened.
-            Self.replyLog.notice("Reply to a request with no session kept no draft")
-            return
+        if activeStore() == nil || !isActive() {
+            await warnings.scheduleReplyWarning(id: id, after: nil)
         }
-        let id = TabID(hostID: reply.host, sessionID: target)
-        pendingInput[id] = ReplyText.clean(reply.text)
+        let target = switch reply {
+        case .prompt(_, let sessionID, _): Optional(sessionID)
+        case .answer: session
+        }
+        waiting.append(UnsentReply(
+            title: ReplyCopy.title(ReplyCopy.theAgent), message: message, draft: ReplyText.clean(reply.text),
+            target: target.map { TabID(hostID: reply.host, sessionID: $0) },
+            onShow: { [warnings] in warnings.clearReplyWarning(id: id) }
+        ))
+        if let store = activeStore() { showWaiting(in: store) }
+        return outcome
+    }
+
+    func showWaiting(in store: AppStore) {
+        guard !waiting.isEmpty else { return }
+        store.unsentReplies.append(contentsOf: waiting)
+        waiting.removeAll()
     }
 }

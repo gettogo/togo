@@ -31,9 +31,9 @@ import TogoKit
     @ObservationIgnored var sendWake: @Sendable (WakeTarget) async throws -> Void = { try await WakeOnLAN.send($0) }
     /// The tab whose photo picker the key bar's Attach key opened, if any.
     var attaching: TabID?
-    /// Words waiting for their tab to take them: a reply that could not be delivered, or a
-    /// dictation inserted from Settings. The chat's composer takes them while the chat shows;
-    /// otherwise they are typed into the terminal, never with Enter, once it is live.
+    var unsentReplies: [UnsentReply] = []
+    /// Dictation and tutorial text intended for the chat composer or a live terminal.
+    /// Failed replies must stay separate because the terminal pastes these words automatically.
     var pendingInput: [TabID: String] = [:]
     /// An image pasted into a terminal, waiting for that tab's input tools to send it.
     var pastedImage: PastedImage?

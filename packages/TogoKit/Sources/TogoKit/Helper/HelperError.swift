@@ -20,6 +20,8 @@ public enum HelperError: Error, Equatable, Sendable, LocalizedError {
     /// The helper turned the request down for a reason it names (`-32008`), such as
     /// `needs_admin_setup` for battery keep-awake. Nothing changed.
     case refused(String)
+    /// Enter was withheld. The helper can say whether the text reached the terminal.
+    case replyWithheld(String?)
     /// The payload has this many bytes, more than the method accepts. Nothing was sent.
     case tooLarge(Int)
     /// A git write failed after changing these paths; the rest are as they were.
@@ -49,6 +51,8 @@ public enum HelperError: Error, Equatable, Sendable, LocalizedError {
             else if let text = Self.describeReason(reason) { text }
             else { String(localized: "That request was already answered, or it is no longer waiting.", bundle: .module) }
         case .refused(let reason): Self.describeRefused(reason)
+        case .replyWithheld(let message):
+            message ?? String(localized: "The text may still be in the terminal. Check there before sending again.", bundle: .module)
         case .rpc(let error): Self.describe(error)
         case .timeout: String(localized: "The Togo helper on the machine didn't answer in time.", bundle: .module)
         case .closed: String(localized: "The connection to the Togo helper on the machine closed.", bundle: .module)

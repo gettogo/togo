@@ -20,11 +20,31 @@ import TogoPush
     func updateApplicationContext(_ context: [String: Any]) throws {}
 }
 
+@MainActor private final class ReplyWarningLog: ReplyWarnings {
+    private(set) var scheduled: [UUID] = []
+    private(set) var immediate: [UUID] = []
+    private(set) var cleared: [UUID] = []
+    var beforeSchedule: () -> Void = {}
+
+    func scheduleReplyWarning(id: UUID, after delay: TimeInterval?) async {
+        if let delay {
+            beforeSchedule()
+            #expect(delay == 45)
+            scheduled.append(id)
+        } else {
+            immediate.append(id)
+        }
+    }
+
+    func clearReplyWarning(id: UUID) { cleared.append(id) }
+}
+
 @MainActor @Suite(.serialized)
 struct ReplyTests {
     private let hostID = "h_mmg42klgyqzwneiskrelxms3j7"
     private let directory = FileManager.default.temporaryDirectory.appending(path: "togo-reply-\(UUID().uuidString)")
     private let tools = FakeMachineTools()
+    private let warnings = ReplyWarningLog()
     private let store = AppStore(services: FakeAppServices())
 
     init() {
@@ -41,7 +61,10 @@ struct ReplyTests {
         ))
     }
 
-    private var tab: TabID { TabID(hostID: Samples.studio, sessionID: "s_abcdefghij") }
+    private func deliver(_ reply: Reply) async -> ReplyOutcome {
+        let replies = NotificationReplies(isActive: { true }, warnings: warnings)
+        return await replies.deliver(reply, via: sender(tools)) { store }
+    }
 
     private func sender(_ tools: any MachineTools, quiet: Bool = false) -> ReplySender {
         ReplySender(tools: tools, quiet: quiet, label: store.replyLabel)
@@ -61,38 +84,97 @@ struct ReplyTests {
     /// tabs and lone carriage returns turned to spaces, and escapes gone.
     @Test func doneReplyUsesSendText() async {
         let reply = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "Now\r\nrun\tthe\rtests\u{1B}\u{9B}\n\n")
-        #expect(await store.deliverReply(reply, via: sender(tools)) == .sent)
+        #expect(await deliver(reply) == .sent)
         #expect(tools.requests == [FakeMachineTools.Request(method: "session.sendText", params: [
             "id": .string("s_abcdefghij"), "text": .string("Now\nrun the tests"), "submit": .bool(true),
         ])])
         #expect(store.notice == Notice(text: "Sent to 01 Claude Code", isError: false))
         #expect(store.pendingInput.isEmpty)
 
-        let empty = await store.deliverReply(.prompt(host: Samples.studio, session: "s_abcdefghij", text: " \t\r\n "), via: sender(tools))
+        let empty = await deliver(.prompt(host: Samples.studio, session: "s_abcdefghij", text: " \t\r\n "))
         #expect(empty == .refused("There's nothing to send."))
         #expect(tools.requests.count == 1, "nothing typed for an empty reply")
     }
 
-    /// The agent ended, or an approval appeared, before the reply arrived: nothing is typed, the
-    /// app says why in words, and the words wait for the session's input (`pendingInput`). Nothing
-    /// else changes: no screen opens and no pane takes focus.
-    @Test func refusedReplyKeepsDraft() async {
+    @Test func refusedRepliesWaitForCopyWithoutPastingIntoTheTerminal() async {
         tools.fail("session.sendText", code: RPCErrorCode.conflict, data: #"{"reason":"ended"}"#)
         let raw = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "keep\u{1B}[0m going")
-        #expect(await store.deliverReply(raw, via: sender(tools)) == .refused("Not sent: 01 Claude Code has ended."))
-        #expect(store.takePendingInput(tab) == "keep[0m going", "the draft never holds control characters")
-        let reply = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "keep going")
-        #expect(await store.deliverReply(reply, via: sender(tools)) == .refused("Not sent: 01 Claude Code has ended."))
-        #expect(store.notice == Notice(text: "Not sent: 01 Claude Code has ended.", isError: true))
-        #expect(store.pendingInput[tab] == "keep going")
-        #expect(store.attaching == nil)
-        #expect(store.takePendingInput(tab) == "keep going")
-        #expect(store.pendingInput[tab] == nil)
-
+        let ended = "Not sent: 01 Claude Code has ended."
+        #expect(await deliver(raw) == .refused(ended))
         tools.fail("session.sendText", code: RPCErrorCode.conflict, data: #"{"reason":"needs_you"}"#)
-        #expect(await store.deliverReply(reply, via: sender(tools))
-            == .refused("Not sent: 01 Claude Code is asking something. Open it to answer."))
-        #expect(store.pendingInput[tab] == "keep going")
+        let reply = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "second")
+        let asking = "Not sent: 01 Claude Code is asking something. Open it to answer."
+        #expect(await deliver(reply) == .refused(asking))
+        #expect(store.unsentReplies.map(\.message) == [ended, asking])
+        #expect(store.unsentReplies.allSatisfy { $0.title(in: store).contains("01 Claude Code") })
+        #expect(store.unsentReplies.map(\.draft) == ["keep[0m going", "second"])
+        #expect(store.pendingInput.isEmpty)
+        #expect(store.attaching == nil)
+        #expect(Set(warnings.scheduled).count == 2)
+        #expect(warnings.immediate.isEmpty)
+        #expect(warnings.cleared.isEmpty)
+        store.unsentReplies.first?.onShow()
+        #expect(warnings.cleared == Array(warnings.scheduled.prefix(1)))
+        store.unsentReplies.last?.onShow()
+        #expect(warnings.cleared == warnings.scheduled)
+    }
+
+    @Test(arguments: [
+        "Nothing was typed. Check the terminal.",
+        "The text was typed, but Enter was not pressed. Check the terminal.",
+    ])
+    func withheldReplyBeforeTheFirstWindowIsRecoveredOnce(_ warning: String) async {
+        let replies = NotificationReplies(isActive: { true }, warnings: warnings)
+        tools.fail("session.sendText", code: RPCErrorCode.refused,
+                   data: #"{"reason":"fallback","detail":"source","message":"\#(warning)"}"#)
+        let reply = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "keep going")
+        warnings.beforeSchedule = { [tools] in #expect(tools.requests.isEmpty) }
+        let outcome = await replies.deliver(reply, via: sender(tools)) { nil }
+        let message = "Couldn't send to 01 Claude Code: \(warning)"
+        #expect(outcome == .failed(message))
+        #expect(warnings.scheduled.count == 1)
+        #expect(warnings.immediate == warnings.scheduled, "replace the pending warning before the first window opens")
+        replies.showWaiting(in: store)
+        replies.showWaiting(in: store)
+        #expect(store.unsentReplies.map(\.message) == [message])
+        let empty = AppStore(services: FakeAppServices())
+        #expect(store.unsentReplies.first?.title(in: empty) == "Reply to the agent")
+        #expect(store.unsentReplies.first?.title(in: store).contains("01 Claude Code") == true)
+        #expect(store.unsentReplies.map(\.draft) == ["keep going"])
+        #expect(warnings.cleared.isEmpty)
+        store.unsentReplies.first?.onShow()
+        #expect(warnings.cleared == warnings.scheduled)
+        #expect(store.pendingInput.isEmpty)
+        #expect(tools.requests.map(\.method) == ["session.sendText"])
+    }
+
+    @Test func aBackgroundReplyWarnsOnlyOnFailure() async {
+        let replies = NotificationReplies(isActive: { false }, warnings: warnings)
+        let reply = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "keep going")
+        tools.answer("session.sendText", #"{}"#)
+        let result = await replies.deliver(reply, via: sender(tools)) { store }
+        #expect(result == .sent)
+        #expect(warnings.scheduled.count == 1)
+        #expect(warnings.immediate.isEmpty)
+        #expect(warnings.cleared == warnings.scheduled)
+        tools.fail("session.sendText", code: RPCErrorCode.refused, data: #"{"reason":"fallback"}"#)
+        await replies.deliver(reply, via: sender(tools)) { store }
+        #expect(warnings.scheduled.count == 2)
+        #expect(warnings.immediate == Array(warnings.scheduled.suffix(1)))
+        #expect(warnings.cleared == Array(warnings.scheduled.prefix(1)))
+        #expect(store.unsentReplies.count == 1)
+        #expect(store.pendingInput.isEmpty)
+    }
+
+    @Test func failedNotificationAnswerNeverBecomesTerminalInput() async {
+        tools.fail("approval.answer", code: RPCErrorCode.conflict, data: #"{"reason":"ended"}"#)
+        let reply = Reply.answer(host: Samples.studio, requestID: "r_aaaaaaaaaa", text: "the second one")
+        let replies = NotificationReplies(isActive: { true }, warnings: warnings)
+        await replies.deliver(reply, session: "s_abcdefghij", via: sender(tools)) { store }
+        #expect(store.unsentReplies.first?.title(in: store).contains("01 Claude Code") == true)
+        #expect(store.unsentReplies.map(\.draft) == ["the second one"])
+        #expect(store.pendingInput.isEmpty)
+        #expect(tools.requests.map(\.method) == ["approval.answer"])
     }
 
     private func bridge(_ tools: any MachineTools, defaults: UserDefaults? = nil) -> WatchBridge {
@@ -307,7 +389,7 @@ struct ReplyTests {
         #expect(pending.request("r_aaaaaaaaaa") == nil, "a reply claims nothing the relay path would")
 
         // And the whole way through the sender, still nothing reaches the relay.
-        _ = await store.deliverReply(sent[0].0, via: sender(tools))
+        _ = await deliver(sent[0].0)
         #expect(tools.requests.map(\.method) == ["session.sendText"])
         #expect(relay.sent.withLock { $0 }.isEmpty)
     }
