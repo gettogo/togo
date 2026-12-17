@@ -53,3 +53,33 @@ func TestThreadNameUpdated(t *testing.T) {
 		t.Fatalf("a new main thread kept the last one's name: %q", got)
 	}
 }
+
+// Codex can take a thread's name back (thread/name/updated with a null
+// name). That is said of the thread it names, also when this mapper never
+// read the name itself (the chat went A, B, A and A's name was read by an
+// earlier mapper); a subagent's says nothing of the conversation, and the
+// next thread starts knowing nothing.
+func TestThreadNameRemoved(t *testing.T) {
+	removed := func(thread string) harness.Record {
+		b, _ := json.Marshal(map[string]any{"method": "thread/name/updated", "params": map[string]any{"threadId": thread, "threadName": nil}})
+		return harness.Record{At: t0, Data: b}
+	}
+	m := NewAppServer(harness.Env{SessionID: "s_name"})
+	m.Map(resumeOf(t, threadA, 1794000100))
+	if got := m.State()[harness.StateTitleGone]; got != "" {
+		t.Fatalf("a thread without a name was taken back: %q", got)
+	}
+	m.Map(subagentOf(t, "019a0000-0000-7000-8000-0000000000c3", threadA))
+	m.Map(removed("019a0000-0000-7000-8000-0000000000c3"))
+	if got := m.State()[harness.StateTitleGone]; got != "" {
+		t.Fatalf("a subagent's removal took the conversation's: %q", got)
+	}
+	m.Map(removed(threadA))
+	if st := m.State(); st[harness.StateTitleGone] != threadA || engine.ConversationTitle(st) != "" {
+		t.Fatalf("after the removal: gone %q, title %q", st[harness.StateTitleGone], engine.ConversationTitle(st))
+	}
+	m, _ = startOver(t, m, resumeOf(t, threadB, 1794000200))
+	if got := m.State()[harness.StateTitleGone]; got != "" {
+		t.Fatalf("thread B starts with A's removal: %q", got)
+	}
+}

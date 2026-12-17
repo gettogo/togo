@@ -36,31 +36,48 @@ func TestTitleNews(t *testing.T) {
 		{"c2", "Parser and lexer", true},
 		{"c1", "Parser and lexer", true},
 	} {
-		if got := s.titleNewsLocked(c.conv, c.title); got != c.want {
+		if got := s.titleNewsLocked(c.conv, c.title, false); got != c.want {
 			t.Fatalf("step %d (%q, %q): %v, want %v", i, c.conv, c.title, got, c.want)
 		}
 	}
 }
 
-// A title is gone when the conversation it was told for has none now; a
-// conversation never told one, or another conversation, has lost nothing.
+// A title is gone only when the agent says it took it back, and only for
+// the conversation it names. A state with no title knows none: a fresh
+// mapper that has not read the title again removes nothing, and a removal
+// counts also for a conversation this session told no title (A, B, A).
 func TestTitleGone(t *testing.T) {
-	s := &sess{titleSaid: "c1\x00Fix the parser"}
-	for _, c := range []struct {
-		conv, title string
-		want        bool
+	for i, c := range []struct {
+		state map[string]string
+		conv  string
+		want  bool
 	}{
-		{"c1", "", true},
-		{"c1", "Fix the parser", false},
-		{"c2", "", false},
-		{"", "", false},
+		{map[string]string{"conversation": "c1"}, "c1", false},
+		{map[string]string{"conversation": "c1", "title_gone": "c1"}, "c1", true},
+		{map[string]string{"conversation": "c1", "title_gone": "c2"}, "c1", false},
+		{map[string]string{"conversation": "c1", "title_gone": "c1", "title": "Parser"}, "c1", false},
+		{map[string]string{"title_gone": "c1"}, "", false},
 	} {
-		if got := s.titleGoneLocked(c.conv, c.title); got != c.want {
-			t.Fatalf("(%q, %q): %v, want %v", c.conv, c.title, got, c.want)
+		if got := titleGone(c.state, c.conv); got != c.want {
+			t.Fatalf("case %d %v: %v, want %v", i, c.state, got, c.want)
 		}
 	}
-	s.titleSaid = "c1\x00"
-	if s.titleGoneLocked("c1", "") {
-		t.Fatal("a conversation told no title lost one")
+}
+
+// What the observer was told decides what is news: a removal is told once
+// per conversation, and again after a title came back.
+func TestTitleKey(t *testing.T) {
+	s := &sess{titleSaid: titleKey("B", "Lexer", false)}
+	if !s.titleNewsLocked("A", "", true) {
+		t.Fatal("A's removal after B was not news")
+	}
+	if s.titleNewsLocked("A", "", true) {
+		t.Fatal("A's removal was news twice")
+	}
+	if !s.titleNewsLocked("A", "Parser", false) || !s.titleNewsLocked("A", "", true) {
+		t.Fatal("a title and its removal again were not news")
+	}
+	if s.titleNewsLocked("A", "", false) {
+		t.Fatal("no title known was news")
 	}
 }

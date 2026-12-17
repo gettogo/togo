@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"strings"
-
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -101,8 +99,10 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	history, why := s.historyLocked()
 	s.histSaid = history + "\x00" + why
 	title := ConversationTitle(st)
-	gone := s.titleGoneLocked(conv, title)
-	s.titleSaid = conv + "\x00" + title
+	gone := titleGone(st, conv)
+	if conv != "" && (title != "" || gone) {
+		s.titleSaid = titleKey(conv, title, gone)
+	}
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
 		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
 		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
@@ -276,9 +276,10 @@ func (s *sess) conversationLocked(st map[string]string) (string, bool) {
 }
 
 // titleChangedLocked tells the observer the agent's own title for the
-// conversation when it changed since it was last told: a record that
-// names the conversation (OMP's title_change, Pi's session_info) may come
-// with nothing to show, and may be the last one for a while.
+// conversation, or that the agent took it back, when that changed since it
+// was last told: a record that names the conversation (OMP's
+// title_change, Pi's session_info) may come with nothing to show, and may
+// be the last one for a while.
 func (s *sess) titleChangedLocked() {
 	box := s.e.observer.Load()
 	if box == nil || s.ad == nil {
@@ -287,32 +288,40 @@ func (s *sess) titleChangedLocked() {
 	st, _ := s.mapperStateLocked()
 	title := ConversationTitle(st)
 	conv, named := s.conversationLocked(st)
-	gone := s.titleGoneLocked(conv, title)
-	if gone {
-		s.titleSaid = conv + "\x00"
-	} else if !s.titleNewsLocked(conv, title) {
+	gone := titleGone(st, conv)
+	if !s.titleNewsLocked(conv, title, gone) {
 		return
 	}
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
 		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Restoring: s.restoring})
 }
 
-// titleNewsLocked reports whether the observer was not told title for conv
-// yet, and notes that it is now. The conversation counts: another one with
-// the same title has not been told it. A title read before its
-// conversation is named goes with the conversation's first batch.
-func (s *sess) titleNewsLocked(conv, title string) bool {
-	if title == "" || conv == "" || conv+"\x00"+title == s.titleSaid {
+// titleNewsLocked reports whether the observer was not told the title, or
+// its removal (gone), for conv yet, and notes that it is now. The
+// conversation counts: another one with the same title has not been told
+// it. A state that knows no title is no news, and nothing is told before
+// the conversation is named; a title read before then goes with the
+// conversation's first batch.
+func (s *sess) titleNewsLocked(conv, title string, gone bool) bool {
+	if conv == "" || (title == "" && !gone) || titleKey(conv, title, gone) == s.titleSaid {
 		return false
 	}
-	s.titleSaid = conv + "\x00" + title
+	s.titleSaid = titleKey(conv, title, gone)
 	return true
 }
 
-// titleGoneLocked reports whether the agent took back the title the
-// observer was last told for conv: it has none now (Codex can remove a
-// thread's name).
-func (s *sess) titleGoneLocked(conv, title string) bool {
-	told, ok := strings.CutPrefix(s.titleSaid, conv+"\x00")
-	return conv != "" && title == "" && ok && told != ""
+// titleKey is what the observer is told of a conversation's title.
+func titleKey(conv, title string, gone bool) string {
+	if gone {
+		return conv + "\x01"
+	}
+	return conv + "\x00" + title
+}
+
+// titleGone reports whether the agent took back its title for conv
+// (harness.StateTitleGone names it). Only that says so: a state with no
+// title knows none, as a fresh mapper that has not read the title again
+// does, which removes nothing.
+func titleGone(state map[string]string, conv string) bool {
+	return conv != "" && state[harness.StateTitleGone] == conv && ConversationTitle(state) == ""
 }
