@@ -8,7 +8,8 @@ import (
 )
 
 // EndStart lets go of what the store kept for a session whose start
-// ended: its pending requests close as gone, its marks and commands go.
+// ended: its pending requests close as gone, the question waits of its
+// hooks end, its marks and commands go.
 // It runs while the registry of starts holds the id (starts.Registry), so
 // it takes only s.mu, never the pane, and announces nothing: whoever holds
 // the pane may be waiting, through the worker, on that id, and the hub may
@@ -29,6 +30,14 @@ func (s *Store) EndStart(sessionID string) (announce func()) {
 	for cur := s.pendingForSession(sessionID); cur != nil; cur = s.pendingForSession(sessionID) {
 		setClosedLocked(cur, wire.ResolutionGone)
 		closed = append(closed, closing{cur.a.SessionID, cur.a.RequestID})
+	}
+	// The hooks of the ended start that wait on a question get no answer:
+	// each wait is let go by its own handle, never a later one's.
+	for qid, w := range s.questions {
+		if w.session == sessionID {
+			close(w.ch)
+			delete(s.questions, qid)
+		}
 	}
 	s.removeMarksLocked(sessionID, "", time.Time{})
 	delete(s.commands, sessionID)

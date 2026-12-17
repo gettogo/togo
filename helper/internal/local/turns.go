@@ -50,15 +50,20 @@ func (h *Handlers) setTurn(id string, open bool) bool {
 	return was
 }
 
-// Forget drops what the handlers keep for a session that was removed, so
-// nothing of it grows for the life of the daemon or reaches a later
-// session.
+// Forget drops what the handlers keep for a session whose start ended,
+// so nothing of it grows for the life of the daemon or reaches a later
+// start: its turn, the asks its hooks named with their doubts and untied
+// time, as askDone does when a call ends. It takes h.mu only.
 func (h *Handlers) Forget(id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.meta, id)
 	delete(h.turns, id)
 	delete(h.asking, id)
+	delete(h.asks, id)
+	delete(h.doubt, id)
+	delete(h.untiedUntil, id)
+	delete(h.named, id)
 	if t := h.doneT[id]; t != nil {
 		t.Stop()
 		delete(h.doneT, id)
