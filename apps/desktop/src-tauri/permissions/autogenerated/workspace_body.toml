@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-body"
+description = "Enables the workspace_body command without any pre-configured scope."
+commands.allow = ["workspace_body"]
+
+[[permission]]
+identifier = "deny-workspace-body"
+description = "Denies the workspace_body command without any pre-configured scope."
+commands.deny = ["workspace_body"]

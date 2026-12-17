@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-ack"
+description = "Enables the workspace_ack command without any pre-configured scope."
+commands.allow = ["workspace_ack"]
+
+[[permission]]
+identifier = "deny-workspace-ack"
+description = "Denies the workspace_ack command without any pre-configured scope."
+commands.deny = ["workspace_ack"]
