@@ -31,40 +31,10 @@ type askKeeper interface {
 	KeepOpen(requestID string, still func() bool)
 }
 
-// closeOffer closes a question's offered ask: as the phone's answer when
-// the phone gave it, otherwise as the desk's.
-func closeOffer(ask asker, req string, byPhone bool) {
-	if pc, ok := ask.(phoneCloser); ok && byPhone {
-		pc.ClosePhone(req)
-		return
-	}
-	ask.CloseDesk(req)
-}
-
-// byPhone runs an answer the phone sends to question item target through
-// the agent's dialog or hook, then settles the ask offered for it as
-// answered on the phone: the agent's own record of the answer would
-// otherwise close it as the desk's.
-func (e *Engine) byPhone(s *sess, target string, answer func() (harness.ActionResult, error)) (harness.ActionResult, error) {
-	s.mu.Lock()
-	if s.needs.phone == nil {
-		s.needs.phone = map[string]bool{}
-	}
-	s.needs.phone[target] = true
-	s.mu.Unlock()
-	res, err := answer()
-	s.mu.Lock()
-	delete(s.needs.phone, target)
-	req := ""
-	if err == nil && res.Result == harness.ResultApplied {
-		req = s.needs.asked[target]
-		delete(s.needs.asked, target)
-	}
-	s.mu.Unlock()
-	if ask, ok := e.cfg.Approvals.(asker); ok && req != "" {
-		closeOffer(ask, req, true)
-	}
-	return res, err
+// goneCloser is an asker that can close a request nobody answered, one
+// withdrawn. The approvals store implements it.
+type goneCloser interface {
+	CloseGone(requestID string)
 }
 
 // offerGrace is how long an open question waits for the pane watcher to
@@ -95,23 +65,20 @@ func (s *sess) offerLocked(it harness.Item) {
 	if q == nil || len(q.Questions) == 0 {
 		return
 	}
+	n := &s.needs
+	req, offered := n.asked[it.ID]
+	if len(q.Answered) > 0 {
+		// Who answered is settled by what was recorded (phone_answer.go).
+		delete(n.asked, it.ID)
+		s.answeredLocked(it, req)
+		return
+	}
 	ask, ok := s.e.cfg.Approvals.(asker)
 	if !ok {
 		return
 	}
-	n := &s.needs
 	if n.asked == nil {
 		n.asked = map[string]string{}
-	}
-	req, offered := n.asked[it.ID]
-	if len(q.Answered) > 0 {
-		if offered {
-			delete(n.asked, it.ID)
-			if req != "" {
-				go closeOffer(ask, req, n.phone[it.ID])
-			}
-		}
-		return
 	}
 	// Already offered, or already a prompt the watcher found on screen.
 	if offered || n.request[it.ID] != "" {
@@ -123,7 +90,9 @@ func (s *sess) offerLocked(it harness.Item) {
 }
 
 // withdrawOfferLocked drops a question's offered ask: one not opened yet
-// stays closed (offerAfterGrace finds no reservation), one open closes.
+// stays closed (offerAfterGrace finds no reservation), one open closes as
+// withdrawn. Nobody answered it: a prompt on screen took it over, or the
+// question went with its agent or conversation.
 func (s *sess) withdrawOfferLocked(id string) {
 	req, offered := s.needs.asked[id]
 	if !offered {
@@ -131,9 +100,7 @@ func (s *sess) withdrawOfferLocked(id string) {
 	}
 	delete(s.needs.asked, id)
 	if req != "" {
-		if ask, ok := s.e.cfg.Approvals.(asker); ok {
-			go ask.CloseDesk(req)
-		}
+		go s.e.closeAs(req, wire.ResolutionGone)
 	}
 }
 
@@ -291,10 +258,11 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 		}
 	}
 	if !still {
-		// Answered while the approval was opening. Its open event is not
+		// Answered or withdrawn while the approval was opening, so nobody
+		// answered it through this one. Its open event is not
 		// drawn while the offer is noted as opening (droppedOfferLocked),
 		// and not after the close, which leaves it no longer pending.
-		ask.CloseDesk(a.RequestID)
+		e.closeAs(a.RequestID, wire.ResolutionGone)
 		s.mu.Lock()
 		delete(s.needs.opening, o.item)
 		s.mu.Unlock()

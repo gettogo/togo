@@ -56,3 +56,23 @@ func TestExclusiveUnheldResumeOfAnEarlierConversation(t *testing.T) {
 		t.Fatalf("remembered %q, want the resumed file", FollowedFile(env))
 	}
 }
+
+// A file without a stamp in its name (Kimi's wire.jsonl) is dated by the
+// file system on Linux too: the first look takes a lone session's file
+// only when it was born after the session began, and without a process
+// view nothing else can say so.
+func TestGlobKnowsWhenAnUnstampedFileWasBorn(t *testing.T) {
+	env, h := testEnv(t)
+	before := time.Now().Add(-2 * time.Second)
+	writeLine(t, filepath.Join(h, "wire.jsonl"), `{"f":1}`)
+	ms, err := globConfined(filepath.Join(h, "*.jsonl"), env)
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("glob: %v %v", ms, err)
+	}
+	if ms[0].born.IsZero() {
+		t.Skip("this file system keeps no birth time")
+	}
+	if ms[0].born.Before(before) || ms[0].born.After(time.Now().Add(2*time.Second)) {
+		t.Fatalf("born %v, written just now", ms[0].born)
+	}
+}

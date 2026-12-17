@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"os"
 
 	"github.com/gettogo/togo/helper/internal/harness/source"
@@ -20,7 +21,13 @@ func (e *Engine) Forget(id string) {
 	}
 	e.forgetConversation(id)
 	e.forgetExitFence(id)
-	source.RemoveFollows(e.cfg.TogoHome, id)
+	if keepFollows(context.Background(), e.cfg.Sessions, id) {
+		// Removed because its tmux server went, yet a restore goes back
+		// to what it followed: that stays on disk.
+		source.FlushFollowed()
+	} else {
+		source.RemoveFollows(e.cfg.TogoHome, id)
+	}
 	e.convCarry.take(id)
 	unlock := e.endpointOps.lock(id)
 	e.retireEndpoint(id)

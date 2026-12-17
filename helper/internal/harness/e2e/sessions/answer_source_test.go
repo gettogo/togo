@@ -20,11 +20,30 @@ func resolutions(st enginetest.State) []string {
 	return out
 }
 
-// A question answered from the phone closes the approval the dialog opened
-// as answered on the phone, not at the desk, even though the screen watcher
-// reads the dialog gone after the keys.
-func TestOMPQuestionAnsweredFromThePhoneIsNotADeskAnswer(t *testing.T) {
-	t.Parallel()
+// answeredOnThePhone checks that the question's requests closed as the
+// phone's answer: one did, and none as answered at the desk. An ask the
+// engine offered before the dialog was found on screen is withdrawn
+// (gone): nobody answered it.
+func answeredOnThePhone(t *testing.T, st enginetest.State) {
+	t.Helper()
+	phone := 0
+	for _, got := range resolutions(st) {
+		switch got {
+		case wire.ResolutionPhone:
+			phone++
+		case wire.ResolutionGone:
+		default:
+			t.Errorf("approval closed as %q, want %q (all: %v)", got, wire.ResolutionPhone, resolutions(st))
+		}
+	}
+	if phone == 0 {
+		t.Errorf("no approval closed as answered on the phone (all: %v)", resolutions(st))
+	}
+}
+
+// ompAnswerFromThePhone opens omp's ask dialog, finds it on screen once
+// seen is true, answers it from the phone and returns the chat after.
+func ompAnswerFromThePhone(t *testing.T, seen func(r *enginetest.Rig) bool) enginetest.State {
 	a := newOMPAgent(t, ompNextFocus(), sessiongen.Turn{Say: 30})
 	r := a.r
 	moved := r.Term.MustCapture(ompAskMoved)
@@ -39,6 +58,13 @@ func TestOMPQuestionAnsweredFromThePhoneIsNotADeskAnswer(t *testing.T) {
 		}
 		return false
 	}
+	deadline := time.Now().Add(support.FileLimit)
+	for !seen(r) {
+		if time.Now().After(deadline) {
+			t.Fatal("the dialog was not ready to be found")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	r.Look()
 	st := r.SettleUntil(support.FileLimit, func(st enginetest.State) bool {
 		return len(support.Items(st, support.OfKind(harness.KindQuestion))) == 1 && st.Mission.Summary.NeedsYou > 0
@@ -49,14 +75,32 @@ func TestOMPQuestionAnsweredFromThePhoneIsNotADeskAnswer(t *testing.T) {
 	}
 	r.Look()
 	r.WaitPending(0, 3*time.Second)
-	st = r.SettleUntil(support.FileLimit, func(st enginetest.State) bool {
+	return r.SettleUntil(support.FileLimit, func(st enginetest.State) bool {
 		return st.Mission.Summary.NeedsYou == 0 && len(resolutions(st)) > 0
 	})
-	for _, got := range resolutions(st) {
-		if got != wire.ResolutionPhone {
-			t.Errorf("approval closed as %q, want %q (all: %v)", got, wire.ResolutionPhone, resolutions(st))
+}
+
+// A question answered from the phone closes the approval the dialog opened
+// as answered on the phone, not at the desk, even though the screen watcher
+// reads the dialog gone after the keys.
+func TestOMPQuestionAnsweredFromThePhoneIsNotADeskAnswer(t *testing.T) {
+	t.Parallel()
+	answeredOnThePhone(t, ompAnswerFromThePhone(t, func(*enginetest.Rig) bool { return true }))
+}
+
+// The same when the engine offered the question as an ask before the
+// watcher found its dialog: the dialog's request takes over, and the ask
+// it withdraws was answered by nobody, not at the desk.
+func TestOMPQuestionOfferedBeforeItsDialogIsNotADeskAnswer(t *testing.T) {
+	t.Parallel()
+	answeredOnThePhone(t, ompAnswerFromThePhone(t, func(r *enginetest.Rig) bool {
+		for _, a := range r.Pending() {
+			if a.Source == wire.SourceAsk {
+				return true
+			}
 		}
-	}
+		return false
+	}))
 }
 
 // The same for Claude Code's AskUserQuestion: the answer the phone sent as
@@ -73,9 +117,5 @@ func TestClaudeQuestionAnsweredFromThePhoneIsNotADeskAnswer(t *testing.T) {
 	st := r.SettleUntil(support.FileLimit, func(st enginetest.State) bool {
 		return answeredQuestion(st) && len(r.Pending()) == 0 && len(resolutions(st)) > 0
 	})
-	for _, got := range resolutions(st) {
-		if got != wire.ResolutionPhone {
-			t.Errorf("approval closed as %q, want %q (all: %v)", got, wire.ResolutionPhone, resolutions(st))
-		}
-	}
+	answeredOnThePhone(t, st)
 }

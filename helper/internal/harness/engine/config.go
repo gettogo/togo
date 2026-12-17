@@ -68,6 +68,10 @@ type Config struct {
 	// Adapters whose agent records its session per terminal read them as
 	// the "tty", "pane_started" and "pane_command" variables.
 	Pane func(ctx context.Context, id string) (PaneInfo, error)
+	// LaunchFile is the conversation file the helper started the session's
+	// agent on, "" when it named none or does not remember (a session an
+	// earlier helper started): sources read it as "launch_file".
+	LaunchFile func(id string) string
 	// LoginPath is the PATH programs are looked up in.
 	LoginPath func(ctx context.Context) string
 	// LoginEnv is the login shell's environment; nil keeps the helper's.

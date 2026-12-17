@@ -274,7 +274,7 @@ func TestPiWithoutWorkspace(t *testing.T) {
 		t.Fatal("legacy send changed")
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		paths, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/legacy.jsonl"))
+		paths, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
 		if len(paths) == 1 {
 			data, _ := os.ReadFile(paths[0])
 			if bytes.Contains(data, []byte("version one")) {
