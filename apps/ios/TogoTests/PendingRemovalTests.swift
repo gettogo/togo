@@ -111,6 +111,25 @@ private final class PasswordHelper: HelperCalling {
         #expect(PendingUnpairStore(directory: directory).all().isEmpty)
     }
 
+    @Test func aReadThatReturnsAfterRemovalCannotRestartTheMonitor() async throws {
+        var watched: [HostID] = []
+        let (services, _) = services(helper: PasswordHelper(forgotten: forgotten)) { record in
+            watched.append(record.id)
+            return FakeWatch(record: record)
+        }
+        try await services.saveHost(record())
+        var reads = 0
+        try await services.refreshHosts {
+            let stored = await services.hostStore.hosts()
+            reads += 1
+            if reads == 1 { try await services.removeHost(Samples.studio) }
+            return stored
+        }
+        #expect(reads == 2)
+        #expect(services.hosts.isEmpty)
+        #expect(watched == [Samples.studio])
+    }
+
     @Test func lateHostListsCannotBringBackARemovedMachineOrLoseItsPassword() async throws {
         let helper = PasswordHelper(forgotten: forgotten)
         var watched: [HostID] = []
