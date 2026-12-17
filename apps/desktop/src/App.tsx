@@ -4,6 +4,7 @@ import { anchorFor, draft as draftOf, jobs, line as lineOf, question, redirect }
 import type { Store } from "./data/store";
 import { toDraft, toGroups, toHead, toItems, toMachine, toQuestion, toRun } from "./views/adapt";
 import type { Layout, Question } from "./views/props";
+import { useFirstJob } from "./views/firstJob";
 import { Window, type OpenConversation } from "./views/Window";
 
 const params = new URLSearchParams(location.search);
@@ -15,9 +16,9 @@ export function App({ store }: { store: Store }) {
   const projects = useMemo(() => jobs(s), [s]);
   const all = projects.flatMap((p) => p.jobs);
   const [picked, setPicked] = useState<string | null>(params.get("open"));
-  // Start on the first job that needs a person, once the copy names one.
-  const first = all.find((j) => j.needsYou)?.conversation.id ?? all[0]?.conversation.id ?? null;
-  const openId = picked ? redirect(s, picked) : first;
+  // Start on the first job that needs a person, once the copy names one, and stay there.
+  const first = useFirstJob(all.find((j) => j.needsYou)?.conversation.id ?? all[0]?.conversation.id ?? null);
+  const openId = picked ? redirect(s, picked) : first ? redirect(s, first) : null;
 
   const machine = toMachine(s, "This machine");
   let unreadable = 0;
