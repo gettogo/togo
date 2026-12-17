@@ -41,16 +41,27 @@ jobs:
           cache: false
 
       - name: Prepare the helper and app tools
+        id: tools
         run: |
+          ls -d /Applications/Xcode*.app
+          env -u DEVELOPER_DIR xcrun simctl list runtimes
           xcodebuild -version
           scripts/ci/install-helper-test-tools.sh
-          brew install xcodegen
+          brew install xcodegen fish
 
-      # The integration suite starts the helper built by this target.
+      # The integration suite starts the helper. Run serially so concurrent
+      # socket tests do not starve one another on the three-core runner.
+      # Leave the seven opt-in SSH and Eternal Terminal tests off. They
+      # require a local login, a private key and running servers.
       - name: Test TogoKit
-        run: make togokit-test
+        run: |
+          make build
+          swift test --package-path packages/TogoKit --no-parallel
 
+      # Collect both results even on a package failure. UI tests and
+      # snapshots have their own local flows and reference devices.
       - name: Build the app and run its unit tests
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
           make ios-gen lint-motion
           xcodebuild test -project apps/ios/Togo.xcodeproj -scheme Togo \
