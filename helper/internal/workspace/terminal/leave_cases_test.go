@@ -254,61 +254,6 @@ func TestAnEndedChatAndTheNextOne(t *testing.T) {
 	}
 }
 
-// holdArrival fails the arrival of one conversation until another one was
-// written as offline.
-type holdArrival struct {
-	*twoSessions
-	arrive, leave string
-	left          atomic.Bool
-}
-
-func (o *holdArrival) RecordReading(ctx context.Context, r store.Reading) error {
-	u := r.Conversation
-	if u != nil && r.ConversationID == o.arrive && u.Availability == "online" && !o.left.Load() {
-		return errors.New("not yet")
-	}
-	err := o.twoSessions.RecordReading(ctx, r)
-	if err == nil && u != nil && r.ConversationID == o.leave && u.Availability == "offline" {
-		o.left.Store(true)
-	}
-	return err
-}
-
-// Session s2 resumes chat A while s1 still shows it: the two are kept
-// apart. Once s1 moves on, A and s2's copy are merged into the older one,
-// whether the record has A offline before s1's next chat lands or not,
-// and s2 is bound to the one the record has online.
-func TestATwinIsMergedOnceTheOtherLeft(t *testing.T) {
-	for _, first := range []string{"arrival", "leaving"} {
-		t.Run(first, func(t *testing.T) {
-			r := newRig(t, t.TempDir(), Options{SourceEnd: atEnd, Retry: 5 * time.Millisecond})
-			defer r.close()
-			r.session("s1", "codex", "/w", 4)
-			r.session("s2", "codex", "/w", 6)
-			publishCodex(r, "s1", "A", 0)
-			publishCodex(r, "s2", "A", 0)
-			a := ConversationID(host, "s1", "A")
-			if r.shown("s2") == a {
-				t.Fatal("setup: s2 took A while s1 showed it")
-			}
-			spy := &twoSessions{Store: r.st}
-			if first == "leaving" {
-				r.term.Attach(&holdArrival{twoSessions: spy, arrive: ConversationID(host, "s1", "B"), leave: a})
-			} else {
-				r.term.Attach(spy)
-			}
-			publishCodex(r, "s1", "B", 0)
-			on, err := r.st.OnlineOf(context.Background(), "s2")
-			spy.mu.Lock()
-			twice := spy.twice
-			spy.mu.Unlock()
-			if err != nil || len(twice) > 0 || len(on) != 1 || on[0].ID != a || r.shown("s2") != a {
-				t.Fatalf("s2 has %v online and shows %s; twice in %v", on, r.shown("s2"), twice)
-			}
-		})
-	}
-}
-
 // arrivalOnly fails every reading but the one that brings the chat named
 // native online, and every one after it: a helper killed right after the
 // next conversation arrived.

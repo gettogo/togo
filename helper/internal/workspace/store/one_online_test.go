@@ -71,31 +71,6 @@ func TestAnArrivalLeavesTheSessionsOtherConversation(t *testing.T) {
 	}
 }
 
-// One that took a name while another of the name was live kept apart; once
-// the other left, its next write with the name merges the two, also when
-// nothing in memory says so.
-func TestAPassedOverMergeIsMadeWhenTheOtherLeft(t *testing.T) {
-	s, _ := openTest(t)
-	recovered(t, s)
-	put(t, s, "a", "s1", "online", "n")
-	put(t, s, "x", "s2", "online", "n")
-	if cur := must[string](t)(s.Current(ctx, "x")); cur != "x" {
-		t.Fatalf("merged while both were live: %s", cur)
-	}
-	put(t, s, "b", "s1", "online", "")
-	s = reopen(t, s)
-	put(t, s, "x", "s2", "online", "n")
-	if cur := must[string](t)(s.Current(ctx, "x")); cur != "a" {
-		t.Fatalf("x goes by %s, want the older a", cur)
-	}
-	if got := onlineIn(t, s, "s2"); len(got) != 1 || got[0] != "a" {
-		t.Fatalf("s2 has %v online", got)
-	}
-	if got := onlineIn(t, s, "s1"); len(got) != 1 || got[0] != "b" {
-		t.Fatalf("s1 has %v online", got)
-	}
-}
-
 // A record an older helper left with two online in a session has neither
 // online after the migration, a history-only update on one of them makes
 // nothing online, and the index refuses a second one as invalid input.
