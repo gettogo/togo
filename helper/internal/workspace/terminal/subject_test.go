@@ -167,7 +167,8 @@ func TestSecretOverLines(t *testing.T) {
 		clean func(string) string
 	}{{"prompt", subjectOf}, {"agent", cleanTitle}} {
 		for _, text := range []string{"database password is:\nFictionalMarker", "FictionalMarker\nis the password",
-			"token for the app:\nFictionalMarker", "password for the wifi, 00000000", "my **pass**word = FictionalMarker"} {
+			"token for the app:\nFictionalMarker", "password for the wifi, 00000000", "my **pass**word = FictionalMarker",
+			"DB_PASSWORD\nFictionalMarker", "FictionalMarker\nis the DB_PASSWORD", "export DB_PASSWORD=\\\nFictionalMarker"} {
 			if got := f.clean(text); strings.Contains(got, "FictionalMarker") || strings.Contains(got, "0000") {
 				t.Errorf("%s: %q kept as %q", f.name, text, got)
 			}

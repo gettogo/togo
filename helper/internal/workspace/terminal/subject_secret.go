@@ -309,11 +309,11 @@ func pathParts(w string) (lead, core, tail string) {
 }
 
 // privateLines marks the lines, with words and without their marks, that
-// may hold a secret, each judged with its neighbours: a line that alone
-// names a secret given a value; the line after one that ends giving a
-// value ("database password is:"); and two lines that are clean alone but
-// not joined ("hunter2", then "is the password"). A line is not marked
-// only because its neighbour is a secret's line of its own.
+// may hold a secret: a line that alone names a secret given a value; two
+// lines that are clean alone but not joined ("hunter2", then "is the
+// password"); and the line right before or after a marked one, unless it
+// is plainly a sentence of its own (sentence). A value often stands on
+// the line next to its name ("DB_PASSWORD", then the value).
 func privateLines(plains []string) []bool {
 	alone := make([]bool, len(plains))
 	for i, p := range plains {
@@ -321,29 +321,37 @@ func privateLines(plains []string) []bool {
 	}
 	out := slices.Clone(alone)
 	for i := 1; i < len(plains); i++ {
-		switch {
-		case alone[i-1] && givesNext(plains[i-1]):
-			out[i] = true
-		case !alone[i-1] && !alone[i] && secretLine(plains[i-1]+" "+plains[i]):
+		if !alone[i-1] && !alone[i] && secretLine(plains[i-1]+" "+plains[i]) {
 			out[i-1], out[i] = true, true
+		}
+	}
+	marked := slices.Clone(out)
+	for i, m := range marked {
+		if !m {
+			continue
+		}
+		for _, k := range []int{i - 1, i + 1} {
+			if k >= 0 && k < len(plains) && !sentence(plains[k]) {
+				out[k] = true
+			}
 		}
 	}
 	return out
 }
 
-// givesNext reports a line that ends giving a value, which the next line
-// holds: in a sign, a copula or a linking word.
-func givesNext(line string) bool {
-	line = strings.TrimSpace(line)
-	if strings.HasSuffix(line, ":") || strings.HasSuffix(line, "=") {
-		return true
-	}
+// sentence reports a line that is plainly a sentence of its own: three
+// words or more, none in quotes or shaped like a value (valueLike).
+func sentence(line string) bool {
 	toks := strings.Fields(line)
-	if len(toks) == 0 {
+	if len(toks) < 3 {
 		return false
 	}
-	last := strings.ToLower(strings.Trim(toks[len(toks)-1], edgeMarks))
-	return copulas[last] || linkWords[last]
+	for _, t := range toks {
+		if strings.ContainsAny(t, quoteMarks) || valueLike(t) {
+			return false
+		}
+	}
+	return true
 }
 
 // hasWords reports a line with a letter or a digit in it.
