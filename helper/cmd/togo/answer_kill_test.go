@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/tmux/tmuxtest"
-	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -50,30 +49,30 @@ func awaitAnswer(t *testing.T, w *wsClient, session string) (*workspace.Conversa
 }
 func awaitNewAnswer(t *testing.T, w *wsClient, session, previous string) (*workspace.Conversation, *workspace.Request) {
 	t.Helper()
-	var last string
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		var page workspace.Page
-		w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot"}, &page)
-		for _, it := range page.Items {
-			c, ok := it.(*workspace.Conversation)
-			if !ok || c.SessionID != session || c.Availability != "online" {
-				continue
-			}
-			last = "online without a request"
-			for _, item := range page.Items {
-				q, ok := item.(*workspace.Request)
-				if !ok || q.ConversationID != c.ID {
-					continue
-				}
-				last = q.State + "/" + q.ResponseMode
-				if q.ID != previous && q.State == "open" && q.ResponseMode == "live" && len(q.Choices) > 0 {
-					return c, q
-				}
+	var c *workspace.Conversation
+	var q *workspace.Request
+	lookUntil(w, 20*time.Second, "a live question in "+session, func(s seen) bool {
+		c = s.convs[session]
+		if c == nil || c.Availability != "online" {
+			return false
+		}
+		for _, r := range s.open[c.ID] {
+			if r.ID != previous && r.ResponseMode == "live" && len(r.Choices) > 0 {
+				q = r
+				return true
 			}
 		}
-	}
-	t.Fatalf("no live question in %s (last state %q)", session, last)
-	return nil, nil
+		return false
+	})
+	return c, q
+}
+
+func waitForAnswerSession(w *wsClient, before *workspace.Conversation) {
+	w.t.Helper()
+	lookUntil(w, 15*time.Second, "reconnect to "+before.SessionID, func(s seen) bool {
+		c := s.convs[before.SessionID]
+		return c != nil && c.ID == before.ID && c.Availability == "online"
+	})
 }
 
 func answerFor(c *workspace.Conversation, q *workspace.Request, id string) workspace.Command {

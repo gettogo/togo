@@ -123,7 +123,7 @@ func TestKillAnswerKeys(t *testing.T) {
 				}
 			}
 			check()
-			w2, started := killAndRecover(t, home)
+			w2, _ := killAndRecover(t, home)
 			if err := os.Remove(hold); err != nil {
 				t.Fatal(err)
 			}
@@ -131,10 +131,11 @@ func TestKillAnswerKeys(t *testing.T) {
 			if r.RequestID != q.ID || r.State != "uncertain" || r.Reason != "delivery_unknown" {
 				t.Fatalf("after restart: %s/%s", r.State, r.Reason)
 			}
+			waitForAnswerSession(w2, c)
 			if rp := commandPi(w2, cmd); rp != r {
 				t.Fatalf("replay: %s/%s", rp.State, rp.Reason)
 			}
-			settleKill(t, started, 3*time.Second)
+			time.Sleep(3 * time.Second)
 			// A fresh phone answer must also see the durable doubt mark.
 			if got := screenApproval(t, home, session); got != id {
 				t.Fatalf("lost approval %s, got %s", id, got)

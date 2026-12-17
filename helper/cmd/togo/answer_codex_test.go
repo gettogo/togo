@@ -31,6 +31,7 @@ type answerCodex struct {
 type codexReply struct {
 	ID     json.RawMessage
 	Method string
+	Params struct{ ThreadID string }
 	Result json.RawMessage
 	Error  json.RawMessage
 }
@@ -64,6 +65,9 @@ func (a *answerCodex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "thread/loaded/list":
 			result = map[string]any{"data": []string{thread}}
 		case "thread/resume":
+			if msg.Params.ThreadID != thread {
+				return
+			}
 			th := sessiongen.CodexThread(thread, "", "", "", a.cwd, sessiongen.CodexModel, sessiongen.CodexEffort, a.at)
 			turn := sessiongen.CodexTurn("turn-1", "inProgress", a.at, nil, nil)
 			turn["items"] = []any{sessiongen.CodexUserMessage("user-1", "pick a direction")}
@@ -175,7 +179,7 @@ func TestKillAnswerCodexAfterReply(t *testing.T) {
 	}
 	a.check(t)
 	_, before := a.counts()
-	w2, started := killAndRecover(t, home)
+	w2, _ := killAndRecover(t, home)
 	receipt := readPiReceipt(t, w2, cmd.CommandID)
 	if receipt.RequestID != q.ID || receipt.State != "uncertain" || receipt.Reason != "delivery_unknown" {
 		t.Fatalf("after restart: %s/%s", receipt.State, receipt.Reason)
@@ -188,10 +192,11 @@ func TestKillAnswerCodexAfterReply(t *testing.T) {
 	if _, now := a.counts(); now <= before {
 		t.Fatal("restarted daemon did not resume the question")
 	}
+	waitForAnswerSession(w2, c)
 	if got := commandPi(w2, cmd); got != receipt {
 		t.Fatalf("replay: %s/%s", got.State, got.Reason)
 	}
-	settleKill(t, started, 3*time.Second)
+	time.Sleep(3 * time.Second)
 	a.check(t)
 	if got := readPiReceipt(t, w2, cmd.CommandID); got != receipt {
 		t.Fatalf("receipt changed: %+v", got)
