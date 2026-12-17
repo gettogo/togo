@@ -13,6 +13,10 @@ Offer `forms.v1` in the `features` of `workspace.open`. Use it only if the helpe
 
 Compare the [agreed stream](fixtures/forms/whole.json) and the [older client](fixtures/forms/legacy.json) at the same cursor.
 
+## Private input
+
+If the source marks even one field secret, the entire [request stays in the terminal](fixtures/forms/secret.json), including when the marked field is optional or inactive. Preserve its prompt and `secret: true`. Omit that field's options, every default and all answer values. In Protocol 1 the item also has `answerable: false`. Never offer, accept, store or log a value for this request. Reject direct replies even when they omit the marked field. A closure can show that the request ended without reporting values.
+
 ## Display and submit
 
 `form.questions` holds 1 to 64 ordered [harness questions](../schema.json#/$defs/HarnessQuestion). Preserve headers, prompts, option labels and details, order, defaults and conditions. Question IDs are unique within the form. Option IDs are unique within their question. Treat IDs as opaque, even when they look like labels or have punctuation.
@@ -28,6 +32,14 @@ Send `op` equal to `answer` with the usual command, conversation, generation, ru
 
 - Compare a reused command ID against the entire frozen intent before comparing mutable state. Preserve field boundaries, option IDs and exact text. An identical replay returns the current receipt. Changed input under the same ID gives `command_id_reused` and leaves the original receipt intact. A different command racing the winner gets `already_claimed` while the claim stands.
 - Any change to the ask, including a later option detail, condition, default, order, deadline or a new occurrence under a reused ID, changes its revision. Refuse a stale revision with `conflict` and `currentRev`. Recheck the full live ask and route under the answer lock immediately before handoff. [Withdraw an unsent answer](fixtures/forms/changed.json) with `request_changed` if the ask changed. If delivery may have begun, mark the old attempt uncertain. Never credit it to the new ask.
-- Freeze the full answer and claim the request in the same transaction as its receipt and single delivery effect. Deliver once to the bound agent. Never send per-field commands, switch to keys after a failed call, or replay a partial interaction. A key route needs evidence for each step and the final submit. If the path cannot safely complete the form, leave it in the terminal.
+- Freeze the full answer for the winning submission. Commit the claim, receipt and single delivery effect together. Deliver once to the bound agent. Never send per-field commands, switch to keys after a failed call, or replay a partial interaction. A key route needs evidence for each step and the final submit. If the path cannot safely complete the form, leave it in the terminal.
 - Only proof of this submission makes the receipt `applied`. Follow the [settlement rules](README.md#write-and-recover) for an independent closure. Compare the complete answer when known. Partial or ambiguous evidence gives `closed_unknown`. A form outcome can say `answered` without naming a scalar choice. Never echo the submitted values in receipts, errors or logs.
-- After a lost reply read the receipt. For [uncertain delivery](fixtures/forms/uncertain.json), use `delivery.resolve` with `form: true`, the original command ID, current receipt revision and current conversation, generation, run, request and request revision. Verify that they name this form attempt. The helper already holds its frozen answer. No retyping or replacement fields are allowed. `arrived` records a person's observation. It gives no agent proof. Refuse `send_again` with `unsafe_retry` while non-consumption cannot be proved.
+- After a lost reply read the receipt. For [uncertain delivery](fixtures/forms/uncertain.json), use `delivery.resolve` with `form: true`, the original command ID, current receipt revision and current conversation, generation, run, request and request revision. Verify that they name this form attempt. No retyping or replacement fields are allowed. `arrived` records a person's observation. It gives no agent proof. Refuse `send_again` with `answer_not_retained` when the input is gone, including after restart. Even with the input, refuse with `unsafe_retry` unless non-consumption can be proved.
+
+## Lifetime of the answer
+
+Keep the entered values on the submitting client until the receipt is applied or settled, including across reconnects. Keep them for correction on refusal or withdrawal. Never submit them automatically against a new revision.
+
+The helper passes the frozen values in memory only to the winning call. Release them when the call returns. Keep only a digest of intent with a fresh random salt per command for replay, and a similarly protected digest for matching a complete answer if needed. Neither digest leaves the helper. Never write submitted answer text to the database, its journal, a transcript copy or logs. These rules cover scalar text replies too.
+
+[After a helper restart](fixtures/forms/restart.json), a queued answer has not been sent. Withdraw it with `not_sent`, reopen the request if it is still current and tell the person to review and submit again. Once the dispatch claim committed, a crash can leave no proof of whether the call began. Treat that attempt as uncertain even if the agent still appears to be waiting. Consult the receipt and agent record before offering a decision.

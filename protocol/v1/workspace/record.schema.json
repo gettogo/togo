@@ -164,7 +164,18 @@
             "responseMode": {"enum": ["live", "terminal"]},
             "outcome": {"properties": {"decision": {"const": "answered"}, "choiceId": false}}
           },
-          "required": ["form"]
+          "required": ["form"],
+          "if": {
+            "properties": {
+              "form": {"properties": {"questions": {"contains": {"properties": {"secret": {"const": true}}, "required": ["secret"]}}}}
+            }
+          },
+          "then": {
+            "properties": {
+              "responseMode": {"const": "terminal"},
+              "form": {"properties": {"questions": {"items": {"properties": {"default": false}}}}}
+            }
+          }
         }
       ],
       "allOf": [
