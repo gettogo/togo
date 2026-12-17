@@ -42,7 +42,8 @@ func TestUpShowsAWaitingQuestionThenDownCleansEverything(t *testing.T) {
 		if err := decoy.Start(); err != nil {
 			t.Fatal(err)
 		}
-		go func() { _ = decoy.Wait() }()
+		ended := make(chan struct{})
+		go func() { _ = decoy.Wait(); close(ended) }()
 		f.down(t, r.Sandbox)
 		if syscall.Kill(decoy.Process.Pid, 0) != nil {
 			t.Errorf("attempt %d: teardown killed the decoy bystander pid %d", attempt, decoy.Process.Pid)
@@ -51,7 +52,7 @@ func TestUpShowsAWaitingQuestionThenDownCleansEverything(t *testing.T) {
 		// line names the sandbox path, which is exactly the bystander
 		// pattern the scan looks for.
 		_ = decoy.Process.Kill()
-		_ = decoy.Wait()
+		<-ended
 		assertGone(t, r)
 		t.Logf("attempt %d clean, decoy pid %d survived (launcher pid %d)", attempt, decoy.Process.Pid, l.pid)
 	}
