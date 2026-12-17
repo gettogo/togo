@@ -47,7 +47,7 @@ func liveIn(t *testing.T, r *rig) (*workspace.Conversation, *workspace.Run, *wor
 // fails later changes nothing either.
 func TestAProcessFoundLateKeepsItsLiveTurn(t *testing.T) {
 	l, items := liveTurn()
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting})
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
 	inc := Incarnation{PID: 4, Started: t0.Add(4 * time.Second), Birth: "boot:404"}

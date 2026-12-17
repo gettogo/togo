@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // noProcess makes every look for the session's process fail; pane, when
@@ -29,10 +31,25 @@ func ended(t *testing.T, r *rig, run, req, gen string) {
 	if u := st.runs[run]; u == nil || u.EndedAt == nil {
 		t.Fatalf("run %s goes on: %+v", run, u)
 	}
-	if q := st.requests[req]; q == nil || q.State == "open" {
-		t.Fatalf("request %s is still open: %+v", req, q)
+	// A snapshot holds open requests only: the record of this one is read.
+	ev, err := r.st.Follow(t.Context(), store.FollowRequest{After: r.st.Epoch() + ".0"})
+	if err != nil || ev == nil {
+		t.Fatalf("the record cannot be read: %v", err)
+	}
+	state := ""
+	for _, it := range decode(t, ev.Put) {
+		if q, ok := it.(*workspace.Request); ok && q.ID == req {
+			state = q.State
+		}
+	}
+	if state == "" || state == "open" {
+		t.Fatalf("request %s is %q, want it closed", req, state)
 	}
 }
+
+// atEnd is an agent record whose end can always be read, so a binding
+// over a known process is complete.
+func atEnd(context.Context, string) error { return nil }
 
 // quiet is the session asking nothing any more, as after its agent left.
 func quiet(l *live) {
@@ -53,7 +70,7 @@ func TestAnotherProcessFoundLateEndsTheTurn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, items := liveTurn()
-			r := newRig(t, t.TempDir(), Options{Waiting: l.waiting})
+			r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd})
 			defer r.close()
 			r.session("s1", "codex", "/w", 4)
 			r.noProcess("s1", tc.pane)
@@ -72,34 +89,38 @@ func TestAnotherProcessFoundLateEndsTheTurn(t *testing.T) {
 // store names: the turn and question go on with their ids. One found in
 // its place is another process, and they end.
 func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
-	for _, replaced := range []bool{false, true} {
-		dir := t.TempDir()
-		l, items := liveTurn()
-		r := newRig(t, dir, Options{Waiting: l.waiting})
-		r.session("s1", "codex", "/w", 4)
-		a := Incarnation{PID: 4, Started: t0.Add(4 * time.Second)}
-		publishCodex(r, "s1", "n", 0, items...)
-		_, run, req := liveIn(t, r)
-		r.close()
+	for name, replaced := range map[string]bool{"same process": false, "replaced": true} {
+		t.Run(name, func(t *testing.T) { restartWithFailedLook(t, replaced) })
+	}
+}
 
-		r = newRig(t, dir, Options{Waiting: l.waiting})
-		r.session("s1", "codex", "/w", 4)
-		r.noProcess("s1", 4)
-		publishCodex(r, "s1", "n", 0, items...)
-		found := a
-		if replaced {
-			found = Incarnation{PID: 9, Started: t0.Add(9 * time.Second)}
-			quiet(l)
-		}
-		r.setInc("s1", found)
-		publishCodex(r, "s1", "n", 0)
-		if replaced {
-			ended(t, r, run.ID, req.ID, generation("s1", found))
-		} else if c, again, q := liveIn(t, r); c.Generation != generation("s1", a) || again.ID != run.ID || q.ID != req.ID {
-			t.Fatalf("after the restart: conversation in %s, run %s, request %s; want %s, %s in %s",
-				c.Generation, again.ID, q.ID, run.ID, req.ID, generation("s1", a))
-		}
-		r.close()
+func restartWithFailedLook(t *testing.T, replaced bool) {
+	dir := t.TempDir()
+	l, items := liveTurn()
+	r := newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
+	r.session("s1", "codex", "/w", 4)
+	a := Incarnation{PID: 4, Started: t0.Add(4 * time.Second)}
+	publishCodex(r, "s1", "n", 0, items...)
+	_, run, req := liveIn(t, r)
+	r.close()
+
+	r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
+	defer r.close()
+	r.session("s1", "codex", "/w", 4)
+	r.noProcess("s1", 4)
+	publishCodex(r, "s1", "n", 0, items...)
+	found := a
+	if replaced {
+		found = Incarnation{PID: 9, Started: t0.Add(9 * time.Second)}
+		quiet(l)
+	}
+	r.setInc("s1", found)
+	publishCodex(r, "s1", "n", 0)
+	if replaced {
+		ended(t, r, run.ID, req.ID, generation("s1", found))
+	} else if c, again, q := liveIn(t, r); c.Generation != generation("s1", a) || again.ID != run.ID || q.ID != req.ID {
+		t.Fatalf("after the restart: conversation in %s, run %s, request %s; want %s, %s in %s",
+			c.Generation, again.ID, q.ID, run.ID, req.ID, generation("s1", a))
 	}
 }
 
@@ -108,7 +129,7 @@ func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
 // acted on within a few seconds.
 func TestAProcessNotFoundIsLookedForAgain(t *testing.T) {
 	l, items := liveTurn()
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting})
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
 	r.noProcess("s1", 0)
@@ -129,7 +150,7 @@ func TestAProcessNotFoundIsLookedForAgain(t *testing.T) {
 // one, found by the next looks, is a new generation.
 func TestARelaunchWhoseLookFailsActsOnNothing(t *testing.T) {
 	l, items := liveTurn()
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting})
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
 	publishCodex(r, "s1", "n", 0, items...)
