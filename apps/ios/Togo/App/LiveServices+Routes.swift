@@ -57,7 +57,7 @@ extension LiveServices {
         }
         // Every online snapshot comes through here; only a change is worth a reconcile.
         guard changed.withLock({ $0 }) else { return }
-        reconcile(await hostStore.hosts())
+        await refreshHosts()
     }
 
     /// How the machine was last reached in this run, for its details.

@@ -1,0 +1,85 @@
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "protocol/**"
+      - ".github/workflows/ios.yml"
+  push:
+    branches: ["2.0"]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "protocol/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: TogoKit and app unit tests
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: helper/go.mod
+          cache: false
+
+      - name: Prepare the helper and app tools
+        id: tools
+        run: |
+          ls -d /Applications/Xcode*.app
+          env -u DEVELOPER_DIR xcrun simctl list runtimes
+          xcodebuild -version
+          scripts/ci/install-helper-test-tools.sh
+          brew install xcodegen fish
+
+      # The integration suite starts the helper. Run serially so concurrent
+      # socket tests do not starve one another on the three-core runner.
+      # Leave the seven opt-in SSH and Eternal Terminal tests off. They
+      # require a local login, a private key and running servers.
+      - name: Test TogoKit
+        # A stalled stream test must fail this step with time left for the app.
+        timeout-minutes: 20
+        run: |
+          make build
+          swift test --package-path packages/TogoKit --no-parallel
+
+      # Collect both results even on a package failure. UI tests and
+      # snapshots have their own local flows and reference devices.
+      # Keep the simulator's ad hoc signature for the keychain tests.
+      # No team, certificate or provisioning profile is required.
+      # CodeLines measures every budget and reports a skip if it misses
+      # while the simulator host has more runnable threads than cores.
+      - name: Build the app and run its unit tests
+        id: app
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          make ios-gen lint-motion
+          xcodebuild test -project apps/ios/Togo.xcodeproj -scheme Togo \
+            -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
+            -only-testing:TogoTests -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/AppTests.xcresult" \
+            -skipPackagePluginValidation -skipMacroValidation -quiet
+
+      # A quiet build prints failing test names. The bundle adds their
+      # assertions and the counts without publishing the simulator logs.
+      - name: Show the app test results
+        if: ${{ !cancelled() && steps.app.outcome != 'skipped' }}
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/AppTests.xcresult"

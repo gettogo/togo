@@ -360,6 +360,7 @@ func (c *conv) closeRequest(id, state string) {
 	closed := e.open
 	closed.State = state
 	e.updates, e.closed, e.dirty = []store.RequestUpdate{e.open, closed}, true, true
+	c.events++
 	if r := c.runs[e.open.RunNative]; r != nil && r.madeUp && r.u.EndedAt.IsZero() && !c.openOn(e.open.RunNative, "") {
 		r.u.Phase, r.u.EndedAt, r.dirty = "stopped", r.u.StartedAt, true
 	}

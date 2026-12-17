@@ -95,12 +95,13 @@ struct PlainTmuxSourceTests {
         try FileManager.default.createDirectory(atPath: socketDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: socketDirectory) }
         let environment = ["PATH": "/usr/bin:/bin:/opt/homebrew/bin", "TMUX_TMPDIR": socketDirectory]
-        func run(_ executable: String, _ args: [String]) throws -> (Data, Int32) {
+        func run(_ executable: String, _ args: [String], includeErrors: Bool = false) throws -> (Data, Int32) {
             let process = Process(), pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = args
             process.environment = environment
             process.standardOutput = pipe
+            if includeErrors { process.standardError = pipe }
             try process.run()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
@@ -109,18 +110,29 @@ struct PlainTmuxSourceTests {
         let base = try Self.emptyDirectory()
         defer { try? FileManager.default.removeItem(at: base) }
         defer { _ = try? run(Self.tmuxPath, ["kill-server"]) }
-        for (name, _, leaf) in Self.sessionTable {
+        var created: [(name: String, listed: String, leaf: String)] = []
+        for entry in Self.sessionTable {
+            let (name, _, leaf) = entry
             // The directory name itself carries a forged row.
             let directory = base.appendingPathComponent(leaf + "\n$9\tforged\t1\t0\t/p\ttab")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            #expect(try run(Self.tmuxPath, ["new-session", "-d", "-s", name, "-c", directory.path]).1 == 0)
+            let (output, status) = try run(
+                Self.tmuxPath, ["new-session", "-d", "-s", name, "-c", directory.path], includeErrors: true
+            )
+            // tmux 3.8 rejects control characters in names. Older servers accept and
+            // escape them. Every directory still carries the forged row on both.
+            let message = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .newlines)
+            let printable = name.replacingOccurrences(of: "\n", with: "_").replacingOccurrences(of: "\t", with: "_")
+            if status == 1, name != printable, message == "invalid session name: \(printable)" { continue }
+            try #require(status == 0, "\(name.debugDescription): \(message)")
+            created.append(entry)
         }
 
         let (data, status) = try run(shell, ["-c", PlainTmux.listScript])
         let sessions = PlainTmux.parse(String(decoding: data, as: UTF8.self), now: Date())
         #expect(status == 0)
-        #expect(sessions.map(\.name).sorted() == Self.sessionTable.map(\.listed).sorted())
-        for (name, listed, leaf) in Self.sessionTable {
+        #expect(sessions.map(\.name).sorted() == created.map(\.listed).sorted())
+        for (name, listed, leaf) in created {
             let row = try #require(sessions.first { $0.name == listed }, "\(name.debugDescription)")
             #expect(row.cwd.hasSuffix("/" + leaf + "\n$9\tforged\t1\t0\t/p\ttab"), "\(name.debugDescription)")
             #expect(row.id == PlainTmux.id(forName: listed))
