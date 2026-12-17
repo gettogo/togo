@@ -90,7 +90,7 @@ func cutAfterRestart(t *testing.T, cut string, f *onlineFails) (string, func() s
 		m.Conversation, m.History = "n2", engine.HistoryComplete
 		r.term.Published(m)
 	case "removed":
-		r.term.SessionRemoved("s1")
+		r.term.SessionRemoved("s1", 0)
 	}
 	close(resume)
 	r.flush()

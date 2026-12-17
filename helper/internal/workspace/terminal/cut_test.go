@@ -21,7 +21,7 @@ import (
 // written.
 func TestACutHistoryIsNeverComplete(t *testing.T) {
 	cuts := map[string]func(r *rig){
-		"removed": func(r *rig) { r.term.SessionRemoved("s1") },
+		"removed": func(r *rig) { r.term.SessionRemoved("s1", 0) },
 		"ended": func(r *rig) {
 			r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "pi", Cwd: "/w", Status: "ended", Managed: true})
 		},
@@ -77,7 +77,7 @@ func TestACutAfterARestartIsNeverComplete(t *testing.T) {
 	opt := Options{Page: 2, Describe: describe("pi", false), Sessions: func(context.Context) ([]string, error) { return []string{"s1"}, nil },
 		Pending: func(string) ([]wire.Approval, bool) { return nil, true }}
 	cuts := map[string]func(r *rig){
-		"removed": func(r *rig) { r.term.SessionRemoved("s1") },
+		"removed": func(r *rig) { r.term.SessionRemoved("s1", 0) },
 		"moved": func(r *rig) {
 			p := loading("s1")
 			p.Conversation = "n2"
@@ -204,7 +204,7 @@ func TestACutBeforeLoadingIsNeverComplete(t *testing.T) {
 				m.Conversation, m.History = "n2", engine.HistoryComplete
 				r.term.Published(m)
 			case "removed", "unreadable":
-				r.term.SessionRemoved("s1")
+				r.term.SessionRemoved("s1", 0)
 			}
 			close(resume)
 			r.flush()

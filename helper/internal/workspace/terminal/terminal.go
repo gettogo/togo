@@ -132,6 +132,7 @@ type event struct {
 	lost       int
 	session    *session.Session
 	removed    string
+	removedRun int
 	relaunched string
 	// approvals: the approval store changed a request of approvalSession,
 	// or of an unnamed session when empty.
@@ -276,10 +277,10 @@ func (t *Terminal) AgentRelaunched(id string) {
 	t.push(event{relaunched: id})
 }
 
-// SessionRemoved takes a session that was removed from Togo. Its
-// conversations stay, ended.
-func (t *Terminal) SessionRemoved(id string) {
-	t.push(event{removed: id})
+// SessionRemoved takes a session that was removed from Togo: start run
+// of its id (session.Session.Run). Its conversations stay, ended.
+func (t *Terminal) SessionRemoved(id string, run int) {
+	t.push(event{removed: id, removedRun: run})
 }
 
 // Observe takes the hub's events about sessions.
@@ -295,7 +296,16 @@ func (t *Terminal) Observe(ev wire.Event) {
 			}
 		}
 	case wire.EventSessionRemoved:
-		t.SessionRemoved(*ev.SessionID)
+		run := 0
+		switch p := ev.Payload.(type) {
+		case wire.SessionRemovedEvent:
+			run = p.Run
+		case *wire.SessionRemovedEvent:
+			if p != nil {
+				run = p.Run
+			}
+		}
+		t.SessionRemoved(*ev.SessionID, run)
 	}
 }
 

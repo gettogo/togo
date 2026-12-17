@@ -300,6 +300,9 @@ func (t *Terminal) stillOnline(s *sessionState) []store.Online {
 // going: the store cancels the requests of a run that ended, so a request
 // that outlives its turn goes on a run of its own.
 func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
+	if c != nil && (c.fenced[q.ID] || c.fenced[q.Item.TurnID]) {
+		return // asked before the session was restored (revive.go)
+	}
 	it := q.Item
 	move := false
 	if e := c.reqs[q.ID]; e != nil && !e.closed {

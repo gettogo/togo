@@ -11,13 +11,14 @@ import (
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
-// created is the session as the hub publishes it once its tmux session
-// was created at at, running.
-func (r *rig) created(id string, at time.Time) session.Session {
+// started is the session as the hub publishes it at its run-th start,
+// running. Every start reads the same creation time: the clock decides
+// nothing.
+func (r *rig) started(id string, run int) session.Session {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	info := r.info[id]
-	info.CreatedAt, info.Status = at, "running"
+	info.CreatedAt, info.Run, info.Status = t0, run, "running"
 	r.info[id] = info
 	return info
 }
@@ -56,13 +57,13 @@ func TestARestoredSessionComesBack(t *testing.T) {
 			r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd})
 			defer r.close()
 			r.session("s1", "codex", "/w", 4)
-			r.term.SessionChanged(r.created("s1", t0))
+			r.term.SessionChanged(r.started("s1", 1))
 			publishCodex(r, "s1", "n", 0, items...)
 			_, run, req := liveIn(t, r)
 			old := ConversationID(host, "s1", "n")
 			for round := 1; round <= 2; round++ {
 				quiet(l)
-				r.term.SessionRemoved("s1")
+				r.term.SessionRemoved("s1", round)
 				r.flush()
 				if c := read(t, r.st).convs[old]; c == nil || c.Availability != "ended" {
 					t.Fatalf("round %d: removed, the chat is %+v; want it ended", round, c)
@@ -75,7 +76,7 @@ func TestARestoredSessionComesBack(t *testing.T) {
 				// The new process's chat, as its engine reads what it waits on.
 				l.set(true, engine.Waiting{Session: "s1", Conversation: native, Named: true})
 				r.setInc("s1", b)
-				r.term.SessionChanged(r.created("s1", b.Started))
+				r.term.SessionChanged(r.started("s1", round+1))
 				if resume {
 					// Its past is read again over two batches, A's question and turn as
 					// never ended in the second.
@@ -129,20 +130,20 @@ func TestARestoredSessionComesBack(t *testing.T) {
 }
 
 // Late word from before the removal, in the same reading as the removal
-// or as the restore: the hub's session event of the removed session and
-// a batch its engine published. None brings the removed chat back, and
-// the old session's end does not end the restored one; only a session
-// created after the removal comes back.
+// or as the restore: the hub's session event of the removed start, a
+// batch its engine published, and the removal of that start again (a
+// listing taken before the restore). None brings the removed chat back or
+// ends the restored one; only a later start of the id comes back.
 func TestAStragglerNeverRevivesARemovedSession(t *testing.T) {
 	r := newRig(t, t.TempDir(), Options{SourceEnd: atEnd})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
-	before := r.created("s1", t0)
+	before := r.started("s1", 1)
 	r.term.SessionChanged(before)
 	publishCodex(r, "s1", "n", 0, runningTurn("turn-1", t0))
 	id := ConversationID(host, "s1", "n")
 
-	r.term.SessionRemoved("s1")
+	r.term.SessionRemoved("s1", 1)
 	r.term.SessionChanged(before)
 	r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "n", Named: true, Mapped: true,
 		Items: []harness.Item{runningTurn("turn-1", t0)}})
@@ -155,12 +156,52 @@ func TestAStragglerNeverRevivesARemovedSession(t *testing.T) {
 	r.setInc("s1", b)
 	gone := before
 	gone.Status = "ended"
-	r.term.SessionChanged(r.created("s1", b.Started))
+	r.term.SessionChanged(r.started("s1", 2))
 	r.term.SessionChanged(gone)
+	r.term.SessionRemoved("s1", 1)
 	publishCodex(r, "s1", "n", 0, runningTurn("turn-2", b.Started))
 	g := generation("s1", b)
 	c := underGeneration(t, r, id, g).convs[id]
 	if c == nil || c.Availability != "online" || c.Generation != g {
 		t.Fatalf("restored, the chat is %+v; want it online under %s", c, g)
 	}
+}
+
+// The restored session's chat is shown from what it waits on and a tick
+// passes before its feed reads the past again, A's question and turn as
+// never ended, and then goes idle. Whenever they come, they are A's: no
+// run goes on under B, and A's run and question end.
+func TestThePastReadLateIsNeverTheNewProcesss(t *testing.T) {
+	l, items := liveTurn()
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd, Tick: 30 * time.Millisecond})
+	defer r.close()
+	r.session("s1", "codex", "/w", 4)
+	r.term.SessionChanged(r.started("s1", 1))
+	publishCodex(r, "s1", "n", 0, items...)
+	_, run, req := liveIn(t, r)
+	quiet(l)
+	r.term.SessionRemoved("s1", 1)
+	r.flush()
+	b := Incarnation{PID: 9, Started: t0.Add(time.Hour), Birth: "boot:9"}
+	id, g := ConversationID(host, "s1", "n"), generation("s1", b)
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "n", Named: true})
+	r.setInc("s1", b)
+	r.term.SessionChanged(r.started("s1", 2))
+	underGeneration(t, r, id, g)
+	time.Sleep(60 * time.Millisecond) // a tick or two
+	for _, it := range [][]harness.Item{items[1:], items[:1]} {
+		r.term.Published(engine.Published{Session: "s1", Adapter: "codex", Conversation: "n", Named: true,
+			Mapped: true, Restoring: true, Items: it})
+	}
+	publishCodex(r, "s1", "n", 0)
+	st := underGeneration(t, r, id, g)
+	for _, u := range st.runs {
+		if u.ConversationID == id && u.EndedAt == nil {
+			t.Errorf("A's turn brought back under B: %+v", u)
+		}
+	}
+	if open := openIn(st); len(open) != 0 {
+		t.Errorf("A's question open under B: %v", open)
+	}
+	ended(t, r, run.ID, req.ID, g)
 }

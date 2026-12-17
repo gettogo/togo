@@ -115,7 +115,7 @@ func TestRemovedIsFinal(t *testing.T) {
 	r.session("s1", "pi", "/Users/user/proj", 10)
 	publish(r.term, piBatches(t, "s1"))
 	r.flush()
-	r.term.SessionRemoved("s1")
+	r.term.SessionRemoved("s1", 0)
 	r.flush()
 	publish(r.term, piBatches(t, "s1"))
 	r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "pi", Status: "running", Managed: true})

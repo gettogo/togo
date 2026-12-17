@@ -48,9 +48,12 @@ type conv struct {
 	before map[string]bool
 	// beforeAll: the store could not say what it held; all is the old one's.
 	beforeAll bool
-	// revived: its session was removed and came back (revive.go); until a
-	// look names the process after the past was read again, it is held.
-	revived bool
+	// revived: its session was removed and came back (revive.go): it is
+	// held until a look names the new process and fenced is read whole
+	// (fenceRead). fenced are the runs and requests it had before: never
+	// the new process's, whenever they come again.
+	revived, fenceRead bool
+	fenced             map[string]bool
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 
@@ -151,7 +154,7 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 	}
 	for _, it := range p.Items {
 		if u, ok := runOf(it); ok {
-			c.setRun(u)
+			c.setRun(c.fenceRun(u, it.At))
 			continue
 		}
 		key := it.ID
@@ -174,6 +177,9 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 				continue
 			}
 			r, ok := approvalRequest(it, a, known, prior, c.cwd)
+			if ok {
+				r = c.fenceRequest(r)
+			}
 			if !ok {
 				// A closed approval nothing is known of any more is left as
 				// the store has it.
@@ -189,6 +195,9 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 			c.putMessage(m, max, logf)
 		case it.Kind == harness.KindQuestion:
 			r, ok := questionRequest(it, c.cwd)
+			if ok {
+				r = c.fenceRequest(r)
+			}
 			if !ok {
 				c.putMessage(messageOf(it, key, ""), max, logf)
 				continue
