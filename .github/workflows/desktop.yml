@@ -1,0 +1,97 @@
+name: Desktop preview
+
+on:
+  push:
+    branches: [main, "2.0"]
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "apps/desktop/**"
+      - "protocol/v1/workspace/**"
+  pull_request:
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "apps/desktop/**"
+      - "protocol/v1/workspace/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workspace:
+    name: Workspace (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop/workspace
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust tools
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
+
+      - name: Install SQLite development headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+
+      - name: Check the reader without Tauri
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --no-default-features --tests -- -D warnings
+          cargo test --no-default-features --lib
+
+      - name: Install WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Check the native bridge
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy --features tauri --all-targets -- -D warnings
+          cargo test --features tauri --lib
+
+  window:
+    name: Desktop window
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install the window dependencies
+        run: |
+          npm install --global --ignore-scripts pnpm@10.33.0
+          pnpm install --frozen-lockfile
+
+      - name: Check types, test and build
+        run: |
+          pnpm typecheck
+          pnpm test
+          pnpm build
