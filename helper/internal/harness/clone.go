@@ -1,21 +1,13 @@
-package engine
+package harness
 
-import (
-	"reflect"
+import "reflect"
 
-	"github.com/gettogo/togo/helper/internal/harness"
-)
-
-// An item is the publisher's until it is published and nobody's to change
-// after: the log, subscribers and answers read it from any goroutine.
-// publishLocked prepares (clips, redacts, tags) a private copy, and a
-// reader that looks at an item outside the session's lock takes its own
-// copy under it.
-
-// cloneItem copies it with every body it points to, every slice and map,
-// so changing the copy changes nothing anyone else holds.
-func cloneItem(it harness.Item) harness.Item {
-	return deepCopy(reflect.ValueOf(it)).Interface().(harness.Item)
+// Clone copies v with everything it points to, every slice and map, so
+// changing the copy changes nothing anyone else holds. Unlike a copy by
+// way of JSON it keeps the fields a client is never sent, such as the
+// exact command of an approval or which choice of a question denies.
+func Clone[T any](v T) T {
+	return deepCopy(reflect.ValueOf(&v)).Elem().Interface().(T)
 }
 
 func deepCopy(v reflect.Value) reflect.Value {

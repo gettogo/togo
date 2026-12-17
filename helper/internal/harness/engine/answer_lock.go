@@ -95,7 +95,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	era := e.answerEra(s)
 	s.mu.Lock()
 	it, found := e.log.Get(s.id, req.Target)
-	it = cloneItem(it)
+	it = harness.Clone(it)
 	s.mu.Unlock()
 	print := ""
 	if found {
@@ -278,7 +278,7 @@ func printValue(b *strings.Builder, v reflect.Value) {
 func (e *Engine) questionPrint(s *sess, target string) string {
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
-	it = cloneItem(it)
+	it = harness.Clone(it)
 	s.mu.Unlock()
 	if !ok {
 		return ""

@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
-
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -212,17 +210,7 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 	// The items share what they point to with the chat's log, which the
 	// engine goes on changing once the lock is let go: the caller gets
 	// its own copy.
-	if len(w.Requests) > 0 {
-		b, err := json.Marshal(w.Requests)
-		if err != nil {
-			return Waiting{}, false
-		}
-		var own []WaitingRequest
-		if err := json.Unmarshal(b, &own); err != nil {
-			return Waiting{}, false
-		}
-		w.Requests = own
-	}
+	w.Requests = harness.Clone(w.Requests)
 	return w, true
 }
 
