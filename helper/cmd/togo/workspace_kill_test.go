@@ -43,7 +43,13 @@ func piHash(text string) string {
 // stand-in's log for one home (the test's HOME).
 func countPiKeystroke(t *testing.T, kind, hash string) int {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".pi-events"))
+	return countPiKeystrokeIn(t, os.Getenv("HOME"), kind, hash)
+}
+
+// countPiKeystrokeIn counts them in the log of the stand-in running in dir.
+func countPiKeystrokeIn(t *testing.T, dir, kind, hash string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, ".pi-events"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}

@@ -153,9 +153,21 @@ func dialWorkspace(t *testing.T, home string) *wsClient {
 }
 
 func (w *wsClient) frame() ([]byte, error) {
-	w.c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	return w.frameBy(time.Now().Add(10 * time.Second))
+}
+
+// frameBy reads one frame, waiting at most 10 seconds and never past end.
+func (w *wsClient) frameBy(end time.Time) ([]byte, error) {
+	if limit := time.Now().Add(10 * time.Second); limit.Before(end) {
+		end = limit
+	}
+	w.c.SetReadDeadline(end)
 	return rpc.ReadFrame(w.c)
 }
+
+// eventsWait bounds a whole wait for events, however many unrelated
+// events keep arriving.
+const eventsWait = 30 * time.Second
 
 func (w *wsClient) reply(id string) []byte {
 	w.t.Helper()
@@ -230,13 +242,14 @@ func (w *wsClient) follow(after string) string {
 // receipt for command, and returns the cursor reached. A reset fails.
 func (w *wsClient) until(cursor, command string) string {
 	w.t.Helper()
+	end := time.Now().Add(eventsWait)
 	for {
 		var raw []byte
 		if len(w.events) > 0 {
 			raw, w.events = w.events[0], w.events[1:]
 		} else {
 			var err error
-			if raw, err = w.frame(); err != nil {
+			if raw, err = w.frameBy(end); err != nil {
 				w.t.Fatalf("waiting for %s after %s: %v", command, cursor, err)
 			}
 		}
