@@ -132,3 +132,27 @@ func TestSecretInAnyForm(t *testing.T) {
 		}
 	}
 }
+
+// A value may stand in front of the name it is given to ("use hunter2 as
+// the password"), and a token shaped like a value anywhere in a line that
+// names a secret makes it no title. Plain sentences, also with a file name
+// or a capital word in them, stay.
+func TestSecretValueInFront(t *testing.T) {
+	for _, f := range []struct {
+		name  string
+		clean func(string) string
+	}{{"prompt", subjectOf}, {"agent", cleanTitle}} {
+		for _, line := range []string{"use hunter2 as the password", "hunter2 is the password", "set Tr0ub4dor as my API key",
+			"admin:hunter2 are the credentials", "Swordfish es la contraseña", "the token for the bot, then deploy xK9q2"} {
+			if got := f.clean(line); got != "" {
+				t.Errorf("%s: %q kept as %q", f.name, line, got)
+			}
+		}
+		for _, plain := range []string{"Fix the password reset form", "Fix token refresh in LoginView.swift",
+			"Add a secrets manager to the API", "Rename the password field", "Use it as the password store"} {
+			if got := f.clean(plain); got != plain {
+				t.Errorf("%s: %q became %q", f.name, plain, got)
+			}
+		}
+	}
+}

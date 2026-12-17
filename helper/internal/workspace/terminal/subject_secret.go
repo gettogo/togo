@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -40,35 +41,127 @@ type plainWord struct {
 // secretLine reports a line that may hold a secret the redaction rules do
 // not know. It judges the line's plain form, without markdown, quotes or
 // brackets and with identifiers split into words; what is shown is not
-// changed. A line that names a secret is no title when anything after the
-// name may be a value being given: a sign, a copula, a word with digits,
-// signs or capitals, or the name stood in an identifier or in quotes.
-// Only a plain sentence stays, the name followed by ordinary lower-case
-// words ("fix the password reset form"). When in doubt, none.
+// changed. A line that names a secret is no title when:
+//   - the name stands in an identifier or in quotes, or a sign follows it;
+//   - the word right after the name is no ordinary lower-case word, or is
+//     "to" ("set the token to …"); a copula or a sign comes later;
+//   - a value is given to the name from the front: a copula, "as", "for"
+//     and the like, or a sign, between it and the name (an article or a
+//     possessive may stand between too), and the word before that is no
+//     ordinary lower-case word ("use hunter2 as the password");
+//   - any token of the line mixes letters and digits, or has signs that no
+//     path, file name or identifier of code has.
+//
+// A plain sentence stays ("Fix token refresh in LoginView.swift"). Only
+// small words cannot be told apart: "password letmein for the login"
+// stays. When in doubt, none.
 func secretLine(line string) bool {
 	toks := strings.Fields(line)
 	words := plainWords(toks)
+	named := false
 	for i := range words {
 		n := secretAt(words, i)
 		if n == 0 {
 			continue
 		}
-		last := words[i+n-1]
-		for _, w := range words[i : i+n] {
-			if w.ident || w.quoted {
-				return true
-			}
-		}
-		if last.sign {
+		named = true
+		if givenBehind(toks, words[i:i+n]) || givenInFront(toks, words[i].tok) {
 			return true
 		}
-		for _, t := range toks[last.tok+1:] {
-			if !ordinary(t) {
+	}
+	if named {
+		for _, t := range toks {
+			if valueLike(t) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// givenBehind reports a value given to the name after it.
+func givenBehind(toks []string, name []plainWord) bool {
+	last := name[len(name)-1]
+	for _, w := range name {
+		if w.ident || w.quoted {
+			return true
+		}
+	}
+	if last.sign {
+		return true
+	}
+	for k, t := range toks[last.tok+1:] {
+		w := strings.ToLower(strings.Trim(t, edgeMarks))
+		if k == 0 && (!ordinary(t) || w == "to") {
+			return true
+		}
+		if copulas[w] || signOnly(t) {
+			return true
+		}
+	}
+	return false
+}
+
+// givenInFront reports a value given to the name from the front: the word
+// before a linking word or sign, across an article or possessive.
+func givenInFront(toks []string, at int) bool {
+	k := at - 1
+	for k >= 0 && determiners[strings.ToLower(strings.Trim(toks[k], edgeMarks))] {
+		k--
+	}
+	if k < 1 {
+		return false
+	}
+	link := strings.ToLower(strings.Trim(toks[k], edgeMarks))
+	if !copulas[link] && !linkWords[link] && !signOnly(toks[k]) {
+		return false
+	}
+	return !ordinary(toks[k-1])
+}
+
+// linkWords give a name its value from the front ("hunter2 as the
+// password", "Swordfish als Kennwort").
+var linkWords = map[string]bool{"as": true, "for": true, "como": true, "als": true, "comme": true,
+	"para": true, "pour": true, "für": true}
+
+// determiners may stand between a linking word and the name.
+var determiners = map[string]bool{"the": true, "a": true, "an": true, "my": true, "your": true, "our": true,
+	"his": true, "her": true, "their": true, "its": true, "this": true, "that": true,
+	"el": true, "la": true, "los": true, "las": true, "un": true, "una": true, "mi": true, "tu": true, "su": true,
+	"der": true, "die": true, "das": true, "ein": true, "eine": true, "mein": true, "meine": true, "dein": true,
+	"le": true, "les": true, "une": true, "mon": true, "ma": true, "mes": true, "o": true, "meu": true, "minha": true}
+
+// signOnly reports a token of signs alone ("=", ":", "->").
+func signOnly(tok string) bool {
+	return tok != "" && strings.IndexFunc(tok, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) < 0 &&
+		strings.Trim(tok, edgeMarks) != ""
+}
+
+// codeWord is a word, a hyphenated word or contraction, an identifier of
+// code or a file name: letters and digits joined by _, -, . or an
+// apostrophe.
+var codeWord = regexp.MustCompile(`^[\pL\pN_]+(?:[.\-'’][\pL\pN_]+)*$`)
+
+// valueLike reports a token shaped like a value: letters and digits mixed,
+// what the redaction took out, or signs no path, file name or identifier of
+// code has.
+func valueLike(tok string) bool {
+	w := strings.Trim(tok, edgeMarks+quoteMarks)
+	if w == "" {
+		return false
+	}
+	if strings.Contains(tok, redact.Marker) {
+		return true
+	}
+	letter := strings.IndexFunc(w, unicode.IsLetter) >= 0
+	digit := strings.IndexFunc(w, unicode.IsDigit) >= 0
+	switch {
+	case letter && digit:
+		return true
+	case strings.Contains(w, "/"), codeWord.MatchString(w):
+		return false
+	}
+	return letter || digit
 }
 
 // secretAt is how many words of a secret's name start at words[i], 0 for none.
