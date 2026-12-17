@@ -26,6 +26,8 @@ export interface WindowProps {
   readonly conflict: DraftConflict | null;
   readonly onOpen: (id: string) => void;
   readonly onOlder: (conversationId: string) => void;
+  /** Asks again for a message whose text could not be read. */
+  readonly onRetry?: (messageId: string) => void;
   readonly onDraft: (conversationId: string, text: string) => void;
   readonly onResolve: (conversationId: string, keep: "mine" | "theirs") => void;
   /** Finds the message that took the place of one that left the line. */
@@ -166,6 +168,7 @@ export function Window(p: WindowProps) {
           running={c.running}
           onSelect={select}
           onOlder={() => p.onOlder(c.head.id)}
+          {...(p.onRetry ? { onRetry: p.onRetry } : {})}
           {...(p.refind ? { refind: p.refind } : {})}
           tools={tools}
           banner={<Banner machine={p.machine} />}

@@ -33,6 +33,8 @@ export class Reads {
   private gen = 0
   private active = 0
   private queue: ((gen: number) => Promise<void>)[] = []
+  // Body reads out now, by message and revision, so none is asked twice.
+  private outstanding = new Map<string, string>()
 
   constructor(private port: Port, private host: Host) {}
 
@@ -41,6 +43,7 @@ export class Reads {
     this.gen++
     this.active = 0
     this.queue = []
+    this.outstanding.clear()
     const s = this.host.snapshot()
     if ([...s.history.values()].some((h) => h.loading || h.refreshing)) {
       const history = new Map<string, History>()
@@ -49,18 +52,26 @@ export class Reads {
     }
   }
 
-  // After a fresh copy, asks again for bodies still wanted.
+  // After a fresh copy or once following again, asks again for every body
+  // still wanted at a revision that still counts.
   resume(): void {
-    for (const [id, b] of this.host.snapshot().bodies) if (b.state === "loading") this.fetch(id, b.rev)
+    const s = this.host.snapshot()
+    for (const [id, b] of s.bodies) {
+      if (b.state === "ready" || findMessage(s, id)?.rev !== b.rev) continue
+      if (b.state === "failed") this.setBody(id, { state: "loading", rev: b.rev })
+      this.fetch(id, b.rev)
+    }
   }
 
   // After a fresh copy from the same host the old continuation tokens are
   // void and removals may have been missed. Each paged history is read
   // again from the start; the old pages stay shown until the new ones are in.
   refresh(): void {
-    for (const [c, h] of this.host.snapshot().history) {
-      if (h.entries.size > 0) this.refetch(c, Math.min(h.entries.size, REFETCH_ENTRIES))
-    }
+    const history = this.host.snapshot().history
+    // A selection without pages, or one that said done, starts over.
+    const kept = new Map([...history].filter(([, h]) => h.entries.size > 0))
+    if (kept.size !== history.size) this.host.update({ history: kept })
+    for (const [c, h] of kept) this.refetch(c, Math.min(h.entries.size, REFETCH_ENTRIES))
   }
 
   private refetch(conversationId: string, wanted: number): void {
@@ -68,7 +79,7 @@ export class Reads {
     if (stream === null) return
     const s = this.host.snapshot()
     const old = s.history.get(conversationId) ?? FRESH
-    const anchor = earliest(s, conversationId)
+    const anchor = edge(s, conversationId)
     if (anchor === null) {
       // Nothing live to count back from: the old pages cannot be checked.
       this.setHistory(conversationId, FRESH)
@@ -92,6 +103,8 @@ export class Reads {
       page = reply.next ?? null
       pages++
       if (page !== null && entries.size < wanted && pages < REFETCH_PAGES) return step()
+      // Removals that came while the pages were read win.
+      for (const id of [...entries.keys()]) if (this.host.removed(id)) entries.delete(id)
       this.setHistory(conversationId, {
         anchor, entries, next: page, done: page === null, loading: false, refreshing: false, error: null,
       })
@@ -106,7 +119,7 @@ export class Reads {
     const h = s.history.get(conversationId) ?? FRESH
     if (h.loading || h.refreshing || h.done) return
     // The selection stays fixed: the same anchor, then each next as page.
-    const anchor = h.anchor ?? earliest(s, conversationId)
+    const anchor = h.anchor ?? edge(s, conversationId)
     if (anchor === null) return
     const page = h.next
     this.setHistory(conversationId, { ...h, anchor, loading: true, error: null })
@@ -127,14 +140,16 @@ export class Reads {
     })
   }
 
-  // A body by reference, for a message the view shows.
+  // A body the view shows: by reference, or a failed read asked again.
   body(messageId: string): void {
     if (this.host.stream() === null) return
     const s = this.host.snapshot()
     const m = findMessage(s, messageId)
-    if (!m || m.bodyRef === undefined) return
+    if (!m) return
     const b = s.bodies.get(messageId)
-    if (b && b.rev === m.rev && b.state !== "failed") return
+    const mine = b !== undefined && b.rev === m.rev
+    if (m.bodyRef === undefined && !mine) return
+    if ((mine && b.state === "ready") || this.outstanding.get(messageId) === m.rev) return
     this.setBody(messageId, { state: "loading", rev: m.rev })
     this.fetch(messageId, m.rev)
   }
@@ -146,9 +161,15 @@ export class Reads {
 
   private fetch(messageId: string, rev: string): void {
     const stream = this.host.stream()
-    if (stream === null) return
+    if (stream === null || this.outstanding.get(messageId) === rev) return
+    this.outstanding.set(messageId, rev)
     this.run(async (gen) => {
-      const reply = await this.port.body({ stream, messageId, rev })
+      let reply: Reply
+      try {
+        reply = await this.port.body({ stream, messageId, rev })
+      } finally {
+        if (gen === this.gen && this.outstanding.get(messageId) === rev) this.outstanding.delete(messageId)
+      }
       if (gen !== this.gen) return
       const s = this.host.snapshot()
       const b = s.bodies.get(messageId)
@@ -166,8 +187,9 @@ export class Reads {
         } else if (findMessage(s, messageId)?.rev === rev) {
           this.setBody(messageId, { state: "ready", rev, text: reply.body })
         }
-      } else if ("error" in reply && reply.error !== "stale") {
-        // Stale means newer data is on its way; anything else is shown.
+      } else if (findMessage(s, messageId)?.rev === rev) {
+        // The revision still counts, so the failure is shown and can be
+        // retried; it is also asked again once the stream follows.
         this.setBody(messageId, { state: "failed", rev, error: errorOf(reply) })
       }
     })
@@ -230,13 +252,20 @@ function errorOf(reply: Reply): string {
   return "error" in reply ? reply.error : "unexpected"
 }
 
-function earliest(s: Snapshot, conversationId: string): string | null {
-  let first: Message | null = null
-  const consider = (r: Stored) => {
-    if (isMessage(r) && r.conversationId === conversationId && (first === null || byPosition(r, first) < 0)) first = r
+// Where history pages back from: the oldest message of the newest unbroken
+// run of positions. An old message kept live on its own (an open request, a
+// late change) is no anchor; pages may overlap the live set, where live wins.
+function edge(s: Snapshot, conversationId: string): string | null {
+  const mine: Message[] = []
+  for (const r of s.rows.values()) if (isMessage(r) && r.conversationId === conversationId) mine.push(r)
+  if (mine.length === 0) return null
+  mine.sort(byPosition).reverse()
+  let at = mine[0]!
+  for (const m of mine.slice(1)) {
+    if (BigInt(at.position) - BigInt(m.position) !== 1n) break
+    at = m
   }
-  for (const r of s.rows.values()) consider(r)
-  return (first as Message | null)?.id ?? null
+  return at.id
 }
 
 export function findMessage(s: Snapshot, id: string): Message | null {

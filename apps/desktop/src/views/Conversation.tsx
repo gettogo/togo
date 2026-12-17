@@ -13,6 +13,7 @@ export interface ConversationProps {
   readonly running: boolean;
   readonly onSelect: (s: Selection) => void;
   readonly onOlder: () => void;
+  readonly onRetry?: (messageId: string) => void;
   /** Header tools, such as the Split and Focus switch. */
   readonly tools: ReactNode;
   readonly banner: ReactNode;
@@ -94,6 +95,7 @@ export function Conversation(p: ConversationProps) {
             facing={p.facing}
             running={p.running}
             onSelect={p.onSelect}
+            {...(p.onRetry ? { onRetry: p.onRetry } : {})}
           />
         </div>
       </div>

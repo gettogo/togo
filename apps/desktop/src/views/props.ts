@@ -69,7 +69,7 @@ export type ToolState = "running" | "waiting" | "ok" | "failed" | "denied" | "ca
 /** One stop on the line. `id` is the message ID and the reading anchor. */
 export type LineItem =
   | { readonly kind: "prompt"; readonly id: string; readonly rev: string; readonly text: string; readonly at: string; readonly state: MessageState }
-  | { readonly kind: "text"; readonly id: string; readonly rev: string; readonly text: string; readonly by: string; readonly at: string; readonly state: MessageState; readonly pending?: boolean }
+  | { readonly kind: "text"; readonly id: string; readonly rev: string; readonly text: string; readonly by: string; readonly at: string; readonly state: MessageState; readonly pending?: boolean; readonly failed?: boolean }
   | { readonly kind: "work"; readonly id: string; readonly rev: string; readonly work: Work }
   | { readonly kind: "question"; readonly id: string; readonly rev: string; readonly requestId: string }
   | { readonly kind: "result"; readonly id: string; readonly rev: string; readonly run: RunSummary }

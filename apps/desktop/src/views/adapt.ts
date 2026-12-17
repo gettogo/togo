@@ -131,13 +131,16 @@ export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
     if (!item) {
       const text = e.text?.state === "ready" ? e.text.text : "";
       const pending = e.text?.state === "loading";
-      if (m.author === "user") out.push({ kind: "prompt", ...base, text, at: m.at, state: m.state });
-      else out.push({ kind: "text", ...base, text, by: who(m.author), at: m.at, state: m.state, ...(pending ? { pending } : {}) });
+      // A body that could not be read is said so, never shown as empty text.
+      const failed = e.text?.state === "failed";
+      if (m.author === "user" && !pending && !failed) out.push({ kind: "prompt", ...base, text, at: m.at, state: m.state });
+      else out.push({ kind: "text", ...base, text, by: who(m.author), at: m.at, state: m.state, ...(pending ? { pending } : {}), ...(failed ? { failed } : {}) });
       continue;
     }
     switch (item.kind) {
       case "user": out.push({ kind: "prompt", ...base, text: item.user.text, at: m.at, state: item.user.queued ? "queued" : m.state }); break;
-      case "assistant": out.push({ kind: "text", ...base, text: e.text?.state === "ready" ? e.text.text : item.assistant.text, by: who(m.author), at: m.at, state: m.state }); break;
+      case "assistant": out.push({ kind: "text", ...base, text: e.text?.state === "ready" ? e.text.text : item.assistant.text, by: who(m.author), at: m.at, state: m.state,
+        ...(e.text?.state === "loading" ? { pending: true } : {}), ...(e.text?.state === "failed" ? { failed: true } : {}) }); break;
       case "tool":
       case "shell": { const w = work(m, item); if (w) out.push({ kind: "work", ...base, work: w }); break; }
       case "turn":
