@@ -79,14 +79,26 @@ fn verify(path: &Path, directory: bool) -> Result<(), Fault> {
 // Revocation must survive a failed SQLite commit (for example, no
 // space for a rollback journal). A missing permit forces a purge before
 // either offline copies or drafts can be opened. Keep the host pin.
-fn permit_restoration(permit: &Path) -> Result<(), Fault> {
+fn create_marker(path: &Path) -> Result<(), Fault> {
     OpenOptions::new()
         .create_new(true)
         .write(true)
         .mode(0o600)
-        .open(permit)?
+        .open(path)?
         .sync_all()?;
+    fs::File::open(path.parent().ok_or(Fault::Storage)?)?.sync_all()?;
     Ok(())
+}
+
+fn marker_exists(path: &Path) -> Result<bool, Fault> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => {
+            verify(path, false)?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn clear_live(tx: &rusqlite::Transaction<'_>) -> Result<(), Fault> {
@@ -118,19 +130,19 @@ impl Cache {
         }
         verify(&dir, true)?;
         let file = dir.join("copy.sqlite");
-        let new = match OpenOptions::new()
+        match OpenOptions::new()
             .create_new(true)
             .write(true)
             .mode(0o600)
             .open(&file)
         {
-            Ok(_) => true,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
+            Ok(_) => (),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
             Err(e) => return Err(e.into()),
         };
         verify(&file, false)?;
         let mut db = Connection::open_with_flags(
-            file,
+            &file,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
         db.busy_timeout(Duration::from_millis(200))?;
@@ -138,8 +150,19 @@ impl Cache {
             "PRAGMA secure_delete=ON; PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE;",
         )?;
         let uid = unsafe { libc::geteuid() };
+        let permit = dir.join("restore");
+        let initialized = dir.join("initialized");
+        // The process that created the file may not be the first writer.
+        // Decide under the SQLite lock, after journal recovery. If setup
+        // stopped before its first commit, SQLite leaves a zero-byte file.
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
+        let established = marker_exists(&initialized)?;
+        let can_restore = marker_exists(&permit)?;
+        let new = fs::symlink_metadata(&file)?.len() == 0;
         if new {
-            let tx = db.transaction()?;
+            if established || can_restore {
+                return Err(Fault::Storage);
+            }
             tx.execute_batch("
                 CREATE TABLE pin (id INTEGER PRIMARY KEY CHECK(id=1), installation TEXT NOT NULL,
                     uid INTEGER NOT NULL, principal TEXT NOT NULL, host TEXT NOT NULL,
@@ -153,11 +176,9 @@ impl Cache {
                 "INSERT INTO pin VALUES (1,?1,?2,'owner','','','')",
                 params![installation, uid],
             )?;
-            tx.commit()?;
         }
-        // Reserve the writer before reading. Two processes must never operate
-        // on different in-memory versions of the same draft.
-        db.execute_batch("BEGIN EXCLUSIVE; COMMIT;")?;
+        tx.commit()?;
+        // Exclusive locking mode retains the writer until the handle closes.
         let (host, mut epoch, machine): (String,String,String) = db.query_row(
             "SELECT host,epoch,machine FROM pin WHERE id=1 AND installation=?1 AND uid=?2 AND principal='owner'",
             params![installation,uid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
@@ -169,15 +190,17 @@ impl Cache {
                 epoch TEXT NOT NULL, id TEXT NOT NULL, rev TEXT NOT NULL, body TEXT NOT NULL,
                 PRIMARY KEY(epoch,id,rev));",
         )?;
-        let permit = dir.join("restore");
-        if permit.try_exists()? {
-            verify(&permit, false)?;
-        } else {
+        // Unlike the revocable restoration permit, this marker survives
+        // scope loss. Never rebuild an established but truncated pin.
+        if !established {
+            create_marker(&initialized)?;
+        }
+        if !can_restore {
             if !new {
                 clear(&mut db)?;
                 epoch.clear();
             }
-            permit_restoration(&permit)?;
+            create_marker(&permit)?;
         }
         let mut drafts = BTreeMap::new();
         {
@@ -279,7 +302,7 @@ impl Cache {
         fs::remove_file(&self.permit)?;
         fs::File::open(self.permit.parent().ok_or(Fault::Storage)?)?.sync_all()?;
         clear(self.writer()?)?;
-        permit_restoration(&self.permit)
+        create_marker(&self.permit)
     }
 
     pub fn publish(&mut self, rows: Rows, cursor: String, replace: bool) -> Result<(), Fault> {

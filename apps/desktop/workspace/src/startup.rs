@@ -130,3 +130,70 @@ mod tests {
         assert!(host.current().is_some());
     }
 }
+
+#[cfg(test)]
+mod paths {
+    use super::*;
+    use crate::wire::tests::Home;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn alias_start_uses_the_private_target_for_cache_and_socket() {
+        let home = Home::new();
+        let alias_root = Home::new();
+        let alias = alias_root.0.join("link");
+        symlink(&home.0, &alias).unwrap();
+        let listener = home.listen();
+        listener.set_nonblocking(true).unwrap();
+        let work = Workspace::start(&alias, "installation").unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while let Err(e) = listener.accept() {
+            assert!(
+                e.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < until
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(home.0.join("preview-cache/copy.sqlite").exists());
+        drop(work);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn alias_start_mac_tmp_resolves_before_sqlite_open() {
+        let home = Home::new();
+        let alias = Path::new("/tmp").join(home.0.file_name().unwrap());
+        assert!(Workspace::start(&alias, "installation").is_ok());
+    }
+
+    #[test]
+    fn alias_start_applies_the_socket_limit_to_the_target() {
+        use std::os::unix::fs::DirBuilderExt;
+        let home = Home::new();
+        let alias = home.0.join("link");
+        let target = home.0.join("a".repeat(103));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&target)
+            .unwrap();
+        symlink(&target, &alias).unwrap();
+        assert!(matches!(
+            Workspace::start(&alias, "installation"),
+            Err(Fault::Limit)
+        ));
+        assert!(!target.join("preview-cache").exists());
+    }
+
+    #[test]
+    fn alias_start_rejects_a_public_target() {
+        let home = Home::new();
+        let alias_root = Home::new();
+        let alias = alias_root.0.join("link");
+        symlink(&home.0, &alias).unwrap();
+        std::fs::set_permissions(&home.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(
+            Workspace::start(&alias, "installation"),
+            Err(Fault::Storage)
+        ));
+        assert!(!home.0.join("preview-cache").exists());
+    }
+}

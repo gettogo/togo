@@ -118,10 +118,19 @@ fn error(id: &str, kind: &str) -> Value {
 
 impl Workspace {
     fn start(home: &Path, installation: &str) -> Result<Self, Fault> {
-        if home.join("run/togo.sock").as_os_str().as_bytes().len() > 103 {
+        if !home.is_absolute()
+            || home
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        {
+            return Err(Fault::Storage);
+        }
+        // Resolve the launcher path once. Both the socket and the database
+        // use this target even if a launcher alias moves during reconnect.
+        let resolved = home.canonicalize()?;
+        if resolved.join("run/togo.sock").as_os_str().as_bytes().len() > 103 {
             return Err(Fault::Limit);
         }
-        let resolved = home.canonicalize()?;
         if resolved.ends_with(".togo")
             || std::env::var_os("HOME").is_some_and(|path| {
                 let root = Path::new(&path);
@@ -131,7 +140,7 @@ impl Workspace {
         {
             return Err(Fault::Storage);
         }
-        let cache = Cache::open(home, installation)?;
+        let cache = Cache::open(&resolved, installation)?;
         let (jobs, rx) = mpsc::sync_channel(16);
         let core = Arc::new(Mutex::new(Core {
             cache,
@@ -143,7 +152,7 @@ impl Workspace {
             removed: Default::default(),
         }));
         let worker = Arc::downgrade(&core);
-        let path = home.to_owned();
+        let path = resolved;
         thread::Builder::new()
             .name("workspace-reader".into())
             .spawn(move || follow::run(path, worker, rx))?;

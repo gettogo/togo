@@ -164,3 +164,53 @@ fn a_second_writer_reports_contention_instead_of_damage() {
     let failure = rusqlite::Error::SqliteFailure(locked, None);
     assert!(matches!(Fault::from(failure), Fault::Busy));
 }
+
+#[test]
+fn bootstrap_recovers_a_zero_byte_file_from_the_first_open() {
+    let home = Home::new();
+    let dir = home.0.join("preview-cache");
+    DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let path = dir.join("copy.sqlite");
+    OpenOptions::new()
+        .write(true)
+        .mode(0o600)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    // A failed schema transaction leaves the same file as a stop just
+    // after create_new. Neither one establishes an identity.
+    {
+        let mut db = Connection::open(&path).unwrap();
+        let tx = db.transaction().unwrap();
+        tx.execute_batch("CREATE TABLE pin (id INTEGER);").unwrap();
+        tx.rollback().unwrap();
+    }
+    assert_eq!(path.metadata().unwrap().len(), 0);
+    let mut cache = open(&home);
+    cache.identify("host", "epoch", "desk").unwrap();
+    drop(cache);
+    assert_eq!(open(&home).host, "host");
+}
+
+#[test]
+fn bootstrap_never_resets_an_established_pin() {
+    for missing_permit in [true, false] {
+        let home = Home::new();
+        let mut cache = open(&home);
+        cache.identify("host", "epoch", "desk").unwrap();
+        drop(cache);
+        let dir = home.0.join("preview-cache");
+        if missing_permit {
+            fs::remove_file(dir.join("restore")).unwrap();
+        }
+        fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(dir.join("copy.sqlite"))
+            .unwrap();
+        assert!(matches!(
+            Cache::open(&home.0, "installation"),
+            Err(Fault::Storage)
+        ));
+    }
+}
