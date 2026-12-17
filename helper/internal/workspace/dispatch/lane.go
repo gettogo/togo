@@ -126,10 +126,14 @@ type Lane struct {
 	writing    sync.Mutex
 	mu         sync.Mutex
 	items      map[string]*projection
-	// entered is the binding's count of turns and questions when this
-	// lane last pressed Enter on a text prompt, set once it has.
-	entered    uint64
-	hasEntered bool
+	// own is the text prompt this lane last pressed Enter on, with the
+	// look it was written on (Lane.ownPrompt).
+	own ownEntry
+}
+
+type ownEntry struct {
+	prompt, conv, gen string
+	events            uint64
 }
 type projection struct {
 	item   harness.Item
@@ -144,9 +148,9 @@ type projection struct {
 	// seen is the binding the send was admitted on: a "now" send that
 	// waits goes only while the agent's record stays where it was.
 	seen *Binding
-	// ownTurn: seen had not yet counted the turn of the prompt this lane
-	// entered last (Lane.behind), so that turn may still begin and end.
-	ownTurn bool
+	// ownPrompt: seen had counted nothing since this lane entered that
+	// prompt (Lane.ownPrompt), so its own turn may still show (moved).
+	ownPrompt string
 }
 
 var (
@@ -382,7 +386,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	}
 	for _, q := range pending {
 		if q.CommandID == id && q.State == "queued" {
-			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, seen: &b, ownTurn: l.behind(b)}
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, seen: &b, ownPrompt: l.ownPrompt(b)}
 			l.mu.Lock()
 			l.items[p.item.ID] = p
 			l.mu.Unlock()

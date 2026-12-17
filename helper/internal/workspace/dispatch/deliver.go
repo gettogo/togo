@@ -279,10 +279,10 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	out, err := l.target.Write(ctx, process, p.item.ID, text, p.images, claim, valid)
 	if out.Attempted && !terminal {
 		// b is the look the write began on. valid kept it current up to
-		// Enter for a "now" send; for a queued one an older count only
-		// ends the allowance in moved sooner.
+		// Enter for a "now" send; a queued one may have seen more counted
+		// since, and then its entry is let go at the next look.
 		l.mu.Lock()
-		l.entered, l.hasEntered = b.Events, true
+		l.own = ownEntry{prompt: p.item.ID, conv: b.ConversationID, gen: b.Generation, events: b.Events}
 		l.mu.Unlock()
 	}
 	if !claimed {

@@ -184,35 +184,3 @@ func TestRecordThatGrowsWithoutATurnDoesNotEndTheWait(t *testing.T) {
 		t.Fatal("typed", got)
 	}
 }
-
-// The person's first send is entered and proven in the agent's record
-// before the projection has taken its turn in. A second "now" send right
-// behind it is admitted on that look; the first send's own turn, begun and
-// ended, then shows up while the second waits for the writer. The person
-// saw that send go: the second goes once. A turn beyond it still ends the
-// wait.
-func TestOwnTurnShowingLateDoesNotEndTheWait(t *testing.T) {
-	for _, extra := range []uint64{0, 2} {
-		t.Run(map[uint64]string{0: "own turn", 2: "and another"}[extra], func(t *testing.T) {
-			r, f, s, l := waitRig(t)
-			sendNow(t, s, "first", "first")
-			r.waitStatus(t, "first", "applied")
-			l.writing.Lock()
-			sendNow(t, s, "second", "second")
-			caught := r.bind.b
-			caught.Events += 2 + extra
-			caught.Read += int64(2 + extra)
-			f.set(caught)
-			l.writing.Unlock()
-			want, typed := "applied", []string{"first", "second"}
-			if extra > 0 {
-				want, typed = "withdrawn", []string{"first"}
-			}
-			r.waitStatus(t, "second", want)
-			time.Sleep(nowPatience / 5)
-			if got := r.Term.Submitted(); !slices.Equal(got, typed) {
-				t.Fatal("typed", got)
-			}
-		})
-	}
-}

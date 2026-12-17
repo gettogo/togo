@@ -118,7 +118,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		return r, nil
 	}
 	now := w.Mode == "now"
-	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, seen: admitted, ownTurn: l.behind(*admitted)}
+	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, seen: admitted, ownPrompt: l.ownPrompt(*admitted)}
 	l.mu.Lock()
 	l.items[r.MessageID] = p
 	l.mu.Unlock()

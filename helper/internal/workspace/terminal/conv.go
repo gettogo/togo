@@ -17,6 +17,9 @@ type conv struct {
 	// events counts the runs and requests that began or ended here, so a
 	// sender can tell whether anything a person would see happened.
 	events uint64
+	// last is the newest turn begun here: the prompt that began it and
+	// the events it alone accounts for.
+	last TurnCount
 	// named: the agent named the conversation itself, not only its session.
 	named          bool
 	agent, version string
@@ -233,6 +236,12 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 			c.putMessage(messageOf(it, key, ""), max, logf)
 		}
 	}
+	// The prompt of a turn may come before or after the turn's own item.
+	for _, it := range p.Items {
+		if it.Kind == harness.KindUser && it.Parent == "" && it.TurnID != "" && it.TurnID == c.last.Native && c.last.Prompt == "" {
+			c.last.Prompt = it.ID
+		}
+	}
 }
 
 func (c *conv) setRun(u store.RunUpdate) {
@@ -243,6 +252,12 @@ func (c *conv) setRun(u store.RunUpdate) {
 	}
 	if e.u.Native == "" || e.u.EndedAt.IsZero() != u.EndedAt.IsZero() {
 		c.events++
+		switch {
+		case e.u.Native == "":
+			c.last = TurnCount{Native: u.Native, First: c.events, Count: 1}
+		case c.last.Native == u.Native:
+			c.last.Count++
+		}
 	}
 	if !u.EndedAt.IsZero() && c.openOn(u.Native, "") {
 		// A request open on the run is still waited on: the run is not

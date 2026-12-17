@@ -34,15 +34,17 @@ func atWork(b Binding) bool {
 // moved says a run or request began or ended since the complete look the
 // send was admitted on: something happened the person did not see when
 // sending. Entries that are no turn, such as a header or a title, do not
-// count. A look that had not yet counted the turn of the lane's own last
-// prompt lets that one turn begin and end: the person sent that prompt
-// and saw it taken. A turn still running is caught as at work.
+// count. A send admitted before the lane's own last prompt showed its
+// turn lets that turn, and only it, begin and end: the person sent that
+// prompt and saw it taken. A turn still running is caught as at work.
 func moved(p *projection, b Binding) bool {
 	seen := p.seen
-	if p.ownTurn && seen != nil && b.Events >= seen.Events && b.Events-seen.Events <= 2 {
+	if seen == nil || !seen.Complete || !b.Complete || b.Events == seen.Events {
 		return false
 	}
-	return seen != nil && seen.Complete && b.Complete && b.Events != seen.Events
+	t := b.LastTurn
+	own := p.ownPrompt != "" && t.Prompt == p.ownPrompt && t.First == seen.Events+1 && b.Events == seen.Events+t.Count
+	return !own
 }
 
 // retryNow tries a "now" send again while it is still this lane's, not
@@ -80,14 +82,21 @@ func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResu
 	return out, err
 }
 
-// behind says b has not yet counted the turn of the text prompt this
-// lane entered last. The lane proves a prompt from the agent's record
-// itself, so its receipt can say applied before the projection behind the
-// binding has taken that prompt's turn in.
-func (l *Lane) behind(b Binding) bool {
+// ownPrompt names the text prompt this lane entered last while b has
+// counted nothing since, in the same conversation and generation. The
+// lane proves a prompt from the agent's record itself, so its receipt can
+// say applied before the projection behind the binding has taken that
+// prompt's turn in. Once anything was counted, or the count is another,
+// the entry is let go: moved then allows nothing.
+func (l *Lane) ownPrompt(b Binding) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.hasEntered && b.Events <= l.entered
+	o := l.own
+	if o.prompt == "" || b.ConversationID != o.conv || b.Generation != o.gen || b.Events != o.events {
+		l.own = ownEntry{}
+		return ""
+	}
+	return o.prompt
 }
 
 func momentary(err error) bool {
