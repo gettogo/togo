@@ -313,3 +313,41 @@ func TestRereadDoesNotEndAWaitedOnRun(t *testing.T) {
 		t.Fatalf("requests %v, want one open", reqs)
 	}
 }
+
+// A question kept on a run made up for it, still open when the helper
+// stops and gone when the next one looks, ends with that run: nothing is
+// left running that the agent never heard of.
+func TestAMadeUpRunEndsWithItsQuestionAfterARestart(t *testing.T) {
+	dir := t.TempDir()
+	l := &live{ok: true}
+	opt := Options{Waiting: l.waiting, CloseGrace: 20 * time.Millisecond, Sessions: func(context.Context) ([]string, error) { return []string{"s1"}, nil }}
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{{ID: "q1", Item: question("q1", "t1")}}})
+	done := engine.Published{Session: "s1", Adapter: "opencode", Conversation: "c", Named: true, Mapped: true, History: engine.HistoryComplete}
+	start := func() *rig {
+		r := newRig(t, dir, opt)
+		r.session("s1", "opencode", "/p", 10)
+		r.term.Published(done)
+		r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "opencode", Cwd: "/p", Status: "running", Managed: true})
+		r.flush()
+		return r
+	}
+	active := func(r *rig) string {
+		for _, c := range read(t, r.st).convs {
+			return c.ActiveRunID
+		}
+		return ""
+	}
+	r := start()
+	if len(openIn(read(t, r.st))) != 1 || active(r) == "" {
+		t.Fatal("the question is not open on a run")
+	}
+	r.close()
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true})
+	r = start()
+	defer func() { r.close() }()
+	for deadline := time.Now().Add(5 * time.Second); len(openIn(read(t, r.st))) != 0 || active(r) != ""; time.Sleep(20 * time.Millisecond) {
+		if r.flush(); time.Now().After(deadline) {
+			t.Fatalf("%d questions open, active run %q", len(openIn(read(t, r.st))), active(r))
+		}
+	}
+}
