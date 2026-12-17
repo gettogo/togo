@@ -235,3 +235,33 @@ func TestFormAndScalarTextNeverReachTheDatabaseOrJournal(t *testing.T) {
 		}
 	}
 }
+
+func TestFormHistoryKeepsPicksOnlyOnTheirOwnNonsecretField(t *testing.T) {
+	body := &harness.QuestionBody{
+		Questions: []harness.Question{
+			{ID: "one", Multi: true, AllowText: true, Options: []harness.Choice{{ID: "A"}, {ID: "B"}}},
+			{ID: "two", AllowText: true},
+			{ID: "three", Options: []harness.Choice{{ID: "C"}}},
+		},
+		Answered: map[string][]string{"one": {"B", typedValue, "A"}, "two": {"A"}, "three": {"C"}},
+	}
+	item := &harness.Item{Kind: harness.KindQuestion, Question: body}
+	got := withoutAnswerText(item).Question
+	if !reflect.DeepEqual(got.Answered, map[string][]string{"one": {"B", "A"}, "two": {}, "three": {"C"}}) ||
+		!slices.Equal(got.AnsweredInWords, []string{"one", "two"}) {
+		t.Fatal("lost picks or kept free text")
+	}
+	if !reflect.DeepEqual(got, withoutAnswerText(&harness.Item{Question: got}).Question) {
+		t.Fatal("filter lost its own markers")
+	}
+	body.Questions[1].Secret = true
+	got = withoutAnswerText(item).Question
+	if len(got.AnsweredInWords) != 0 || len(got.Answered) != 3 {
+		t.Fatal("secret closure should contain no values")
+	}
+	for _, values := range got.Answered {
+		if len(values) != 0 {
+			t.Fatal("answer on mixed secret request")
+		}
+	}
+}

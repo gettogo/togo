@@ -36,6 +36,10 @@ Send `op` equal to `answer` with the usual command, conversation, generation, ru
 - Only proof of this submission makes the receipt `applied`. Follow the [settlement rules](README.md#write-and-recover) for an independent closure. Compare the complete answer when known. Partial or ambiguous evidence gives `closed_unknown`. A form outcome can say `answered` without naming a scalar choice. Never echo the submitted values in receipts, errors or logs.
 - After a lost reply read the receipt. For [uncertain delivery](fixtures/forms/uncertain.json), use `delivery.resolve` with `form: true`, the original command ID, current receipt revision and current conversation, generation, run, request and request revision. Verify that they name this form attempt. No retyping or replacement fields are allowed. `arrived` records a person's observation. It gives no agent proof. Refuse `send_again` with `answer_not_retained` when the input is gone, including after restart. Even with the input, refuse with `unsafe_retry` unless non-consumption can be proved.
 
+## Reading a past answer
+
+A workspace question item keeps selected option IDs in `answered` under their own field. The optional `answeredInWords` array names fields where the person also wrote text. Show “Answered in words” alongside any picks. An empty answer list alone only marks closure. A request containing a secret reports neither picks nor fields answered in words. History cannot prove who sent the reply.
+
 ## Lifetime of the answer
 
 Keep the entered values on the submitting client until the receipt is applied or settled, including across reconnects. Keep them for correction on refusal or withdrawal. Never submit them automatically against a new revision.

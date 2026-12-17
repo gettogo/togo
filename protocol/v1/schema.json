@@ -3059,6 +3059,7 @@
       "properties": {
         "questions": { "type": "array", "items": { "$ref": "#/$defs/HarnessQuestion" } },
         "answered": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+        "answeredInWords": { "description": "Field IDs whose free text the workspace omitted from answered.", "type": "array", "items": { "type": "string" }, "uniqueItems": true },
         "answerable": { "description": "False when the harness offers no way to answer from the phone; the app shows the questions read-only with Answer in the terminal. Absent means true.", "type": "boolean" },
         "requestId": { "description": "The pending approval that is this question at the terminal, when one is linked (its approval item carries owner = this item's id).", "type": "string" }
       },

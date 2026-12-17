@@ -25,8 +25,9 @@ func seedTypedAnswerV6(t *testing.T, opts Options) {
 	hash := sha256.Sum256([]byte(intent))
 	echo := harness.Item{ID: "q1", Seq: 1, TurnID: "u1", Kind: harness.KindQuestion, At: time1,
 		Question: &harness.QuestionBody{
-			Questions: []harness.Question{{ID: "name", Prompt: "Name?", AllowText: true, Options: []harness.Choice{}}},
-			Answered:  map[string][]string{"name": {"v6 typed reply "}},
+			Questions: []harness.Question{{ID: "name", Prompt: "Name?", AllowText: true, Options: []harness.Choice{}},
+				{ID: "where", Prompt: "Where?", Multi: true, AllowText: true, Options: []harness.Choice{{ID: "home", Label: "Home"}}}},
+			Answered: map[string][]string{"name": {"v6 typed reply "}, "where": {"home", "v6 typed reply "}},
 		}}
 	item := must[[]byte](t)(json.Marshal(echo))
 	_, err := old.db.Exec(`
@@ -82,12 +83,15 @@ func TestMigrateTypedAnswerFromV6(t *testing.T) {
 	}
 	var item harness.Item
 	if err := json.Unmarshal([]byte(transcript), &item); err != nil || item.Question == nil ||
-		len(item.Question.Questions) != 1 || item.Question.Questions[0].Prompt != "Name?" ||
+		len(item.Question.Questions) != 2 || item.Question.Questions[0].Prompt != "Name?" ||
 		strings.Contains(transcript, "v6 typed reply") {
 		t.Fatal("the migrated transcript must keep the question without its typed answer")
 	}
 	if values := item.Question.Answered["name"]; values == nil || len(values) != 0 {
 		t.Fatal("the closed field must retain only its empty answer marker")
+	}
+	if got := item.Question.Answered["where"]; len(got) != 1 || got[0] != "home" || strings.Join(item.Question.AnsweredInWords, ",") != "name,where" {
+		t.Fatal("lost selected option or omitted text marker")
 	}
 	if err := s.read.QueryRow(`SELECT body FROM message WHERE id='plain'`).Scan(&plain); err != nil || plain != "Choose a name" {
 		t.Fatal("migration changed an unrelated message")

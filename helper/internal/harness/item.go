@@ -205,6 +205,9 @@ type QuestionBody struct {
 	// Answered holds the chosen option ids or text per question id once the
 	// questions were answered, from the phone or the desk.
 	Answered map[string][]string `json:"answered,omitempty"`
+	// AnsweredInWords names fields for which a workspace transcript
+	// omitted typed text. Answered retains their selected option IDs.
+	AnsweredInWords []string `json:"answeredInWords,omitempty"`
 	// Answerable is false when the adapter offers no way to answer from
 	// the phone. Nil means true.
 	Answerable *bool `json:"answerable,omitempty"`

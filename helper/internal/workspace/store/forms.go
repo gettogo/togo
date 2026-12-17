@@ -81,7 +81,8 @@ func withoutAnswerText(item *harness.Item) *harness.Item {
 	}
 	out, q := *item, *item.Question
 	form := workspace.Form{Questions: q.Questions}
-	if form.Secret() {
+	secret := form.Secret()
+	if secret {
 		disabled := false
 		q.Answerable = &disabled
 		q.Questions = slices.Clone(q.Questions)
@@ -95,8 +96,30 @@ func withoutAnswerText(item *harness.Item) *harness.Item {
 		return item
 	}
 	q.Answered = make(map[string][]string, len(item.Question.Answered))
+	q.AnsweredInWords = nil
 	for id := range item.Question.Answered {
 		q.Answered[id] = []string{}
+	}
+	if !secret {
+		for _, field := range q.Questions {
+			values, answered := item.Question.Answered[field.ID]
+			if !answered || slices.Contains(q.AnsweredInWords, field.ID) {
+				continue
+			}
+			picks := []string{}
+			words := false
+			for _, value := range values {
+				if value != "" && slices.ContainsFunc(field.Options, func(o harness.Choice) bool { return o.ID == value }) {
+					picks = append(picks, value)
+				} else if value != "" {
+					words = true
+				}
+			}
+			q.Answered[field.ID] = picks
+			if words || slices.Contains(item.Question.AnsweredInWords, field.ID) {
+				q.AnsweredInWords = append(q.AnsweredInWords, field.ID)
+			}
+		}
 	}
 	out.Question = &q
 	return &out

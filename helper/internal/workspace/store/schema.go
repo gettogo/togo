@@ -211,9 +211,6 @@ const schemaV7 = `
 ALTER TABLE request ADD COLUMN form TEXT NOT NULL DEFAULT '';
 UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', json('true'))
  WHERE kind = 'answer' AND json_type(payload, '$.text') IS NOT NULL;
-UPDATE message SET rev = rev + 1, item = json_set(item, '$.question.answered',
-    json((SELECT json_group_object(key, json('[]')) FROM json_each(item, '$.question.answered'))))
- WHERE item <> '' AND json_type(item, '$.question.answered') = 'object';
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer
@@ -258,6 +255,12 @@ func (s *Store) migrateFile(ctx context.Context, from int, copyFirst bool) error
 		if _, err := tx.ExecContext(ctx, migrations[v]); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate to version %d: %w", v+1, err)
+		}
+		if v+1 == 7 {
+			if err := migrateQuestionItems(ctx, tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("migrate question items: %w", err)
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `PRAGMA user_version=`+strconv.Itoa(v+1)); err != nil {
 			tx.Rollback()
