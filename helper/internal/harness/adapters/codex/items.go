@@ -191,6 +191,10 @@ func commandTool(it threadItem) (title, category string, subject *wire.Subject) 
 	return cmd, harness.ToolShell, &wire.Subject{Kind: wire.SubjectCommand, Text: truncate(cmd, wire.MaxSubjectText)}
 }
 
+// A tool result may repeat a private answer. Neither a resumed history
+// nor a hook necessarily saw the request with its isSecret flags.
+const userInputTool = "request_user_input"
+
 // convert turns one ThreadItem into items. final is true for
 // item/completed and history; partial text is then false.
 func convert(it threadItem, w where, final bool) []harness.Item {
@@ -224,7 +228,9 @@ func convert(it threadItem, w where, final bool) []harness.Item {
 			st = "inProgress"
 		}
 		body := toolBody(it.ID, name, title, harness.ToolOther, st, w)
-		body.Output = tail(outputText(it.Output), harness.MaxToolOutput)
+		if it.Name != userInputTool {
+			body.Output = tail(outputText(it.Output), harness.MaxToolOutput)
+		}
 		return []harness.Item{toolItem(it.ID, w, body)}
 	case "reasoning":
 		text := strings.Join(it.Summary, "\n\n")

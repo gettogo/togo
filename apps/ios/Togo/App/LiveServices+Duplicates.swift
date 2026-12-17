@@ -8,6 +8,11 @@ import TogoKit
 extension LiveServices {
     private static let duplicatesLog = Logger(subsystem: "app.togo", category: "machines")
 
+    /// The stored record behind a machine, for editing it.
+    func hostRecord(_ id: HostID) -> HostRecord? {
+        records[id]
+    }
+
     func saveHost(_ record: HostRecord) async throws {
         _ = try await addHost(record)
     }
@@ -20,14 +25,14 @@ extension LiveServices {
                 if let symbol { record.symbol = symbol }
             }) != nil else { throw HostDisplayEdit.Failure.unavailable }
         }
-        reconcile(await hostStore.hosts())
+        await refreshHosts()
         guard let current = records[id] else { throw LiveServiceError.unknownMachine }
         return current
     }
 
     func removeHost(_ id: HostID) async throws {
         await hostStore.remove(id)
-        reconcile(await hostStore.hosts())
+        await refreshHosts()
     }
 
     /// Saves a machine and says where it went: its own record, or the record already here for
@@ -45,7 +50,7 @@ extension LiveServices {
         if case .merged(let kept) = outcome, case .key(let keyID) = record.profile.auth, kept.profile.auth != record.profile.auth {
             deviceMachines.setUp(kept.id, keyID: keyID)
         }
-        reconcile(await hostStore.hosts())
+        await refreshHosts()
         return outcome
     }
 

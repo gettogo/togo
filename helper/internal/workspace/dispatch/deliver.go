@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
@@ -171,18 +172,21 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 		defer l.signal()
 	}
 	if !l.current() {
-		return none, harness.ErrBusy
+		return none, fmt.Errorf("%w: the lane was handed back", harness.ErrBusy)
 	}
 	if !l.writing.TryLock() {
-		return none, harness.ErrBusy
+		return none, fmt.Errorf("%w: the writer is held", harness.ErrBusy)
 	}
 	defer l.writing.Unlock()
 	if l.held(ctx) {
 		return none, ErrUncertain
 	}
 	b, ok := l.binding(ctx)
+	if atWork(b) {
+		return none, errAtWork
+	}
 	if !ok || !b.idle() {
-		return none, harness.ErrBusy
+		return none, fmt.Errorf("%w: binding not ready (%s)", harness.ErrBusy, b.Reason)
 	}
 	heads, err := l.ledger.Select(ctx, math.MaxInt)
 	if err != nil {
@@ -209,11 +213,14 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 		}
 		l.mu.Unlock()
 		if p == nil || p.stopped.Load() {
-			return none, harness.ErrBusy
+			return none, fmt.Errorf("%w: the send was taken back", harness.ErrBusy)
+		}
+		if w.Mode == "now" && moved(p.seen, b) {
+			return none, errMoved
 		}
 		return l.write(ctx, b, p, w)
 	}
-	return none, harness.ErrBusy
+	return none, fmt.Errorf("%w: the send is no longer queued here", harness.ErrBusy)
 }
 
 // Evidence has its own cursor. The terminal projection counts mapped
@@ -231,13 +238,16 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	process := b.process()
 	valid := func() bool {
 		next, ok := l.binding(ctx)
-		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available)
+		// A "now" send holds only while no turn or question came and went
+		// since it was admitted, up to the claim and before every key.
+		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available) &&
+			(w.Mode != "now" || !moved(p.seen, next))
 	}
 	correlation := store.PromptCorrelation(l.target.RecordedText(w.Text))
 	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)
 	claimed := false
 	claim := func(a source.PromptAnchor) error {
-		proof, err := (reader{PID: process.PID, Started: process.Started, Anchor: a}).encode()
+		proof, err := (reader{PID: process.PID, Started: process.Started, Birth: process.Birth, Anchor: a}).encode()
 		if err != nil {
 			return err
 		}
@@ -259,6 +269,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			return harness.ErrBusy
 		}
 		claimed = true
+		p.claimed.Store(true)
 		return nil
 	}
 	text := w.Text
@@ -271,7 +282,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			if !valid() {
 				return out.Result, harness.ErrBusy
 			}
-			if ok, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+			if ok, _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return out.Result, cancelErr
 			} else if ok {
 				l.target.NotSent("The chat record was unavailable. Nothing was sent.", w.Text)
@@ -316,7 +327,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		if w.Mode == "now" {
 			l.forget(p.item.ID)
 		} else if p.stopped.Load() {
-			if _, err := l.withdraw(finish, p); err != nil {
+			if _, _, err := l.withdraw(finish, p); err != nil {
 				return out.Result, err
 			}
 		}
@@ -333,7 +344,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		l.unproven(w.CommandID, p.item.ID, w.Text)
 		return out.Result, ErrUncertain
 	}
-	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, work: w, itemID: p.item.ID, correlation: correlation})
+	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation})
 }
 
 func (l *Lane) record(ctx context.Context, w store.Work, a source.PromptAnchor, got source.PromptIntake, correlation string) error {

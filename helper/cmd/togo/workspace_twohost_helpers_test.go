@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -52,9 +53,27 @@ func twoPiHosts(t *testing.T, modeA, modeB string) (*piHost, *piHost) {
 	t.Setenv("TMUX_TMPDIR", tmp)
 	a := newPiHost(t, "a", tmp, modeA)
 	b := newPiHost(t, "b", tmp, modeB)
+	// Runs before the homes are removed: a red run names why each send
+	// its daemon gave up on did not go.
+	t.Cleanup(func() {
+		if t.Failed() {
+			notSent(t, a)
+			notSent(t, b)
+		}
+	})
 	startPiHost(t, a)
 	startPiHost(t, b)
 	return a, b
+}
+
+// notSent logs the host's daemon lines on sends it did not send.
+func notSent(t *testing.T, h *piHost) {
+	data, _ := os.ReadFile(filepath.Join(h.home, "log", "daemon.log"))
+	for line := range strings.Lines(string(data)) {
+		if strings.Contains(line, "was not sent") {
+			t.Logf("host %s: %s", h.name, strings.TrimSpace(line))
+		}
+	}
 }
 
 // newPiHost builds the host's stand-in Pi and allocates its home, tmux
@@ -322,8 +341,8 @@ func draft(t *testing.T, w *wsClient, id string, conv *workspace.Conversation, r
 }
 
 // openRequest starts a stand-in OpenCode on the host beside its Pi and has
-// it ask a question: a real open request on a real running turn, raised
-// by command ask1. Pi raises none the workspace can answer.
+// it ask a question: a real open request while its turn runs, raised by
+// command ask1. Pi raises none the workspace can answer.
 func openRequest(t *testing.T, w *wsClient, h *piHost) (*workspace.Conversation, *workspace.Run, *workspace.Request) {
 	t.Helper()
 	if out, err := exec.Command("go", "build", "-o", filepath.Join(h.root, "bin", "opencode"), "../togo-standin").CombinedOutput(); err != nil {
@@ -339,24 +358,56 @@ func openRequest(t *testing.T, w *wsClient, h *piHost) (*workspace.Conversation,
 		t.Fatalf("ask: %+v", r)
 	}
 	waitPiReceipt(w, "ask1", "applied")
-	conv, run := openCodeChat(w, "answer", true)
-	var page workspace.Page
-	w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot"}, &page)
-	for _, it := range page.Items {
-		if r, ok := it.(*workspace.Request); ok && r.ConversationID == conv.ID && r.RunID == run.ID && r.State == "open" && len(r.Choices) > 0 {
-			return conv, run, r
+	openCodeChat(w, "answer", true)
+	// The offer and its request are taken from one snapshot. A question
+	// can arrive ahead of its turn and stays on a run of its own beside
+	// the active one, so the request is found by conversation and
+	// generation, not by the active run.
+	items := snapshotItems(w)
+	for _, it := range items {
+		conv, ok := it.(*workspace.Conversation)
+		if !ok || conv.Agent != "opencode" || !slices.Contains(conv.Actions, "answer") || conv.ActiveRunID == "" {
+			continue
+		}
+		var run *workspace.Run
+		var req *workspace.Request
+		for _, it := range items {
+			switch v := it.(type) {
+			case *workspace.Run:
+				if v.ID == conv.ActiveRunID {
+					run = v
+				}
+			case *workspace.Request:
+				if v.ConversationID == conv.ID && v.Generation == conv.Generation && v.State == "open" && len(v.Choices) > 0 {
+					req = v
+				}
+			}
+		}
+		if run != nil && req != nil {
+			return conv, run, req
 		}
 	}
-	t.Fatal("OpenCode offers an answer but no request is open")
+	t.Fatalf("OpenCode offers an answer but no request is open: %d items", len(items))
 	return nil, nil, nil
+}
+
+// snapshotItems is every page of one snapshot.
+func snapshotItems(w *wsClient) workspace.Items {
+	w.t.Helper()
+	var page workspace.Page
+	w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot"}, &page)
+	items := page.Items
+	for page.Next != "" {
+		w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot", Page: page.Next}, &page)
+		items = append(items, page.Items...)
+	}
+	return items
 }
 
 // requestNow is the request id as the host's snapshot shows it, nil when
 // it shows none.
 func requestNow(w *wsClient, id string) *workspace.Request {
-	var page workspace.Page
-	w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot"}, &page)
-	for _, it := range page.Items {
+	for _, it := range snapshotItems(w) {
 		if r, ok := it.(*workspace.Request); ok && r.ID == id {
 			return r
 		}

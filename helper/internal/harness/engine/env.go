@@ -35,10 +35,22 @@ func (e *Engine) envFor(info session.Session) harness.Env {
 		env.Procs = procs.Session{Panes: func(ctx context.Context) ([]int, error) { return e.cfg.PanePIDs(ctx, id) }}
 	}
 	// Read again after the agent restarts in its pane (pane_moved.go);
-	// after a helper restart this reads the pane as it now runs.
+	// after a helper restart this reads the pane as it now runs. A look
+	// that failed is asked again by the sources that need the pane.
 	for k, v := range e.paneVars(context.Background(), info.ID) {
 		if v != "" {
 			env.Vars[k] = v
+		}
+	}
+	if e.cfg.Pane != nil {
+		id := info.ID
+		env.PaneVars = func(ctx context.Context) map[string]string { return e.paneVars(ctx, id) }
+	}
+	// The file this helper started the agent on, known without asking
+	// tmux.
+	if e.cfg.LaunchFile != nil {
+		if f := e.cfg.LaunchFile(info.ID); f != "" {
+			env.Vars[source.VarLaunchFile] = f
 		}
 	}
 	if e.cfg.LoginPath != nil {

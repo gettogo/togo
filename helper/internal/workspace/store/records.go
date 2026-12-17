@@ -60,17 +60,17 @@ func (tx *wtx) addMessage(conversation string, m message) (string, error) {
 
 type requestRow struct {
 	ID, Conversation, Generation, Run, Native, Question, Action, Choices, State, Mode, Expires, Command string
-	Decision, Choice                                                                                    string
+	Decision, Choice, Form                                                                              string
 	Rev                                                                                                 int64
 }
 
 const requestCols = `id, conversation, generation, run, native, question, action, choices, state, mode, expires, command,
-	decision, choice, rev`
+	decision, choice, form, rev`
 
 func scanRequest(row interface{ Scan(...any) error }) (requestRow, error) {
 	var r requestRow
 	err := row.Scan(&r.ID, &r.Conversation, &r.Generation, &r.Run, &r.Native, &r.Question, &r.Action, &r.Choices,
-		&r.State, &r.Mode, &r.Expires, &r.Command, &r.Decision, &r.Choice, &r.Rev)
+		&r.State, &r.Mode, &r.Expires, &r.Command, &r.Decision, &r.Choice, &r.Form, &r.Rev)
 	if err == sql.ErrNoRows {
 		return r, ErrNotFound
 	}

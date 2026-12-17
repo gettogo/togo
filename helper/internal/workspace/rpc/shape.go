@@ -9,11 +9,13 @@ import (
 type fieldKind int
 
 const (
-	word    fieldKind = iota // a non-empty string
-	anyText                  // a string, possibly empty
-	idList                   // unique non-empty strings
-	content                  // a send's inline content
-	choice                   // one of the listed strings
+	word         fieldKind = iota // a non-empty string
+	anyText                       // a string, possibly empty
+	idList                        // unique non-empty strings
+	content                       // a send's inline content
+	choice                        // one of the listed strings
+	fieldAnswers                  // the whole submission, including an empty one
+	formFlag                      // a resolution naming a form
 )
 
 type field struct {
@@ -72,8 +74,12 @@ func merge(a, b map[string]field) map[string]field {
 // belongs to another operation refuses it, since dropping it could change
 // what the person meant. The reason names fields, never values.
 func checkCommand(raw json.RawMessage) string {
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+	return validateCommand(raw, false)
+}
+
+func validateCommand(raw json.RawMessage, forms bool) string {
+	obj := commandObject(raw)
+	if obj == nil {
 		return "a command is an object"
 	}
 	var op string
@@ -83,6 +89,14 @@ func checkCommand(raw json.RawMessage) string {
 	sh, ok := commandShapes[op]
 	if !ok {
 		return "unknown operation"
+	}
+	if forms {
+		switch {
+		case op == "answer" && obj["answers"] != nil:
+			sh = formAnswerShape
+		case op == "delivery.resolve" && obj["form"] != nil:
+			sh = formResolveShape
+		}
 	}
 	for _, name := range sh.required {
 		if _, ok := obj[name]; !ok {
@@ -100,7 +114,7 @@ func checkCommand(raw json.RawMessage) string {
 			}
 			f = nonEmpty
 		case !ok:
-			return op + " does not take " + name
+			return op + " has an unknown field"
 		}
 		if !valid(f, value) {
 			return name + " is not valid"
@@ -150,9 +164,13 @@ func valid(f field, raw json.RawMessage) bool {
 		return true
 	case idList:
 		return validIDs(raw)
+	case fieldAnswers:
+		return validFieldAnswers(raw)
+	case formFlag:
+		return string(raw) == "true"
 	case content:
-		var obj map[string]json.RawMessage
-		if json.Unmarshal(raw, &obj) != nil || obj == nil {
+		obj := commandObject(raw)
+		if obj == nil {
 			return false
 		}
 		if _, ok := obj["text"]; !ok {

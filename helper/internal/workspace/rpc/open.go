@@ -12,12 +12,15 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
+const formsFeature = "forms.v1"
+
 // stream is one negotiated connection's workspace state.
 type stream struct {
 	conn *jsonrpc.Conn
 
 	mu       sync.Mutex
 	opened   bool
+	forms    bool // immutable after open, read only after bound succeeds
 	db       *store.Store
 	epoch    string
 	maxFrame int
@@ -58,6 +61,11 @@ func (s *Server) open(st *stream, params json.RawMessage) (any, *jsonrpc.Error) 
 		return nil, jsonrpc.NewError(jsonrpc.CodeInvalidRequest, nil)
 	}
 	st.opened, st.db, st.epoch, st.maxFrame = true, db, db.Epoch(), maxFrame
+	features := []string{}
+	if slices.Contains(p.Features, formsFeature) {
+		st.forms = true
+		features = append(features, formsFeature)
+	}
 	st.conn.LimitFrames(maxFrame)
 	st.conn.SetWriteStall(writeStall)
 	if watcher, ok := delivery.(interface{ WorkspaceOpened(<-chan struct{}) }); ok {
@@ -65,8 +73,7 @@ func (s *Server) open(st *stream, params json.RawMessage) (any, *jsonrpc.Error) 
 	}
 	return workspace.Opened{
 		HostID: db.HostID(), Epoch: st.epoch,
-		// No optional feature is served yet, so none of the client's is agreed.
-		Features: []string{}, MaxFrame: maxFrame, Routes: s.routes,
+		Features: features, MaxFrame: maxFrame, Routes: s.routes,
 	}, nil
 }
 

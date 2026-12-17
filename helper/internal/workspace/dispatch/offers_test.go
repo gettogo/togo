@@ -35,7 +35,9 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 			b := r.bind.b
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			term := offerTerminal(b, adapter)
+			var pending atomic.Pointer[engine.Waiting]
+			pending.Store(&engine.Waiting{Session: b.SessionID, Conversation: b.Native, Named: true})
+			term := offerTerminal(b, adapter, &pending)
 			term.Attach(r.db)
 			defer term.Close()
 			svc := Start(ctx, r.db, r.Engine, TerminalBinder{QueueTokens: r.bind, Terminal: term}, term)
@@ -51,6 +53,13 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 						{ID: "turn", TurnID: "turn", Kind: harness.KindTurn, At: now, Turn: &harness.TurnBody{State: harness.StateRunning, Started: now}},
 						{ID: "q", TurnID: "turn", Kind: harness.KindQuestion, At: now, Question: &harness.QuestionBody{Questions: []harness.Question{{ID: "0", Prompt: "Which?", AllowText: true}}}},
 					}
+				}
+				// Text-only replies need a waiting hook or server in
+				// addition to the question in the transcript.
+				if active && id == b.SessionID && answerServed(b.Agent, adapter) {
+					pending.Store(&engine.Waiting{Session: id, Conversation: native, Named: true, Requests: []engine.WaitingRequest{
+						{ID: "q", Item: p.Items[1], FormAdapter: adapter},
+					}})
 				}
 				term.Published(p)
 				return terminal.ConversationID(r.db.HostID(), id, native)
@@ -119,9 +128,15 @@ func TestWorkspaceOffersOnlyServedActions(t *testing.T) {
 	}
 }
 
-func offerTerminal(b Binding, adapter string) *terminal.Terminal {
+func offerTerminal(b Binding, adapter string, pending *atomic.Pointer[engine.Waiting]) *terminal.Terminal {
 	return terminal.New(terminal.Options{
 		WorkspaceAction: Serves,
+		Waiting: func(id string) (engine.Waiting, bool) {
+			if w := pending.Load(); w != nil && w.Session == id {
+				return *w, true
+			}
+			return engine.Waiting{}, false
+		},
 		Describe: func(_ context.Context, id string) (harness.Descriptor, error) {
 			name := id
 			if id == b.SessionID {

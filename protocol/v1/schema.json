@@ -2968,6 +2968,7 @@
         "prompt": { "type": "string" },
         "options": { "type": "array", "items": { "$ref": "#/$defs/HarnessChoice" } },
         "multi": { "type": "boolean" },
+        "secret": { "description": "A marked field makes this entire question group terminal-only. Keep the prompt. No default or answer value travels with it.", "type": "boolean" },
         "allowText": { "type": "boolean" },
         "required": { "description": "Whether the form can be submitted without an answer to this question. Absent means the source does not say, and the app keeps its rule of asking for an answer to every question; a form source that knows sends true or false.", "type": "boolean" },
         "default": { "description": "The answer the harness starts with: option ids, or one text value.", "type": "array", "items": { "type": "string" } },
@@ -3058,6 +3059,7 @@
       "properties": {
         "questions": { "type": "array", "items": { "$ref": "#/$defs/HarnessQuestion" } },
         "answered": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+        "answeredInWords": { "description": "Field IDs whose free text the workspace omitted from answered.", "type": "array", "items": { "type": "string" }, "uniqueItems": true },
         "answerable": { "description": "False when the harness offers no way to answer from the phone; the app shows the questions read-only with Answer in the terminal. Absent means true.", "type": "boolean" },
         "requestId": { "description": "The pending approval that is this question at the terminal, when one is linked (its approval item carries owner = this item's id).", "type": "string" }
       },

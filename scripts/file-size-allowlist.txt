@@ -20,7 +20,6 @@
 580 helper/internal/harness/engine/action.go
 507 helper/internal/harness/engine/publish.go
 505 helper/internal/harness/enginetest/rig.go
-503 helper/internal/harness/source/exclusive_procs_test.go
 715 helper/internal/harness/spec/spec.go
 560 helper/internal/harness/termmenu/highlight.go
 694 helper/internal/harness/termmenu/termmenu.go
@@ -34,5 +33,4 @@
 596 helper/internal/tmux/client_test.go
 666 helper/internal/wire/wire.go
 518 helper/internal/wire/wire_test.go
-564 helper/internal/workspace/dispatch/answer.go
 537 helper/internal/workspace/dispatch/answer_test.go

@@ -70,6 +70,7 @@ import UIKit
     /// Which machines are set up on this device, and the key each signs in with here.
     @ObservationIgnored let deviceMachines: DeviceMachines
     @ObservationIgnored private(set) var records: [HostID: HostRecord] = [:]
+    @ObservationIgnored private var hostRevision = 0
     @ObservationIgnored private(set) var watches: [HostID: any HostWatch] = [:]
     @ObservationIgnored private var feeds: [HostID: Task<Void, Never>] = [:]
     @ObservationIgnored private(set) var latest: [HostID: HostSnapshot] = [:]
@@ -127,7 +128,7 @@ import UIKit
         await hostRecords.setSyncEnabled(settings.syncEnabled)
         // Before any monitor starts, so a second record of a machine never connects.
         await mergeDuplicates()
-        reconcile(await hostStore.hosts())
+        await refreshHosts()
         // Addresses saved with an interface zone (`fe80::…%en0`) become the machine's name when
         // it answers to one; the others keep theirs and the edit form explains. Off the launch
         // path: a lookup can take seconds, and the store's changes reconcile when it is done.
@@ -145,7 +146,8 @@ import UIKit
         let settingsChanges = settingsStore.changes
         listeners = [
             Task { [weak self] in
-                for await all in hostChanges { self?.reconcile(all) }
+                // A direct edit may already have removed a machine in a queued list.
+                for await _ in hostChanges { await self?.refreshHosts() }
             },
             Task { [weak self] in
                 for await stored in settingsChanges { self?.applyStored(stored) }
@@ -334,16 +336,27 @@ import UIKit
         try await task.value
     }
 
-    /// The stored record behind a machine, for editing it.
-    func hostRecord(_ id: HostID) -> HostRecord? {
-        records[id]
+    // MARK: Machines
+
+    func refreshHosts() async {
+        await refreshHosts { await hostStore.hosts() }
     }
 
-    // MARK: Machines
+    /// Read again if another refresh applied its result while this one was away at the store.
+    func refreshHosts(read: @MainActor () async throws -> [HostRecord]) async rethrows {
+        while true {
+            let revision = hostRevision
+            let stored = try await read()
+            if revision != hostRevision { continue }
+            hostRevision += 1
+            reconcile(stored)
+            return
+        }
+    }
 
     /// Brings monitors in line with the stored machines: new ones start, removed ones stop,
     /// and an edited one starts over with its new address or credentials.
-    func reconcile(_ stored: [HostRecord]) {
+    private func reconcile(_ stored: [HostRecord]) {
         let mergedInto = handOverMerged(stored)
         let all = deviceMachines.resolve(stored)
         let incoming = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })

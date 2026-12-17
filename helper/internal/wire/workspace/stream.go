@@ -76,26 +76,30 @@ type Content struct {
 // Command is a wire shape. Validate the operation-specific fields before use.
 // A non-nil pointer to empty text clears a draft. A send consumes a revision or inline content.
 type Command struct {
-	CommandID         string    `json:"commandId"`
-	Op                string    `json:"op"`
-	ConversationID    string    `json:"conversationId,omitempty"`
-	Generation        string    `json:"generation,omitempty"`
-	ProjectID         string    `json:"projectId,omitempty"`
-	Agent             string    `json:"agent,omitempty"`
-	Route             string    `json:"route,omitempty"`
-	DraftRev          string    `json:"draftRev,omitempty"`
-	Text              *string   `json:"text,omitempty"`
-	ReplyTo           string    `json:"replyTo,omitempty"`
-	AttachmentIDs     *[]string `json:"attachmentIds,omitempty"`
-	Mode              string    `json:"mode,omitempty"`
-	Content           *Content  `json:"content,omitempty"`
-	RunID             string    `json:"runId,omitempty"`
-	RunRev            string    `json:"runRev,omitempty"`
-	RequestID         string    `json:"requestId,omitempty"`
-	RequestRev        string    `json:"requestRev,omitempty"`
-	ChoiceID          string    `json:"choiceId,omitempty"`
-	OriginalCommandID string    `json:"originalCommandId,omitempty"`
-	ReceiptRev        string    `json:"receiptRev,omitempty"`
-	Decision          string    `json:"decision,omitempty"`
-	MessageID         string    `json:"messageId,omitempty"`
+	CommandID      string    `json:"commandId"`
+	Op             string    `json:"op"`
+	ConversationID string    `json:"conversationId,omitempty"`
+	Generation     string    `json:"generation,omitempty"`
+	ProjectID      string    `json:"projectId,omitempty"`
+	Agent          string    `json:"agent,omitempty"`
+	Route          string    `json:"route,omitempty"`
+	DraftRev       string    `json:"draftRev,omitempty"`
+	Text           *string   `json:"text,omitempty"`
+	ReplyTo        string    `json:"replyTo,omitempty"`
+	AttachmentIDs  *[]string `json:"attachmentIds,omitempty"`
+	Mode           string    `json:"mode,omitempty"`
+	Content        *Content  `json:"content,omitempty"`
+	RunID          string    `json:"runId,omitempty"`
+	RunRev         string    `json:"runRev,omitempty"`
+	RequestID      string    `json:"requestId,omitempty"`
+	RequestRev     string    `json:"requestRev,omitempty"`
+	ChoiceID       string    `json:"choiceId,omitempty"`
+	// An empty array submits a form whose active fields are all optional.
+	Answers *[]FieldAnswer `json:"answers,omitempty"`
+	// A resolution refers to the frozen form answer without resubmitting it.
+	Form              bool   `json:"form,omitempty"`
+	OriginalCommandID string `json:"originalCommandId,omitempty"`
+	ReceiptRev        string `json:"receiptRev,omitempty"`
+	Decision          string `json:"decision,omitempty"`
+	MessageID         string `json:"messageId,omitempty"`
 }

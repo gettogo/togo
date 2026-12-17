@@ -29,6 +29,11 @@ type Reading struct {
 	Requests                 []RequestUpdate
 	Evidence                 []Evidence
 	Messages                 []SourceMessage
+	// Routed, when set, is given the id the reading was recorded under once
+	// it is committed: another one when the store merged the conversation
+	// into an older one of its name, or split it off for a process that
+	// ended (route). The writer goes on under that id.
+	Routed *string
 }
 
 // RunUpdate reports a run by the source's own ID. A run with no end time
@@ -58,11 +63,14 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 	if err := r.check(); err != nil {
 		return err
 	}
-	return s.write(ctx, func(tx *wtx) error {
+	err := s.write(ctx, func(tx *wtx) error {
 		if err := tx.route(&r); err != nil {
 			return err
 		}
 		if r.Conversation != nil {
+			if err := tx.makeRoom(r.ConversationID, *r.Conversation); err != nil {
+				return err
+			}
 			if err := tx.upsertConversation(r, *r.Conversation); err != nil {
 				return err
 			}
@@ -103,6 +111,12 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 				tx.ending = append(tx.ending, id)
 			}
 		}
+		// Renew before closure or proof in the same observation.
+		for _, m := range r.Messages {
+			if err := tx.askedAgain(r, generation, m); err != nil {
+				return err
+			}
+		}
 		for _, u := range requestsInOrder(r.Requests) {
 			if err := tx.upsertRequest(r, generation, u); err != nil {
 				return err
@@ -130,6 +144,10 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		}
 		return tx.refreshHolds(r.ConversationID)
 	})
+	if err == nil && r.Routed != nil {
+		*r.Routed = r.ConversationID
+	}
+	return err
 }
 
 // check bounds what a source may hand in. The engine already clips to
@@ -159,6 +177,9 @@ func (r Reading) check() error {
 		}
 		if u.MovedFrom != "" && (u.State != "open" || u.MovedFrom == u.RunNative) {
 			return invalid("only an open request moves, and to another run")
+		}
+		if err := u.checkForm(); err != nil {
+			return err
 		}
 		if u.State == "open" && !slices.Contains(responseModes, u.ResponseMode) {
 			return invalid("an open request needs a known response mode")

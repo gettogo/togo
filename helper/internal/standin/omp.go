@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,11 +70,24 @@ func (a *OMP) recordLocked(t sessiongen.Turn) error {
 // openAt makes the session file, dated start, with the turns given; the
 // caller holds mu.
 func (a *OMP) openAt(start time.Time, turns ...sessiongen.Turn) error {
-	a.prof = &sessiongen.OMP{TTY: a.TTY, Default: ModelProvider + "/" + ModelID}
+	late := lateRecord(a.Cwd)
+	tty := a.TTY
+	if late > 0 {
+		tty = ""
+	}
+	a.prof = &sessiongen.OMP{TTY: tty, Default: ModelProvider + "/" + ModelID}
 	l, err := sessiongen.Write(a.Home, a.prof, sessiongen.Script{
 		Seed: rand.Int63(), Start: start, Gap: time.Millisecond, Cwd: a.Cwd, OutsideHome: true,
 		Turns: turns})
 	a.layout = l
+	if err == nil && late > 0 && a.TTY != "" {
+		record := filepath.Join(a.Home, ".omp", "agent", "terminal-sessions", strings.ReplaceAll(a.TTY, "/", "-"))
+		body := a.Cwd + "\n" + l.Main() + "\n"
+		time.AfterFunc(late, func() {
+			_ = os.MkdirAll(filepath.Dir(record), 0o755)
+			_ = os.WriteFile(record, []byte(body), 0o644)
+		})
+	}
 	return err
 }
 
@@ -146,4 +162,17 @@ func printNumbered(ctx context.Context, t *term, count int) bool {
 		first = false
 	}
 	return true
+}
+
+// lateRecord is how long omp's terminal record waits after the session
+// file, as a ".omp-late-record" file in the folder says ("10s"): a test
+// sees what the helper does while it has no word from the agent on which
+// file is the session's. Zero when there is none.
+func lateRecord(cwd string) time.Duration {
+	b, err := os.ReadFile(filepath.Join(cwd, ".omp-late-record"))
+	if err != nil {
+		return 0
+	}
+	d, _ := time.ParseDuration(strings.TrimSpace(string(b)))
+	return d
 }

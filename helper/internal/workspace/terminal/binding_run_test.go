@@ -104,7 +104,7 @@ func TestAStopRightAfterAnAnswerReachesTheAgentsOwnRun(t *testing.T) {
 		r.term.Published(pub)
 		r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "codex", Cwd: "/p", Status: "running", Managed: true})
 		r.flush()
-		l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{{ID: "q1", Item: question("q1", "missing")}}})
+		l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{{ID: "q1", Item: question("q1", "missing"), FormAdapter: "codex"}}})
 		r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "codex", Cwd: "/p", Status: "running", Managed: true})
 		r.flush()
 		if _, err := r.st.Recover(t.Context()); err != nil {
@@ -161,8 +161,8 @@ func TestAStopBetweenTwoQuestionsReachesTheAgent(t *testing.T) {
 	l := &live{ok: true}
 	opt := Options{Describe: describe("codex", false), Waiting: l.waiting, Sessions: func(context.Context) ([]string, error) { return []string{"s1"}, nil }}
 	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true})
-	q1 := engine.WaitingRequest{ID: "q1", Item: question("q1", "unknown1")}
-	q2 := engine.WaitingRequest{ID: "q2", Item: question("q2", "unknown2")}
+	q1 := engine.WaitingRequest{ID: "q1", Item: question("q1", "unknown1"), FormAdapter: "codex"}
+	q2 := engine.WaitingRequest{ID: "q2", Item: question("q2", "unknown2"), FormAdapter: "codex"}
 	q2.Item.At = t0.Add(time.Minute)
 	pub := engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Mapped: true, History: engine.HistoryComplete}
 	for i := 0; i < 1; i++ {

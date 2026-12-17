@@ -34,6 +34,9 @@ type Pi struct {
 	// turn's prompt (1 is the first). Keyed by prompt so a script
 	// appended in pieces keeps its meaning.
 	Extra map[int]PiTurn
+	// File is the first conversation's file, as the helper names it with
+	// --session for a Pi it starts; "" lets the generator name it.
+	File string
 
 	id     string
 	main   string
@@ -86,6 +89,9 @@ func (p *Pi) newFile(g *Gen) error {
 	at := g.Tick()
 	p.id = fmt.Sprintf("%s-%s-4%s-8%s-%s", g.Hex(8), g.Hex(4), g.Hex(3), g.Hex(3), g.Hex(12))
 	p.main = filepath.Join(p.folder(g), at.Format("2006-01-02T15-04-05-000Z")+"_"+p.id+".jsonl")
+	if p.File != "" && len(g.L.Mains) == 0 {
+		p.main = p.File
+	}
 	p.parent = ""
 	g.L.Mains = append(g.L.Mains, p.main)
 	p.remember()
@@ -222,7 +228,11 @@ func (p *Pi) Turn(g *Gen, t Turn) error {
 		a["message"].(map[string]any)["errorMessage"] = "401 Incorrect API key provided"
 		err = p.entry(g, a)
 	default:
-		blocks := textBlock(g.Text(max(t.Say, 1)))
+		text := g.Text(max(t.Say, 1))
+		if t.Reply != "" {
+			text = t.Reply
+		}
+		blocks := textBlock(text)
 		if x.Think {
 			blocks = append([]any{map[string]any{"type": "thinking", "thinking": g.Text(20)}}, blocks...)
 		}

@@ -6,6 +6,8 @@ import UIKit
 
 /// Helper restarts change the wire epoch, even when the same conversation is replayed.
 @MainActor @Suite(.serialized) struct ChatReopenLayoutTests {
+    private let lastReply = "Response 5.15, paragraph 0."
+
     @Test(arguments: [false, true])
     func aHelperRestartKeepsTheReadersVisibleText(atFoot: Bool) async throws {
         let services = FakeHarnessServices(descriptor: ChatTests.claude)
@@ -18,7 +20,7 @@ import UIKit
         let store = HarnessSessionStore(subject: ChatTests.subject, services: services, retry: (.milliseconds(5), .milliseconds(20)))
         store.launch()
         defer { store.stop(); first.continuation.finish() }
-        try await until { store.phase == .live }
+        try await until("Initial feed before restart, atFoot=\(atFoot)") { store.phase == .live }
         let scene = try #require(LayoutTestHost.foregroundWindow().windowScene)
         let previous = scene.keyWindow
         let host = UIHostingController(rootView: ChatView(store: store))
@@ -29,27 +31,13 @@ import UIKit
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(500))
+        try await until("Chat scroll view before restart, atFoot=\(atFoot)") { findMainScroll(host.view) != nil }
         let before = try mainScroll(host.view)
-        // Materialize the tail's mixed-height rows before trusting the lazy stack's content size.
-        let lastReply = "Response 5.15, paragraph 0."
-        store.chatScroll.go(.row("reply-5-14"), reduce: true)
-        try await Task.sleep(for: .milliseconds(500))
-        if atFoot {
-            store.chatScroll.go(.bottom, reduce: true)
-            try await until("The latest reply must be visible at the foot before restarting the helper") {
-                atBottom(before) && readerOffset(lastReply, in: before) != nil
-            }
-        }
-        host.view.layoutIfNeeded()
-        let viewport = visible(before)
-        let reading = try #require(all(before).compactMap { $0 as? UITextView }.first {
-            !$0.text.isEmpty && $0.text.contains("Response ") && $0.convert($0.bounds, to: before).intersects(viewport)
-        }, "The fixture must expose an actual response before reconnecting; atFoot=\(atFoot), offset=\(before.contentOffset), size=\(before.contentSize)")
-        let text = try #require(reading.text)
-        let offset = reading.convert(reading.bounds, to: before).minY - viewport.minY
+        let (text, offset) = try await positionReader(atFoot: atFoot, in: before, model: store.chatScroll)
         first.continuation.finish(throwing: HelperError.closed)
-        try await until { services.opens.count == 3 && store.timeline.epoch == "restarted" && store.phase == .live }
+        try await until("Reconnect after helper restart, atFoot=\(atFoot)") {
+            services.opens.count == 3 && store.timeline.epoch == "restarted" && store.phase == .live
+        }
         try await Task.sleep(for: .milliseconds(500))
         host.view.layoutIfNeeded()
         let after = try mainScroll(host.view)
@@ -75,9 +63,9 @@ import UIKit
         let store = HarnessSessionStore(subject: ChatTests.subject, services: services)
         store.launch()
         defer { store.stop(); stream.continuation.finish() }
-        try await until { store.phase == .live }
+        try await until("Initial feed before Send, atFoot=\(atFoot)") { store.phase == .live }
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try #require(LayoutTestHost.foregroundWindow().windowScene)
         let previous = scene.keyWindow
         let host = UIHostingController(rootView: ChatView(store: store))
         let window = UIWindow(windowScene: scene)
@@ -87,19 +75,9 @@ import UIKit
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
-        try await until { findMainScroll(host.view) != nil }
+        try await until("Chat scroll view before Send, atFoot=\(atFoot)") { findMainScroll(host.view) != nil }
         let scroll = try mainScroll(host.view)
-        let marker = "Response 4.14, paragraph 0."
-        let start: CGFloat
-        if atFoot {
-            try await until { atBottom(scroll) }
-            start = 0
-        } else {
-            store.chatScroll.go(.row("reply-4-14"), reduce: true)
-            try await until { readerOffset(marker, in: scroll) != nil }
-            start = try #require(readerOffset(marker, in: scroll))
-        }
-        #expect(store.chatScroll.followsEnd == atFoot)
+        let (marker, start) = try await positionReader(atFoot: atFoot, in: scroll, model: store.chatScroll)
 
         try await store.send("Send while reading history", mode: .now)
         let reply = HarnessItem(id: "new-reply", seq: initial.cursor + 2, turnId: "sent-1", at: HarnessSamples.at,
@@ -119,11 +97,69 @@ import UIKit
         }
         #expect(store.rows.contains { $0.id == reply.id })
         if atFoot {
-            try await until { readerOffset("A new reply after sending.", in: scroll) != nil }
+            try await until("New reply visible after Send from the verified foot") {
+                readerOffset("A new reply after sending.", in: scroll) != nil
+            }
             #expect(atBottom(scroll))
         } else {
             #expect(worstOffset < 8, "The visible reply moved \(worstOffset) points")
         }
+    }
+
+    /// A proxy jump to an unmeasured row can leave the viewport at the foot even
+    /// after followsEnd changes. Start at the verified foot and scroll back through
+    /// real rows. Track the same visible text from then on, without further scrolling.
+    private func positionReader(atFoot: Bool, in scroll: UIScrollView, model: ChatScrollModel) async throws -> (String, CGFloat) {
+        model.go(.row("reply-5-14"), reduce: true)
+        try await Task.sleep(for: .milliseconds(500))
+        model.go(.bottom, reduce: true)
+        try await Task.sleep(for: .milliseconds(150))
+        try await until("The last reply must be visible at the foot before positioning the reader") {
+            model.followsEnd && atBottom(scroll) && readerOffset(lastReply, in: scroll) != nil
+        }
+        if !atFoot {
+            // UIKit's nonanimated offsets do not produce finger tracking phases.
+            model.observePhase(.interacting, atEnd: true)
+            for _ in 0..<4 {
+                var point = scroll.contentOffset
+                point.y -= visible(scroll).height / 2
+                scroll.setContentOffset(point, animated: false)
+                try await Task.sleep(for: .milliseconds(80))
+                scroll.window?.layoutIfNeeded()
+            }
+            model.observePhase(.idle, atEnd: atBottom(scroll))
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        func position() -> (String, CGFloat)? {
+            scroll.window?.layoutIfNeeded()
+            let viewport = visible(scroll)
+            guard model.followsEnd == atFoot, model.pinned == atFoot, atBottom(scroll) == atFoot,
+                  atFoot || scroll.contentSize.height - viewport.maxY >= viewport.height else { return nil }
+            var best: (String, CGFloat)?
+            var mostVisible: CGFloat = 0
+            for case let reply as UITextView in all(scroll) {
+                guard let text = reply.text, text.hasPrefix(atFoot ? lastReply : "Response ") else { continue }
+                let frame = reply.convert(reply.bounds, to: scroll)
+                let height = frame.intersection(viewport).height
+                if height > mostVisible {
+                    mostVisible = height
+                    best = (text, frame.minY - viewport.minY)
+                }
+            }
+            return best
+        }
+        var settled: (String, CGFloat)?
+        while settled == nil, ContinuousClock.now < deadline {
+            let start = position()
+            try await Task.sleep(for: .milliseconds(150))
+            if let start, let end = position(), start.0 == end.0, abs(end.1 - start.1) < 1 {
+                settled = end
+            }
+        }
+        return try #require(settled, """
+            Could not position the reader before the action, atFoot=\(atFoot), viewport=\(visible(scroll)), \
+            content=\(scroll.contentSize), followsEnd=\(model.followsEnd), pinned=\(model.pinned)
+            """)
     }
 
     /// Matches the observed shape: six prompts, tool-heavy turns, and tall markdown replies.
@@ -173,7 +209,7 @@ import UIKit
     private func atBottom(_ scroll: UIScrollView) -> Bool {
         scroll.contentSize.height > scroll.bounds.height && visible(scroll).maxY >= scroll.contentSize.height - 8
     }
-    private func until(_ message: Comment? = nil, _ condition: () -> Bool) async throws {
+    private func until(_ message: Comment, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         try #require(condition(), message)

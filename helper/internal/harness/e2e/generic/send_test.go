@@ -130,7 +130,22 @@ func interruptKeys(t *testing.T, lv *live) {
 	if got, ok := interruptSent(r); !ok {
 		t.Fatalf("no interrupt reached the agent: %v", got)
 	}
-	st := r.Settle(3 * time.Second)
+	// The first growth of a file not yet proven the session's own is read
+	// at the next look at the folder, so a quiet moment is not yet the end.
+	deadline := time.Now().Add(enginetest.MinSettleLimit)
+	left := stillRunning(r.Settle(3 * time.Second))
+	for len(left) > 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		left = stillRunning(r.Settle(3 * time.Second))
+	}
+	for _, id := range left {
+		t.Errorf("%s is still running after the interrupt", id)
+	}
+}
+
+// stillRunning lists the turns and tools a state shows running.
+func stillRunning(st enginetest.State) []string {
+	var out []string
 	for _, it := range st.Items {
 		// A subagent's own turn (Codex draws one in the subagent's chat)
 		// is the subagent at work: it runs on, as the subagent does.
@@ -138,9 +153,10 @@ func interruptKeys(t *testing.T, lv *live) {
 			continue
 		}
 		if latest, _ := item(st, it.ID); latest.Seq == it.Seq && (it.Tool != nil && running(it.Tool.State) || it.Turn != nil && running(it.Turn.State)) {
-			t.Errorf("%s is still running after the interrupt", it.ID)
+			out = append(out, it.ID)
 		}
 	}
+	return out
 }
 
 // approvalFromPhone: the agent's permission prompt (a real capture)

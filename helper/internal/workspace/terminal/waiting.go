@@ -82,7 +82,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	if !s.ended {
 		// A set read while the agent was replaced belongs to no one.
 		t.reidentify(ctx, s)
-		if before.Known() && s.inc != before {
+		if before.Known() && !s.inc.Same(before) {
 			s.dirty = true
 			return
 		}
@@ -96,7 +96,9 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	case known && s.current == "" && w.Conversation != "":
 		// Named, and nothing published in this process yet: a request
 		// appears at once all the same, where the batches will go.
-		t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation)
+		if c := t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation); c != nil {
+			c.ahead = true
+		}
 	case s.current == "" && (known || len(own) > 0):
 		// A live request appears at once, before the agent names its
 		// conversation or when the engine does not serve the session, in
@@ -107,7 +109,13 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		} else if id := t.holding(s, w, own); id != "" {
 			t.release(s, t.show(ctx, s, id, "", false, w.Generation))
 		} else if len(w.Requests) > 0 || len(own) > 0 {
-			t.place(ctx, host, s, w.Generation)
+			// After a restart, before the records name the chat: the one
+			// conversation the store had online, else one of its own.
+			if c := t.showRecorded(ctx, s, w.Generation); c != nil {
+				t.release(s, c)
+			} else {
+				t.place(ctx, host, s, w.Generation)
+			}
 		}
 	}
 	// With nothing live and no conversation shown yet, c is nil and only
@@ -197,6 +205,10 @@ func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
 			c = newConv(o.ID, s.id, "", t.feed)
 			c.created, c.readBack = true, true
 			t.convs[o.ID] = c
+		}
+		if c.stored == "" && c.session == s.id {
+			c.stored = o.Generation
+			t.recordedBefore(ctx, c)
 		}
 		if !c.readBack || c.session != s.id || o.History == "" {
 			// A record that never said how far it was read says nothing now.
@@ -317,6 +329,10 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 		return
 	}
 	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
+	if open := &r.updates[0]; r.route != nil && it.Question != nil &&
+		(it.Question.Answerable == nil || *it.Question.Answerable) && FormAvailable(q.FormAdapter, r.route) {
+		open.ResponseMode, r.unanswerable = "live", ""
+	}
 	r.move = move
 	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) && c.unanswerable[q.ID] == r.unanswerable {
 		return
@@ -330,8 +346,8 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 // sameRequest reports whether a live request asks what the record holds:
 // a renewal may keep the number of choices and change what they are.
 func sameRequest(a, b store.RequestUpdate, run string) bool {
-	return a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
-		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
+	return a.Occurrence == b.Occurrence && a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
+		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices) && reflect.DeepEqual(a.Form, b.Form)
 }
 
 // closeRequest closes a request this process knows, with state, and the
@@ -344,6 +360,7 @@ func (c *conv) closeRequest(id, state string) {
 	closed := e.open
 	closed.State = state
 	e.updates, e.closed, e.dirty = []store.RequestUpdate{e.open, closed}, true, true
+	c.events++
 	if r := c.runs[e.open.RunNative]; r != nil && r.madeUp && r.u.EndedAt.IsZero() && !c.openOn(e.open.RunNative, "") {
 		r.u.Phase, r.u.EndedAt, r.dirty = "stopped", r.u.StartedAt, true
 	}
@@ -363,8 +380,16 @@ func (c *conv) runEnded(native string) {
 }
 
 // shows reports whether the session's current conversation is the one the
-// chat names (or, unnamed, the one it shows without a name).
+// chat names (or, unnamed, the one it shows without a name, or the one
+// shown from the record until the chat is named).
 func (t *Terminal) shows(s *sessionState, native string) bool {
 	c := t.convs[s.current]
-	return c != nil && c.native == native
+	return c != nil && (c.native == native || native == "" && c.fromRecord)
+}
+
+// recordRead says what the record had online in the session was taken in
+// (knowRecorded), or the session is not one this process knows.
+func (t *Terminal) recordRead(session string) bool {
+	s := t.sessions[session]
+	return s == nil || s.recordKnown
 }

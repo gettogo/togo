@@ -16,6 +16,11 @@ func TestVectors(t *testing.T) {
 	if err != nil || len(paths) < 23 {
 		t.Fatalf("got %d vectors: %v", len(paths), err)
 	}
+	checkVectors(t, paths)
+}
+
+func checkVectors(t *testing.T, paths []string) {
+	t.Helper()
 	for _, p := range paths {
 		t.Run(filepath.Base(p), func(t *testing.T) {
 			raw, err := os.ReadFile(p)

@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,10 +45,12 @@ type Runner struct {
 }
 
 type pendingReq struct {
-	conn   *Conn
-	id     json.RawMessage
-	method string
-	params json.RawMessage
+	conn       *Conn
+	occurrence string
+	ready      bool
+	id         json.RawMessage
+	method     string
+	params     json.RawMessage
 }
 
 // NewRunner returns a runner that dials unix sockets.
@@ -238,8 +241,9 @@ const MethodClosed = "rpc/closed"
 
 type feedMessage struct {
 	Message
-	deskHint string
-	deskMove *deskResume
+	occurrence string
+	deskHint   string
+	deskMove   *deskResume
 	// read marks the end of the first listing and the joins it led to:
 	// once it is taken, everything before it was emitted.
 	read bool
@@ -261,18 +265,27 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 	if b.Method == MethodResume && params(b.Params)["threadId"] == "" {
 		tr = newThreads()
 	}
-	notification := func(m Message) {
+	t, err := r.Dial(ctx, env.Endpoint)
+	if err != nil {
+		return false, err
+	}
+	c := unstartedConn(t, Handler{answered: r.answered})
+	// A slow mapper can leave many records queued. Retire a resolved
+	// or replaced ask on receipt, before it can be answered again.
+	c.h.Request = func(m Message) {
+		enqueue(feedMessage{Message: m, occurrence: r.remember(env.Endpoint, c, m)})
+	}
+	c.h.Notification = func(m Message) {
+		if m.Method == "serverRequest/resolved" {
+			r.resolved(env.Endpoint, c, m.Params)
+		}
 		entry := feedMessage{Message: m}
 		if tr != nil {
 			entry.deskHint = tr.observeDesk(m, time.Now())
 		}
 		enqueue(entry)
 	}
-	t, err := r.Dial(ctx, env.Endpoint)
-	if err != nil {
-		return false, err
-	}
-	c := NewConn(t, Handler{Notification: notification, Request: push, answered: r.answered})
+	go c.readLoop()
 	defer func() {
 		c.Close()
 		r.dropConn(env.Endpoint, c)
@@ -321,23 +334,20 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 			if m.IsNotification() && len(allow) > 0 && !allow[m.Method] && m.Method != b.Method {
 				continue
 			}
-			if m.IsRequest() {
-				r.remember(env.Endpoint, c, m)
-			}
-			if m.Method == "serverRequest/resolved" {
-				r.resolved(env.Endpoint, m.Params)
-			}
 			data, err := json.Marshal(m)
 			if err != nil {
 				continue
 			}
-			rec := harness.Record{Source: name, At: time.Now(), Data: httpsrc.Scrub(data)}
+			rec := harness.Record{Source: name, At: time.Now(), Data: httpsrc.Scrub(data), RequestOccurrence: entry.occurrence}
 			if m.Method == MethodResume && m.IsNotification() {
 				rec.Replay = []json.RawMessage{rec.Data}
 			}
 			// Asked before the record is mapped, which may name the thread
 			// as the one followed.
 			again := r.again(tr, m, env)
+			if entry.occurrence != "" {
+				r.admit(env.Endpoint, RequestKey(m.ID), entry.occurrence)
+			}
 			emit(rec)
 			if again != "" {
 				go r.resume(ctx, c, again, false, tr, push)
@@ -346,16 +356,33 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 	}
 }
 
-func (r *Runner) remember(endpoint string, c *Conn, m Message) {
+func (r *Runner) remember(endpoint string, c *Conn, m Message) string {
+	occurrence := rand.Text()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	select {
+	case <-c.Done():
+		return ""
+	default:
+	}
 	if r.pending[endpoint] == nil {
 		r.pending[endpoint] = map[string]pendingReq{}
 	}
-	r.pending[endpoint][RequestKey(m.ID)] = pendingReq{conn: c, id: m.ID, method: m.Method, params: m.Params}
+	r.pending[endpoint][RequestKey(m.ID)] = pendingReq{conn: c, id: m.ID, method: m.Method, params: m.Params, occurrence: occurrence}
+	return occurrence
 }
 
-func (r *Runner) resolved(endpoint string, params json.RawMessage) {
+// An unpinned caller must not reach a replacement still in the queue.
+func (r *Runner) admit(endpoint, target, occurrence string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.pending[endpoint][target]; ok && p.occurrence == occurrence {
+		p.ready = true
+		r.pending[endpoint][target] = p
+	}
+}
+
+func (r *Runner) resolved(endpoint string, c *Conn, params json.RawMessage) {
 	var p struct {
 		RequestID json.RawMessage `json:"requestId"`
 	}
@@ -363,7 +390,9 @@ func (r *Runner) resolved(endpoint string, params json.RawMessage) {
 		return
 	}
 	r.mu.Lock()
-	delete(r.pending[endpoint], RequestKey(p.RequestID))
+	if key := RequestKey(p.RequestID); r.pending[endpoint][key].conn == c {
+		delete(r.pending[endpoint], key)
+	}
 	r.mu.Unlock()
 }
 
@@ -402,18 +431,48 @@ var (
 	ErrNoAnswerer = errors.New("rpc: this request cannot be answered here")
 )
 
+// QuestionPending reports only a live app-server question. An approval
+// also has a request key but accepts a different kind of response.
+func (r *Runner) QuestionPending(endpoint, target, occurrence string) bool {
+	r.mu.Lock()
+	p, ok := r.pending[endpoint][target]
+	r.mu.Unlock()
+	if !ok || !p.ready || occurrence == "" || p.occurrence != occurrence || p.conn == nil ||
+		p.method != "item/tool/requestUserInput" || answerFor(p.method) == nil {
+		return false
+	}
+	select {
+	case <-p.conn.Done():
+		return false
+	default:
+		return true
+	}
+}
+
+func answerFor(method string) AnswerFunc {
+	answers.Lock()
+	defer answers.Unlock()
+	return answers.m[method]
+}
+
+type occurrenceKey struct{}
+
+// WithRequestOccurrence binds a reply to the particular request the
+// caller saw. This value is local to the helper, never a JSON-RPC arg.
+func WithRequestOccurrence(ctx context.Context, occurrence string) context.Context {
+	return context.WithValue(ctx, occurrenceKey{}, occurrence)
+}
+
 // Answer replies to the pending server request named by target (a
 // RequestKey) with the result its method's AnswerFunc builds from args.
 func (r *Runner) Answer(ctx context.Context, env harness.Env, target string, args map[string]json.RawMessage) error {
 	r.mu.Lock()
 	p, ok := r.pending[env.Endpoint][target]
 	r.mu.Unlock()
-	if !ok {
+	if occurrence, pinned := ctx.Value(occurrenceKey{}).(string); !ok || !p.ready || pinned && occurrence != p.occurrence {
 		return ErrNoRequest
 	}
-	answers.Lock()
-	f := answers.m[p.method]
-	answers.Unlock()
+	f := answerFor(p.method)
 	if f == nil {
 		return ErrNoAnswerer
 	}
@@ -421,11 +480,20 @@ func (r *Runner) Answer(ctx context.Context, env harness.Env, target string, arg
 	if err != nil {
 		return err
 	}
-	if err := p.conn.Reply(ctx, p.id, res, nil); err != nil {
+	// Shaping the answer or waiting for the connection writer could
+	// outlast this request. Never hold r.mu across a transport write.
+	current := func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.pending[env.Endpoint][target].occurrence == p.occurrence
+	}
+	if err := p.conn.replyIf(ctx, p.id, res, nil, current); err != nil {
 		return err
 	}
 	r.mu.Lock()
-	delete(r.pending[env.Endpoint], target)
+	if r.pending[env.Endpoint][target].occurrence == p.occurrence {
+		delete(r.pending[env.Endpoint], target)
+	}
 	r.mu.Unlock()
 	return nil
 }

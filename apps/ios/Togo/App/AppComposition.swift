@@ -336,7 +336,6 @@ import TogoMosh
     #endif
 
     // MARK: Windows
-
     /// A store for a new window, with the tabs it had when the system last saved it.
     func makeStore(window: WindowID, restoring saved: WindowRestoration?) -> AppStore {
         if let existing = windows.first(where: { $0.id == window }) { return existing.store }
@@ -347,6 +346,7 @@ import TogoMosh
         terminals.sync(window: window, with: store)
         if activeStore == nil {
             activeStore = store
+            push?.notificationReplies.showWaiting(in: store)
             let waiting = waitingLinks
             waitingLinks = []
             waiting.forEach(store.open)

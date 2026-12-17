@@ -25,11 +25,11 @@ func (a *OMP) story(ctx context.Context, t *term, d Directive) error {
 	return nil
 }
 
-// seed writes n earlier turns into the conversation, as the first thing the
+// seed writes the earlier turns s asks for into the conversation, as the first thing the
 // file holds when none was started. They are dated now, not in the past: the
 // helper does not show records of omp's file that are dated before the
 // session began.
-func (a *OMP) seed(n int) error {
+func (a *OMP) seed(s ctl.Seed) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.layout == nil {
@@ -37,5 +37,5 @@ func (a *OMP) seed(n int) error {
 			return err
 		}
 	}
-	return a.prof.Seed(a.layout, seedContent(n), 0)
+	return a.prof.Seed(a.layout, seedTurns(s), 0)
 }
