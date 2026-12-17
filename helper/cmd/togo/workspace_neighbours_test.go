@@ -195,14 +195,14 @@ func chatFault(v1 *wsClient, ns []neighbour, done bool) string {
 // watchRecord reads the record and every chat over and over until every
 // session shows its own words, failing at the first look that is wrong;
 // then it keeps looking for settle more.
-func watchRecord(t *testing.T, w, v1 *wsClient, ns []neighbour, settle time.Duration) {
+func watchRecord(t *testing.T, w, v1 *wsClient, ns []neighbour, settle time.Duration, home string) {
 	t.Helper()
 	var last string
 	done := time.Time{}
 	for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		rec := readRecord(w, ns)
 		if f := fault(rec, ns, false) + chatFault(v1, ns, false); f != "" {
-			t.Fatal(f)
+			t.Fatalf("%s\n%s", f, explainNeighbours(home, ns))
 		}
 		last = fault(rec, ns, true) + chatFault(v1, ns, true)
 		if last == "" && done.IsZero() {
@@ -210,12 +210,12 @@ func watchRecord(t *testing.T, w, v1 *wsClient, ns []neighbour, settle time.Dura
 		}
 		if !done.IsZero() && time.Since(done) >= settle {
 			if last != "" {
-				t.Fatal(last)
+				t.Fatalf("%s\n%s", last, explainNeighbours(home, ns))
 			}
 			return
 		}
 	}
-	t.Fatalf("never settled: %s", last)
+	t.Fatalf("never settled: %s\n%s", last, explainNeighbours(home, ns))
 }
 
 // neighbourFolder makes the folder the sessions share.
@@ -267,7 +267,7 @@ func testNeighbours(t *testing.T, agent string, n int, together bool, late strin
 			typeInto(t, s.id, "ECHO "+s.words)
 			time.Sleep([]time.Duration{2500 * time.Millisecond, 400 * time.Millisecond}[i%2])
 		}
-		watchRecord(t, w, v1, ns, 3*time.Second)
+		watchRecord(t, w, v1, ns, 3*time.Second, home)
 	} else {
 		for i := range n {
 			s := neighbour{id: startIn(v1, agent, dir), words: words(i)}
@@ -279,7 +279,7 @@ func testNeighbours(t *testing.T, agent string, n int, together bool, late strin
 			}
 			ns = append(ns, s)
 			typeInto(t, s.id, "ECHO "+s.words)
-			watchRecord(t, w, v1, ns, time.Second)
+			watchRecord(t, w, v1, ns, time.Second, home)
 		}
 	}
 	if err := exec.Command("kill", "-9", fmt.Sprint(daemonPID(t, home))).Run(); err != nil {
@@ -290,14 +290,14 @@ func testNeighbours(t *testing.T, agent string, n int, together bool, late strin
 	awaitWorkspace(t, home)
 	w = dialWorkspace(t, home)
 	v1 = legacyClient(t, home)
-	watchRecord(t, w, v1, ns, 3*time.Second)
+	watchRecord(t, w, v1, ns, 3*time.Second, home)
 	for i := range ns {
 		ns[i].words += "again"
 	}
 	for i := len(ns) - 1; i >= 0; i-- {
 		typeInto(t, ns[i].id, "ECHO "+ns[i].words)
 	}
-	watchRecord(t, w, v1, ns, 3*time.Second)
+	watchRecord(t, w, v1, ns, 3*time.Second, home)
 }
 
 func TestNeighbourOMPsTogether(t *testing.T) { testNeighbours(t, "omp", 2, true, "") }
@@ -311,3 +311,34 @@ func TestThreeNeighbourPis(t *testing.T)     { testNeighbours(t, "pi", 3, true, 
 // longest any guess was ever held back: nothing of a neighbour is shown,
 // and each session shows its own once the word comes.
 func TestNeighbourOMPsWithoutWord(t *testing.T) { testNeighbours(t, "omp", 2, true, "12s") }
+
+// explainNeighbours says, for each session, the file its pane's command
+// names, whether that file holds the session's words, and what the
+// helper's follow record says, so a failure tells the stand-in from the
+// helper.
+func explainNeighbours(home string, ns []neighbour) string {
+	var b strings.Builder
+	for _, n := range ns {
+		out, err := exec.Command("tmux", "-L", os.Getenv("TOGO_TMUX_LABEL"), "list-panes", "-t", "="+n.id+":", "-F", "#{pane_start_command}").Output()
+		launch := "none"
+		if err != nil {
+			launch = "unread: " + err.Error()
+		}
+		words := strings.Fields(strings.NewReplacer(`"`, " ", `\`, " ").Replace(string(out)))
+		for i, w := range words {
+			if w == "--session" && i+1 < len(words) {
+				launch = words[i+1]
+			}
+		}
+		holds := "no file"
+		if data, err := os.ReadFile(launch); err == nil {
+			holds = fmt.Sprintf("%d bytes, own words %v", len(data), strings.Contains(string(data), n.words))
+		}
+		record := "no follow record"
+		if data, err := os.ReadFile(filepath.Join(home, "run", "follow-"+n.id+".json")); err == nil {
+			record = "follow record " + string(data)
+		}
+		fmt.Fprintf(&b, "%s: launch %s (%s), %s\n", n.id, launch, holds, record)
+	}
+	return b.String()
+}
