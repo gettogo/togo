@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,10 +48,10 @@ func TestWaitingFormRequiresTheBoundClaudeHook(t *testing.T) {
 	prompts := []string{it.Question.Questions[0].Prompt, it.Question.Questions[1].Prompt}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	done := make(chan bool, 1)
+	done := make(chan []string, 1)
 	go func() {
-		_, ok := hooks.WaitQuestionFor(ctx, s.id, prompts, it.ID)
-		done <- ok
+		answers, _ := hooks.WaitQuestionFor(ctx, s.id, prompts, it.ID)
+		done <- answers
 	}()
 	for !hooks.QuestionWaiting(s.id) {
 		select {
@@ -66,8 +67,13 @@ func TestWaitingFormRequiresTheBoundClaudeHook(t *testing.T) {
 	check("")
 	s.e.log.Append(s.id, []harness.Item{it})
 	check("claude")
-	if _, taken, _ := hooks.AnswerQuestionFor(s.id, it.ID, prompts, []string{"Blue", "Pear"}, true); !taken || !<-done {
-		t.Fatal("availability checks consumed the hook")
+	res, err := s.e.answerClaudeQuestion(WithQuestion(WithoutKeys(ctx), printOf(it)), s, it.ID,
+		map[string][]string{"q1": {"opt2"}, "q2": {"opt1", "opt3", " fresh "}})
+	if err != nil || res.Result != harness.ResultApplied || !res.Acknowledged {
+		t.Fatal("the bound hook failed to take the whole answer")
+	}
+	if got := <-done; !slices.Equal(got, []string{"Blue", "Apple, Plum,  fresh "}) {
+		t.Fatal("the hook did not receive both answers in order")
 	}
 	check("")
 }
@@ -133,5 +139,33 @@ func TestCodexPrintIncludesThePrivateRunnerOccurrence(t *testing.T) {
 		} else {
 			previous = print
 		}
+	}
+}
+
+type checkingHooks struct {
+	*approval.Store
+	check func()
+}
+
+func (h checkingHooks) QuestionWaitingFor(session, target string, prompts []string) bool {
+	h.check()
+	return h.Store.QuestionWaitingFor(session, target, prompts)
+}
+
+func TestFormHookLookupRunsOutsideTheSessionLock(t *testing.T) {
+	var session *sess
+	called := false
+	hooks := checkingHooks{Store: approval.New(approval.Config{}), check: func() {
+		if !session.mu.TryLock() {
+			t.Fatal("hook queried under session lock")
+		}
+		session.mu.Unlock()
+		called = true
+	}}
+	s, check := formRouteSession(t, "claude", twoQuestions(), hooks)
+	session = s
+	check("")
+	if !called {
+		t.Fatal("never checked the hook")
 	}
 }

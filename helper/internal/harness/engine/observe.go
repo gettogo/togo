@@ -154,10 +154,22 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 		return Waiting{}, false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
+		s.mu.Unlock()
 		return Waiting{}, false
 	}
+	endpoint := s.env.Endpoint
+	w := s.waitingLocked()
+	s.mu.Unlock()
+	for i := range w.Requests {
+		r := &w.Requests[i]
+		r.FormAdapter = e.liveFormAdapter(s.id, endpoint, r.FormAdapter, r.Item)
+	}
+	return w, true
+}
+
+func (s *sess) waitingLocked() Waiting {
+	e := s.e
 	st, _ := s.mapperStateLocked()
 	w := Waiting{Session: s.id, Conversation: st[StateConversation], Named: true, Generation: s.convGen}
 	if w.Conversation == "" {
@@ -216,7 +228,7 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 	// engine goes on changing once the lock is let go: the caller gets
 	// its own copy.
 	w.Requests = harness.Clone(w.Requests)
-	return w, true
+	return w
 }
 
 // publishApprovalsLocked publishes the approval store's own items: not the

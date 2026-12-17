@@ -26,33 +26,14 @@ func (s *sess) formAdapterLocked(it harness.Item) string {
 	act := s.ad.Actions[harness.ActionAnswer]
 	switch id := s.ad.Adapter.Adapter; id {
 	case "claude":
-		h, ok := s.e.cfg.Approvals.(interface {
-			questionHookFor
-			QuestionWaitingFor(sessionID, target string, prompts []string) bool
-		})
-		if ok && len(act.Branch) == 0 && act.Builtin == "claude_ask" && takesText(q) {
-			prompts := make([]string, len(q.Questions))
-			for i, field := range q.Questions {
-				prompts[i] = field.Prompt
-			}
-			if h.QuestionWaitingFor(s.id, it.ID, prompts) {
-				return id
-			}
+		if len(act.Branch) == 0 && act.Builtin == "claude_ask" && takesText(q) {
+			return id
 		}
 	case "codex":
-		runner, _ := harness.LookupRunner(spec.KindRPC)
-		r, ok := runner.(interface {
-			rpcAnswerer
-			QuestionPending(endpoint, target, occurrence string) bool
-		})
-		if ok && len(act.Branch) == 0 && act.Builtin == "rpc_reply" &&
-			s.env.Endpoint != "" && r.QuestionPending(s.env.Endpoint, it.ID, q.Occurrence) {
+		if len(act.Branch) == 0 && act.Builtin == "rpc_reply" && s.env.Endpoint != "" {
 			return id
 		}
 	case "opencode", "opencode2":
-		if _, ok := harness.LookupRunner(spec.KindHTTP); !ok {
-			return ""
-		}
 		if _, err := httpsrc.Base(s.env); err != nil {
 			return ""
 		}
@@ -80,6 +61,42 @@ func (s *sess) formAdapterLocked(it harness.Item) string {
 				return id
 			}
 			break
+		}
+	}
+	return ""
+}
+
+// liveFormAdapter checks a candidate against the waiting hook or runner.
+// Call only with a snapshot, after releasing the session lock. A hook can
+// publish back to the engine while the approval store is locked.
+func (e *Engine) liveFormAdapter(session, endpoint, adapter string, it harness.Item) string {
+	switch adapter {
+	case "claude":
+		h, ok := e.cfg.Approvals.(interface {
+			questionHookFor
+			QuestionWaitingFor(sessionID, target string, prompts []string) bool
+		})
+		if ok {
+			prompts := make([]string, len(it.Question.Questions))
+			for i, field := range it.Question.Questions {
+				prompts[i] = field.Prompt
+			}
+			if h.QuestionWaitingFor(session, it.ID, prompts) {
+				return adapter
+			}
+		}
+	case "codex":
+		runner, _ := harness.LookupRunner(spec.KindRPC)
+		r, ok := runner.(interface {
+			rpcAnswerer
+			QuestionPending(endpoint, target, occurrence string) bool
+		})
+		if ok && r.QuestionPending(endpoint, it.ID, it.Question.Occurrence) {
+			return adapter
+		}
+	case "opencode", "opencode2":
+		if _, ok := harness.LookupRunner(spec.KindHTTP); ok {
+			return adapter
 		}
 	}
 	return ""

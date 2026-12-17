@@ -126,6 +126,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
 	it = harness.Clone(it)
+	endpoint := s.env.Endpoint
 	var adapter string
 	if ok {
 		adapter = s.formAdapterLocked(it)
@@ -134,6 +135,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return Question{}, false
 	}
+	adapter = e.liveFormAdapter(session, endpoint, adapter, it)
 	if afterQuestionRead != nil {
 		afterQuestionRead()
 	}
