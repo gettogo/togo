@@ -208,6 +208,12 @@ func (a Action) readable(raw actionFields) bool {
 			return false
 		}
 		a.Kind = a.SubjectKind
+		if !wire.SubjectKind(a.Kind) {
+			// A newer helper's subject. Keep the question answerable and
+			// its text bounded, but never read the text as proven whole.
+			return wire.InspectionSource(a.Source) && string(raw.OmittedBytes) != "null" && string(raw.Redacted) != "null" &&
+				len(a.Command) <= wire.MaxInspectionBytes && len(a.Target) <= wire.MaxInspectionBytes
+		}
 	}
 	if a.Kind == wire.SubjectCommand && a.Command == "" {
 		return false

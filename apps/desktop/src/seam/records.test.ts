@@ -46,6 +46,9 @@ describe("records", () => {
     const native = { ...original, kind: "question", subjectKind: "command", source: "hook" }
     expect(reads(native)).toBe(true)
     expect(reads({ ...native, subjectKind: "file" })).toBe(false)
+    expect(reads({ ...native, subjectKind: "patch" })).toBe(true)
+    expect(reads({ ...native, subjectKind: "" })).toBe(false)
+    expect(reads({ ...native, subjectKind: "patch", target: "x".repeat(16385) })).toBe(false)
     expect(reads({ ...native, kind: "file" })).toBe(false)
     expect(reads({ ...original, kind: "question", source: "hook" })).toBe(false)
     for (const source of ["hook", "dialog", "screen"]) {

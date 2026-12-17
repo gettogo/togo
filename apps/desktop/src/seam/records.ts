@@ -41,7 +41,8 @@ export type Request = {
   runId: string, question: string,
   action: {
     kind: string, target: string, command?: string,
-    subjectKind?: Inspection["kind"], source?: Inspection["source"], omittedBytes?: number, redacted?: boolean,
+    // A kind this version does not know is shown as an unproven summary.
+    subjectKind?: Inspection["kind"] | (string & {}), source?: Inspection["source"], omittedBytes?: number, redacted?: boolean,
   },
   choices: Choice[], state: RequestState, responseMode: "live" | "message" | "terminal",
   expiresAt?: string, commandId?: string, outcome?: Outcome,
@@ -91,10 +92,13 @@ const base = { id, rev: id }
 // Without a source this is the original summary shape. With one, exactly
 // one field holds the inspected text, bounded in UTF-8 bytes by the helper.
 const requestAction = object({ kind: id, target: id }, {
-  command: id, subjectKind, source: inspectionSource, omittedBytes: int(0), redacted: bool,
+  command: id, subjectKind: id, source: inspectionSource, omittedBytes: int(0), redacted: bool,
 }, (a) => {
   if (has(a, "subjectKind") && (a.kind !== "question" || !has(a, "source"))) return false
   const kind = a.subjectKind ?? a.kind
+  if (has(a, "subjectKind") && !subjectKind(kind)) {
+    return inspectedText(a.target) && (!has(a, "command") || inspectedText(a.command))
+  }
   if (kind === "command" && !has(a, "command")) return false
   if (!has(a, "source")) return !has(a, "omittedBytes") && !has(a, "redacted")
   if (!subjectKind(kind) || (kind !== "command" && has(a, "command"))) return false

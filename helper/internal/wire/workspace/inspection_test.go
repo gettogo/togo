@@ -14,6 +14,8 @@ func TestInspectionSurvivesWorkspaceRecord(t *testing.T) {
 	for _, a := range []Action{
 		{Kind: "question", SubjectKind: "command", Command: text, Target: "shop", Source: "hook"},
 		{Kind: "question", SubjectKind: "text", Target: text, Source: "hook", OmittedBytes: 20, Redacted: true},
+		// A newer helper's subject kind still reads, as an unproven summary.
+		{Kind: "question", SubjectKind: "patch", Target: text, Command: "run", Source: "hook"},
 		{Kind: "command", Command: text, Target: "shop", Source: "hook"},
 		{Kind: "file", Target: text, Source: "hook", OmittedBytes: 5, Redacted: true},
 		{Kind: "url", Target: text, Source: "screen"},
@@ -44,7 +46,8 @@ func TestMalformedInspectionInvalidatesTheRequest(t *testing.T) {
 	for name, action := range map[string]string{
 		"missing command":           `"kind":"question","subjectKind":"command","target":"shop","source":"hook"`,
 		"unexpected command":        `"kind":"question","subjectKind":"text","target":"shop","source":"hook","command":"run"`,
-		"bad subject":               `"kind":"question","subjectKind":"question","target":"shop","source":"hook"`,
+		"empty subject":             `"kind":"question","subjectKind":"","target":"shop","source":"hook"`,
+		"long unknown subject":      `"kind":"question","subjectKind":"patch","target":"` + over + `","source":"hook"`,
 		"wrong route":               command + `"subjectKind":"command","source":"hook"`,
 		"unknown provenance":        `"kind":"question","subjectKind":"file","target":"shop"`,
 		"null":                      command + `"source":null`,
