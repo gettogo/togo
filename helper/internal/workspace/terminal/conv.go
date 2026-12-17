@@ -29,6 +29,9 @@ type conv struct {
 	// created under the generation of a process not identified yet;
 	// nameSent: the store was given the agent's name for it.
 	unidentified, nameSent bool
+	// adopts is that unidentified generation once the process was found:
+	// the store moves what it holds under it to gen (store.Adopts).
+	adopts string
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 

@@ -309,22 +309,6 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 	}
 }
 
-func (t *Terminal) identify(ctx context.Context, s *sessionState) {
-	if t.opt.Incarnation == nil {
-		s.incErr = "the agent's process is not looked up here"
-		return
-	}
-	inc, err := t.opt.Incarnation(ctx, s.id)
-	switch {
-	case err != nil:
-		s.incErr = "the agent's process could not be found"
-	case !inc.Known():
-		s.incErr = "the agent's process could not be identified"
-	default:
-		s.inc, s.incErr = inc, ""
-	}
-}
-
 // sessionChanged follows the hub: a renamed session renames its
 // conversation and an agent that ended ends it. Whatever the hub says, the
 // pane's process is looked up again: a relaunch respawns the pane without
@@ -357,34 +341,6 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	if c.availability != want {
 		c.availability, c.dirty = want, true
 	}
-}
-
-// reidentify looks the pane's process up again. Another process is a new
-// generation: the store ends the old one's runs and requests, and what
-// this one does comes from its own records. The same process whose wall
-// start reads otherwise, as after the clock was set, is not another one.
-func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
-	t.identify(ctx, s)
-	c := t.convs[s.current]
-	if c == nil || !s.inc.Known() {
-		return
-	}
-	g := generation(s.id, s.inc)
-	if c.inc.Known() && c.inc.Same(s.inc) {
-		// The start the conversation was named with stays.
-		if c.inc.Birth == "" {
-			c.inc.Birth = s.inc.Birth
-		}
-		return
-	}
-	if !c.inc.Known() && g == c.gen {
-		c.inc = s.inc
-		return
-	}
-	// Another birth is another process, whatever its start reads.
-	c.gen, c.inc, c.dirty = g, s.inc, true
-	c.newGeneration(time.Now())
-	s.dirty = true
 }
 
 // next picks the conversation to write: one with a request first, then
@@ -425,6 +381,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		// one stays, and nothing of it is ended for a lookup that failed.
 		u.Generation = ""
 	}
+	u.Adopts = c.adopts
 	if c.historyOnly {
 		// Recorded by an earlier process and not placed yet: only how far
 		// its history is read is said of it (knowRecorded).
@@ -441,6 +398,9 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		commit()
 		if r.Conversation != nil {
 			c.offered = u.Actions
+			if u.Adopts != "" && u.Generation != "" {
+				c.adopts = "" // the store holds it under its own generation now
+			}
 		}
 		if r.Conversation != nil && u.Native != "" {
 			c.nameSent = true

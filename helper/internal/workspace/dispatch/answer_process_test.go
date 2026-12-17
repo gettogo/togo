@@ -10,6 +10,10 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
+// answerProcess is the agent process the rig's binding names: an answer
+// goes only to a process that is known.
+var answerProcess = terminal.Incarnation{PID: 41, Started: time.Unix(4, 0)}
+
 // askedAt is when the rig's question q1 was asked, as its item says.
 var askedAt = time.Unix(1000, 0).UTC()
 
@@ -57,7 +61,7 @@ func TestAnAnswerNeedsTheGenerationTheRequestWasRecordedUnder(t *testing.T) {
 		Conversation: &store.ConversationUpdate{Generation: "g2"}}); err != nil {
 		t.Fatal(err)
 	}
-	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g2", SessionID: answerSession, Agent: "codex",
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g2", SessionID: answerSession, Agent: "codex",
 		Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{}}})
 	q := r.request
 	res, err := r.svc.Command(t.Context(), "owner", "k3", store.Answer{ConversationID: "chat", Generation: "g2", RunID: q.RunID,
