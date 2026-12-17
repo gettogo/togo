@@ -22,10 +22,10 @@ struct LiveContextSourceTests {
         )
     }
 
-    @Test func matchingSavedRequestKeepsItsQuestionAndActions() throws {
+    @Test func matchingSavedRequestKeepsItsQuestionButNoActions() throws {
         let context = try #require(LiveContextSource.fallback(state, hostId: host, pending: request))
         #expect(context.ask == request.title)
-        #expect(context.answer == .approveDeny)
+        #expect(context.answer == nil)
     }
 
     @Test func anotherMachinesRequestCannotSupplyContext() {
