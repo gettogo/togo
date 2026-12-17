@@ -43,6 +43,7 @@ func formRouteSession(t *testing.T, adapterID string, it harness.Item, hooks App
 func TestWaitingFormRequiresTheBoundClaudeHook(t *testing.T) {
 	hooks := approval.New(approval.Config{})
 	it := twoQuestions()
+	it.Question.Questions[1].Options[0].Label = "Yes, and do not ask again"
 	s, check := formRouteSession(t, "claude", it, hooks)
 	check("")
 	prompts := []string{it.Question.Questions[0].Prompt, it.Question.Questions[1].Prompt}
@@ -68,11 +69,11 @@ func TestWaitingFormRequiresTheBoundClaudeHook(t *testing.T) {
 	s.e.log.Append(s.id, []harness.Item{it})
 	check("claude")
 	res, err := s.e.answerClaudeQuestion(WithQuestion(WithoutKeys(ctx), printOf(it)), s, it.ID,
-		map[string][]string{"q1": {"opt2"}, "q2": {"opt1", "opt3", " fresh "}})
+		map[string][]string{"q1": {"opt2"}, "q2": {"opt1", "opt3", "yes, but only the tests"}})
 	if err != nil || res.Result != harness.ResultApplied || !res.Acknowledged {
 		t.Fatal("the bound hook failed to take the whole answer")
 	}
-	if got := <-done; !slices.Equal(got, []string{"Blue", "Apple, Plum,  fresh "}) {
+	if got := <-done; !slices.Equal(got, []string{"Blue", "Yes, and do not ask again, Plum, yes, but only the tests"}) {
 		t.Fatal("the hook did not receive both answers in order")
 	}
 	check("")

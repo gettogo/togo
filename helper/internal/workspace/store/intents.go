@@ -177,6 +177,7 @@ func intentHash(principal string, in Intent) (string, error) {
 
 // payload is the frozen input of an effect. A second attempt reuses it as is.
 type payload struct {
+	HookProofOnly bool     `json:"hookProofOnly,omitempty"`
 	FormDigest    string   `json:"formDigest,omitempty"`
 	Typed         bool     `json:"typed,omitempty"`
 	QueueOwner    string   `json:"queueOwner,omitempty"`

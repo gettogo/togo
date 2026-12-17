@@ -252,7 +252,7 @@ func (tx *wtx) settleAnswer(id string, u RequestUpdate) error {
 	}
 	reason := reasonClosedUnknown
 	switch {
-	case stale || u.State != "answered":
+	case stale || u.State != "answered" || p.HookProofOnly:
 	case p.FormDigest != "":
 		if u.Answers != nil {
 			reason = reasonClosedOtherwise

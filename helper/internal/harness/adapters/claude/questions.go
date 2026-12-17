@@ -25,7 +25,11 @@ func (t *transcript) questionResult(e entry, b block, q *harness.Item) []harness
 		_ = json.Unmarshal(e.ToolUseResult, &res)
 	}
 	for _, qu := range body.Questions {
-		body.Answered[qu.ID] = answerIDs(qu, res.Answers[qu.Prompt])
+		raw := res.Answers[qu.Prompt]
+		if qu.Multi && strings.Contains(raw, ",") {
+			body.JoinedAnswer = true
+		}
+		body.Answered[qu.ID] = answerIDs(qu, raw)
 	}
 	if body.Approve == "manual" && len(body.Questions) == 1 && body.Questions[0].ID == "plan" && !b.IsError {
 		// ExitPlanMode's result says the plan was approved, not which yes.

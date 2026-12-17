@@ -112,7 +112,8 @@ type target struct {
 	print       string
 	adapter     string
 	// form also covers the existing single typed reply on a question.
-	form *workspace.Form
+	form          *workspace.Form
+	hookProofOnly bool
 }
 
 func (s *Service) answer(ctx context.Context, principal, id string, in store.Answer) (workspace.Receipt, error) {
@@ -144,6 +145,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 	if why := pin(locked, &t, apr, eng, in); why != "" {
 		return refuse(ctx, why)
 	}
+	gate.HookProofOnly = t.hookProofOnly
 	r, w, err := s.db.Admit(locked, principal, id, in, gate)
 	if err != nil || w.EffectID == "" {
 		return r, err

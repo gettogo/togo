@@ -80,7 +80,7 @@ func displayChoices(first harness.Question) []workspace.Choice {
 // reply. An empty list, a field with redacted words or an ambiguous
 // option is no evidence of what the person sent.
 func observedAnswers(f *workspace.Form, q *harness.QuestionBody) *[]workspace.FieldAnswer {
-	if f.Secret() || len(q.AnsweredInWords) != 0 || len(q.Answered) == 0 {
+	if f.Secret() || q.JoinedAnswer || len(q.AnsweredInWords) != 0 || len(q.Answered) == 0 {
 		return nil
 	}
 	given := make(map[string][]string)

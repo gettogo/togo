@@ -211,6 +211,9 @@ type QuestionBody struct {
 	// AnsweredInWords names fields for which a workspace transcript
 	// omitted typed text. Answered retains their selected option IDs.
 	AnsweredInWords []string `json:"answeredInWords,omitempty"`
+	// JoinedAnswer means the record has lost the boundary between
+	// choices and words. It is for display only.
+	JoinedAnswer bool `json:"-"`
 	// Answerable is false when the adapter offers no way to answer from
 	// the phone. Nil means true.
 	Answerable *bool `json:"answerable,omitempty"`

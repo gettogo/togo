@@ -105,4 +105,7 @@ func TestCustomWordsKeepSpacesForAnswerComparison(t *testing.T) {
 	if !reflect.DeepEqual(settled(t, items), want) {
 		t.Fatal("custom words changed on replay")
 	}
+	if !items[0].Question.JoinedAnswer {
+		t.Fatal("a joined pick and text could be misread as exact evidence")
+	}
 }

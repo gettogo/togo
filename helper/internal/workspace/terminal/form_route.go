@@ -69,7 +69,7 @@ func routeOptions(adapter string, q harness.Question) bool {
 		}
 		// Claude receives the labels joined with ", " in one string.
 		if adapter == "claude" {
-			if labels[o.Label] || o.Label == "" || strings.TrimSpace(o.Label) != o.Label || q.Multi && strings.Contains(o.Label, ", ") {
+			if labels[o.Label] || o.Label == "" || strings.TrimSpace(o.Label) != o.Label {
 				return false
 			}
 			labels[o.Label] = true
@@ -123,13 +123,23 @@ func formNumber(text string) bool {
 	return err == nil && string(raw) == text
 }
 
-// FormValues builds one answer action. Omitted questions stay absent,
-// including an optional field with a default. No partial result escapes.
-func FormValues(adapter string, f *workspace.Form, answers []workspace.FieldAnswer) (map[string][]string, bool) {
+// FormReply is one action. Claude joins multiple picks and words with
+// commas. Where those parts already contain commas, only the hook can
+// confirm the reply. No partial result escapes on refusal.
+type FormReply struct {
+	Values        map[string][]string
+	Refuse        string
+	HookProofOnly bool
+}
+
+const PickOption = "That text matches a choice. Select that choice instead."
+
+// FormValues leaves optional and inactive questions out of the reply.
+func FormValues(adapter string, f *workspace.Form, answers []workspace.FieldAnswer) FormReply {
 	if !FormAvailable(adapter, f) || !f.Accepts(answers) {
-		return nil, false
+		return FormReply{Refuse: "invalid_form"}
 	}
-	out := make(map[string][]string, len(answers))
+	reply := FormReply{Values: make(map[string][]string, len(answers))}
 	for _, q := range f.Questions {
 		if len(answers) == 0 || answers[0].QuestionID != q.ID {
 			continue
@@ -138,30 +148,42 @@ func FormValues(adapter string, f *workspace.Form, answers []workspace.FieldAnsw
 		answers = answers[1:]
 		values := slices.Clone(a.OptionIDs)
 		if a.Text != "" {
-			if !routeText(adapter, q, a.Text) {
-				return nil, false
+			if reason := routeText(adapter, q, a.Text); reason != "" {
+				return FormReply{Refuse: reason}
 			}
 			values = append(values, a.Text)
 		}
-		out[q.ID] = values
+		if adapter == "claude" && q.Multi {
+			if strings.Contains(a.Text, ",") {
+				reply.HookProofOnly = true
+			}
+			for _, o := range q.Options {
+				if strings.Contains(o.Label, ",") && slices.Contains(a.OptionIDs, o.ID) {
+					reply.HookProofOnly = true
+				}
+			}
+		}
+		reply.Values[q.ID] = values
 	}
-	return out, true
+	return reply
 }
 
-func routeText(adapter string, q harness.Question, text string) bool {
+func routeText(adapter string, q harness.Question, text string) string {
 	trimmed := strings.TrimSpace(text)
 	if (adapter == "claude" || adapter == "codex") && trimmed == "" {
-		return false
-	}
-	if adapter == "claude" && q.Multi && strings.Contains(text, ", ") {
-		return false
+		return "invalid_form"
 	}
 	for _, o := range q.Options {
+		if adapter == "claude" && trimmed == o.Label {
+			return PickOption
+		}
 		// The action loses the distinction between IDs and custom text.
-		// Claude also turns IDs into labels and trims its recorded result.
-		if text == o.ID || adapter == "claude" && (text == o.Label || trimmed == o.ID || trimmed == o.Label) {
-			return false
+		if text == o.ID || adapter == "claude" && trimmed == o.ID {
+			return "invalid_form"
 		}
 	}
-	return adapter != "opencode2" || !strings.HasSuffix(q.ID, "#") || formNumber(text)
+	if adapter == "opencode2" && strings.HasSuffix(q.ID, "#") && !formNumber(text) {
+		return "invalid_form"
+	}
+	return ""
 }

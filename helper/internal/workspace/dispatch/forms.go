@@ -79,26 +79,25 @@ func (t *target) pinForm(q engine.Question, in store.Answer) string {
 	}
 	t.adapter = q.FormAdapter
 	t.form = terminal.QuestionForm(q.Fields)
-	if _, ok := t.values(in.ChoiceID, in.Text, in.Answers); !ok {
-		return "invalid_form"
-	}
-	return ""
+	reply := t.values(in.ChoiceID, in.Text, in.Answers)
+	t.hookProofOnly = reply.HookProofOnly
+	return reply.Refuse
 }
 
-func (t target) values(choice, text string, answers *[]workspace.FieldAnswer) (map[string][]string, bool) {
+func (t target) values(choice, text string, answers *[]workspace.FieldAnswer) terminal.FormReply {
 	if t.asked.Form != nil {
 		if answers == nil || choice != "" || text != "" {
-			return nil, false
+			return terminal.FormReply{Refuse: "invalid_form"}
 		}
 		return terminal.FormValues(t.adapter, t.form, *answers)
 	}
 	if answers != nil {
-		return nil, false
+		return terminal.FormReply{Refuse: "invalid_form"}
 	}
 	if text != "" {
 		return terminal.FormValues(t.adapter, t.form, []workspace.FieldAnswer{{QuestionID: t.first, Text: text}})
 	}
-	return map[string][]string{t.first: {choice}}, true
+	return terminal.FormReply{Values: map[string][]string{t.first: {choice}}}
 }
 
 // send gives the answer the way version 1 does and says what came of it.
@@ -118,11 +117,11 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 		}
 		return failed(err)
 	}
-	values, ok := t.values(w.ChoiceID, w.Text, w.Answers)
-	if !ok {
+	reply := t.values(w.ChoiceID, w.Text, w.Answers)
+	if reply.Refuse != "" || reply.HookProofOnly != t.hookProofOnly {
 		return store.AnswerNotSent, requestChanged
 	}
-	answers, err := json.Marshal(values)
+	answers, err := json.Marshal(reply.Values)
 	if err != nil {
 		return store.AnswerNotSent, ""
 	}

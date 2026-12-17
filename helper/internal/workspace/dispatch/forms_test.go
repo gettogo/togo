@@ -93,7 +93,7 @@ func TestRefuseLossyOrStaleFormBeforeClaim(t *testing.T) {
 	r, in := formRig(t, "claude")
 	r.agent.way = engine.AnswerByHook
 	(*in.Answers)[1].Text = "Lint"
-	wantState(t, r.submit(t, "ambiguous", in), "refused", "invalid_form")
+	wantState(t, r.submit(t, "ambiguous", in), "refused", terminal.PickOption)
 	(*in.Answers)[1].Text = "new"
 	r.agent.q.Fields[1].Options[0].Detail = "Changed"
 	wantState(t, r.submit(t, "stale", in), "refused", requestChanged)
@@ -122,5 +122,34 @@ func TestScalarReplyUsesOnlyTheTextChoice(t *testing.T) {
 	wantState(t, r.submit(t, "text", in), "accepted", "")
 	if r.agent.sent() != 1 || string(r.agent.calls[0].Args["answers"]) != `{"0":[" custom "]}` {
 		t.Fatal("scalar reply changed")
+	}
+}
+
+func TestCommaInClaudeReplyNeedsTheHooksAcknowledgment(t *testing.T) {
+	for _, ack := range []bool{false, true} {
+		r, in := formRig(t, "claude")
+		r.agent.way = engine.AnswerByHook
+		(*in.Answers)[1].Text = "yes, but only the tests"
+		r.agent.result.Acknowledged = ack
+		r.agent.act = func() {
+			// Even an apparently exact match cannot prove how the hook joined it.
+			if err := r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{
+				{RunNative: "u1", Native: "q1", State: "answered", Decision: "answered", Answers: in.Answers},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			wantState(t, r.receipt(t, "comma"), "settled", "closed_unknown")
+
+		}
+		wantState(t, r.submit(t, "comma", in), "accepted", "")
+		if r.agent.sent() != 1 || string(r.agent.calls[0].Args["answers"]) != `{"0":["once"],"1":["lint","race","yes, but only the tests"]}` {
+			t.Fatal("the comma split the reply or prevented delivery")
+		}
+
+		if ack {
+			wantState(t, r.receipt(t, "comma"), "applied", "")
+		} else {
+			wantState(t, r.receipt(t, "comma"), "settled", "closed_unknown")
+		}
 	}
 }

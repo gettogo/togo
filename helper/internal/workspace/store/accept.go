@@ -334,6 +334,7 @@ func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 	p := payload{RequestNative: r.Native, ChoiceID: in.ChoiceID, Typed: in.Text != ""}
 	if in.Answers != nil {
 		p.FormDigest = saltedDigest(formHash(*in.Answers))
+		p.HookProofOnly = gate != nil && gate.HookProofOnly
 	}
 	return tx.newEffect(c, kindAnswer, "", r.Run, r.ID, p)
 }

@@ -12,6 +12,11 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
+func formValues(adapter string, f *workspace.Form, answers []workspace.FieldAnswer) (map[string][]string, bool) {
+	reply := FormValues(adapter, f, answers)
+	return reply.Values, reply.Refuse == ""
+}
+
 func TestFormRoutesKeepTheWholeAnswer(t *testing.T) {
 	const text = "  more\n\twords  "
 	for _, adapter := range []string{"claude", "codex", "opencode", "opencode2"} {
@@ -38,7 +43,7 @@ func TestFormRoutesKeepTheWholeAnswer(t *testing.T) {
 				answers[0].Text = "green"
 				want[first] = append(want[first], "green")
 			}
-			got, ok := FormValues(adapter, f, answers)
+			got, ok := formValues(adapter, f, answers)
 			if !ok || !reflect.DeepEqual(got, want) {
 				t.Fatal("changed the answer or dropped a question")
 			}
@@ -51,7 +56,7 @@ func TestFormRoutesKeepTheWholeAnswer(t *testing.T) {
 				{{QuestionID: first, Text: option}, answers[1]},
 				{{QuestionID: first, OptionIDs: []string{"unknown"}}, answers[1]},
 			} {
-				if got, ok := FormValues(adapter, f, bad); ok || got != nil {
+				if got, ok := formValues(adapter, f, bad); ok || got != nil {
 					t.Fatal("accepted part of an invalid submission")
 				}
 			}
@@ -73,7 +78,7 @@ func TestFormRoutesRejectLossyScalarText(t *testing.T) {
 				"opt1": false, "Blue": adapter != "claude", " Blue ": adapter != "claude",
 				"\t ": adapter == "opencode" || adapter == "opencode2", " text ": true,
 			} {
-				got, ok := FormValues(adapter, f, []workspace.FieldAnswer{{QuestionID: "0", Text: text}})
+				got, ok := formValues(adapter, f, []workspace.FieldAnswer{{QuestionID: "0", Text: text}})
 				if ok != want || ok && !reflect.DeepEqual(got["0"], []string{text}) || !ok && got != nil {
 					t.Fatal("custom text changed or was mistaken for a pick")
 				}
@@ -82,14 +87,25 @@ func TestFormRoutesRejectLossyScalarText(t *testing.T) {
 	}
 }
 
-func TestFormRouteClaudeCannotTurnTypedWordsIntoMultiPicks(t *testing.T) {
+func TestFormRouteClaudeKeepsCommasInLabelsAndWords(t *testing.T) {
 	f := &workspace.Form{Questions: []harness.Question{{
 		ID: "q1", Prompt: "Colours?", AllowText: true, Multi: true,
 		Options: []harness.Choice{{ID: "opt1", Label: "Blue"}, {ID: "opt2", Label: "Green"}},
 	}}}
-	for _, text := range []string{"Blue, Green", "opt1", "Green", " Green "} {
-		if got, ok := FormValues("claude", f, []workspace.FieldAnswer{{QuestionID: "q1", Text: text}}); ok || got != nil {
+	for _, text := range []string{"opt1", "Green", " Green "} {
+		if got, ok := formValues("claude", f, []workspace.FieldAnswer{{QuestionID: "q1", Text: text}}); ok || got != nil {
 			t.Fatal("ambiguous typed selection reached the hook")
+		}
+	}
+	f.Questions[0].Options[0].Label = "Yes, and do not ask again"
+	for _, a := range []workspace.FieldAnswer{
+		{QuestionID: "q1", OptionIDs: []string{"opt1"}},
+		{QuestionID: "q1", OptionIDs: []string{"opt2"}, Text: "yes, but only the tests"},
+		{QuestionID: "q1", Text: "Blue, Green"},
+	} {
+		reply := FormValues("claude", f, []workspace.FieldAnswer{a})
+		if reply.Refuse != "" || !reply.HookProofOnly || reply.Values["q1"] == nil {
+			t.Fatal("a comma should weaken proof only")
 		}
 	}
 }
@@ -123,8 +139,6 @@ func TestFormRoutesRefuseUnrepresentableDefinitions(t *testing.T) {
 		{"long prompt", "claude", []harness.Question{{ID: "q", Prompt: strings.Repeat("x", wire.MaxQuestionPrompt+1), AllowText: true}}},
 		{"duplicate labels", "claude", []harness.Question{{ID: "q", Prompt: "Which?", AllowText: true,
 			Options: []harness.Choice{{ID: "a", Label: "Blue"}, {ID: "b", Label: "Blue"}}}}},
-		{"joined label", "claude", []harness.Question{{ID: "q", Prompt: "Which?", AllowText: true, Multi: true,
-			Options: []harness.Choice{{ID: "a", Label: "Blue, Green"}}}}},
 		{"missing slot", "opencode", []harness.Question{second}},
 		{"slot spelling", "opencode", []harness.Question{{ID: "00", AllowText: true}}},
 		{"optional slot", "opencode", []harness.Question{{ID: "0", AllowText: true, Required: &optional}}},
@@ -160,7 +174,7 @@ func TestFormRouteOmitsUnansweredFieldsAndInactiveBranches(t *testing.T) {
 		{[]workspace.FieldAnswer{{QuestionID: "more!", OptionIDs: []string{"true"}}}, nil},
 		{[]workspace.FieldAnswer{{QuestionID: "colour", Text: "teal"}}, nil},
 	} {
-		got, ok := FormValues("opencode2", f, tc.answers)
+		got, ok := formValues("opencode2", f, tc.answers)
 		if ok != (tc.want != nil) || !reflect.DeepEqual(got, tc.want) {
 			t.Fatal("changed optional or conditional answers")
 		}
@@ -173,7 +187,7 @@ func TestFormRouteNumberMustRoundTrip(t *testing.T) {
 		"1.25": true, "-42": true, "0": true, "1.250": false, " 1": false,
 		"NaN": false, "Inf": false, "9007199254740993": false,
 	} {
-		got, ok := FormValues("opencode2", f, []workspace.FieldAnswer{{QuestionID: "size#", Text: text}})
+		got, ok := formValues("opencode2", f, []workspace.FieldAnswer{{QuestionID: "size#", Text: text}})
 		if ok != want || ok && !reflect.DeepEqual(got["size#"], []string{text}) {
 			t.Fatal("numeric answer could change in transit")
 		}
