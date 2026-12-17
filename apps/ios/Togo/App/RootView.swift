@@ -4,6 +4,7 @@ import TogoKit
 /// The app frame: the first-run screen until a machine exists, then `AdaptiveRoot` (the sessions
 /// list and the workspace, stacked or side by side), with sheets for forms over either.
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.windowID) private var window
     @Environment(\.demoExit) private var demoExit
     @State private var store: AppStore
@@ -127,13 +128,16 @@ struct RootView: View {
             set: { if !$0 { store.unsentReplies.removeAll { $0.id == reply.id } } }
         )
         return Color.clear.coordinated("root.reply", .alert, isPresented: presented, nests: false) { view, shown in
-            view.alert(reply.title, isPresented: shown) {
+            view.alert(reply.title(in: store), isPresented: shown) {
                 if !reply.draft.isEmpty {
                     Button(ReplyCopy.copy) { SensitivePasteboard.copy(reply.draft) }
                 }
                 Button(ComposeCopy.dismiss, role: .cancel) {}
             } message: {
                 Text(reply.message)
+            }
+            .onChange(of: shown.wrappedValue && scenePhase == .active, initial: true) { _, visible in
+                if visible { reply.onShow() }
             }
         }
     }

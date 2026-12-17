@@ -16,7 +16,7 @@ import WidgetKit
     let router = NotificationRouter()
     let notificationReplies = NotificationReplies(
         isActive: { UIApplication.shared.applicationState == .active },
-        warn: { await SystemNotifications().postReplyFailure() }
+        warnings: SystemNotifications()
     )
     /// Nil where no Watch can pair, such as iPad.
     let watch = WatchBridge.live()

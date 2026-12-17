@@ -213,54 +213,74 @@ struct UnsentReply: Identifiable {
     let title: String
     let message: String
     let draft: String
+    var target: TabID?
+    var onShow: @MainActor () -> Void = {}
+
+    /// The first window can open before its list arrives. Read the live row, never an ID.
+    @MainActor func title(in store: AppStore) -> String {
+        guard let target, let machine = store.machine(for: target.hostID),
+              let row = machine.sessions.first(where: { $0.id == target.sessionID }) else { return title }
+        let name = SessionActions.label(row)
+        return ReplyCopy.title(machine.name.isEmpty ? name : "\(name) · \(machine.name)")
+    }
+}
+
+/// The warning never receives the text, the helper's explanation or any session identifier.
+@MainActor protocol ReplyWarnings: AnyObject {
+    func scheduleReplyWarning(id: UUID, after delay: TimeInterval?) async
+    func clearReplyWarning(id: UUID)
 }
 
 @MainActor final class NotificationReplies {
     private let isActive: @MainActor () -> Bool
-    private let warn: @MainActor () async -> Void
-    private var waiting: [(reply: Reply, session: String?, message: String)] = []
+    private let warnings: any ReplyWarnings
+    private var waiting: [UnsentReply] = []
 
-    init(isActive: @escaping @MainActor () -> Bool, warn: @escaping @MainActor () async -> Void) {
+    init(isActive: @escaping @MainActor () -> Bool, warnings: any ReplyWarnings) {
         self.isActive = isActive
-        self.warn = warn
+        self.warnings = warnings
     }
 
-    /// A notification can start the app before the first window exists. Send once, then
-    /// deliver only the result to the active window, even when it opens after the call.
+    /// A notification can start the app before the first window exists. Ask the system to
+    /// warn even if iOS suspends us during the send. The helper call can wait 30 seconds
+    /// for its frame to go out and 10 more for a reply. A slow connection can take longer.
     @discardableResult
     func deliver(
         _ reply: Reply, session: String? = nil, via sender: ReplySender, to activeStore: @MainActor () -> AppStore?
     ) async -> ReplyOutcome {
+        let id = UUID()
+        await warnings.scheduleReplyWarning(id: id, after: 45)
         let outcome = await sender.send(reply)
-        let store = activeStore()
+        let message: String
         switch outcome {
         case .sent:
-            if let store { store.notice = Notice(text: ReplyCopy.sent(store.replyLabel(reply)), isError: false) }
+            warnings.clearReplyWarning(id: id)
+            if let store = activeStore() { store.notice = Notice(text: ReplyCopy.sent(store.replyLabel(reply)), isError: false) }
             return outcome
-        case .refused(let message), .failed(let message):
-            waiting.append((reply, session, message))
+        case .refused(let reason), .failed(let reason):
+            message = reason
         case .needsPhone:
-            waiting.append((reply, session, ReplyCopy.notReached))
+            message = ReplyCopy.notReached
         }
-        if let store { showWaiting(in: store) }
-        if store == nil || !isActive() { await warn() }
+        if activeStore() == nil || !isActive() {
+            await warnings.scheduleReplyWarning(id: id, after: nil)
+        }
+        let target = switch reply {
+        case .prompt(_, let sessionID, _): Optional(sessionID)
+        case .answer: session
+        }
+        waiting.append(UnsentReply(
+            title: ReplyCopy.title(ReplyCopy.theAgent), message: message, draft: ReplyText.clean(reply.text),
+            target: target.map { TabID(hostID: reply.host, sessionID: $0) },
+            onShow: { [warnings] in warnings.clearReplyWarning(id: id) }
+        ))
+        if let store = activeStore() { showWaiting(in: store) }
         return outcome
     }
 
     func showWaiting(in store: AppStore) {
-        for (reply, session, message) in waiting {
-            let id = switch reply {
-            case .prompt(_, let sessionID, _): sessionID
-            case .answer(_, let requestID, _): session ?? requestID
-            }
-            let row = store.machine(for: reply.host)?.sessions.first { $0.id == id }
-            let name = row.map(SessionActions.label) ?? id
-            let machine = store.machineName(for: reply.host)
-            let target = machine.isEmpty ? name : "\(name) · \(machine)"
-            store.unsentReplies.append(UnsentReply(
-                title: ReplyCopy.title(target), message: message, draft: ReplyText.clean(reply.text)
-            ))
-        }
+        guard !waiting.isEmpty else { return }
+        store.unsentReplies.append(contentsOf: waiting)
         waiting.removeAll()
     }
 }
