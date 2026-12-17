@@ -152,3 +152,77 @@ func TestAStopRightAfterAnAnswerReachesTheAgentsOwnRun(t *testing.T) {
 		r.close()
 	}
 }
+
+// Two questions on runs made up for them, the later one just answered: the
+// store shows the one still open, the binding may not yet, and a stop for
+// it goes out all the same.
+func TestAStopBetweenTwoQuestionsReachesTheAgent(t *testing.T) {
+	dir := t.TempDir()
+	l := &live{ok: true}
+	opt := Options{Describe: describe("codex", false), Waiting: l.waiting, Sessions: func(context.Context) ([]string, error) { return []string{"s1"}, nil }}
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true})
+	q1 := engine.WaitingRequest{ID: "q1", Item: question("q1", "unknown1")}
+	q2 := engine.WaitingRequest{ID: "q2", Item: question("q2", "unknown2")}
+	q2.Item.At = t0.Add(time.Minute)
+	pub := engine.Published{Session: "s1", Adapter: "codex", Conversation: "c", Named: true, Mapped: true, History: engine.HistoryComplete}
+	for i := 0; i < 1; i++ {
+		r := newRig(t, dir, opt)
+		r.session("s1", "codex", "/p", 10)
+		l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{q1}})
+		r.term.Published(pub)
+		r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "codex", Cwd: "/p", Status: "running", Managed: true})
+		r.flush()
+		l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{q1, q2}})
+		r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "codex", Cwd: "/p", Status: "running", Managed: true})
+		r.flush()
+		if _, err := r.st.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		before := read(t, r.st)
+		if len(openIn(before)) != 2 {
+			t.Fatal("setup missing question")
+		}
+		for _, q := range before.requests {
+			c := before.convs[q.ConversationID]
+			if q.RunID != c.ActiveRunID {
+				continue
+			}
+			got, w, err := r.st.Admit(t.Context(), "phone", "ans", store.Answer{ConversationID: c.ID, Generation: c.Generation, RunID: q.RunID, RequestID: q.ID, RequestRev: q.Rev, ChoiceID: q.Choices[0].ID, Text: "ok"}, store.Admission{})
+			if err != nil || w.EffectID == "" {
+				t.Fatalf("admit %s %s %v", got.State, got.Reason, err)
+			}
+			res, err := r.st.Claim(t.Context(), store.ClaimRequest{EffectID: w.EffectID, Correlation: "ans", Mark: store.Mark{Feed: store.TerminalFeed, Identity: c.Generation}})
+			if err != nil || !res.Claimed {
+				t.Fatalf("claim %s %v", res.Reason, err)
+			}
+			l.set(true, engine.Waiting{Session: "s1", Conversation: "c", Named: true, Requests: []engine.WaitingRequest{q1}})
+			if err := r.st.RecordAnswer(t.Context(), w.EffectID, store.AnswerAcknowledged, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st := read(t, r.st)
+		if len(openIn(st)) != 1 || len(st.convs) != 1 {
+			r.close()
+			t.Fatal("setup")
+		}
+		for id, c := range st.convs {
+			b, err := r.term.Bind(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u := st.runs[c.ActiveRunID]
+			if u == nil || u.Phase != "waiting" {
+				r.close()
+				t.Fatalf("pass %d active real turn missing", i)
+			}
+			// As the dispatcher asks: the run and the open questions by the
+			// binding. The question shown is open, so the stop is let through.
+			got, w, err := r.st.Admit(t.Context(), "phone", "stop2", store.Stop{ConversationID: id, Generation: c.Generation, RunID: u.ID, RunRev: u.Rev},
+				store.Admission{RunNative: b.ActiveRun, OpenRequests: b.OpenRequests, LiveStop: true})
+			if err != nil || got.State != "accepted" || w.EffectID == "" {
+				t.Errorf("binding %q with %v open: stop %s/%s, %v", b.ActiveRun, b.OpenRequests, got.State, got.Reason, err)
+			}
+		}
+		r.close()
+	}
+}

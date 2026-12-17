@@ -226,17 +226,20 @@ func TestARunEndingAsItsQuestionMovesShowsTheOneThatWaits(t *testing.T) {
 }
 
 // With two questions on runs made up for them, a stop for the one shown
-// reaches the agent while the binding still names the other; a stop for
-// the agent's own run that is over does not, and neither does one once
-// nothing runs.
-func TestAStopStandsForTheAgentThatWaits(t *testing.T) {
+// reaches the agent while the binding still names the other, because that
+// question is open. Once it is not, whatever runs now came after it and is
+// left alone, like any successor of the agent's own run.
+func TestAStopStandsForTheQuestionStillOpen(t *testing.T) {
 	a, b := MadeUpRun("q1"), MadeUpRun("q2")
 	for _, c := range []struct {
 		named, active string
+		open          []string
 		want          bool
-	}{{a, a, true}, {a, b, true}, {a, "turn-1", true}, {a, "", false}, {"turn-1", "turn-1", true}, {"turn-1", "turn-2", false}, {"turn-1", a, false}, {"turn-1", "", false}} {
-		if got := RunStands(c.named, c.active); got != c.want {
-			t.Errorf("stop for %q while %q runs: %v, want %v", c.named, c.active, got, c.want)
+	}{{a, a, nil, true}, {a, b, []string{"q1", "q2"}, true}, {a, "turn-1", []string{"q1"}, true}, {a, b, []string{"q2"}, false},
+		{a, "turn-2", nil, false}, {a, "", nil, false}, {"turn-1", "turn-1", nil, true}, {"turn-1", "turn-2", []string{"q1"}, false},
+		{"turn-1", a, []string{"q1"}, false}, {"turn-1", "", nil, false}} {
+		if got := RunStands(c.named, c.active, c.open); got != c.want {
+			t.Errorf("stop for %q while %q runs, open %v: %v, want %v", c.named, c.active, c.open, got, c.want)
 		}
 	}
 	s, _ := openTest(t)
@@ -263,7 +266,12 @@ func TestAStopStandsForTheAgentThatWaits(t *testing.T) {
 	if err := s.read.QueryRow(`SELECT r.id, r.native FROM conversation c JOIN run r ON r.id = c.active_run WHERE c.id = 'c1'`).Scan(&run, &native); err != nil || native != a {
 		t.Fatalf("shows %q (%v), want the question still open", native, err)
 	}
-	r, w, err := s.Admit(ctx, "phone", "x1", Stop{ConversationID: "c1", Generation: "g1", RunID: run, RunRev: rev(1)}, Admission{RunNative: b, LiveStop: true})
+	stop := Stop{ConversationID: "c1", Generation: "g1", RunID: run, RunRev: rev(1)}
+	r, w, err := s.Admit(ctx, "phone", "x0", stop, Admission{RunNative: "turn-2", LiveStop: true})
+	if err != nil || r.State != "applied" || r.Reason != reasonRunEnded || w.EffectID != "" {
+		t.Fatalf("a stop went to a run nobody saw: %+v %v", r, err)
+	}
+	r, w, err = s.Admit(ctx, "phone", "x1", stop, Admission{RunNative: b, OpenRequests: []string{"q1", "q2"}, LiveStop: true})
 	if err != nil || r.State != "accepted" || w.EffectID == "" {
 		t.Fatalf("the stop was not let through: %+v %v", r, err)
 	}

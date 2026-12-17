@@ -1,6 +1,9 @@
 package store
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // A request the agent asks before its turn is known, or of a turn that
 // has ended, is kept on a run made up for it alone. Nothing but the
@@ -17,11 +20,12 @@ func IsMadeUpRun(native string) bool { return strings.HasPrefix(native, madeUpRu
 const ownRun = `substr(r.native, 1, 8) <> 'request:'`
 
 // RunStands reports whether a stop for the run a person saw (named) still
-// means what the agent does now (active). A run made up for a question is
-// no turn of the agent's: the stop is for the agent that waits, whichever
-// of its runs is shown by now, as long as there is one.
-func RunStands(named, active string) bool {
-	return named == active || IsMadeUpRun(named) && active != ""
+// means what the agent does now: that run is the active one, or it was
+// made up for a question that is open still, by its native name in open.
+// The agent then waits on it whichever run is named as active. A run that
+// came after it was never seen and is not stopped.
+func RunStands(named, active string, open []string) bool {
+	return named == active || IsMadeUpRun(named) && slices.Contains(open, strings.TrimPrefix(named, madeUpRun))
 }
 
 // showWaitingRun shows a run made up for a question still open where the
