@@ -8,7 +8,8 @@ import { Window, type OpenConversation } from "./views/Window";
 
 // The browser preview runs on the sample port. A query string can hold the
 // clock at a moment (?at=13000), skip the moving parts (?still), start in
-// Focus (?layout=focus), open a job (?open=c06) or show a second helper (?helper).
+// Focus (?layout=focus), open a job (?open=c06), show a second helper (?helper)
+// or type into the open job's draft before the clock moves (?type=text).
 const params = new URLSearchParams(location.search);
 
 function useStore() {
@@ -22,6 +23,9 @@ function useStore() {
     if (!store.started) store.started = true;
     else return params.has("still") ? undefined : store.port.autoplay(100);
     void store.s.start().then(() => {
+      const typed = params.get("type");
+      const open = params.get("open");
+      if (typed && open) store.s.edit(open, typed);
       const at = Number(params.get("at") ?? 0);
       if (at) store.port.step(at);
       if (params.has("helper")) store.port.helperChange();
