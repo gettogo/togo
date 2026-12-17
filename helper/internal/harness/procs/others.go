@@ -64,13 +64,14 @@ func listProcs(ctx context.Context) ([]psProc, error) {
 
 // neighbours are the pids of processes running one of commands that could
 // write this user's agent records: not in the session's tree, not a
-// zombie, and run by this user or root. A process of another user cannot
-// write them; it is no neighbour.
+// zombie, and run by this user. Another user's agent keeps its records
+// elsewhere, root's too: were it counted, one in a container or a service
+// would be a neighbour for good, as its folder can never be read.
 func neighbours(procs []psProc, commands []string, own map[int]bool) []int {
 	me := os.Getuid()
 	var b strings.Builder
 	for _, p := range procs {
-		if own[p.pid] || strings.HasPrefix(p.stat, "Z") || p.uid >= 0 && p.uid != me && p.uid != 0 {
+		if own[p.pid] || strings.HasPrefix(p.stat, "Z") || p.uid >= 0 && p.uid != me {
 			continue
 		}
 		fmt.Fprintf(&b, "%d %s\n", p.pid, p.command)

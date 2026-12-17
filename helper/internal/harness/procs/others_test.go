@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Of the agents ps lists, a neighbour is one of this user or root that is
+// Of the agents ps lists, a neighbour is one of this user that is
 // no zombie and not in the session's tree: another user's agent cannot
 // write this user's records. macOS and procps print the same columns.
 func TestNeighboursSkipOtherUsersAndZombies(t *testing.T) {
@@ -41,8 +41,12 @@ func TestNeighboursSkipOtherUsersAndZombies(t *testing.T) {
 			t.Fatalf("%s: parsed %d lines", name, len(procs))
 		}
 		got := neighbours(procs, []string{"kimi"}, map[int]bool{15: true})
-		if !slices.Equal(got, []int{10, 12}) {
-			t.Errorf("%s: neighbours %v, want 10 and 12", name, got)
+		mine := []int{10}
+		if me == 0 {
+			mine = []int{10, 12}
+		}
+		if !slices.Equal(got, mine) {
+			t.Errorf("%s: neighbours %v, want %v", name, got, mine)
 		}
 		// Without the columns (BusyBox) every one counts but procps's
 		// zombie, whose name ps shows in brackets.
