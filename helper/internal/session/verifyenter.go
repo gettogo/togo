@@ -33,7 +33,7 @@ var (
 	errTypedInPart   = errors.New("the screen shows the typed text only in part, or joined to other text")
 	errTypedBefore   = errors.New("the screen shows the typed text only where it already stood before it was typed")
 	errTypedDrawn    = errors.New("the screen draws something under the typed text, so the line below it is not its end")
-	errTypedTooLate  = errors.New("reading the screen took longer than the whole wait for it")
+	errTypedTooLate  = errors.New("reading the terminal took longer than the whole wait for it")
 	errDialogShown   = errors.New("the screen shows a dialog")
 )
 

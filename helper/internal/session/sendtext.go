@@ -207,8 +207,11 @@ func notEntered(seen string, err error) error {
 // whatever it read: its answer is too old to press on. A read that
 // finishes exactly at the deadline still decides, and so the wait ends
 // at settleMax, by the clock, with what the last read that could speak
-// said. Text that showed and went again gets no Enter either way: a
-// read that shows it presses Enter at once, so it cannot have gone.
+// said. The read of the pane's program that follows counts the same way:
+// an answer past the deadline presses nothing, one exactly at it still
+// decides, and the wait never starts again. Text that showed and went
+// again gets no Enter either way: a read that shows it presses Enter at
+// once, so it cannot have gone.
 func settle(ctx context.Context, p replyPane, to typedInto, check *TypedCheck, clock replyClock) error {
 	start := clock.now()
 	lastWhy := error(errTypedNotShown)
@@ -233,7 +236,15 @@ func settle(ctx context.Context, p replyPane, to typedInto, check *TypedCheck, c
 		}
 		why := check.Verify(cur)
 		if why == nil {
-			return sameProgram(ctx, p, to)
+			if err := sameProgram(ctx, p, to); err != nil {
+				return err
+			}
+			// The program's read takes time too: an answer that came
+			// after the whole wait is as old as a late screen.
+			if clock.now().After(start.Add(settleMax)) {
+				return notEntered(errTypedTooLate.Error(), nil)
+			}
+			return nil
 		}
 		if errors.Is(why, errDialogShown) {
 			return notEntered(why.Error(), nil) // a modal ends the wait now

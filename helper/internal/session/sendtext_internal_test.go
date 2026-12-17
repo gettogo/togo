@@ -346,3 +346,21 @@ func TestAnotherProgramNoEnter(t *testing.T) {
 		t.Fatalf("message %q does not name the other program", msg)
 	}
 }
+
+// The program read that follows the last screen read takes time too: an
+// answer that comes after the whole wait presses nothing; one that comes
+// exactly at its end still decides.
+func TestSettleProgramReadLate(t *testing.T) {
+	f := &fakePane{screens: []string{"> ", "> review"}}
+	f.program = func(int) string { f.now += settleMax; return testProgram }
+	noEnter(t, f, f.reply("claude", "review"))
+
+	f = &fakePane{screens: []string{"> ", "> review"}}
+	f.program = func(int) string { f.now = settleMax; return testProgram }
+	if err := f.reply("claude", "review"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := lastCall(f), "keys Enter at "+settleMax.String(); got != want {
+		t.Fatalf("last call %q, want %q", got, want)
+	}
+}
