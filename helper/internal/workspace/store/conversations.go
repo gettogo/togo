@@ -50,15 +50,18 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
-	var generation string
-	err = tx.row(`SELECT generation FROM conversation WHERE id = ?`, id).Scan(&generation)
+	var generation, title, titleFrom string
+	err = tx.row(`SELECT generation, title, title_source FROM conversation WHERE id = ?`, id).Scan(&generation, &title, &titleFrom)
 	if err == sql.ErrNoRows {
 		if u.ProjectID == "" || u.Agent == "" || u.Generation == "" || u.Availability == "" || (u.Route != "terminal" && u.Route != "direct") {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
 		}
-		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability, session,
-			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
-			u.Title, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
+		if u.Title == "" {
+			u.TitleFrom = ""
+		}
+		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, agent, route, generation, availability, session,
+			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
+			u.Title, u.TitleFrom, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
 			tx.now()); err != nil {
 			return err
 		}
@@ -87,8 +90,10 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
+	title, titleFrom = nextTitle(title, titleFrom, u.Title, u.TitleFrom)
 	n, err := tx.exec(`UPDATE conversation SET
 		title = CASE WHEN ? <> '' THEN ? ELSE title END,
+		title_source = CASE WHEN ? <> '' THEN ? ELSE title_source END,
 		generation = CASE WHEN ? <> '' THEN ? ELSE generation END,
 		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
 		session = CASE WHEN ? <> '' THEN ? ELSE session END,
@@ -98,17 +103,45 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		history_reason = CASE WHEN ? <> '' THEN ? ELSE history_reason END,
 		history = CASE WHEN ? <> '' THEN ? ELSE history END,
 		rev = rev + 1
-		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
+		WHERE id = ? AND (? NOT IN ('', title) OR (? <> '' AND ? <> title_source) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
 			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered)
 			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason))`,
-		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
+		title, title, title, titleFrom, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
 		status, status, offered, offered, u.Generation, u.Generation, cleared, cleared,
 		u.History, u.HistoryReason, u.History, u.History,
-		id, u.Title, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
+		id, title, title, titleFrom, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
 	if n > 0 {
 		tx.touch(kindConversation, id)
 	}
 	return err
+}
+
+// titleRank orders where a title comes from: a name a person gave, the
+// agent's own title, a prompt's subject, the session's default name.
+func titleRank(from string) int {
+	switch from {
+	case TitleGiven:
+		return 3
+	case TitleAgent:
+		return 2
+	case TitlePrompt:
+		return 1
+	}
+	return 0
+}
+
+// nextTitle is the title and its source an update leaves on a stored
+// conversation, "" to keep the stored one. A title of a lower kind never
+// replaces one of a higher; a name and an agent's title follow their
+// source; a prompt's subject, once there, is kept.
+func nextTitle(title, from, next, nextFrom string) (string, string) {
+	switch r, n := titleRank(from), titleRank(nextFrom); {
+	case next == "", n < r:
+		return "", ""
+	case n == r && nextFrom == TitlePrompt && title != "":
+		return "", ""
+	}
+	return next, nextFrom
 }
 
 func (tx *wtx) endGeneration(r Reading, old string) error {

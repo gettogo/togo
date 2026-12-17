@@ -21,6 +21,10 @@ type ConversationUpdate struct {
 	ProjectName                                                         string
 	ProjectID, Title, Agent, Route, Generation, Availability, SessionID string
 	Status                                                              *harness.StatusBlock
+	// TitleFrom says where Title comes from: TitleGiven, TitleAgent,
+	// TitlePrompt, or "" for the session's default name. A title never
+	// replaces one from a higher kind, and a prompt's subject is set once.
+	TitleFrom string
 	// Native is the agent's own name for the conversation. It may come
 	// later than the conversation, which then takes it; if an older
 	// conversation already has it, the two are merged into the older one.
@@ -39,6 +43,13 @@ type ConversationUpdate struct {
 	// on, where any other change of generation ends them.
 	Adopts string
 }
+
+// Where a conversation's title comes from, highest first.
+const (
+	TitleGiven  = "given"  // a name a person gave the session
+	TitleAgent  = "agent"  // the agent's own title for the conversation
+	TitlePrompt = "prompt" // what the conversation's first prompt is about
+)
 
 // Offer is one action as a source declares it.
 type Offer struct {
