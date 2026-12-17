@@ -5,6 +5,8 @@ mod closing;
 mod launch;
 mod menu;
 mod notice;
+#[cfg(target_os = "macos")]
+mod terminate;
 mod windows;
 
 #[cfg(test)]
@@ -25,6 +27,15 @@ pub fn builder<R: Runtime>(launch: launch::Launch) -> Builder<R> {
         .menu(menu::build)
         .on_menu_event(menu::handle)
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                terminate::install(move || {
+                    closing::quit(handle.clone(), |app| {
+                        let _ = app.run_on_main_thread(terminate::finish);
+                    })
+                });
+            }
             windows::open(app.handle())?;
             Ok(())
         });
@@ -39,7 +50,7 @@ pub fn run<R: Runtime>(app: App<R>) {
             code: None, api, ..
         } if !tauri::Manager::webview_windows(app).is_empty() => {
             api.prevent_exit();
-            closing::quit(app.clone());
+            closing::quit(app.clone(), |app| app.exit(0));
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {

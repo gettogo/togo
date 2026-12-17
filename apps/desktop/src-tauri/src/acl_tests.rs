@@ -154,3 +154,18 @@ fn menu_events_have_fixed_names() {
         "window.dispatchEvent(new CustomEvent('togo:find'))"
     );
 }
+
+#[test]
+fn closing_waits_no_longer_than_its_deadline() {
+    use crate::closing::{settle, WAIT};
+    use std::time::{Duration, Instant};
+    let (_app, window) = app();
+    // The mock page never answers, like a page that hangs while saving.
+    let short = Duration::from_millis(300);
+    let took = settle(std::slice::from_ref(&window), Instant::now() + short);
+    assert!(
+        took >= short && took < short + Duration::from_millis(150),
+        "{took:?}"
+    );
+    assert_eq!(WAIT, Duration::from_secs(2));
+}

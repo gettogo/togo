@@ -100,7 +100,9 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         NEW_WINDOW => {
             let _ = windows::open(app);
         }
-        QUIT => closing::quit(app.clone()),
+        QUIT => {
+            closing::quit(app.clone(), |app| app.exit(0));
+        }
         _ => {
             if let (Some(name), Some(window)) =
                 (PAGE_EVENTS.iter().find(|n| **n == id), windows::front(app))

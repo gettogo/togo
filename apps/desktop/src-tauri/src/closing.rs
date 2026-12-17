@@ -46,10 +46,14 @@ pub fn close<R: Runtime>(window: WebviewWindow<R>) {
     });
 }
 
-/// Quits after every window's drafts settle, sharing one deadline.
-pub fn quit<R: Runtime>(app: AppHandle<R>) {
+/// Quits after every window's drafts settle, sharing one deadline, then
+/// calls `finish`. Returns false if a quit is already under way.
+pub fn quit<R: Runtime>(
+    app: AppHandle<R>,
+    finish: impl FnOnce(&AppHandle<R>) + Send + 'static,
+) -> bool {
     if QUITTING.swap(true, Ordering::SeqCst) {
-        return;
+        return false;
     }
     let all: Vec<_> = tauri::Manager::webview_windows(&app)
         .into_values()
@@ -60,8 +64,9 @@ pub fn quit<R: Runtime>(app: AppHandle<R>) {
         if let Some(window) = front {
             windows::remember(&window);
         }
-        app.exit(0);
+        finish(&app);
     });
+    true
 }
 
 /// Returns when no window reports a save in flight or the deadline passes.
