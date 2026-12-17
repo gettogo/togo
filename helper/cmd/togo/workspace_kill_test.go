@@ -556,15 +556,15 @@ func TestQueuedPromptWithdrawnWhenAnotherProcessTakesTheChatAfterRestart(t *test
 	w2.must(wire.MethodSessionRestore, wire.SessionRestoreParams{ID: sid, Resume: true}, &struct{}{})
 	// The withdrawal must come from the same conversation, not a new chat
 	// that left the queue orphaned: the relaunch continued the one
-	// transcript with Pi's own continue flag.
+	// transcript, named with --session.
 	waitPiReceipt(w2, "k6", "withdrawn")
 	paths, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
 	if len(paths) != 1 {
 		t.Fatalf("the resumed Pi should hold exactly one transcript, found %d", len(paths))
 	}
 	argv, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".pi-argv"))
-	if err != nil || !strings.Contains(string(argv), "--continue") {
-		t.Fatalf("the Pi was not relaunched with its continue flag: %v %s", err, argv)
+	if err != nil || !strings.Contains(string(argv), "--session ") || !strings.Contains(string(argv), filepath.Base(paths[0])) {
+		t.Fatalf("the Pi was not relaunched on its transcript %s: %v %s", paths[0], err, argv)
 	}
 	settleKill(t, t0, 30*time.Second)
 	if r := readPiReceipt(t, w2, "k6"); r.Reason == "" {
