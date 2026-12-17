@@ -66,25 +66,28 @@ func (c *codexSession) hold(t *testing.T, turn sessiongen.Turn, stop func(m map[
 	defer c.mu.Unlock()
 	path := c.p.Journal()
 	support.Now(c.l)
-	before, _ := os.ReadFile(path)
-	if err := c.l.Append(turn); err != nil {
-		t.Fatal(err)
-	}
-	after, _ := os.ReadFile(path)
-	tail := after[len(before):]
-	cut := 0
-	for cut < len(tail) {
-		j := bytes.IndexByte(tail[cut:], '\n')
-		var m map[string]any
-		_ = json.Unmarshal(tail[cut:cut+j], &m)
-		cut += j + 1
-		if stop == nil || stop(m) {
-			break
+	var cut int
+	var tail []byte
+	c.s.Unread(func() {
+		before, _ := os.ReadFile(path)
+		if err := c.l.Append(turn); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(path, after[:len(before)+cut], 0o644); err != nil {
-		t.Fatal(err)
-	}
+		after, _ := os.ReadFile(path)
+		tail = after[len(before):]
+		for cut < len(tail) {
+			j := bytes.IndexByte(tail[cut:], '\n')
+			var m map[string]any
+			_ = json.Unmarshal(tail[cut:cut+j], &m)
+			cut += j + 1
+			if stop == nil || stop(m) {
+				break
+			}
+		}
+		if err := os.WriteFile(path, after[:len(before)+cut], 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
 	held := append([]byte(nil), tail[cut:]...)
 	var once sync.Once
 	return func() {
