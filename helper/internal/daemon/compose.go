@@ -396,6 +396,7 @@ func (p *publishingHandler) Handle(ctx context.Context, method string, params js
 	case "session.create", "session.rename":
 		if sess, ok := result.(session.Session); ok {
 			if method == "session.create" {
+				p.c.Watch.Expect(sess.ID, sess.Run) // announced removed even if it dies unseen
 				// Attach the tap now rather than at the next reconcile, so
 				// the agent's first screen is seen.
 				go p.c.Watch.Reconcile(context.WithoutCancel(ctx))

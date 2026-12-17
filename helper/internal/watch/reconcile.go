@@ -50,7 +50,7 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		live[s.ID] = true
 		e := w.entry(s.ID)
 		e.mu.Lock()
-		e.agent, e.run = s.Agent, s.Run
+		e.agent, e.run = s.Agent, max(e.run, s.Run)
 		if e.attached && piped != nil && !piped[s.ID] {
 			e.attached = false
 		}
@@ -88,7 +88,7 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		}
 		delete(w.sessions, id)
 		e.mu.Lock()
-		gone = append(gone, vanished{id, e.attached, e.run})
+		gone = append(gone, vanished{id, e.attached || e.expected, e.run})
 		e.mu.Unlock()
 	}
 	prune := w.pruneRecord != nil && (!w.pruned || len(gone) > 0)

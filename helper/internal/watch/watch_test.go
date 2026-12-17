@@ -38,6 +38,8 @@ type harness struct {
 	gone     int
 	events   []wire.NotifyEvent
 	removed  []string
+	// removedRuns are the starts the removals named.
+	removedRuns []int
 	// sessionsGone lists SessionGone calls.
 	sessionsGone []string
 }
@@ -105,6 +107,7 @@ func (h *harness) Publish(kind string, id *string, payload any) {
 		h.events = append(h.events, payload.(wire.NotifyEvent))
 	case wire.EventSessionRemoved:
 		h.removed = append(h.removed, *id)
+		h.removedRuns = append(h.removedRuns, payload.(wire.SessionRemovedEvent).Run)
 	}
 }
 

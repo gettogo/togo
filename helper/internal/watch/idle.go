@@ -39,6 +39,9 @@ type sessionState struct {
 	// (session.Session.Run), which a removal names.
 	agent string
 	run   int
+	// expected: registered as started (Expect), so its going is announced
+	// even if no tap was ever attached.
+	expected bool
 	// attachedAt is when the tap was attached; output soon after is the
 	// program starting up, not work.
 	attachedAt time.Time
