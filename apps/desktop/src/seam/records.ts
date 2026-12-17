@@ -1,0 +1,186 @@
+// Workspace records as the helper sends them, unchanged. Mirrors the union in
+// protocol/v1/workspace/record.schema.json, optional fields included.
+
+import type { HarnessItem, HarnessStatus, Timestamp } from "./harness";
+import {
+  array, bool, has, harnessItem, harnessStatus, id, nullable, object, oneOf, pattern, position,
+  timestamp, type Check,
+} from "./check";
+
+export type { HarnessItem, HarnessStatus, Timestamp } from "./harness";
+
+export type Conversation = {
+  kind: "conversation", id: string, rev: string, projectId: string, projectName?: string,
+  updatedAt: Timestamp, title: string, agent: string, route: "terminal" | "direct",
+  generation: string, availability: "online" | "offline" | "ended" | "unknown",
+  actions: string[], status?: HarnessStatus, sessionId?: string, activeRunId?: string,
+  latestMessageId?: string, readThroughId?: string, supersededBy?: string,
+  history?: "loading" | "complete" | "partial" | "unavailable", historyReason?: string,
+}
+
+export type Draft = {
+  kind: "draft", id: string, rev: string, conversationId: string, text: string,
+  replyTo?: string, attachmentIds?: string[],
+}
+
+export type RunPhase =
+  | "starting" | "running" | "waiting" | "stopping" | "completed" | "stopped" | "failed" | "unknown"
+
+export type Run = {
+  kind: "run", id: string, rev: string, conversationId: string, generation: string,
+  startedAt: Timestamp, endedAt: Timestamp | null, phase: RunPhase,
+  causeMessageId?: string, reason?: string,
+}
+
+export type RequestState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain"
+export type Choice = { id: string, label: string, acceptsText?: boolean }
+export type Outcome = { decision: "allowed" | "denied" | "answered", choiceId?: string }
+
+export type Request = {
+  kind: "request", id: string, rev: string, conversationId: string, generation: string,
+  runId: string, question: string,
+  action: { kind: string, target: string, command?: string },
+  choices: Choice[], state: RequestState, responseMode: "live" | "message" | "terminal",
+  expiresAt?: string, commandId?: string, outcome?: Outcome,
+}
+
+type MessageBase = {
+  kind: "message", id: string, rev: string, conversationId: string, at: Timestamp,
+  position: string, author: string,
+  state: "queued" | "streaming" | "complete" | "withdrawn" | "interrupted" | "uncertain",
+  requestId?: string, runId?: string, commandId?: string, attachmentIds?: string[],
+}
+// Exactly one of the three representations is present.
+export type Message = MessageBase & (
+  | { body: string, bodyRef?: never, item?: never }
+  | { bodyRef: string, body?: never, item?: never }
+  | { item: HarnessItem, body?: never, bodyRef?: never }
+)
+
+export type Change = {
+  kind: "change", id: string, rev: string, conversationId: string, runId: string,
+  base: string, head: string, path: string, patchRef: string,
+}
+
+export type Assignment = {
+  kind: "assignment", id: string, rev: string, parentRunId: string,
+  childConversationId: string, generation: string, state: string,
+  childRunId?: string, resultMessageId?: string,
+}
+
+export type Receipt = {
+  kind: "receipt", id: string, rev: string,
+  state: "accepted" | "applied" | "refused" | "withdrawn" | "uncertain" | "settled",
+  conversationId?: string, generation?: string, reason?: string, currentRev?: string,
+  runId?: string, requestId?: string, messageId?: string, draftId?: string,
+  originalCommandId?: string, resolutionCommandId?: string,
+  resolution?: "arrived" | "send_again",
+  holdReason?: "request_pending" | "delivery_unknown" | "busy" | "input_unavailable",
+  blockingRequestId?: string, supersededBy?: string,
+}
+
+export type Row = Conversation | Draft | Run | Request | Message | Change | Assignment | Receipt
+export type RowKind = Row["kind"]
+
+const ids = array(id, { unique: true })
+const base = { id, rev: id }
+
+const checks: Record<RowKind, Check> = {
+  conversation: object({
+    kind: oneOf("conversation"), ...base, projectId: id, updatedAt: timestamp,
+    title: (v) => typeof v === "string", agent: id, route: oneOf("terminal", "direct"),
+    generation: id, availability: oneOf("online", "offline", "ended", "unknown"), actions: ids,
+  }, {
+    projectName: pattern(/^[^/\\\u0000-\u001f\u007f]{1,255}$/u),
+    status: harnessStatus, sessionId: id, activeRunId: id, latestMessageId: id,
+    readThroughId: id, supersededBy: id,
+    history: oneOf("loading", "complete", "partial", "unavailable"), historyReason: id,
+  }, (o) =>
+    !(o.route === "direct" && has(o, "sessionId")) &&
+    has(o, "historyReason") === (o.history === "unavailable")),
+
+  draft: object({ kind: oneOf("draft"), ...base, conversationId: id, text: (v) => typeof v === "string" },
+    { replyTo: id, attachmentIds: ids }),
+
+  run: object({
+    kind: oneOf("run"), ...base, conversationId: id, generation: id, startedAt: timestamp,
+    endedAt: nullable(timestamp),
+    phase: oneOf("starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "unknown"),
+  }, { causeMessageId: id, reason: id }),
+
+  request: object({
+    kind: oneOf("request"), ...base, conversationId: id, generation: id, runId: id, question: id,
+    action: object({ kind: id, target: id }, { command: id },
+      (a) => a.kind !== "command" || has(a, "command")),
+    choices: array(object({ id, label: id }, { acceptsText: bool }), { min: 1, unique: true }),
+    state: oneOf("open", "claimed", "answered", "expired", "cancelled", "uncertain"),
+    responseMode: oneOf("live", "message", "terminal"),
+  }, {
+    expiresAt: pattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/),
+    commandId: id,
+    outcome: object({ decision: oneOf("allowed", "denied", "answered") }, { choiceId: id }),
+  }, (o) => !has(o, "outcome") || o.state === "answered"),
+
+  message: object({
+    kind: oneOf("message"), ...base, conversationId: id, at: timestamp, position, author: id,
+    state: oneOf("queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"),
+  }, {
+    body: (v) => typeof v === "string", bodyRef: id, item: harnessItem,
+    requestId: id, runId: id, commandId: id, attachmentIds: ids,
+  }, (o) => {
+    const forms = ["body", "bodyRef", "item"].filter((k) => has(o, k)).length
+    const item = o.item as { kind?: string } | undefined
+    const asks = item?.kind === "approval" || item?.kind === "question"
+    return forms === 1 && (!asks || has(o, "requestId"))
+  }),
+
+  change: object({
+    kind: oneOf("change"), ...base, conversationId: id, runId: id, base: id, head: id, path: id, patchRef: id,
+  }),
+
+  assignment: object({
+    kind: oneOf("assignment"), ...base, parentRunId: id, childConversationId: id, generation: id, state: id,
+  }, { childRunId: id, resultMessageId: id }),
+
+  receipt: object({
+    kind: oneOf("receipt"), ...base,
+    state: oneOf("accepted", "applied", "refused", "withdrawn", "uncertain", "settled"),
+  }, {
+    conversationId: id, generation: id, reason: id, currentRev: id, runId: id, requestId: id,
+    messageId: id, draftId: id, originalCommandId: id, resolutionCommandId: id,
+    resolution: oneOf("arrived", "send_again"),
+    holdReason: oneOf("request_pending", "delivery_unknown", "busy", "input_unavailable"),
+    blockingRequestId: id, supersededBy: id,
+  }, receiptRules),
+}
+
+function receiptRules(o: Record<string, unknown>): boolean {
+  if (has(o, "resolution") !== has(o, "resolutionCommandId")) return false
+  if (has(o, "blockingRequestId") && o.holdReason !== "request_pending") return false
+  if (o.holdReason === "request_pending" && !has(o, "blockingRequestId")) return false
+  if (has(o, "holdReason") && o.state !== "accepted") return false
+  if (o.reason === "conversation_merged" && !has(o, "supersededBy")) return false
+  if ((o.state === "refused" || o.state === "uncertain") && !has(o, "reason")) return false
+  if (o.state === "settled" &&
+    !["closed_as_sent", "closed_otherwise", "closed_unknown", "sent_only"].includes(o.reason as string)) return false
+  if (o.reason === "sent_only" && (o.state !== "settled" || !has(o, "messageId") || has(o, "requestId"))) return false
+  return true
+}
+
+export const ROW_KINDS = Object.keys(checks) as RowKind[]
+
+export function isRow(v: unknown): v is Row {
+  if (typeof v !== "object" || v === null) return false
+  const kind = (v as { kind?: unknown }).kind
+  const check = typeof kind === "string" && has(checks, kind) ? checks[kind as RowKind] : undefined
+  return check !== undefined && check(v)
+}
+
+// What can still be said about a record that failed its check: the key, if
+// both parts survived, so the old value can be replaced by a placeholder.
+export function recoverKey(v: unknown): { kind: string, id: string } | null {
+  if (typeof v !== "object" || v === null) return null
+  const { kind, id: key } = v as { kind?: unknown, id?: unknown }
+  return typeof kind === "string" && kind !== "" && typeof key === "string" && key !== ""
+    ? { kind, id: key } : null
+}
