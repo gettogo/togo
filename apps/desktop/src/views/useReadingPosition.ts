@@ -36,7 +36,11 @@ export function useReadingPosition(
   conversationId: string,
   tail: Tail | null,
   version: unknown,
+  /** When the anchored message is gone, the message that now stands in its place. */
+  refind?: (id: string) => string | null,
 ): ReadingPosition {
+  const refindRef = useRef(refind);
+  refindRef.current = refind;
   const state = useRef({ anchor: null as Anchor | null, following: true, tail: null as Tail | null });
   const [unseen, setUnseen] = useState(false);
   const [following, setFollowing] = useState(true);
@@ -46,7 +50,12 @@ export function useReadingPosition(
     const c = content.current;
     if (!s || !c) return;
     const st = state.current;
-    const target = placement(st.following, st.anchor, st.following ? [] : measure(c), s.clientHeight, s.scrollHeight);
+    const boxes = st.following ? [] : measure(c);
+    if (!st.following && st.anchor && !boxes.some((b) => b.id === st.anchor!.id)) {
+      const next = refindRef.current?.(st.anchor.id);
+      if (next) st.anchor = { id: next, offset: st.anchor.offset };
+    }
+    const target = placement(st.following, st.anchor, boxes, s.clientHeight, s.scrollHeight);
     if (target === null || Math.abs(s.scrollTop - target) < 1) return;
     // The scroll event this causes reads back the same anchor, so no flag is needed.
     s.scrollTop = target;

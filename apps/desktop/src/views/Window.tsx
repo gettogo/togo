@@ -28,6 +28,8 @@ export interface WindowProps {
   readonly onOlder: (conversationId: string) => void;
   readonly onDraft: (conversationId: string, text: string) => void;
   readonly onResolve: (conversationId: string, keep: "mine" | "theirs") => void;
+  /** Finds the message that took the place of one that left the line. */
+  readonly refind?: (id: string) => string | null;
   /** Start in Focus instead of Split; the window remembers the switch after that. */
   readonly initialLayout?: Layout;
 }
@@ -164,6 +166,7 @@ export function Window(p: WindowProps) {
           running={c.running}
           onSelect={select}
           onOlder={() => p.onOlder(c.head.id)}
+          {...(p.refind ? { refind: p.refind } : {})}
           tools={tools}
           banner={<Banner machine={p.machine} />}
           dock={

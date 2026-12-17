@@ -17,13 +17,15 @@ export interface ConversationProps {
   readonly tools: ReactNode;
   readonly banner: ReactNode;
   readonly dock: ReactNode;
+  /** Finds the message that took the place of one that left the line. */
+  readonly refind?: (id: string) => string | null;
 }
 
 export function Conversation(p: ConversationProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const tail = tailOf(p.items);
-  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, p.head.id, tail, p.items);
+  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, p.head.id, tail, p.items, p.refind);
 
   // Ask for an older page when the reader nears the top; the anchor keeps them in place.
   const top = useRef<HTMLDivElement>(null);

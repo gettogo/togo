@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSnapshot } from "./data/react";
-import { draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
+import { anchorFor, draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
 import type { Store } from "./data/store";
 import { toDraft, toGroups, toHead, toItems, toMachine, toQuestion, toRun } from "./views/adapt";
 import type { Layout, Question } from "./views/props";
@@ -41,6 +41,14 @@ export function App({ store }: { store: Store }) {
     return { head, items, questions, running: !!job.activeRun && !job.needsYou, lastRun: run ? toRun(run) : null };
   }, [s, line, job, machine.name]);
 
+  // Every position seen, so a message that leaves the line can still be placed.
+  const seen = useRef(new Map<string, string>());
+  for (const e of line?.entries ?? []) if (e.kind === "message") seen.current.set(e.message.id, e.message.position);
+  const refind = useCallback((id: string) => {
+    const pos = seen.current.get(id);
+    return line && pos ? anchorFor(line, id, pos) : null;
+  }, [line]);
+
   // Bodies held by reference are read when their conversation is open.
   useEffect(() => {
     for (const e of line?.entries ?? []) if (e.kind === "message" && e.text?.state === "loading") store.loadBody(e.message.id);
@@ -67,6 +75,7 @@ export function App({ store }: { store: Store }) {
       onDraft={(id, t) => store.editDraft(id, t)}
       // Keeping mine saves it over the other version; using theirs drops mine.
       onResolve={(id, k) => (k === "mine" ? void store.saveDraft(id) : store.discardDraft(id))}
+      refind={refind}
       initialLayout={(params.get("layout") as Layout | null) ?? "split"}
     />
   );
