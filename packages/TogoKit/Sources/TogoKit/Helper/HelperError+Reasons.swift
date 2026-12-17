@@ -14,6 +14,7 @@ extension HelperError {
     public var refusalReason: String? {
         switch self {
         case .refused(let reason): reason
+        case .replyWithheld: "fallback"
         case .rpc(let object) where object.code == RPCErrorCode.refused: object.reason
         default: nil
         }

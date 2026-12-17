@@ -59,6 +59,11 @@ struct RootView: View {
         }
         // motion: state change — loading, first run and the app swap as whole layers
         .motion(.fade, value: RootStage(loaded: store.services.hostsLoaded, empty: hasNoMachines))
+        .background {
+            if let reply = store.unsentReplies.first {
+                replyAlert(reply).id(reply.id)
+            }
+        }
         .presentSheet("root.form", item: formSheet) { sheet in
             RootSheet(
                 sheet: sheet, store: store, onboarding: onboarding, zoom: zoom, tutorial: tutorial,
@@ -113,6 +118,24 @@ struct RootView: View {
 
     private var hasNoMachines: Bool {
         store.services.hosts.isEmpty && store.controlCenter.machines.isEmpty
+    }
+
+    /// Each reply has its own slot so closing one never dismisses the next.
+    private func replyAlert(_ reply: UnsentReply) -> some View {
+        let presented = Binding(
+            get: { store.unsentReplies.first?.id == reply.id },
+            set: { if !$0 { store.unsentReplies.removeAll { $0.id == reply.id } } }
+        )
+        return Color.clear.coordinated("root.reply", .alert, isPresented: presented, nests: false) { view, shown in
+            view.alert(reply.title, isPresented: shown) {
+                if !reply.draft.isEmpty {
+                    Button(ReplyCopy.copy) { SensitivePasteboard.copy(reply.draft) }
+                }
+                Button(ComposeCopy.dismiss, role: .cancel) {}
+            } message: {
+                Text(reply.message)
+            }
+        }
     }
 
     @ViewBuilder private var controlCenter: some View {

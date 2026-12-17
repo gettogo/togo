@@ -1,5 +1,4 @@
 import Foundation
-import OSLog
 import TogoKit
 import TogoPush
 import TogoTerminal
@@ -73,6 +72,9 @@ enum ReplyText {
 }
 
 enum ReplyCopy {
+    static let title = String(localized: "reply.check", defaultValue: "Check Your Reply")
+    static let copy = String(localized: "reply.copy", defaultValue: "Copy Reply")
+
     static func sent(_ name: String) -> String {
         String(localized: "reply.sent", defaultValue: "Sent to \(name)")
     }
@@ -178,8 +180,6 @@ enum ReplyCopy {
 }
 
 extension AppStore {
-    fileprivate static let replyLog = Logger(subsystem: "app.togo", category: "reply")
-
     /// How a reply names its session: "01 Claude Code", else the request's bib and agent.
     func replyLabel(_ reply: Reply) -> String {
         func row(_ session: String?) -> SessionRow? {
@@ -198,42 +198,45 @@ extension AppStore {
         return ReplyCopy.theAgent
     }
 
-    /// Sends a reply typed in a notification and says how it went. Words that were not typed
-    /// wait for the session's input (`pendingInput`): its chat composer, or its terminal.
-    @discardableResult
-    func deliverReply(_ reply: Reply, session: String? = nil, via sender: ReplySender) async -> ReplyOutcome {
-        let outcome = await sender.send(reply)
-        switch outcome {
-        case .sent:
-            notice = Notice(text: ReplyCopy.sent(replyLabel(reply)), isError: false)
-        case .refused(let text), .failed(let text):
-            notice = Notice(text: text, isError: true)
-            keepDraft(reply, session: session)
-        case .needsPhone:
-            notice = Notice(text: ReplyCopy.notReached, isError: true)
-            keepDraft(reply, session: session)
-        }
-        return outcome
-    }
-
     /// The words waiting for a tab's input, taken once.
     func takePendingInput(_ id: TabID) -> String? {
         pendingInput.removeValue(forKey: id)
     }
+}
 
-    private func keepDraft(_ reply: Reply, session: String?) {
-        guard !ReplyText.clean(reply.text).isEmpty else { return }
-        let target: String? = switch reply {
-        case .prompt(_, let session, _): session
-        case .answer(let host, let requestID, _):
-            session ?? controlCenter.requests.first { $0.id == requestID && $0.hostID == host }?.sessionID
+/// A failed notification reply stays on this device until the person copies or dismisses it.
+/// Putting it into pendingInput would paste it into a live terminal, possibly a second time.
+struct UnsentReply: Identifiable {
+    let id = UUID()
+    var title = ReplyCopy.title
+    let message: String
+    let draft: String
+}
+
+@MainActor final class NotificationReplies {
+    private var waiting: [UnsentReply] = []
+
+    /// A notification can start the app before the first window exists. Send once, then
+    /// deliver only the result to the active window, even when it opens after the call.
+    @discardableResult
+    func deliver(_ reply: Reply, via sender: ReplySender, to activeStore: @MainActor () -> AppStore?) async -> ReplyOutcome {
+        let outcome = await sender.send(reply)
+        let store = activeStore()
+        switch outcome {
+        case .sent:
+            if let store { store.notice = Notice(text: ReplyCopy.sent(store.replyLabel(reply)), isError: false) }
+        case .refused(let message), .failed(let message):
+            waiting.append(UnsentReply(message: message, draft: ReplyText.clean(reply.text)))
+        case .needsPhone:
+            waiting.append(UnsentReply(message: ReplyCopy.notReached, draft: ReplyText.clean(reply.text)))
         }
-        guard let target else {
-            // A request with no session has no input to wait in; the notice says what happened.
-            Self.replyLog.notice("Reply to a request with no session kept no draft")
-            return
-        }
-        let id = TabID(hostID: reply.host, sessionID: target)
-        pendingInput[id] = ReplyText.clean(reply.text)
+        if let store { showWaiting(in: store) }
+        return outcome
+    }
+
+    func showWaiting(in store: AppStore) {
+        guard !waiting.isEmpty else { return }
+        store.unsentReplies.append(contentsOf: waiting)
+        waiting.removeAll()
     }
 }

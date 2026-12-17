@@ -129,6 +129,9 @@
     "The Togo helper on the machine speaks a different protocol version. Update the app or the helper." : {
 
     },
+    "The text may still be in the terminal. Check there before sending again." : {
+
+    },
     "The Togo helper on the machine turned that down." : {
 
     },

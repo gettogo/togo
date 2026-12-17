@@ -1522,6 +1522,28 @@
         }
       }
     },
+    "reply.check" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Your Reply"
+          }
+        }
+      }
+    },
+    "reply.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Reply"
+          }
+        }
+      }
+    },
     "reply.ended" : {
       "extractionState" : "manual",
       "localizations" : {
