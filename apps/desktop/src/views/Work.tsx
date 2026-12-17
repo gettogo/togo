@@ -79,17 +79,17 @@ export function WorkPane({ pages, page, now, onPage, onFile, onClose, plate, pla
           <span className="pager">
             {pages.length > 1 && (
               <>
-                <button className="tool" disabled={at <= 0} onClick={() => onPage(pageId(pages[at - 1]!))} aria-label="Previous step" title="Previous step">
+                <button tabIndex={0} className="tool" disabled={at <= 0} onClick={() => onPage(pageId(pages[at - 1]!))} aria-label="Previous step" title="Previous step">
                   <Icon name="left" />
                 </button>
                 <span aria-label={`Step ${at + 1} of ${pages.length}`}>{at + 1} / {pages.length}</span>
-                <button className="tool" disabled={at >= pages.length - 1} onClick={() => onPage(pageId(pages[at + 1]!))} aria-label="Next step" title="Next step">
+                <button tabIndex={0} className="tool" disabled={at >= pages.length - 1} onClick={() => onPage(pageId(pages[at + 1]!))} aria-label="Next step" title="Next step">
                   <Icon name="right" />
                 </button>
               </>
             )}
             {onClose && (
-              <button className="tool" onClick={onClose} aria-label="Close the work pane" title="Close the work pane">
+              <button tabIndex={0} className="tool" onClick={onClose} aria-label="Close the work pane" title="Close the work pane">
                 <Icon name="x" />
               </button>
             )}
@@ -185,7 +185,7 @@ function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFi
           return (
             <li key={`${f.work}-${f.path}-${i}`}>
               {inStep ? <div className="fr" title={f.path}>{cells}</div> : (
-                <button className="fr" title={f.path} onClick={() => onFile(f.work)} aria-label={`${f.path}, ${f.add} added, ${f.del} removed. Show the step`}>{cells}</button>
+                <button tabIndex={0} className="fr" title={f.path} onClick={() => onFile(f.work)} aria-label={`${f.path}, ${f.add} added, ${f.del} removed. Show the step`}>{cells}</button>
               )}
             </li>
           );

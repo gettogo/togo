@@ -131,7 +131,7 @@ function Settled({ q, run, titleId, onShowStep }: { q: Question; run: Work | nul
     const ok = run.state === "ok";
     const took = lasting(run.startedAt, run.endedAt);
     return (
-      <button className="settled" onClick={() => onShowStep(run.id)} aria-describedby={`${titleId}-q`}>
+      <button tabIndex={0} className="settled" onClick={() => onShowStep(run.id)} aria-describedby={`${titleId}-q`}>
         <Icon name={ok ? "check" : st?.tone === "bad" ? "x" : "step"} className={ok ? "ok" : st?.tone === "bad" ? "no" : undefined} />
         <b id={titleId}>{run.title}</b>
         <span>{st ? st.text : took}</span>

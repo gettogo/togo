@@ -76,7 +76,7 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
         return (
           <p className="say">
             <span className="quiet">This message could not be read. </span>
-            {onRetry && <button className="hist" onClick={() => onRetry(it.id)}>Try again</button>}
+            {onRetry && <button tabIndex={0} className="hist" onClick={() => onRetry(it.id)}>Try again</button>}
           </p>
         );
       }
@@ -143,7 +143,7 @@ function LongText({ text }: { text: string }) {
   return (
     <div className="longtext">
       <pre tabIndex={0}>{all ? text : lines.slice(-TAIL).join("\n")}</pre>
-      <button className="hist" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+      <button tabIndex={0} className="hist" aria-expanded={all} onClick={() => setAll((a) => !a)}>
         {all ? "Show the last lines only" : `Show all ${lines.length} lines`}
       </button>
     </div>

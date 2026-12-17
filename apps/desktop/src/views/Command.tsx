@@ -77,7 +77,7 @@ export function Command({ text, label = "Command", copy = true }: { text: string
         })}
       </pre>
       {copy && (
-        <button className="copy" onClick={onCopy} aria-label="Copy the exact command" title="Copy the exact command">
+        <button tabIndex={0} className="copy" onClick={onCopy} aria-label="Copy the exact command" title="Copy the exact command">
           <Icon name="copy" />
         </button>
       )}

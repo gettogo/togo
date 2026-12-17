@@ -82,7 +82,7 @@ export function Talk(p: TalkProps) {
       <div className="talk-in" ref={scroller} tabIndex={0} aria-label={`Conversation: ${p.head.title}`}>
         <div ref={content}>
           <div ref={top} aria-live="polite">
-            {from > 0 ? <button className="hist" onClick={() => near.current()}>Show earlier messages</button> : <HistoryState head={p.head} onOlder={p.onOlder} />}
+            {from > 0 ? <button tabIndex={0} className="hist" onClick={() => near.current()}>Show earlier messages</button> : <HistoryState head={p.head} onOlder={p.onOlder} />}
           </div>
           <Line
             items={p.items}
@@ -101,7 +101,7 @@ export function Talk(p: TalkProps) {
       </div>
       {p.plate}
       <div className="foot">
-        {unseen && <button className="newer" onClick={jumpToEnd}>New messages</button>}
+        {unseen && <button tabIndex={0} className="newer" onClick={jumpToEnd}>New messages</button>}
         {p.composer}
       </div>
     </section>
@@ -113,7 +113,7 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
   if (head.history === "unavailable") {
     return <p className="hist">Earlier messages are not available{head.historyReason ? `: ${head.historyReason}` : "."}</p>;
   }
-  if (head.hasOlder) return <button className="hist" onClick={onOlder}>Show earlier messages</button>;
+  if (head.hasOlder) return <button tabIndex={0} className="hist" onClick={onOlder}>Show earlier messages</button>;
   // The helper has read all it can; the agent's own record holds the rest.
   if (head.history === "partial") return <p className="hist">Earlier messages are in the terminal.</p>;
   return null;

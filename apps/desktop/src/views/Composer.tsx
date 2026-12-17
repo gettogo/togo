@@ -56,8 +56,8 @@ export function Composer({ agent, draft, conflict, asking, onChange, onResolve, 
           <span className="lbl">Other window</span>
           <p className="ttxt">{conflict.theirs.text || <span className="quiet">Empty</span>}</p>
           <div className="acts">
-            <button type="button" className="btn" onClick={() => onResolve("mine")}>Keep mine</button>
-            <button type="button" className="btn" onClick={() => onResolve("theirs")}>Use the other</button>
+            <button tabIndex={0} type="button" className="btn" onClick={() => onResolve("mine")}>Keep mine</button>
+            <button tabIndex={0} type="button" className="btn" onClick={() => onResolve("theirs")}>Use the other</button>
           </div>
           <span className="lbl">Mine</span>
         </div>
@@ -103,8 +103,8 @@ function Third({ text, onShowSaved }: { text: string; onShowSaved: () => void })
     <div className="clash third" role="alert">
       <p>Two other versions of this draft are saved. This one is not.</p>
       <div className="acts">
-        <button type="button" className="btn" onClick={copy}>{copied ? "Copied" : "Copy this one"}</button>
-        <button type="button" className="btn" onClick={show}>
+        <button tabIndex={0} type="button" className="btn" onClick={copy}>{copied ? "Copied" : "Copy this one"}</button>
+        <button tabIndex={0} type="button" className="btn" onClick={show}>
           {confirm && !copied ? "Press again to drop this one" : "Show the saved versions"}
         </button>
       </div>

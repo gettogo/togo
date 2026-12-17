@@ -79,7 +79,7 @@ export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
   const live = works.some(isLive);
   return (
     <div className="step">
-      <button className="step-h" aria-expanded={open} aria-current={inPane ? "true" : undefined} onClick={() => setOpen((o) => !o)}>
+      <button tabIndex={0} className="step-h" aria-expanded={open} aria-current={inPane ? "true" : undefined} onClick={() => setOpen((o) => !o)}>
         <Icon name={iconFor(works.find((w) => w.files.length) ?? works[0]!)} />
         <span>{sum.text}{dir ? <> in <span className="mono">{dir}</span></> : null}</span>
         <em className={sum.failed ? "bad" : live ? "live" : undefined}>
@@ -111,14 +111,14 @@ function StepRow({ w, shown, paned, onPick }: { w: Work; shown: string | null; p
   );
   if (paned) {
     return (
-      <button className="step-h" data-step={w.id} aria-pressed={shown === w.id} aria-controls="work" onClick={() => onPick(w.id)}>
+      <button tabIndex={0} className="step-h" data-step={w.id} aria-pressed={shown === w.id} aria-controls="work" onClick={() => onPick(w.id)}>
         {label}
       </button>
     );
   }
   return (
     <>
-      <button className="step-h" data-step={w.id} aria-expanded={inPlace} onClick={() => setInPlace((o) => !o)}>{label}</button>
+      <button tabIndex={0} className="step-h" data-step={w.id} aria-expanded={inPlace} onClick={() => setInPlace((o) => !o)}>{label}</button>
       {inPlace && (
         <div className="inplace">
           {w.input && <Command text={w.input} label="Input" />}
@@ -149,13 +149,13 @@ function FileRows({ files, dir, shown, paned, onPick }: { files: { path: string;
         return (
           <li key={`${f.work}-${f.path}-${i}`}>
             {paned
-              ? <button className="frow" title={f.path} aria-pressed={shown === f.work} aria-controls="work" onClick={() => onPick(f.work)}>{cells}</button>
+              ? <button tabIndex={0} className="frow" title={f.path} aria-pressed={shown === f.work} aria-controls="work" onClick={() => onPick(f.work)}>{cells}</button>
               : <div className="frow" title={f.path}>{cells}</div>}
           </li>
         );
       })}
       {cut && (
-        <li><button className="frow rest" onClick={() => setAll(true)}>{files.length - FILES_SHOWN} more files</button></li>
+        <li><button tabIndex={0} className="frow rest" onClick={() => setAll(true)}>{files.length - FILES_SHOWN} more files</button></li>
       )}
     </ul>
   );

@@ -46,7 +46,7 @@
 
 /* ---------- the question: attached at the pane's foot, edge to edge, one step up ---------- */
 .plate { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; color: var(--ink); background: var(--raise); box-shadow: inset 0 1px 0 var(--hair);
-  max-height: calc(100% - 42px); overflow: hidden auto; scrollbar-width: none; }
+  max-height: calc(100% - 42px); overflow: hidden auto; scrollbar-width: none; transition: background-color 360ms ease; }
 .plate::-webkit-scrollbar { display: none; }
 .talk > .plate { position: relative; flex: none; max-height: 60%; }
 .plate-in { padding: 18px 20px 16px; }
@@ -72,7 +72,7 @@
 .settled b { color: var(--ink); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settled span { margin-left: auto; padding-left: 10px; color: var(--ink-3); font-size: var(--t-small); white-space: nowrap; }
 @media (hover: hover) { button.settled:hover b { text-decoration: underline; text-underline-offset: 3px; } }
-.plate.folded { background: var(--work); }
+.plate.folded { background: var(--work); display: flex; flex-direction: column; justify-content: flex-end; }
 .plate:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .plate .fade { transition: opacity 160ms ease-out; }
 

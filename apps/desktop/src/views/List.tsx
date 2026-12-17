@@ -110,10 +110,10 @@ export function List(p: ListProps) {
   return (
     <nav className="list" aria-label="Jobs">
       <div className="bar" data-tauri-drag-region>
-        <button className="tool" onClick={p.onHide} aria-label="Hide the list" title="Hide the list (⌘\)" aria-keyshortcuts="Meta+Backslash">
+        <button tabIndex={0} className="tool" onClick={p.onHide} aria-label="Hide the list" title="Hide the list (⌘\)" aria-keyshortcuts="Meta+Backslash">
           <Icon name="side" />
         </button>
-        <button className="tool" onClick={() => p.onFinding(!showFind)} aria-pressed={showFind} aria-label="Find a job" title="Find a job (⌘F)" aria-keyshortcuts="Meta+F">
+        <button tabIndex={0} className="tool" onClick={() => p.onFinding(!showFind)} aria-pressed={showFind} aria-label="Find a job" title="Find a job (⌘F)" aria-keyshortcuts="Meta+F">
           <Icon name="search" />
         </button>
       </div>
@@ -146,7 +146,7 @@ export function List(p: ListProps) {
               <Row key={x.row.id} x={x} need={s.id === "need"} open={x.row.id === p.openId} tab={x.row.id === active} now={p.now} onOpen={p.onOpen} onFocus={setCursor} />
             ))}
             {s.id === "recent" && (s.folded > 0 || (unfolded && s.total > RECENT_SHOWN)) && !p.find && (
-              <button className="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
+              <button tabIndex={0} className="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
                 {unfolded ? "Show fewer" : `Show ${s.folded} more`}
               </button>
             )}
@@ -238,12 +238,12 @@ function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: s
   return (
     <>
       {out.above.length > 0 && (
-        <button className="more" onClick={() => go(out.above[out.above.length - 1])}>
+        <button tabIndex={0} className="more" onClick={() => go(out.above[out.above.length - 1])}>
           {plural(out.above.length, "more needs you", "more need you")} above
         </button>
       )}
       {out.below.length > 0 && (
-        <button className="more" onClick={() => go(out.below[0])}>
+        <button tabIndex={0} className="more" onClick={() => go(out.below[0])}>
           {plural(out.below.length, "more needs you", "more need you")} below
         </button>
       )}

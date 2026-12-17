@@ -157,7 +157,7 @@ export function Window(p: WindowProps) {
       <main className="sheet" aria-labelledby={c ? "page-title" : undefined} aria-label={c ? undefined : "Start"}>
         <header className="head" data-tauri-drag-region>
           {layout === "focus" && (
-            <button className="tool" onClick={() => setLayout("split")} aria-label="Show the list" title="Show the list (⌘\)">
+            <button tabIndex={0} className="tool" onClick={() => setLayout("split")} aria-label="Show the list" title="Show the list (⌘\)">
               <Icon name="side" />
             </button>
           )}
