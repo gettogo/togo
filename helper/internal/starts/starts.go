@@ -114,7 +114,11 @@ type idState struct {
 }
 
 // New returns an empty registry.
-func New() *Registry { return &Registry{ids: map[string]*idState{}} }
+func New() *Registry {
+	// Listings count from 1, so a Forget before the first one is still
+	// after a read that carries no mark.
+	return &Registry{ids: map[string]*idState{}, scans: 1}
+}
 
 // Own registers end, called with every start of an id that ends: upTo is
 // the highest start of id that ended, and everything at or below it goes.
