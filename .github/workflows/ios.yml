@@ -54,6 +54,8 @@ jobs:
       # Leave the seven opt-in SSH and Eternal Terminal tests off. They
       # require a local login, a private key and running servers.
       - name: Test TogoKit
+        # A stalled stream test must fail this step with time left for the app.
+        timeout-minutes: 20
         run: |
           make build
           swift test --package-path packages/TogoKit --no-parallel
