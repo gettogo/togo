@@ -211,15 +211,11 @@ func (s *sess) waitingLocked() Waiting {
 		for _, id := range s.needs.relink {
 			linked[id] = true
 		}
-		opening := map[string]bool{}
-		for _, title := range s.needs.opening {
-			opening[title] = true
-		}
 		for _, a := range e.cfg.Approvals.Pending(s.id) {
 			it, ok := s.e.log.Get(s.id, "approval-"+a.RequestID)
 			// An offer of a question still opening has no id yet in the
 			// engine's links, but is the question's all the same.
-			offer := a.Source == wire.SourceAsk && opening[a.Title]
+			offer := a.OfferID != ""
 			if linked[a.RequestID] || offer || (ok && it.Approval != nil && it.Approval.Owner != "") {
 				w.Linked = append(w.Linked, a.RequestID)
 				continue

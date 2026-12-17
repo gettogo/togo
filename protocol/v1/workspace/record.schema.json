@@ -109,12 +109,13 @@
             "kind": {"type": "string", "minLength": 1},
             "target": {"type": "string", "minLength": 1},
             "command": {"type": "string", "minLength": 1},
+            "subjectKind": {"enum": ["command", "file", "url", "text"]},
             "source": {"enum": ["hook", "dialog", "screen", "missing"]},
             "omittedBytes": {"type": "integer", "minimum": 0},
             "redacted": {"type": "boolean"}
           },
           "required": ["kind", "target"],
-          "dependentRequired": {"omittedBytes": ["source"], "redacted": ["source"]},
+          "dependentRequired": {"subjectKind": ["source"], "omittedBytes": ["source"], "redacted": ["source"]},
           "additionalProperties": false,
           "allOf": [
             {
@@ -125,8 +126,10 @@
               "if": {"properties": {"source": true}, "required": ["source"]},
               "then": {
                 "oneOf": [
-                  {"properties": {"kind": {"const": "command"}, "command": {"maxLength": 16384}}},
-                  {"properties": {"kind": {"enum": ["file", "url", "text"]}, "target": {"maxLength": 16384}, "command": false}}
+                  {"properties": {"kind": {"const": "command"}, "command": {"maxLength": 16384}, "subjectKind": false}},
+                  {"properties": {"kind": {"enum": ["file", "url", "text"]}, "target": {"maxLength": 16384}, "command": false, "subjectKind": false}},
+                  {"properties": {"kind": {"const": "question"}, "subjectKind": {"const": "command"}, "command": {"maxLength": 16384}}, "required": ["subjectKind", "command"]},
+                  {"properties": {"kind": {"const": "question"}, "subjectKind": {"enum": ["file", "url", "text"]}, "target": {"maxLength": 16384}, "command": false}, "required": ["subjectKind"]}
                 ]
               }
             }

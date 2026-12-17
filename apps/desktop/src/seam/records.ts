@@ -1,10 +1,10 @@
 // Workspace records as the helper sends them, unchanged. Mirrors the union in
 // protocol/v1/workspace/record.schema.json, optional fields included.
 
-import type { HarnessItem, HarnessStatus, Timestamp } from "./harness";
+import type { HarnessItem, HarnessStatus, Inspection, Timestamp } from "./harness";
 import {
   array, bool, has, harnessItem, harnessStatus, id, int, nullable, object, oneOf, pattern, position,
-  timestamp, type Check,
+  timestamp, inspectionSource, inspectedText, subjectKind, type Check,
 } from "./check";
 
 export type { HarnessItem, HarnessStatus, Timestamp } from "./harness";
@@ -41,7 +41,7 @@ export type Request = {
   runId: string, question: string,
   action: {
     kind: string, target: string, command?: string,
-    source?: "hook" | "dialog" | "screen" | "missing", omittedBytes?: number, redacted?: boolean,
+    subjectKind?: Inspection["kind"], source?: Inspection["source"], omittedBytes?: number, redacted?: boolean,
   },
   choices: Choice[], state: RequestState, responseMode: "live" | "message" | "terminal",
   expiresAt?: string, commandId?: string, outcome?: Outcome,
@@ -91,12 +91,14 @@ const base = { id, rev: id }
 // Without a source this is the original summary shape. With one, exactly
 // one field holds the inspected text, bounded in UTF-8 bytes by the helper.
 const requestAction = object({ kind: id, target: id }, {
-  command: id, source: oneOf("hook", "dialog", "screen", "missing"), omittedBytes: int(0), redacted: bool,
+  command: id, subjectKind, source: inspectionSource, omittedBytes: int(0), redacted: bool,
 }, (a) => {
-  if (a.kind === "command" && !has(a, "command")) return false
+  if (has(a, "subjectKind") && (a.kind !== "question" || !has(a, "source"))) return false
+  const kind = a.subjectKind ?? a.kind
+  if (kind === "command" && !has(a, "command")) return false
   if (!has(a, "source")) return !has(a, "omittedBytes") && !has(a, "redacted")
-  if (a.kind !== "command" && (has(a, "command") || !oneOf("file", "url", "text")(a.kind))) return false
-  return new TextEncoder().encode((a.command ?? a.target) as string).length <= 16384
+  if (!subjectKind(kind) || (kind !== "command" && has(a, "command"))) return false
+  return inspectedText(a.command ?? a.target)
 })
 
 const checks: Record<RowKind, Check> = {

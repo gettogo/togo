@@ -3073,6 +3073,7 @@
     "HarnessItemQuestion": {
       "type": "object",
       "properties": {
+        "inspection": { "$ref": "#/$defs/Inspection" },
         "questions": { "type": "array", "items": { "$ref": "#/$defs/HarnessQuestion" } },
         "answered": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
         "answeredInWords": { "description": "Field IDs whose free text the workspace omitted from answered.", "type": "array", "items": { "type": "string" }, "uniqueItems": true },

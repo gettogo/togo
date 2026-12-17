@@ -8,6 +8,8 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/adapters/hookstyle"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Vibe 3.1 raises two prompts, both read from its journal (real captures,
@@ -242,6 +244,12 @@ func (s *session) callbackOpened(c callbackEntry) []harness.Item {
 	}
 	q := harness.Question{ID: "0", Prompt: approvalPrompt(c)}
 	body := &harness.QuestionBody{}
+	var input struct {
+		Command string `json:"command"`
+	}
+	if c.Detail.Effect.ToolName == "file_system.bash" && json.Unmarshal(c.Detail.Effect.Input, &input) == nil {
+		body.Inspection = inspection.New(wire.SubjectCommand, input.Command, wire.SourceHook)
+	}
 	for _, l := range approvalLabels {
 		if !offered[l.choice] {
 			continue

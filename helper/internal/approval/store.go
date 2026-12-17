@@ -367,7 +367,7 @@ func (s *Store) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval, <
 	} else {
 		a = s.base(ctx, "", wire.SourceAsk)
 	}
-	a.Inspection = p.Inspection
+	a.OfferID, a.Inspection = p.OfferID, p.Inspection
 	a.Title = truncate(p.Title, wire.MaxTitle)
 	a.AllowText = p.AllowText
 	roles := AskRoles(p.Options, p.Approve, p.Deny)

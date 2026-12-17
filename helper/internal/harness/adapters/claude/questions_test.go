@@ -79,6 +79,9 @@ func TestExitPlanModeIsAPlanAndAQuestion(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 	q := items[1]
+	if q.Question.Inspection == nil || q.Question.Inspection.Text != items[0].Assistant.Text {
+		t.Fatal("missing plan inspection")
+	}
 	if q.ID != "toolu_9" || q.Kind != harness.KindQuestion || q.Question.Approve != "manual" || q.Question.Deny != "keep" ||
 		q.Question.Questions[0].Prompt != planPrompt || len(q.Question.Questions[0].Options) != 3 || q.Question.Questions[0].AllowText {
 		t.Fatalf("question %+v", q.Question)

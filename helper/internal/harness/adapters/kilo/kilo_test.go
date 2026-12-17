@@ -20,6 +20,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 const recordedSession = "ses_e4bf011f2ffeibDoj0CVGRD9Pl"
@@ -141,5 +142,28 @@ func TestProvidersCarryNoKey(t *testing.T) {
 				t.Fatalf("%s: %q reached the screen pipeline: %s", name, leak, out)
 			}
 		}
+	}
+}
+
+// Kilo 7 uses the original /event mapper. Exercise its actual feed with
+// a synthetic call and permission in that format.
+func TestKiloShellInspection(t *testing.T) {
+	newMapper, ok := harness.LookupMapper(parse(t).Feeds["events"].Mapper)
+	if !ok {
+		t.Fatal("missing Kilo mapper")
+	}
+	m := newMapper(harness.Env{})
+	send := func(raw string) []harness.Item {
+		items, _ := m.Map(harness.Record{Source: "events", Data: json.RawMessage(raw)})
+		return items
+	}
+	send(`{"type":"tui.session.select","properties":{"sessionID":"s"}}`)
+	send(`{"type":"message.part.updated","properties":{"part":{"sessionID":"s","messageID":"m","id":"p","callID":"c","type":"tool","tool":"bash","state":{"status":"running","input":{"command":" echo hi\n "}}}}}`)
+	items := send(`{"type":"permission.asked","properties":{"id":"per","sessionID":"s","permission":"bash","patterns":[" echo hi\n "],"tool":{"messageID":"m","callID":"c"}}}`)
+	if len(items) == 0 || items[0].Question == nil {
+		t.Fatal("no Kilo permission")
+	}
+	if i := items[0].Question.Inspection; i == nil || i.Source != wire.SourceHook || i.Kind != wire.SubjectCommand || i.Text != " echo hi\n " {
+		t.Fatal("missing the original Kilo command")
 	}
 }

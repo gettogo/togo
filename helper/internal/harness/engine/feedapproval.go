@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"slices"
 	"time"
@@ -51,8 +52,8 @@ const maxAskOptions = 6
 // offerLocked offers an open question as an approval, so the session is
 // needs-you wherever the phone looks: the roster's status and its push
 // come from pending approvals, and the Lock Screen and the Watch answer
-// one. The approval's title is the question's prompt, which links it to
-// the question (ownerLocked): the app draws the question's card, with
+// one. A private reservation links the approval to
+// its question (ownerLocked): the app draws the question's card, with
 // every option, and not a second one. A permission (Approve and Deny set)
 // is offered with those two; one single-choice question with a short list
 // is offered with its options, and a label picked from a notification
@@ -70,6 +71,7 @@ func (s *sess) offerLocked(it harness.Item) {
 	if len(q.Answered) > 0 {
 		// Who answered is settled by what was recorded (phone_answer.go).
 		delete(n.asked, it.ID)
+		delete(n.offers, it.ID)
 		s.answeredLocked(it, req)
 		return
 	}
@@ -79,6 +81,7 @@ func (s *sess) offerLocked(it harness.Item) {
 	}
 	if n.asked == nil {
 		n.asked = map[string]string{}
+		n.offers = map[string]string{}
 	}
 	// Already offered, or already a prompt the watcher found on screen.
 	if offered || n.request[it.ID] != "" {
@@ -86,6 +89,8 @@ func (s *sess) offerLocked(it harness.Item) {
 	}
 	n.asked[it.ID] = ""
 	offer := askOffer(it)
+	offer.token = rand.Text()
+	n.offers[it.ID] = offer.token
 	time.AfterFunc(s.e.scaled(offerGrace), func() { s.e.offerAfterGrace(s, offer, ask) })
 }
 
@@ -99,12 +104,16 @@ func (s *sess) withdrawOfferLocked(id string) {
 		return
 	}
 	delete(s.needs.asked, id)
+	delete(s.needs.offers, id)
 	if req != "" {
 		go s.e.closeAs(req, wire.ResolutionGone)
 	}
 }
 
 type permissionOffer struct {
+	token                  string
+	inspection             *wire.Inspection
+	occurrence             string
 	item, question, prompt string
 	options                []string          // labels offered, none for "open Togo"
 	approve, deny          string            // labels of a permission's approve and deny
@@ -121,7 +130,7 @@ func askOffer(it harness.Item) permissionOffer {
 	if prompt == "" {
 		prompt = qu.Header
 	}
-	o := permissionOffer{item: it.ID, question: qu.ID, prompt: prompt, choices: map[string]string{}}
+	o := permissionOffer{inspection: q.Inspection, occurrence: q.Occurrence, item: it.ID, question: qu.ID, prompt: prompt, choices: map[string]string{}}
 	if q.Answerable != nil && !*q.Answerable || len(q.Questions) != 1 || qu.Multi {
 		return o
 	}
@@ -138,10 +147,10 @@ func askOffer(it harness.Item) permissionOffer {
 	}
 	for _, c := range qu.Options {
 		if c.Label == "" {
-			return permissionOffer{item: o.item, question: o.question, prompt: o.prompt, choices: map[string]string{}}
+			return permissionOffer{item: o.item, question: o.question, prompt: o.prompt, inspection: o.inspection, occurrence: o.occurrence, choices: map[string]string{}}
 		}
 		if _, dup := o.choices[c.Label]; dup {
-			return permissionOffer{item: o.item, question: o.question, prompt: o.prompt, choices: map[string]string{}}
+			return permissionOffer{item: o.item, question: o.question, prompt: o.prompt, inspection: o.inspection, occurrence: o.occurrence, choices: map[string]string{}}
 		}
 		o.choices[c.Label] = c.ID
 		o.options = append(o.options, c.Label)
@@ -173,19 +182,15 @@ func askOffer(it harness.Item) permissionOffer {
 // only be answered by mistake.
 func (e *Engine) offerAfterGrace(s *sess, o permissionOffer, ask asker) {
 	s.mu.Lock()
-	_, still := s.needs.asked[o.item]
-	_, open := s.needs.open[o.item]
-	if !still || !open || s.needs.request[o.item] != "" || s.ctx.Err() != nil || len(o.options) == 0 && s.screenPromptPendingLocked() {
-		if still {
-			delete(s.needs.asked, o.item)
-		}
+	if s.needs.offers[o.item] != o.token {
 		s.mu.Unlock()
 		return
 	}
-	if s.needs.opening == nil {
-		s.needs.opening = map[string]string{}
+	if _, open := s.needs.open[o.item]; !open || s.needs.request[o.item] != "" || s.ctx.Err() != nil || len(o.options) == 0 && s.screenPromptPendingLocked() {
+		s.withdrawOfferLocked(o.item)
+		s.mu.Unlock()
+		return
 	}
-	s.needs.opening[o.item] = offerTitle(o.prompt)
 	s.mu.Unlock()
 	e.offerPermission(s, o, ask)
 }
@@ -239,13 +244,13 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 	ctx := context.Background()
 	id := s.id
 	a, answers := ask.OpenAsk(ctx, wire.AskParams{
-		SessionID: &id, Title: o.prompt, Options: o.options, Approve: o.approve, Deny: o.deny, Plain: o.plain,
+		OfferID: o.token, Inspection: o.inspection, SessionID: &id, Title: o.prompt, Options: o.options, Approve: o.approve, Deny: o.deny, Plain: o.plain,
 	})
 	s.mu.Lock()
-	_, still := s.needs.asked[o.item]
+	_, open := s.needs.open[o.item]
+	still := open && s.needs.offers[o.item] == o.token
 	if still {
 		s.needs.asked[o.item] = a.RequestID
-		delete(s.needs.opening, o.item)
 	}
 	s.mu.Unlock()
 	if still {
@@ -258,14 +263,8 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 		}
 	}
 	if !still {
-		// Answered or withdrawn while the approval was opening, so nobody
-		// answered it through this one. Its open event is not
-		// drawn while the offer is noted as opening (droppedOfferLocked),
-		// and not after the close, which leaves it no longer pending.
+		// The withdrawn reservation can no longer own its late open event.
 		e.closeAs(a.RequestID, wire.ResolutionGone)
-		s.mu.Lock()
-		delete(s.needs.opening, o.item)
-		s.mu.Unlock()
 		return
 	}
 	label, ok := <-answers
@@ -281,6 +280,10 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 	}
 	raw, err := json.Marshal(map[string][]string{o.question: {choice}})
 	if err != nil {
+		return
+	}
+	ctx, valid := s.pinOffer(ctx, o)
+	if !valid {
 		return
 	}
 	act := e.act
@@ -313,6 +316,7 @@ func (s *sess) reofferLocked(owner, reqID string) {
 		return
 	}
 	delete(n.asked, owner)
+	delete(n.offers, owner)
 	if n.request[owner] == reqID {
 		delete(n.request, owner)
 	}
@@ -329,44 +333,21 @@ func (s *sess) reofferLocked(owner, reqID string) {
 	s.publishMappedLocked([]harness.Item{it}, nil)
 }
 
-// offersLocked reports whether approval a is the one offered for question
-// id: an ask titled with its prompt, cut as approval titles are.
-func (s *sess) offersLocked(id string, q harness.QuestionBody, a wire.Approval) bool {
-	if _, offered := s.needs.asked[id]; !offered || a.Source != wire.SourceAsk || len(q.Questions) == 0 {
-		return false
-	}
-	return a.Title == offerTitle(askOffer(harness.Item{ID: id, Question: &q}).prompt)
+func (s *sess) offersLocked(id string, a wire.Approval) bool {
+	return a.OfferID != "" && s.needs.offers[id] == a.OfferID
 }
 
-// offerTitle is the title an offered ask carries for prompt, cut as
-// approval titles are.
-func offerTitle(prompt string) string {
-	r := []rune(prompt)
-	if len(r) > wire.MaxTitle {
-		r = r[:wire.MaxTitle]
-	}
-	return string(r)
-}
-
-// droppedOfferLocked reports whether ask a is the engine's offer of a
-// question that was answered or withdrawn while the offer opened: every
-// offer still opening with its title has lost its question. Such an ask
-// is about to be closed and belongs to no open question.
+// A late open event for a withdrawn ask belongs to no live question.
 func (s *sess) droppedOfferLocked(a wire.Approval) bool {
-	if a.Source != wire.SourceAsk {
+	if a.OfferID == "" {
 		return false
 	}
-	found := false
-	for id, title := range s.needs.opening {
-		if title != a.Title {
-			continue
-		}
-		if _, still := s.needs.asked[id]; still {
+	for _, token := range s.needs.offers {
+		if a.OfferID == token {
 			return false
 		}
-		found = true
 	}
-	return found
+	return true
 }
 
 // choiceLabel is the label of q's option id, or "" when q has none.

@@ -2,6 +2,7 @@ package vibe
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -130,6 +131,9 @@ func TestApprovalCallback(t *testing.T) {
 			}
 			if !reflect.DeepEqual(labels, []string{"Allow once", "Allow for remainder of this session", "Always allow", "Deny"}) {
 				t.Fatalf("options %v", labels)
+			}
+			if q.Inspection == nil || !strings.HasSuffix(q.Questions[0].Prompt, "\n"+q.Inspection.Text) || q.Inspection.Kind != "command" {
+				t.Fatal("lost the command in the approval callback")
 			}
 			if q.Approve != "Allow once" || q.Deny != "Deny" {
 				t.Fatalf("approve %q deny %q", q.Approve, q.Deny)

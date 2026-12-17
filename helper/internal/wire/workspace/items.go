@@ -194,7 +194,7 @@ func (r Request) readable(data []byte) bool {
 }
 
 type actionFields struct {
-	Command, Source, OmittedBytes, Redacted json.RawMessage
+	SubjectKind, Command, Source, OmittedBytes, Redacted json.RawMessage
 }
 
 // An inspection names exactly one piece of text. A missing source is a
@@ -202,6 +202,12 @@ type actionFields struct {
 func (a Action) readable(raw actionFields) bool {
 	if a.Kind == "" || a.Target == "" || a.OmittedBytes < 0 {
 		return false
+	}
+	if raw.SubjectKind != nil {
+		if a.Kind != "question" || a.SubjectKind == "" || raw.Source == nil {
+			return false
+		}
+		a.Kind = a.SubjectKind
 	}
 	if a.Kind == wire.SubjectCommand && a.Command == "" {
 		return false

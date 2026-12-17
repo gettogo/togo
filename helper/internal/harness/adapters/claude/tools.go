@@ -11,6 +11,8 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // planTools change the plan; they show in mission control, not as steps.
@@ -331,7 +333,8 @@ func (t *transcript) planExit(b block, in map[string]any, at time.Time, turn, pa
 		Questions: []harness.Question{{ID: "plan", Header: "Plan", Prompt: planPrompt, Options: []harness.Choice{
 			{ID: "auto", Label: planAuto}, {ID: "manual", Label: planManual}, {ID: "keep", Label: planKeep},
 		}}},
-		Approve: "manual", Deny: "keep",
+		Inspection: inspection.New(wire.SubjectText, str(in, "plan"), wire.SourceHook),
+		Approve:    "manual", Deny: "keep",
 	}}
 	t.questions[b.ID] = &q
 	return append(items, q)

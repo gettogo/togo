@@ -10,6 +10,8 @@ import (
 // never listed. Detail is a bounded preview for older apps. Inspection
 // carries the target before any title or subject formatting.
 type Approval struct {
+	// OfferID links a question to its own in-process ask, even while opening.
+	OfferID   string   `json:"-"`
 	RequestID string   `json:"requestId"`
 	SessionID *string  `json:"sessionId"`
 	Bib       *string  `json:"bib"`

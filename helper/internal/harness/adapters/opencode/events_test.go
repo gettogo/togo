@@ -163,7 +163,8 @@ func TestRecordedSession(t *testing.T) {
 		t.Fatalf("question %+v", q)
 	}
 	perm := items["per_1b3e38b52001cSrKyzwMjuioNI"].Question
-	if perm == nil || perm.Questions[0].Prompt != "Allow external directory: /etc/*" || perm.Answered["0"][0] != "reject" || perm.Decided != harness.DecidedDenied {
+	// The metadata names /etc/hosts, but the request covers /etc/*.
+	if perm == nil || perm.Inspection != nil || perm.Questions[0].Prompt != "Allow external directory: /etc/*" || perm.Answered["0"][0] != "reject" || perm.Decided != harness.DecidedDenied {
 		t.Fatalf("permission %+v", perm)
 	}
 	ops := map[string]int{}

@@ -40,6 +40,7 @@ type AppServer struct {
 	// erred marks turns whose final error is already a notice.
 	erred   map[string]bool
 	tools   map[string]harness.Item
+	targets map[string]permissionTarget
 	started map[string]time.Time
 	status  harness.StatusBlock
 	planned map[string]time.Time // plan item id -> first time, kept on updates
@@ -392,6 +393,7 @@ func (a *AppServer) turnCompleted(params json.RawMessage, at time.Time) ([]harne
 	// They close before the turn's own end, the way a resolved line does:
 	// the run's end then finds no request open on it and lands at once.
 	closed, closeOps := a.dropTurnQuestions(p.Turn.ID)
+	a.clearTargets(p.ThreadID, p.Turn.ID)
 	// A subagent's own state comes from its collab call, not from the end
 	// of one of its turns.
 	items := make([]harness.Item, 0, 2+len(closed))
@@ -440,6 +442,7 @@ func (a *AppServer) itemEvent(params json.RawMessage, at time.Time, final bool) 
 		return nil, nil
 	}
 	id := p.Item.ID
+	a.trackTarget(p, params, final)
 	if p.ThreadID == a.main {
 		a.progress = harness.SourceProgress{Conversation: a.main, Native: p.TurnID, Item: id}
 	}

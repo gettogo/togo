@@ -79,6 +79,13 @@ const subject = object({
   text: (v) => id(v) && points(v as string) <= 1024 && !/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(v as string),
 })
 const choice = object({ id: str(), label: str(200) }, { detail: str() })
+export const inspectionSource = oneOf("hook", "dialog", "screen", "missing")
+export const subjectKind = oneOf("command", "file", "url", "text")
+export const inspectedText: Check = (v) =>
+  typeof v === "string" && v.length > 0 && new TextEncoder().encode(v).length <= 16384
+const inspection = object({ kind: subjectKind, text: inspectedText, source: inspectionSource },
+  { redacted: bool, omittedBytes: int(0) })
+
 const question = object(
   { id: str(), prompt: str(), options: array(choice), multi: bool, allowText: bool },
   { header: str(), required: bool, default: array(str()), when: object({ question: str(), equals: array(str()) }) },
@@ -101,7 +108,7 @@ const bodies: Record<string, Check> = {
   approval: object({ requestId: pattern(/^r_[a-z2-7]{10}$/) },
     { resolved: oneOf("phone", "desk", "expired", "gone"), owner: str() }),
   question: object({ questions: array(question) },
-    { answered: record(array(str())), answerable: bool, requestId: str() }),
+    { answered: record(array(str())), answerable: bool, requestId: str(), inspection }),
   plan: object({ done: int(0), total: int(0) }, { current: str() }),
   agent: object({ agentId: str(), name: str(), state, startedAt: timestamp, endedAt },
     { role: str(), summary: str() }),

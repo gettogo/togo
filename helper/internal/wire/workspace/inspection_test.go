@@ -12,6 +12,8 @@ func TestInspectionSurvivesWorkspaceRecord(t *testing.T) {
 	head := "  echo\t你好\n\u202e\x1b\r\n"
 	text := head + strings.Repeat(" ", wire.MaxInspectionBytes-len(head))
 	for _, a := range []Action{
+		{Kind: "question", SubjectKind: "command", Command: text, Target: "shop", Source: "hook"},
+		{Kind: "question", SubjectKind: "text", Target: text, Source: "hook", OmittedBytes: 20, Redacted: true},
 		{Kind: "command", Command: text, Target: "shop", Source: "hook"},
 		{Kind: "file", Target: text, Source: "hook", OmittedBytes: 5, Redacted: true},
 		{Kind: "url", Target: text, Source: "screen"},
@@ -40,6 +42,11 @@ func TestMalformedInspectionInvalidatesTheRequest(t *testing.T) {
 	const command = `"kind":"command","target":"shop","command":"run",`
 	over := strings.Repeat("é", wire.MaxInspectionBytes/2) + "x"
 	for name, action := range map[string]string{
+		"missing command":           `"kind":"question","subjectKind":"command","target":"shop","source":"hook"`,
+		"unexpected command":        `"kind":"question","subjectKind":"text","target":"shop","source":"hook","command":"run"`,
+		"bad subject":               `"kind":"question","subjectKind":"question","target":"shop","source":"hook"`,
+		"wrong route":               command + `"subjectKind":"command","source":"hook"`,
+		"unknown provenance":        `"kind":"question","subjectKind":"file","target":"shop"`,
 		"null":                      command + `"source":null`,
 		"unknown":                   command + `"source":"guess"`,
 		"missing source":            command + `"redacted":true`,

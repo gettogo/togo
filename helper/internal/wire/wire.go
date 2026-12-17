@@ -443,6 +443,8 @@ type HookData struct {
 // AskParams is the local.ask params. The call blocks until an answer or the
 // timeout.
 type AskParams struct {
+	// OfferID links a question to its own in-process ask, even while opening.
+	OfferID string `json:"-"`
 	// Inspection is present for a blocking permission hook.
 	Inspection *Inspection `json:"inspection,omitempty"`
 	SessionID  *string     `json:"sessionId"`
