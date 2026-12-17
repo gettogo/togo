@@ -103,7 +103,7 @@ func (t *Terminal) settle(s *sessionState) {
 	// Another birth is another process, whatever its start reads. What was
 	// held, begun since the old one was last known, is the new one's.
 	c.gen, c.inc, c.unidentified, c.dirty = g, s.inc, false, true
-	c.newGeneration(time.Now(), func(native string) bool { return held && !all && !before[native] && !c.fenced[native] })
+	c.newGeneration(time.Now(), func(native string) bool { return held && !all && !before[native] && !c.fencedNative(native) })
 	s.dirty = true
 }
 

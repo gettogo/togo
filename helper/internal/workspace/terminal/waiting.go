@@ -300,9 +300,6 @@ func (t *Terminal) stillOnline(s *sessionState) []store.Online {
 // going: the store cancels the requests of a run that ended, so a request
 // that outlives its turn goes on a run of its own.
 func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
-	if c != nil && (c.fenced[q.ID] || c.fenced[q.Item.TurnID]) {
-		return // asked before the session was restored (revive.go)
-	}
 	it := q.Item
 	move := false
 	if e := c.reqs[q.ID]; e != nil && !e.closed {
@@ -322,8 +319,8 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 	case q.Approval != nil:
 		r, ok = approvalRequest(it, *q.Approval, true, nil, c.cwd)
 	}
-	if !ok {
-		return
+	if !ok || c.fence.has(r.updates[0]) || c.fence.hasRun(q.Item.TurnID) {
+		return // a fenced one was asked before the session was restored
 	}
 	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
 	if open := &r.updates[0]; r.route != nil && it.Question != nil &&

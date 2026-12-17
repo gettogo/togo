@@ -49,11 +49,11 @@ type conv struct {
 	// beforeAll: the store could not say what it held; all is the old one's.
 	beforeAll bool
 	// revived: its session was removed and came back (revive.go): it is
-	// held until a look names the new process and fenced is read whole
-	// (fenceRead). fenced are the runs and requests it had before: never
+	// held until a look names the new process and its fence is read whole
+	// (fenceRead). fence holds the runs and requests it had before: never
 	// the new process's, whenever they come again.
 	revived, fenceRead bool
-	fenced             map[string]bool
+	fence              *fence
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 

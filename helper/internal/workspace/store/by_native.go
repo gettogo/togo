@@ -111,3 +111,47 @@ func (s *Store) NativesOf(ctx context.Context, conversation string) ([]string, e
 	}
 	return out, nil
 }
+
+// FencedRequest is a request a conversation recorded: the agent's id for
+// it, the occurrence it was asked under ("" when its transport gives
+// none) and the agent's id of its run.
+type FencedRequest struct{ Native, Occurrence, Run string }
+
+// FenceOf lists every run and request a conversation holds, of any
+// process, with what tells a request apart when its id is used again: a
+// process started later may reuse an id its transport numbers afresh,
+// under another occurrence or on another run.
+func (s *Store) FenceOf(ctx context.Context, conversation string) (runs []string, requests []FencedRequest, err error) {
+	runRows, err := s.read.QueryContext(ctx, `SELECT native FROM run WHERE conversation = ?`, conversation)
+	if err != nil {
+		return nil, nil, unavailable("recorded runs", err)
+	}
+	defer runRows.Close()
+	for runRows.Next() {
+		var n string
+		if err := runRows.Scan(&n); err != nil {
+			return nil, nil, unavailable("recorded runs", err)
+		}
+		runs = append(runs, n)
+	}
+	if err := runRows.Err(); err != nil {
+		return nil, nil, unavailable("recorded runs", err)
+	}
+	rows, err := s.read.QueryContext(ctx, `SELECT q.native, q.occurrence, COALESCE(r.native, '') FROM request q
+		LEFT JOIN run r ON r.id = q.run WHERE q.conversation = ?`, conversation)
+	if err != nil {
+		return nil, nil, unavailable("recorded requests", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f FencedRequest
+		if err := rows.Scan(&f.Native, &f.Occurrence, &f.Run); err != nil {
+			return nil, nil, unavailable("recorded requests", err)
+		}
+		requests = append(requests, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, unavailable("recorded requests", err)
+	}
+	return runs, requests, nil
+}

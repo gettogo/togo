@@ -336,6 +336,11 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	switch {
 	case s.removed && s.restored(info):
 		s = t.revive(ctx, s)
+	case !s.removed && s.known && info.Run > s.run:
+		// A later start replaces the known one by itself, as if its
+		// removal had come first; that removal is then late word.
+		t.remove(s, s.run)
+		s = t.revive(ctx, s)
 	case s.removed || s.older(info):
 		return
 	}

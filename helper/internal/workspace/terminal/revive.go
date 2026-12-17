@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/session"
-	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // A session removed from Togo can come back under its id: its tmux server
@@ -49,9 +48,9 @@ func (s *sessionState) older(info session.Session) bool {
 // chat shows one. Resumed, the same one goes on under a new generation
 // once a look names the new process, so the store ends the old one's turn
 // and requests and withdraws what was queued for it. Every run and
-// request it had before, here or in the store, is fenced for good: the
-// new process's feed reads them again as it reads its past, at any time,
-// and they are never taken for its own. A fresh chat is a conversation of
+// request it had before, here or in the store, is fenced for good (fence.go):
+// the new process's feed reads them again as it reads its past, at any
+// time, and they are never taken for its own. A fresh chat is a conversation of
 // its own, also one the agent has not named yet. Worker only.
 func (t *Terminal) revive(ctx context.Context, old *sessionState) *sessionState {
 	// What the record had online was taken in when it was first seen; the
@@ -63,79 +62,13 @@ func (t *Terminal) revive(ctx context.Context, old *sessionState) *sessionState 
 			continue
 		}
 		s.namedFirst = true
-		if c.fenced == nil {
-			c.fenced = map[string]bool{}
-		}
-		for n := range c.runs {
-			c.fenced[n] = true
-		}
-		for n := range c.reqs {
-			c.fenced[n] = true
-		}
+		c.fence = c.fence.with(c)
 		c.fenceRead = false
 		t.readFence(ctx, c)
 		c.inc, c.revived, c.readBack, c.historyOnly = Incarnation{}, true, false, false
 		c.pid, c.pidMoved, c.shownAt = 0, false, time.Time{}
 	}
 	return s
-}
-
-// readFence adds what the store holds of the conversation to its fence.
-// One that cannot be read is read again at the next step; meanwhile the
-// conversation stays held. Worker only.
-func (t *Terminal) readFence(ctx context.Context, c *conv) {
-	if c.fenceRead || c.fenced == nil {
-		return
-	}
-	rd, ok := t.store().(interface {
-		NativesOf(ctx context.Context, conversation string) ([]string, error)
-	})
-	if !ok {
-		c.fenceRead = true
-		return
-	}
-	natives, err := rd.NativesOf(ctx, c.id)
-	if err != nil {
-		t.soon(t.opt.Retry)
-		return
-	}
-	for _, n := range natives {
-		c.fenced[n] = true
-	}
-	c.fenceRead = true
-}
-
-// fenceRun is a run as the conversation records it: one it had before
-// its session was restored is over, whatever a reread of the past says.
-// It is written ended, as newGeneration writes the old process's, so the
-// entries that point at it find it.
-func (c *conv) fenceRun(u store.RunUpdate, at time.Time) store.RunUpdate {
-	if !c.fenced[u.Native] || !u.EndedAt.IsZero() {
-		return u
-	}
-	u.Phase, u.Reason, u.EndedAt = "stopped", "exited", at
-	if u.EndedAt.IsZero() {
-		u.EndedAt = u.StartedAt
-	}
-	if u.EndedAt.IsZero() {
-		u.EndedAt = time.Now()
-	}
-	return u
-}
-
-// fenceRequest is a request as the conversation records it: one asked
-// before its session was restored, or on a turn of then, is closed; the
-// new process cannot answer it.
-func (c *conv) fenceRequest(r request) request {
-	u := r.updates[0]
-	if !c.fenced[u.Native] && !c.fenced[u.RunNative] || len(r.updates) > 1 {
-		return r
-	}
-	closed := u
-	closed.State = "cancelled"
-	r.updates = []store.RequestUpdate{u, closed}
-	r.route, r.unanswerable = nil, ""
-	return r
 }
 
 // settleRevived names the process of a restored session's conversation
