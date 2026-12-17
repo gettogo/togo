@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -18,14 +19,16 @@ import (
 )
 
 // The test owns the socket so it can count replies across a daemon death.
-// The app server keeps asking the same question on each new subscription
-// and never announces a resolution. A reply is not proof Codex took it.
+// A server request belongs to one connection. Keep it pending without a
+// resolution and resume only the live turn on the next connection. A
+// reply on the old connection is not proof Codex took it.
 type answerCodex struct {
 	cwd     string
 	at      time.Time
 	mu      sync.Mutex
 	replies []codexReply
 	resumes int
+	joined  *websocket.Conn
 }
 
 type codexReply struct {
@@ -43,7 +46,7 @@ func (a *answerCodex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.CloseNow()
 	ctx := r.Context()
-	const thread = "019b0123-0000-7000-8000-001122334455"
+	const thread = answerThread
 	for {
 		var msg codexReply
 		if wsjson.Read(ctx, ws, &msg) != nil {
@@ -81,16 +84,38 @@ func (a *answerCodex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if msg.Method == "thread/resume" {
-			for _, event := range []sessiongen.CodexMsg{sessiongen.CodexStatus(thread, "active"), sessiongen.CodexAsk(73, thread, "turn-1", "ask-1", "direction", "Direction", "Which way?", "East", "West")} {
-				event["jsonrpc"] = "2.0"
-				if wsjson.Write(ctx, ws, event) != nil {
-					return
-				}
+			event := sessiongen.CodexStatus(thread, "active")
+			event["jsonrpc"] = "2.0"
+			if wsjson.Write(ctx, ws, event) != nil {
+				return
 			}
 			a.mu.Lock()
+			a.joined = ws
 			a.resumes++
 			a.mu.Unlock()
 		}
+	}
+}
+
+const answerThread = "019b0123-0000-7000-8000-001122334455"
+
+func (a *answerCodex) ask(t *testing.T, w *wsClient, session string) {
+	t.Helper()
+	lookUntil(w, 15*time.Second, "active Codex turn", func(s seen) bool {
+		c := s.convs[session]
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return c != nil && c.Availability == "online" && c.ActiveRunID != "" && c.LatestMessageID != "" && a.joined != nil
+	})
+	a.mu.Lock()
+	ws := a.joined
+	a.mu.Unlock()
+	event := sessiongen.CodexAsk(73, answerThread, "turn-1", "ask-1", "direction", "Direction", "Which way?", "East", "West")
+	event["jsonrpc"] = "2.0"
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := wsjson.Write(ctx, ws, event); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -169,30 +194,38 @@ esac
 
 func TestKillAnswerCodexAfterReply(t *testing.T) {
 	home, w, a, session := startAnswerCodex(t)
+	a.ask(t, w, session)
 	c, q := awaitAnswer(t, w, session)
 	cmd := answerFor(c, q, "codex-answer")
-	w.send(wire.MethodWorkspaceCommand, cmd)
+	id := w.send(wire.MethodWorkspaceCommand, cmd)
 	for until := time.Now().Add(10 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
 		if n, _ := a.counts(); n > 0 {
 			break
 		}
 	}
+	if n, m := a.counts(); n == 0 {
+		t.Fatalf("missing reply after %d resumes: %s", m, w.reply(id))
+	}
 	a.check(t)
 	_, before := a.counts()
 	w2, _ := killAndRecover(t, home)
-	receipt := readPiReceipt(t, w2, cmd.CommandID)
-	if receipt.RequestID != q.ID || receipt.State != "uncertain" || receipt.Reason != "delivery_unknown" {
-		t.Fatalf("after restart: %s/%s", receipt.State, receipt.Reason)
-	}
 	for until := time.Now().Add(15 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
 		if _, now := a.counts(); now > before {
 			break
 		}
 	}
 	if _, now := a.counts(); now <= before {
-		t.Fatal("restarted daemon did not resume the question")
+		t.Fatal("restarted daemon did not resume the thread")
 	}
 	waitForAnswerSession(w2, c)
+	receipt := readPiReceipt(t, w2, cmd.CommandID)
+	for until := time.Now().Add(10 * time.Second); receipt.State == "uncertain" && receipt.Reason == "delivery_unknown" && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+		receipt = readPiReceipt(t, w2, cmd.CommandID)
+	}
+	if receipt.RequestID != q.ID || receipt.State != "settled" || receipt.Reason != "closed_unknown" {
+		t.Fatalf("after restart: %+v", receipt)
+	}
 	if got := commandPi(w2, cmd); got != receipt {
 		t.Fatalf("replay: %s/%s", got.State, got.Reason)
 	}
