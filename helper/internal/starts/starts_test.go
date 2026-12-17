@@ -202,7 +202,7 @@ func TestABlockedOwnerHoldsOnlyItsID(t *testing.T) {
 	r.Observe("slow", 1)
 	go r.End("slow", 1)
 	done := make(chan struct{})
-	go func() { r.Begin("other", 1); r.End("other", 1); r.Live(); close(done) }()
+	go func() { r.Begin("other", 1); r.End("other", 1); r.Open(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(time.Second):

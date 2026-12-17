@@ -99,8 +99,10 @@ func (h *harness) Publish(kind string, id *string, payload any) {
 	case wire.EventNotify:
 		h.events = append(h.events, payload.(wire.NotifyEvent))
 	case wire.EventSessionRemoved:
+		run := payload.(wire.SessionRemovedEvent).Run
 		h.removed = append(h.removed, *id)
-		h.removedRuns = append(h.removedRuns, payload.(wire.SessionRemovedEvent).Run)
+		h.removedRuns = append(h.removedRuns, run)
+		h.w.starts.Paid(*id, run) // sent, as the hub records it
 	}
 }
 

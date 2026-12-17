@@ -18,16 +18,3 @@ func (w *Watcher) ended(id string, _ int) {
 	delete(w.sessions, id)
 	w.mu.Unlock()
 }
-
-// tapped reports whether the watcher attached a tap to id's session.
-func (w *Watcher) tapped(id string) bool {
-	w.mu.Lock()
-	e := w.sessions[id]
-	w.mu.Unlock()
-	if e == nil {
-		return false
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.attached
-}

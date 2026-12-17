@@ -67,6 +67,9 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 			e.attached, e.attachedAt = true, w.now()
 			e.screenCheck = true
 		}
+		if e.attached {
+			w.starts.Shown(s.ID, s.Run) // tapped: its going concerns the app
+		}
 		if scan <= startScans {
 			w.restoreExit(ctx, s, e, scan)
 		}
@@ -81,22 +84,26 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 	}
 
 	// A start the listing missed ends, unless it was still being started
-	// or was seen after the listing began (starts.Registry.Gone). Its going
-	// is announced once, and only for a start the app may know of: one
-	// this helper tapped, confirmed or published. A start that failed and
-	// never appeared, or one never shown, ends without a word on the wire.
+	// or was seen after the listing began (starts.Registry.Gone). The
+	// removal of an id is announced when one of its starts was shown,
+	// tapped, confirmed or published, and none lives: once it is sent, not
+	// before, a failed listing, restore or kill in between notwithstanding.
+	// A start that failed and never appeared, or one never shown, ends
+	// without a word on the wire.
 	var gone []starts.Start
-	for _, st := range w.starts.Live() {
-		if live[st.ID] {
+	vanished := false
+	for _, id := range w.starts.Open() {
+		if live[id] {
 			continue
 		}
-		tapped := w.tapped(st.ID)
-		if n, ended, shown := w.starts.Gone(st.ID, mark); ended && (shown || tapped) {
-			gone = append(gone, starts.Start{ID: st.ID, Run: n})
+		n, ended, owed := w.starts.Gone(id, mark)
+		vanished = vanished || ended
+		if owed {
+			gone = append(gone, starts.Start{ID: id, Run: n})
 		}
 	}
 	w.mu.Lock()
-	prune := w.pruneRecord != nil && (!w.pruned || len(gone) > 0)
+	prune := w.pruneRecord != nil && (!w.pruned || vanished)
 	w.pruned = true
 	w.mu.Unlock()
 	if prune {
