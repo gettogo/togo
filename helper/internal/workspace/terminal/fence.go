@@ -216,21 +216,27 @@ func (c *conv) fenceRequest(r request) request {
 
 // fenceConv fences what c ran and asked so far, as of start was, here and
 // in the store: its session was started again, and what comes of before
-// is the earlier process's. c is held until a look names the new process.
-// Worker only.
+// is the earlier process's. Worker only.
 func (t *Terminal) fenceConv(ctx context.Context, c *conv, was owner) {
 	c.fence = c.fence.with(c, was)
 	c.fenceRead = false
 	t.readFence(ctx, c)
+	hold(c)
+}
+
+// hold keeps c as a restored chat: nothing of its runs, requests and
+// entries is written until a look names the new process and its fence is
+// read whole (settleRevived).
+func hold(c *conv) {
 	c.inc, c.revived, c.readBack, c.historyOnly = Incarnation{}, true, false, false
 	c.pid, c.pidMoved, c.shownAt = 0, false, time.Time{}
 }
 
-// takeUp is c shown for session s: what the store holds of it from an
-// earlier start of s, after a helper restart or under another name, is
-// fenced as a restore seen here fences it. It is asked once for each
-// start; a store that cannot say is asked again at the next step, and
-// meanwhile nothing is fenced. Worker only.
+// takeUp is c shown for session s: what the store holds of it from lower
+// starts of s, after a helper restart or under another name, is fenced as
+// a restore seen here fences it; what it holds of s's own start stays its
+// own. It is asked once for each start. When the store cannot say, c is
+// held until the read is made again (readFence) and succeeds. Worker only.
 func (t *Terminal) takeUp(ctx context.Context, s *sessionState, c *conv) {
 	if c.taken == (owner{s.id, s.run}) {
 		return
@@ -239,20 +245,23 @@ func (t *Terminal) takeUp(ctx context.Context, s *sessionState, c *conv) {
 	if !ok {
 		return
 	}
+	c.taken = owner{s.id, s.run}
 	f := newFence()
 	n, err := f.readStored(ctx, rd, c.id, s.id, s.run)
 	if err != nil {
+		c.fence, c.fenceRead = c.fence.join(newFence()), false
+		hold(c)
 		t.soon(t.opt.Retry)
 		return
 	}
-	c.taken = owner{s.id, s.run}
 	if n == 0 {
 		return
 	}
-	if !c.revived {
-		t.fenceConv(ctx, c, owner{s.id, s.run - 1})
-	}
 	c.fence = c.fence.join(f)
+	if !c.revived {
+		hold(c)
+		c.fenceRead = true
+	}
 }
 
 // fenceMerged follows the store's merge of c into the conversation into.
@@ -283,6 +292,12 @@ func (t *Terminal) fenceMerged(ctx context.Context, c *conv, into string) {
 // named with the session and start it belongs to.
 func (t *Terminal) reading(c *conv, u store.ConversationUpdate) (store.Reading, func()) {
 	r, commit := c.reading(t.opt.Page, u, t.held(c))
+	// What was taken in before the fence could be read is fenced as it is
+	// written: an earlier start's run is written ended, and the store
+	// cancels what was asked on it.
+	for i := range r.Runs {
+		r.Runs[i] = c.fenceRun(r.Runs[i], time.Time{})
+	}
 	run := 0
 	if s := t.sessions[c.session]; s != nil {
 		run = s.run

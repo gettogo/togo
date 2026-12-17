@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/starts"
 )
@@ -73,4 +74,33 @@ func (t *Terminal) settleRevived(ctx context.Context, s *sessionState) {
 	}
 	t.readFence(ctx, c)
 	t.settle(s)
+}
+
+// batchStart is the session a batch of the engine is about. A batch that
+// names its start (engine.Published.Run) is judged by it, before the hub's
+// first event of the start too: one of an earlier or ended start is
+// dropped (nil), the current one is taken up. Worker only.
+func (t *Terminal) batchStart(ctx context.Context, p engine.Published) *sessionState {
+	s := t.sessionFor(p.Session)
+	if p.Run <= 0 {
+		return s
+	}
+	if p.Run < s.run || t.opt.Starts.Is(p.Session, p.Run) != starts.Current {
+		return nil
+	}
+	return t.takeStart(ctx, s, p.Run)
+}
+
+// takeStart is s for start run, the current one: when s held another, or
+// was removed, that one ended before run, whether word of that came yet
+// or not, and run is taken up afresh. Worker only.
+func (t *Terminal) takeStart(ctx context.Context, s *sessionState, run int) *sessionState {
+	if s.removed || s.known && run != s.run {
+		if !s.removed {
+			t.remove(s, s.run)
+		}
+		s = t.revive(ctx, s, run)
+	}
+	s.run = run
+	return s
 }

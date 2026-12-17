@@ -98,7 +98,7 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	}
 	history, why := s.historyLocked()
 	s.histSaid = history + "\x00" + why
-	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
+	box.o.Published(Published{Session: s.id, Run: s.info.Run, Adapter: s.ad.Adapter.Adapter, Version: s.version,
 		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
 		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
 }

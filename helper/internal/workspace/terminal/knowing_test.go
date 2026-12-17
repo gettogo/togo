@@ -15,7 +15,10 @@ import (
 // publishCodex hands the Terminal one Codex batch for a session's chat
 // and waits until it is written.
 func publishCodex(r *rig, s, native string, gen uint64, items ...harness.Item) {
-	r.term.Published(engine.Published{Session: s, Adapter: "codex", Conversation: native, Named: native != "", Generation: gen,
+	r.mu.Lock()
+	run := r.info[s].Run // the start the engine serves, as started set it
+	r.mu.Unlock()
+	r.term.Published(engine.Published{Session: s, Run: run, Adapter: "codex", Conversation: native, Named: native != "", Generation: gen,
 		Mapped: true, Status: &harness.StatusBlock{Model: "m"}, Items: items})
 	r.flush()
 }

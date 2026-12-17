@@ -220,7 +220,7 @@ func (s *sess) historyChangedLocked() {
 			conv, named = st["harness_session"], false
 		}
 	}
-	box.o.Published(Published{Session: s.id, Adapter: adapter, Version: s.version,
+	box.o.Published(Published{Session: s.id, Run: s.info.Run, Adapter: adapter, Version: s.version,
 		Conversation: conv, Named: named, Generation: s.convGen, Restoring: s.restoring, History: state, HistoryReason: reason})
 }
 

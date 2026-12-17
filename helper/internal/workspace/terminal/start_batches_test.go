@@ -141,7 +141,7 @@ func TestAFenceThatCouldNotBeReadIsReadAgain(t *testing.T) {
 	}
 	for _, u := range read(t, r.st).runs {
 		if u.EndedAt == nil {
-			t.Error("start 1's run is live after a read that failed once")
+			t.Errorf("start 1's run is live after a read that failed once: %+v", u)
 		}
 	}
 }

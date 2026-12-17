@@ -283,8 +283,8 @@ func (t *Terminal) sessionFor(id string) *sessionState {
 }
 
 func (t *Terminal) published(ctx context.Context, host string, p engine.Published, lost int) {
-	s := t.sessionFor(p.Session)
-	if s.removed {
+	s := t.batchStart(ctx, p)
+	if s == nil || s.removed {
 		return
 	}
 	s.agent, s.dirty = p.Adapter, true
@@ -345,15 +345,7 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	if !t.taken(info) {
 		return
 	}
-	if s.removed || s.known && info.Run != s.run {
-		// The current start is another than the one held, which ended
-		// before it, whether word of that came yet or not.
-		if !s.removed {
-			t.remove(s, s.run)
-		}
-		s = t.revive(ctx, s, info.Run)
-	}
-	s.run = info.Run
+	s = t.takeStart(ctx, s, info.Run)
 	s.info, s.known, s.dirty = info, true, true
 	s.ended = info.Status == "ended" || info.Status == "failed"
 	if !s.ended {
