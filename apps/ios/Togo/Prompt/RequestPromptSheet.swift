@@ -76,9 +76,9 @@ struct RequestPromptSheet: View {
 
     private func answer(_ answer: PromptAnswer, to request: PromptRequest) {
         guard store.sheet == sheet, let card, card.id == request.id, card.phase == .open,
+              request.sameDecision(as: PromptFeed.request(card, row: nil, machineName: "")),
               let decision = PromptFeed.decision(answer, for: card) else { return }
-        let store = store
-        Task { await store.answer(card.id, decision) }
+        store.answerFromView(card.id, decision)
     }
 
     private func openSession() {

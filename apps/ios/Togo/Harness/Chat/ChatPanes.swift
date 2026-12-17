@@ -114,11 +114,12 @@ extension AppStore {
         let store = self
         return ChatActions(
             card: { requestID in store.controlCenter.requests.first { $0.id == requestID } },
-            answer: { requestID, decision in Task { await store.answer(requestID, decision) } },
+            answer: { requestID, decision in store.answerFromView(requestID, decision) },
             quote: { text in
                 guard let model = store.harnessTabs.composer(for: id) else { return }
                 model.draft = model.draft.isEmpty ? text : model.draft + "\n" + text
             },
+            hasDraft: { store.harnessTabs.composer(for: id)?.draft.isEmpty == false },
             failure: { requestID in store.answerFailures[requestID] },
             open: { url in store.openChatLink(url, from: id) }
         )

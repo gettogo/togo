@@ -17,6 +17,9 @@ public struct PromptKey: Hashable, Sendable, Identifiable {
     /// The first option: drawn filled.
     public var filled: Bool
     public var kind: Kind
+    /// The host's identity for the question and choices this answer was drawn for.
+    /// Never displayed. A replacement must rebuild the row even when its labels match.
+    public var answerContext: [String?] = []
 
     public init(id: String, label: String, symbol: String? = nil, filled: Bool = false, kind: Kind) {
         self.id = id

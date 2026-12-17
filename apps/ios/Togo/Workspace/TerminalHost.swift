@@ -289,11 +289,21 @@ import UIKit
             case .answer:
                 guard let card = PromptKeys.card(for: id.sessionID, hostID: id.hostID, in: store.controlCenter.requests),
                       let decision = PromptKeys.decision(for: key, card: card) else { return }
-                Task { await store.answer(card.id, decision) }
+                Task {
+                    guard store.layer(for: id) == .terminal,
+                          PromptKeys.card(for: id.sessionID, hostID: id.hostID, in: store.controlCenter.requests) == card else { return }
+                    await store.answer(card.id, decision)
+                }
             case .more:
                 guard store.showRequest(for: id) else { return }
                 handle?.keys?.overlay?.press(.hideKeyboard)
             case .stroke(let stroke):
+                // The prompt's own Enter chooses the highlighted answer. Ordinary
+                // keystrokes into the terminal never go through this callback.
+                if !key.answerContext.isEmpty {
+                    let current = PromptKeys.card(for: id.sessionID, hostID: id.hostID, in: store.controlCenter.requests)
+                    guard store.layer(for: id) == .terminal, PromptKeys.plan(for: current).contains(key) else { return }
+                }
                 handle?.sendKeys([stroke])
             }
         }
@@ -326,7 +336,7 @@ struct TerminalSlot: View {
         var input = TerminalKeysInput()
         input.verticalBar = barVertical
         input.keep = store?.keptKeys.contains(tab) ?? false
-        if let store {
+        if let store, store.layer(for: tab) == .terminal {
             input.promptKeys = PromptKeys.plan(for: PromptKeys.card(for: tab.sessionID, hostID: tab.hostID, in: store.controlCenter.requests))
         }
         return input

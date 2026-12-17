@@ -205,6 +205,9 @@ import Testing
         model.replyDraft = "still editing"
         #expect(!model.acceptsCommandAnswers)
         model.replyDraft = ""
+        model.composerHasDraft = true
+        #expect(!model.acceptsCommandAnswers)
+        model.composerHasDraft = false
         #expect(model.acceptsCommandAnswers)
     }
 

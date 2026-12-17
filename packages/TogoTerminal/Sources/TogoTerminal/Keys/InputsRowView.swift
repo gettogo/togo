@@ -167,10 +167,15 @@ import UIKit
             }
             return button
         case .prompt(let key):
-            let button = Self.face(title: key.label, symbol: key.symbol, filled: key.filled)
+            let button = Self.face(title: key.label, symbol: key.symbol, filled: key.filled,
+                                   answer: !key.answerContext.isEmpty)
             button.accessibilityLabel = key.label
             button.accessibilityIdentifier = "terminal.keys.prompt.\(key.id)"
-            button.addAction(UIAction { [weak self] _ in self?.onPrompt(key) }, for: .touchUpInside)
+            button.addAction(UIAction { [weak self, weak button] _ in
+                guard let button else { return }
+                if let answer = button as? AnswerKeyButton, !answer.ready(at: ProcessInfo.processInfo.systemUptime) { return }
+                self?.onPrompt(key)
+            }, for: .touchUpInside)
             return button
         case .shortcut(let shortcut):
             let button = Self.face(title: shortcut.title, symbol: shortcut.symbol)
@@ -181,8 +186,8 @@ import UIKit
     }
 
     /// A 30-point face in a 44-point row. The hit width expands independently of the face.
-    static func face(title: String, symbol: String?, filled: Bool = false) -> UIButton {
-        let button = KeyBarButton.make(title: title, symbol: symbol, slim: true)
+    static func face(title: String, symbol: String?, filled: Bool = false, answer: Bool = false) -> UIButton {
+        let button = KeyBarButton.make(title: title, symbol: symbol, slim: true, answer: answer)
         if let target = button as? KeyTargetButton {
             target.horizontalHitOutset = spacing / 2
             target.minimumHitWidth = height

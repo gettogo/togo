@@ -48,7 +48,6 @@ struct PromptBar: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .background { keyAnswers }
         .onChange(of: model.stage, initial: true) { _, new in move(to: new) }
         .haptic(.connect, trigger: model.arrivals, change: { old, new in
             new > old && scenePhase == .active
@@ -127,36 +126,6 @@ struct PromptBar: View {
         colorScheme == .dark
             ? .regular.tint(Color.togoGrouped.opacity(0.5))
             : .regular.tint(Color.togoRaised.opacity(0.6))
-    }
-
-    /// y, n and r on a hardware keyboard answer the request on screen, while no field holds
-    /// the keyboard, the bar's window is the active one and the request has been there long
-    /// enough to read. Each names the request drawn, so one mid-rise is not answered.
-    @ViewBuilder private var keyAnswers: some View {
-        if model.acceptsCommandAnswers, scenePhase == .active, let id = (shown ?? model.stage).request?.id {
-            ZStack {
-                Button { model.answer(.yes, to: id) } label: { EmptyView() }
-                    .keyboardShortcut(.return, modifiers: .command)
-                Button { model.answer(.no, to: id) } label: { EmptyView() }
-                    .keyboardShortcut(".", modifiers: .command)
-            }
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .accessibilityHidden(true)
-        }
-        if model.acceptsKeyAnswers, scenePhase == .active, let id = (shown ?? model.stage).request?.id {
-            ZStack {
-                Button { model.answer(.yes, to: id) } label: { EmptyView() }
-                    .keyboardShortcut("y", modifiers: [])
-                Button { model.answer(.no, to: id) } label: { EmptyView() }
-                    .keyboardShortcut("n", modifiers: [])
-                Button { model.beginReply() } label: { EmptyView() }
-                    .keyboardShortcut("r", modifiers: [])
-            }
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .accessibilityHidden(true)
-        }
     }
 
     /// New content rises in from below; old content, already concealed, leaves at once. Under

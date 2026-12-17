@@ -38,6 +38,8 @@ struct UITestLaunch {
     var demoAPI: Bool
     /// The helper update check finds a newer release on every machine, and Update succeeds.
     var helperUpdate: Bool
+    /// In keyboard tests keep the actual option visible after the outcome fades.
+    var answerReceipt: Bool
 
     static let current = UITestLaunch(arguments: ProcessInfo.processInfo.arguments)
 
@@ -61,6 +63,7 @@ struct UITestLaunch {
         noKeyboard = arguments.contains("-ui-no-keyboard")
         demoAPI = arguments.contains("-ui-demo-api")
         helperUpdate = arguments.contains("-ui-helper-update")
+        answerReceipt = arguments.contains("-ui-answer-receipt")
     }
 
     /// A defaults suite emptied on every launch, so one test's guide progress and settings
@@ -179,8 +182,15 @@ struct UITestLaunch {
 
     private func handle(_ call: FakeAppServices.Call) {
         switch call {
-        case .answer(let hostID, let requestID, _):
-            change(hostID) { $0.requests.removeAll { $0.id == requestID } }
+        case .answer(let hostID, let requestID, let decision):
+            change(hostID) { snapshot in
+                if UITestLaunch.current.answerReceipt, case .option(let number) = decision,
+                   let session = snapshot.requests.first(where: { $0.id == requestID })?.sessionID,
+                   let index = snapshot.sessions.firstIndex(where: { $0.id == session }) {
+                    snapshot.sessions[index].name = "Option \(number)"
+                }
+                snapshot.requests.removeAll { $0.id == requestID }
+            }
             replay?.trigger("approval.answer")
         case .kill(let hostID, let sessionID):
             change(hostID) { $0.sessions.removeAll { $0.id == sessionID } }

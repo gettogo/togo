@@ -21,6 +21,7 @@ struct QuestionRow: View {
     let send: ([String: JSONValue]) async -> HarnessActionResult?
 
     @State private var model: ConfirmModel
+    @State private var gate = AnswerGuard()
     /// Questions whose "Other answer" field is open, and the one holding the keyboard.
     @State private var others = RevealedFields<String>()
     @FocusState private var typing: String?
@@ -85,7 +86,7 @@ struct QuestionRow: View {
                     .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: settle == .travel)
                     .settling(shown)
             } else {
-                card.settling(shown)
+                card.guardAnswers(gate, showing: item).settling(shown)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -141,6 +142,7 @@ struct QuestionRow: View {
             if answerable {
                 if showsSend {
                     ApproveButton(ChatCopy.send, busy: model.phase == .sending) { submit(from: Self.sendSource) }
+                        .answerKeys(gate) { submit(from: Self.sendSource) }
                         .disabled(!model.isComplete || locked)
                         .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(Self.sendSource))
                 }
@@ -275,6 +277,7 @@ struct QuestionRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .answerKeys(gate) { choose(option.id, in: q) }
         .hoverEffect(.highlight)
         .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: source)
         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -286,12 +289,14 @@ struct QuestionRow: View {
     }
 
     private func choose(_ option: String, in q: HarnessQuestion) {
+        guard gate.admits(), !locked, model.confirm == Self.confirm(question) else { return }
         // motion: cause → effect — the tapped choice's circle fills in place.
         withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { model.toggle(option, in: q) }
         if answersOnTap, others.isEmpty, model.isSelected(option, in: q) { submit(from: option) }
     }
 
     private func submit(from source: String) {
+        guard gate.admits(), model.confirm == Self.confirm(question) else { return }
         tapped.record(source)
         let shown = model.confirm
         let send = self.send

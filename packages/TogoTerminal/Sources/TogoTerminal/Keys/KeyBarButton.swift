@@ -6,7 +6,7 @@ import UIKit
 
     /// `slim` keys are laid out by the row: the face is drawn inside a target the row's height,
     /// with tighter padding. Others, as on the pad, keep a 44 point minimum.
-    static func make(title: String, symbol: String?, slim: Bool = false) -> UIButton {
+    static func make(title: String, symbol: String?, slim: Bool = false, answer: Bool = false) -> UIButton {
         var configuration = UIButton.Configuration.gray()
         configuration.cornerStyle = .medium
         configuration.contentInsets = slim
@@ -29,7 +29,7 @@ import UIKit
                 return attributes
             }
         }
-        let button = KeyTargetButton(configuration: configuration)
+        let button = answer ? AnswerKeyButton(configuration: configuration) : KeyTargetButton(configuration: configuration)
         button.accessibilityLabel = title
         if !slim {
             button.translatesAutoresizingMaskIntoConstraints = false
@@ -149,7 +149,7 @@ enum KeyRowLayout {
 }
 
 /// A key can take touches outside its drawn face.
-final class KeyTargetButton: UIButton {
+class KeyTargetButton: UIButton {
     var horizontalHitOutset: CGFloat = 0
     var minimumHitWidth: CGFloat = 0
 

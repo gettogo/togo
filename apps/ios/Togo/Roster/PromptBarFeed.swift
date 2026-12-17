@@ -25,6 +25,7 @@ private struct PromptBarFeed: ViewModifier {
         var keyboardElsewhere: Bool
         /// The on-screen keyboard types into the chat's composer.
         var composerTyping: Bool
+        var composerHasDraft: Bool
         /// The focused session shows its terminal: its requests are answered there, not here.
         var terminalLayer: Bool
     }
@@ -49,6 +50,7 @@ private struct PromptBarFeed: ViewModifier {
                 || store.dialogOpen || store.reviewing != nil,
             composerTyping: typesElsewhere && KeyboardWatch.shared.keyboardUp && !KeyboardWatch.shared.terminalTyping
                 && !model.barTextFocused,
+            composerHasDraft: focused.flatMap { store.harnessTabs.composer(for: $0) }?.draft.isEmpty == false,
             terminalLayer: focused.map { store.layer(for: $0) == .terminal } ?? false
         )
     }
@@ -75,6 +77,20 @@ private struct PromptBarFeed: ViewModifier {
                     store.startNewSession()
                 }
             }
+            .modifier(AnswerShortcuts(
+                gate: model.guardForAnswers,
+                command: model.acceptsCommandAnswers && !inputs.keyboardElsewhere,
+                letters: model.acceptsKeyAnswers && !inputs.keyboardElsewhere,
+                hasDraft: inputs.composerHasDraft
+            ) { key in
+                guard let request = model.stage.request, request.id == model.guardForAnswers.requestID, model.guardForAnswers.admits() else { return }
+                switch key {
+                case .return, "y": model.answer(.yes, to: request.id)
+                case ".", "n": model.answer(.no, to: request.id)
+                case "r": model.beginReply()
+                default: break
+                }
+            })
             .onAppear(perform: wire)
     }
 
@@ -88,6 +104,7 @@ private struct PromptBarFeed: ViewModifier {
         if model.compact != inputs.terminalTyping { model.compact = inputs.terminalTyping }
         // Typing y, n or r anywhere else stays typing rather than an answer.
         model.otherTextFocused = inputs.keyboardElsewhere
+        model.composerHasDraft = inputs.composerHasDraft
     }
 
     private func wire() {
@@ -96,8 +113,9 @@ private struct PromptBarFeed: ViewModifier {
             // Words for a prompt that takes none are never typed into it: Enter would pick its
             // highlighted option.
             guard let card = store.controlCenter.requests.first(where: { $0.id == request.id }),
+                  request.sameDecision(as: PromptFeed.request(card, row: nil, machineName: "")),
                   let decision = PromptFeed.decision(answer, for: card) else { return }
-            Task { await store.answer(card.id, decision) }
+            store.answerFromView(card.id, decision)
         }
         model.onStart = { suggestion in
             guard let target = PromptFeed.target(of: suggestion) else {

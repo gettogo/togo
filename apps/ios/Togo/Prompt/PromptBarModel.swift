@@ -76,7 +76,9 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
     private(set) var dismissals = 0
     /// How long a new request waits before its answers work, as system alerts do, so a tap or
     /// key meant for what was there before cannot answer it.
-    static let defaultArmDelay: Duration = .milliseconds(500)
+    static let defaultArmDelay: Duration = .milliseconds(AnswerPress.milliseconds)
+    let guardForAnswers = AnswerGuard()
+    var composerHasDraft = false
     private let armDelay: Duration
     /// The request whose answers work now.
     private var armedID: String?
@@ -102,7 +104,7 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
     init(mode: Mode = .hidden, armDelay: Duration = PromptBarModel.defaultArmDelay) {
         self.armDelay = armDelay
         self.mode = mode
-        armedID = Self.request(in: mode)?.id
+        if let request = Self.request(in: mode) { rearm(request.id) }
     }
 
     var stage: Stage {
@@ -123,17 +125,16 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
         return request.asksYesOrNo && !otherTextFocused && !barTextFocused
     }
 
-    /// ⌘↩ and ⌘. answer the request in the bar even while a field holds the keyboard: with a
-    /// modifier they cannot be typed by accident.
+    /// A draft belongs to the writer even after the keyboard has gone away.
     var acceptsCommandAnswers: Bool {
         guard case let .request(request, _, _) = mode, isArmed(request) else { return false }
-        return request.asksYesOrNo
+        return request.asksYesOrNo && !composerHasDraft && replyDraft.isEmpty && !barTextFocused
     }
 
     /// Whether the request's answers work now: it is the one in the bar, it has been there
     /// long enough to be read, and no answer is on its way.
     func isArmed(_ request: PromptRequest) -> Bool {
-        guard let current = stage.request, current.id == request.id, armedID == request.id else { return false }
+        guard let current = stage.request, current.sameDecision(as: request), armedID == request.id else { return false }
         return current.answerable
     }
 
@@ -212,7 +213,7 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
     }
 
     func sendReply() {
-        guard case let .replying(request) = mode, request.allowsReply, request.answerable else { return }
+        guard case let .replying(request) = mode, request.allowsReply, isArmed(request) else { return }
         let text = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         replyDraft = ""
@@ -266,7 +267,11 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
         }
         let wasShowing = Self.request(in: old)
         let now = Self.request(in: mode)
-        guard let now, now.id != wasShowing?.id else { return }
+        guard let now else { return }
+        if let wasShowing, wasShowing.id == now.id {
+            if !wasShowing.sameDecision(as: now) { rearm(now.id) }
+            return
+        }
         rearm(now.id)
         replyDraft = ""
         if wasShowing == nil {
