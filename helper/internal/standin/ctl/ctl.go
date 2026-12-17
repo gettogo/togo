@@ -68,12 +68,16 @@ func seedPath(home, session, ext string) string {
 	return filepath.Join(dir(home), "seed-"+session+"."+ext)
 }
 
-// Turn is one finished earlier turn in the caller's own words: a prompt, at
-// most one tool step and a reply.
+// Turn is one earlier turn in the caller's own words: a prompt, at most
+// one tool step, a reply and how it ended.
 type Turn struct {
 	Prompt string `json:"prompt"`
 	Reply  string `json:"reply"`
 	Tool   *Tool  `json:"tool,omitempty"`
+	// End is how the turn ended: "" or "finished", "failed" (the agent
+	// reported an error) or "stopped" (the user interrupted it). The
+	// reply is on record in each case.
+	End string `json:"end,omitempty"`
 }
 
 // Tool is the tool step of a Turn. Kind is "read", "shell" or "edit".
@@ -99,7 +103,8 @@ func (s Seed) valid() bool {
 	}
 	for _, t := range s.Story {
 		if t.Prompt == "" || t.Reply == "" ||
-			t.Tool != nil && t.Tool.Kind != "read" && t.Tool.Kind != "shell" && t.Tool.Kind != "edit" {
+			t.Tool != nil && t.Tool.Kind != "read" && t.Tool.Kind != "shell" && t.Tool.Kind != "edit" ||
+			t.End != "" && t.End != "finished" && t.End != "failed" && t.End != "stopped" {
 			return false
 		}
 	}

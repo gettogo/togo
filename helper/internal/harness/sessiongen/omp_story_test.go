@@ -116,3 +116,27 @@ func TestOMPSeedWritesTurnsInOrder(t *testing.T) {
 		t.Errorf("prompts %v", prompts)
 	}
 }
+
+// A seeded turn can end failed or stopped, with its reply on record and
+// the stop reason omp writes for that end.
+func TestOMPSeedEndsTurnsAsPlanned(t *testing.T) {
+	for end, reason := range map[string]string{EndFailed: "error", EndStopped: "aborted", "": "stop"} {
+		p, l, _ := ompStoryHome(t)
+		if err := p.Seed(l, []SeedTurn{{Prompt: "one", Reply: "r1"}, {Prompt: "two", Reply: "r2", End: end}}, 0); err != nil {
+			t.Fatal(err)
+		}
+		var last ompLine
+		for _, ln := range readOMPLines(t, l.Main()) {
+			if ln.Type == "message" && ln.Message.Role == "assistant" {
+				last = ln
+			}
+		}
+		if last.Message.StopReason != reason || len(last.Message.Content) == 0 || last.Message.Content[0].Text != "r2" {
+			t.Errorf("end %q: last reply %+v, want %q with the reply", end, last.Message, reason)
+		}
+	}
+	p, l, _ := ompStoryHome(t)
+	if err := p.Seed(l, []SeedTurn{{Prompt: "x", Reply: "y", End: "lost"}}, 0); err == nil {
+		t.Error("an unknown end was written")
+	}
+}

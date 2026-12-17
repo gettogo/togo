@@ -220,3 +220,41 @@ func TestOpenCode2SeedWritesFinishedTurnsInOrder(t *testing.T) {
 		last = at
 	}
 }
+
+// A seeded turn can end failed or stopped: the chat shows its reply and
+// the run ends in that state, as OpenCode records it.
+func TestOpenCode2SeedEndsTurnsAsPlanned(t *testing.T) {
+	for _, end := range []string{EndFailed, EndStopped} {
+		home, p, l := storyHome(t)
+		if err := p.Seed(l, []SeedTurn{{Prompt: "a", Reply: "b"},
+			{Prompt: "c", Reply: "d", Tool: &StoryTool{Kind: "shell", Command: "make", Output: "ok"}, End: end}}, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		m := opencode.NewEvents2(harness.Env{Cwd: filepath.Join(home, "w")})
+		turns := map[string]string{}
+		var order []string
+		replies := 0
+		for _, r := range readRecords(t, l.Mains) {
+			raw, _ := json.Marshal(r)
+			its, _ := m.Map(harness.Record{Data: raw})
+			for _, it := range its {
+				if it.Kind == harness.KindTurn && it.Turn != nil {
+					if _, seen := turns[it.ID]; !seen {
+						order = append(order, it.ID)
+					}
+					turns[it.ID] = it.Turn.State
+				}
+				if it.Assistant != nil && it.Assistant.Text == "d" && !it.Assistant.Partial {
+					replies++
+				}
+			}
+		}
+		want := map[string]string{EndFailed: harness.StateFailed, EndStopped: harness.StateInterrupted}[end]
+		if len(order) != 2 || turns[order[0]] != harness.StateOK || turns[order[1]] != want {
+			t.Errorf("end %s: turns %v in order %v, want ok then %s", end, turns, order, want)
+		}
+		if replies == 0 {
+			t.Errorf("end %s: the reply of the last turn is not in the chat", end)
+		}
+	}
+}

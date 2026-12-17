@@ -205,7 +205,7 @@ func seedTurns(s ctl.Seed) []sessiongen.SeedTurn {
 	}
 	out := make([]sessiongen.SeedTurn, len(s.Story))
 	for i, t := range s.Story {
-		out[i] = sessiongen.SeedTurn{Prompt: t.Prompt, Reply: t.Reply}
+		out[i] = sessiongen.SeedTurn{Prompt: t.Prompt, Reply: t.Reply, End: t.End}
 		if c := t.Tool; c != nil {
 			out[i].Tool = &sessiongen.StoryTool{Kind: c.Kind, Path: c.Path, Command: c.Command, Old: c.Old, New: c.New, Output: c.Output}
 		}

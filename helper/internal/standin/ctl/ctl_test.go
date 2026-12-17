@@ -77,7 +77,7 @@ func TestSeedStoryReachesTheAgent(t *testing.T) {
 	home := t.TempDir()
 	story := []Turn{
 		{Prompt: "Why is it slow?", Reply: "It formats each row twice.", Tool: &Tool{Kind: "shell", Command: "go test ./...", Output: "ok"}},
-		{Prompt: "Fix it.", Reply: "Done."},
+		{Prompt: "Fix it.", Reply: "Done.", End: "stopped"},
 	}
 	done := make(chan error, 1)
 	go func() { done <- RequestSeedTurns(t.Context(), home, "s_abc", story) }()
@@ -96,7 +96,7 @@ func TestSeedStoryReachesTheAgent(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Error(err)
 	}
-	for _, bad := range [][]Turn{nil, {{Prompt: "a"}}, {{Reply: "b"}}, {{Prompt: "a", Reply: "b", Tool: &Tool{Kind: "dance"}}}} {
+	for _, bad := range [][]Turn{nil, {{Prompt: "a"}}, {{Reply: "b"}}, {{Prompt: "a", Reply: "b", Tool: &Tool{Kind: "dance"}}}, {{Prompt: "a", Reply: "b", End: "lost"}}} {
 		if err := RequestSeedTurns(t.Context(), home, "s_abc", bad); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
