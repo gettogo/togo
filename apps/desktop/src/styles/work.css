@@ -77,3 +77,5 @@
 .plate .fade { transition: opacity 160ms ease-out; }
 
 [data-active="0"] .plate .spin { opacity: .6; }
+.work-h .counts { flex: none; font-size: var(--t-small); white-space: nowrap; }
+.files:first-child { padding-top: 4px; }

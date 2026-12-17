@@ -1,5 +1,6 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AMark, Icon } from "./Icons";
+import { Markdown } from "./Markdown";
 import type { LineItem, MessageState, Question } from "./props";
 import { groupSteps, type Unit } from "./steps";
 import { Steps } from "./StepRows";
@@ -11,6 +12,8 @@ export interface LineProps {
   readonly agent: string;
   /** The step shown in the work pane. */
   readonly shown: string | null;
+  /** The steps whose changed files the work pane lists now. */
+  readonly covered: ReadonlySet<string>;
   /** True when the work pane can show a step beside the conversation. */
   readonly paned: boolean;
   /** The question the work pane holds at its foot; the line leaves it out. */
@@ -24,7 +27,7 @@ export interface LineProps {
 // What a person asked, what the agent said and did, in order. Each stop
 // carries its message ID in data-anchor, which the reading position holds on
 // to. The agent's name and the time stand once at the start of each answer.
-export function Line({ items, questions, agent, shown, paned, onPlate, now, onPick, onRetry }: LineProps) {
+export function Line({ items, questions, agent, shown, covered, paned, onPlate, now, onPick, onRetry }: LineProps) {
   const units = groupSteps(items);
   let speaking = false;
   return (
@@ -33,7 +36,7 @@ export function Line({ items, questions, agent, shown, paned, onPlate, now, onPi
         const id = u.kind === "steps" ? u.id : u.item.id;
         const isPrompt = u.kind === "item" && u.item.kind === "prompt";
         const body = u.kind === "steps"
-          ? <Steps works={u.works} shown={shown} paned={paned} onPick={onPick} />
+          ? <Steps works={u.works} shown={shown} covered={covered} paned={paned} onPick={onPick} />
           : <Stop it={u.item} agent={agent} questions={questions} onPlate={onPlate} onRetry={onRetry} />;
         if (body === null) return null;
         let by: ReactNode = null;
@@ -75,13 +78,13 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
           </p>
         );
       }
-      if (!it.pending && lineCount(it.text) > LONG_LINES) return <LongText text={it.text} />;
+      if (!it.pending && lineCount(it.text) > LONG_LINES && !it.text.includes("```")) return <LongText text={it.text} />;
       return (
         <>
-          <p className={`say${it.state === "withdrawn" ? " gone" : ""}`}>
-            {it.by && it.by !== agent && <b className="who">{it.by}: </b>}
-            {it.pending ? <span className="quiet">Reading this message…</span> : <Inline text={it.text} />}
-          </p>
+          <div className={`say${it.state === "withdrawn" ? " gone" : ""}`}>
+            {it.by && it.by !== agent && <p className="who">{it.by}</p>}
+            {it.pending ? <p className="quiet">Reading this message…</p> : <Markdown text={it.text} />}
+          </div>
           <State state={it.state} />
         </>
       );
@@ -115,13 +118,6 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
     case "unreadable":
       return <p className="unread">This message could not be read. It will show again after a refresh.</p>;
   }
-}
-
-// Text between backticks reads as code; nothing else in the words is changed.
-function Inline({ text }: { text: string }) {
-  const parts = text.split(/(`[^`\n]+`)/);
-  if (parts.length === 1) return <>{text}</>;
-  return <>{parts.map((p, i) => (p.length > 2 && p.startsWith("`") && p.endsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : <Fragment key={i}>{p}</Fragment>))}</>;
 }
 
 function State({ state }: { state: MessageState }) {

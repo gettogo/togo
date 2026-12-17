@@ -12,6 +12,8 @@ export interface TalkProps {
   readonly questions: ReadonlyMap<string, Question>;
   /** The step the work pane shows. */
   readonly shown: string | null;
+  /** The steps whose changed files the work pane lists now. */
+  readonly covered: ReadonlySet<string>;
   readonly paned: boolean;
   /** The question standing at the foot of the work pane, left out of the line. */
   readonly onPlate: string | null;
@@ -58,6 +60,7 @@ export function Talk(p: TalkProps) {
             questions={p.questions}
             agent={p.head.agent}
             shown={p.shown}
+            covered={p.covered}
             paned={p.paned}
             onPlate={p.onPlate}
             now={p.now}

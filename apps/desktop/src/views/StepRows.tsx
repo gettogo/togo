@@ -13,6 +13,8 @@ export interface StepsProps {
   readonly works: readonly Work[];
   /** The step the work pane shows, if it is one of these. */
   readonly shown: string | null;
+  /** Every step whose changed files the work pane lists now; their files stay folded here. */
+  readonly covered: ReadonlySet<string>;
   /** True when the work pane can show a chosen step beside the conversation. */
   readonly paned: boolean;
   readonly onPick: (workId: string) => void;
@@ -49,15 +51,18 @@ export function commonDir(paths: readonly string[]): string {
   return first.slice(0, n).join("/");
 }
 
-export function Steps({ works, shown, paned, onPick }: StepsProps) {
+export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
   const [open, setOpen] = useState(false);
   const holds = shown !== null && works.some((w) => w.id === shown);
   // A step chosen from the work pane shows where it sits.
   useEffect(() => { if (holds && works.length > 1) setOpen(true); }, [holds, works.length]);
 
   const files = works.flatMap((w) => w.files.map((f) => ({ ...f, work: w.id })));
-  const dir = works.length > 1 ? commonDir(files.map((f) => f.path)) : "";
-  const fileRows = files.length > 0 && (
+  // A group of changes names the folder they share; a mixed group would read wrong with it.
+  const dir = works.length > 1 && works.every((w) => w.files.length) ? commonDir(files.map((f) => f.path)) : "";
+  // While the pane lists exactly these files, the row alone stands here, as the chosen one.
+  const inPane = paned && files.length > 0 && works.every((w) => !w.files.length || covered.has(w.id));
+  const fileRows = files.length > 0 && !inPane && (
     <FileRows files={files} dir={dir} shown={shown} paned={paned} onPick={onPick} />
   );
 
@@ -74,7 +79,7 @@ export function Steps({ works, shown, paned, onPick }: StepsProps) {
   const live = works.some(isLive);
   return (
     <div className="step">
-      <button className="step-h" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button className="step-h" aria-expanded={open} aria-current={inPane ? "true" : undefined} onClick={() => setOpen((o) => !o)}>
         <Icon name={iconFor(works.find((w) => w.files.length) ?? works[0]!)} />
         <span>{sum.text}{dir ? <> in <span className="mono">{dir}</span></> : null}</span>
         <em className={sum.failed ? "bad" : live ? "live" : undefined}>

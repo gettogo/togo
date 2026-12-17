@@ -34,11 +34,24 @@ button.hist { color: var(--ink-2); padding: 4px 0; }
 .tag { font-size: var(--t-small); color: var(--ink-3); text-align: right; margin: -16px 0 18px; }
 .by { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: var(--t-step); }
 .by b { font-weight: 600; } .by small { color: var(--ink-3); font-size: var(--t-small); }
-.say { margin: 10px 0 14px; line-height: 1.58; text-wrap: pretty; white-space: pre-wrap; overflow-wrap: anywhere; }
-.say code, .say .cd { font-size: .88em; }
-.say .who { font-weight: 600; }
+.say { margin: 10px 0 14px; line-height: 1.58; text-wrap: pretty; overflow-wrap: anywhere; }
+.say > * + * { margin-top: 10px; }
+.say p { white-space: pre-line; }
+.say code { font-size: .88em; }
+.say .who { font-weight: 600; font-size: var(--t-step); }
+.say strong { font-weight: 600; }
+.say .mh { font-weight: 600; }
+.say .link { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+.say blockquote { margin: 0; padding-left: 12px; box-shadow: inset 2px 0 0 var(--hair); color: var(--ink-2); white-space: pre-line; }
+.say .mlist { padding-left: 1.4em; }
+.say ul.mlist { list-style: disc; } .say ol.mlist { list-style: decimal; }
+.say .mlist li { padding-left: .2em; white-space: pre-line; }
+.say .mlist li + li { margin-top: 3px; }
+.say li::marker { color: var(--ink-3); }
+.mcode { font-size: var(--t-code); line-height: 1.6; color: var(--ink-2); background: var(--fill); border-radius: var(--r3); padding: 8px 12px; white-space: pre; overflow-x: auto; }
+.mcode code { font-size: inherit; }
 .say.gone { color: var(--ink-3); text-decoration: line-through; }
-.say.notice { font-size: var(--t-step); color: var(--ink-2); }
+.say.notice { font-size: var(--t-step); color: var(--ink-2); white-space: pre-line; }
 .say.notice.error { color: var(--del); }
 .unread { font-size: var(--t-step); color: var(--ink-3); margin: 8px 0; }
 .longtext pre { font-size: var(--t-code); line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 4px; }
@@ -89,3 +102,4 @@ button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink);
 .blank h2 { font-size: 1.125rem; font-weight: 600; margin-bottom: 6px; }
 .blank p { color: var(--ink-2); text-wrap: pretty; }
 .blank code { font-size: .92em; }
+button.step-h[aria-current="true"] { background: var(--fill); color: var(--ink); }

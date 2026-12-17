@@ -25,7 +25,7 @@ function snap(rows: Stored[], rest: Partial<Snapshot> = {}): Snapshot {
 }
 const asQ = (s: Snapshot, id = "q1"): Question => toQuestion(question(s, id)!, "Sample machine");
 const lineText = (q: Question) => {
-  render(<Line items={[{ kind: "question", id: "m1", rev: "1", requestId: q.id }]} questions={new Map([[q.id, q]])} agent="Pi" shown={null} paned onPlate={null} now={0} onPick={() => {}} />);
+  render(<Line items={[{ kind: "question", id: "m1", rev: "1", requestId: q.id }]} questions={new Map([[q.id, q]])} agent="Pi" shown={null} covered={new Set()} paned onPlate={null} now={0} onPick={() => {}} />);
   return document.querySelector("[data-request] em")!.textContent;
 };
 const row = (s: Snapshot): JobRow => toGroups(jobs(s))[0]!.rows[0] as JobRow;

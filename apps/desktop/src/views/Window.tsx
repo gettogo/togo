@@ -9,7 +9,7 @@ import { Talk } from "./Talk";
 import { keepReadingPositions } from "./useReadingPosition";
 import { useActive, useAnnouncer, useNow, useRoomy, useTextSize, useWindowKeys } from "./windowHooks";
 import { questionWords } from "./words";
-import { CHANGES, defaultPage, pagesOf, WorkPane } from "./Work";
+import { coveredBy, defaultPage, pageId, pagesOf, WorkPane } from "./Work";
 
 export interface OpenConversation {
   readonly head: ConversationHead;
@@ -71,6 +71,8 @@ export function runOf(c: OpenConversation, q: Question): Work | null {
   return null;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 export function Window(p: WindowProps) {
   const [layout, setLayout] = useState<Layout>(p.initialLayout ?? "split");
   const [find, setFind] = useState("");
@@ -91,7 +93,8 @@ export function Window(p: WindowProps) {
   const runId = c?.lastRun?.id ?? null;
   const pages = useMemo(() => (c ? pagesOf(c.items, runId) : []), [c, runId]);
   const chosen = id ? picked.get(id) : undefined;
-  const page = chosen && pages.some((x) => (x.kind === "work" ? x.work.id : CHANGES) === chosen) ? chosen : c ? defaultPage(c.items, pages, runId) : null;
+  const page = chosen && pages.some((x) => pageId(x) === chosen) ? chosen : c ? defaultPage(c.items, pages, runId) : null;
+  const covered = useMemo(() => coveredBy(pages.find((x) => pageId(x) === page)), [pages, page]);
   const q = c ? plateQuestion(c) : null;
   const run = c && q ? runOf(c, q) : null;
   const paned = roomy && !!c && (!!q || (!!page && !(id && closed.has(id))));
@@ -178,6 +181,7 @@ export function Window(p: WindowProps) {
                 items={c.items}
                 questions={c.questions}
                 shown={paned ? page : null}
+                covered={paned ? covered : NONE}
                 paned={roomy}
                 onPlate={q?.id ?? null}
                 now={now}

@@ -203,7 +203,7 @@ const SCRIPT: Beat[] = [
   } },
   // Work goes on while the window is away; the fresh copy brings it.
   { t: 13_000, run: (s) => s.change({ put: [
-    s.say("c05", "c05-found", "Found it: drain() resets every counter when the queue looks empty, including jobs still in backoff. It should only reset jobs that finished. Want me to change that?"),
+    s.say("c05", "c05-found", "Found it: `drain()` resets every counter when the queue looks empty, including jobs still in backoff. It should only reset jobs that finished. Want me to change that?"),
     { ...s.row("conversation", "c05")!, rev: "2", latestMessageId: "c05-found", updatedAt: s.at(13_000) } as Row,
   ] }) },
   { t: 15_000, run: (s) => {

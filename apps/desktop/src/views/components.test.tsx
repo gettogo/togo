@@ -53,7 +53,7 @@ describe("reading position", () => {
   const head: ConversationHead = { id: "c1", title: "Job", agent: "Pi", projectName: "atlas", projectMark: null, availability: "online", history: "complete", hasOlder: false, loadingOlder: false };
   const msg = (id: string, t = "text"): LineItem => ({ kind: "text", id, rev: "1", text: t, by: "", at: "", state: "complete" });
   const view = (items: LineItem[]) => (
-    <Talk head={head} items={items} questions={new Map()} shown={null} paned onPlate={null} now={0}
+    <Talk head={head} items={items} questions={new Map()} shown={null} covered={new Set()} paned onPlate={null} now={0}
       onPick={() => {}} onOlder={() => {}} composer={null} />
   );
   const scroller = () => document.querySelector<HTMLElement>(".talk-in")!;
@@ -71,7 +71,7 @@ describe("reading position", () => {
   it("does not carry a remembered position into another host or epoch", () => {
     const items = ["m1", "m2", "m3", "m4", "m5"].map((i) => msg(i));
     const at = (scope: string) => (
-      <Talk scope={scope} head={head} items={items} questions={new Map()} shown={null} paned onPlate={null} now={0}
+      <Talk scope={scope} head={head} items={items} questions={new Map()} shown={null} covered={new Set()} paned onPlate={null} now={0}
         onPick={() => {}} onOlder={() => {}} composer={null} />
     );
     const first = render(at("h\u0000e1"));
@@ -199,7 +199,7 @@ describe("command", () => {
 describe("history", () => {
   it("says the terminal holds earlier messages when the history is partial", () => {
     const head: ConversationHead = { id: "c9", title: "Job", agent: "Pi", projectName: null, projectMark: null, availability: "online", history: "partial", hasOlder: false, loadingOlder: false };
-    render(<Talk head={head} items={[]} questions={new Map()} shown={null} paned onPlate={null} now={0}
+    render(<Talk head={head} items={[]} questions={new Map()} shown={null} covered={new Set()} paned onPlate={null} now={0}
       onPick={() => {}} onOlder={() => {}} composer={null} />);
     expect(document.querySelector(".hist")!.textContent).toBe("Earlier messages are in the terminal.");
   });
@@ -209,21 +209,30 @@ describe("tool steps", () => {
   const edit = (id: string, state: Work["state"], files: Work["files"] = []): Work => ({ id, title: `Edit ${id}`, category: "edit", state, input: null, output: null, exitCode: null, startedAt: "", endedAt: "", files });
 
   it("says when steps did not finish, and claims no counts for them", () => {
-    const { container } = render(<Steps works={[edit("a", "cancelled"), edit("b", "interrupted")]} shown={null} paned onPick={() => {}} />);
+    const { container } = render(<Steps works={[edit("a", "cancelled"), edit("b", "interrupted")]} shown={null} covered={new Set()} paned onPick={() => {}} />);
     expect(container.textContent).toContain("2 edits, not finished");
   });
 
   it("lists the files the steps changed, each leading to the step that recorded it", () => {
     const onPick = vi.fn();
-    render(<Steps works={[edit("a", "ok", [{ path: "src/x/a.ts", add: 3, del: 1 }]), edit("b", "ok", [{ path: "src/x/b.ts", add: 5, del: 0 }])]} shown={null} paned onPick={onPick} />);
+    render(<Steps works={[edit("a", "ok", [{ path: "src/x/a.ts", add: 3, del: 1 }]), edit("b", "ok", [{ path: "src/x/b.ts", add: 5, del: 0 }])]} shown={null} covered={new Set()} paned onPick={onPick} />);
     expect(screen.getByText("Changed 2 files", { exact: false })).toBeTruthy();
     fireEvent.click(screen.getByText("b.ts"));
     expect(onPick).toHaveBeenCalledWith("b");
   });
 
+  it("folds the files into the row while the work pane lists exactly them", () => {
+    const works = [edit("a", "ok", [{ path: "src/x/a.ts", add: 3, del: 1 }]), edit("b", "ok", [{ path: "src/x/b.ts", add: 5, del: 0 }])];
+    const { container, rerender } = render(<Steps works={works} shown="changes" covered={new Set(["a", "b"])} paned onPick={() => {}} />);
+    expect(container.querySelector("[aria-label='Changed files']")).toBeNull();
+    expect(container.querySelector(".step-h")!.getAttribute("aria-current")).toBe("true");
+    rerender(<Steps works={works} shown="other" covered={new Set(["a"])} paned onPick={() => {}} />);
+    expect(container.querySelectorAll(".frow")).toHaveLength(2);
+  });
+
   it("opens a step in place when no work pane stands beside the conversation", () => {
     const run: Work = { ...edit("a", "ok"), category: "shell", title: "Run the tests", input: "make test", output: "ok 12" };
-    const { container } = render(<Steps works={[run]} shown={null} paned={false} onPick={() => {}} />);
+    const { container } = render(<Steps works={[run]} shown={null} covered={new Set()} paned={false} onPick={() => {}} />);
     fireEvent.click(screen.getByText("Run the tests"));
     expect(container.querySelector(".inplace pre[aria-label^='Output']")!.textContent).toBe("ok 12");
   });

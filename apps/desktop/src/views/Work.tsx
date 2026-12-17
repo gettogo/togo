@@ -39,6 +39,10 @@ export function defaultPage(items: readonly LineItem[], pages: readonly Page[], 
 
 export const pageId = (p: Page): string => (p.kind === "work" ? p.work.id : CHANGES);
 
+/** The steps whose changed files a page lists. */
+export const coveredBy = (p: Page | undefined): ReadonlySet<string> =>
+  new Set(!p ? [] : p.kind === "changes" ? p.works.map((w) => w.id) : p.work.files.length ? [p.work.id] : []);
+
 export interface WorkProps {
   readonly pages: readonly Page[];
   readonly page: string;
@@ -108,8 +112,20 @@ function workHead(w: Work, now: number) {
 }
 
 function changesHead(works: readonly Work[]) {
-  const dir = commonDir(works.flatMap((w) => w.files.map((f) => f.path)));
-  return { icon: "diff" as const, title: "Changes", sub: dir ? <span className="sub mono">{dir}</span> : null };
+  const files = works.flatMap((w) => w.files);
+  const dir = commonDir(files.map((f) => f.path));
+  const add = files.reduce((n, f) => n + f.add, 0);
+  const del = files.reduce((n, f) => n + f.del, 0);
+  return {
+    icon: "diff" as const,
+    title: "Changes",
+    sub: (
+      <>
+        <span className="sub mono">{dir}</span>
+        <span className="counts mono"><Counts add={add} del={del} /></span>
+      </>
+    ),
+  };
 }
 
 // A command is set as a listing; a path or an address is said plainly.
@@ -144,14 +160,15 @@ const LANG: Record<string, string> = {
 };
 const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
 
-function Files({ works, onFile, inStep }: { works: readonly Work[]; onFile: (id: string) => void; inStep?: boolean }) {
+function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFile: (id: string) => void; inStep?: boolean }) {
   const files = works.flatMap((w) => w.files.map((f) => ({ ...f, work: w.id })));
   const dir = commonDir(files.map((f) => f.path));
   const add = files.reduce((n, f) => n + f.add, 0);
   const del = files.reduce((n, f) => n + f.del, 0);
   return (
     <div className="sect">
-      <p className="sect-h"><b>{files.length === 1 ? "1 file changed" : `${files.length} files changed`}</b><small><Counts add={add} del={del} /></small></p>
+      {/* On the run's changes the pane's head already says it; under a step, a line of its own. */}
+      {inStep && <p className="sect-h"><b>{files.length === 1 ? "1 file changed" : `${files.length} files changed`}</b><small><Counts add={add} del={del} /></small></p>}
       <ul className="files">
         {files.map((f, i) => {
           const rel = dir && f.path.startsWith(`${dir}/`) ? f.path.slice(dir.length + 1) : f.path;
