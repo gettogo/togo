@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -181,9 +182,8 @@ func approvalAction(a wire.Approval, cwd string) workspace.Action {
 	return workspace.Action{Kind: "approval", Target: folder(cwd)}
 }
 
-// questionRequest reads a question item. A form of several questions, or
-// one that takes several choices, is shown, but a single choice cannot
-// answer it.
+// questionRequest keeps the whole ask beside the first field shown to
+// older clients. An invalid definition must not cost the rest of a reading.
 func questionRequest(it harness.Item, cwd string) (request, bool) {
 	q := it.Question
 	if q == nil || len(q.Questions) == 0 {
@@ -192,30 +192,32 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	first := q.Questions[0]
 	open := store.RequestUpdate{RunNative: it.TurnID, Native: it.ID, ResponseMode: "live", State: "open",
 		Question: first.Prompt, Action: workspace.Action{Kind: "question", Target: folder(cwd)}}
-	if open.Question == "" {
+	if strings.TrimSpace(open.Question) == "" {
 		open.Question = first.Header
 	}
-	if open.Question == "" {
+	if strings.TrimSpace(open.Question) == "" {
 		open.Question = "Question"
 	}
-	for _, o := range first.Options {
-		open.Choices = append(open.Choices, workspace.Choice{ID: o.ID, Label: cmpLabel(o.Label, o.ID)})
-	}
-	offered := len(open.Choices) > 0
-	if first.AllowText || !offered {
-		yes := true
-		open.Choices = append(open.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
+	form := questionForm(q.Questions)
+	if form != nil {
+		open.Choices = displayChoices(form.Questions[0])
+		if needsForm(form) {
+			open.Form = form
+		}
 	}
 	var r request
 	switch {
-	case !offered && !first.AllowText:
+	case form == nil:
+		r.unanswerable = "this question must be answered in the terminal"
+	case open.Form != nil:
+		r.unanswerable = "answer the whole form in the terminal"
+	case len(open.Choices) == 0:
 		r.unanswerable = "the agent offered no choice to answer with"
-	case len(q.Questions) > 1:
-		r.unanswerable = "it asks several questions at once; answer it in the terminal"
-	case first.Multi:
-		r.unanswerable = "it takes several choices; answer it in the terminal"
 	case q.Answerable != nil && !*q.Answerable:
 		r.unanswerable = "the agent takes no answer to it from here"
+	}
+	if len(open.Choices) == 0 {
+		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
 	}
 	if r.unanswerable != "" {
 		// Nothing about it changes on its own: only the terminal answers it.
@@ -228,7 +230,9 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 		// it is never said.
 		closed := open
 		closed.State = "answered"
-		closed.Decision, closed.ChoiceID = answeredWith(q, open.Choices)
+		if form != nil && open.Form == nil {
+			closed.Decision, closed.ChoiceID = answeredWith(q, open.Choices)
+		}
 		r.updates = append(r.updates, closed)
 	}
 	return r, true
@@ -274,13 +278,6 @@ func answeredWith(q *harness.QuestionBody, choices []workspace.Choice) (decision
 	// Any other choice of a permission may allow or deny: it is named, and
 	// what it decided is not guessed.
 	return "answered", choice
-}
-
-func cmpLabel(label, id string) string {
-	if label != "" {
-		return label
-	}
-	return id
 }
 
 func folder(cwd string) string {

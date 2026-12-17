@@ -54,7 +54,7 @@ func (t *Terminal) recoverOpen(ctx context.Context, rd openReader, s *sessionSta
 			continue
 		}
 		c.reqs[q.Native] = &reqEntry{open: store.RequestUpdate{RunNative: q.RunNative, Native: q.Native, Question: q.Question,
-			Action: q.Action, Choices: q.Choices, ResponseMode: q.ResponseMode, ExpiresAt: q.ExpiresAt, State: "open"}}
+			Action: q.Action, Choices: q.Choices, Form: q.Form, ResponseMode: q.ResponseMode, ExpiresAt: q.ExpiresAt, State: "open"}}
 		if store.IsMadeUpRun(q.RunNative) && c.runs[q.RunNative] == nil {
 			// The run made up for it ends with it, whoever closes it: the
 			// agent never says anything of that run.
