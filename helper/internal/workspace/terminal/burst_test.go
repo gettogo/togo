@@ -57,6 +57,7 @@ func (o *refuseLeave) RecordReading(ctx context.Context, r store.Reading) error 
 	}
 	return o.Store.RecordReading(ctx, r)
 }
+
 // The store refuses one session's departure again and again: another
 // session is written all the same.
 func TestARefusedDepartureHoldsBackOnlyItsSession(t *testing.T) {
