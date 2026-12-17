@@ -67,8 +67,11 @@ func TestPermissionsRequestFromRealCapture(t *testing.T) {
 			if q == nil || q.ID != "rq-0" || q.Question.Approve != "accept" || q.Question.Deny != "decline" || q.Question.Answered != nil {
 				t.Fatalf("%s: items %+v", l.Case, items)
 			}
-			if q.Question.Inspection == nil || !sameJSON(t, json.RawMessage(q.Question.Inspection.Text), json.RawMessage(`{"network":{"enabled":true}}`)) {
-				t.Fatal("incomplete permission profile")
+			// The person sees the whole requested profile, as Codex sent it.
+			var asked struct{ Permissions json.RawMessage }
+			if json.Unmarshal(probe.Params, &asked) != nil || q.Question.Inspection == nil ||
+				q.Question.Inspection.Source != "hook" || !sameJSON(t, json.RawMessage(q.Question.Inspection.Text), asked.Permissions) {
+				t.Fatalf("%s: permission profile %+v, want %s", l.Case, q.Question.Inspection, asked.Permissions)
 			}
 			qu := q.Question.Questions[0]
 			if qu.Prompt != "Codex asks for network access" || len(qu.Options) != 3 || qu.Options[0].Detail != "fetch example.com" {
