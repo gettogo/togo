@@ -37,4 +37,15 @@ describe("tool steps on the line", () => {
     expect(currentSteps(items, "r1").map((w) => w.id)).toEqual(["tool", "next"]);
     expect(currentSteps(items, null)).toEqual([]);
   });
+
+  it("counts files only from recorded changes and says when edits did not finish", () => {
+    const tried = [work("e1", "edit", { state: "cancelled", input: "a.ts" }), work("e2", "edit", { state: "interrupted", input: "b.ts" })];
+    const s = summarize(tried);
+    expect(s.text).toBe("2 edits, not finished");
+    expect(s.done).toBe(false);
+    expect(summarize([work("e3", "edit", { input: "a.ts" }), work("e4", "edit")]).text).toBe("Made 2 edits");
+    expect(summarize([work("c1", "shell"), work("c2", "shell", { state: "interrupted" })]).text).toBe("2 commands, 1 not finished");
+    expect(summarize([work("s1", "search"), work("s2", "search", { state: "running" })]).text).toBe("2 searches, 1 running");
+    expect(summarize([work("r1", "read", { input: "a" }), work("r2", "read", { input: "b" })]).done).toBe(true);
+  });
 });
