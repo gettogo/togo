@@ -1,0 +1,199 @@
+package main
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
+	"github.com/gettogo/togo/helper/internal/wire"
+)
+
+// The test owns the socket so it can count replies across a daemon death.
+// The app server keeps asking the same question on each new subscription
+// and never announces a resolution. A reply is not proof Codex took it.
+type answerCodex struct {
+	cwd     string
+	at      time.Time
+	mu      sync.Mutex
+	replies []codexReply
+	resumes int
+}
+
+type codexReply struct {
+	ID     json.RawMessage
+	Method string
+	Result json.RawMessage
+	Error  json.RawMessage
+}
+
+func (a *answerCodex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+	ctx := r.Context()
+	const thread = "019b0123-0000-7000-8000-001122334455"
+	for {
+		var msg codexReply
+		if wsjson.Read(ctx, ws, &msg) != nil {
+			return
+		}
+		if msg.Method == "" {
+			a.mu.Lock()
+			a.replies = append(a.replies, msg)
+			a.mu.Unlock()
+			continue
+		}
+		if len(msg.ID) == 0 {
+			continue
+		}
+		var result any = map[string]any{}
+		switch msg.Method {
+		case "account/rateLimits/read":
+			result = sessiongen.CodexRateLimits(20, 5, a.at.Add(5*time.Hour))
+		case "thread/loaded/list":
+			result = map[string]any{"data": []string{thread}}
+		case "thread/resume":
+			th := sessiongen.CodexThread(thread, "", "", "", a.cwd, sessiongen.CodexModel, sessiongen.CodexEffort, a.at)
+			turn := sessiongen.CodexTurn("turn-1", "inProgress", a.at, nil, nil)
+			turn["items"] = []any{sessiongen.CodexUserMessage("user-1", "pick a direction")}
+			th["turns"] = []any{turn}
+			th["status"] = map[string]any{"type": "active", "activeFlags": []any{}}
+			result = map[string]any{"thread": th, "model": sessiongen.CodexModel, "cwd": a.cwd, "reasoningEffort": sessiongen.CodexEffort, "approvalPolicy": sessiongen.CodexPolicy}
+		case "model/list", "thread/list":
+			result = map[string]any{"data": []any{}}
+		}
+		if wsjson.Write(ctx, ws, map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result}) != nil {
+			return
+		}
+		if msg.Method == "thread/resume" {
+			for _, event := range []sessiongen.CodexMsg{sessiongen.CodexStatus(thread, "active"), sessiongen.CodexAsk(73, thread, "turn-1", "ask-1", "direction", "Direction", "Which way?", "East", "West")} {
+				event["jsonrpc"] = "2.0"
+				if wsjson.Write(ctx, ws, event) != nil {
+					return
+				}
+			}
+			a.mu.Lock()
+			a.resumes++
+			a.mu.Unlock()
+		}
+	}
+}
+
+func (a *answerCodex) counts() (int, int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.replies), a.resumes
+}
+
+func (a *answerCodex) check(t *testing.T) {
+	t.Helper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.replies) != 1 {
+		t.Fatalf("Codex received %d replies, want one", len(a.replies))
+	}
+	m := a.replies[0]
+	var result struct {
+		Answers map[string]struct{ Answers []string }
+	}
+	if err := json.Unmarshal(m.Result, &result); err != nil {
+		t.Fatalf("bad Codex reply: %v", err)
+	}
+	choices := result.Answers["direction"].Answers
+	if string(m.ID) != "73" || len(m.Error) > 0 || len(result.Answers) != 1 || len(choices) != 1 || choices[0] != "East" {
+		t.Fatalf("wrong reply to the server request: id %s answers %v", m.ID, result.Answers)
+	}
+}
+
+// The stub announces the listen address before waiting for its own
+// temporary home to go away. It must live as long as both daemons.
+func startAnswerCodex(t *testing.T) (string, *wsClient, *answerCodex, string) {
+	t.Helper()
+	home, root := answerHome(t)
+	const program = `#!/bin/sh
+case "$1" in
+  --version) echo 'codex-cli 0.167.0' ;;
+  app-server)
+    printf '%s\n' "$3" > "$HOME/socket"
+    while test -d "$HOME/bin"; do sleep 1; done ;;
+  *) exec sleep 600 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(root, "bin", "codex"), []byte(program), 0700); err != nil {
+		t.Fatal(err)
+	}
+	runWorkspaceDaemon(t, home, true)
+	awaitWorkspace(t, home)
+	w := dialWorkspace(t, home)
+	id := w.send("session.create", wire.SessionCreateParams{Agent: "codex", Cwd: root, Muted: true})
+	var path string
+	for end := time.Now().Add(9 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(root, "socket"))
+		if strings.HasSuffix(string(b), "\n") {
+			path = strings.TrimPrefix(strings.TrimSpace(string(b)), "unix://")
+			break
+		}
+	}
+	if filepath.Dir(path) != filepath.Join(home, "run", "harness") {
+		t.Fatalf("no private app-server socket: %q", path)
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &answerCodex{cwd: root, at: time.Now()}
+	server := &http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second}
+	t.Cleanup(func() { server.Close() })
+	go server.Serve(ln)
+	var reply struct{ Result struct{ ID string } }
+	if json.Unmarshal(w.reply(id), &reply) != nil || reply.Result.ID == "" {
+		t.Fatal("Codex session did not start")
+	}
+	return home, w, a, reply.Result.ID
+}
+
+func TestKillAnswerCodexAfterReply(t *testing.T) {
+	home, w, a, session := startAnswerCodex(t)
+	c, q := awaitAnswer(t, w, session)
+	cmd := answerFor(c, q, "codex-answer")
+	w.send(wire.MethodWorkspaceCommand, cmd)
+	for until := time.Now().Add(10 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+		if n, _ := a.counts(); n > 0 {
+			break
+		}
+	}
+	a.check(t)
+	_, before := a.counts()
+	w2, started := killAndRecover(t, home)
+	receipt := readPiReceipt(t, w2, cmd.CommandID)
+	if receipt.RequestID != q.ID || receipt.State != "uncertain" || receipt.Reason != "delivery_unknown" {
+		t.Fatalf("after restart: %s/%s", receipt.State, receipt.Reason)
+	}
+	for until := time.Now().Add(15 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		if _, now := a.counts(); now > before {
+			break
+		}
+	}
+	if _, now := a.counts(); now <= before {
+		t.Fatal("restarted daemon did not resume the question")
+	}
+	if got := commandPi(w2, cmd); got != receipt {
+		t.Fatalf("replay: %s/%s", got.State, got.Reason)
+	}
+	settleKill(t, started, 3*time.Second)
+	a.check(t)
+	if got := readPiReceipt(t, w2, cmd.CommandID); got != receipt {
+		t.Fatalf("receipt changed: %+v", got)
+	}
+}
