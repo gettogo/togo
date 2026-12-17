@@ -4,7 +4,9 @@ import { isRow, recoverKey } from "../seam/records";
 import type { Entry, Key, Local } from "../seam/types";
 import type { DraftState, History, Stored } from "./view";
 
-export const NO_DRAFT: DraftState = { saved: null, unsaved: null, base: null, saving: false, conflict: null, error: null }
+export const NO_DRAFT: DraftState = {
+  saved: null, unsaved: null, base: null, edits: 0, saving: false, conflict: null, error: null,
+}
 
 const rowKey = (kind: string, id: string): string => `${kind}\u0000${id}`
 
@@ -20,11 +22,16 @@ export function put(rows: Map<string, Stored>, entry: Entry): boolean {
   return false
 }
 
+// A version saved elsewhere arrives. The same text as mine ends any
+// conflict; a shown conflict always shows the newest version, which is also
+// what taking theirs takes. Unsaved text otherwise keeps the revision it was
+// typed on, so saving it reports the conflict.
 export function savedDraft(d: DraftState | undefined, saved: Local): DraftState {
   const old = d ?? NO_DRAFT
-  const unsaved = old.unsaved === saved.text ? null : old.unsaved
-  // Unsaved text keeps the revision it was typed on.
-  return { ...old, saved, unsaved, base: unsaved === null ? saved.rev : old.base }
+  if (old.unsaved === saved.text) return { ...old, saved, unsaved: null, base: saved.rev, conflict: null }
+  if (old.conflict !== null) return { ...old, saved, conflict: saved, base: saved.rev }
+  if (old.unsaved === null) return { ...old, saved, base: saved.rev }
+  return { ...old, saved }
 }
 
 export function removeFromHistory(history: ReadonlyMap<string, History>, remove: Key[]): ReadonlyMap<string, History> {

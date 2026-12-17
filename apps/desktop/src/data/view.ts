@@ -47,6 +47,8 @@ export type DraftState = {
   // The revision the unsaved text was typed on; a save compares against it,
   // so a version saved meanwhile elsewhere comes back as a conflict.
   base: string | null
+  // Counts edits, so a reply can tell whether typing went on during its save.
+  edits: number
   saving: boolean
   // The other version when a save lost to a newer one; unsaved text stays.
   conflict: Local | null

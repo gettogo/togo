@@ -7,8 +7,6 @@ import type { Layout, Question } from "./views/props";
 import { Window, type OpenConversation } from "./views/Window";
 
 const params = new URLSearchParams(location.search);
-// Drafts save a moment after typing stops, not on every key.
-const SAVE_AFTER_MS = 600;
 
 export function App({ store }: { store: Store }) {
   const s = useSnapshot(store);
@@ -54,12 +52,9 @@ export function App({ store }: { store: Store }) {
     for (const e of line?.entries ?? []) if (e.kind === "message" && e.text?.state === "loading") store.loadBody(e.message.id);
   }, [line, store]);
 
+  // The store saves each draft on its own clock, so switching jobs or
+  // closing the window never drops typing.
   const view = openId ? draftOf(s, openId) : null;
-  useEffect(() => {
-    if (!view?.dirty || view.conflict || view.saving) return;
-    const t = setTimeout(() => void store.saveDraft(view.conversationId), SAVE_AFTER_MS);
-    return () => clearTimeout(t);
-  }, [view?.conversationId, view?.text, view?.dirty, view?.conflict, view?.saving, store]);
   const d = view ? toDraft(view) : null;
 
   return (
@@ -72,6 +67,7 @@ export function App({ store }: { store: Store }) {
       conflict={d?.conflict ?? null}
       onOpen={setPicked}
       onOlder={(id) => store.loadOlder(id)}
+      onRetry={(id) => store.loadBody(id)}
       onDraft={(id, t) => store.editDraft(id, t)}
       // Keeping mine saves it over the other version; using theirs drops mine.
       onResolve={(id, k) => (k === "mine" ? void store.saveDraft(id) : store.discardDraft(id))}
