@@ -13,6 +13,7 @@ let store: Store
 
 const m = (n: number) => msg(`m${n}`, String(n))
 const get = () => store.getSnapshot()
+const ids = () => line(get(), "c1").entries.flatMap((e) => e.kind === "message" ? [e.message.id] : [])
 const batch = (rest: Record<string, unknown>) => ({
   type: "batch", cursor: "q", part: 0, last: true, entries: [], drafts: [], remove: [], grow: [], ...rest,
 }) as never
@@ -172,6 +173,27 @@ describe("7. a refetch", () => {
     native.answer("older", { items: [m(7)] })
     await flush()
     expect([...get().history.get("c1")!.entries.keys()]).toEqual(["m7"])
+  })
+})
+
+describe("history read again while offline", () => {
+  it("keeps the old pages unchecked, reads again once following and never shows them as checked", async () => {
+    await open([conv("c1"), m(10)])
+    store.loadOlder("c1")
+    native.answer("older", { items: [m(8), m(9)] })
+    await flush()
+    native.emit({ type: "reset", reason: "lag" })
+    await copy([conv("c1"), m(10)])
+    native.emit({ type: "connection", state: state("offline") })
+    native.answer("older", { error: "offline" })
+    await flush()
+    expect(get().history.get("c1")).toMatchObject({ refreshing: true })
+    expect(ids()).toEqual(["m8", "m9", "m10"])
+    native.emit({ type: "connection", state: state() })
+    native.answer("older", { items: [m(9)] })
+    await flush()
+    expect(get().history.get("c1")).toMatchObject({ refreshing: false, done: true })
+    expect(ids()).toEqual(["m9", "m10"])
   })
 })
 

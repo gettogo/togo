@@ -39,6 +39,8 @@ export function removeFromHistory(history: ReadonlyMap<string, History>, remove:
   if (ids.length === 0) return history
   const out = new Map<string, History>()
   for (const [c, h] of history) {
+    // An empty selection whose anchor left starts over at the next read.
+    if (h.entries.size === 0 && !h.loading && h.anchor !== null && ids.includes(h.anchor)) continue
     if (!ids.some((id) => h.entries.has(id))) { out.set(c, h); continue }
     const entries = new Map(h.entries)
     for (const id of ids) entries.delete(id)

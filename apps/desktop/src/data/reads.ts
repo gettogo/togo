@@ -35,6 +35,8 @@ export class Reads {
   private queue: ((gen: number) => Promise<void>)[] = []
   // Body reads out now, by message and revision, so none is asked twice.
   private outstanding = new Map<string, string>()
+  // Histories whose reading again failed: how far back, and how many tries.
+  private again = new Map<string, { wanted: number, tries: number }>()
 
   constructor(private port: Port, private host: Host) {}
 
@@ -44,6 +46,7 @@ export class Reads {
     this.active = 0
     this.queue = []
     this.outstanding.clear()
+    this.again.clear()
     const s = this.host.snapshot()
     if ([...s.history.values()].some((h) => h.loading || h.refreshing)) {
       const history = new Map<string, History>()
@@ -55,6 +58,9 @@ export class Reads {
   // After a fresh copy or once following again, asks again for every body
   // still wanted at a revision that still counts.
   resume(): void {
+    for (const [c, a] of this.again) {
+      if (this.host.snapshot().history.get(c)?.refreshing) this.refetch(c, a.wanted)
+    }
     const s = this.host.snapshot()
     for (const [id, b] of s.bodies) {
       if (b.state === "ready" || findMessage(s, id)?.rev !== b.rev) continue
@@ -95,8 +101,16 @@ export class Reads {
       const now = this.host.snapshot().history.get(conversationId)
       if (!now?.refreshing) return
       if (!("items" in reply)) {
-        // Keep the old pages on screen; the next read starts a new selection.
-        this.setHistory(conversationId, { ...now, anchor: null, next: null, done: false, refreshing: false, error: errorOf(reply) })
+        // The old pages are unchecked. They stay on screen and are read again
+        // once the stream follows; after three failures they are dropped.
+        const tries = (this.again.get(conversationId)?.tries ?? 0) + 1
+        if (tries >= 3) {
+          this.again.delete(conversationId)
+          this.setHistory(conversationId, { ...FRESH, error: errorOf(reply) })
+        } else {
+          this.again.set(conversationId, { wanted, tries })
+          this.setHistory(conversationId, { ...now, error: errorOf(reply) })
+        }
         return
       }
       for (const item of reply.items) this.addPage(entries, item, conversationId)
@@ -105,6 +119,13 @@ export class Reads {
       if (page !== null && entries.size < wanted && pages < REFETCH_PAGES) return step()
       // Removals that came while the pages were read win.
       for (const id of [...entries.keys()]) if (this.host.removed(id)) entries.delete(id)
+      if (entries.size === 0 && !this.host.snapshot().rows.has(key("message", anchor))) {
+        const history = new Map(this.host.snapshot().history)
+        history.delete(conversationId)
+        this.host.update({ history })
+        return
+      }
+      this.again.delete(conversationId)
       this.setHistory(conversationId, {
         anchor, entries, next: page, done: page === null, loading: false, refreshing: false, error: null,
       })
@@ -128,6 +149,14 @@ export class Reads {
       if (gen !== this.gen) return
       const now = this.host.snapshot().history.get(conversationId)
       if (!now || now.anchor !== anchor || !now.loading) return
+      const gone = !this.host.snapshot().rows.has(key("message", anchor))
+      if ("items" in reply && reply.items.length === 0 && now.entries.size === 0 && gone) {
+        // The anchor left before its first page came; start over from the new edge.
+        const history = new Map(this.host.snapshot().history)
+        history.delete(conversationId)
+        this.host.update({ history })
+        return
+      }
       if ("items" in reply) {
         const entries = new Map(now.entries)
         for (const item of reply.items) this.addPage(entries, item, conversationId)
