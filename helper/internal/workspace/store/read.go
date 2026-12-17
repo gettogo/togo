@@ -61,11 +61,13 @@ func kept(ctx context.Context, q querier, seq, h int64) (bool, error) {
 }
 
 // FollowRequest asks for everything after a cursor. MaxBytes, when set,
-// bounds the encoded records of the batch.
+// bounds the encoded records of the batch. Cursors name shared revisions.
+// A change to Forms requires a fresh snapshot before following again.
 type FollowRequest struct {
 	After    string
 	MaxBytes int
 	Inline   int
+	Forms    bool
 }
 
 // Follow returns one batch that brings a follower from its cursor to the
@@ -109,7 +111,7 @@ func (s *Store) Follow(ctx context.Context, req FollowRequest) (*workspace.Event
 		if r.Rev != "" {
 			ev.Remove = append(ev.Remove, r)
 		} else {
-			item, err := loadItem(tx, ctx, r.Kind, r.ID, inlineOr(req.Inline))
+			item, err := loadProjectedItem(tx, ctx, r.Kind, r.ID, inlineOr(req.Inline), req.Forms)
 			if err == ErrNotFound {
 				continue
 			}

@@ -36,6 +36,9 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve, gate *Admission) error 
 		return err
 	}
 	current := strconv.FormatInt(n, 10)
+	if in.Form && op != "answer" {
+		return tx.refuse(c, reasonConflict, current)
+	}
 	switch {
 	case current != in.ReceiptRev || resolution != "":
 		return tx.refuse(c, reasonConflict, current)
@@ -78,6 +81,13 @@ func (s *Store) resolve(tx *wtx, c *command, in Resolve, gate *Admission) error 
 	if in.Decision == "send_again" && op == "answer" {
 		// An answer may only be retried with proof that the first one was
 		// not consumed, which the store cannot have.
+		p, err := decodePayload(e.Payload)
+		if err != nil {
+			return err
+		}
+		if p.Typed || p.FormDigest != "" {
+			return tx.refuse(c, "answer_not_retained", current)
+		}
 		return tx.refuse(c, reasonUnsafeRetry, current)
 	}
 	if in.Decision == "send_again" && e.Mode == "now" {
@@ -142,5 +152,10 @@ func (tx *wtx) sameAnswer(e effectRow, in Resolve) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return strconv.FormatInt(r.Rev, 10) == in.RequestRev && p.ChoiceID == in.ChoiceID, nil
+	// The same request ID can reopen as an ordinary scalar when a
+	// default disappears. Its new revision cannot resolve the old claim.
+	if r.Command != e.Command || r.Generation != in.Generation || r.State != stateUncertain {
+		return false, nil
+	}
+	return strconv.FormatInt(r.Rev, 10) == in.RequestRev && in.Form == (p.FormDigest != "") && p.ChoiceID == in.ChoiceID, nil
 }

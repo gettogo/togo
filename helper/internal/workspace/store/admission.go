@@ -20,6 +20,9 @@ type Admission struct {
 	// LiveStop means the engine verified the interrupt directly. When
 	// the reader lags, the store still knows the active run's identity.
 	LiveStop bool
+	// HookProofOnly means a transcript cannot recover the submitted
+	// field boundaries. Only a direct acknowledgment can prove delivery.
+	HookProofOnly bool
 }
 
 // Admit returns work only to the call that created it, never to a retry.

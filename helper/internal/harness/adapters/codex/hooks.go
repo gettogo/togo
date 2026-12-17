@@ -210,11 +210,13 @@ func (h *Hooks) toolEnd(p hookPayload, at time.Time) (harness.Item, bool) {
 	b := *x.Tool
 	b.State = harness.StateOK
 	b.Ended = ptr(at)
-	var s string
-	if json.Unmarshal(p.ToolResponse, &s) == nil {
-		b.Output = tail(s, harness.MaxToolOutput)
-	} else if len(p.ToolResponse) > 0 && string(p.ToolResponse) != "null" {
-		b.Output = tail(string(p.ToolResponse), harness.MaxToolOutput)
+	if b.Name != userInputTool && p.ToolName != userInputTool {
+		var s string
+		if json.Unmarshal(p.ToolResponse, &s) == nil {
+			b.Output = tail(s, harness.MaxToolOutput)
+		} else if len(p.ToolResponse) > 0 && string(p.ToolResponse) != "null" {
+			b.Output = tail(string(p.ToolResponse), harness.MaxToolOutput)
+		}
 	}
 	x.Tool = &b
 	return x, true

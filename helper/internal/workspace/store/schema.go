@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -205,6 +205,17 @@ CREATE INDEX last_ended ON run(conversation, ended_at DESC, started_at DESC, id 
     WHERE ended_at <> 0;
 `
 
+// Older helpers stored scalar answer text in the delivery effect. An
+// answer is never dispatched from disk, even after recovery.
+const schemaV7 = `
+ALTER TABLE request ADD COLUMN form TEXT NOT NULL DEFAULT '';
+ALTER TABLE request ADD COLUMN occurrence TEXT NOT NULL DEFAULT '';
+CREATE TABLE past_ask(request TEXT NOT NULL REFERENCES request(id) ON DELETE CASCADE,
+    occurrence TEXT NOT NULL, PRIMARY KEY(request, occurrence)) STRICT;
+UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', json('true'))
+ WHERE kind = 'answer' AND json_type(payload, '$.text') IS NOT NULL;
+`
+
 // schemaVersionOf waits for locks but stays read-only: switching a newer
 // file to WAL would already be an edit.
 func (opts Options) schemaVersionOf(ctx context.Context, path string) (int, error) {
@@ -247,6 +258,12 @@ func (s *Store) migrateFile(ctx context.Context, from int, copyFirst bool) error
 		if _, err := tx.ExecContext(ctx, migrations[v]); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate to version %d: %w", v+1, err)
+		}
+		if v+1 == 7 {
+			if err := migrateQuestionItems(ctx, tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("migrate question items: %w", err)
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `PRAGMA user_version=`+strconv.Itoa(v+1)); err != nil {
 			tx.Rollback()

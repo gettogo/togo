@@ -47,7 +47,7 @@ func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params j
 	slim := false
 	switch p.View {
 	case "snapshot":
-		out, err = snapshot(ctx, db, p.Page, limit, &slim)
+		out, err = snapshot(ctx, db, p.Page, limit, &slim, st.forms)
 	case "messages":
 		out, err = history(ctx, db, p, limit, &slim)
 	case "message":
@@ -137,8 +137,8 @@ func fitting(v any, limit int) (json.RawMessage, error) {
 
 // snapshot reads one page, asking the store for less until it fits. The
 // store sizes items as it encodes them, so the first try is close.
-func snapshot(ctx context.Context, db *store.Store, page string, limit int, slim *bool) (json.RawMessage, error) {
-	req := store.SnapshotRequest{Page: page, MaxBytes: limit - pageSlack}
+func snapshot(ctx context.Context, db *store.Store, page string, limit int, slim *bool, forms bool) (json.RawMessage, error) {
+	req := store.SnapshotRequest{Page: page, Forms: forms, MaxBytes: limit - pageSlack}
 	for range fitTries {
 		if req.MaxBytes < 1 {
 			break

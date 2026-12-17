@@ -317,6 +317,10 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 		return
 	}
 	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
+	if open := &r.updates[0]; r.route != nil && it.Question != nil &&
+		(it.Question.Answerable == nil || *it.Question.Answerable) && FormAvailable(q.FormAdapter, r.route) {
+		open.ResponseMode, r.unanswerable = "live", ""
+	}
 	r.move = move
 	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) && c.unanswerable[q.ID] == r.unanswerable {
 		return
@@ -330,8 +334,8 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 // sameRequest reports whether a live request asks what the record holds:
 // a renewal may keep the number of choices and change what they are.
 func sameRequest(a, b store.RequestUpdate, run string) bool {
-	return a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
-		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
+	return a.Occurrence == b.Occurrence && a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
+		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices) && reflect.DeepEqual(a.Form, b.Form)
 }
 
 // closeRequest closes a request this process knows, with state, and the

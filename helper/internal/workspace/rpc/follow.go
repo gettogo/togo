@@ -37,6 +37,7 @@ type follower struct {
 	db       *store.Store
 	conn     *jsonrpc.Conn
 	maxFrame int
+	forms    bool
 	cursor   string
 	// first is the batch read when the follow was confirmed, and
 	// firstTooLarge says that batch could not fit a frame.
@@ -82,7 +83,7 @@ func (s *Server) follow(ctx context.Context, st *stream, db *store.Store, params
 		return nil, internal()
 	}
 	f := &follower{
-		srv: s, db: db, conn: st.conn, maxFrame: st.frame(), cursor: p.After,
+		srv: s, db: db, conn: st.conn, maxFrame: st.frame(), forms: st.forms, cursor: p.After,
 		stop: make(chan struct{}), drain: make(chan struct{}), done: make(chan struct{}),
 	}
 	first, err := f.read(ctx)
@@ -235,7 +236,7 @@ func (f *follower) run() {
 // read takes everything after the cursor as one batch, sized so the store
 // stops building it as soon as it could not fit the frame.
 func (f *follower) read(ctx context.Context) (*workspace.Event, error) {
-	return f.db.Follow(ctx, store.FollowRequest{After: f.cursor, MaxBytes: f.maxFrame - notifyWrap - batchSlack})
+	return f.db.Follow(ctx, store.FollowRequest{After: f.cursor, Forms: f.forms, MaxBytes: f.maxFrame - notifyWrap - batchSlack})
 }
 
 // batchSlack leaves room around a batch's records for its two cursors.
