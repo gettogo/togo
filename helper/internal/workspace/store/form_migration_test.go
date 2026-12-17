@@ -1,10 +1,13 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,4 +117,36 @@ func TestMigrateTypedAnswerFromV6(t *testing.T) {
 	// "Other" alone does not identify the words typed alongside it.
 	newFeed(s, "c1").read(t, 10, closure("answered", "answered", "other"))
 	wantReceipt(t, s, "k", "settled", "closed_unknown")
+}
+
+func TestDamagedQuestionDoesNotBlockMigration(t *testing.T) {
+	opts, _ := testOptions(t.TempDir())
+	seedTypedAnswerV6(t, opts)
+	db := must[*sql.DB](t)(sql.Open("sqlite", fileURI(filepath.Join(opts.Dir, dbName))))
+	_, err := db.Exec(`INSERT INTO message(id,conversation,position,author,item,state,at,rev)
+		VALUES('broken','c1',3,'agent','{"question":{"answered":"omit-this","questions":[{"prompt":"Keep?"}]}}','complete',1010,1),
+		('unreadable','c1',4,'agent','{broken omit-this','complete',1020,1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(old)
+	s := must[*Store](t)(Open(ctx, opts))
+	defer s.Close()
+	var broken, unreadable string
+	if err := s.read.QueryRow(`SELECT item,(SELECT item FROM message WHERE id='unreadable') FROM message WHERE id='broken'`).Scan(&broken, &unreadable); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(broken, "Keep?") || strings.Contains(broken, "omit-this") || unreadable != "" {
+		t.Fatal("damaged row leaked input or lost recoverable prompt")
+	}
+	if !strings.Contains(log.String(), "count=2") || strings.Contains(log.String(), "omit-this") {
+		t.Fatal("expected a count with no item text")
+	}
+	readAll(t, s, SnapshotRequest{})
 }
