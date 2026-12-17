@@ -10,10 +10,11 @@ import "./styles/list.css";
 import "./styles/sheet.css";
 import "./styles/work.css";
 
-// In development a query string holds the sample at a moment for pictures
-// and checks; see preview.ts. A build has only the native port.
+// In development, and in a build made with the sample mode, a query string
+// holds the sample at a moment for pictures and checks; see preview.ts.
+// Any other build has only the native port.
 async function open() {
-  if (import.meta.env.DEV) {
+  if (import.meta.env.DEV || import.meta.env.MODE === "sample") {
     const preview = await import("./preview")
     if (preview.previewAsked()) return preview.openPreview()
   }
