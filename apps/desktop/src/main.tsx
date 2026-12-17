@@ -7,6 +7,7 @@ import { openStore } from "./data/open";
 import { openPreview, previewAsked } from "./preview";
 import "./styles/tokens.css";
 import "./styles/window.css";
+import "./styles/index.css";
 import "./styles/page.css";
 import "./styles/line.css";
 import "./styles/facing.css";
