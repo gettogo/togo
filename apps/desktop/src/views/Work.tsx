@@ -27,11 +27,12 @@ export function pagesOf(items: readonly LineItem[], runId: string | null): Page[
 }
 
 /** The page the pane opens on when the reader has not chosen one: what the current run is doing or has changed. */
-export function defaultPage(items: readonly LineItem[], pages: readonly Page[], runId: string | null): string | null {
+export function defaultPage(items: readonly LineItem[], pages: readonly Page[], runId: string | null, shownBelow: string | null = null): string | null {
   if (!runId) return null;
   const mine = items.flatMap((it) => (it.kind === "work" && it.runId === runId ? [it.work] : []));
   const last = mine[mine.length - 1];
-  if (last && isLive(last) && last.input) return last.id;
+  // A step the question at the foot already shows running is not shown above it again.
+  if (last && isLive(last) && last.input && last.id !== shownBelow) return last.id;
   if (pages.some((p) => p.kind === "changes")) return CHANGES;
   const shown = mine.filter(hasContent);
   return shown[shown.length - 1]?.id ?? null;

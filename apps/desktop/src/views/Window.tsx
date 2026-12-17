@@ -93,10 +93,10 @@ export function Window(p: WindowProps) {
   const runId = c?.lastRun?.id ?? null;
   const pages = useMemo(() => (c ? pagesOf(c.items, runId) : []), [c, runId]);
   const chosen = id ? picked.get(id) : undefined;
-  const page = chosen && pages.some((x) => pageId(x) === chosen) ? chosen : c ? defaultPage(c.items, pages, runId) : null;
-  const covered = useMemo(() => coveredBy(pages.find((x) => pageId(x) === page)), [pages, page]);
   const q = c ? plateQuestion(c) : null;
   const run = c && q ? runOf(c, q) : null;
+  const page = chosen && pages.some((x) => pageId(x) === chosen) ? chosen : c ? defaultPage(c.items, pages, runId, q && run && !isFolded(q, run) ? run.id : null) : null;
+  const covered = useMemo(() => coveredBy(pages.find((x) => pageId(x) === page)), [pages, page]);
   const paned = roomy && !!c && (!!q || (!!page && !(id && closed.has(id))));
 
   // A question that comes while its conversation is open slides in; one there already does not.
@@ -145,7 +145,8 @@ export function Window(p: WindowProps) {
   const plate = c && q ? (
     <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} now={now} onShowStep={pick} />
   ) : null;
-  const asking = !!q && !isFolded(q, run);
+  // The shortcut is shown only while something is still asked.
+  const asking = !!q && questionWords(q.state).pending;
 
   return (
     <div className={`win ${layout}`}>
