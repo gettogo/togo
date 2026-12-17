@@ -43,14 +43,20 @@ func teardown(ctx context.Context, m *markerFile, made os.FileInfo, log func(str
 	if tmuxErr != nil && accepts(m.tmuxSocket()) {
 		return fmt.Errorf("the private tmux server of %s still runs and %v; nothing was stopped and the sandbox stays", m.Root, tmuxErr)
 	}
-	if holdsLock(m) {
-		logf(log, "stopping the helper (pid %d)", currentDaemonPid(m))
-		if err := stopDaemon(ctx, m); err != nil {
+	if err := callOff(m); err != nil {
+		return err
+	}
+	// The processes under the helper are collected while it still runs:
+	// once it is gone they belong to no one we can prove.
+	under := sandboxDescendants(m, tmuxBin)
+	if rows := daemonRows(m); len(rows) > 0 || holdsLock(m) {
+		logf(log, "stopping the helper (pid %v)", pidsOf(rows))
+		if err := stopDaemon(ctx, m, rows); err != nil {
 			return fmt.Errorf("%w; the sandbox %s stays", err, m.Root)
 		}
 	}
 	logf(log, "stopping the agent processes")
-	left := stopStrays(m, tmuxBin)
+	left := stopStrays(m, tmuxBin, under)
 	if accepts(m.tmuxSocket()) {
 		logf(log, "stopping the private tmux server %s", m.Label)
 		if err := killTmux(m, tmuxBin); err != nil {
@@ -118,39 +124,25 @@ func killTmux(m *markerFile, tmuxBin string) error {
 	return fmt.Errorf("the private tmux server %s still runs after kill-server", m.tmuxSocket())
 }
 
-// daemonAt verifies a pid IS this sandbox's daemon, not merely alive:
-// the sandbox's pidfile must still name exactly it; its command line
-// must carry `daemon`; and it must have started no earlier than a
-// minute before the marker's start, so a recycled pid that has been
-// running longer is refused.
-func daemonAt(m *markerFile, pid int) bool {
-	if pid <= 1 || pid != currentDaemonPid(m) || syscall.Kill(pid, 0) != nil {
-		return false
-	}
-	started, cmdLine, ok := psIdentity(pid)
-	if !ok || !strings.Contains(cmdLine, "daemon") {
-		return false
-	}
-	return !started.Before(m.Started.Add(-time.Minute))
-}
-
-// stopDaemon shuts the sandbox's daemon down politely - its process
-// group gets a SIGTERM, then the store-lock release is awaited - and
-// escalates to a verified group SIGKILL when that stalls. Waits are
-// bounded; a daemon that will not let go is an error.
-func stopDaemon(ctx context.Context, m *markerFile) error {
-	pid := currentDaemonPid(m)
-	if daemonAt(m, pid) {
-		_ = syscall.Kill(-pid, syscall.SIGTERM)
+// stopDaemon shuts the sandbox's helper down politely - each verified
+// helper process gets a SIGTERM, its group too when it leads it - and
+// escalates to SIGKILL when that stalls. It is done when no verified
+// helper process runs and nothing holds the lock. Waits are bounded; a
+// helper that will not let go is an error.
+func stopDaemon(ctx context.Context, m *markerFile, rows []procRow) error {
+	for _, row := range rows {
+		signalTree(row, syscall.SIGTERM)
 	}
 	deadline := time.Now().Add(20 * time.Second)
-	for holdsLock(m) {
+	for holdsLock(m) || anyAlive(rows) {
 		if time.Now().After(deadline) {
-			if pid = currentDaemonPid(m); daemonAt(m, pid) {
-				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			for _, row := range rows {
+				signalTree(row, syscall.SIGKILL)
 			}
-			if !waitLockFree(m, 10*time.Second) {
-				return fmt.Errorf("the helper (pidfile names %d) still holds %s", pid, m.lockPath())
+			for end := time.Now().Add(10 * time.Second); holdsLock(m) || anyAlive(rows); time.Sleep(200 * time.Millisecond) {
+				if time.Now().After(end) {
+					return fmt.Errorf("the helper (pid %v) still runs or holds %s", pidsOf(rows), m.lockPath())
+				}
 			}
 			return nil
 		}
@@ -159,30 +151,32 @@ func stopDaemon(ctx context.Context, m *markerFile) error {
 			return fmt.Errorf("stopping the helper: %w", ctx.Err())
 		case <-time.After(200 * time.Millisecond):
 		}
-		// A daemon still starting writes its pidfile late: signal it
-		// once it is named.
-		if p := currentDaemonPid(m); p != pid && daemonAt(m, p) {
-			pid = p
-			_ = syscall.Kill(-pid, syscall.SIGTERM)
+		// A helper still starting writes its pidfile late: signal it
+		// once it is provably the helper.
+		for _, row := range daemonRows(m) {
+			if !containsRow(rows, row) {
+				rows = append(rows, row)
+				signalTree(row, syscall.SIGTERM)
+			}
 		}
 	}
 	return nil
 }
 
-func waitLockFree(m *markerFile, wait time.Duration) bool {
-	for deadline := time.Now().Add(wait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		if !holdsLock(m) {
+func containsRow(rows []procRow, row procRow) bool {
+	for _, r := range rows {
+		if r.pid == row.pid && r.started.Equal(row.started) {
 			return true
 		}
 	}
-	return !holdsLock(m)
+	return false
 }
 
 // sweepDead reaps previews nobody owns any more: a folder is touched only
 // when its whole layout checks out as this user's own preview and its
-// launcher is gone and nothing holds its helper's lock. Anything else -
-// someone's tgp-* folder, a link, a marker naming other paths - is only
-// named, never touched.
+// launcher is gone, nothing holds its helper's lock and no helper of it
+// is starting. Anything else - someone's tgp-* folder, a link, a marker
+// naming other paths - is only named, never touched.
 func sweepDead(log func(string, ...any)) {
 	dirs, _ := filepath.Glob(filepath.Join(tmpRoot(), sandboxPrefix+"*"))
 	for _, dir := range dirs {
@@ -191,7 +185,7 @@ func sweepDead(log func(string, ...any)) {
 			logf(log, "leaving %s alone: %v", dir, err)
 			continue
 		}
-		if launcherLives(m) || holdsLock(m) {
+		if launcherLives(m) || holdsLock(m) || len(daemonRows(m)) > 0 {
 			continue
 		}
 		logf(log, "clearing the dead preview %s", m.Root)
@@ -229,10 +223,7 @@ func launcherLives(m *markerFile) bool {
 // bystander - an editor, a grep, a shell - that merely mentions the
 // sandbox path is not part of it.
 func sandboxDescendants(m *markerFile, tmuxBin string) []procRow {
-	var roots []int
-	if pid := currentDaemonPid(m); daemonAt(m, pid) {
-		roots = append(roots, pid)
-	}
+	roots := pidsOf(daemonRows(m))
 	if tmuxBin != "" && accepts(m.tmuxSocket()) {
 		roots = append(roots, tmuxPids(m, tmuxBin)...)
 	}
@@ -290,13 +281,17 @@ func tmuxPids(m *markerFile, tmuxBin string) []int {
 	return pids
 }
 
-// stopStrays kills exactly the sandbox's own descendants and returns the
+// stopStrays kills exactly the sandbox's own descendants - those found
+// before the helper stopped and those found now - and returns the
 // pids still alive afterwards. Each pid's identity - alive, and the same
 // start time as when collected - is re-checked before its signal, so a
 // pid recycled between the scan and the kill survives.
-func stopStrays(m *markerFile, tmuxBin string) []int {
+func stopStrays(m *markerFile, tmuxBin string, before []procRow) []int {
 	var asked []procRow
-	for _, row := range sandboxDescendants(m, tmuxBin) {
+	for _, row := range append(before, sandboxDescendants(m, tmuxBin)...) {
+		if containsRow(asked, row) {
+			continue
+		}
 		if signalIfSame(row, syscall.SIGTERM) {
 			asked = append(asked, row)
 		}

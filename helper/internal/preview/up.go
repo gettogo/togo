@@ -26,8 +26,8 @@ import (
 // it.
 func Up(ctx context.Context, opt Options) (*Preview, error) {
 	started := time.Now()
-	if opt.TogoBin == "" || opt.PiBin == "" {
-		return nil, fmt.Errorf("preview: TogoBin and PiBin are required")
+	if opt.TogoBin == "" || opt.PiBin == "" || opt.PreviewBin == "" {
+		return nil, fmt.Errorf("preview: PreviewBin, TogoBin and PiBin are required")
 	}
 	jobs := jobsOf(opt)
 	for i, job := range jobs {
@@ -67,7 +67,7 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 		return nil, p.unwind(err)
 	}
 	p.env = helperEnv(&p.m, tmuxBin)
-	if err := p.startDaemon(ctx, opt.TogoBin); err != nil {
+	if err := p.startDaemon(ctx, opt.PreviewBin, opt.TogoBin); err != nil {
 		return nil, p.unwind(err)
 	}
 	logf(p.log, "the helper answers on %s", p.socket)
@@ -134,6 +134,7 @@ func (p *Preview) unwind(cause error) error {
 	if p.conn != nil {
 		p.conn.c.Close()
 	}
+	p.stopChild()
 	logf(p.log, "bring-up failed: %v", cause)
 	m, err := checkLayout(p.root)
 	if err != nil {
@@ -164,8 +165,10 @@ func (p *Preview) stage(opt Options) error {
 }
 
 // startDaemon starts the helper detached in its own session, with the
-// sandbox's environment only, and waits until it greets on its socket.
-func (p *Preview) startDaemon(ctx context.Context, togoBin string) error {
+// sandbox's environment only, through the launch step (launch.go), and
+// waits until it greets on its socket. The child's handle is kept so a
+// failed bring-up can stop and reap it.
+func (p *Preview) startDaemon(ctx context.Context, previewBin, togoBin string) error {
 	logf(p.log, "starting the helper")
 	daemonLog, err := os.OpenFile(filepath.Join(p.root, "daemon.log"),
 		os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
@@ -174,7 +177,10 @@ func (p *Preview) startDaemon(ctx context.Context, togoBin string) error {
 	}
 	defer daemonLog.Close()
 	start := func() error {
-		cmd := exec.Command(togoBin, "daemon")
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		cmd := exec.Command(previewBin, "launch", "--sandbox", p.root, "--togo", togoBin)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Env = envList(p.env)
 		cmd.Dir = p.home
@@ -182,7 +188,8 @@ func (p *Preview) startDaemon(ctx context.Context, togoBin string) error {
 		if err := cmd.Start(); err != nil {
 			return err
 		}
-		go func() { _ = cmd.Wait() }()
+		p.child, p.childDone = cmd.Process, make(chan struct{})
+		go func(done chan struct{}) { _ = cmd.Wait(); close(done) }(p.childDone)
 		return nil
 	}
 	conn, err := daemon.Connect(ctx, p.socket, start, 90*time.Second)
@@ -191,6 +198,30 @@ func (p *Preview) startDaemon(ctx context.Context, togoBin string) error {
 	}
 	conn.Close()
 	return nil
+}
+
+// stopChild stops and reaps the helper this run started, if it still
+// runs: the launch is called off first, so a step not yet past its check
+// refuses on its own.
+func (p *Preview) stopChild() {
+	if p.child == nil {
+		return
+	}
+	_ = callOff(&p.m)
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+		select {
+		case <-p.childDone:
+			return
+		default:
+		}
+		_ = syscall.Kill(-p.child.Pid, sig) // it leads its own session
+		_ = p.child.Signal(sig)
+		select {
+		case <-p.childDone:
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 }
 
 // Contract is what a client needs to dial the preview, and to start the

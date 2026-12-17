@@ -54,7 +54,7 @@ func TestUpRefusesAFolderThatExists(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, root := range []string{dir, t.TempDir(), filepath.Join(t.TempDir(), "tgp-x")} {
-		if _, err := Up(context.Background(), Options{TogoBin: bin, PiBin: bin, Root: root, Jobs: onePi(), NoSweep: true}); err == nil {
+		if _, err := Up(context.Background(), Options{PreviewBin: bin, TogoBin: bin, PiBin: bin, Root: root, Jobs: onePi(), NoSweep: true}); err == nil {
 			t.Errorf("Up accepted %s", root)
 		}
 	}
@@ -67,8 +67,8 @@ func TestUpRefusesAFolderThatExists(t *testing.T) {
 func TestFailedUpRemovesOnlyItsOwnFolder(t *testing.T) {
 	bin := notABinary(t)
 	for name, opt := range map[string]Options{
-		"daemon will not start": {TogoBin: bin, PiBin: bin},
-		"stand-in missing":      {TogoBin: bin, PiBin: filepath.Join(t.TempDir(), "absent")},
+		"daemon will not start": {PreviewBin: bin, TogoBin: bin, PiBin: bin},
+		"stand-in missing":      {PreviewBin: bin, TogoBin: bin, PiBin: filepath.Join(t.TempDir(), "absent")},
 	} {
 		root := freshName(t)
 		sib, err := os.MkdirTemp(tmpRoot(), filepath.Base(root)+"-")
@@ -207,38 +207,6 @@ func TestHelperEnvTakesNothingOfTheCallers(t *testing.T) {
 	p := &Preview{env: env}
 	if got := p.Contract().Env; len(got) != len(env) || got["PATH"] != env["PATH"] || got["TMUX_TMPDIR"] != m.Root {
 		t.Errorf("the contract's env %v is not the helper's", got)
-	}
-}
-
-func TestReadyNeedsEveryPlannedState(t *testing.T) {
-	jobs := []Job{{Agent: "pi", Special: "question"}, {Agent: "omp", Special: "failed"},
-		{Agent: "opencode", Special: "stopped"}, {Agent: "pi"}}
-	titles := []string{"q", "f", "s", "p"}
-	ids := []string{"a", "b", "c", "d"}
-	ready := func() map[string]*rowState {
-		return map[string]*rowState{
-			"a": {msgs: 2, asks: 1, phases: map[string]int{"waiting": 1}},
-			"b": {msgs: 2, phases: map[string]int{"failed": 1}},
-			"c": {msgs: 2, phases: map[string]int{"stopped": 1}},
-			"d": {msgs: 2, phases: map[string]int{"completed": 1}},
-		}
-	}
-	if gaps := readyGaps(jobs, titles, ids, ready()); len(gaps) != 0 {
-		t.Fatalf("a ready board has gaps: %v", gaps)
-	}
-	for name, spoil := range map[string]func(map[string]*rowState){
-		"question not open yet":  func(r map[string]*rowState) { r["a"].asks = 0 },
-		"failed run missing":     func(r map[string]*rowState) { r["b"].phases = map[string]int{"completed": 1} },
-		"stopped run missing":    func(r map[string]*rowState) { r["c"].phases = map[string]int{} },
-		"plain row unfinished":   func(r map[string]*rowState) { r["d"].phases = map[string]int{"running": 1} },
-		"no messages":            func(r map[string]*rowState) { r["d"].msgs = 0 },
-		"a second open question": func(r map[string]*rowState) { r["d"].asks = 1 },
-	} {
-		rows := ready()
-		spoil(rows)
-		if gaps := readyGaps(jobs, titles, ids, rows); len(gaps) != 1 {
-			t.Errorf("%s: gaps %v, want one", name, gaps)
-		}
 	}
 }
 

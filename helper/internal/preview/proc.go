@@ -29,13 +29,14 @@ func psBin() string {
 	return "ps"
 }
 
-// runPs runs ps with the C locale (lstart is then English and parsed
-// accordingly) and a bound on how long it may take.
+// runPs runs ps with the C locale and in UTC - lstart is then English
+// and in one zone whatever the caller's TZ - with a bound on how long it
+// may take.
 func runPs(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, psBin(), args...)
-	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"LC_ALL=C", "TZ=UTC0", "PATH=/usr/bin:/bin"}
 	return cmd.Output()
 }
 
@@ -60,7 +61,7 @@ func procTable() (map[int]procRow, error) {
 			continue
 		}
 		started, err := time.ParseInLocation("Mon Jan 2 15:04:05 2006",
-			strings.Join(fields[3:8], " "), time.Local)
+			strings.Join(fields[3:8], " "), time.UTC)
 		if err != nil {
 			continue
 		}

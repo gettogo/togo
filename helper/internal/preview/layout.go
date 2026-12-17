@@ -26,6 +26,8 @@ import (
 //	<root>/bin             the staged stand-in binaries
 //	<root>/tmp             TMPDIR of the helper
 //	<root>/marker.json     the marker, written before anything starts
+//	<root>/launch.json     the helper's pid and start time (launch.go)
+//	<root>/launch.off      a teardown called the launch off
 //	<root>/tmux-<uid>/<label>  the private tmux server's socket
 //
 // Down, the sweep and every failure path check the whole layout before
@@ -156,6 +158,8 @@ func checkLayout(path string) (*markerFile, error) {
 		{want.lockPath(), isFile, true},
 		{want.tmuxDir(), isDir, true},
 		{want.tmuxSocket(), isSocket, true},
+		{want.launchPath(), isFile, true},
+		{want.offPath(), isFile, true},
 	}
 	for _, p := range parts {
 		if err := ownPart(p.path, p.kind, p.mayMiss); err != nil {
@@ -234,7 +238,8 @@ func writeMarker(m markerFile) error {
 }
 
 // currentDaemonPid reads the pid the sandbox's daemon wrote last; the
-// caller has checked the layout.
+// caller has checked the layout. It is evidence only while some process
+// holds the lock: a killed helper leaves its pidfile behind.
 func currentDaemonPid(m *markerFile) int {
 	raw, err := readOwnFile(m.pidPath())
 	if err != nil {

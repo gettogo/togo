@@ -35,6 +35,8 @@ func main() {
 		err = up(os.Args[2:])
 	case "down":
 		err = down(os.Args[2:])
+	case "launch":
+		err = launch(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -84,7 +86,11 @@ func up(args []string) error {
 	if *jobs > 0 && *jobs <= len(all) {
 		all = all[:*jobs]
 	}
-	opt := preview.Options{TogoBin: togo, PiBin: pi, StandinBin: standin,
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	opt := preview.Options{PreviewBin: self, TogoBin: togo, PiBin: pi, StandinBin: standin,
 		Jobs: all, Root: *root, Log: say}
 
 	// The first signal starts the teardown; later ones are only named,
@@ -190,4 +196,19 @@ func resolveBin(path, name string) (string, error) {
 		return "", fmt.Errorf("no %s next to %s (pass --%s)", name, self, name)
 	}
 	return cand, nil
+}
+
+// launch is the hidden step up starts the helper through: it records
+// itself in the sandbox and becomes togo daemon (preview.Launch).
+func launch(args []string) error {
+	fs := flag.NewFlagSet("launch", flag.ContinueOnError)
+	sandbox := fs.String("sandbox", "", "sandbox directory")
+	togo := fs.String("togo", "", "togo binary to become")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *sandbox == "" || *togo == "" {
+		return fmt.Errorf("launch: --sandbox and --togo are required")
+	}
+	return preview.Launch(*sandbox, *togo)
 }

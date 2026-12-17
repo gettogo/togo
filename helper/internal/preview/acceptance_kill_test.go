@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +81,7 @@ func TestCallerEnvironmentStaysOut(t *testing.T) {
 		"PI_CODING_AGENT_DIR": nowhere, "PI_CODING_AGENT_SESSION_DIR": nowhere,
 		"ANTHROPIC_API_KEY": "sk-preview-hostile-test", "TOGO_HOME": nowhere,
 		"TMUX": nowhere + ",1,0", "TMUX_TMPDIR": nowhere, "TOGO_TMUX_LABEL": "tgp-hostile",
+		"TZ": "Pacific/Kiritimati",
 	}
 	env := os.Environ()
 	for k, v := range hostile {
@@ -102,7 +104,12 @@ func TestCallerEnvironmentStaysOut(t *testing.T) {
 	if _, err := os.Stat(nowhere); !os.IsNotExist(err) {
 		t.Errorf("something was written to the caller's Pi folder %s", nowhere)
 	}
-	f.down(t, r.Sandbox)
+	// Down from the same hostile environment, in a far time zone too.
+	down := exec.Command(f.bin, "down", "--sandbox", r.Sandbox)
+	down.Env = env
+	if out, err := down.CombinedOutput(); err != nil {
+		t.Fatalf("down: %v\n%s", err, out)
+	}
 	assertGone(t, r)
 }
 
@@ -121,4 +128,54 @@ func procEnv(t *testing.T, pid int) string {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+// TestLateHelperCannotOutliveItsSandbox starts a helper that is slow to
+// take its lock - it waits, then writes a sentinel into its home, as a
+// real helper would make run/ - and takes the bring-up down in that
+// window: once by cancelling the launcher, once by killing it and
+// running down. After the helper's delay nothing of it may run and the
+// folder must not have come back.
+func TestLateHelperCannotOutliveItsSandbox(t *testing.T) {
+	f := buildAll(t)
+	slow := filepath.Join(t.TempDir(), "togo")
+	script := "#!/bin/sh\nsleep 3\nmkdir -p \"$TOGO_HOME/run\" && : > \"$TOGO_HOME/run/late\"\nexec sleep 60\n"
+	if err := os.WriteFile(slow, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, how := range []string{"cancel", "kill"} {
+		root := freshName(t)
+		l := f.startUp(t, 1, nil, "--togo", slow, "--root", root)
+		launchFile := filepath.Join(root, "launch.json")
+		var raw []byte
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+			var err error
+			if raw, err = os.ReadFile(launchFile); err == nil && len(raw) > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the launch file never appeared", how)
+			}
+		}
+		var rec launchRecord
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			t.Fatal(err)
+		}
+		if how == "cancel" {
+			_ = syscall.Kill(l.pid, syscall.SIGTERM)
+			<-l.done
+		} else {
+			_ = syscall.Kill(l.pid, syscall.SIGKILL)
+			<-l.done
+			f.down(t, root)
+		}
+		time.Sleep(5 * time.Second)
+		if _, err := os.Lstat(root); !os.IsNotExist(err) {
+			t.Errorf("%s: %s came back or stayed", how, root)
+		}
+		if syscall.Kill(rec.PID, 0) == nil {
+			t.Errorf("%s: the late helper pid %d still runs", how, rec.PID)
+			_ = syscall.Kill(rec.PID, syscall.SIGKILL)
+		}
+	}
 }

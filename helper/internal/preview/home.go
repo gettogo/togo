@@ -32,6 +32,9 @@ import (
 type Options struct {
 	// TogoBin is the built helper the preview runs; required.
 	TogoBin string
+	// PreviewBin is togo-preview itself, which starts the helper through
+	// its launch step; required.
+	PreviewBin string
 	// PiBin is a stand-in agent answering to `pi --version` with a
 	// version the pi adapter accepts; required.
 	PiBin string
@@ -64,20 +67,22 @@ type Job struct {
 // Preview is a running preview: the sandbox it owns, its live daemon
 // connection and the job list its conversations must show.
 type Preview struct {
-	root     string
-	home     string            // the HOME panes and agents live under
-	togoHome string            // TOGO_HOME: the daemon's own state folder
-	bin      string            // staged binaries (the pi stand-in lives here)
-	label    string            // the private tmux label
-	socket   string            // the daemon's control socket
-	m        markerFile        // the derived layout, as the marker records it
-	made     os.FileInfo       // the sandbox folder as this run made it
-	env      map[string]string // the helper's whole environment
-	conn     *client
-	jobs     []Job
-	created  []string  // session ids the daemon made for the jobs
-	started  time.Time // when Up began, before any slow step
-	log      func(string, ...any)
+	root      string
+	home      string            // the HOME panes and agents live under
+	togoHome  string            // TOGO_HOME: the daemon's own state folder
+	bin       string            // staged binaries (the pi stand-in lives here)
+	label     string            // the private tmux label
+	socket    string            // the daemon's control socket
+	m         markerFile        // the derived layout, as the marker records it
+	made      os.FileInfo       // the sandbox folder as this run made it
+	env       map[string]string // the helper's whole environment
+	child     *os.Process       // the launch step this run started
+	childDone chan struct{}     // closed once that child is reaped
+	conn      *client
+	jobs      []Job
+	created   []string  // session ids the daemon made for the jobs
+	started   time.Time // when Up began, before any slow step
+	log       func(string, ...any)
 }
 
 // stageBin copies a binary into the sandbox under a fixed name; the
