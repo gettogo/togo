@@ -8,8 +8,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-
-	"github.com/gettogo/togo/helper/internal/harness"
 )
 
 // What was entered into a prompt may be repeated by the harness in what it
@@ -138,38 +136,6 @@ func (e *Engine) redact(session, text string) string {
 	}
 	text = string(out)
 	return text
-}
-
-// redactScreen clears entries from everything a terminal screen says.
-func (e *Engine) redactScreen(session string, sc *harness.Screen) *harness.Screen {
-	if sc == nil {
-		return sc
-	}
-	sc.Title = e.redact(session, sc.Title)
-	for i := range sc.Actions {
-		sc.Actions[i].Label = e.redact(session, sc.Actions[i].Label)
-	}
-	if p := sc.Picker; p != nil {
-		for i := range p.Items {
-			p.Items[i].Title = e.redact(session, p.Items[i].Title)
-			p.Items[i].Subtitle = e.redact(session, p.Items[i].Subtitle)
-			p.Items[i].Group = e.redact(session, p.Items[i].Group)
-		}
-		if p.Presentation != nil {
-			p.Presentation.Message = e.redact(session, p.Presentation.Message)
-		}
-	}
-	if st := sc.Settings; st != nil {
-		for i := range st.Sections {
-			st.Sections[i].Title = e.redact(session, st.Sections[i].Title)
-			st.Sections[i].Footer = e.redact(session, st.Sections[i].Footer)
-			for j := range st.Sections[i].Fields {
-				f := &st.Sections[i].Fields[j]
-				f.Label, f.Help, f.Placeholder = e.redact(session, f.Label), e.redact(session, f.Help), e.redact(session, f.Placeholder)
-			}
-		}
-	}
-	return sc
 }
 
 // The marker is an empty file named for the session. It holds nothing about

@@ -32,7 +32,7 @@ func TestAPromptTakesOneLineThroughItsOwnField(t *testing.T) {
 	if !ok {
 		t.Fatal("the prompt is not read")
 	}
-	res := e.openPrompt(withMenuConv(ctx, s), s, "/connect", p)
+	res := e.openPrompt(withMenuConv(ctx, s), s, "/connect", p, nil)
 	field := res.Screen.Settings.Sections[0].Fields[0]
 	if res.Screen.Primitive != harness.PrimSettings || field.ID != promptField || field.Kind != harness.FieldSecret ||
 		string(field.Value) != "null" || field.IsSet || field.Action != promptAction || field.ActionLabel != "Continue" ||
@@ -106,7 +106,7 @@ func TestAPromptLeftOpenStillHoldsTyping(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := e.readPrompt(ctx, s)
-	e.openPrompt(withMenuConv(ctx, s), s, "/connect", p)
+	e.openPrompt(withMenuConv(ctx, s), s, "/connect", p, nil)
 	e.setMenu(id, nil) // released
 	if _, held := e.menuLeftOpen(s); !held {
 		t.Fatal("a released prompt still on the screen does not hold typing")
