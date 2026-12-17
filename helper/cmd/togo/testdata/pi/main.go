@@ -103,7 +103,10 @@ func main() {
 	// appended to .pi-events beside .pi-test as "paste <hash>" or
 	// "enter <hash>", the hash the first 12 hex of the text's sha256:
 	// tests count those lines to see how often a prompt really reached the
-	// terminal. A test releases a hold by touching a file beside .pi-test:
+	// terminal. Every other key is logged too: "stop <hash>" for an Escape
+	// that ends a turn, "clear <hash>" for Ctrl-U and "key <hash>" for a
+	// typed character, so a test can tell that no key at all arrived. A
+	// test releases a hold by touching a file beside .pi-test:
 	// .pi-turn ends a turn held open by "hold", .pi-paste lets a held
 	// paste draw its taken input line, and .pi-record lets the held user
 	// record be written.
@@ -228,15 +231,18 @@ func main() {
 		}
 		switch ch {
 		case 21: // Ctrl-U clears a draft at the desk.
+			logEvent("clear", pending)
 			pending = ""
 			screen("")
 		default:
 			if ch >= 32 && ch < 127 {
+				logEvent("key", string(ch))
 				pending += string(ch)
 				screen(pending)
 			}
 		case 27:
 			if finishTurn("stopped", "aborted") {
+				logEvent("stop", "")
 				continue
 			}
 			start := make([]byte, 5)
