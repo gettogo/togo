@@ -13,14 +13,26 @@ func MadeUpRun(request string) string { return madeUpRun + request }
 // IsMadeUpRun reports whether a run was made up for a request.
 func IsMadeUpRun(native string) bool { return strings.HasPrefix(native, madeUpRun) }
 
+// ownRun selects a run r the agent itself reported.
+const ownRun = `substr(r.native, 1, 8) <> 'request:'`
+
+// leaveActiveRun ends run's time as the conversation's active one. A
+// question still open on a run made up for it takes its place: the agent
+// waits, whatever its own run says. It returns how many rows it changed.
+func (tx *wtx) leaveActiveRun(conversation, run string) (int64, error) {
+	return tx.exec(`UPDATE conversation SET active_run = COALESCE((SELECT r.id FROM run r WHERE r.conversation = conversation.id
+		AND r.generation = conversation.generation AND r.ended_at = 0 AND NOT `+ownRun+`
+		AND EXISTS (SELECT 1 FROM request q WHERE q.run = r.id AND q.state IN `+pendingRequest+`)
+		ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1), '') WHERE id = ? AND active_run = ?`, conversation, run)
+}
+
 // endMadeUpRun ends the run made up for a request with the request, in
 // the same transaction: a helper that stops right after the answer was
-// recorded leaves no run waiting that nobody would end. The conversation
-// goes back to the agent's own run, if one is under way.
+// recorded leaves no run waiting that nobody would end.
 func (tx *wtx) endMadeUpRun(request string) error {
-	var run, native, conversation, generation string
-	if err := tx.row(`SELECT r.id, r.native, r.conversation, r.generation FROM request q JOIN run r ON r.id = q.run WHERE q.id = ?`, request).
-		Scan(&run, &native, &conversation, &generation); err != nil {
+	var run, native, conversation string
+	if err := tx.row(`SELECT r.id, r.native, r.conversation FROM request q JOIN run r ON r.id = q.run WHERE q.id = ?`, request).
+		Scan(&run, &native, &conversation); err != nil {
 		return err
 	}
 	if !IsMadeUpRun(native) {
@@ -37,8 +49,7 @@ func (tx *wtx) endMadeUpRun(request string) error {
 	if err := tx.settleStops(run, "completed"); err != nil {
 		return err
 	}
-	n, err = tx.exec(`UPDATE conversation SET active_run = COALESCE((SELECT id FROM run WHERE conversation = ? AND generation = ? AND ended_at = 0
-		ORDER BY started_at DESC, rowid DESC LIMIT 1), '') WHERE id = ? AND active_run = ?`, conversation, generation, conversation, run)
+	n, err = tx.leaveActiveRun(conversation, run)
 	if err != nil {
 		return err
 	}

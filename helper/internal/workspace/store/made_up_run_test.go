@@ -32,7 +32,16 @@ func TestAnAcknowledgedAnswerEndsTheRunMadeUpForItsRequest(t *testing.T) {
 		if !claim(t, s, effectOf(t, s, "k3"), f, "k3").Claimed {
 			t.Fatal("answer not claimed")
 		}
+		send(t, s, "k9", "later")
 		recordAnswer(t, s, AnswerAcknowledged, "")
+		// A prompt waits for the agent's own run, and for nothing else.
+		why := ""
+		if own != "" {
+			why = reasonBusy
+		}
+		if r := must[Receipt](t)(s.ReadReceipt(ctx, "k9")); r.HoldReason != why || r.BlockingRequestID != "" {
+			t.Errorf("own run %q: the prompt waits for %q, want %q", own, r.HoldReason, why)
+		}
 		run := func(native string) (phase string, ended int64) {
 			t.Helper()
 			if err := s.read.QueryRow(`SELECT phase, ended_at FROM run WHERE native = ?`, native).Scan(&phase, &ended); err != nil {
@@ -145,4 +154,39 @@ func TestWhatTheEndOfAMadeUpRunMeets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The agent's own run is the one shown, and so the one a stop names,
+// whenever there is one; a made up run stands in only without it.
+func TestTheAgentsOwnRunIsShownBeforeAMadeUpOne(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	made := MadeUpRun("q1")
+	active := func(want string) {
+		t.Helper()
+		var got string
+		if err := s.read.QueryRow(`SELECT COALESCE((SELECT native FROM run WHERE id = active_run), '') FROM conversation WHERE id = 'c1'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("shows %q, want %q", got, want)
+		}
+	}
+	waiting := Reading{Runs: []RunUpdate{{Native: made, Phase: "waiting", StartedAt: time.Unix(2, 0)}},
+		Requests: []RequestUpdate{{RunNative: made, Native: "q1", Question: "Run the tests?", ResponseMode: "live",
+			State: "open", Action: actionFor(), Choices: choicesFor()}}}
+	f.read(t, 1, waiting)
+	active(made)
+	f.read(t, 1, Reading{Runs: []RunUpdate{{Native: "turn-1", Phase: "running", StartedAt: time.Unix(1, 0)}}})
+	active("turn-1")
+	f.read(t, 1, waiting)
+	active("turn-1")
+	f.read(t, 1, Reading{Runs: []RunUpdate{{Native: "turn-1", Phase: "completed", StartedAt: time.Unix(1, 0), EndedAt: time.Unix(3, 0)}}})
+	active(made)
+	f.read(t, 1, Reading{Requests: []RequestUpdate{{RunNative: made, Native: "q1", Question: "Run the tests?", ResponseMode: "live",
+		State: "cancelled", Action: actionFor(), Choices: choicesFor()}},
+		Runs: []RunUpdate{{Native: made, Phase: "stopped", StartedAt: time.Unix(2, 0), EndedAt: time.Unix(4, 0)}}})
+	active("")
 }

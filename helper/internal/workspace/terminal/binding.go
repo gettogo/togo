@@ -8,6 +8,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // ErrUnknown means this process has not seen the conversation served.
@@ -188,9 +189,19 @@ func (t *Terminal) bindingOf(c *conv) Binding {
 	default:
 		b.Identity = "none"
 	}
+	// The agent's own run before one made up for a request, as the store
+	// shows it: a stop names the run the person saw.
 	var newest *runEntry
 	for _, e := range c.runs {
-		if e.u.EndedAt.IsZero() && (newest == nil || e.u.StartedAt.After(newest.u.StartedAt)) {
+		if !e.u.EndedAt.IsZero() {
+			continue
+		}
+		if newest == nil {
+			newest = e
+			continue
+		}
+		was, is := store.IsMadeUpRun(newest.u.Native), store.IsMadeUpRun(e.u.Native)
+		if was && !is || was == is && e.u.StartedAt.After(newest.u.StartedAt) {
 			newest = e
 		}
 	}
