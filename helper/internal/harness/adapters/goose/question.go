@@ -130,7 +130,7 @@ func toolSummary(name string, args json.RawMessage) (string, *wire.Inspection) {
 	json.Unmarshal(args, &a)
 	if c, ok := a["command"].(string); ok && c != "" {
 		var target *wire.Inspection
-		if name == "shell" {
+		if name == "shell" && inspection.OnlyFields(args, "command") {
 			target = inspection.New(wire.SubjectCommand, c, wire.SourceHook)
 		}
 		return x.Title(name + ": " + c), target

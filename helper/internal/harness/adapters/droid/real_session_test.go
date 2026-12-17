@@ -83,6 +83,9 @@ func TestRealSpecApproval(t *testing.T) {
 	if q.Inspection == nil || strings.TrimSpace(q.Inspection.Text) != plan {
 		t.Fatal("missing specification inspection")
 	}
+	if q, ok := droidAsk("ExitSpecMode", json.RawMessage(`{"plan":"Create it.","autonomy":"high"}`)); !ok || q.Inspection != nil {
+		t.Fatal("a specification with more than its plan looked whole")
+	}
 	// The real screen lists exactly these rows.
 	screen, err := os.ReadFile("testdata/screens/real-spec-approval-80x24.txt")
 	if err != nil {

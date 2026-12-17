@@ -163,6 +163,9 @@ func TestConfirmationInspectsOnlyShellCommands(t *testing.T) {
 	if i := ask("shell", `{"command":"echo [redacted]"}`).Inspection; i == nil || !i.Redacted {
 		t.Fatal("a hidden command looked complete")
 	}
+	if ask("shell", `{"command":"make","working_dir":"/etc"}`).Inspection != nil {
+		t.Fatal("an argument outside the command was left out of a whole request")
+	}
 	if ask("plugin", args).Inspection != nil || ask("shell", `{"command":["echo","a"]}`).Inspection != nil {
 		t.Fatal("an unknown tool or input shape became a command")
 	}

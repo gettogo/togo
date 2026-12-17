@@ -247,7 +247,8 @@ func (s *session) callbackOpened(c callbackEntry) []harness.Item {
 	var input struct {
 		Command string `json:"command"`
 	}
-	if c.Detail.Effect.ToolName == "file_system.bash" && json.Unmarshal(c.Detail.Effect.Input, &input) == nil {
+	if c.Detail.Effect.ToolName == "file_system.bash" && inspection.OnlyFields(c.Detail.Effect.Input, "command", "timeout_seconds") &&
+		json.Unmarshal(c.Detail.Effect.Input, &input) == nil {
 		body.Inspection = inspection.New(wire.SubjectCommand, input.Command, wire.SourceHook)
 	}
 	for _, l := range approvalLabels {

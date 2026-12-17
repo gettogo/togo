@@ -333,9 +333,12 @@ func (t *transcript) planExit(b block, in map[string]any, at time.Time, turn, pa
 		Questions: []harness.Question{{ID: "plan", Header: "Plan", Prompt: planPrompt, Options: []harness.Choice{
 			{ID: "auto", Label: planAuto}, {ID: "manual", Label: planManual}, {ID: "keep", Label: planKeep},
 		}}},
-		Inspection: inspection.New(wire.SubjectText, str(in, "plan"), wire.SourceHook),
-		Approve:    "manual", Deny: "keep",
+		Approve: "manual", Deny: "keep",
 	}}
+	// Approving grants whatever else the input carries, unseen.
+	if inspection.OnlyFields(b.Input, "plan") {
+		q.Question.Inspection = inspection.New(wire.SubjectText, str(in, "plan"), wire.SourceHook)
+	}
 	t.questions[b.ID] = &q
 	return append(items, q)
 }

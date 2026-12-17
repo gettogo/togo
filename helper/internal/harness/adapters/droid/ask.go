@@ -391,10 +391,12 @@ func droidAsk(tool string, input json.RawMessage) (*harness.QuestionBody, bool) 
 	var raw struct {
 		Plan string `json:"plan"`
 	}
-	_ = json.Unmarshal(input, &raw)
-	return &harness.QuestionBody{Questions: []harness.Question{q},
-		Inspection: inspection.New(wire.SubjectText, raw.Plan, wire.SourceHook),
-		Approve:    specOptions[0], Deny: specOptions[len(specOptions)-1]}, true
+	body := &harness.QuestionBody{Questions: []harness.Question{q}, Approve: specOptions[0], Deny: specOptions[len(specOptions)-1]}
+	// The title heads the prompt. Any other field is approved unseen.
+	if inspection.OnlyFields(input, "plan", "title") && json.Unmarshal(input, &raw) == nil {
+		body.Inspection = inspection.New(wire.SubjectText, raw.Plan, wire.SourceHook)
+	}
+	return body, true
 }
 
 // droidAnswered reads an AskUser result, or ExitSpecMode's

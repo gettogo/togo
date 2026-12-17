@@ -1,6 +1,7 @@
 package vibe
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -191,5 +192,26 @@ func TestApprovalMarksToolWaiting(t *testing.T) {
 	if len(items) != 2 || !reflect.DeepEqual(items[0].Question.Answered, map[string][]string{"0": {}}) ||
 		items[1].Tool.State != harness.StateRunning {
 		t.Fatalf("resolved %+v", items)
+	}
+}
+
+// Only the command and its time limit are known in a shell effect's input.
+// Any other field could change what runs without showing in the command.
+func TestApprovalWithUnknownShellInputIsNotInspected(t *testing.T) {
+	ask := func(input string) *harness.QuestionBody {
+		var c callbackEntry
+		c.ID, c.Detail.Kind = "approval-1", "approval"
+		c.Detail.Effect.ToolName, c.Detail.Effect.Input = "file_system.bash", json.RawMessage(input)
+		items := newTestSession(t, t.TempDir()).callbackOpened(c)
+		if len(items) == 0 || items[len(items)-1].Question == nil {
+			t.Fatal("no approval")
+		}
+		return items[len(items)-1].Question
+	}
+	if i := ask(`{"command":"touch x.txt","timeout_seconds":120}`).Inspection; i == nil || i.Text != "touch x.txt" {
+		t.Fatal("the recorded input shape lost its command")
+	}
+	if ask(`{"command":"touch x.txt","cwd":"/etc"}`).Inspection != nil {
+		t.Fatal("an input field outside the command looked whole")
 	}
 }

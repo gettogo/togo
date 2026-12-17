@@ -100,6 +100,16 @@ func TestExitPlanModeIsAPlanAndAQuestion(t *testing.T) {
 	}
 }
 
+// Approving a plan grants whatever else its input carries. A field the
+// plan text does not show leaves the target marked as missing.
+func TestExitPlanModeWithMoreThanThePlanIsNotInspected(t *testing.T) {
+	const use = `{"type":"assistant","uuid":"a3","timestamp":"2026-11-07T10:00:00Z","message":{"id":"m3","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_9","name":"ExitPlanMode","input":{"plan":"# Plan\n1. Test","allowedPrompts":[{"tool":"Bash","prompt":"run tests"}]}}]}}`
+	items, _ := newTranscript(env()).Map(rec(use))
+	if len(items) != 2 || items[1].Question == nil || items[1].Question.Inspection != nil {
+		t.Fatalf("items %+v", items)
+	}
+}
+
 func TestCustomWordsKeepSpacesForAnswerComparison(t *testing.T) {
 	m := newTranscript(env())
 	m.Map(rec(askUse))
