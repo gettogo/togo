@@ -11,7 +11,8 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8,
+	schemaTitles}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -234,6 +235,20 @@ UPDATE conversation SET availability = 'unknown', rev = rev + 1
 DROP VIEW doubles;
 CREATE UNIQUE INDEX one_online ON conversation(session)
  WHERE availability = 'online' AND route = 'terminal' AND session <> '' AND superseded_by = '';
+`
+
+// schemaTitles keeps where each conversation's title came from (TitleGiven and
+// the rest), so a later title of a lower kind leaves it as it is, also
+// after a restart, and the subject of the first prompt read, and whether
+// it was read from the beginning of the history: the title of that kind,
+// kept for itself while another kind wins.
+// Conversations from before start with no source, so a name a person gave
+// earlier can be replaced once; no released helper wrote this store.
+// It is the migration to version 9 (migrations).
+const schemaTitles = `
+ALTER TABLE conversation ADD COLUMN title_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject_first INTEGER NOT NULL DEFAULT 0;
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

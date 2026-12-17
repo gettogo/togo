@@ -50,15 +50,22 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
-	var generation, session string
-	err = tx.row(`SELECT generation, session FROM conversation WHERE id = ?`, id).Scan(&generation, &session)
+	var generation, session, title, titleFrom, subject string
+	var first bool
+	err = tx.row(`SELECT generation, session, title, title_source, subject, subject_first FROM conversation WHERE id = ?`, id).
+		Scan(&generation, &session, &title, &titleFrom, &subject, &first)
+	next, nextFirst := u.subject()
 	if err == sql.ErrNoRows {
 		if u.ProjectID == "" || u.Agent == "" || u.Generation == "" || u.Availability == "" || (u.Route != "terminal" && u.Route != "direct") {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
 		}
-		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability, session,
-			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
-			u.Title, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
+		if u.Title == "" {
+			u.TitleFrom = ""
+		}
+		u.Title, u.TitleFrom = withSubject(u.Title, u.TitleFrom, next)
+		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, subject, subject_first, agent, route, generation, availability, session,
+			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
+			u.Title, u.TitleFrom, next, nextFirst, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
 			tx.now()); err != nil {
 			return err
 		}
@@ -92,8 +99,18 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
+	if next != "" && (subject == "" || (!first && nextFirst)) {
+		subject, first = next, nextFirst
+	}
+	// The subject is kept for the title of its kind; no client reads it, so
+	// it changes no revision.
+	if _, err := tx.exec(`UPDATE conversation SET subject = ?, subject_first = ? WHERE id = ?`, subject, first, id); err != nil {
+		return err
+	}
+	title, titleFrom = settledTitle(title, titleFrom, subject, u)
 	n, err := tx.exec(`UPDATE conversation SET
 		title = CASE WHEN ? <> '' THEN ? ELSE title END,
+		title_source = CASE WHEN ? <> '' THEN ? ELSE title_source END,
 		generation = CASE WHEN ? <> '' THEN ? ELSE generation END,
 		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
 		session = CASE WHEN ? <> '' THEN ? ELSE session END,
@@ -103,17 +120,78 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		history_reason = CASE WHEN ? <> '' THEN ? ELSE history_reason END,
 		history = CASE WHEN ? <> '' THEN ? ELSE history END,
 		rev = rev + 1
-		WHERE id = ? AND (? NOT IN ('', title) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
+		WHERE id = ? AND (? NOT IN ('', title) OR (? <> '' AND ? <> title_source) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
 			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered)
 			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason))`,
-		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
+		title, title, title, titleFrom, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
 		status, status, offered, offered, u.Generation, u.Generation, cleared, cleared,
 		u.History, u.HistoryReason, u.History, u.History,
-		id, u.Title, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
+		id, title, title, titleFrom, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
 	if n > 0 {
 		tx.touch(kindConversation, id)
 	}
 	return err
+}
+
+// titleRank orders where a title comes from: a name a person gave, the
+// agent's own title, a prompt's subject, the session's default name.
+func titleRank(from string) int {
+	switch from {
+	case TitleGiven:
+		return 3
+	case TitleAgent:
+		return 2
+	case TitlePrompt:
+		return 1
+	}
+	return 0
+}
+
+// nextTitle is the title and its source an update leaves on a stored
+// conversation, "" to keep the stored one. A title of a lower kind never
+// replaces one of a higher, unless the agent took back its own title
+// (dropped); a name and an agent's title follow their source; a prompt's
+// subject, once there, is kept.
+func nextTitle(title, from, next, nextFrom string, dropped bool) (string, string) {
+	switch r, n := titleRank(from), titleRank(nextFrom); {
+	case next == "":
+		return "", ""
+	case dropped && from == TitleAgent && n < r:
+		return next, nextFrom
+	case n < r:
+		return "", ""
+	case n == r && nextFrom == TitlePrompt && title != "":
+		return "", ""
+	}
+	return next, nextFrom
+}
+
+// settledTitle is the title and its source an update leaves on a stored
+// conversation, "" to keep the stored one. The subject of the first prompt,
+// once known, is the title of its kind: a later prompt's subject, read from
+// the end of a long history, never stands in for it.
+func settledTitle(title, from, subject string, u ConversationUpdate) (string, string) {
+	next, nextFrom := u.Title, u.TitleFrom
+	if subject != "" && titleRank(nextFrom) <= titleRank(TitlePrompt) {
+		next, nextFrom = subject, TitlePrompt
+	}
+	t, f := nextTitle(title, from, next, nextFrom, u.TitleDropped)
+	if t == "" {
+		t, f = title, from
+	}
+	if t, f = withSubject(t, f, subject); t == title && f == from {
+		return "", ""
+	}
+	return t, f
+}
+
+// withSubject is a title of the prompt's kind or lower given as the first
+// prompt's subject, where that is known.
+func withSubject(title, from, subject string) (string, string) {
+	if subject != "" && titleRank(from) <= titleRank(TitlePrompt) {
+		return subject, TitlePrompt
+	}
+	return title, from
 }
 
 func (tx *wtx) endGeneration(r Reading, old string) error {
@@ -266,4 +344,52 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 		}
 	}
 	return id, ended != 0, nil
+}
+
+// carryTitle leaves the winner of a merge the title of the two. The live
+// conversation's, the one the reading named, is the newer word of its
+// kind whichever wins by age, and the agent taking its title back in that
+// reading (dropped) clears the other's agent title too. Of two prompts'
+// subjects, one read from the start goes before one read from a tail,
+// else the older conversation's, the winner's.
+func (tx *wtx) carryTitle(winner, loser, live string, dropped bool) error {
+	var wt, wf, ws, lt, lf, ls string
+	var wFirst, lFirst bool
+	if err := tx.row(`SELECT title, title_source, subject, subject_first FROM conversation WHERE id = ?`, winner).Scan(&wt, &wf, &ws, &wFirst); err != nil {
+		return err
+	}
+	if err := tx.row(`SELECT title, title_source, subject, subject_first FROM conversation WHERE id = ?`, loser).Scan(&lt, &lf, &ls, &lFirst); err != nil {
+		return err
+	}
+	old, oldFrom, now, nowFrom := wt, wf, lt, lf
+	if live == winner {
+		old, oldFrom, now, nowFrom = lt, lf, wt, wf
+	}
+	title, from := old, oldFrom
+	if t, f := nextTitle(old, oldFrom, now, nowFrom, dropped); t != "" {
+		title, from = t, f
+	}
+	if oldFrom == TitlePrompt && nowFrom == TitlePrompt {
+		title, from = wt, wf
+	}
+	// A first prompt's subject before one read from a tail, else the older
+	// conversation's.
+	subject, first := ws, wFirst
+	if ws == "" || (lFirst && !wFirst) {
+		subject, first = ls, lFirst
+	}
+	title, from = withSubject(title, from, subject)
+	_, err := tx.exec(`UPDATE conversation SET title = ?, title_source = ?, subject = ?, subject_first = ? WHERE id = ?`,
+		title, from, subject, first, winner)
+	return err
+}
+
+// subject is the prompt's subject an update brings, and whether it is the
+// first prompt's, read from the start of the history. A prompt's title
+// is such a subject when none is named.
+func (u ConversationUpdate) subject() (string, bool) {
+	if u.Subject == "" && u.TitleFrom == TitlePrompt {
+		return u.Title, false
+	}
+	return u.Subject, u.Subject != "" && u.SubjectFirst
 }
