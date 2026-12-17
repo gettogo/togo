@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -21,6 +22,10 @@ import (
 func (c *Components) WatchTerminals() *terminal.Terminal {
 	svc := c.API.Sessions
 	var turns sync.Map // the sessions serveAll came to, by id
+	starts := terminal.NewStarts("")
+	if c.Push != nil && c.Push.Home != "" {
+		starts = terminal.NewStarts(filepath.Join(c.Push.Home, "run", "agent-starts.json"))
+	}
 	t := terminal.New(terminal.Options{
 		// Describing a session would serve it: one still waiting for its
 		// first turn to be read (serveAll) is not described, and offers
@@ -46,8 +51,16 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 			if p.PID <= 0 {
 				return terminal.Incarnation{}, errors.New("no agent process in the pane")
 			}
+			// The birth names the process; its wall start moves when the
+			// clock is set, so the one kept for the birth is given.
+			birth, err := procs.Birth(p.PID)
+			if err != nil {
+				// The pane's pid alone, seen: another one later is another
+				// process.
+				return terminal.Incarnation{PID: p.PID}, err
+			}
 			started, err := procs.Started(p.PID)
-			return terminal.Incarnation{PID: p.PID, Started: started}, err
+			return starts.Of(terminal.Incarnation{PID: p.PID, Started: started, Birth: birth}), err
 		},
 		Approval: func(sessionID, requestID string) (wire.Approval, bool) {
 			for _, a := range c.Approvals.Pending(sessionID) {

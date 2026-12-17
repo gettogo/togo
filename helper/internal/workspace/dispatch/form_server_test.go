@@ -47,7 +47,7 @@ func TestFormAnswerReachesTheCodexServerOnce(t *testing.T) {
 	}
 	r := newAnswerRig(t, "live")
 	r.svc.SetAnswers(r.apr, rig.Engine)
-	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex", Availability: "online", OpenRequests: []string{it.ID}}})
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex", Availability: "online", OpenRequests: []string{it.ID}}})
 	if err = r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Feed: "asked", Identity: "a1", From: 1, To: 2,
 		Requests: []store.RequestUpdate{{Native: it.ID, RunNative: "u1", Occurrence: it.Question.Occurrence, Question: "Which?", Action: workspace.Action{Kind: "question", Target: "shop"},
 			Choices: []workspace.Choice{{ID: "Local", Label: "Local"}, {ID: "Remote", Label: "Remote"}}, Form: terminal.QuestionForm(it.Question.Questions), State: "open", ResponseMode: "live"}},

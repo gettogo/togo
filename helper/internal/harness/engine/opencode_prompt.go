@@ -149,7 +149,7 @@ func (s *sess) openCodeAnchor(ctx context.Context, p PromptProcess) (source.Prom
 		a.Empty = a.Native == ""
 		// Keep opaque ids opaque. A retry from the same end has the same
 		// identity, so one record cannot settle two attempts.
-		a.Identity = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "opencode2/%q/%d/%d/%q/%q", s.id, p.PID, p.Started.UnixNano(), p.Native, a.Native)))
+		a.Identity = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "opencode2/%q/%d/%s/%q/%q", s.id, p.PID, p.identity(), p.Native, a.Native)))
 		if _, ok = s.openCodeSource(ctx, p); !ok {
 			return a, source.ErrNoEnd
 		}

@@ -5,9 +5,19 @@ import (
 	"errors"
 )
 
+// prepareRun makes the run of an agent Togo starts in session id: its
+// endpoint, an optional integration, and for a fresh Pi the file it is to
+// write (newPiFile).
 func (s *Service) prepareRun(ctx context.Context, id, agent, dir string, launch Launch) Launch {
 	s.pi.files.Delete(id)
-	run := launch.WithEndpoint(agent, id, dir)
+	run, path := s.newPiFile(agent, dir, s.integrate(ctx, id, agent, launch.WithEndpoint(agent, id, dir)))
+	if path != "" {
+		s.pi.files.Store(id, path)
+	}
+	return run
+}
+
+func (s *Service) integrate(ctx context.Context, id, agent string, run Launch) Launch {
 	if s.PrepareLaunch == nil {
 		return run
 	}

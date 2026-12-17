@@ -44,20 +44,21 @@ func TestPiNewConversation(t *testing.T) {
 	if len(l.Mains) != 2 {
 		t.Fatalf("%d files", len(l.Mains))
 	}
-	st := support.SettleUntil(r, 2)
+	// Prompts are numbered across both files: the new one holds 3 and 4.
+	st := support.SettleUntil(r, 4)
 	support.CheckEdge(t, "after /new", st, l)
 	if n := len(support.UserPrompts(st)); n != 2 {
 		t.Fatalf("%d prompts after /new, want 2 (the new conversation alone)", n)
 	}
 	r.Restart()
-	after := support.SettleUntil(r, 2)
+	after := support.SettleUntil(r, 4)
 	support.CheckEdge(t, "after restart", after, l)
 	support.Fail(t, "restart", support.Restarted(st, after))
 	// The restart follows the new conversation, not the first file.
 	if err := l.Append(sessiongen.Turn{Say: 20}); err != nil {
 		t.Fatal(err)
 	}
-	more := support.SettleUntil(r, 3)
+	more := support.SettleUntil(r, 5)
 	support.CheckEdge(t, "new conversation after restart", more, l)
 	// Stable ids: every id once.
 	support.Fail(t, "paging", enginetest.Paging(more))

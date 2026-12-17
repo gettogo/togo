@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -17,20 +18,34 @@ import (
 
 // PromptProcess is the live binding. LaunchFile is supplied only by the
 // new-session integration, never by a client or a folder recency guess.
+// Birth names the process (procs.Birth); Started, its wall time, stands
+// for it only in a proof an earlier helper kept without one.
 type PromptProcess struct {
 	PID                int
 	Started            time.Time
+	Birth              string
 	Native, LaunchFile string
 }
 
 type PiProcess = PromptProcess
 
 func (p PromptProcess) live(ctx context.Context, env harness.Env) bool {
-	if p.PID <= 0 || p.Started.IsZero() || env.Procs == nil || !slices.Contains(env.Procs.Tree(ctx), p.PID) {
+	if p.PID <= 0 || p.Birth == "" && p.Started.IsZero() || env.Procs == nil || !slices.Contains(env.Procs.Tree(ctx), p.PID) {
 		return false
+	}
+	if p.Birth != "" {
+		birth, err := processBirth(p.PID)
+		return err == nil && birth == p.Birth
 	}
 	at, err := procs.Started(p.PID)
 	return err == nil && at.Equal(p.Started)
+}
+
+// identity names the process in the mark of a send. Started is the start
+// kept for the process (terminal.Starts), so a retry at the same end after
+// an update or a clock change carries the first attempt's identity.
+func (p PromptProcess) identity() string {
+	return strconv.FormatInt(p.Started.UnixNano(), 10)
 }
 
 type piSource struct {
@@ -108,7 +123,7 @@ func (s *sess) piAnchor(ctx context.Context, p PromptProcess) (source.PromptAnch
 			}
 		}
 		now := time.Now().UTC()
-		key := sha256.Sum256(fmt.Appendf(nil, "%s/%d/%d", v.env.SessionID, p.PID, p.Started.UnixNano()))
+		key := sha256.Sum256(fmt.Appendf(nil, "%s/%d/%s", v.env.SessionID, p.PID, p.identity()))
 		return source.PromptAnchor{End: source.End{Identity: fmt.Sprintf("process-%x", key), Feed: "session", Empty: true, MissingAt: now}}, nil
 	})
 }

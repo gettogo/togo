@@ -93,7 +93,7 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 	probe := t.opt.SourceEnd
 	if b.Identity == "launch" {
 		probe = func(ctx context.Context, id string) error {
-			p := engine.PromptProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, LaunchFile: b.LaunchFile}
+			p := engine.PromptProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, Birth: b.Incarnation.Birth, LaunchFile: b.LaunchFile}
 			if b.Agent == "pi" {
 				return t.opt.PiLaunchEnd(ctx, id, p)
 			}
@@ -119,7 +119,7 @@ func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, er
 	if !after.Complete {
 		return after, nil
 	}
-	if probeErr != nil || after.Generation != b.Generation || after.Incarnation != b.Incarnation ||
+	if probeErr != nil || after.Generation != b.Generation || !after.Incarnation.Same(b.Incarnation) ||
 		after.LaunchFile != b.LaunchFile || after.Native != b.Native || after.SessionID != b.SessionID || after.Agent != b.Agent || after.Source != b.Source {
 		after.Complete, after.Reason, after.Passing = false, reasonSampling, true
 		return after, nil
@@ -331,10 +331,11 @@ func answerable(b Binding) Action {
 	return Action{Reason: why}
 }
 
-// allIdle reports whether every conversation is written. Worker only.
+// allIdle reports whether every conversation is written, but for what is
+// held until its process is known. Worker only.
 func (t *Terminal) allIdle() bool {
 	for _, c := range t.convs {
-		if !c.idle() {
+		if !t.caughtUp(c) {
 			return false
 		}
 	}

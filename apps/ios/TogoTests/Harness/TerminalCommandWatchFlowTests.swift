@@ -145,12 +145,13 @@ import TogoKit
     }
 
     @Test(arguments: [false, true])
-    func approvalsThatCanBeAnsweredInlineDoNotAttach(allowText: Bool) throws {
+    func onlyApprovalsWithInlineButtonsAvoidTheTerminalRoute(allowText: Bool) throws {
         let item = try approval()
         let options: [ApprovalOption] = allowText ? [] : [.init(n: 1, label: "Yes", role: .approve)]
         let card = RequestCard(id: "r_test", hostID: Samples.studio, sessionID: "session", bib: "01",
             agentName: "OMP", title: "Choose", detail: nil, options: options, allowText: allowText, phase: .open)
-        #expect(NativeCommandPresentation.terminalApprovals(in: [item], card: { _ in card }).isEmpty)
+        let expected: Set<String> = allowText ? [item.id] : []
+        #expect(NativeCommandPresentation.terminalApprovals(in: [item], card: { _ in card }) == expected)
     }
 
     @Test(arguments: [false, true])

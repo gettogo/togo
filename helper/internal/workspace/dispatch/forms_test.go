@@ -18,7 +18,7 @@ func formRig(t *testing.T, adapter string) (*answerRig, store.Answer) {
 	q.Fields = []harness.Question{{ID: "0", Prompt: q.Prompt, Options: q.Options, AllowText: true},
 		{ID: "1", Prompt: "Which other checks?", Options: []harness.Choice{{ID: "lint", Label: "Lint", Detail: "Check the code"}, {ID: "race", Label: "Race"}}, AllowText: true, Multi: adapter != "codex"}}
 	q.Count = len(q.Fields)
-	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: adapter, Availability: "online", OpenRequests: []string{"q1"}}})
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: adapter, Availability: "online", OpenRequests: []string{"q1"}}})
 	u := store.RequestUpdate{Native: "q1", RunNative: "u1", Question: q.Prompt, Action: workspace.Action{Kind: "question", Target: "shop"},
 		Choices: r.request.Choices, Form: terminal.QuestionForm(q.Fields), State: "open", ResponseMode: "live"}
 	if err := r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{u}}); err != nil {

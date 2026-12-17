@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -16,11 +17,21 @@ import (
 
 // sessionState is what the worker knows of one Togo session.
 type sessionState struct {
-	id      string
-	info    session.Session
-	known   bool
-	inc     Incarnation
-	incErr  string
+	id     string
+	info   session.Session
+	known  bool
+	inc    Incarnation
+	incErr string
+	// pid is the pane's pid the last failed look saw; looking, that a
+	// look runs off the worker (lookAgain); backedOff, that its retries
+	// ran out and the tick looks next; relaunches counts the agent's starts
+	// in the pane, so a look begun before one answers for nothing.
+	pid                int
+	looking, backedOff bool
+	relaunches         int
+	// lookMu lets one look for the process run at a time, on the worker or
+	// off it.
+	lookMu  sync.Mutex
 	agent   string
 	current string // the conversation the terminal shows
 	gen     uint64 // the engine's count of start-overs for it
@@ -229,7 +240,7 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 		t.sessionChanged(ctx, *ev.session)
 	case ev.relaunched != "":
 		if s := t.sessions[ev.relaunched]; s != nil && !s.removed {
-			t.reidentify(ctx, s)
+			t.relaunched(ctx, s)
 		}
 	case ev.removed != "":
 		s := t.sessionFor(ev.removed)
@@ -291,6 +302,9 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		t.hold(ctx, host, s, heldBatch{p, lost})
 		return
 	}
+	if p.Conversation != "" {
+		c.ahead = false // its own batches have caught up
+	}
 	t.release(s, c)
 	c.lose(lost)
 	c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
@@ -306,22 +320,6 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 	}
 	if !s.inc.Known() && !s.ended {
 		t.identify(ctx, s)
-	}
-}
-
-func (t *Terminal) identify(ctx context.Context, s *sessionState) {
-	if t.opt.Incarnation == nil {
-		s.incErr = "the agent's process is not looked up here"
-		return
-	}
-	inc, err := t.opt.Incarnation(ctx, s.id)
-	switch {
-	case err != nil:
-		s.incErr = "the agent's process could not be found"
-	case !inc.Known():
-		s.incErr = "the agent's process could not be identified"
-	default:
-		s.inc, s.incErr = inc, ""
 	}
 }
 
@@ -359,33 +357,15 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	}
 }
 
-// reidentify looks the pane's process up again. Another process is a new
-// generation: the store ends the old one's runs and requests, and what
-// this one does comes from its own records.
-func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
-	t.identify(ctx, s)
-	c := t.convs[s.current]
-	if c == nil || !s.inc.Known() || s.inc == c.inc {
-		return
-	}
-	if g := generation(s.id, s.inc); g != c.gen {
-		c.gen, c.inc, c.dirty = g, s.inc, true
-		c.newGeneration(time.Now())
-		s.dirty = true
-	} else {
-		c.inc = s.inc
-	}
-}
-
 // next picks the conversation to write: one with a request first, then
 // each in turn, so a long import never holds up another conversation.
 func (t *Terminal) next() *conv {
 	var pick *conv
 	for _, c := range t.convs {
-		if c.idle() {
+		if t.caughtUp(c) {
 			continue
 		}
-		if c.hasRequests() {
+		if c.hasRequests() && !t.held(c) {
 			return c
 		}
 		if pick == nil || c.turn < pick.turn {
@@ -415,6 +395,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		// one stays, and nothing of it is ended for a lookup that failed.
 		u.Generation = ""
 	}
+	u.Adopts = c.adopts
 	if c.historyOnly {
 		// Recorded by an earlier process and not placed yet: only how far
 		// its history is read is said of it (knowRecorded).
@@ -424,13 +405,16 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		u.Native = c.native
 		c.dirty = true
 	}
-	r, commit := c.reading(t.opt.Page, u)
+	r, commit := c.reading(t.opt.Page, u, t.held(c))
 	err := st.RecordReading(ctx, r)
 	switch {
 	case err == nil:
 		commit()
 		if r.Conversation != nil {
 			c.offered = u.Actions
+			if u.Generation != "" {
+				c.stored, c.adopts = u.Generation, "" // adopted, when asked
+			}
 		}
 		if r.Conversation != nil && u.Native != "" {
 			c.nameSent = true

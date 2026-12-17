@@ -72,7 +72,17 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 	if err != nil {
 		return err
 	}
-	if u.Generation != "" && u.Generation != generation {
+	// cleared is the generation whose change clears the active run: none
+	// when the process that ran it is only named now.
+	cleared := u.Generation
+	switch {
+	case u.Generation == "" || u.Generation == generation:
+	case u.Adopts != "" && u.Adopts == generation:
+		if err := tx.adoptGeneration(id, generation, u.Generation); err != nil {
+			return err
+		}
+		cleared = ""
+	default:
 		if err := tx.endGeneration(r, generation); err != nil {
 			return err
 		}
@@ -92,7 +102,7 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered)
 			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason))`,
 		u.Title, u.Title, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
-		status, status, offered, offered, u.Generation, u.Generation, u.Generation, u.Generation,
+		status, status, offered, offered, u.Generation, u.Generation, cleared, cleared,
 		u.History, u.HistoryReason, u.History, u.History,
 		id, u.Title, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
 	if n > 0 {
@@ -103,27 +113,8 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 
 func (tx *wtx) endGeneration(r Reading, old string) error {
 	conversation := r.ConversationID
-	// Remembered, so the process cannot take the conversation back later.
-	if _, err := tx.exec(`INSERT OR IGNORE INTO generation_end(conversation, generation) VALUES(?, ?)`, conversation, old); err != nil {
+	if err := tx.retireGeneration(conversation, old); err != nil {
 		return err
-	}
-	queued, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'queued'`, conversation, old)
-	if err != nil {
-		return err
-	}
-	for _, id := range queued {
-		if err := tx.withdrawEffect(id, reasonGeneration); err != nil {
-			return err
-		}
-	}
-	claimed, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'claimed'`, conversation, old)
-	if err != nil {
-		return err
-	}
-	for _, id := range claimed {
-		if err := tx.markUncertain(id, reasonDeliveryUnknown); err != nil {
-			return err
-		}
 	}
 	runs, err := tx.strings(`SELECT id FROM run WHERE conversation = ? AND generation = ? AND ended_at = 0`, conversation, old)
 	if err != nil {
@@ -144,6 +135,57 @@ func (tx *wtx) endGeneration(r Reading, old string) error {
 	}
 	for _, id := range ids {
 		if err := tx.closeRequest(r, old, id, RequestUpdate{State: "cancelled"}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// adoptGeneration moves what a process recorded before it was identified
+// (ConversationUpdate.Adopts) to the generation that names it: the same
+// process goes on, so its runs and requests keep their ids and stay as
+// they are. What was asked of it while it was not known was never sent
+// and is withdrawn, as for any generation left.
+func (tx *wtx) adoptGeneration(conversation, old, generation string) error {
+	if err := tx.retireGeneration(conversation, old); err != nil {
+		return err
+	}
+	for _, t := range []struct{ table, kind string }{{"run", kindRun}, {"request", kindRequest}} {
+		ids, err := tx.strings(`UPDATE `+t.table+` SET generation = ?, rev = rev + 1 WHERE conversation = ? AND generation = ? RETURNING id`,
+			generation, conversation, old)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			tx.touch(t.kind, id)
+		}
+	}
+	_, err := tx.exec(`UPDATE source SET generation = ? WHERE conversation = ? AND generation = ?`, generation, conversation, old)
+	return err
+}
+
+// retireGeneration remembers that a generation is over, so its process
+// cannot take the conversation back later, and settles what was asked of
+// it: queued effects are withdrawn, claimed ones may have been typed.
+func (tx *wtx) retireGeneration(conversation, old string) error {
+	if _, err := tx.exec(`INSERT OR IGNORE INTO generation_end(conversation, generation) VALUES(?, ?)`, conversation, old); err != nil {
+		return err
+	}
+	queued, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'queued'`, conversation, old)
+	if err != nil {
+		return err
+	}
+	for _, id := range queued {
+		if err := tx.withdrawEffect(id, reasonGeneration); err != nil {
+			return err
+		}
+	}
+	claimed, err := tx.effectIDs(`conversation = ? AND generation = ? AND state = 'claimed'`, conversation, old)
+	if err != nil {
+		return err
+	}
+	for _, id := range claimed {
+		if err := tx.markUncertain(id, reasonDeliveryUnknown); err != nil {
 			return err
 		}
 	}

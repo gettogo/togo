@@ -2,6 +2,7 @@ package session
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,17 +10,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 )
 
 type piLaunches struct {
-	enabled atomic.Bool
-	files   sync.Map
+	files sync.Map
 }
-
-// EnablePiLaunchFiles opts the workspace daemon into naming the initial
-// transcript of a new Pi. Never persist this choice in the restore command.
-func (s *Service) EnablePiLaunchFiles() { s.pi.enabled.Store(true) }
 
 // PiLaunchFile is only a candidate for the first file. After /new at the
 // desk it says nothing about what the same process is editing now.
@@ -29,16 +24,41 @@ func (s *Service) PiLaunchFile(id string) string {
 	return path
 }
 
+// piChoices are Pi's options (0.73.1, pi --help) that choose the session
+// or start none that is kept: with any of them the person's choice
+// stands.
+var piChoices = map[string]bool{
+	"--continue": true, "-c": true, "--resume": true, "-r": true, "--session": true, "--fork": true,
+	"--session-dir": true, "--no-session": true, "--print": true, "-p": true, "--mode": true,
+	"--export": true, "--list-models": true, "--help": true, "-h": true, "--version": true, "-v": true,
+}
+
+// piCommands are Pi's subcommands, which start no session.
+var piCommands = map[string]bool{"install": true, "remove": true, "uninstall": true, "update": true, "list": true, "config": true}
+
+// piDirsMoved reports whether Pi keeps its sessions somewhere else than
+// ~/.pi/agent/sessions. The Pi adapter reads only that folder, so a file
+// named elsewhere would not be followed: such a Pi is left to choose.
+func piDirsMoved(run Launch) bool {
+	for _, k := range []string{"PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR"} {
+		if os.Getenv(k) != "" || run.Env[k] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// newPiFile names the file a fresh Pi writes its conversation to, so the
+// session follows it on its own word and never by elimination among the
+// folder's files. Every fresh Pi Togo starts goes through here
+// (prepareRun). The person's own choice of session is left as it is, and
+// so is the stored command, which keeps the person's arguments only.
 func (s *Service) newPiFile(agent, dir string, run Launch) (Launch, string) {
-	if agent != "pi" || !s.pi.enabled.Load() || !filepath.IsAbs(s.Home) ||
-		os.Getenv("PI_CODING_AGENT_DIR") != "" || os.Getenv("PI_CODING_AGENT_SESSION_DIR") != "" {
+	if agent != "pi" || !filepath.IsAbs(s.Home) || piDirsMoved(run) {
 		return run, ""
 	}
-	// Only options we know leave the initial session choice to Pi.
-	for args := run.Args; len(args) > 0; args = args[2:] {
-		if len(args) < 2 || (args[0] != "--model" && args[0] != "--thinking" && args[0] != "--provider") || strings.HasPrefix(args[1], "-") {
-			return run, ""
-		}
+	if !piOwnChoice(run.Args) {
+		return run, ""
 	}
 	cwd, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -58,4 +78,52 @@ func (s *Service) newPiFile(agent, dir string, run Launch) (Launch, string) {
 	}
 	run.Args = args
 	return run, path
+}
+
+// knownPiFile is the conversation file the helper last followed for a Pi
+// session (run/follow-<id>.json beside the manifest), when it followed it
+// on evidence and it is one of Pi's own files that still exists; ""
+// otherwise, as an earlier helper's record may be a guess.
+func (s *Service) knownPiFile(e ManifestEntry) string {
+	if e.Agent != "pi" || s.Manifest == nil || !filepath.IsAbs(s.Home) || piDirsMoved(Launch{}) {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(s.Manifest.Path), "run", "follow-"+e.ID+".json"))
+	if err != nil || len(b) > 64<<10 {
+		return ""
+	}
+	var v struct {
+		Path   string `json:"path"`
+		Proven bool   `json:"proven"`
+	}
+	if json.Unmarshal(b, &v) != nil || !v.Proven || !filepath.IsAbs(v.Path) || filepath.Ext(v.Path) != ".jsonl" {
+		return ""
+	}
+	p, err := filepath.EvalSymlinks(filepath.Clean(v.Path))
+	if err != nil {
+		return ""
+	}
+	root := filepath.Join(s.Home, ".pi", "agent", "sessions")
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+	if rel, err := filepath.Rel(root, p); err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return p
+}
+
+// piOwnChoice reports whether Pi's arguments leave the session to Pi:
+// none chooses one, ends the options, or runs a subcommand.
+func piOwnChoice(args []string) bool {
+	for i, a := range args {
+		name, _, _ := strings.Cut(a, "=")
+		if piChoices[name] || a == "--" || (i == 0 && piCommands[a]) {
+			return false
+		}
+	}
+	return true
 }

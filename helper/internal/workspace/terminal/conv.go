@@ -29,6 +29,25 @@ type conv struct {
 	// created under the generation of a process not identified yet;
 	// nameSent: the store was given the agent's name for it.
 	unidentified, nameSent bool
+	// adopts is that unidentified generation once the process was found:
+	// the store moves what it holds under it to gen (store.Adopts).
+	adopts string
+	// stored is the generation the store holds the conversation under, as
+	// far as this process knows. shownAt is when this process first
+	// showed it without a known process, pid the pane's pid a failed look
+	// saw then, and pidMoved that a later failed look saw another one.
+	stored   string
+	shownAt  time.Time
+	pid      int
+	pidMoved bool
+	// ahead: placed from what the session waits on before any batch named
+	// it; a batch naming no chat in the same generation is this one.
+	ahead bool
+	// before holds the runs and requests the conversation had when its
+	// agent was started again: the old process's, which end with it.
+	before map[string]bool
+	// beforeAll: the store could not say what it held; all is the old one's.
+	beforeAll bool
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 
@@ -350,11 +369,26 @@ func (c *conv) hasRequests() bool {
 // conversation: it ends the old one's runs and cancels its requests. What
 // this process knows of them is forgotten, except what entries still to
 // be written point at: those are written again, ended, under the new
-// generation, so each entry still finds its run and request.
-func (c *conv) newGeneration(at time.Time) {
+// generation, so each entry still finds its run and request. Runs and
+// requests ours says are the new process's own (begun after a relaunch,
+// held while it was not known) go on as they are.
+func (c *conv) newGeneration(at time.Time, ours func(native string) bool) {
+	if ours == nil {
+		ours = func(string) bool { return false }
+	}
 	runs, reqs := map[string]*runEntry{}, map[string]*reqEntry{}
+	for n, e := range c.reqs {
+		if ours(n) {
+			reqs[n] = e
+		}
+	}
+	for n, r := range c.runs {
+		if ours(n) {
+			runs[n] = r
+		}
+	}
 	for _, m := range c.pending {
-		if e := c.reqs[m.RequestNative]; m.RequestNative != "" && e != nil {
+		if e := c.reqs[m.RequestNative]; m.RequestNative != "" && e != nil && !ours(m.RequestNative) {
 			closed := e.open
 			closed.State = "cancelled"
 			reqs[m.RequestNative] = &reqEntry{open: e.open, updates: []store.RequestUpdate{e.open, closed}, closed: true, dirty: true}
@@ -370,8 +404,8 @@ func (c *conv) newGeneration(at time.Time) {
 			runs[m.RunNative] = r
 		}
 	}
-	for _, r := range runs {
-		if r.u.EndedAt.IsZero() {
+	for n, r := range runs {
+		if r.u.EndedAt.IsZero() && !ours(n) {
 			r.u.Phase, r.u.Reason, r.u.EndedAt = "stopped", "exited", at
 		}
 		r.dirty = true
