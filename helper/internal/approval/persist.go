@@ -53,10 +53,11 @@ const (
 	// persistMax bounds the file: approvals are one per session at a time.
 	persistMax = 256
 	// persistBytes bounds what is read back.
-	persistBytes = 1 << 20
+	persistBytes = 1<<20 + persistMax*6*wire.MaxInspectionBytes
 )
 
 type persisted struct {
+	Inspected bool           `json:"inspected,omitempty"`
 	V         int            `json:"v"`
 	Approvals []persistOf    `json:"approvals"`
 	Questions []questionMark `json:"questions,omitempty"`
@@ -87,7 +88,8 @@ type persistOf struct {
 
 // keepable reports whether e is kept across a restart.
 func keepable(e *entry) bool {
-	return e.state == statePending && e.a.Source != wire.SourceAsk && e.a.SessionID != nil && e.a.SignIn == nil && e.fingerprint != ""
+	return e.state == statePending && e.a.Source != wire.SourceAsk && e.a.SessionID != nil && e.a.SignIn == nil && e.fingerprint != "" &&
+		(e.a.Inspection == nil || !e.a.Inspection.Redacted)
 }
 
 // saveLocked hands the open approvals to the writer, which writes them off
@@ -104,7 +106,7 @@ func (s *Store) keptLocked() ([]byte, bool) {
 	if s.cfg.Path == "" {
 		return nil, false
 	}
-	out := persisted{V: persistVersion, Approvals: []persistOf{}, Questions: s.marks}
+	out := persisted{Inspected: true, V: persistVersion, Approvals: []persistOf{}, Questions: s.marks}
 	for _, e := range s.entries {
 		if !keepable(e) || len(out.Approvals) == persistMax {
 			continue
@@ -193,6 +195,14 @@ func (s *Store) load() []persistOf {
 		if a.RequestID == "" || a.SessionID == nil || a.ExpiresAt == nil || !now.Before(*a.ExpiresAt) ||
 			a.Source == wire.SourceAsk || a.SignIn != nil || p.Fingerprint == "" || len(out) == persistMax {
 			continue
+		}
+		// A legacy file does not distinguish a plain question from a
+		// permission without a subject. Retire its old notification before
+		// exposing the recovered prompt, even before the first recheck.
+		if !in.Inspected {
+			a.RequestID = s.cfg.NewID()
+			screenInspection(&a)
+			inspect(&a)
 		}
 		a.State = wire.StatePending
 		p.Approval = a

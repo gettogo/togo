@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	claudehook "github.com/gettogo/togo/helper/internal/adapters/claude"
+	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/local"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -78,11 +80,44 @@ func permissionSubject(ev *wire.HookEvent, norm json.RawMessage) {
 	if json.Unmarshal(norm, &p) != nil || p.ToolName == "" {
 		return
 	}
-	if _, _, subj := ToolTitle(p.ToolName, p.ToolInput); subj != nil && subj.Validate() == nil {
-		ev.Data.Subject = subj
-		if subj.Kind == wire.SubjectCommand {
-			ev.Data.Command = clip(subj.Text, wire.MaxDetail)
+	_, _, subj := ToolTitle(p.ToolName, p.ToolInput)
+	if subj == nil {
+		return
+	}
+	var in struct {
+		Command          json.RawMessage
+		FilePath         string `json:"file_path"`
+		Absolute         string `json:"absolute_path"`
+		Path, URL, Query string
+	}
+	if json.Unmarshal(p.ToolInput, &in) != nil {
+		return
+	}
+	var i *wire.Inspection
+	switch subj.Kind {
+	case wire.SubjectCommand:
+		var cmd string
+		var args []string
+		if json.Unmarshal(in.Command, &cmd) == nil {
+			i = inspection.New(subj.Kind, cmd, wire.SourceHook)
+		} else if json.Unmarshal(in.Command, &args) == nil && len(args) > 0 {
+			i = inspection.Arguments(subj.Kind, args)
 		}
+	case wire.SubjectFile:
+		i = inspection.New(subj.Kind, firstOf(in.FilePath, in.Absolute, in.Path), wire.SourceHook)
+	case wire.SubjectURL:
+		i = inspection.New(subj.Kind, firstOf(in.URL, in.Query), wire.SourceHook)
+	}
+	if i == nil {
+		return
+	}
+	ev.Data.Inspection = i
+	if i.Redacted || subj.Validate() != nil {
+		subj = detect.NewSubject(i.Kind, i.Text)
+	}
+	ev.Data.Subject = subj
+	if subj != nil && subj.Kind == wire.SubjectCommand {
+		ev.Data.Command = clip(subj.Text, wire.MaxDetail)
 	}
 }
 

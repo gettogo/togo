@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/agents"
-	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -54,6 +53,7 @@ type SessionInfo struct {
 // Message is one push before it is sealed for each device.
 type Message struct {
 	Plaintext wire.PushPlaintext
+	inspected bool
 	// Kind is the relay kind: alert, or background for clear.
 	Kind       string
 	CollapseID string
@@ -260,36 +260,8 @@ func (s *Sender) message(ev wire.Event, sid string, info SessionInfo) (Message, 
 		if agent := requestAgent(a.Agent, info); agent != "" {
 			p.Agent = &agent
 		}
-		p.Title = a.Title
-		// With no subject the app shows the body, which may be screen
-		// text: clean it here too, before the length cap below.
-		if a.Detail != nil {
-			p.Body = detect.CleanLine(detect.DropKeyHints(*a.Detail))
-		}
-		p.RequestID = a.RequestID
-		if a.ExpiresAt != nil {
-			p.Expires = a.ExpiresAt.Unix()
-		}
-		p.Options = a.Options
-		p.Subject = a.Subject
-		if s := a.Subject; s != nil && s.Kind == wire.SubjectFile && s.Validate() == nil {
-			// A path reads from its end: home as ~, temporary folders by their last names.
-			v := shortSubject(*s, maxPushPath)
-			p.Subject = &v
-		}
-		// Carried into the reminder too, which copies this plaintext.
-		p.AllowText = a.AllowText
-		if a.Answerable != nil && !*a.Answerable {
-			// Nothing sent from a notification can answer it yet (a
-			// tabbed question, or a prompt not on screen yet): no buttons,
-			// so the phone says to open the app.
-			p.Options, p.AllowText = nil, false
-		}
-		if a.SignIn != nil {
-			// A sign-in step is answered in the app (a masked field or the
-			// sign-in page), never by typing a code into a notification.
-			p.Options, p.AllowText = nil, false
-		}
+		m.inspected = a.Inspection != nil
+		approvalPlaintext(p, a)
 		m.CollapseID = a.RequestID
 	case wire.ApprovalClosedEvent:
 		s.requests.mark(pl.RequestID, seenClosed)

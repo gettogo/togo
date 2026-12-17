@@ -6,48 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "aider",
-    "title": "Add file to the chat?",
-    "body": "alpha.py",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · alpha.py",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "file",
-      "text": "alpha.py"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "No",
-        "role": "deny"
-      },
-      {
-        "n": 3,
-        "label": "All",
-        "role": "approve_always"
-      },
-      {
-        "n": 4,
-        "label": "Skip all",
-        "role": "deny"
-      },
-      {
-        "n": 5,
-        "label": "Don't ask again",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Aider",
-    "subtitle": "Add file to the chat?",
-    "body": "alpha.py",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · alpha.py",
+    "category": "togo.info"
   }
 }

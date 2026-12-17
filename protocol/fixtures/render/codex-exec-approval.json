@@ -6,38 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "codex",
-    "title": "Would you like to run the following command?",
-    "body": "cargo test --workspace",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · cargo test --workspace",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "command",
-      "text": "cargo test --workspace"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes, proceed",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Yes, and don't ask again for this command",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "No, and tell the agent what to do differently",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Codex",
-    "subtitle": "Would you like to run the following command?",
-    "body": "cargo test --workspace",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · cargo test --workspace",
+    "category": "togo.info"
   }
 }

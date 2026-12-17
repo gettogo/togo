@@ -6,39 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "copilot",
-    "title": "Do you want to allow this?",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · Do you want to allow this?",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Yes, and remember this path for this session",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "Yes, allow Copilot to read files in the listed directory for this session",
-        "role": "approve_always"
-      },
-      {
-        "n": 4,
-        "label": "No",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Copilot CLI",
-    "subtitle": "Do you want to allow this?",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · Do you want to allow this?",
+    "category": "togo.info"
   }
 }

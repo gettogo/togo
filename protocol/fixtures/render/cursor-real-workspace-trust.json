@@ -6,33 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "cursor",
-    "title": "Do you trust the contents of this directory?",
-    "body": "/private/tmp/workdir-01/-Users-owner-Dev-proj-xyz/54d95478-27a6-46b8-bfb6-6df2b22da1b0/s",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · /private/tmp/workdir-01/-Users-owner-Dev-proj-xyz/54d95478-27a6-46b8-bfb6-6df2b22da1b0/s",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "file",
-      "text": "…/54d95478-27a6-46b8-bfb6-6df2b22da1b0/s"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Trust this workspace",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Quit",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Cursor CLI",
-    "subtitle": "Do you trust the contents of this directory?",
-    "body": "…/54d95478-27a6-46b8-bfb6-6df2b22da1b0/s",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · /private/tmp/workdir-01/-Users-owner-Dev-proj-xyz/54d95478-27a6-46b8-bfb6-6df2b22da1b0/s",
+    "category": "togo.info"
   }
 }

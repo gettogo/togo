@@ -49,6 +49,11 @@ func (s *Sender) send(ctx context.Context, m Message) []Result {
 		// the app silently too: its widget, Siri count and Watch replies know it is waiting.
 		bg := m
 		bg.Kind = relayBackground
+		// Older widgets can reconstruct Live Activity buttons from the
+		// pending notification even when the command is hidden by settings.
+		if bg.inspected {
+			bg.Plaintext.Options, bg.Plaintext.AllowText = nil, false
+		}
 		s.deliver(ctx, bg, func(d Device) bool { return alerted[d.DeviceID] || started[d.DeviceID] != nil })
 	}
 	return res

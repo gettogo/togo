@@ -54,6 +54,14 @@ An approval or question message must include the workspace `requestId`. Retain n
 
 Use Protocol 1 timestamps for `conversation.updatedAt`, `message.at`, `run.startedAt` and nullable `run.endedAt`. Use them for the Continue presentation, relative ages and elapsed time. Clock skew must never change message order, replay order, revision checks or command ownership.
 
+## Inspecting a permission
+
+For a command, read the text from `action.command` and the folder from `action.target`. For `file`, `url` and `text`, read the text from `action.target`. Preserve the original spaces and line breaks. Display control characters and invisible formatting marks as visible escapes. Do not parse the short question to recover a command.
+
+- An absent `action.source` means a summary of unknown completeness. A `screen` source is always a preview. A `hook` source identifies input reported by the agent.
+- With a source, the helper masks sensitive text first, then retains up to 16 KiB of UTF-8 without splitting a character. `redacted` reports masking. `omittedBytes` counts bytes dropped from the end of the masked text. The defaults are false and zero. Show both warnings when both apply. A zero count does not say how much a screen left out.
+- Treat the text and all three fields as part of the request revision. They grant no authority to answer. Never substitute a preview for the helper’s separate check of the live dialog.
+
 ## Streaming and unreadable entries
 
 Coalesce partial text per message to at most one update per 250 ms. Flush the complete record immediately at completion, interruption or a change of shape. Snapshots and single-message reads always return full records. Emit `append` on events only for a growing streaming text body, assistant text or thinking text. Each tail names the message ID, exact previous revision, new revision, prior UTF-8 byte count in `offset` and nonempty text. Do not include the same ID in multiple parts of one batch. The workspace append replaces the legacy partial-tail encoding. Never nest `appendFrom` inside a full item.

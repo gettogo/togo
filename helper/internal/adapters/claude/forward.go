@@ -14,6 +14,11 @@ import (
 // hook's own event name (PreToolUse, or Statusline).
 func Forward(ev wire.HookEvent, event string, stdin []byte) wire.HookForward {
 	f := wire.HookForward{HookEvent: ev, Hook: clean(event, 64)}
+	// Redaction can span adjacent elements of an argument vector.
+	// The generic JSON pass only sees one string at a time.
+	if i := ev.Data.Inspection; i != nil && i.Redacted {
+		return f
+	}
 	if len(stdin) == 0 || len(stdin) > wire.MaxHookPayload || !json.Valid(stdin) {
 		return f
 	}

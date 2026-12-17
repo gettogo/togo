@@ -56,7 +56,11 @@ func (s *Sender) observe(ev wire.Event, sid string, info SessionInfo, now time.T
 		}
 		c := requestContext(a)
 		c.Title = sessionTitle(info.Name)
-		s.Live.OpenRequest(a.RequestID, a.CreatedAt, bib, agent, a.Subject, owner, c, now)
+		subject := a.Subject
+		if a.Inspection != nil {
+			subject = c.Subject
+		}
+		s.Live.OpenRequest(a.RequestID, a.CreatedAt, bib, agent, subject, owner, c, now)
 	case wire.ApprovalClosedEvent:
 		s.Live.Close(pl.RequestID, now)
 	case wire.SessionEvent:

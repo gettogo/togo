@@ -6,33 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "cline",
-    "title": "Approve tool call?",
-    "body": "touch x.txt",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · touch x.txt",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "command",
-      "text": "touch x.txt"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Approve",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Deny",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Cline",
-    "subtitle": "Approve tool call?",
-    "body": "touch x.txt",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · touch x.txt",
+    "category": "togo.info"
   }
 }

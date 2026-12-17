@@ -1,0 +1,150 @@
+package approval
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/harness/redact"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
+)
+
+// Keep the short subject for dialog matching. Never reconstruct a hook
+// input from it, including for a hook sent by an older executable.
+func withSubject(a *wire.Approval, s *wire.Subject) {
+	if s == nil || s.Validate() != nil {
+		return
+	}
+	v := *s
+	d := truncate(v.Text, wire.MaxDetail)
+	a.Subject, a.Detail = &v, &d
+}
+
+// inspect is run after collecting both sources. Only a uniquely matched
+// command or edit has authority to replace what the permission hook sent.
+// The screen alone can never tell us what was beyond its edge.
+func inspect(a *wire.Approval) {
+	if a.SignIn != nil || a.Source == wire.SourceAsk && a.Inspection == nil {
+		return
+	}
+	switch {
+	case a.Command != "":
+		source := wire.SourceHook
+		if a.Agent == "omp" {
+			source = wire.SourceScreen
+		}
+		a.Inspection = inspection.New(wire.SubjectCommand, a.Command, source)
+	case a.Path != "":
+		a.Inspection = inspection.New(wire.SubjectFile, a.Path, wire.SourceHook)
+	case a.Inspection == nil && a.Subject != nil && a.Subject.Kind != wire.SubjectText:
+		a.Inspection = inspection.New(a.Subject.Kind, a.Subject.Text, wire.SourceScreen)
+	}
+	if i := a.Inspection; i != nil {
+		// The pane and earlier summaries may repeat a hidden value.
+		// They cannot make a masked target safe to approve remotely.
+		if i.Redacted {
+			a.Subject = nil
+			a.Title = redact.String(a.Title)
+			a.Snippet = ""
+			a.Answerable = notAnswerable()
+		}
+		d := legacyDetail(*i)
+		a.Detail = &d
+	}
+}
+
+// Older clients clean whitespace, strip leading menu cursors and show
+// only the first few lines. Put the warning before the preview as well
+// as the instruction at the end, within the old 256-scalar limit.
+func legacyDetail(i wire.Inspection) string {
+	text := i.Text
+	var visible strings.Builder
+	for _, r := range text {
+		switch {
+		case r == '\n':
+			visible.WriteRune(r)
+		case unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) || wire.IsInvisible(r):
+			fmt.Fprintf(&visible, "[U+%04X]", r)
+		default:
+			visible.WriteRune(r)
+		}
+	}
+	preview := visible.String()
+	var reason string
+	switch {
+	case i.Redacted:
+		reason = "Hidden text"
+	case i.OmittedBytes > 0:
+		reason = fmt.Sprintf("%d bytes missing", i.OmittedBytes)
+	case i.Source != wire.SourceHook:
+		reason = "Screen preview"
+	case utf8.RuneCountInString(preview) > wire.MaxDetail:
+		reason = "Partial text"
+	case preview != text || detect.CleanLine(preview) != text:
+		reason = "Formatting changed"
+	default:
+		return text
+	}
+	prefix, suffix := reason+" · ", "\n"+wire.InspectionWarning
+	line := strings.Join(strings.Fields(preview), " ")
+	return prefix + truncate(line, wire.MaxDetail-utf8.RuneCountInString(prefix+suffix)) + suffix
+}
+
+// A version-one answer names only an id. Never reuse it for different
+// evidence. Keep the closed entry intact for an answer already waiting
+// on the pane lock. Carry over uncertainty and the original expiry.
+func (s *Store) republishLocked(e *entry, before *wire.Inspection) *entry {
+	inspect(&e.a)
+	if !sameInspection(before, e.a.Inspection) {
+		next := *e
+		s.closeLocked(e, wire.ResolutionGone)
+		next.a.RequestID = s.cfg.NewID()
+		next.restored = false
+		e = &next
+		s.entries[e.a.RequestID] = e
+		s.expireAfterLocked(e.a.RequestID, e, s.cfg.TTL)
+	}
+	s.cfg.Pub.Publish(wire.EventApprovalOpen, e.a.SessionID, openEvent(e))
+	return e
+}
+
+func sameInspection(a, b *wire.Inspection) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+// screenInspection labels a permission even if the detector could only
+// recover a title. Do not mistake a question or sign-in for a command.
+func screenInspection(a *wire.Approval) {
+	if a.SignIn != nil || a.Inspection != nil {
+		return
+	}
+	if a.Subject != nil {
+		a.Inspection = inspection.New(a.Subject.Kind, a.Subject.Text, wire.SourceScreen)
+	} else if a.Detail != nil {
+		a.Inspection = inspection.New(wire.SubjectText, *a.Detail, wire.SourceScreen)
+	} else {
+		a.Inspection = inspection.New(wire.SubjectText, a.Title, wire.SourceScreen)
+	}
+}
+
+// upgradeLocked adds what a hook knows about the prompt already open.
+// A later notification without tool input cannot downgrade exact evidence.
+func (s *Store) upgradeLocked(cur *entry, a wire.Approval) wire.Approval {
+	defer s.mu.Unlock()
+	before := cur.a.Inspection
+	cur.a.Source, cur.a.Agent, cur.a.Title = a.Source, a.Agent, a.Title
+	if a.Subject != nil {
+		cur.a.Subject = a.Subject
+	}
+	if a.Inspection != nil && (before == nil || a.Inspection.Source == wire.SourceHook) {
+		cur.a.Inspection = a.Inspection
+	}
+	if a.Detail != nil {
+		cur.a.Detail = a.Detail
+	}
+	s.takeCommandLocked(cur)
+	return s.republishLocked(cur, before).a
+}

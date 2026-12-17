@@ -31,6 +31,11 @@ type Action struct {
 	Kind    string `json:"kind"`
 	Target  string `json:"target"`
 	Command string `json:"command,omitempty"`
+	// Source describes Command for a command and Target for other
+	// inspected actions. Without it the text is a summary of unknown completeness.
+	Source       string `json:"source,omitempty"`
+	OmittedBytes int    `json:"omittedBytes,omitempty"`
+	Redacted     bool   `json:"redacted,omitempty"`
 }
 
 type Choice struct {

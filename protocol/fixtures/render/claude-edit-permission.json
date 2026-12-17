@@ -6,38 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "claude",
-    "title": "Do you want to make this edit to config.ts?",
-    "body": "src/config.ts",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · src/config.ts",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "file",
-      "text": "src/config.ts"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Yes, allow all edits during this session (shift+tab)",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "No, and tell the agent what to do differently",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Claude Code",
-    "subtitle": "Do you want to make this edit to config.ts?",
-    "body": "src/config.ts",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · src/config.ts",
+    "category": "togo.info"
   }
 }

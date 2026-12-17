@@ -314,3 +314,26 @@ func TestHookForwardsPayload(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockingHookInspectsTheCommandOrLeavesItInTheTerminal(t *testing.T) {
+	home, sock := tapHome(t)
+	daemon := startFakeDaemon(t, sock, func(string, json.RawMessage) (any, int) {
+		return map[string]any{"decision": nil, "reason": "timeout"}, 0
+	})
+	env := map[string]string{"TOGO_HOME": home, "TOGO_SESSION": "s_aaaaaaaaaa"}
+	exact := ">log\t  first\n\nthird\nfourth"
+	for _, command := range []string{exact, strings.Repeat("界", 6000), "example --token " + strings.Repeat("x", 26)} {
+		payload, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": command}})
+		if code, out, _ := runWith(t, env, payload, "hook", "claude", "PermissionRequest", "--block"); code != 0 || out != "" {
+			t.Fatal("fallback should leave the decision to the agent")
+		}
+	}
+	calls := daemon.recorded()
+	if len(calls) != 1 || calls[0].Method != "local.ask" {
+		t.Fatal("only the complete request should reach the blocking ask")
+	}
+	var ask struct{ Inspection struct{ Text, Source string } }
+	if json.Unmarshal(calls[0].Params, &ask) != nil || ask.Inspection.Text != exact || ask.Inspection.Source != "hook" {
+		t.Fatal("blocking request lost the original text")
+	}
+}

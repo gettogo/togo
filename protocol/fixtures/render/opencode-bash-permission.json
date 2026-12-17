@@ -6,38 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "opencode",
-    "title": "Allow this command to run?",
-    "body": "npm install --save-dev vitest",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · npm install --save-dev vitest",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "command",
-      "text": "npm install --save-dev vitest"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Allow once",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Allow always",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "Reject",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 OpenCode",
-    "subtitle": "Allow this command to run?",
-    "body": "npm install --save-dev vitest",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · npm install --save-dev vitest",
+    "category": "togo.info"
   }
 }

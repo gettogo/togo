@@ -1,0 +1,166 @@
+package approval
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
+)
+
+func TestLegacyDetailWarnsBeforeAndAfterAChangedPreview(t *testing.T) {
+	for _, text := range []string{"echo one\n\necho two", "one\ntwo\nthree\nfour", strings.Repeat("界", 256) + "\nsecond", strings.Repeat("界", 6000), ">out", "a  b", "x\ty", "x\u202ey", "x\u200by", "x\u0000y", "x\u2060y", "x\ry"} {
+		i := inspection.New(wire.SubjectCommand, text, wire.SourceHook)
+		detail := legacyDetail(*i)
+		if !strings.HasSuffix(detail, wire.InspectionWarning) || !strings.Contains(strings.Split(detail, "\n")[0], " · ") || detect.CleanLine(detail) != detail || utf8.RuneCountInString(detail) > wire.MaxDetail {
+			t.Errorf("missing preview warning or legacy cleaning changed it (%d bytes)", len(text))
+		}
+		if !strings.HasPrefix(text, i.Text) || len(i.Text)+i.OmittedBytes != len(text) || len(i.Text) > wire.MaxInspectionBytes || !utf8.ValidString(i.Text) {
+			t.Error("incorrect prefix")
+		}
+	}
+	const text = "echo one\necho two"
+	if legacyDetail(*inspection.New(wire.SubjectCommand, text, wire.SourceHook)) != text {
+		t.Error("lost a complete command")
+	}
+}
+
+func TestChangedInspectionRefusesThePreviousAnswer(t *testing.T) {
+	const sid = "s_aaaaaaaaaa"
+	f := &fakeTmux{screen: bashPrompt}
+	st := New(Config{Tmux: f, Pub: &fakePub{}})
+	p, _ := detect.Detect(bashPrompt)
+	st.PromptSeen(context.Background(), sid, p)
+	old := st.Pending(sid)[0]
+	if old.Inspection == nil || old.Inspection.Source != wire.SourceScreen || old.Detail == nil || !strings.HasSuffix(*old.Detail, wire.InspectionWarning) {
+		t.Fatal("screen summary presented as a complete command")
+	}
+	for _, text := range []string{p.Subject.Text, strings.Replace(p.Subject.Text, " &&", "  &&", 1)} {
+		ev := claudeHook(text)
+		ev.Data.Inspection = inspection.New(wire.SubjectCommand, text, wire.SourceHook)
+		a := st.OpenFromHook(context.Background(), sid, ev)
+		if a.RequestID == old.RequestID || a.Inspection == nil || a.Inspection.Text != text || len(st.Pending(sid)) != 1 {
+			t.Fatal("new evidence did not replace the offer")
+		}
+		if err := st.Answer(context.Background(), old.RequestID, wire.DecisionApprove, wire.ByPhone); err == nil || sentKeys(f) != 0 {
+			t.Fatal("a stale approval sent keys")
+		}
+		if again := st.OpenFromHook(context.Background(), sid, ev); again.RequestID != a.RequestID {
+			t.Fatal("identical evidence opened a new request")
+		}
+		old = a
+	}
+}
+
+func TestInspectionSurvivesRestoreWithoutLosingTheCommand(t *testing.T) {
+	screen, cmd := wrappedRecording(t, "e1")
+	cfg := Config{Path: keptPath(t), Tmux: &typedTmux{screen: screen}, Pub: &fakePub{}}
+	st := kept(t, cfg)
+	p, _ := detect.Detect(screen)
+	st.PromptSeen(context.Background(), typedSession, p)
+	before := st.Pending(typedSession)[0]
+	st.CommandAsked(typedSession, cmd)
+	a := st.Pending(typedSession)[0]
+	if a.RequestID == before.RequestID || a.Inspection == nil || a.Inspection.Text != cmd || a.Inspection.Source != wire.SourceHook {
+		t.Fatal("the verified command did not supersede its preview")
+	}
+	st.Flush()
+	again := kept(t, cfg).Pending(typedSession)
+	if len(again) != 1 || again[0].RequestID != a.RequestID || !sameInspection(a.Inspection, again[0].Inspection) {
+		t.Fatal("lost evidence on restart")
+	}
+}
+
+func TestOldNotificationWithoutASubjectCannotAnswerAfterUpdate(t *testing.T) {
+	b, err := os.ReadFile("../detect/testdata/copilot/real-run-command-80x24.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := detect.Detect(string(b))
+	if !ok || p.Subject != nil || p.Kind != detect.KindPermission {
+		t.Fatal("expected a permission with no subject")
+	}
+	f := &fakeTmux{screen: string(b)}
+	cfg := Config{Tmux: f, Pub: &fakePub{}, Path: keptPath(t)}
+	st := kept(t, cfg)
+	st.PromptSeen(context.Background(), typedSession, p)
+	st.Flush()
+	b, err = os.ReadFile(cfg.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old persisted
+	if json.Unmarshal(b, &old) != nil || len(old.Approvals) != 1 {
+		t.Fatal("approval missing")
+	}
+	old.Inspected = false
+	a := &old.Approvals[0].Approval
+	a.Detail, a.Inspection = nil, nil
+	b, err = json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(cfg.Path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	again := kept(t, cfg)
+	got := again.Pending(typedSession)
+	if len(got) != 1 || got[0].RequestID == a.RequestID || got[0].Detail == nil || !strings.HasSuffix(*got[0].Detail, wire.InspectionWarning) {
+		t.Fatal("unmarked approval survived")
+	}
+	if again.Answer(context.Background(), a.RequestID, wire.DecisionApprove, wire.ByPhone) == nil || sentKeys(f) != 0 {
+		t.Fatal("old notification could answer")
+	}
+}
+
+func TestLateCommandDoesNotReopenAnUnconfirmedAnswer(t *testing.T) {
+	screen, cmd := wrappedRecording(t, "e1")
+	st := New(Config{Tmux: &typedTmux{screen: screen}, Pub: &fakePub{}})
+	p, _ := detect.Detect(screen)
+	st.PromptSeen(context.Background(), typedSession, p)
+	id := st.Pending(typedSession)[0].RequestID
+	st.mu.Lock()
+	e := st.entries[id]
+	st.mu.Unlock()
+	if err := st.keyingOn(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	st.CommandAsked(typedSession, cmd)
+	st.keyingDone(e, true)
+	got := st.Pending(typedSession)
+	if len(got) != 1 || got[0].RequestID != id {
+		t.Fatal("changed a request while sending a key")
+	}
+	wantUnconfirmed(t, st.Answer(context.Background(), id, wire.DecisionApprove, wire.ByPhone))
+}
+
+func TestScreenInspectionDoesNotRepeatHiddenText(t *testing.T) {
+	value := strings.Repeat("x", 26)
+	screen := strings.Replace(bashPrompt, "rm -rf ./build && make", "example --token "+value, 1)
+	p, ok := detect.Detect(screen)
+	if !ok {
+		t.Fatal("no dialog")
+	}
+	st := New(Config{Tmux: &fakeTmux{screen: screen}, Pub: &fakePub{}})
+	st.PromptSeen(context.Background(), typedSession, p)
+	a := st.Pending(typedSession)[0]
+	b, err := json.Marshal(a)
+	if err != nil || a.Inspection == nil || !a.Inspection.Redacted || strings.Contains(string(b), value) || a.Answerable == nil || *a.Answerable {
+		t.Fatal("masked target leaked or offered an answer")
+	}
+}
+
+func TestBlockingHookKeepsTargetBesideTitle(t *testing.T) {
+	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
+	cmd := ">out\n\necho three\necho four"
+	i := inspection.New(wire.SubjectCommand, cmd, wire.SourceHook)
+	a, _ := st.OpenAsk(context.Background(), wire.AskParams{Title: "Allow Bash", Inspection: i, Options: []string{"Allow", "Deny"}})
+	if a.Inspection == nil || a.Inspection.Text != cmd || a.Detail == nil || !strings.HasSuffix(*a.Detail, wire.InspectionWarning) {
+		t.Fatal("blocking hook lost the command or preview warning")
+	}
+}

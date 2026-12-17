@@ -6,43 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "claude",
-    "title": "Do you want to proceed?",
-    "body": "touch a.txt",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · touch a.txt",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "command",
-      "text": "touch a.txt"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Yes, and always allow access to /private/tmp/workdir-01/-Users-owner-Dev-D elta-",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "Yes, and switch to auto mode · auto mode handles these prompts for you",
-        "role": "other"
-      },
-      {
-        "n": 4,
-        "label": "No",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Claude Code",
-    "subtitle": "Do you want to proceed?",
-    "body": "touch a.txt",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · touch a.txt",
+    "category": "togo.info"
   }
 }

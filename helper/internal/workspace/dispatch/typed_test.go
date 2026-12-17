@@ -128,6 +128,9 @@ func askedOf(a wire.Approval, run string) store.RequestUpdate {
 	if a.Change != "" {
 		u.Question, u.Action = a.Title+"\n\n"+a.Change, workspace.Action{Kind: "file", Target: a.Path}
 	}
+	if i := a.Inspection; i != nil {
+		u.Action.Source, u.Action.OmittedBytes, u.Action.Redacted = i.Source, i.OmittedBytes, i.Redacted
+	}
 	for _, o := range a.Options {
 		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
 	}
