@@ -11,6 +11,8 @@ mod windows;
 
 #[cfg(test)]
 mod acl_tests;
+#[cfg(test)]
+mod quit_tests;
 
 use tauri::{App, Builder, RunEvent, Runtime};
 

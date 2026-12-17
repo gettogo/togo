@@ -52,11 +52,9 @@ pub fn allowed(url: &Url) -> bool {
     {
         return false;
     }
-    match (url.scheme(), url.port()) {
-        ("tauri", None) => true,
-        ("http", Some(1420)) => cfg!(debug_assertions),
-        _ => false,
-    }
+    let origin = (url.scheme(), url.port());
+    matches!(origin, ("tauri", None))
+        || (cfg!(debug_assertions) && matches!(origin, ("http", Some(1420))))
 }
 
 fn label<R: Runtime>(app: &AppHandle<R>) -> String {

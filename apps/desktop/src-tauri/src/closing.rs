@@ -69,25 +69,38 @@ pub fn quit<R: Runtime>(
     true
 }
 
-/// Returns when no window reports a save in flight or the deadline passes.
-/// A window that does not answer counts as still saving.
-pub fn settle<R: Runtime>(windows: &[WebviewWindow<R>], deadline: Instant) -> Duration {
+/// What the wait needs from a page: tell it the window is closing, and
+/// ask whether a save is still in flight. Both return false once the page
+/// is gone.
+pub trait Page {
+    fn announce(&self) -> bool;
+    fn ask(&self, reply: Box<dyn Fn(bool) + Send>) -> bool;
+}
+
+impl<R: Runtime> Page for WebviewWindow<R> {
+    fn announce(&self) -> bool {
+        self.eval(ANNOUNCE).is_ok()
+    }
+
+    fn ask(&self, reply: Box<dyn Fn(bool) + Send>) -> bool {
+        self.eval_with_callback(ASK, move |answer| reply(answer.trim() == "true"))
+            .is_ok()
+    }
+}
+
+/// Returns when no page reports a save in flight or the deadline passes.
+/// A page that does not answer counts as still saving.
+pub fn settle<P: Page>(pages: &[P], deadline: Instant) -> Duration {
     let start = Instant::now();
-    let mut pending: Vec<&WebviewWindow<R>> = windows
-        .iter()
-        .filter(|w| w.eval(ANNOUNCE).is_ok())
-        .collect();
+    let mut pending: Vec<&P> = pages.iter().filter(|p| p.announce()).collect();
     while !pending.is_empty() && Instant::now() < deadline {
         let (tx, rx) = mpsc::channel();
-        for (index, window) in pending.iter().enumerate() {
+        for (index, page) in pending.iter().enumerate() {
             let reply = tx.clone();
-            if window
-                .eval_with_callback(ASK, move |answer| {
-                    let _ = reply.send((index, answer.trim() == "true"));
-                })
-                .is_err()
-            {
-                // The window is gone; nothing more can be saved from it.
+            if !page.ask(Box::new(move |saving| {
+                let _ = reply.send((index, saving));
+            })) {
+                // The page is gone; nothing more can be saved from it.
                 let _ = tx.send((index, false));
             }
         }
