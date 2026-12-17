@@ -11,6 +11,13 @@ use tauri::{
     App, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+// The two window commands behind the header's drag region: drag, and the
+// double click that zooms.
+const DRAG: [&str; 2] = [
+    "plugin:window|start_dragging",
+    "plugin:window|internal_toggle_maximize",
+];
+
 const FIVE: [&str; 5] = [
     "workspace_subscribe",
     "workspace_ack",
@@ -19,7 +26,7 @@ const FIVE: [&str; 5] = [
     "workspace_draft",
 ];
 
-fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+pub(crate) fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let app = togo_workspace::register(mock_builder())
         // The test form skips a second embedded Info.plist; the ACL is the same.
         .build(tauri::generate_context!(test = true))
@@ -55,7 +62,7 @@ fn refused(result: &Result<Value, Value>) -> bool {
 const LOCAL: &str = "tauri://localhost/index.html";
 
 #[test]
-fn capability_lists_exactly_five_and_no_remote() {
+fn capability_lists_five_reads_two_window_moves_and_no_remote() {
     let text = include_str!("../capabilities/window.json");
     let cap: Value = serde_json::from_str(text).unwrap();
     let granted: BTreeSet<_> = cap["permissions"]
@@ -64,10 +71,12 @@ fn capability_lists_exactly_five_and_no_remote() {
         .iter()
         .map(|p| p.as_str().unwrap().to_owned())
         .collect();
-    let wanted: BTreeSet<_> = FIVE
+    let mut wanted: BTreeSet<_> = FIVE
         .iter()
         .map(|c| format!("allow-{}", c.replace('_', "-")))
         .collect();
+    wanted.insert("core:window:allow-start-dragging".into());
+    wanted.insert("core:window:allow-internal-toggle-maximize".into());
     assert_eq!(granted, wanted);
     assert!(cap.get("remote").is_none());
     let dir = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities")).unwrap();
@@ -94,8 +103,10 @@ fn anything_else_is_refused_before_it_runs() {
     let (_app, window) = app();
     for cmd in [
         "workspace_command",
-        "plugin:window|start_dragging",
         "plugin:window|close",
+        "plugin:window|set_position",
+        "plugin:window|toggle_maximize",
+        "plugin:window|set_title",
         "plugin:webview|create_webview_window",
         "plugin:event|listen",
         "plugin:event|emit",
@@ -110,6 +121,21 @@ fn anything_else_is_refused_before_it_runs() {
         assert!(
             refused(&call(&window, cmd, LOCAL, json!({}))),
             "{cmd} allowed"
+        );
+    }
+}
+
+#[test]
+fn the_header_may_drag_and_zoom_its_window() {
+    let (_app, window) = app();
+    for cmd in DRAG {
+        assert!(
+            !refused(&call(&window, cmd, LOCAL, json!({}))),
+            "{cmd} refused"
+        );
+        assert!(
+            refused(&call(&window, cmd, "https://example.com/", json!({}))),
+            "{cmd} remote"
         );
     }
 }
@@ -153,19 +179,4 @@ fn menu_events_have_fixed_names() {
         menu::script("find"),
         "window.dispatchEvent(new CustomEvent('togo:find'))"
     );
-}
-
-#[test]
-fn closing_waits_no_longer_than_its_deadline() {
-    use crate::closing::{settle, WAIT};
-    use std::time::{Duration, Instant};
-    let (_app, window) = app();
-    // The mock page never answers, like a page that hangs while saving.
-    let short = Duration::from_millis(300);
-    let took = settle(std::slice::from_ref(&window), Instant::now() + short);
-    assert!(
-        took >= short && took < short + Duration::from_millis(150),
-        "{took:?}"
-    );
-    assert_eq!(WAIT, Duration::from_secs(2));
 }
