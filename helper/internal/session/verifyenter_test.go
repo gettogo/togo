@@ -193,3 +193,27 @@ func TestDrawnUnderTheTypedText(t *testing.T) {
 		}
 	}
 }
+
+func TestMoreSwaps(t *testing.T) {
+ for _, tc := range []struct{name, before,typed,after string}{
+ {"extra line","> ","review","> review\n  then apply"},
+ {"history and changed draft","> ","review","> review\nOK\n> something else"},
+ {"old non-input prefix","summary\n> ","review", "summary\nsummary review\n> something else"},
+ {"appended pipe","> ","review","> review |"},
+ {"unscrolled short draft","────\n\n────","one\ntwo\nthree\nfour\nfive","────\ntwo\nthree\nfour\nfive\n────"},
+ }{
+ t.Run(tc.name,func(t *testing.T){
+  f:=&fakePane{screens:[]string{tc.before,tc.after}}
+  noEnter(t,f,f.reply("claude",tc.typed))
+ })
+ }
+ t.Run("late",func(t *testing.T){
+  f:=&fakePane{screens:[]string{"> ","> review"}, captureTakes:settleMax}
+  noEnter(t,f,f.reply("claude","review"))
+ })
+}
+func TestModalOnCommand(t *testing.T) {
+ c:=NewTypedCheck("omp","> ","/model")
+ s:="Update available\n[Confirm] [Cancel]\n> /model"
+ t.Logf("verify: %v, shown: %v",c.Verify(s),c.Shown(s))
+}
