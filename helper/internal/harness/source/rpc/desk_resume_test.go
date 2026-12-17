@@ -65,7 +65,7 @@ func TestDeskResumeRemainsEligibleAfterServerRejectsAnEarlyJoin(t *testing.T) {
 	t.Cleanup(func() { conn.Close() })
 	tr := deskTestThreads(true)
 	var rejected *Error
-	if _, err := callResume(context.Background(), conn, "alpha", tr); !errors.As(err, &rejected) {
+	if _, err := callResume(context.Background(), conn, "alpha", tr, func(json.RawMessage) {}); !errors.As(err, &rejected) {
 		t.Fatalf("want a server reply, got %v", err)
 	}
 	clear := deskThreadEvent(methodGoalCleared, "alpha")

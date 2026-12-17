@@ -230,13 +230,13 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 		run = e.open.RunNative
 	}
 	if run == "" {
-		run = "request:" + native
+		run = store.MadeUpRun(native)
 		logf("terminal: %s: the %s's %s came without its turn; it is kept on a run of its own", c.session, c.agent, it.Kind)
 	} else if c.runs[run] == nil && !closed && (c.reqs[native] == nil || c.reqs[native].closed) {
 		// A turn this process never saw may have ended before it started,
 		// and the store opens nothing on a run that ended: a request that
 		// is still waited on goes on a run of its own.
-		run = "request:" + native
+		run = store.MadeUpRun(native)
 	}
 	if e := c.runs[run]; e == nil {
 		u := store.RunUpdate{Native: run, Phase: "waiting", StartedAt: it.At}

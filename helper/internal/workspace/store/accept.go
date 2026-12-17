@@ -338,7 +338,7 @@ func (s *Store) stop(tx *wtx, c *command, in Stop, gate *Admission) error {
 	}
 	// The revision records what the person saw. Running and waiting
 	// are phases of the same run. Only its identity may authorize Stop.
-	if ended != 0 || active != in.RunID || (gate != nil && gate.Refuse == "" && gate.RunNative != "" && native != gate.RunNative) {
+	if ended != 0 || active != in.RunID || (gate != nil && gate.Refuse == "" && gate.RunNative != "" && !RunStands(native, gate.RunNative, gate.OpenRequests)) {
 		c.State, c.Reason = stateApplied, reasonRunEnded
 		return tx.insertCommand(c)
 	}

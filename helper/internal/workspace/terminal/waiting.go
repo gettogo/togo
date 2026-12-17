@@ -300,10 +300,10 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 		// Open already: it stays on its run unless that run ended.
 		it.TurnID = e.open.RunNative
 		if run := c.runs[it.TurnID]; run != nil && !run.u.EndedAt.IsZero() {
-			it.TurnID, move = "request:"+q.ID, true
+			it.TurnID, move = store.MadeUpRun(q.ID), true
 		}
 	} else if run := c.runs[it.TurnID]; it.TurnID == "" || (run != nil && !run.u.EndedAt.IsZero()) {
-		it.TurnID = "request:" + q.ID
+		it.TurnID = store.MadeUpRun(q.ID)
 	}
 	var r request
 	ok := false
