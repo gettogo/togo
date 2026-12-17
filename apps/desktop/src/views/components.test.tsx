@@ -52,7 +52,7 @@ describe("reading position", () => {
   const head: ConversationHead = { id: "c1", title: "Job", agent: "Pi", projectName: "atlas", projectMark: null, availability: "online", history: "complete", hasOlder: false, loadingOlder: false };
   const msg = (id: string, t = "text"): LineItem => ({ kind: "text", id, rev: "1", text: t, by: "", at: "", state: "complete" });
   const view = (items: LineItem[]) => (
-    <Talk head={head} items={items} questions={new Map()} shown={null} covered={new Set()} paned onPlate={null} now={0}
+    <Talk head={head} items={items} questions={new Map()} shown={null} covered={new Set()} paned onPlate={new Set()} now={0}
       onPick={() => {}} onOlder={() => {}} composer={null} />
   );
   const scroller = () => document.querySelector<HTMLElement>(".talk-in")!;
@@ -70,7 +70,7 @@ describe("reading position", () => {
   it("does not carry a remembered position into another host or epoch", () => {
     const items = ["m1", "m2", "m3", "m4", "m5"].map((i) => msg(i));
     const at = (scope: string) => (
-      <Talk scope={scope} head={head} items={items} questions={new Map()} shown={null} covered={new Set()} paned onPlate={null} now={0}
+      <Talk scope={scope} head={head} items={items} questions={new Map()} shown={null} covered={new Set()} paned onPlate={new Set()} now={0}
         onPick={() => {}} onOlder={() => {}} composer={null} />
     );
     const first = render(at("h\u0000e1"));
@@ -189,7 +189,7 @@ describe("draft conflict", () => {
 describe("history", () => {
   it("says the terminal holds earlier messages when the history is partial", () => {
     const head: ConversationHead = { id: "c9", title: "Job", agent: "Pi", projectName: null, projectMark: null, availability: "online", history: "partial", hasOlder: false, loadingOlder: false };
-    render(<Talk head={head} items={[]} questions={new Map()} shown={null} covered={new Set()} paned onPlate={null} now={0}
+    render(<Talk head={head} items={[]} questions={new Map()} shown={null} covered={new Set()} paned onPlate={new Set()} now={0}
       onPick={() => {}} onOlder={() => {}} composer={null} />);
     expect(document.querySelector(".hist")!.textContent).toBe("Earlier messages are in the terminal.");
   });

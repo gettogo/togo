@@ -48,8 +48,7 @@ export interface WindowProps {
  * the record says how it ended. A question no longer current never stands there.
  */
 export function plateQuestion(c: OpenConversation): Question | null {
-  const qs = [...c.questions.values()];
-  const pending = qs.find((q) => questionWords(q.state).needsYou) ?? qs.find((q) => questionWords(q.state).pending);
+  const pending = pendingQuestions(c)[0];
   if (pending) return pending;
   for (let i = c.items.length - 1; i >= 0; i--) {
     const it = c.items[i]!;
@@ -60,6 +59,15 @@ export function plateQuestion(c: OpenConversation): Question | null {
     }
   }
   return null;
+}
+
+/** Every question still pending, in the order asked; those that need the reader first. */
+export function pendingQuestions(c: OpenConversation): Question[] {
+  const order = c.items.flatMap((it) => (it.kind === "question" ? [it.requestId] : []));
+  const rank = (q: Question) => { const i = order.indexOf(q.id); return i < 0 ? order.length : i; };
+  return [...c.questions.values()]
+    .filter((q) => questionWords(q.state).pending)
+    .sort((a, b) => Number(questionWords(b.state).needsYou) - Number(questionWords(a.state).needsYou) || rank(a) - rank(b));
 }
 
 /**
@@ -100,6 +108,8 @@ export function Window(p: WindowProps) {
   const pages = useMemo(() => (c ? pagesOf(c.items, runId) : []), [c, runId]);
   const chosen = id ? picked.get(id) : undefined;
   const q = c ? plateQuestion(c) : null;
+  const others = useMemo(() => (c && q ? pendingQuestions(c).filter((o) => o.id !== q.id) : []), [c, q]);
+  const onPlate = useMemo(() => new Set([...(q ? [q.id] : []), ...others.map((o) => o.id)]), [q, others]);
   const run = c && q ? runOf(c, q) : null;
   const page = chosen && pages.some((x) => pageId(x) === chosen) ? chosen : c ? defaultPage(c.items, pages, runId, q && run && !isFolded(q, run) ? run.id : null) : null;
   const covered = useMemo(() => coveredBy(pages.find((x) => pageId(x) === page)), [pages, page]);
@@ -149,7 +159,7 @@ export function Window(p: WindowProps) {
   });
 
   const plate = c && q ? (
-    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} now={now} onShowStep={pick} />
+    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} now={now} onShowStep={pick} others={others} />
   ) : null;
   // The shortcut is shown only while something is still asked.
   const asking = !!q && questionWords(q.state).pending;
@@ -190,7 +200,7 @@ export function Window(p: WindowProps) {
                 shown={paned ? page : null}
                 covered={paned ? covered : NONE}
                 paned={roomy}
-                onPlate={q?.id ?? null}
+                onPlate={onPlate}
                 now={now}
                 onPick={pick}
                 onOlder={() => p.onOlder(c.head.id)}

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, type Ref } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
 import type { Question, Work } from "./props";
@@ -21,6 +21,8 @@ export interface PlateProps {
   readonly arrive: boolean;
   readonly now: number;
   readonly onShowStep: (workId: string) => void;
+  /** Further questions of the job still pending; each can be opened. */
+  readonly others?: readonly Question[];
 }
 
 const RESPONSE = 0.5;
@@ -28,7 +30,7 @@ const RESPONSE = 0.5;
 /** Folded: nothing is pending any more, and nothing it started is still running. */
 export const isFolded = (q: Question, run: Work | null): boolean => !questionWords(q.state).pending && !(run && isLive(run));
 
-export const Plate = forwardRef(function Plate({ q, run, arrive, now, onShowStep }: PlateProps, ref: Ref<HTMLElement>) {
+export const Plate = forwardRef(function Plate({ q, run, arrive, now, onShowStep, others = [] }: PlateProps, ref: Ref<HTMLElement>) {
   const el = useRef<HTMLElement | null>(null);
   const folded = isFolded(q, run);
   const titleId = `ask-${q.id}`;
@@ -89,7 +91,6 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, now, onShowStep
 
   const words = questionWords(q.state);
   const allowed = q.state === "answered" && q.outcome?.decision === "allowed";
-  const where = q.projectName ?? q.action.target;
   return (
     <section ref={setRef} className="plate" tabIndex={0} role="group" aria-labelledby={titleId} aria-describedby={`${titleId}-at`} data-request={q.id}>
       <div className="plate-in">
@@ -97,33 +98,75 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, now, onShowStep
         {q.state !== "open" && (
           <p className="slot">{allowed ? "Allowed" : questionStatus(q)}{words.how && q.state === "uncertain" ? `. ${words.how}` : ""}</p>
         )}
-        {q.action.command ? (
-          <Command text={q.action.command} label="Command" />
-        ) : (
-          q.choices.length > 1 && (
-            <ol className="choices" aria-label="Choices">
-              {q.choices.map((c) => <li key={c.id}>{c.label}</li>)}
-            </ol>
-          )
-        )}
-        {run && isLive(run) ? (
-          <p className="running">
-            <i className="spin" aria-hidden="true" />
-            <b>Running</b>
-            <span>{lasting(run.startedAt, null, now)}</span>
-          </p>
-        ) : (
-          <div className="keys" id={`${titleId}-at`}>
-            {where && <span className="where"><Icon name="folder" /><span>{where}</span></span>}
-            {q.state === "open" && (
-              <span className="answer-at"><Icon name="term" />Answer in the terminal on {q.machine}</span>
-            )}
-          </div>
-        )}
+        <Details q={q} runningFor={run && isLive(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} />
+        {others.length > 0 && <Others qs={others} />}
       </div>
     </section>
   );
 });
+
+/** Where a question points: the project for a command or a choice, the file or address itself otherwise. */
+export function whereOf(q: Question): { icon: "folder" | "file" | "globe"; text: string } | null {
+  const k = q.action.kind;
+  if (k === "command" || k === "question") { const t = q.projectName ?? q.action.target; return t ? { icon: "folder", text: t } : null; }
+  if (!q.action.target) return null;
+  return { icon: k === "web" || /^https?:/.test(q.action.target) ? "globe" : "file", text: q.action.target };
+}
+
+// What a question holds, the same for the one that stands open and for the others:
+// the exact command or every choice, where it points and where to answer.
+function Details({ q, runningFor, atId }: { q: Question; runningFor: string | null; atId?: string }) {
+  const where = whereOf(q);
+  return (
+    <>
+      {q.action.command ? (
+        <Command text={q.action.command} label="Command" />
+      ) : (
+        q.choices.length > 0 && (
+          <ol className="choices" aria-label="Choices">
+            {q.choices.map((c) => <li key={c.id}>{c.label}</li>)}
+          </ol>
+        )
+      )}
+      {runningFor !== null ? (
+        <p className="running">
+          <i className="spin" aria-hidden="true" />
+          <b>Running</b>
+          <span>{runningFor}</span>
+        </p>
+      ) : (
+        <div className="keys" id={atId}>
+          {where && <span className="where"><Icon name={where.icon} /><span>{where.text}</span></span>}
+          {q.state === "open" && (
+            <span className="answer-at"><Icon name="term" />Answer in the terminal on {q.machine}</span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// Further questions of the same job: each one a row that opens to all it holds.
+function Others({ qs }: { qs: readonly Question[] }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <ul className="others" aria-label={qs.length === 1 ? "1 more question" : `${qs.length} more questions`}>
+      {qs.map((o) => {
+        const on = open.has(o.id);
+        return (
+          <li key={o.id} data-request={o.id}>
+            <button tabIndex={0} className="other" aria-expanded={on} onClick={() => setOpen((s) => { const n = new Set(s); if (on) n.delete(o.id); else n.add(o.id); return n; })}>
+              <Icon name={on ? "down" : "right"} />
+              <span>{o.question}</span>
+              <em>{questionStatus(o)}</em>
+            </button>
+            {on && <div className="other-in"><Details q={o} runningFor={null} /></div>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 function Settled({ q, run, titleId, onShowStep }: { q: Question; run: Work | null; titleId: string; onShowStep: (id: string) => void }) {
   if (run) {

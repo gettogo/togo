@@ -17,7 +17,7 @@ export interface LineProps {
   /** True when the work pane can show a step beside the conversation. */
   readonly paned: boolean;
   /** The question the work pane holds at its foot; the line leaves it out. */
-  readonly onPlate: string | null;
+  readonly onPlate: ReadonlySet<string>;
   readonly now: number;
   readonly onPick: (workId: string) => void;
   /** Asks again for a message whose text could not be read. */
@@ -62,7 +62,7 @@ export function Line({ items, questions, agent, shown, covered, paned, onPlate, 
 const speaks = (u: Unit) => u.kind === "steps" || (u.item.kind === "text" && !u.item.by);
 const at = (u: Unit) => (u.kind === "steps" ? u.works[0]?.startedAt : u.item.kind === "text" ? u.item.at : undefined);
 
-function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent: string; questions: ReadonlyMap<string, Question>; onPlate: string | null; onRetry?: ((id: string) => void) | undefined }): ReactNode {
+function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent: string; questions: ReadonlyMap<string, Question>; onPlate: ReadonlySet<string>; onRetry?: ((id: string) => void) | undefined }): ReactNode {
   switch (it.kind) {
     case "prompt":
       return (
@@ -93,7 +93,7 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
     case "work":
       return null;
     case "question": {
-      if (it.requestId === onPlate) return null;
+      if (onPlate.has(it.requestId)) return null;
       const q = questions.get(it.requestId);
       if (!q) return <p className="unread">A question that this window could not read.</p>;
       return (

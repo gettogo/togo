@@ -21,7 +21,7 @@ export interface TalkProps {
   readonly covered: ReadonlySet<string>;
   readonly paned: boolean;
   /** The question standing at the foot of the work pane, left out of the line. */
-  readonly onPlate: string | null;
+  readonly onPlate: ReadonlySet<string>;
   readonly now: number;
   readonly onPick: (workId: string) => void;
   readonly onOlder: () => void;

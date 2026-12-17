@@ -97,6 +97,31 @@ describe("the question", () => {
   });
 });
 
+describe("several questions", () => {
+  const second: Question = { ...q, id: "q2", question: "Delete the cache?", action: { kind: "command", target: "atlas", command: "rm -rf .cache" } };
+  const two = (): OpenConversation => {
+    const c = conv(true);
+    return { ...c, items: [...c.items, { kind: "question", id: "m3", rev: "1", requestId: "q2" }], questions: new Map([["q1", q], ["q2", second]]) };
+  };
+
+  it("shows every pending question with all it holds: the first open, the others on request", () => {
+    const { container, getByText } = render(win(two()));
+    expect(container.querySelector(".plate h2")!.textContent).toBe("Run the tests?");
+    const other = getByText("Delete the cache?").closest("button")!;
+    expect(other.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(other);
+    expect(container.querySelector(".other-in pre")!.textContent).toBe("rm -rf .cache");
+    expect(container.querySelector(".line [data-request]")).toBeNull();
+  });
+
+  it("names a file or an address as the target, and shows a single choice", () => {
+    const file: Question = { ...q, action: { kind: "edit", target: "src/money.ts" }, choices: [{ id: "ok", label: "Allow this edit" }] };
+    const { container } = render(win(conv(true, file)));
+    expect(container.querySelector(".plate .where")!.textContent).toBe("src/money.ts");
+    expect([...container.querySelectorAll(".plate .choices li")].map((l) => l.textContent)).toEqual(["Allow this edit"]);
+  });
+});
+
 describe("app menu", () => {
   it("takes Find, Split and Focus as events from the native menu", async () => {
     const { container } = render(win(conv(false)));

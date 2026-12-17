@@ -75,6 +75,15 @@
 .where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .where .ic, .answer-at .ic { width: 14px; height: 14px; }
 .answer-at { display: flex; align-items: center; gap: 7px; text-wrap: pretty; }
+/* Further pending questions: rows that open to all they hold. */
+.others { margin-top: 16px; box-shadow: inset 0 1px 0 var(--hair); }
+.other { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 0; font-size: var(--t-why); color: var(--ink); text-align: left; }
+.other .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.other span { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.other em { margin-left: auto; padding-left: 10px; font-style: normal; font-size: var(--t-small); color: var(--ink-3); white-space: nowrap; }
+.others li + li { box-shadow: inset 0 1px 0 var(--hair); }
+.other-in { padding: 0 0 12px 22px; }
+.other-in .keys { margin-top: 10px; }
 /* The run of an allowed command: a ring while it runs, its words beside it. */
 .running { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: var(--t-why); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .running b { color: var(--ink); font-weight: 600; }
