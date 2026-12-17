@@ -54,6 +54,7 @@ func TestARefusedDepartureIsWrittenAlone(t *testing.T) {
 			t.Fatalf("the question of the one that left is still open: %+v", q)
 		}
 	}
+	r.term.Close() // the worker writes the log until it has ended
 	n := 0
 	for _, line := range r.logs {
 		if strings.Contains(line, "refused a reading") {
