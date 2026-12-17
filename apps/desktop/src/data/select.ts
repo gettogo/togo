@@ -2,6 +2,7 @@
 // always gives equal results.
 
 import type { Conversation, Message, Receipt, Request, Run } from "../seam/records";
+import { projectMarkOf } from "../seam/records";
 import { byPosition, isMessage } from "./text";
 import type {
   DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot, Stored, Text,
@@ -91,11 +92,11 @@ export function jobs(s: Snapshot): Project[] {
       state: jobState(c, needsYou, activeRun, last),
       hasDraft: (d?.unsaved ?? d?.saved?.text ?? "") !== "",
     }
-    const p = byProject.get(c.projectId) ?? { projectId: c.projectId, name: c.projectName ?? null, mark: c.projectMark ?? null, jobs: [], needsYou: 0 }
+    const p = byProject.get(c.projectId) ?? { projectId: c.projectId, name: c.projectName ?? null, mark: projectMarkOf(c), jobs: [], needsYou: 0 }
     p.jobs.push(job)
     if (needsYou) p.needsYou++
     if (p.name === null && c.projectName !== undefined) p.name = c.projectName
-    if (p.mark === null && c.projectMark !== undefined) p.mark = c.projectMark
+    if (p.mark === null) p.mark = projectMarkOf(c)
     byProject.set(c.projectId, p)
   }
   const recent = (j: Job) => Date.parse(j.conversation.updatedAt)

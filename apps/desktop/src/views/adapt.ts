@@ -3,7 +3,7 @@
 // about what is open, waiting or gone was made by the selectors.
 
 import type { DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot } from "../data/view";
-import type { HarnessItem, Message, Run } from "../seam/records";
+import { projectMarkOf, type HarnessItem, type Message, type Run } from "../seam/records";
 import type { Attention, ConversationHead, Draft, DraftConflict, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
 
 const attention: Record<JobState, Attention> = {
@@ -185,7 +185,7 @@ export function toHead(line: Line): ConversationHead | null {
   if (!c) return null;
   return {
     id: c.id, title: c.title, agent: agentName(c.agent), projectName: c.projectName ?? null,
-    projectMark: c.projectMark ?? null, availability: c.availability,
+    projectMark: projectMarkOf(c), availability: c.availability,
     history: line.history?.loading ? "loading" : c.history ?? null,
     ...(c.historyReason ? { historyReason: c.historyReason } : {}),
     hasOlder: line.canLoadOlder, loadingOlder: line.history?.loading ?? false,

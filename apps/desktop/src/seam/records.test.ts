@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRow, recoverKey } from "./records";
+import { isRow, projectMarkOf, recoverKey, type Conversation } from "./records";
 
 type Frame = { params?: unknown, result?: unknown }
 type Fixture = { description: string, frames: Frame[] }
@@ -72,14 +72,23 @@ describe("records", () => {
     expect(isRow(null)).toBe(false)
   })
 
-  it("takes a project's mark when the helper sends one, and only in its shape", () => {
-    const conv = { kind: "conversation", id: "c", rev: "1", projectId: "p", updatedAt: "2026-12-16T10:00:00Z", title: "t",
-      agent: "pi", route: "terminal", generation: "g", availability: "online", actions: [] }
-    expect(isRow(conv)).toBe(true)
-    expect(isRow({ ...conv, projectMark: { mark: "atlas", tint: "brook" } })).toBe(true)
-    // A name the window does not know is still a readable record; the window shows the neutral mark.
-    expect(isRow({ ...conv, projectMark: { mark: "unknown", tint: "unknown" } })).toBe(true)
-    expect(isRow({ ...conv, projectMark: { mark: "atlas" } })).toBe(false)
-    expect(isRow({ ...conv, projectMark: { mark: "atlas", tint: "", extra: 1 } })).toBe(false)
+  const conversation = {
+    kind: "conversation", id: "c", rev: "1", projectId: "p", updatedAt: "2026-12-16T10:00:00Z",
+    title: "Job", agent: "pi", route: "terminal", generation: "g", availability: "online", actions: [],
+  }
+
+  it("reads a project mark by its names and takes anything else as none", () => {
+    const read = (projectMark?: unknown) => {
+      const row = projectMark === undefined ? conversation : { ...conversation, projectMark }
+      expect(isRow(row)).toBe(true)
+      return projectMarkOf(row as Conversation)
+    }
+    expect(read({ mark: "kite", tint: "grove" })).toEqual({ mark: "kite", tint: "grove" })
+    expect(read()).toBeNull()
+    expect(read({ mark: "comet", tint: "grove" })).toBeNull()
+    expect(read({ mark: "kite" })).toBeNull()
+    expect(read({ mark: "Kite", tint: "kite" })).toBeNull()
+    expect(read("kite")).toBeNull()
+    expect(read(null)).toBeNull()
   })
 })
