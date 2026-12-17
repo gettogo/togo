@@ -58,19 +58,20 @@ func TestGenericTypedCommandNotTakenFails(t *testing.T) {
 	}
 }
 
-// A completion popup that took the Enter and put another command in the
-// row is never called sent, and the row is emptied.
+// A completion list under a typed command, on an agent whose list was
+// never recorded, cannot be told from another input line: no Enter at
+// all, and the command is never called sent.
 func TestGenericCompletionIsNotCalledSent(t *testing.T) {
 	t.Parallel()
 	const id = "s_fakegen002"
 	p := &inputPane{popupOnType: true, enterSubmits: true, completion: "/login amazon-bedrock"}
 	e := newGenericEngine(t, id, p)
 	res, err := login(e, id)
-	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "changed the command") {
+	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "not given Enter") {
 		t.Fatalf("login = %+v, %v", res, err)
 	}
-	if len(p.submitted) != 0 || p.text != "" {
-		t.Fatalf("submitted %q, line %q", p.submitted, p.text)
+	if p.enters != 0 || len(p.submitted) != 0 {
+		t.Fatalf("enters %d, submitted %q", p.enters, p.submitted)
 	}
 }
 

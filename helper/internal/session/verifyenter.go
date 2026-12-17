@@ -2,6 +2,7 @@ package session
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 
 	"github.com/gettogo/togo/helper/internal/detect"
@@ -91,6 +92,9 @@ type TypedCheck struct {
 	// list or reads it again before a repeated Enter. It does not make
 	// any row of the earlier screen a mark.
 	cmd bool
+	// list is the shape of the selected row of the agent's own command
+	// list (ListedBy); nil, no row under the line is one.
+	list *regexp.Regexp
 	// drafts are the earlier screen's draft lines: a prompt line or an
 	// open box side (see inputDrafts). The mark of the typed text's
 	// first row must be one of theirs.

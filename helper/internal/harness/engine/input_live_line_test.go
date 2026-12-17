@@ -7,12 +7,12 @@ import "testing"
 // Enter would send what that row holds. A command's own completion list
 // is the one thing that may stand under the line (see the popup tests).
 func TestEnterOnlyOnLastPromptRow(t *testing.T) {
-	for _, which := range []string{"ompEcho", "genericEcho"} {
+	for _, which := range []string{"ompEcho", "genericEcho", "genericSentence"} {
 		t.Run(which, func(t *testing.T) {
 			const id = "s_faketest11"
 			p := &inputPane{}
 			makeEngine := newInputEngine
-			if which == "genericEcho" {
+			if which != "ompEcho" {
 				makeEngine = newGenericEngine
 			}
 			e := makeEngine(t, id, p)
@@ -20,9 +20,14 @@ func TestEnterOnlyOnLastPromptRow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if which == "genericEcho" {
+			if which != "ompEcho" {
+				// A later input line, even one whose words name the
+				// command, is not the command's list.
 				p.idle = "> Enter to send"
 				p.holding = "> /login anthropic\nLogin requested\n> desk draft"
+				if which == "genericSentence" {
+					p.holding = "> /login anthropic\nLogin requested\n> describe login failure"
+				}
 				err = e.genericSubmit(t.Context(), s, "/login anthropic")
 			} else {
 				p.idle = "╰─"

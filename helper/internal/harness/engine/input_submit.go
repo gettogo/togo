@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 // typedCheck starts the shared check for text about to be typed, from the
 // screen as it is now. With no screen to compare with, text counts as
 // shown only on a row that holds nothing else. The check carries the
-// rows-under-the-line exception (ForCommand): these panes offer their
+// rows-under-the-line exception (ListedBy): these panes offer their
 // completion list under whatever stands in the line, and its caller —
 // confirmSubmit's dismiss and re-read, closePopup — judges that list
 // from the same rows before any repeated Enter.
@@ -27,7 +28,21 @@ func (e *Engine) typedCheck(ctx context.Context, s *sess, text string) *session.
 	if e.cfg.Screen != nil {
 		before, _ = e.cfg.Screen(ctx, s.id)
 	}
-	return session.NewTypedCheck(s.ad.Adapter.Adapter, before, text).ForCommand()
+	return session.NewTypedCheck(s.ad.Adapter.Adapter, before, text).ListedBy(commandList(s))
+}
+
+// commandList returns the shape of the selected row of the harness's
+// own command list (input.list), nil when its adapter declares none:
+// then no row that opens like an input line may stand under a command.
+func commandList(s *sess) *regexp.Regexp {
+	if s.ad.Input == nil || s.ad.Input.List == "" {
+		return nil
+	}
+	re, err := regexp.Compile(s.ad.Input.List)
+	if err != nil {
+		return nil // the adapter's parse refuses it; nothing passes as a list
+	}
+	return re
 }
 
 // errUnread is what a screen that could not be read shows of typed text.

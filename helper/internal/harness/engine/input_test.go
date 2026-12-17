@@ -25,6 +25,7 @@ input:
   line: '^╰─(?: (.*?))?(?:\s{2,}⇧⇥ to change thinking effort)?\s*$'
   clear: [C-u]
   dismiss: [Escape]
+  list: '^❯ \S+ {1,2}([a-z0-9][a-z0-9_-]*) {2,}\S.* [█│]\s*$'
 actions:
   login: { type: { text: '/login {{.id}}', submit: true }, stability: documented }
 `))
@@ -301,19 +302,22 @@ func TestLeftoverInputIsCleared(t *testing.T) {
 	}
 }
 
-// A popup took the Enter of a prompt of two lines, and the input line
-// reads only the first: that piece is still the prompt's, so the popup is
-// closed and Enter pressed again, not the prompt wiped as another's text.
-func TestPromptOfSeveralLinesIsEnteredAgain(t *testing.T) {
+// A popup took the Enter of a prompt of two lines and stays under the
+// line. A prompt is no command, so no list may stand under it: the rows
+// there cannot be told from another input line, and Enter is not pressed
+// again. The send fails; nothing is called sent.
+func TestPromptOfSeveralLinesUnderAListIsNotEnteredAgain(t *testing.T) {
 	t.Parallel()
 	const id = "s_fakeinput7"
 	p := &inputPane{popupOnType: true, enterSubmits: true}
 	e := newInputEngine(t, id, p)
-	if _, err := e.Send(context.Background(), harness.SendRequest{Session: id, Text: "one\ntwo"}); err != nil {
-		t.Fatal(err)
+	_, err := e.Send(context.Background(), harness.SendRequest{Session: id, Text: "one\ntwo"})
+	var fb *harness.FallbackError
+	if !errors.As(err, &fb) {
+		t.Fatalf("send = %v; want a fallback", err)
 	}
-	if len(p.submitted) != 1 || p.submitted[0] != "one\ntwo" {
-		t.Fatalf("submitted %q, keys %v", p.submitted, p.keys)
+	if p.enters != 1 || len(p.submitted) != 0 {
+		t.Fatalf("enters %d, submitted %q, keys %v; want the one Enter the paste carried and nothing sent", p.enters, p.submitted, p.keys)
 	}
 }
 

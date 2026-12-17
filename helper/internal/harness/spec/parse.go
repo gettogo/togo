@@ -90,6 +90,11 @@ func (a *Adapter) Validate() error {
 				}
 			}
 		}
+		if in.List != "" {
+			if re, err := regexp.Compile(in.List); err != nil || re.NumSubexp() < 1 {
+				bad("input.list: needs a regexp with a group")
+			}
+		}
 		for _, e := range in.Empty {
 			if _, err := regexp.Compile(e); err != nil {
 				bad("input.empty: %q does not compile", e)
