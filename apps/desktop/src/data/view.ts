@@ -129,7 +129,7 @@ export type QuestionView = {
   outcome: Outcome | null
   // True when the request left the live set; the result is then unknown.
   gone: boolean
-  // Pending in the conversation's current generation and active run.
+  // Pending in the conversation's current generation.
   current: boolean
   terminalOnly: boolean
   receipt: Receipt | null

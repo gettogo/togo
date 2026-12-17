@@ -34,12 +34,11 @@ function index(s: Snapshot): Index {
   return { conversations: all(s, "conversation"), runs, requests, receipts: all(s, "receipt"), unreadableRequests }
 }
 
-// A request asked now: pending in the conversation's current generation and,
-// when the conversation names an active run, in that run. Anything else on
-// the line is history.
+// A request asked now: pending in the conversation's current generation.
+// Its run need not be the active one: a question can sit on a run of its
+// own and stay open while another turn runs. Anything else is history.
 const current = (c: Conversation, r: Request) =>
   r.conversationId === c.id && r.generation === c.generation
-  && (c.activeRunId === undefined || r.runId === c.activeRunId)
   && (r.state === "open" || r.state === "claimed" || r.state === "uncertain")
 
 // Requests that wait for a person: current, and open or in doubt.
