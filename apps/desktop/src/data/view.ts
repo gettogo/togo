@@ -32,6 +32,9 @@ export type History = {
   entries: ReadonlyMap<string, Stored>
   next: string | null
   loading: boolean
+  // Being read again after a fresh copy; the entries shown are the old ones
+  // until the new pages are in.
+  refreshing: boolean
   // True once a page came back without next: nothing older is left to read.
   done: boolean
   error: string | null

@@ -72,7 +72,7 @@ describe("line", () => {
 
   it("puts history pages before live messages without duplicates", () => {
     const h: History = {
-      anchor: "m5", next: null, loading: false, done: true, error: null,
+      anchor: "m5", next: null, loading: false, refreshing: false, done: true, error: null,
       entries: new Map([["m4", msg("m4", "4")], ["m5", msg("m5", "5", { body: "old" })]]),
     }
     const l = line(snap([conv("c1"), msg("m5", "5")], { history: new Map([["c1", h]]) }), "c1")
