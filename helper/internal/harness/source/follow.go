@@ -50,16 +50,19 @@ func followFile(env harness.Env) string {
 	return filepath.Join(home, "run", "follow-"+id+".json")
 }
 
-// saveFollow remembers the file a session follows so that, after a helper
-// restart, it goes back to it instead of guessing. Best effort.
+// saveFollow remembers the file a session follows, on evidence or by
+// exclusion, so that after a helper restart it goes back to it: proven, as
+// a record of an earlier helper, which holds only the path, is not. An
+// empty path forgets it. Best effort.
 func saveFollow(env harness.Env, path string) {
 	p := followFile(env)
 	if p == "" {
 		return
 	}
 	b, _ := json.Marshal(struct {
-		Path string `json:"path"`
-	}{path})
+		Path   string `json:"path"`
+		Proven bool   `json:"proven,omitempty"`
+	}{path, path != ""})
 	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}
@@ -72,22 +75,36 @@ func saveFollow(env harness.Env, path string) {
 // FollowedFile returns the path a file watcher remembered, if any. The
 // caller must still confine it to the session's allowed paths.
 func FollowedFile(env harness.Env) string {
+	path, _ := followed(env)
+	return path
+}
+
+// followed is FollowedFile with what the record says of it: proven, or
+// only a path, as an earlier helper wrote it (see rule).
+func followed(env harness.Env) (string, recordKind) {
 	p := followFile(env)
 	if p == "" {
-		return ""
+		return "", noRecord
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
-		return ""
+		return "", noRecord
 	}
 	var v struct {
-		Path string `json:"path"`
+		Path   string `json:"path"`
+		Proven bool   `json:"proven"`
 	}
 	if json.Unmarshal(b, &v) != nil {
 		_ = os.Remove(p) // torn or not ours: forgotten
-		return ""
+		return "", noRecord
 	}
-	return v.Path
+	switch {
+	case v.Path == "":
+		return "", noRecord
+	case v.Proven:
+		return v.Path, proven
+	}
+	return v.Path, pathOnly
 }
 
 // SaveFollowed remembers, under the name of the thing followed, which
@@ -206,12 +223,13 @@ func RemoveFollows(togoHome, id string) {
 var nameStamp = regexp.MustCompile(`^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_`)
 
 // birth is when a file was created: the stamp in its name when it has one,
-// else the file system's birth time where it keeps one. Zero when unknown.
+// else the file system's birth time where it keeps one (statx on Linux).
+// Zero when unknown.
 func birth(path string, st os.FileInfo) time.Time {
 	if m := nameStamp.FindStringSubmatch(filepath.Base(path)); m != nil {
 		if t, err := time.Parse("2006-01-02T15:04:05.000Z", m[1]+"T"+m[2]+":"+m[3]+":"+m[4]+"."+m[5]+"Z"); err == nil {
 			return t
 		}
 	}
-	return birthTime(st)
+	return pathBirth(path, st)
 }
