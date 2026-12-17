@@ -194,7 +194,13 @@ func (s *Service) restoreCommand(ctx context.Context, e ManifestEntry, resume bo
 	}
 	if resume && resumable(e.Agent, e.Command) {
 		a, _ := agents.Lookup(e.Agent)
-		launch.Args = append(launch.Args, a.Resume...)
+		if f := s.knownPiFile(e); f != "" && piOwnChoice(launch.Args) {
+			// The conversation the session showed, not the newest in the
+			// folder, which may be a neighbour's.
+			launch.Args = append(launch.Args, "--session", f)
+		} else {
+			launch.Args = append(launch.Args, a.Resume...)
+		}
 	}
 	return launch, nil
 }

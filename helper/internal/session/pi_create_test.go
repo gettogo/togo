@@ -20,7 +20,6 @@ func TestPiLaunchFileOnlyReachesTheFirstProcess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > args\nread -r line\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	s.EnablePiLaunchFiles()
 	dir := realpath(t, t.TempDir())
 	c := mustCreate(t, s, session.CreateOpts{Agent: "pi", Cwd: dir})
 	path := s.PiLaunchFile(c.ID)
