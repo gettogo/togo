@@ -96,6 +96,9 @@ type Session struct {
 	// after a restart, or found when it started, rather than saw happen:
 	// it was announced before, or happened while nothing was watching.
 	ExitRestored bool `json:"-"`
+	// Named is true when a person gave the session its name, at Create or
+	// by Rename, rather than it taking its agent's (optionNamed). Not sent.
+	Named bool `json:"-"`
 }
 
 // Service runs session operations. Construct it with NewService, or set the
@@ -235,7 +238,7 @@ func (s *Service) listManaged(ctx context.Context) ([]Session, error) {
 		// example by someone running tmux -L togo by hand, and could not
 		// be described as a valid managed session.
 		if managedIDPattern.MatchString(info.Name) && validBib(info.Bib) {
-			out = append(out, s.withExit(s.withCommand(managedSession(info), info.Argv), info.Exit))
+			out = append(out, s.withExit(withNamed(s.withCommand(managedSession(info), info.Argv), info.Named), info.Exit))
 		}
 	}
 	slices.SortFunc(out, func(a, b Session) int { return strings.Compare(*a.Bib, *b.Bib) })
@@ -298,6 +301,9 @@ func (s *Service) Rename(ctx context.Context, id, name string) (Session, error) 
 		return Session{}, err
 	}
 	if err := s.Tmux.SetOption(ctx, id, optionName, name); err != nil {
+		return Session{}, notFoundOr(err, id)
+	}
+	if err := s.Tmux.SetOption(ctx, id, optionNamed, "1"); err != nil {
 		return Session{}, notFoundOr(err, id)
 	}
 	sess, err := s.find(ctx, id)
@@ -462,43 +468,4 @@ func notFoundOr(err error, id string) error {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	return fmt.Errorf("session %s: %w", id, err)
-}
-
-func managedSession(info tmux.SessionInfo) Session {
-	created := info.Created.UTC()
-	if t, err := time.Parse(time.RFC3339, info.CreatedTag); err == nil {
-		created = t.UTC()
-	}
-	bib := info.Bib
-	return Session{
-		ID:              info.Name,
-		Bib:             &bib,
-		Name:            info.Title,
-		Agent:           info.Agent,
-		Cwd:             info.Path,
-		CreatedAt:       created,
-		Status:          status(info),
-		AttachedClients: info.Attached,
-		Managed:         true,
-		Muted:           info.Muted,
-	}
-}
-
-func unmanagedSession(info tmux.SessionInfo) Session {
-	return Session{
-		ID:              unmanagedID(info.Name),
-		Name:            info.Name,
-		Agent:           "shell",
-		Cwd:             info.Path,
-		CreatedAt:       info.Created.UTC(),
-		Status:          status(info),
-		AttachedClients: info.Attached,
-	}
-}
-
-func status(info tmux.SessionInfo) string {
-	if info.Dead {
-		return statusExited
-	}
-	return statusIdle
 }

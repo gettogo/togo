@@ -71,7 +71,8 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	if name == "" {
+	given := name != ""
+	if !given {
 		name = a.Name
 	}
 	if err := s.checkTmux(ctx); err != nil {
@@ -83,6 +84,7 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 		optionAgent:   a.ID,
 		optionName:    name,
 		optionCreated: created.Format(time.RFC3339),
+		optionNamed:   namedValue(given),
 	}
 	if o.Muted {
 		options[optionMuted] = "1"
@@ -120,7 +122,7 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 			if piFile != "" {
 				s.pi.files.Store(id, piFile)
 			}
-			s.remember(ManifestEntry{ID: id, Bib: bib, Name: name, Agent: a.ID, Cwd: dir, Command: launch.Argv(), CreatedAt: created, Muted: o.Muted})
+			s.remember(ManifestEntry{ID: id, Bib: bib, Name: name, Agent: a.ID, Cwd: dir, Command: launch.Argv(), CreatedAt: created, Muted: o.Muted, Named: &given})
 		}
 		return err
 	})

@@ -207,7 +207,7 @@ func TestRename(t *testing.T) {
 		t.Fatalf("Rename: %v", err)
 	}
 	want := created
-	want.Name = "api server"
+	want.Name, want.Named = "api server", true
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Rename = %+v, want %+v", got, want)
 	}
