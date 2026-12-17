@@ -12,13 +12,22 @@ import (
 // word, 4 punctuation right after it (the ":" of "password:").
 var secretWord = regexp.MustCompile(`(?i)(^|[^a-z0-9_])(-{0,2})(pass(?:word|wd|phrase)?s?|pwd|secrets?|tokens?|api[ _-]?keys?|apikeys?|private[ _-]?keys?|access[ _-]?keys?|credentials?)([^a-z0-9_\s]*)`)
 
+// labelledSecret is the name of a password in other languages given a value
+// with a sign or a verb ("Passwort: …", "la contraseña es …"). Only this
+// form: without a sign such a word is as likely the subject of a sentence.
+var labelledSecret = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:passwort|kennwort|contraseña|mot de passe|senha|clave)(?:\s*[:=]|\s+(?:is|ist|es|est|é)(?:\s|$))`)
+
 // secretLine reports a line that may hold a secret the redaction rules do
 // not know: a secret's name given a value ("password: …", "password =
 // …", "--token …", "the password is …") or followed by a word with
 // digits or signs in it ("password hunter2"). Such a line gives no
 // subject. A secret's name in a sentence ("fix the password reset form",
-// "token refresh") is no value.
+// "token refresh") is no value; nor, for that reason, is "password
+// swordfish", which no sign tells from "password reset".
 func secretLine(line string) bool {
+	if labelledSecret.MatchString(line) {
+		return true
+	}
 	for _, m := range secretWord.FindAllStringSubmatchIndex(line, -1) {
 		if end := m[7]; end < len(line) && isWordRune(rune(line[end])) {
 			continue // a longer word: tokenizer, passwords_test

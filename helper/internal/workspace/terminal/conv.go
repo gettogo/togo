@@ -156,9 +156,10 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 	if p.Version != "" && p.Version != c.version {
 		c.version = p.Version
 	}
+	// A title that may hold a secret counts as none: as if taken back.
 	if t := cleanTitle(p.Title); t != "" && t != c.agentTitle {
 		c.agentTitle, c.titleGone, c.dirty = t, false, true
-	} else if p.TitleGone && !c.titleGone {
+	} else if (p.TitleGone || (p.Title != "" && t == "")) && !c.titleGone {
 		c.agentTitle, c.titleGone, c.dirty = "", true, true
 	}
 	for _, it := range p.Items {

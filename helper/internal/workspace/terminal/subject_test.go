@@ -37,6 +37,15 @@ func TestSubjectOf(t *testing.T) {
 		{"fix the password reset form", "fix the password reset form"},
 		{"token refresh breaks after an hour", "token refresh breaks after an hour"},
 		{"tune the tokenizer and max_tokens = 5", "tune the tokenizer and max_tokens = 5"},
+		{"Passwort: geheim123\nfix the tests", "fix the tests"},
+		{"la contraseña es gato", ""},
+		{"mot de passe = chat", ""},
+		{"senha: gato", ""},
+		{"clave = gato", ""},
+		{"Kennwort ist Katze", ""},
+		{"die Länge des Passwortes prüfen", "die Länge des Passwortes prüfen"},
+		{"cambia la contraseña del usuario", "cambia la contraseña del usuario"},
+		{"la clave estaba mal", "la clave estaba mal"},
 		{"<system-reminder>setup</system-reminder>\n    FictionalMarker\nFix the tests", "Fix the tests"},
 		{"Please inspect (/tmp/FictionalMarker/project/log.txt)", "Please inspect (log.txt)"},
 		{"Check file:///tmp/FictionalMarker/project/log.txt", "Check log.txt"},
@@ -88,6 +97,7 @@ func TestCleanTitle(t *testing.T) {
 		{"  Parser\n fix" + string(rune(0x202e)) + " ", "Parser fix"},
 		{"Deploy with sk-ant-api03-abcdefghijklmnop", "Deploy with"},
 		{"please review FictionalMarker123456", "please review"},
+		{"Store the password is swordfish note", ""},
 		{strings.Repeat("a ", 150), strings.TrimSpace(strings.Repeat("a ", 100)) + "…"},
 	} {
 		if got := cleanTitle(c.title); got != c.want {

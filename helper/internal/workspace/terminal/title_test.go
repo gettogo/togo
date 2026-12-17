@@ -279,3 +279,16 @@ func TestAgentTakesTitleBack(t *testing.T) {
 		t.Fatalf("the agent's next title: %q", got)
 	}
 }
+
+// An agent's title that may hold a secret counts as none: the subject
+// stands in its place.
+func TestAgentTitleWithASecret(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{})
+	defer r.close()
+	r.session("s1", "omp", "/p", 10)
+	r.term.Published(batch("c1", 0, "", prompt("u1", "fix the login form")))
+	r.term.Published(batch("c1", 0, "Login: password is swordfish", prompt("u2", "go on")))
+	if got := titleOf(t, r, "c1"); got != "fix the login form" {
+		t.Fatalf("title %q", got)
+	}
+}

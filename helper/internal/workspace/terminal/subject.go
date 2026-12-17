@@ -65,8 +65,12 @@ func subjectOf(text string) string {
 }
 
 // cleanTitle is an agent's own title as a list shows it: one line, no
-// control characters or secrets, at most harness.MaxTitle runes.
+// control characters or secrets, at most harness.MaxTitle runes. One that
+// may hold a secret (secretLine) is none, and the next kind takes over.
 func cleanTitle(title string) string {
+	if secretLine(cleanRunes(title)) {
+		return "" // a title with a secret in it counts as none
+	}
 	var out []string
 	for _, w := range strings.Fields(redact.String(cleanRunes(title))) {
 		if !strings.Contains(w, redact.Marker) && !longRun(w) {
