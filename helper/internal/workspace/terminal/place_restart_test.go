@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
@@ -153,7 +154,8 @@ func TestAQuestionChangedBeforeTheChatIsNamed(t *testing.T) {
 	publishCodex(r, "s1", "n", 0, items...)
 	r.close()
 
-	r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
+	// A request no longer waited on is closed after a short grace.
+	r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd, CloseGrace: time.Millisecond})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
 	waits := func(step string, named bool, ids ...string) {
@@ -166,18 +168,22 @@ func TestAQuestionChangedBeforeTheChatIsNamed(t *testing.T) {
 			w.Requests = append(w.Requests, engine.WaitingRequest{ID: id, Item: question(id, "turn-1")})
 		}
 		l.set(true, w)
-		if named {
-			publishCodex(r, "s1", "n", 0)
-		} else {
-			ahead(r)
-		}
-		open, err := r.st.OpenRequests(t.Context(), "s1")
-		if err != nil {
-			t.Fatal(err)
-		}
 		var got []string
-		for _, o := range open {
-			got = append(got, o.Native)
+		for range 3 {
+			if named {
+				publishCodex(r, "s1", "n", 0)
+			} else {
+				ahead(r)
+			}
+			time.Sleep(5 * time.Millisecond)
+			open, err := r.st.OpenRequests(t.Context(), "s1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = got[:0]
+			for _, o := range open {
+				got = append(got, o.Native)
+			}
 		}
 		if !slices.Equal(got, ids) {
 			t.Fatalf("%s: the record has %v open, the agent waits on %v", step, got, ids)
