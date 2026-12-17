@@ -1,17 +1,26 @@
 package terminal
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 )
 
-// setInc gives the session's agent process as the next lookup reads it.
+// setInc gives the session's agent process as the kernel reads it now.
 func (r *rig) setInc(id string, inc Incarnation) {
 	r.mu.Lock()
 	r.inc[id] = inc
 	r.mu.Unlock()
+}
+
+// withStarts has the rig read processes through the starts kept in dir.
+func (r *rig) withStarts(dir string) *rig {
+	r.mu.Lock()
+	r.starts = NewStarts(filepath.Join(dir, "starts"))
+	r.mu.Unlock()
+	return r
 }
 
 // asking is a Codex chat with one question the agent waits on.
@@ -33,73 +42,81 @@ func openQuestion(t *testing.T, r *rig) (string, string) {
 	return open[0], st.convs[ConversationID(host, "s1", "n")].Generation
 }
 
+// helper starts a helper process over dir whose kernel reads inc.
+func helper(t *testing.T, dir string, l *live, inc Incarnation, starts bool) *rig {
+	r := newRig(t, dir, Options{Waiting: l.waiting})
+	if starts {
+		r.withStarts(dir)
+	}
+	r.session("s1", "codex", "/w", inc.PID)
+	r.setInc("s1", inc)
+	return r
+}
+
 // The clock is set while the agent waits on a question, so its process's
-// wall start reads a second off: in the same helper and in the next one
+// wall start reads a second off: in the same helper and in each next one
 // it is the same process, and the question stays open under its id.
 func TestSettingTheClockKeepsTheQuestionOpen(t *testing.T) {
 	dir := t.TempDir()
 	l, ask := asking()
 	inc := Incarnation{PID: 4, Started: t0.Add(4 * time.Second), Birth: "boot:404"}
-	r := newRig(t, dir, Options{Waiting: l.waiting})
-	r.session("s1", "codex", "/w", 4)
-	r.setInc("s1", inc)
+	r := helper(t, dir, l, inc, true)
 	ask(r)
 	id, gen := openQuestion(t, r)
-
-	inc.Started = inc.Started.Add(-time.Second)
-	r.setInc("s1", inc)
-	ask(r)
-	if got, g := openQuestion(t, r); got != id || g != gen {
-		t.Fatalf("after the clock was set: %s in %s, want %s in %s", got, g, id, gen)
+	for i, shift := range []time.Duration{-time.Second, time.Second, 2 * time.Second} {
+		if i > 0 {
+			r.close()
+			r = helper(t, dir, l, inc, true)
+		}
+		inc.Started = inc.Started.Add(shift)
+		r.setInc("s1", inc)
+		ask(r)
+		if got, g := openQuestion(t, r); got != id || g != gen {
+			t.Fatalf("look %d: %s in %s, want %s in %s", i, got, g, id, gen)
+		}
 	}
 	r.close()
-
-	inc.Started = inc.Started.Add(2 * time.Second)
-	r = newRig(t, dir, Options{Waiting: l.waiting})
-	defer r.close()
-	r.session("s1", "codex", "/w", 4)
-	r.setInc("s1", inc)
-	ask(r)
-	if got, g := openQuestion(t, r); got != id || g != gen {
-		t.Fatalf("after a restart: %s in %s, want %s in %s", got, g, id, gen)
-	}
 }
 
-// An earlier helper named the process by its start time alone. The next
-// one names it by its birth and keeps the recorded generation, so the
-// question on the screen stays open under its id.
+// An earlier helper named the process by its start alone. The next one
+// knows its birth too and keeps its generation, so the question on the
+// screen stays open under its id, also once the clock is set after it.
 func TestAnUpdateKeepsTheQuestionUnderItsID(t *testing.T) {
 	dir := t.TempDir()
 	l, ask := asking()
-	old := Incarnation{PID: 4, Started: t0.Add(4 * time.Second)}
-	r := newRig(t, dir, Options{Waiting: l.waiting})
-	r.session("s1", "codex", "/w", 4)
-	r.setInc("s1", old)
+	inc := Incarnation{PID: 4, Started: t0.Add(4 * time.Second)}
+	r := helper(t, dir, l, inc, false)
 	ask(r)
 	id, gen := openQuestion(t, r)
 	r.close()
 
-	r = newRig(t, dir, Options{Waiting: l.waiting})
-	defer r.close()
-	r.session("s1", "codex", "/w", 4)
-	r.setInc("s1", Incarnation{PID: 4, Started: old.Started, Birth: "boot:404"})
-	ask(r)
-	ask(r)
-	if got, g := openQuestion(t, r); got != id || g != gen {
-		t.Fatalf("after the update: %s in %s, want %s in %s", got, g, id, gen)
+	inc.Birth = "boot:404"
+	for i, shift := range []time.Duration{0, time.Second} {
+		inc.Started = inc.Started.Add(shift)
+		r = helper(t, dir, l, inc, true)
+		ask(r)
+		ask(r)
+		if got, g := openQuestion(t, r); got != id || g != gen {
+			t.Fatalf("helper %d after the update: %s in %s, want %s in %s", i, got, g, id, gen)
+		}
+		r.close()
 	}
 }
 
 // The pid is given to another process, which started at other ticks but
-// reads the same wall start: it is another process, a new generation, and
-// the first one's question is closed, never answered by the stranger.
+// reads the same wall start: it is another process and a new generation,
+// and the first one's question is closed, never kept for the stranger,
+// also when the first one was recorded by an earlier helper.
 func TestAReusedPidIsAnotherProcess(t *testing.T) {
+	dir := t.TempDir()
 	l, ask := asking()
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting})
+	inc := Incarnation{PID: 4, Started: t0.Add(4 * time.Second)}
+	r := helper(t, dir, l, inc, false)
+	ask(r)
+	r.close()
+	inc.Birth = "boot:404"
+	r = helper(t, dir, l, inc, true)
 	defer r.close()
-	r.session("s1", "codex", "/w", 4)
-	inc := Incarnation{PID: 4, Started: t0.Add(4 * time.Second), Birth: "boot:404"}
-	r.setInc("s1", inc)
 	ask(r)
 	id, gen := openQuestion(t, r)
 
@@ -114,4 +131,20 @@ func TestAReusedPidIsAnotherProcess(t *testing.T) {
 	if q := st.requests[id]; q != nil && q.State == "open" {
 		t.Fatalf("the first process's question is still open: %+v", q)
 	}
+}
+
+// Each look reads the wall start a second off the last, as while the
+// clock is being set: the process is the same, and the question it waits
+// on, known only from what it waits on, opens.
+func TestAFlickeringStartStillOpensTheQuestion(t *testing.T) {
+	l, _ := asking()
+	r := helper(t, t.TempDir(), l, Incarnation{PID: 4, Started: t0.Add(4 * time.Second), Birth: "boot:404"}, false)
+	defer r.close()
+	r.mu.Lock()
+	r.flicker = 1
+	r.mu.Unlock()
+	for range 3 {
+		publishCodex(r, "s1", "n", 0)
+	}
+	openQuestion(t, r)
 }

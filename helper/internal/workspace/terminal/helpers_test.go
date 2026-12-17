@@ -64,6 +64,11 @@ type rig struct {
 	inc  map[string]Incarnation
 	info map[string]session.Session
 	logs []string
+	// starts, when set, is what the daemon puts between the kernel and
+	// the Terminal; flicker moves each read's wall start a second back and
+	// forth, as a clock being set does.
+	starts  *Starts
+	flicker int
 }
 
 func newRig(t testing.TB, dir string, opt Options) *rig {
@@ -73,10 +78,18 @@ func newRig(t testing.TB, dir string, opt Options) *rig {
 	opt.Incarnation = func(_ context.Context, id string) (Incarnation, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if inc, ok := r.inc[id]; ok {
-			return inc, nil
+		inc, ok := r.inc[id]
+		if !ok {
+			return Incarnation{}, errors.New("no pane")
 		}
-		return Incarnation{}, errors.New("no pane")
+		if r.flicker > 0 {
+			r.flicker++
+			inc.Started = inc.Started.Add(time.Duration(r.flicker%2) * time.Second)
+		}
+		if r.starts != nil {
+			inc = r.starts.Of(inc)
+		}
+		return inc, nil
 	}
 	opt.Resolve = func(_ context.Context, id string) (session.Session, error) {
 		r.mu.Lock()

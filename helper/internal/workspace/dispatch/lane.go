@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,12 +67,9 @@ func (b Binding) owner(token string, named bool) string {
 	if named {
 		native = b.Native
 	}
-	process := strconv.FormatInt(b.Incarnation.Started.UnixNano(), 10)
-	if b.Incarnation.Birth != "" {
-		// Setting the clock moves the wall start, not the birth.
-		process = "birth/" + b.Incarnation.Birth
-	}
-	key := fmt.Sprintf("%q/%q/%q/%q/%d/%s/%q", token, b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, process, native)
+	// The start is the one kept for the process (terminal.Starts): text
+	// queued before an update or a clock change is found under it.
+	key := fmt.Sprintf("%q/%q/%q/%q/%d/%d/%q", token, b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, b.Incarnation.Started.UnixNano(), native)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }
 

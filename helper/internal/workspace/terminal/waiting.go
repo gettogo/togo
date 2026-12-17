@@ -82,7 +82,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	if !s.ended {
 		// A set read while the agent was replaced belongs to no one.
 		t.reidentify(ctx, s)
-		if before.Known() && s.inc != before {
+		if before.Known() && !s.inc.Same(before) {
 			s.dirty = true
 			return
 		}

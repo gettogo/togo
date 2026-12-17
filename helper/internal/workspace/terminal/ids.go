@@ -66,7 +66,7 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		if cur == nil && !s.left {
 			t.describe(ctx, s)
 			if id, was := t.unnamedShown(ctx, s.id); id != "" {
-				if !s.inc.Known() || slices.Contains(generations(s.id, s.inc), was) || was == generation(s.id, Incarnation{}) {
+				if !s.inc.Known() || was == generation(s.id, s.inc) || was == generation(s.id, Incarnation{}) {
 					return id
 				}
 				// Recorded from another process: this is another chat.
@@ -105,7 +105,7 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		// in place, as it would have live. Another process may show
 		// another chat, so that holds for the same one only.
 		t.describe(ctx, s)
-		if id, gen := t.unnamedShown(ctx, s.id); id != "" && s.inc.Known() && slices.Contains(generations(s.id, s.inc), gen) {
+		if id, gen := t.unnamedShown(ctx, s.id); id != "" && s.inc.Known() && gen == generation(s.id, s.inc) {
 			s.names[native] = id
 			if id == base {
 				s.namedFirst = true
@@ -441,7 +441,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	}
 	c.agent = t.agentOf(s)
 	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
-	c.gen = t.recordedGeneration(ctx, s, id)
+	c.gen = generation(s.id, s.inc)
 	c.availability = "online"
 	if s.ended {
 		c.availability = "ended"

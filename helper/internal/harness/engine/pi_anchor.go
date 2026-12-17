@@ -41,12 +41,10 @@ func (p PromptProcess) live(ctx context.Context, env harness.Env) bool {
 	return err == nil && at.Equal(p.Started)
 }
 
-// identity names the process in an identity that must not change while
-// it runs: setting the clock moves its wall start, not its birth.
+// identity names the process in the mark of a send. Started is the start
+// kept for the process (terminal.Starts), so a retry at the same end after
+// an update or a clock change carries the first attempt's identity.
 func (p PromptProcess) identity() string {
-	if p.Birth != "" {
-		return "birth/" + p.Birth
-	}
 	return strconv.FormatInt(p.Started.UnixNano(), 10)
 }
 

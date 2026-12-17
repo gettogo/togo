@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"time"
 
@@ -370,11 +369,20 @@ func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
 	if c == nil || !s.inc.Known() {
 		return
 	}
-	if (c.inc.Known() && c.inc.Same(s.inc)) || slices.Contains(generations(s.id, s.inc), c.gen) {
+	g := generation(s.id, s.inc)
+	if c.inc.Known() && c.inc.Same(s.inc) {
+		// The start the conversation was named with stays.
+		if c.inc.Birth == "" {
+			c.inc.Birth = s.inc.Birth
+		}
+		return
+	}
+	if !c.inc.Known() && g == c.gen {
 		c.inc = s.inc
 		return
 	}
-	c.gen, c.inc, c.dirty = generation(s.id, s.inc), s.inc, true
+	// Another birth is another process, whatever its start reads.
+	c.gen, c.inc, c.dirty = g, s.inc, true
 	c.newGeneration(time.Now())
 	s.dirty = true
 }
