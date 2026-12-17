@@ -452,7 +452,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	if !c.inc.Known() && c.shownAt.IsZero() {
 		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
 	}
-	c.availability = "online"
+	c.availability, c.leaving = "online", false // shown again: it does not leave
 	if s.ended {
 		c.availability = "ended"
 	}

@@ -49,6 +49,8 @@ type conv struct {
 	// leaving: it went offline here and that is not written yet; it is
 	// written before any other conversation (next).
 	leaving bool
+	// retryAt: its last write failed; it is not tried again before.
+	retryAt time.Time
 	// before holds the runs and requests the conversation had when its
 	// agent was started again: the old process's, which end with it.
 	before map[string]bool

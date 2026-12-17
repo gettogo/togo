@@ -202,7 +202,11 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 			return t.wait
 		}
 		if err := t.write(ctx, st, host, c); err != nil {
-			return t.opt.Retry
+			// Only this conversation waits, and its session's next one when
+			// this is a departure; every other session goes on.
+			c.retryAt = time.Now().Add(t.opt.Retry)
+			t.soon(t.opt.Retry)
+			continue
 		}
 		t.noteBacklog()
 		if c.idle() {
@@ -365,18 +369,22 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 
 // next picks the conversation to write: one with a request first, then
 // each in turn, so a long import never holds up another conversation.
-// A conversation the session left goes first: its leaving is written
-// before the one it shows now goes online, so a session never has two
-// online at once.
+// Within a session a departure not written yet holds back the session's
+// other conversations, so its leaving is in the record before the next
+// one goes online and a session never has two online at once. Sessions
+// do not wait for each other, and a conversation whose write failed
+// waits only for its own retry.
 func (t *Terminal) next() *conv {
 	var pick *conv
+	leaving := map[string]bool{}
 	for _, c := range t.convs {
-		if c.leaving && !t.caughtUp(c) {
-			return c
+		if c.leaving {
+			leaving[c.session] = true
 		}
 	}
+	now := time.Now()
 	for _, c := range t.convs {
-		if t.caughtUp(c) {
+		if t.caughtUp(c) || now.Before(c.retryAt) || leaving[c.session] && !c.leaving {
 			continue
 		}
 		if c.hasRequests() && !t.held(c) {
@@ -449,6 +457,11 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		// it starts under the unidentified one.
 		c.unidentified = true
 		return nil
+	case errors.Is(err, store.ErrInvalid) && c.leaving:
+		// A departure not written is not one: it is tried again, and its
+		// session's next conversation waits for it (next).
+		t.opt.Logf("terminal: %s: the store refused a departure: %v", c.session, err)
+		return err
 	case errors.Is(err, store.ErrInvalid):
 		// A fault of this package: logged and skipped, never retried for ever.
 		t.opt.Logf("terminal: %s: the store refused a reading: %v", c.session, err)
