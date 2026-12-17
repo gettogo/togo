@@ -52,3 +52,22 @@ func (a Approval) MarshalJSON() ([]byte, error) {
 
 // StatePending is the only Approval.State on the wire.
 const StatePending = "pending"
+
+type ApprovalOpenEvent struct {
+	Approval Approval `json:"approval"`
+	// Restored marks a request the helper opened again after a
+	// restart, already announced before it: the push sender does not
+	// ring for it again. In-process only, never sent.
+	Restored bool `json:"-"`
+	// Replaces names the retired offer of this same prompt, for push only.
+	Replaces string `json:"-"`
+}
+
+type ApprovalClosedEvent struct {
+	// A replacement retires the answer, not the phone's notification.
+	// The real close clears any older notification of this prompt too.
+	Replaced   bool     `json:"-"`
+	Retired    []string `json:"-"`
+	RequestID  string   `json:"requestId"`
+	Resolution string   `json:"resolution"`
+}

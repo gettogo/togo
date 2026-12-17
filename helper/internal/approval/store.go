@@ -59,6 +59,8 @@ const (
 )
 
 type entry struct {
+	retired     []string // earlier answer ids whose alerts can still open this prompt
+	replaced    bool
 	a           wire.Approval
 	state       lifecycle
 	resolution  string // wire.Resolution*, set when closed
@@ -473,7 +475,7 @@ func (s *Store) closeLocked(e *entry, resolution string) {
 		e.ask = nil
 	}
 	s.cfg.Pub.Publish(wire.EventApprovalClosed, e.a.SessionID, wire.ApprovalClosedEvent{
-		RequestID: e.a.RequestID, Resolution: resolution,
+		RequestID: e.a.RequestID, Resolution: resolution, Replaced: e.replaced, Retired: e.retired,
 	})
 }
 

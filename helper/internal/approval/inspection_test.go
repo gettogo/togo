@@ -46,9 +46,10 @@ func TestChangedInspectionRefusesThePreviousAnswer(t *testing.T) {
 		ev.Data.Inspection = inspection.New(wire.SubjectCommand, text, wire.SourceHook)
 		a := st.OpenFromHook(context.Background(), sid, ev)
 		pub.mu.Lock()
+		closed := pub.events[len(pub.events)-2].payload.(wire.ApprovalClosedEvent)
 		opened := pub.events[len(pub.events)-1].payload.(wire.ApprovalOpenEvent)
 		pub.mu.Unlock()
-		if opened.Replaces != old.RequestID {
+		if !closed.Replaced || closed.RequestID != old.RequestID || opened.Replaces != old.RequestID {
 			t.Fatal("sender cannot tell the replacement belongs to the same prompt")
 		}
 		if a.RequestID == old.RequestID || a.Inspection == nil || a.Inspection.Text != text || len(st.Pending(sid)) != 1 {
@@ -77,7 +78,15 @@ func TestInspectionSurvivesRestoreWithoutLosingTheCommand(t *testing.T) {
 		t.Fatal("the verified command did not supersede its preview")
 	}
 	st.Flush()
-	again := kept(t, cfg).Pending(typedSession)
+	againStore := kept(t, cfg)
+	again := againStore.Pending(typedSession)
+	againStore.mu.Lock()
+	entry := againStore.entries[a.RequestID]
+	held := entry != nil && len(entry.retired) == 1 && entry.retired[0] == before.RequestID
+	againStore.mu.Unlock()
+	if !held {
+		t.Fatal("lost the notification to clear at the real close")
+	}
 	if len(again) != 1 || again[0].RequestID != a.RequestID || !sameInspection(a.Inspection, again[0].Inspection) {
 		t.Fatal("lost evidence on restart")
 	}

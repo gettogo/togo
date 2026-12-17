@@ -24,7 +24,7 @@ func upgradeEvents() (wire.Event, wire.Event, wire.Event) {
 		return ev
 	}
 	closeOld := approvalClosed(screenID)
-	closeOld.Payload = wire.ApprovalClosedEvent{RequestID: screenID, Resolution: wire.ResolutionGone}
+	closeOld.Payload = wire.ApprovalClosedEvent{RequestID: screenID, Resolution: wire.ResolutionGone, Replaced: true}
 	return makeOpen(screenID, wire.SourceScreen, ""), closeOld, makeOpen(hookID, wire.SourceHook, screenID)
 }
 
@@ -56,7 +56,7 @@ func TestHookWinsPreviewGrace(t *testing.T) {
 	}
 }
 
-func TestLateHookRefreshesPhoneAndWatchWithOneAlert(t *testing.T) {
+func TestLateHookKeepsThePhoneAlertAndRefreshesTheWatch(t *testing.T) {
 	e := newRemindEnv(t)
 	e.pairWith(t, "w_watch", func(p *wire.PairParams) { p.Platform = wire.PlatformWatch })
 	preview, closeOld, hook := upgradeEvents()
@@ -71,7 +71,12 @@ func TestLateHookRefreshesPhoneAndWatchWithOneAlert(t *testing.T) {
 		id := e.opener(t, p.Ciphertext)
 		msg := e.open(t, p.Ciphertext, id)
 		switch {
+		case msg.Kind == wire.PushClear && id == "dev_a":
+			t.Fatal("cleared the only delivered alert while the request was still open")
 		case msg.Reminder:
+			if id == "dev_a" && p.CollapseID != screenID {
+				t.Fatal("reminder would stack with the old notification")
+			}
 			if msg.RequestID != hookID || (p.Kind == relayAlert) != (id == "dev_a") {
 				t.Fatal("reminder lost the new request or its alert")
 			}
@@ -82,13 +87,13 @@ func TestLateHookRefreshesPhoneAndWatchWithOneAlert(t *testing.T) {
 			}
 			alerts++
 		case msg.Kind == wire.PushNeedsYou && msg.RequestID == hookID:
-			if p.Kind != relayBackground || msg.Body != "npm test" || (len(msg.Options) > 0) != (id == "w_watch") {
+			if p.Kind != relayBackground || msg.Body != "npm test" || len(msg.Options) == 0 || id != "w_watch" {
 				t.Fatal("silent update must keep the command and only arm the Watch")
 			}
 			updates++
 		}
 	}
-	if alerts != 1 || updates != 2 || reminders != 2 {
+	if alerts != 1 || updates != 1 || reminders != 2 {
 		t.Fatalf("alerts %d, updates %d, reminders %d", alerts, updates, reminders)
 	}
 }
@@ -106,6 +111,35 @@ func TestLateHookDoesNotStartAnotherLiveActivity(t *testing.T) {
 	for _, p := range e.relay.received() {
 		if p.Kind == relayAlert {
 			t.Fatal("a second alert followed the Live Activity start")
+		}
+	}
+}
+
+func TestRealCloseClearsTheRetainedPhoneNotification(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		e := newEnv(t, 1)
+		preview, closeOld, hook := upgradeEvents()
+		if !restart {
+			e.handle(preview)
+			e.handle(closeOld)
+			e.handle(hook)
+			got := e.relay.received()
+			if len(got) != 1 || got[0].Kind != relayAlert || got[0].CollapseID != screenID {
+				t.Fatal("expected the one original alert until the real close")
+			}
+		}
+		final := approvalClosed(hookID)
+		final.Payload = wire.ApprovalClosedEvent{RequestID: hookID, Resolution: wire.ResolutionDesk, Retired: []string{screenID}}
+		e.handle(final)
+		cleared := map[string]bool{}
+		for _, p := range e.relay.received() {
+			msg := e.open(t, p.Ciphertext, "dev_a")
+			if msg.Kind == wire.PushClear {
+				cleared[msg.RequestID] = true
+			}
+		}
+		if !cleared[screenID] || !cleared[hookID] {
+			t.Fatal("final close left an alert behind")
 		}
 	}
 }

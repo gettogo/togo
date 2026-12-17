@@ -357,20 +357,7 @@ type (
 		Session any `json:"session"`
 	}
 	SessionRemovedEvent struct{}
-	ApprovalOpenEvent   struct {
-		Approval Approval `json:"approval"`
-		// Restored marks a request the helper opened again after a
-		// restart, already announced before it: the push sender does not
-		// ring for it again. In-process only, never sent.
-		Restored bool `json:"-"`
-		// Replaces names the retired offer of this same prompt, for push only.
-		Replaces string `json:"-"`
-	}
-	ApprovalClosedEvent struct {
-		RequestID  string `json:"requestId"`
-		Resolution string `json:"resolution"`
-	}
-	NotifyEvent struct {
+	NotifyEvent         struct {
 		Title string `json:"title"`
 		Body  string `json:"body"`
 		Level string `json:"level"`

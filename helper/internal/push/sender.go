@@ -50,24 +50,6 @@ type SessionInfo struct {
 	Name string
 }
 
-// Message is one push before it is sealed for each device.
-type Message struct {
-	Plaintext wire.PushPlaintext
-	inspected bool
-	// Kind is the relay kind: alert, or background for clear.
-	Kind       string
-	CollapseID string
-	// watchAlert sends an alert to Watch devices as an alert rather than
-	// silently: a phone's Live Activity stands in for its own alert, so
-	// nothing is mirrored to the Watch.
-	watchAlert bool
-	// skip names devices the push does not go to: their app is on screen.
-	skip map[string]bool
-	// only, when set, limits the push to these devices: the ones skipped
-	// when it first went out.
-	only map[string]bool
-}
-
 // Sender turns hub events into sealed relay pushes for every live paired
 // device. Pushes other than clear are skipped while any app is in the
 // foreground (it gets the events directly) and for muted sessions. It also
@@ -198,6 +180,7 @@ func (s *Sender) process(ctx context.Context, ev wire.Event) {
 	m, ok := s.message(ev, sid, info)
 	if ok {
 		s.afterDeliver(m, s.send(ctx, m), sid)
+		s.clearRetired(ctx, ev, m)
 	}
 	if s.Remind != nil && sid != "" {
 		s.cancelReminders(ev, sid)
@@ -244,7 +227,7 @@ func (s *Sender) message(ev wire.Event, sid string, info SessionInfo) (Message, 
 		if pl.Restored {
 			// Rang before the helper restarted: not again, now or on a
 			// later update of the same request.
-			s.requests.mark(a.RequestID, seenPushed|seenAlerted)
+			s.requests.mark(a.RequestID, seenPushed|seenAlerted|seenRestored)
 			return Message{}, false
 		}
 		if s.requests.blocks(a.RequestID) {
@@ -261,6 +244,7 @@ func (s *Sender) message(ev wire.Event, sid string, info SessionInfo) (Message, 
 		approvalPlaintext(p, a)
 		m.CollapseID = a.RequestID
 	case wire.ApprovalClosedEvent:
+		m.replacing = pl.Replaced
 		s.requests.mark(pl.RequestID, seenClosed)
 		p.Kind = wire.PushClear
 		p.RequestID = pl.RequestID
@@ -440,6 +424,9 @@ func (s *Sender) deliver(ctx context.Context, m Message, want func(Device) bool)
 }
 
 func (s *Sender) deliverOne(ctx context.Context, hostID string, d Device, m Message) error {
+	if s.keepNotification(d, &m) {
+		return nil
+	}
 	var pub [32]byte
 	if !decode32(d.X25519, &pub) {
 		return errors.New("stored device key unreadable")
@@ -466,6 +453,9 @@ func (s *Sender) deliverOne(ctx context.Context, hostID string, d Device, m Mess
 	err = s.post(ctx, d, body)
 	if err == nil && body.Kind == relayAlert && m.Plaintext.Kind == wire.PushNeedsYou {
 		s.requests.mark(m.Plaintext.RequestID, seenAlerted)
+		if d.EffectivePlatform() == wire.PlatformIOS {
+			s.requests.phoneAlert(m.Plaintext.RequestID, d.DeviceID, m.CollapseID)
+		}
 	}
 	return err
 }

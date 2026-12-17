@@ -64,6 +64,7 @@ type persisted struct {
 }
 
 type persistOf struct {
+	Retired     []string      `json:"retired,omitempty"`
 	Approval    wire.Approval `json:"approval"`
 	Fingerprint string        `json:"fingerprint,omitempty"`
 	// Drawn is what the prompt asks about as drawn (drawn.go); a file
@@ -113,7 +114,7 @@ func (s *Store) keptLocked() ([]byte, bool) {
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
 			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
 	}
 	var b []byte
@@ -200,6 +201,7 @@ func (s *Store) load() []persistOf {
 		// permission without a subject. Retire its old notification before
 		// exposing the recovered prompt, even before the first recheck.
 		if !in.Inspected {
+			p.Retired = append(p.Retired, a.RequestID)
 			a.RequestID = s.cfg.NewID()
 			screenInspection(&a)
 			inspect(&a)
@@ -220,7 +222,7 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
+		e := &entry{a: p.Approval, retired: p.Retired, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
 		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e

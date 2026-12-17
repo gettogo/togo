@@ -17,15 +17,17 @@ const (
 	seenAlerted              // an alert or Live Activity start reached the relay
 	seenUpgrade              // an earlier id for this same prompt already rang
 	seenReminded             // the one reminder already fired
+	seenRestored             // the original delivery was before a restart
 )
 
 // requestSeen remembers which requests already rang or closed, so a
 // needs_you push goes out at most once per request id and never after the
 // request was answered, withdrawn or made moot.
 type requestSeen struct {
-	mu    sync.Mutex
-	m     map[string]int
-	order []string
+	mu     sync.Mutex
+	m      map[string]int
+	order  []string
+	phones map[string]map[string]string // request -> alerted phone -> notification id
 }
 
 // blocks reports whether a needs_you for id must not go out.
@@ -59,6 +61,7 @@ func (d *requestSeen) mark(id string, state int) {
 		drop := len(d.order) - maxSeenRequests
 		for _, old := range d.order[:drop] {
 			delete(d.m, old)
+			delete(d.phones, old)
 		}
 		d.order = append([]string(nil), d.order[drop:]...)
 	}
@@ -97,6 +100,7 @@ func (d *requestSeen) accept(ev wire.Event) bool {
 	}
 	if pl.Replaces != "" && d.has(pl.Replaces, seenAlerted) {
 		d.mark(id, seenAlerted|seenUpgrade)
+		d.inheritPhones(id, pl.Replaces)
 		if d.has(pl.Replaces, seenReminded) {
 			d.mark(id, seenReminded)
 		}
