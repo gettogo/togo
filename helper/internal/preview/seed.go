@@ -137,7 +137,7 @@ func seat(ctx context.Context, cl *client, p *Preview, jobs []Job) error {
 			return fmt.Errorf("seat %s job on %s: daemon created no session", job.Agent, job.Project)
 		}
 		p.created = append(p.created, made.ID)
-		if job.Agent == "omp" {
+		if job.Agent == "omp" || job.Agent == "opencode" {
 			// The stand-in writes its own conversation, and it is the
 			// file the engine follows, so its history comes from a seed
 			// request the stand-in answers itself: it replays finished
@@ -253,7 +253,7 @@ func seedJournal(home string, i int, job Job, cwd, journal string) error {
 	}
 	span := time.Duration(max(st.Ran, 1)) * time.Minute
 	start := time.Now().Add(-time.Duration(st.Began) * time.Minute)
-	if job.Agent == "omp" {
+	if job.Agent == "omp" || job.Agent == "opencode" {
 		return nil // its story title is on the session; its turns came from its own seed reply
 	}
 	if job.Agent == "pi" {
