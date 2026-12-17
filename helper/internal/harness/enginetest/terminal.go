@@ -23,9 +23,10 @@ import (
 //
 // It models only what an agent's terminal does with input: typed text
 // lands in the input line (the row the adapter's input pattern finds in
-// the capture), C-u and BSpace edit it, Enter submits it. What the agent
-// then does with a submitted line (write a record, fire a hook, start a
-// turn) is the test's script, in OnSubmit. A dialog shown over the screen
+// the capture, or a row of its own under the capture when the adapter
+// names no input line), C-u and BSpace edit it, Enter submits it. What
+// the agent then does with a submitted line (write a record, fire a hook,
+// start a turn) is the test's script, in OnSubmit. A dialog shown over the screen
 // is another real capture; a key that answers it closes it, unless the
 // test's OnKey says otherwise.
 type Terminal struct {
@@ -280,7 +281,12 @@ func (t *Terminal) Styled() string {
 		return strings.Join(t.dialog.Screen.Rows, "\n")
 	}
 	rows := append([]string(nil), t.base.Rows...)
-	if i := t.base.Input; i >= 0 && i < len(rows) && t.edited {
+	switch i := t.base.Input; {
+	case i < 0:
+		if t.re == nil && t.input != "" {
+			rows = append(rows, "> "+t.input)
+		}
+	case i < len(rows) && t.edited:
 		rows[i] = t.base.Prefix + t.input
 	}
 	return strings.Join(rows, "\n")

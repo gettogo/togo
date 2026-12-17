@@ -250,6 +250,22 @@ func TestLeftoverInputIsCleared(t *testing.T) {
 	}
 }
 
+// A popup took the Enter of a prompt of two lines, and the input line
+// reads only the first: that piece is still the prompt's, so the popup is
+// closed and Enter pressed again, not the prompt wiped as another's text.
+func TestPromptOfSeveralLinesIsEnteredAgain(t *testing.T) {
+	t.Parallel()
+	const id = "s_fakeinput7"
+	p := &inputPane{popupOnType: true, enterSubmits: true}
+	e := newInputEngine(t, id, p)
+	if _, err := e.Send(context.Background(), harness.SendRequest{Session: id, Text: "one\ntwo"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.submitted) != 1 || p.submitted[0] != "one\ntwo" {
+		t.Fatalf("submitted %q, keys %v", p.submitted, p.keys)
+	}
+}
+
 // A send that is not confirmed fails and publishes no prompt.
 func TestUnconfirmedSendPublishesNothing(t *testing.T) {
 	t.Parallel()

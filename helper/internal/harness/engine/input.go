@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/session"
 )
 
 // Typed text is checked against the harness's input line when the adapter
@@ -307,7 +308,7 @@ func (e *Engine) confirmSubmit(ctx context.Context, s *sess, text string) error 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if cur, ok := e.inputNow(ctx, s); ok && cur != "" && !holds(cur, text) {
+		if cur, ok := e.inputNow(ctx, s); ok && cur != "" && !lineShows(cur, text) {
 			// Something else is in the line now (a completion the popup
 			// applied): pressing Enter again would run that instead.
 			_ = e.clearInput(ctx, s)
@@ -324,6 +325,13 @@ func (e *Engine) confirmSubmit(ctx context.Context, s *sess, text string) error 
 			}
 			if !e.pause(ctx) {
 				return ctx.Err()
+			}
+			// Read the line back before pressing Enter again: a dismiss can
+			// leave something else there, and a blind Enter would run it.
+			cur, ok := e.inputNow(ctx, s)
+			if !ok || !lineShows(cur, text) {
+				return &harness.FallbackError{Reason: "source",
+					Detail: s.ad.Name + "’s input line no longer shows what was typed; Enter was not pressed again. Check the terminal."}
 			}
 		}
 		if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
@@ -350,6 +358,13 @@ func (e *Engine) waitSubmitted(ctx context.Context, s *sess, text string) bool {
 			return false
 		}
 	}
+}
+
+// lineShows reports whether the input line reads what was typed: a
+// command in full, a prompt also by the piece of it that a line shows
+// when it wraps or the prompt has several lines.
+func lineShows(line, text string) bool {
+	return session.VerifyTypedOnScreen(line, text) == nil || !isCommand(text) && holds(line, text)
 }
 
 // holds reports whether the input line's text is (part of) the typed
@@ -440,13 +455,14 @@ func (e *Engine) dismissFirst(s *sess, text string) bool {
 }
 
 // closePopup waits for the typed command to show in the input line, sends
-// the dismiss keys, and checks the line still reads the command. A line
-// that reads something else is cleared and nothing is submitted.
+// the dismiss keys, and checks the line still reads the command in full.
+// A line that reads something else is cleared, and neither it nor a line
+// that cannot be read is submitted.
 func (e *Engine) closePopup(ctx context.Context, s *sess, text string) error {
 	deadline := time.Now().Add(e.scaled(submitWait))
 	for {
 		cur, ok := e.inputNow(ctx, s)
-		if ok && holds(cur, text) {
+		if ok && session.VerifyTypedOnScreen(cur, text) == nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -465,10 +481,14 @@ func (e *Engine) closePopup(ctx context.Context, s *sess, text string) error {
 		return ctx.Err()
 	}
 	cur, ok := e.inputNow(ctx, s)
-	if !ok || holds(cur, text) {
-		return nil
+	if !ok {
+		return &harness.FallbackError{Reason: "source",
+			Detail: s.ad.Name + "’s input line is not on screen; Enter was not pressed. Check the terminal."}
 	}
-	_ = e.clearInput(ctx, s)
-	return &harness.FallbackError{Reason: "source",
-		Detail: s.ad.Name + " changed the command in its input line to “" + clipText(cur) + "”. Nothing was run."}
+	if session.VerifyTypedOnScreen(cur, text) != nil {
+		_ = e.clearInput(ctx, s)
+		return &harness.FallbackError{Reason: "source",
+			Detail: s.ad.Name + " changed the command in its input line to “" + clipText(cur) + "”. Nothing was run."}
+	}
+	return nil
 }

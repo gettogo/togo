@@ -50,12 +50,13 @@ func ValidateSendText(text string) error {
 }
 
 // SendText types text into a managed session's pane as one bracketed paste
-// and, when submit is set, presses Enter after it. status and exit are the
-// session's status as the app sees it (the hub's view); an empty status
-// falls back to what tmux reports. Nothing is typed, and the error is a
-// *ReplyRefusedError, when the session runs the plain shell, waits on an
-// approval, has ended or exited, failed with an exit code, or has a
-// shell in the foreground of its pane, where the text would run as
+// and, when submit is set, presses Enter once the pane's screen shows it;
+// a screen that does not gets no Enter, and the call fails. status and
+// exit are the session's status as the app sees it (the hub's view); an
+// empty status falls back to what tmux reports. Nothing is typed, and the
+// error is a *ReplyRefusedError, when the session runs the plain shell,
+// waits on an approval, has ended or exited, failed with an exit code, or
+// has a shell in the foreground of its pane, where the text would run as
 // a command. The text is never logged or put in an error.
 func (s *Service) SendText(ctx context.Context, id, text string, submit bool, status string, exit *wire.SessionExit) error {
 	if err := requireManaged(id); err != nil {
@@ -123,10 +124,11 @@ type replyPane interface {
 
 // How long typeReply lets the pane settle between the paste and Enter.
 // A TUI reading the end of a paste and Enter in one burst can take the
-// Enter as part of the paste and leave the reply unsent.
+// Enter as part of the paste and leave the reply unsent. settleMax is how
+// long the reply has to show on the screen; past it nothing is pressed.
 const (
 	settleMin      = 120 * time.Millisecond
-	settleMax      = 500 * time.Millisecond
+	settleMax      = 2 * time.Second
 	settleInterval = 50 * time.Millisecond
 )
 
@@ -135,14 +137,28 @@ const (
 var ErrStopped = errors.New("a stop was sent to the terminal; the rest of the text was not sent")
 
 // typeReply pastes text into session id and, with submit, presses Enter
-// once the pane has settled: its screen stayed the same for one interval
-// or shows the last line of the text, after at least settleMin and at
-// most settleMax.
+// only once a capture shows the typed line on the pane (or the agent's
+// sign for a paste it folded) where the capture before the paste did not,
+// after at least settleMin and at most settleMax. A row that read the same
+// before the paste (an earlier turn, a dialog's option) is not the reply.
+// A screen that cannot be read before the paste gets no paste; a capture
+// that fails after it, or a screen that never shows the text, presses
+// nothing. Each returns an error.
 func typeReply(ctx context.Context, p replyPane, id, text string, submit bool, sleep func(context.Context, time.Duration) error) error {
 	target := "=" + id + ":"
 	gen := panelock.For(id).Gen()
 	if panelock.Stopped(ctx, id, gen) {
 		return ErrStopped
+	}
+	before := 0
+	if submit {
+		screen, err := p.CaptureHistory(ctx, id, 0, true)
+		if err != nil {
+			// Enter could never follow: the reply is not left unsent in
+			// the pane's input.
+			return fmt.Errorf("the pane's screen could not be read, so the reply was not typed: %w", err)
+		}
+		before = typedShown(screen, text)
 	}
 	if err := p.PasteText(ctx, target, text); err != nil {
 		return err
@@ -150,7 +166,7 @@ func typeReply(ctx context.Context, p replyPane, id, text string, submit bool, s
 	if !submit {
 		return nil
 	}
-	if err := settle(ctx, p, id, text, sleep); err != nil {
+	if err := settle(ctx, p, id, text, before, sleep); err != nil {
 		return err
 	}
 	if panelock.Stopped(ctx, id, gen) {
@@ -160,25 +176,25 @@ func typeReply(ctx context.Context, p replyPane, id, text string, submit bool, s
 	return p.SendKeys(ctx, target, false, "Enter")
 }
 
-func settle(ctx context.Context, p replyPane, id, text string, sleep func(context.Context, time.Duration) error) error {
-	last := strings.TrimSpace(text[strings.LastIndexByte(text, '\n')+1:])
-	prev, prevErr := p.CaptureHistory(ctx, id, 0, true)
-	// A short last line ("yes", "}") can be on the screen before the
-	// paste is: only one more of it than at the start is the paste's.
-	before := strings.Count(prev, last)
+// settle waits for the pane to show the reply on more rows than before,
+// the number the capture ahead of the paste showed it on.
+func settle(ctx context.Context, p replyPane, id, text string, before int, sleep func(context.Context, time.Duration) error) error {
 	for waited := time.Duration(0); waited < settleMax; {
 		if err := sleep(ctx, settleInterval); err != nil {
 			return err
 		}
 		waited += settleInterval
 		cur, err := p.CaptureHistory(ctx, id, 0, true)
-		calm := err == nil && prevErr == nil && (cur == prev || last != "" && strings.Count(cur, last) > before)
-		if waited >= settleMin && (calm || err != nil) {
+		if err != nil {
+			// The screen could not be read: there is no evidence the reply
+			// is there, so Enter is not pressed.
+			return fmt.Errorf("the pane's screen could not be read after the reply was typed, so Enter was not pressed: %w", err)
+		}
+		if waited >= settleMin && typedShown(cur, text) > before {
 			return nil
 		}
-		prev, prevErr = cur, err
 	}
-	return nil
+	return errors.New("the reply was not shown on the pane's screen, so Enter was not pressed")
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

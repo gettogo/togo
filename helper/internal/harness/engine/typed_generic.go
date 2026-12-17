@@ -64,7 +64,9 @@ func rowCommand(row string) string {
 // genericSubmit types text without Enter, finds its row, presses Enter
 // and checks the rows from there down let go of it, with one more Enter
 // if they did not. A completion popup can sit under the input line, so
-// the whole stretch to the bottom is read, not one row.
+// the whole stretch to the bottom is read, not one row. A command the
+// screen never shows gets no Enter, and one the reads cannot follow is
+// not pressed again on a blind guess.
 func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error {
 	if err := e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
 		return err
@@ -81,14 +83,17 @@ func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error 
 			break
 		}
 	}
+	if row < 0 {
+		// The command never showed on the screen: pressing Enter would be
+		// a guess, so nothing is pressed.
+		return &harness.FallbackError{Reason: "source",
+			Detail: s.ad.Name + " never showed the command on its screen; Enter was not pressed. Check the terminal."}
+	}
 	if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
 		return err
 	}
-	if row < 0 {
-		return nil // never seen on screen: nothing to check it against
-	}
 	for try := 0; ; try++ {
-		other, taken := e.letGo(ctx, s, text, row)
+		other, taken, seen := e.letGo(ctx, s, text, row)
 		if taken {
 			return nil
 		}
@@ -99,6 +104,12 @@ func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error 
 			e.emptyRow(ctx, s, other)
 			return &harness.FallbackError{Reason: "source",
 				Detail: s.ad.Name + " changed the command in its input line to “" + clipText(other) + "”. Nothing was run."}
+		}
+		if !seen {
+			// Every read failed: there is no evidence of what the line holds,
+			// so a second Enter is not pressed.
+			return &harness.FallbackError{Reason: "source",
+				Detail: s.ad.Name + "'s screen could not be read after Enter; Enter was not pressed again. Check the terminal."}
 		}
 		if try >= 1 {
 			return &harness.FallbackError{Reason: "source",
@@ -112,11 +123,13 @@ func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error 
 
 // letGo waits for the rows from row down to stop holding text. other is
 // the command a completion put there instead, when the lowest row that
-// shows a command shows another one.
-func (e *Engine) letGo(ctx context.Context, s *sess, text string, row int) (other string, taken bool) {
+// shows a command shows another one. seen reports whether any read of the
+// screen succeeded, so the caller can tell “still held” from “unknown”.
+func (e *Engine) letGo(ctx context.Context, s *sess, text string, row int) (other string, taken, seen bool) {
 	deadline := time.Now().Add(e.confirmWait(submitWait))
 	for {
 		if screen, err := e.cfg.Screen(ctx, s.id); err == nil {
+			seen = true
 			rows := screenRows(screen)
 			holding := false
 			other = ""
@@ -132,17 +145,17 @@ func (e *Engine) letGo(ctx context.Context, s *sess, text string, row int) (othe
 				}
 			}
 			if !holding && other == "" {
-				return "", true
+				return "", true, true
 			}
 			if !holding && time.Now().After(deadline) {
-				return other, false
+				return other, false, seen
 			}
 			if holding {
 				other = ""
 			}
 		}
 		if time.Now().After(deadline) || !e.pause(ctx) {
-			return other, false
+			return other, false, seen
 		}
 	}
 }

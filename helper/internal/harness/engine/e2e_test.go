@@ -120,9 +120,11 @@ func (r *replay) State() map[string]string {
 	return out
 }
 
-// ReadScreen reads "mode: x" from the fake pane.
+// ReadScreen reads "mode: x" from the first row of the fake pane; a typed
+// line can sit under it.
 func (r *replay) ReadScreen(text string) map[string]string {
-	if m, ok := strings.CutPrefix(text, "mode: "); ok && m != "" {
+	row, _, _ := strings.Cut(text, "\n")
+	if m, ok := strings.CutPrefix(row, "mode: "); ok && m != "" {
 		return map[string]string{"mode": m}
 	}
 	return nil
@@ -137,41 +139,60 @@ func (f fakeSessions) Resolve(_ context.Context, id string) (session.Session, er
 	return session.Session{}, session.ErrNotFound
 }
 
-// fakePane types into a scripted harness: /model x sets the model, BTab
-// moves the mode along a, b, c unless stuck.
+// fakePane types into a scripted harness: text typed without Enter stays
+// in its input line until Enter takes it, an entered /model x sets the
+// model, and BTab moves the mode along a, b, c unless stuck.
 type fakePane struct {
 	mu    sync.Mutex
 	typed []string
 	keys  []string
 	mode  string
+	line  string
 	stuck bool
 	bus   *source.Bus
 }
 
-func (p *fakePane) Type(_ context.Context, id, text string, _, _ bool) error {
+func (p *fakePane) Type(_ context.Context, id, text string, submit, _ bool) error {
 	p.mu.Lock()
 	p.typed = append(p.typed, text)
-	p.mu.Unlock()
-	if m, ok := strings.CutPrefix(text, "/model "); ok {
-		deliver(id, map[string]any{"state": map[string]string{"model": m}})
+	p.line += text
+	entered := ""
+	if submit {
+		entered, p.line = p.line, ""
 	}
+	p.mu.Unlock()
+	enter(id, entered)
 	return nil
 }
 
-func (p *fakePane) Keys(_ context.Context, _ string, keys ...string) error {
+func (p *fakePane) Keys(_ context.Context, id string, keys ...string) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.keys = append(p.keys, keys...)
-	if keys[0] == "BTab" && !p.stuck {
-		p.mode = map[string]string{"a": "b", "b": "c", "c": "a"}[p.mode]
+	entered := ""
+	switch keys[0] {
+	case "BTab":
+		if !p.stuck {
+			p.mode = map[string]string{"a": "b", "b": "c", "c": "a"}[p.mode]
+		}
+	case "Enter":
+		entered, p.line = p.line, ""
 	}
+	p.mu.Unlock()
+	enter(id, entered)
 	return nil
+}
+
+// enter runs a line the scripted harness took with Enter.
+func enter(id, line string) {
+	if m, ok := strings.CutPrefix(line, "/model "); ok {
+		deliver(id, map[string]any{"state": map[string]string{"model": m}})
+	}
 }
 
 func (p *fakePane) Screen(context.Context, string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return "mode: " + p.mode, nil
+	return paneScreen(p.mode, p.line), nil
 }
 
 type fakeMarker struct{ n int64 }
