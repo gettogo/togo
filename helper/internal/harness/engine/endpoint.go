@@ -125,11 +125,11 @@ func (e *Engine) EndpointArgs(agentID, sessionID, dir string) []string {
 	if _, err := session.ValidateID(sessionID); err != nil {
 		return nil
 	}
-	a := e.adapterFor(agentID, nil, e.gateEnv())
+	a := e.adapterFor(e.ctx, agentID, nil, e.gateEnv())
 	if a == nil || a.Endpoint == nil {
 		return nil
 	}
-	gate := e.gate.check(context.Background(), a, e.gateEnv())
+	gate := e.gate.check(e.ctx, a, e.gateEnv())
 	if !gate.ok && strings.HasPrefix(gate.reason, "version ") {
 		// Launch flags belong to the versions the adapter knows: OpenCode
 		// 2.x refuses 1.x's --port and exits (seen live after it updated
@@ -137,7 +137,12 @@ func (e *Engine) EndpointArgs(agentID, sessionID, dir string) []string {
 		e.cfg.Logf("harness: %s starts without its endpoint: version outside the adapter's range", a.Adapter.Adapter)
 		return nil
 	}
-	unlock := e.endpointOps.lock(sessionID)
+	unlock, err := e.endpointOps.lockUntil(e.ctx, sessionID)
+	if err != nil {
+		// The helper stops: which adapter fits was not settled, so the
+		// harness starts plain.
+		return nil
+	}
 	defer unlock()
 	e.eps.mu.Lock()
 	previous, hadPrevious := e.eps.byID[sessionID]
@@ -293,16 +298,20 @@ func (e *Engine) replaceEndpoint(s *sess) {
 	// Calls during respawn already notified the old session.
 	if keep || pending {
 		go func() {
-			if next, err := e.session(context.Background(), id); err == nil {
+			if next, err := e.session(e.ctx, id); err == nil {
 				next.waitReady(next.ctx)
 			}
 		}()
 	}
 }
 
-// endpointFor returns the address picked for a session, if any.
-func (e *Engine) endpointFor(id string) (endpoint, bool) {
-	unlock := e.endpointOps.lock(id)
+// endpointFor returns the address picked for a session, if any, or none
+// when ctx ends first.
+func (e *Engine) endpointFor(ctx context.Context, id string) (endpoint, bool) {
+	unlock, err := e.endpointOps.lockUntil(ctx, id)
+	if err != nil {
+		return endpoint{}, false
+	}
 	defer unlock()
 	e.eps.mu.Lock()
 	ep, ok := e.eps.byID[id]
@@ -310,7 +319,7 @@ func (e *Engine) endpointFor(id string) (endpoint, bool) {
 	if ok {
 		return ep, true
 	}
-	return e.restoreEndpoint(id)
+	return e.restoreEndpoint(ctx, id)
 }
 
 // freePort asks the kernel for a free loopback port.
@@ -327,7 +336,7 @@ func freePort() (int, error) {
 // EndpointArgs last picked for the session: its server password. It suits
 // session.EndpointEnv.
 func (e *Engine) EndpointEnv(sessionID string) map[string]string {
-	ep, ok := e.endpointFor(sessionID)
+	ep, ok := e.endpointFor(e.ctx, sessionID)
 	if !ok || ep.envName == "" {
 		return nil
 	}
@@ -338,12 +347,12 @@ func (e *Engine) EndpointEnv(sessionID string) map[string]string {
 func (e *Engine) gateEnv() harness.Env {
 	env := harness.Env{Vars: map[string]string{}}
 	if e.cfg.LoginPath != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
 		env.Vars[source.VarPath] = e.cfg.LoginPath(ctx)
 		cancel()
 	}
 	if e.cfg.LoginEnv != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
 		env.Environ = e.cfg.LoginEnv(ctx)
 		cancel()
 	}
@@ -354,7 +363,7 @@ func (e *Engine) gateEnv() harness.Env {
 // per major version of a harness, as OpenCode 1.x and 2.x), the one whose
 // version range holds the installed harness wins, then one that serves it
 // as a newer release. With none, or no version read, the first by id.
-func (e *Engine) adapterFor(agent string, argv []string, env harness.Env) *adapter {
+func (e *Engine) adapterFor(ctx context.Context, agent string, argv []string, env harness.Env) *adapter {
 	var found []*adapter
 	for _, id := range sortedIDs(e.adapters) {
 		if a := e.adapters[id]; a.matches(agent, argv) {
@@ -367,7 +376,7 @@ func (e *Engine) adapterFor(agent string, argv []string, env harness.Env) *adapt
 	if len(found) > 1 {
 		for _, exact := range []bool{true, false} {
 			for _, a := range found {
-				if r := e.gate.check(context.Background(), a, env); r.ok && r.newer != exact {
+				if r := e.gate.check(ctx, a, env); r.ok && r.newer != exact {
 					return a
 				}
 			}

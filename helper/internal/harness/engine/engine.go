@@ -38,6 +38,8 @@ type ScreenReader interface {
 
 // Engine implements harness.Engine.
 type Engine struct {
+	ctx         context.Context
+	cancel      context.CancelFunc
 	cfg         Config
 	adapters    map[string]*adapter
 	gate        gate
@@ -117,7 +119,8 @@ func New(cfg Config) *Engine {
 	if cfg.Scale <= 0 {
 		cfg.Scale = 1
 	}
-	e := &Engine{cfg: cfg, sessions: map[string]*sess{}, log: cfg.Log, red: cfg.Redactor}
+	ctx, cancel := context.WithCancel(context.Background())
+	e := &Engine{ctx: ctx, cancel: cancel, cfg: cfg, sessions: map[string]*sess{}, log: cfg.Log, red: cfg.Redactor}
 	if e.log == nil {
 		e.log = &Log{}
 	}
@@ -131,9 +134,14 @@ func New(cfg Config) *Engine {
 	e.starts.Own(e.ended)
 	e.adapters = loadAdapters(cfg.AdapterDir, cfg.Logf)
 	sweepHookStores(cfg.TogoHome, cfg.Now())
-	go sweepFollows(context.Background(), cfg.Sessions, cfg.TogoHome, cfg.Now)
+	go sweepFollows(ctx, cfg.Sessions, cfg.TogoHome, cfg.Now)
 	return e
 }
+
+// Stop ends the engine's look-ups, sessions and feeds at the helper's exit.
+// Call it once the accepted hooks are read: no feed reads one after it.
+// Records being written and removals under way go on.
+func (e *Engine) Stop() { e.cancel() }
 
 func (e *Engine) scaled(d time.Duration) time.Duration {
 	return time.Duration(float64(d) * e.cfg.Scale)
@@ -148,29 +156,6 @@ func (e *Engine) newID() string {
 	n := e.idSeq
 	e.mu.Unlock()
 	return "p" + randomEpoch() + itoa(n)
-}
-
-// session returns the tracked session, starting it on first use. A
-// session that does not exist is session.ErrNotFound; one no adapter
-// serves is returned with a nil adapter.
-func (e *Engine) session(ctx context.Context, id string) (*sess, error) {
-	e.mu.Lock()
-	s, ok := e.sessions[id]
-	e.mu.Unlock()
-	if !ok {
-		if e.cfg.Sessions == nil {
-			return nil, session.ErrNotFound
-		}
-		info, err := e.cfg.Sessions.Resolve(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if s = e.track(info); s == nil {
-			return nil, session.ErrNotFound
-		}
-	}
-	s.begin()
-	return s, nil
 }
 
 // Observe takes hub events: sessions start and stop being served, and
@@ -204,7 +189,7 @@ func (e *Engine) Observe(ev wire.Event) {
 // Delivered is called when a hook payload for a session arrived, so the
 // session's feeds run even before the app asks.
 func (e *Engine) Delivered(id string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
 	defer cancel()
 	_, _ = e.session(ctx, id)
 }

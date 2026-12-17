@@ -265,7 +265,7 @@ func (e *Engine) approvalOpened(id string, ev wire.Event) {
 	default:
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
 	defer cancel()
 	s, err := e.session(ctx, id)
 	if err != nil || s.ad == nil || !s.hasNeeds() {

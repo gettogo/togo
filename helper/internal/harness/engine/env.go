@@ -14,7 +14,7 @@ import (
 )
 
 // envFor builds the template and runner environment of a session.
-func (e *Engine) envFor(info session.Session) harness.Env {
+func (e *Engine) envFor(ctx context.Context, info session.Session) harness.Env {
 	home := e.cfg.Home
 	cwd := source.Expand(info.Cwd, home)
 	env := harness.Env{SessionID: info.ID, Agent: info.Agent, Cwd: cwd, Argv: info.Command, Vars: map[string]string{
@@ -22,7 +22,7 @@ func (e *Engine) envFor(info session.Session) harness.Env {
 		"created":          info.CreatedAt.UTC().Format(time.RFC3339),
 		source.VarTogoHome: e.cfg.TogoHome,
 	}}
-	if ep, ok := e.endpointFor(info.ID); ok {
+	if ep, ok := e.endpointFor(ctx, info.ID); ok {
 		env.Endpoint = ep.url()
 		env.Auth = ep.auth()
 		env.Vars["port"], env.Vars["socket"] = strconv.Itoa(ep.port), ep.socket
@@ -32,12 +32,12 @@ func (e *Engine) envFor(info session.Session) harness.Env {
 	}
 	if e.cfg.PanePIDs != nil {
 		id := info.ID
-		env.Procs = procs.Session{Panes: func(ctx context.Context) ([]int, error) { return e.cfg.PanePIDs(ctx, id) }}
+		env.Procs = procs.Session{Until: e.ctx, Panes: func(ctx context.Context) ([]int, error) { return e.cfg.PanePIDs(ctx, id) }}
 	}
 	// Read again after the agent restarts in its pane (pane_moved.go);
 	// after a helper restart this reads the pane as it now runs. A look
 	// that failed is asked again by the sources that need the pane.
-	for k, v := range e.paneVars(context.Background(), info.ID) {
+	for k, v := range e.paneVars(ctx, info.ID) {
 		if v != "" {
 			env.Vars[k] = v
 		}
@@ -54,13 +54,13 @@ func (e *Engine) envFor(info session.Session) harness.Env {
 		}
 	}
 	if e.cfg.LoginPath != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		env.Vars[source.VarPath] = e.cfg.LoginPath(ctx)
+		lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+		env.Vars[source.VarPath] = e.cfg.LoginPath(lookup)
 		cancel()
 	}
 	if e.cfg.LoginEnv != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		env.Environ = e.cfg.LoginEnv(ctx)
+		lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+		env.Environ = e.cfg.LoginEnv(lookup)
 		cancel()
 	}
 	return env

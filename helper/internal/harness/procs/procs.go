@@ -34,6 +34,9 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 // processes; everything below them is the session's.
 type Session struct {
 	Panes func(ctx context.Context) ([]int, error)
+	// Until, when set, ends a Tree look-up whatever context it was asked
+	// with: a caller may hold a lock the helper's stop waits for.
+	Until context.Context
 }
 
 // Tree returns the pane processes and all their descendants, or nil when
@@ -41,6 +44,12 @@ type Session struct {
 func (s Session) Tree(ctx context.Context) []int {
 	if s.Panes == nil {
 		return nil
+	}
+	if s.Until != nil {
+		bound, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(s.Until, cancel)()
+		ctx = bound
 	}
 	roots, err := s.Panes(ctx)
 	if err != nil || len(roots) == 0 {

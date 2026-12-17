@@ -48,7 +48,7 @@ func (e *Engine) startServer(a *adapter, sessionID, dir string, ep endpoint, dat
 		}
 		argv = append(argv, r)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), serverReady)
+	ctx, cancel := context.WithTimeout(e.ctx, serverReady)
 	defer cancel()
 	path := ""
 	if e.cfg.LoginPath != nil {

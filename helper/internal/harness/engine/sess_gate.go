@@ -16,7 +16,7 @@ var gateRetries = []time.Duration{2 * time.Second, 8 * time.Second}
 
 // checkGate runs the version gate, asking again after a transient failure.
 func (s *sess) checkGate() gateResult {
-	if ep, ok := s.e.endpointFor(s.id); ok && ep.recovered && ep.adapter == s.ad.Adapter.Adapter {
+	if ep, ok := s.e.endpointFor(s.ctx, s.id); ok && ep.recovered && ep.adapter == s.ad.Adapter.Adapter {
 		return judgeVersion(ep.version, "", s.ad.Harness.Range)
 	}
 	for i := 0; ; i++ {

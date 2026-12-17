@@ -239,8 +239,10 @@ type feedRun struct {
 	cutGen uint64
 }
 
+// newSess builds a session. Its look-ups run on the session's own context:
+// they end when the helper stops, never with the request that found it.
 func newSess(e *Engine, info session.Session) *sess {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(e.ctx)
 	s := &sess{
 		e: e, id: info.ID, info: info, ctx: ctx, cancel: cancel, ready: make(chan struct{}),
 		degraded: map[string]bool{}, mappers: map[string]harness.Mapper{}, feeds: map[string]*feedRun{},
@@ -248,21 +250,23 @@ func newSess(e *Engine, info session.Session) *sess {
 		subs: map[harness.Subscriber]*subQueue{}, pending: map[string]harness.Item{}, lastPart: map[string]time.Time{}, sentText: map[string]string{},
 	}
 	if info.Managed {
-		env := e.envFor(info)
-		if ep, ok := e.endpointFor(info.ID); ok {
+		env := e.envFor(ctx, info)
+		if ep, ok := e.endpointFor(ctx, info.ID); ok {
 			if a := e.adapters[ep.adapter]; a != nil && a.matches(info.Agent, env.Argv) {
 				s.ad = a
 			}
 		}
 		if s.ad == nil {
-			s.ad = e.adapterFor(info.Agent, info.Command, env)
+			s.ad = e.adapterFor(ctx, info.Agent, info.Command, env)
+		}
+		if s.ad != nil {
+			s.env = env
 		}
 	}
 	if s.ad == nil {
 		close(s.ready)
 		return s
 	}
-	s.env = e.envFor(info)
 	harness.ApplyRoots(s.ad.Adapter.Adapter, &s.env)
 	s.mission = newMission(s.missionCaps())
 	return s

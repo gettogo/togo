@@ -63,7 +63,7 @@ func TestRebuiltSessionReadsThePaneAgain(t *testing.T) {
 	started := r.started
 	r.mu.Unlock()
 	info, _ := r.e.cfg.Sessions.Resolve(context.Background(), r.id)
-	env := r.e.envFor(info)
+	env := r.e.envFor(t.Context(), info)
 	if env.Vars[source.VarTTY] != "/dev/ttys011" || env.Vars[source.VarPanePID] != "1001" ||
 		env.Vars[source.VarPaneStarted] != started.UTC().Format(time.RFC3339Nano) ||
 		!strings.HasSuffix(env.Vars[source.VarPaneCommand], "omp --resume "+ompConvB) {
@@ -81,7 +81,7 @@ func TestPaneFolderIsInTheEnvironmentAndFollowsAChange(t *testing.T) {
 	r.path = "/private/tmp"
 	r.mu.Unlock()
 	info, _ := r.e.cfg.Sessions.Resolve(context.Background(), r.id)
-	if got := r.e.envFor(info).Vars[source.VarPanePath]; got != "/private/tmp" {
+	if got := r.e.envFor(t.Context(), info).Vars[source.VarPanePath]; got != "/private/tmp" {
 		t.Fatalf("env pane_path = %q", got)
 	}
 	r.start()
