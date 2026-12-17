@@ -34,8 +34,8 @@ func shownBy(t *testing.T, st *store.Store, session string) []string {
 	return out
 }
 
-// Two sessions exchange their chats at once: both departures are written
-// before either arrival, and neither session waits on the other for ever.
+// Two sessions exchange their chats at once: neither ever has two online,
+// and neither waits on the other.
 func TestTwoSessionsExchangeTheirChats(t *testing.T) {
 	for i := range 20 {
 		r := newRig(t, t.TempDir(), Options{SourceEnd: atEnd})
@@ -60,8 +60,10 @@ func TestTwoSessionsExchangeTheirChats(t *testing.T) {
 	}
 }
 
-// crashAfter lets readings through until the first departure is written,
-// then fails every one, as a helper killed between two writes would.
+// crashAfter lets through only readings that take a conversation offline,
+// failing the rest for now, and fails every one after the first of them:
+// a helper killed after it wrote that one conversation left, before the
+// next one arrived.
 type crashAfter struct {
 	twoSessions
 	dead atomic.Bool
@@ -71,17 +73,20 @@ func (o *crashAfter) RecordReading(ctx context.Context, r store.Reading) error {
 	if o.dead.Load() {
 		return errors.New("killed")
 	}
+	if r.Conversation == nil || r.Conversation.Availability != "offline" {
+		return errors.New("not yet")
+	}
 	err := o.twoSessions.RecordReading(ctx, r)
-	if err == nil && r.Conversation != nil && r.Conversation.Departs {
+	if err == nil {
 		o.dead.Store(true)
 	}
 	return err
 }
 
-// The helper is killed after the first departure is written and before
-// anything else. The next one reads the record, owes what is left, and
+// The helper is killed after one conversation was written as left and
+// before anything else. The next one reads the record, owes what is left, and
 // neither session ever has two conversations online.
-func TestACrashBetweenDepartureAndArrival(t *testing.T) {
+func TestACrashBetweenLeavingAndArriving(t *testing.T) {
 	for i := range 10 {
 		dir := t.TempDir()
 		r := newRig(t, dir, Options{SourceEnd: atEnd, Retry: time.Millisecond})
@@ -96,7 +101,7 @@ func TestACrashBetweenDepartureAndArrival(t *testing.T) {
 		r.term.Attach(spy)
 		for start := time.Now(); !spy.dead.Load(); time.Sleep(time.Millisecond) {
 			if time.Since(start) > 10*time.Second {
-				t.Fatal("no departure was written")
+				t.Fatal("nothing was written as left")
 			}
 		}
 		r.close()
@@ -116,21 +121,16 @@ func TestACrashBetweenDepartureAndArrival(t *testing.T) {
 	}
 }
 
-// departures notes every departure written and every reading that takes
-// a conversation offline.
-type departures struct {
+// offlines notes every reading that takes a conversation offline.
+type offlines struct {
 	*store.Store
 	mu      sync.Mutex
-	departs []string
 	offline []string
 }
 
-func (o *departures) RecordReading(ctx context.Context, r store.Reading) error {
+func (o *offlines) RecordReading(ctx context.Context, r store.Reading) error {
 	if u := r.Conversation; u != nil {
 		o.mu.Lock()
-		if u.Departs {
-			o.departs = append(o.departs, r.ConversationID)
-		}
 		if u.Availability == "offline" {
 			o.offline = append(o.offline, r.ConversationID)
 		}
@@ -149,13 +149,13 @@ func TestComingBackBeforeTheDepartureIsWritten(t *testing.T) {
 	r.term.Attach(nil)
 	post(r, "s1", "B")
 	post(r, "s1", "A")
-	spy := &departures{Store: r.st}
+	spy := &offlines{Store: r.st}
 	r.term.Attach(spy)
 	r.flush()
 	a := ConversationID(host, "s1", "A")
-	for _, id := range append(spy.departs, spy.offline...) {
+	for _, id := range spy.offline {
 		if id == a {
-			t.Fatalf("A left in the record: departures %v, offline %v", spy.departs, spy.offline)
+			t.Fatalf("A left in the record: %v", spy.offline)
 		}
 	}
 	if got := shownBy(t, r.st, "s1"); len(got) != 1 || got[0] != "A" {

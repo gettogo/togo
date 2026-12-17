@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,68 +14,40 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
-// refuseDeparture refuses, as invalid, the first departures it is given,
-// and notes when each was tried and whether session s1 had another
-// conversation written online before one went through.
-type refuseDeparture struct {
+// refuseLeft refuses, as invalid, every reading that takes one
+// conversation offline.
+type refuseLeft struct {
 	*store.Store
-	refuse  int
-	mu      sync.Mutex
-	tries   []time.Time
-	written bool
-	early   []string
+	left    string
+	refused atomic.Int32
 }
 
-func (o *refuseDeparture) RecordReading(ctx context.Context, r store.Reading) error {
-	u := r.Conversation
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if u != nil && u.Departs {
-		o.tries = append(o.tries, time.Now())
-		if len(o.tries) <= o.refuse {
-			return fmt.Errorf("refused: %w", store.ErrInvalid)
-		}
+func (o *refuseLeft) RecordReading(ctx context.Context, r store.Reading) error {
+	if u := r.Conversation; u != nil && r.ConversationID == o.left && u.Availability == "offline" {
+		o.refused.Add(1)
+		return fmt.Errorf("refused: %w", store.ErrInvalid)
 	}
-	err := o.Store.RecordReading(ctx, r)
-	switch {
-	case err != nil:
-	case u != nil && u.Departs:
-		o.written = true
-	case u != nil && u.SessionID == "s1" && u.Availability == "online" && !o.written:
-		o.early = append(o.early, r.ConversationID)
-	}
-	return err
+	return o.Store.RecordReading(ctx, r)
 }
 
-// The store refuses a departure as invalid, again and again. The refusal
-// is said once in the log; the departure is tried again alone, each time
-// later, and is never counted as written before it is. The next
-// conversation goes online only after it, and what the one that left
-// still had to say is written in a reading of its own.
+// The store refuses, as invalid, every write of the conversation the chat
+// left. Nothing waits for it: the next one's arrival takes it offline and
+// closes its question, and each refused reading is said once in the log,
+// never tried again.
 func TestARefusedDepartureIsWrittenAlone(t *testing.T) {
 	l, items := liveTurn()
-	retry := 5 * time.Millisecond
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd, Retry: retry})
+	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd, Retry: 5 * time.Millisecond})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
 	publishCodex(r, "s1", "n", 0, items...)
-	spy := &refuseDeparture{Store: r.st, refuse: 3}
+	left := ConversationID(host, "s1", "n")
+	spy := &refuseLeft{Store: r.st, left: left}
 	r.term.Attach(spy)
 	l.set(true, engine.Waiting{Session: "s1", Conversation: "n2", Named: true})
 	publishCodex(r, "s1", "n2", 0, harness.Item{ID: "u2", Kind: harness.KindUser, At: t0, User: &harness.UserBody{Text: "next", Source: "desk"}})
 	got := conversationsOf(t, r)
-	left := ConversationID(host, "s1", "n")
-	if got[left] != "offline" || got[ConversationID(host, "s1", "n2")] != "online" {
-		t.Fatalf("after a refused departure: %v", got)
-	}
-	spy.mu.Lock()
-	tries, early := spy.tries, spy.early
-	spy.mu.Unlock()
-	if len(tries) != 4 || len(early) > 0 {
-		t.Fatalf("%d tries, online before the departure: %v", len(tries), early)
-	}
-	if gap := tries[3].Sub(tries[2]); gap < 4*retry {
-		t.Fatalf("the third retry came after %v, want a growing delay", gap)
+	if got[left] != "offline" || got[ConversationID(host, "s1", "n2")] != "online" || spy.refused.Load() == 0 {
+		t.Fatalf("after a refused write of the one that left: %v (refused %d)", got, spy.refused.Load())
 	}
 	for _, q := range read(t, r.st).requests {
 		if q.ConversationID == left && q.State == "open" {
@@ -83,12 +56,12 @@ func TestARefusedDepartureIsWrittenAlone(t *testing.T) {
 	}
 	n := 0
 	for _, line := range r.logs {
-		if strings.Contains(line, "refused a departure") {
+		if strings.Contains(line, "refused a reading") {
 			n++
 		}
 	}
-	if n != 1 {
-		t.Fatalf("the refusal was logged %d times, want once", n)
+	if n == 0 || int32(n) != spy.refused.Load() {
+		t.Fatalf("%d refusals logged %d times, want once each", spy.refused.Load(), n)
 	}
 }
 
