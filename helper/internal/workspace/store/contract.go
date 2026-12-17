@@ -58,6 +58,10 @@ const (
 	TitlePrompt = "prompt" // what the conversation's first prompt is about
 )
 
+// HistoryCut is the reason a history is unavailable when it stopped
+// loading before all of it was read: nobody reads it any more.
+const HistoryCut = "the earlier messages stopped loading before all of them were read"
+
 // Offer is one action as a source declares it.
 type Offer struct {
 	Available bool   `json:"available"`

@@ -29,6 +29,11 @@ type Reading struct {
 	Requests                 []RequestUpdate
 	Evidence                 []Evidence
 	Messages                 []SourceMessage
+	// Routed, when set, is given the id the reading was recorded under once
+	// it is committed: another one when the store merged the conversation
+	// into an older one of its name, or split it off for a process that
+	// ended (route). The writer goes on under that id.
+	Routed *string
 }
 
 // RunUpdate reports a run by the source's own ID. A run with no end time
@@ -58,11 +63,14 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 	if err := r.check(); err != nil {
 		return err
 	}
-	return s.write(ctx, func(tx *wtx) error {
+	err := s.write(ctx, func(tx *wtx) error {
 		if err := tx.route(&r); err != nil {
 			return err
 		}
 		if r.Conversation != nil {
+			if err := tx.makeRoom(r.ConversationID, *r.Conversation); err != nil {
+				return err
+			}
 			if err := tx.upsertConversation(r, *r.Conversation); err != nil {
 				return err
 			}
@@ -136,6 +144,10 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 		}
 		return tx.refreshHolds(r.ConversationID)
 	})
+	if err == nil && r.Routed != nil {
+		*r.Routed = r.ConversationID
+	}
+	return err
 }
 
 // check bounds what a source may hand in. The engine already clips to

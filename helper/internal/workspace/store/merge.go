@@ -44,8 +44,8 @@ func currentOf(q querier, ctx context.Context, id string) (string, error) {
 // into it. dropped: the reading says the agent took its title back. It
 // returns the conversation the rest of the reading belongs to.
 func (tx *wtx) nameConversation(id, native string, dropped bool) (string, error) {
-	var agent, name string
-	if err := tx.row(`SELECT agent, native FROM conversation WHERE id = ?`, id).Scan(&agent, &name); err != nil {
+	var agent, name, route string
+	if err := tx.row(`SELECT agent, native, route FROM conversation WHERE id = ?`, id).Scan(&agent, &name, &route); err != nil {
 		return "", err
 	}
 	switch {
@@ -56,10 +56,11 @@ func (tx *wtx) nameConversation(id, native string, dropped bool) (string, error)
 	}
 	// Only a conversation no live agent serves may be merged: taking one
 	// from a live agent would leave its terminal waiting where nobody sees
-	// it. Two live agents on one name both keep it.
+	// it. Two live agents on one name both keep it. A terminal and a direct
+	// conversation are never one.
 	var other string
-	err := tx.row(`SELECT id FROM conversation WHERE agent = ? AND native = ? AND id <> ? AND superseded_by = ''
-		AND availability <> 'online' ORDER BY rowid LIMIT 1`, agent, native, id).Scan(&other)
+	err := tx.row(`SELECT id FROM conversation WHERE agent = ? AND native = ? AND route = ? AND id <> ? AND superseded_by = ''
+		AND availability <> 'online' ORDER BY rowid LIMIT 1`, agent, native, route, id).Scan(&other)
 	if err == sql.ErrNoRows {
 		_, err := tx.exec(`UPDATE conversation SET native = ? WHERE id = ?`, native, id)
 		return id, err

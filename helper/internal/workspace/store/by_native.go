@@ -46,12 +46,17 @@ func (s *Store) UnnamedShown(ctx context.Context, session string) (id, generatio
 }
 
 // NativeOf returns the agent's own name recorded for a conversation, ""
-// while it has none, or ErrNotFound. It only reads.
+// while it has none, or ErrNotFound. One merged into another goes by that
+// one's name: its own was taken from it, and it is never named again. It
+// only reads.
 func (s *Store) NativeOf(ctx context.Context, id string) (string, error) {
 	var native string
-	err := s.read.QueryRowContext(ctx, `SELECT native FROM conversation WHERE id = ?`, id).Scan(&native)
+	cur, err := currentOf(s.read, ctx, id)
+	if err == nil {
+		err = s.read.QueryRowContext(ctx, `SELECT native FROM conversation WHERE id = ?`, cur).Scan(&native)
+	}
 	switch {
-	case err == sql.ErrNoRows:
+	case err == sql.ErrNoRows || err == ErrNotFound:
 		return "", ErrNotFound
 	case err != nil:
 		return "", unavailable("conversation name", err)

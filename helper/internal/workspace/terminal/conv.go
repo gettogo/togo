@@ -43,6 +43,11 @@ type conv struct {
 	// ahead: placed from what the session waits on before any batch named
 	// it; a batch naming no chat in the same generation is this one.
 	ahead bool
+	// fromRecord: shown after a restart as the one the store had online,
+	// before any batch named the chat; a read naming none is of it.
+	fromRecord bool
+	// retryAt: its last write failed; it is not tried again before.
+	retryAt time.Time
 	// before holds the runs and requests the conversation had when its
 	// agent was started again: the old process's, which end with it.
 	before map[string]bool
