@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaStarts}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -214,6 +214,14 @@ CREATE TABLE past_ask(request TEXT NOT NULL REFERENCES request(id) ON DELETE CAS
     occurrence TEXT NOT NULL, PRIMARY KEY(request, occurrence)) STRICT;
 UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', json('true'))
  WHERE kind = 'answer' AND json_type(payload, '$.text') IS NOT NULL;
+`
+
+// schemaStarts records on each conversation the start of its session
+// (session.Session.Run) it was last taken up under: a later start that
+// takes it up, after a restore, also one across a helper restart, finds
+// what it held before and fences it.
+const schemaStarts = `
+ALTER TABLE conversation ADD COLUMN start INTEGER NOT NULL DEFAULT 0;
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

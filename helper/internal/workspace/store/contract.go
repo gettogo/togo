@@ -38,6 +38,9 @@ type ConversationUpdate struct {
 	// same process named: its runs and requests move to Generation and go
 	// on, where any other change of generation ends them.
 	Adopts string
+	// Start is the start of its session (session.Session.Run) the
+	// conversation is taken up under. It only goes up; 0 keeps it.
+	Start int
 }
 
 // Offer is one action as a source declares it.

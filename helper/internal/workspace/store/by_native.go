@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // ConversationByNative finds the conversation that carries an agent's own
@@ -154,4 +155,18 @@ func (s *Store) FenceOf(ctx context.Context, conversation string) (runs []string
 		return nil, nil, unavailable("recorded requests", err)
 	}
 	return runs, requests, nil
+}
+
+// StartOf returns the start of its session a conversation was last taken
+// up under (ConversationUpdate.Start), and false for one not recorded.
+func (s *Store) StartOf(ctx context.Context, conversation string) (int, bool, error) {
+	var n int
+	err := s.read.QueryRowContext(ctx, `SELECT start FROM conversation WHERE id = ?`, conversation).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, unavailable("recorded start", err)
+	}
+	return n, true, nil
 }

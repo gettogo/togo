@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/gettogo/togo/helper/internal/session"
 )
@@ -16,10 +17,22 @@ func (c *Components) restored(ctx context.Context, sess session.Session) session
 
 // ended lets go of what the daemon's own parts kept for the starts of a
 // session id that ended (starts.Registry): asks waiting on a local
-// connection, the last done notification and the reminders of its
-// requests.
+// connection, the last done notification, the reminders of its requests
+// and the requests, commands and pane lock the approval store kept.
 func (c *Components) ended(id string, _ int) {
 	c.Local.Forget(id)
-	c.dedupe.forget(id)
+	c.Local.TurnStarted(id) // forgets its last done
 	c.Sender.Remind.CancelSession(id)
+	c.Approvals.SessionGone(context.Background(), id)
+}
+
+// killed forgets the starts of a session the person removed, once the
+// watcher announced its end: it does not come back.
+func (c *Components) killed(params json.RawMessage) {
+	var k struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(params, &k) == nil {
+		c.Starts.Forget(k.ID)
+	}
 }

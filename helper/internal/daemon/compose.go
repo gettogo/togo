@@ -118,7 +118,6 @@ type Components struct {
 	Surface   *surface.Service
 
 	logf       func(format string, args ...any)
-	dedupe     *doneDedupe
 	followups  chan string
 	stopMarker string
 	// stopServing stops serving every session (serve_all.go); nil while
@@ -143,13 +142,11 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 		getenv = os.Getenv
 	}
 	c := &Components{API: base, logf: logf, followups: make(chan string, 64), Starts: starts.New()}
-	// Every part that keeps state per session id lets go of it, in the
-	// order they are made here, when a start of the session ends.
+	// Parts made here let go of a session's state, in turn, as its start ends.
 	svc.Starts = c.Starts
 	c.Hub = hub.New(svc, nil)
 	pub := newDoneDedupe(c.Hub, time.Now)
-	c.dedupe = pub
-	ap := approval.Config{Tmux: svc.Tmux, Pub: c.Hub, Logf: logf, TTL: approvalTTLFromEnv(getenv, logf), Starts: c.Starts}
+	ap := approval.Config{Tmux: svc.Tmux, Pub: c.Hub, Logf: logf, TTL: approvalTTLFromEnv(getenv, logf)}
 	if o.Home != "" {
 		// Open requests outlive a helper restart (`togo update`).
 		ap.Path = filepath.Join(o.Home, "run", "approvals.json")
@@ -412,12 +409,7 @@ func (p *publishingHandler) Handle(ctx context.Context, method string, params js
 		// tapping when it finds it gone; reconciling now makes that
 		// immediate without a second announcement.
 		p.c.Watch.Reconcile(ctx)
-		var k struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(params, &k) == nil {
-			p.c.Starts.Forget(k.ID) // ended now; it does not come back
-		}
+		p.c.killed(params)
 	}
 	return result, nil
 }
@@ -456,9 +448,8 @@ func (d *doneDedupe) Publish(kind string, sessionID *string, payload any) {
 	d.pub.Publish(kind, sessionID, payload)
 }
 
-// forget drops the session's last done: a prompt started another turn,
-// whose end is a new thing to report however soon it comes, or the start
-// of the session ended.
+// forget drops the session's last done: a prompt started another turn, or
+// the start ended. What ends next is new however soon it comes.
 func (d *doneDedupe) forget(sessionID string) {
 	d.mu.Lock()
 	delete(d.last, sessionID)

@@ -277,8 +277,9 @@ func (t *Terminal) AgentRelaunched(id string) {
 	t.push(event{relaunched: id})
 }
 
-// SessionRemoved takes a session that was removed from Togo: start run
-// of its id (session.Session.Run). Its conversations stay, ended.
+// SessionRemoved takes the end of the starts of a session id up to run
+// (starts.Registry, whose owner it is): the session was removed from Togo
+// or started again. Its conversations stay, ended.
 func (t *Terminal) SessionRemoved(id string, run int) {
 	t.push(event{removed: id, removedRun: run})
 }
@@ -288,24 +289,10 @@ func (t *Terminal) Observe(ev wire.Event) {
 	if t.observeApprovals(ev) || ev.SessionID == nil {
 		return
 	}
-	switch ev.Kind {
-	case wire.EventSession:
-		if p, ok := ev.Payload.(wire.SessionEvent); ok {
-			if info, ok := p.Session.(session.Session); ok && info.Managed {
-				t.SessionChanged(info)
-			}
+	if p, ok := ev.Payload.(wire.SessionEvent); ok && ev.Kind == wire.EventSession {
+		if info, ok := p.Session.(session.Session); ok && info.Managed {
+			t.SessionChanged(info)
 		}
-	case wire.EventSessionRemoved:
-		run := 0
-		switch p := ev.Payload.(type) {
-		case wire.SessionRemovedEvent:
-			run = p.Run
-		case *wire.SessionRemovedEvent:
-			if p != nil {
-				run = p.Run
-			}
-		}
-		t.SessionRemoved(*ev.SessionID, run)
 	}
 }
 

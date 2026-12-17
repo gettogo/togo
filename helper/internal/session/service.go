@@ -134,8 +134,7 @@ type Service struct {
 	// PrepareLaunch adds optional per-run integration arguments/environment.
 	// Its result is never saved as the user's original session command.
 	PrepareLaunch func(ctx context.Context, id, agent string, launch Launch) (Launch, error)
-	// Starts, when set, learns each start of a session id as it is
-	// prepared (starts.Registry).
+	// Starts, when set, is told of each start as it is prepared.
 	Starts *starts.Registry
 	// NewID and Now are test seams; nil means a random id and time.Now.
 	NewID func() string
@@ -448,19 +447,6 @@ func (s *Service) now() time.Time {
 
 func (s *Service) shell() string {
 	return cmp.Or(s.Shell, "/bin/sh")
-}
-
-// requireManaged rejects ids that are malformed or unmanaged from the id
-// alone, before any tmux call.
-func requireManaged(id string) error {
-	managed, err := ValidateID(id)
-	if err != nil {
-		return err
-	}
-	if !managed {
-		return fmt.Errorf("%w: %s", ErrNotManaged, id)
-	}
-	return nil
 }
 
 func managedSession(info tmux.SessionInfo) Session {

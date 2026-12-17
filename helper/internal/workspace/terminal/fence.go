@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/workspace/store"
@@ -118,4 +119,62 @@ func (c *conv) fenceRequest(r request) request {
 	r.updates = []store.RequestUpdate{r.updates[0], closed}
 	r.route, r.unanswerable = nil, ""
 	return r
+}
+
+// fenceConv fences what c ran and asked so far, here and in the store:
+// its session was started again, and what comes of before is the earlier
+// process's. c is held until a look names the new process. Worker only.
+func (t *Terminal) fenceConv(ctx context.Context, c *conv) {
+	c.fence = c.fence.with(c)
+	c.fenceRead = false
+	t.readFence(ctx, c)
+	c.inc, c.revived, c.readBack, c.historyOnly = Incarnation{}, true, false, false
+	c.pid, c.pidMoved, c.shownAt = 0, false, time.Time{}
+}
+
+// takeUp is c shown for session s: when the store recorded it under an
+// earlier start of the session than s runs, after a helper restart or
+// under another name, what it held then is fenced as a restore seen here
+// fences it. The start is recorded with the conversation. A store that
+// cannot say is asked again at the next step; meanwhile nothing is fenced
+// and nothing recorded. Worker only.
+func (t *Terminal) takeUp(ctx context.Context, s *sessionState, c *conv) {
+	if s.run <= c.start {
+		return
+	}
+	if !c.startRead {
+		rd, ok := t.store().(interface {
+			StartOf(ctx context.Context, conversation string) (int, bool, error)
+		})
+		if !ok {
+			return
+		}
+		n, recorded, err := rd.StartOf(ctx, c.id)
+		if err != nil {
+			t.soon(t.opt.Retry)
+			return
+		}
+		c.start, c.startRead = n, true
+		if !recorded || s.run <= n {
+			c.start = max(n, s.run)
+			return
+		}
+	}
+	if !c.revived {
+		t.fenceConv(ctx, c)
+	}
+	c.start, c.dirty = s.run, true
+}
+
+// join is f, made when nil, with what g fences too.
+func (f *fence) join(g *fence) *fence {
+	if g == nil {
+		return f
+	}
+	if f == nil {
+		f = &fence{runs: map[string]bool{}, reqs: map[string]bool{}}
+	}
+	maps.Copy(f.runs, g.runs)
+	maps.Copy(f.reqs, g.reqs)
+	return f
 }

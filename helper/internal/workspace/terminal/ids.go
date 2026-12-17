@@ -197,6 +197,9 @@ func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
 				c.runs[n] = e
 			}
 		}
+		// What either fenced stays fenced: the older one's past is not
+		// the new process's for being merged into the chat it names.
+		c.fence, c.start = c.fence.join(into.fence), max(c.start, into.start)
 		c.dirty = true
 	}
 	c.id = id
@@ -441,6 +444,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		}
 		c.session = s.id
 	}
+	t.takeUp(ctx, s, c)
 	c.named, c.dirty, c.readBack, c.historyOnly = named, true, false, false
 	if native != "" {
 		c.native = native

@@ -14,7 +14,8 @@ import (
 // start 2's stays open.
 func TestAnApprovalOfStartTwoOutlivesTheEndOfStartOne(t *testing.T) {
 	reg := starts.New()
-	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}, Starts: reg})
+	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
+	reg.Own(func(id string, _ int) { st.SessionGone(context.Background(), id) }) // as the daemon does
 	sid := "s_aaaaaaaaaa"
 	hook := wire.HookEvent{Agent: "claude", Data: wire.HookData{Tool: "Bash"}}
 	reg.Observe(sid, 1)

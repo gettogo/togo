@@ -409,6 +409,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		u.Generation = ""
 	}
 	u.Adopts = c.adopts
+	u.Start = c.start
 	if c.historyOnly {
 		// Recorded by an earlier process and not placed yet: only how far
 		// its history is read is said of it (knowRecorded).

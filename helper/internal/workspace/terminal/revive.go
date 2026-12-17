@@ -2,7 +2,6 @@ package terminal
 
 import (
 	"context"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/session"
 )
@@ -62,11 +61,7 @@ func (t *Terminal) revive(ctx context.Context, old *sessionState) *sessionState 
 			continue
 		}
 		s.namedFirst = true
-		c.fence = c.fence.with(c)
-		c.fenceRead = false
-		t.readFence(ctx, c)
-		c.inc, c.revived, c.readBack, c.historyOnly = Incarnation{}, true, false, false
-		c.pid, c.pidMoved, c.shownAt = 0, false, time.Time{}
+		t.fenceConv(ctx, c)
 	}
 	return s
 }

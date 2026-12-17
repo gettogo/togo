@@ -14,7 +14,6 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/panelock"
-	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/tmux"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -48,9 +47,6 @@ type Config struct {
 	Path string
 	// Logf logs failures to keep them; nil logs nothing.
 	Logf func(format string, args ...any)
-	// Starts, when set, tells the store when a start of a session ends:
-	// what it left open closes then.
-	Starts *starts.Registry
 }
 
 // lifecycle is where an approval stands. Closed entries are kept until expiry
@@ -124,9 +120,6 @@ func New(cfg Config) *Store {
 		s.saver = newSaver(s.logf)
 		s.cfg.Pub = persistPub{inner: cfg.Pub, s: s}
 		s.restore()
-	}
-	if cfg.Starts != nil {
-		cfg.Starts.Own(func(id string, _ int) { s.SessionGone(context.Background(), id) })
 	}
 	return s
 }
@@ -243,9 +236,7 @@ func (s *Store) PromptGone(ctx context.Context, sessionID string) {
 // SessionGone closes the pending approvals of a session that no longer
 // exists, including a hook approval whose prompt was never drawn, which
 // PromptGone does not reach. Asks stay open: their caller is not the pane
-// and still waits for an answer or its own timeout. It is the store's end
-// of a start of the session (starts.Registry), which comes before
-// anything of a later start exists.
+// and still waits for an answer or its own timeout.
 func (s *Store) SessionGone(_ context.Context, sessionID string) {
 	mu := s.lockFor(sessionID)
 	// Dropped once given back: the session is gone for good, and its pane

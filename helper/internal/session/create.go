@@ -222,3 +222,16 @@ func notFoundOr(err error, id string) error {
 	}
 	return fmt.Errorf("session %s: %w", id, err)
 }
+
+// requireManaged rejects ids that are malformed or unmanaged from the id
+// alone, before any tmux call.
+func requireManaged(id string) error {
+	managed, err := ValidateID(id)
+	if err != nil {
+		return err
+	}
+	if !managed {
+		return fmt.Errorf("%w: %s", ErrNotManaged, id)
+	}
+	return nil
+}
