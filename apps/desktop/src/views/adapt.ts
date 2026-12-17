@@ -119,7 +119,8 @@ export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
       if (!asked.has(e.request.id)) { asked.add(e.request.id); out.push({ kind: "question", id: `q-${e.request.id}`, rev: e.request.rev, requestId: e.request.id }); }
       continue;
     }
-    if (e.kind === "run") { out.push({ kind: "result", id: `r-${e.run.id}`, rev: e.run.rev, run: toRun(e.run) }); continue; }
+    // A run still going is the dotted end of the line, not a result.
+    if (e.kind === "run") { if (e.run.endedAt) out.push({ kind: "result", id: `r-${e.run.id}`, rev: e.run.rev, run: toRun(e.run) }); continue; }
     const m = e.message;
     const base = { id: m.id, rev: m.rev };
     if (m.requestId) {
