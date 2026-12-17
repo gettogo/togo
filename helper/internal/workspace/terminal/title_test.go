@@ -292,3 +292,36 @@ func TestAgentTitleWithASecret(t *testing.T) {
 		t.Fatalf("title %q", got)
 	}
 }
+
+// The first prompt's subject is kept for itself beside the title, from a
+// history read from its beginning. After a restart that reads only the
+// end of a long history, an agent's title taken back gives way to that
+// first subject, not to a later prompt the tail holds.
+func TestFirstSubjectOutlivesATail(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, dir, Options{})
+	r.session("s1", "codex", "/p", 10)
+	first := batch("c1", 0, "", prompt("u1", "fix the parser"))
+	first.History = engine.HistoryComplete
+	r.term.Published(first)
+	titledBatch := batch("c1", 0, "Parser fix", prompt("u2", "go on"))
+	titledBatch.History = engine.HistoryComplete
+	r.term.Published(titledBatch)
+	if got := titleOf(t, r, "c1"); got != "Parser fix" {
+		t.Fatalf("the agent's title: %q", got)
+	}
+	r.close()
+
+	r = newRig(t, dir, Options{})
+	defer r.close()
+	r.session("s1", "codex", "/p", 10)
+	tail := batch("c1", 0, "", prompt("u9", "and the lexer"))
+	tail.History = engine.HistoryPartial
+	r.term.Published(tail)
+	gone := batch("c1", 0, "")
+	gone.TitleGone, gone.Mapped, gone.History = true, false, engine.HistoryPartial
+	r.term.Published(gone)
+	if got := titleOf(t, r, "c1"); got != "fix the parser" {
+		t.Fatalf("after the title was taken back on a tail: %q", got)
+	}
+}

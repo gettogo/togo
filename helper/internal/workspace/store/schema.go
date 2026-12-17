@@ -218,11 +218,14 @@ UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', 
 
 // Version 8 keeps where each conversation's title came from (TitleGiven and
 // the rest), so a later title of a lower kind leaves it as it is, also
-// after a restart.
+// after a restart, and the subject of its first prompt, read from the
+// beginning of its history: the title of that kind, kept for itself while
+// another kind wins.
 // Conversations from before start with no source, so a name a person gave
 // earlier can be replaced once; no released helper wrote this store.
 const schemaV8 = `
 ALTER TABLE conversation ADD COLUMN title_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject TEXT NOT NULL DEFAULT '';
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

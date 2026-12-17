@@ -50,8 +50,8 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
-	var generation, title, titleFrom string
-	err = tx.row(`SELECT generation, title, title_source FROM conversation WHERE id = ?`, id).Scan(&generation, &title, &titleFrom)
+	var generation, title, titleFrom, subject string
+	err = tx.row(`SELECT generation, title, title_source, subject FROM conversation WHERE id = ?`, id).Scan(&generation, &title, &titleFrom, &subject)
 	if err == sql.ErrNoRows {
 		if u.ProjectID == "" || u.Agent == "" || u.Generation == "" || u.Availability == "" || (u.Route != "terminal" && u.Route != "direct") {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
@@ -59,9 +59,10 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		if u.Title == "" {
 			u.TitleFrom = ""
 		}
-		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, agent, route, generation, availability, session,
-			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
-			u.Title, u.TitleFrom, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
+		u.Title, u.TitleFrom = withSubject(u.Title, u.TitleFrom, u.Subject)
+		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, subject, agent, route, generation, availability, session,
+			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
+			u.Title, u.TitleFrom, u.Subject, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
 			tx.now()); err != nil {
 			return err
 		}
@@ -90,10 +91,14 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
-	title, titleFrom = nextTitle(title, titleFrom, u.Title, u.TitleFrom, u.TitleDropped)
+	if subject == "" {
+		subject = u.Subject
+	}
+	title, titleFrom = settledTitle(title, titleFrom, subject, u)
 	n, err := tx.exec(`UPDATE conversation SET
 		title = CASE WHEN ? <> '' THEN ? ELSE title END,
 		title_source = CASE WHEN ? <> '' THEN ? ELSE title_source END,
+		subject = CASE WHEN subject = '' THEN ? ELSE subject END,
 		generation = CASE WHEN ? <> '' THEN ? ELSE generation END,
 		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
 		session = CASE WHEN ? <> '' THEN ? ELSE session END,
@@ -103,13 +108,13 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		history_reason = CASE WHEN ? <> '' THEN ? ELSE history_reason END,
 		history = CASE WHEN ? <> '' THEN ? ELSE history END,
 		rev = rev + 1
-		WHERE id = ? AND (? NOT IN ('', title) OR (? <> '' AND ? <> title_source) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
+		WHERE id = ? AND (? NOT IN ('', title) OR (? <> '' AND ? <> title_source) OR (? <> '' AND subject = '') OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
 			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered)
 			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason))`,
-		title, title, title, titleFrom, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
+		title, title, title, titleFrom, subject, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
 		status, status, offered, offered, u.Generation, u.Generation, cleared, cleared,
 		u.History, u.HistoryReason, u.History, u.History,
-		id, title, title, titleFrom, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
+		id, title, title, titleFrom, subject, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
 	if n > 0 {
 		tx.touch(kindConversation, id)
 	}
@@ -147,6 +152,34 @@ func nextTitle(title, from, next, nextFrom string, dropped bool) (string, string
 		return "", ""
 	}
 	return next, nextFrom
+}
+
+// settledTitle is the title and its source an update leaves on a stored
+// conversation, "" to keep the stored one. The subject of the first prompt,
+// once known, is the title of its kind: a later prompt's subject, read from
+// the end of a long history, never stands in for it.
+func settledTitle(title, from, subject string, u ConversationUpdate) (string, string) {
+	next, nextFrom := u.Title, u.TitleFrom
+	if subject != "" && titleRank(nextFrom) <= titleRank(TitlePrompt) {
+		next, nextFrom = subject, TitlePrompt
+	}
+	t, f := nextTitle(title, from, next, nextFrom, u.TitleDropped)
+	if t == "" {
+		t, f = title, from
+	}
+	if t, f = withSubject(t, f, subject); t == title && f == from {
+		return "", ""
+	}
+	return t, f
+}
+
+// withSubject is a title of the prompt's kind or lower given as the first
+// prompt's subject, where that is known.
+func withSubject(title, from, subject string) (string, string) {
+	if subject != "" && titleRank(from) <= titleRank(TitlePrompt) {
+		return subject, TitlePrompt
+	}
+	return title, from
 }
 
 func (tx *wtx) endGeneration(r Reading, old string) error {

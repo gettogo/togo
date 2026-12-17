@@ -145,3 +145,34 @@ func recordOK(t *testing.T, s *Store, r Reading) {
 		t.Fatal(err)
 	}
 }
+
+// The first prompt's subject is kept beside the title: a later prompt's,
+// from the end of a long history, never takes the title of that kind, and
+// the agent taking its title back gives the place to the first.
+func TestFirstSubjectKeptBesideTheTitle(t *testing.T) {
+	s, _ := openTest(t)
+	up := func(title, from, subject string, dropped bool) {
+		t.Helper()
+		recordOK(t, s, Reading{ConversationID: "c1", Conversation: &ConversationUpdate{ProjectID: "p", Title: title,
+			TitleFrom: from, Subject: subject, TitleDropped: dropped, Agent: "codex", Route: "terminal", Generation: "g1",
+			Availability: "online"}})
+	}
+	up("Fix the parser", TitlePrompt, "Fix the parser", false)
+	up("Parser fix", TitleAgent, "", false)
+	s = reopen(t, s)
+	up("And the lexer", TitlePrompt, "", true)
+	if got, from := storedTitle(t, s, "c1"); got != "Fix the parser" || from != TitlePrompt {
+		t.Fatalf("after a tail and the title taken back: %q from %q", got, from)
+	}
+	// A subject that comes when the whole history is read replaces one a
+	// tail gave, and is set once.
+	s2, _ := openTest(t)
+	s = s2
+	up("Codex", "", "", false)
+	up("And the lexer", TitlePrompt, "", false)
+	up("And the lexer", TitlePrompt, "Fix the parser", false)
+	up("Later", TitlePrompt, "Later", false)
+	if got, _ := storedTitle(t, s, "c1"); got != "Fix the parser" {
+		t.Fatalf("the first subject from the whole history: %q", got)
+	}
+}

@@ -95,8 +95,10 @@ type conv struct {
 	// restart forgets (store.TitleGiven and the rest).
 	// titleGone: the agent took its title back, and the store gives the
 	// next kind its place.
-	given, titleGone    bool
-	agentTitle, subject string
+	// tail: this process read the history from its end only, so subject
+	// is not the first prompt's and the store is not told it is.
+	given, titleGone, tail bool
+	agentTitle, subject    string
 }
 
 type runEntry struct {
@@ -149,6 +151,9 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 	if p.History != "" && (p.History != c.history || p.HistoryReason != c.historyReason) {
 		c.history, c.historyReason, c.dirty = p.History, p.HistoryReason, true
 	}
+	// A history read from its end only: the first prompt seen is not the
+	// first, here or after more is read.
+	c.tail = c.tail || c.history == engine.HistoryPartial
 	if p.Status != nil {
 		st := *p.Status
 		c.status, c.dirty = &st, true

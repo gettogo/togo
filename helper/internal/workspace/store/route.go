@@ -81,8 +81,8 @@ func (tx *wtx) splitFor(id, generation string) (string, error) {
 		return target, err
 	}
 	target = tx.s.opts.NewID()
-	if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, agent, route, generation, availability, session,
-		native, updated_at, rev) SELECT ?, project, title, title_source, agent, route, ?, 'unknown', session, native, ?, 1
+	if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, subject, agent, route, generation, availability, session,
+		native, updated_at, rev) SELECT ?, project, title, title_source, subject, agent, route, ?, 'unknown', session, native, ?, 1
 		FROM conversation WHERE id = ?`, target, generation, tx.now(), id); err != nil {
 		return "", err
 	}
