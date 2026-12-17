@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import TogoKit
+import UIKit
 @testable import Togo
 
 /// Needs cards that can always be acted on: no Approve or Deny for a request the phone cannot
@@ -44,7 +45,17 @@ struct NeedsCardTests {
             let row = ApprovalRow(item: item, approval: approval, card: request) { _ in }
                 .frame(width: 340)
                 .environment(\.loopsPaused, true)
-            return try #require(ImageRenderer(content: row).uiImage?.pngData())
+            // The answer row hosts UIKit keyboard responders. Capture the
+            // entire hierarchy after layout, including its SwiftUI labels.
+            let host = try LayoutTestHost(row, width: 340, height: 500)
+            defer { host.close() }
+            let bounds = host.view.bounds
+            var drawn = false
+            let image = UIGraphicsImageRenderer(bounds: bounds).image { _ in
+                drawn = host.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
+            }
+            try #require(drawn, "The full menu must render before comparing its labels")
+            return try #require(image.pngData())
         }
 
         // A hidden list still takes up space. Changing each label must change the pixels.
@@ -56,6 +67,10 @@ struct NeedsCardTests {
             var changed = labels
             changed[index] = "Another method"
             let updated = try render(changed)
+            if updated == original {
+                Attachment.record(try #require(UIImage(data: original)), named: "original-menu", as: .png)
+                Attachment.record(try #require(UIImage(data: updated)), named: "changed-menu-\(index)", as: .png)
+            }
             #expect(updated != original, "Choice \(index + 1) must be visible without tapping More")
         }
     }
