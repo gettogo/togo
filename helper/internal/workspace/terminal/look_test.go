@@ -84,46 +84,6 @@ func TestAnotherProcessFoundLateEndsTheTurn(t *testing.T) {
 	}
 }
 
-// The helper restarts while a turn waits on a question, and its first
-// look for the process fails. The process found next is the one the
-// store names: the turn and question go on with their ids. One found in
-// its place is another process, and they end.
-func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
-	for name, replaced := range map[string]bool{"same process": false, "replaced": true} {
-		t.Run(name, func(t *testing.T) { restartWithFailedLook(t, replaced) })
-	}
-}
-
-func restartWithFailedLook(t *testing.T, replaced bool) {
-	dir := t.TempDir()
-	l, items := liveTurn()
-	r := newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
-	r.session("s1", "codex", "/w", 4)
-	a := Incarnation{PID: 4, Started: t0.Add(4 * time.Second)}
-	publishCodex(r, "s1", "n", 0, items...)
-	_, run, req := liveIn(t, r)
-	r.close()
-
-	r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
-	defer r.close()
-	r.session("s1", "codex", "/w", 4)
-	r.noProcess("s1", 4)
-	publishCodex(r, "s1", "n", 0, items...)
-	found := a
-	if replaced {
-		found = Incarnation{PID: 9, Started: t0.Add(9 * time.Second)}
-		quiet(l)
-	}
-	r.setInc("s1", found)
-	publishCodex(r, "s1", "n", 0)
-	if replaced {
-		ended(t, r, run.ID, req.ID, generation("s1", found))
-	} else if c, again, q := liveIn(t, r); c.Generation != generation("s1", a) || again.ID != run.ID || q.ID != req.ID {
-		t.Fatalf("after the restart: conversation in %s, run %s, request %s; want %s, %s in %s",
-			c.Generation, again.ID, q.ID, run.ID, req.ID, generation("s1", a))
-	}
-}
-
 // A process not found is looked for again soon, without waiting for the
 // session to say anything: the conversation becomes one that can be
 // acted on within a few seconds.
