@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -333,7 +334,10 @@ func waitDeskJournal(ctx context.Context, home, cwd string, after time.Time) (st
 				// this folder has an older stamp and cannot be picked
 				// up again here - the wait for its messages already
 				// proved its journal exists.
-				if err == nil && !t.Before(after) {
+				// The name exists before the desk wrote its header: wait
+				// for one whole line, or the story would land in an empty
+				// file the engine cannot read.
+				if err == nil && !t.Before(after) && hasHeader(filepath.Join(dir, name)) {
 					return filepath.Join(dir, name), nil
 				}
 			}
@@ -432,4 +436,15 @@ func seedPi(journal string, i int, now time.Time) error {
 		return fmt.Errorf("story %d: no room for %d records in %d minutes", i, records, st.Ran)
 	}
 	return sessiongen.AppendPiJournal(journal, int64(2000+i), start, gap, turns)
+}
+
+// hasHeader reports whether a journal holds a whole first record: a JSON
+// line ended by a newline.
+func hasHeader(file string) bool {
+	raw, err := readOwnFile(file)
+	if err != nil {
+		return false
+	}
+	line, _, ok := bytes.Cut(raw, []byte("\n"))
+	return ok && json.Valid(line)
 }

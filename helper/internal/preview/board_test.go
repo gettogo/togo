@@ -24,15 +24,16 @@ func TestFullBoardMatchesPlan(t *testing.T) {
 	defer f.down(t, r.Sandbox)
 
 	type item struct {
-		Kind           string `json:"kind"`
-		ID             string `json:"id"`
-		Agent          string `json:"agent"`
-		Title          string `json:"title"`
-		ProjectName    string `json:"projectName"`
-		Availability   string `json:"availability"`
-		ConversationID string `json:"conversationId"`
-		Phase          string `json:"phase"`
-		State          string `json:"state"`
+		Kind           string    `json:"kind"`
+		ID             string    `json:"id"`
+		Agent          string    `json:"agent"`
+		Title          string    `json:"title"`
+		ProjectName    string    `json:"projectName"`
+		Availability   string    `json:"availability"`
+		ConversationID string    `json:"conversationId"`
+		Phase          string    `json:"phase"`
+		State          string    `json:"state"`
+		StartedAt      time.Time `json:"startedAt"`
 	}
 	var items []item
 	for _, raw := range mustItems(t, r.Sandbox) {
@@ -46,6 +47,8 @@ func TestFullBoardMatchesPlan(t *testing.T) {
 		online bool
 		msgs   int
 		phases map[string]int
+		last   string
+		lastAt time.Time
 		asks   int
 	}
 	convs := map[string]*conv{}   // conversation id -> what it shows
@@ -58,7 +61,7 @@ func TestFullBoardMatchesPlan(t *testing.T) {
 			t.Errorf("conversation %s reported twice", it.ID)
 			continue
 		}
-		c := &conv{online: it.Availability != "offline", phases: map[string]int{}}
+		c := &conv{online: it.Availability == "online", phases: map[string]int{}}
 		convs[it.ID] = c
 		key := it.Agent + "|" + it.ProjectName + "|" + it.Title
 		byKey[key] = append(byKey[key], c)
@@ -73,6 +76,9 @@ func TestFullBoardMatchesPlan(t *testing.T) {
 			c.msgs++
 		case "run":
 			c.phases[it.Phase]++
+			if c.last == "" || !it.StartedAt.Before(c.lastAt) {
+				c.last, c.lastAt = it.Phase, it.StartedAt
+			}
 		case "request":
 			if it.State == "open" {
 				c.asks++
@@ -97,7 +103,7 @@ func TestFullBoardMatchesPlan(t *testing.T) {
 			}
 		}
 		if len(online) != 1 || len(cs)-len(online) > 1 {
-			t.Errorf("row %q: %d online and %d offline conversations, want one online and at most one offline",
+			t.Errorf("row %q: %d online and %d offline conversations, want one online and at most one other",
 				key, len(online), len(cs)-len(online))
 			continue
 		}
@@ -109,8 +115,8 @@ func TestFullBoardMatchesPlan(t *testing.T) {
 		if (job.Special == "question") != (c.asks == 1) || c.asks > 1 {
 			t.Errorf("row %q (%s) has %d open questions", key, orNone(job.Special), c.asks)
 		}
-		if want := endPhase(job.Special); want != "" && c.phases[want] == 0 {
-			t.Errorf("row %q was planned to end %s; its runs are %v", key, want, c.phases)
+		if want := endPhase(job.Special); want != "" && c.last != want {
+			t.Errorf("row %q was planned to end %s; its last run is %q of %v", key, want, c.last, c.phases)
 		}
 		for _, bad := range []string{"failed", "stopped"} {
 			if c.phases[bad] > 0 && endPhase(job.Special) != bad {
