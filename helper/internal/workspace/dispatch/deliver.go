@@ -238,7 +238,10 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	process := b.process()
 	valid := func() bool {
 		next, ok := l.binding(ctx)
-		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available)
+		// A "now" send holds only while no turn or question came and went
+		// since it was admitted, up to the claim and before every key.
+		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available) &&
+			(w.Mode != "now" || !moved(p.seen, next))
 	}
 	correlation := store.PromptCorrelation(l.target.RecordedText(w.Text))
 	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)

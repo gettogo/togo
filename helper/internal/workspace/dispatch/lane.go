@@ -128,9 +128,12 @@ type Lane struct {
 	items      map[string]*projection
 }
 type projection struct {
-	item    harness.Item
-	images  []string
-	effect  string
+	item   harness.Item
+	images []string
+	effect string
+	// command is the send's command id: its receipt says whether the
+	// store took it back itself.
+	command string
 	stopped atomic.Bool
 	// seen is the binding the send was admitted on: a "now" send that
 	// waits goes only while the agent's record stays where it was.
@@ -188,7 +191,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 		}
 		if p.Mode == "queue" && p.Generation == b.Generation && (p.QueueOwner == b.owner(l.queueToken, true) || p.QueueOwner == b.owner(l.queueToken, false)) {
 			item := l.target.Project(p.MessageID, p.Text, nil, true)
-			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID}
+			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID, command: p.CommandID}
 			continue
 		}
 		ok, err := db.WithdrawPrompt(ctx, p.EffectID)
@@ -370,7 +373,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	}
 	for _, q := range pending {
 		if q.CommandID == id && q.State == "queued" {
-			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, seen: &b}
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, seen: &b}
 			l.mu.Lock()
 			l.items[p.item.ID] = p
 			l.mu.Unlock()
@@ -380,8 +383,17 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	return r, nil, ErrUncertain
 }
 
+// withdraw takes the send back, or finds the store already took it back
+// itself (a question came in, the generation changed). Either way nothing
+// was typed, and the lane lets go of it, so it does not stay busy.
 func (l *Lane) withdraw(ctx context.Context, p *projection) (bool, error) {
 	ok, err := l.ledger.WithdrawPrompt(ctx, p.effect)
+	if err == nil && !ok && p.command != "" {
+		var r workspace.Receipt
+		if r, err = l.ledger.ReadReceipt(ctx, p.command); err == nil {
+			ok = r.State == "withdrawn"
+		}
+	}
 	if err != nil {
 		l.storageFailure(err)
 		return false, err

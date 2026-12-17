@@ -65,6 +65,10 @@ func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResu
 		} else if moved(p.seen, b) {
 			return out, errMoved
 		}
+		// A slow look may end past the bound: no delivery starts after it.
+		if !time.Now().Before(deadline) {
+			return out, err
+		}
 		out, err = l.deliver(ctx, p)
 	}
 	return out, err
