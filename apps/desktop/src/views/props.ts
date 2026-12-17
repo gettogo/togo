@@ -90,6 +90,8 @@ export interface Work {
   readonly state: ToolState;
   /** The recorded input, e.g. the command or the files. */
   readonly input: string | null;
+  /** What the record says the input is; only "command" is shown as one. */
+  readonly inputKind: "command" | "file" | "url" | "text" | null;
   /** Tail of the recorded output; at most a few KiB. */
   readonly output: string | null;
   readonly exitCode: number | null;
@@ -119,6 +121,8 @@ export interface Question {
   readonly id: string;
   readonly rev: string;
   readonly conversationId: string;
+  /** The run that asked; a step answers to the question only within it. */
+  readonly runId: string;
   readonly question: string;
   readonly agent: string;
   readonly projectName: string | null;

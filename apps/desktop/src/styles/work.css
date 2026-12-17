@@ -33,7 +33,19 @@
 
 /* ---------- the command: plain monospace, held by its hanging indent and by space alone ---------- */
 .cmd { position: relative; padding: 4px 36px 2px 0; }
-.cmd pre { font-size: var(--t-code); line-height: 1.66; color: var(--ink-2); padding-left: 2ch; text-indent: -2ch; white-space: normal; overflow-wrap: anywhere; }
+.cmd pre { font-size: var(--t-code); line-height: 1.66; color: var(--ink-2); white-space: normal; overflow-wrap: anywhere; }
+/* Each line of the command starts at the edge and ends with a return sign; wrapping inside it hangs one step in. */
+.cmd .cl { display: block; padding-left: 2ch; text-indent: -2ch; }
+.cmd .cl.more::after { content: "↵"; margin-left: .6ch; color: var(--ink-3); }
+.cmd .nl { display: none; }
+/* Signs for what would not show: the characters stay, the sign is drawn over or instead of them. */
+.ws { position: relative; white-space: pre; text-indent: 0; }
+.ws.sp { color: transparent; }
+.ws.sp::before { content: attr(data-show); position: absolute; left: 0; color: var(--ink-3); }
+.ws.tab { display: inline-block; min-width: 2ch; }
+.ws.tab::before { content: "→"; position: absolute; left: 0; color: var(--ink-3); }
+.ws.hid { font-size: 0; }
+.ws.hid::before { content: attr(data-show); font-size: var(--t-small); margin: 0 .3ch; padding: 0 .4ch; border-radius: 3px; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--hair); }
 /* An argument is one unit: lines break between arguments, and inside one only when it is longer than a whole line. */
 .arg { display: inline-block; max-width: 100%; padding-left: 2ch; text-indent: -2ch; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
 .arg .nb { white-space: nowrap; }

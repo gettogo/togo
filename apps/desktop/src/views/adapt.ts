@@ -71,6 +71,7 @@ export function toQuestion(v: QuestionView, machine: string): Question {
     id: r.id,
     rev: r.rev,
     conversationId: r.conversationId,
+    runId: r.runId,
     question: r.question,
     agent: "",
     projectName: null,
@@ -96,7 +97,7 @@ function work(m: Message, item: HarnessItem): Work | null {
     const t = item.tool;
     return {
       id: m.id, title: t.title || t.name, category: t.category === "mcp" ? "other" : t.category, state: toolState(t.state),
-      input: t.subject?.text ?? null, output: t.output ?? null, exitCode: t.exitCode ?? null,
+      input: t.subject?.text ?? null, inputKind: t.subject?.kind ?? null, output: t.output ?? null, exitCode: t.exitCode ?? null,
       startedAt: t.startedAt, endedAt: t.endedAt,
       files: (t.files ?? []).map((f) => ({ path: f.path, add: f.added, del: f.removed })),
     };
@@ -105,7 +106,7 @@ function work(m: Message, item: HarnessItem): Work | null {
     const s = item.shell;
     return {
       id: m.id, title: `Ran ${s.command.split(/\s+/)[0] ?? "a command"}`, category: "shell", state: toolState(s.state),
-      input: s.command, output: s.output ?? null, exitCode: s.exitCode, startedAt: s.startedAt, endedAt: s.endedAt, files: [],
+      input: s.command, inputKind: "command", output: s.output ?? null, exitCode: s.exitCode, startedAt: s.startedAt, endedAt: s.endedAt, files: [],
     };
   }
   return null;

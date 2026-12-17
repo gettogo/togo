@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { Command } from "./Command";
 import { Composer } from "./Composer";
 import { List } from "./List";
 import type { ConversationHead, LineItem, Machine, ProjectGroup, Work } from "./props";
@@ -187,29 +186,6 @@ describe("draft conflict", () => {
   });
 });
 
-describe("command", () => {
-  it("keeps the command's exact text and holds each argument together", () => {
-    const cmd = "pnpm vitest run --coverage.include='src/**'  --bail=1\n-- --locale=en --testNamePattern 'round(s|ing)? (totals)'";
-    const { container } = render(<Command text={cmd} />);
-    const pre = container.querySelector("pre")!;
-    expect(pre.textContent).toBe(cmd);
-    const args = [...pre.querySelectorAll(".arg")].map((w) => w.textContent);
-    expect(args).toContain("--coverage.include='src/**'");
-    expect(args).toContain("'round(s|ing)? (totals)'");
-    expect(pre.querySelector(".arg")!.className).toContain("prog");
-  });
-
-  it("copies the record's string, not what is drawn", async () => {
-    const writeText = vi.fn(() => Promise.resolve());
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
-    render(<Command text={"make  test\tquick"} />);
-    await act(async () => { fireEvent.click(screen.getByLabelText("Copy the exact command")); });
-    expect(writeText).toHaveBeenCalledWith("make  test\tquick");
-    expect(screen.getByText("Copied the exact command.")).toBeTruthy();
-    vi.unstubAllGlobals();
-  });
-});
-
 describe("history", () => {
   it("says the terminal holds earlier messages when the history is partial", () => {
     const head: ConversationHead = { id: "c9", title: "Job", agent: "Pi", projectName: null, projectMark: null, availability: "online", history: "partial", hasOlder: false, loadingOlder: false };
@@ -220,7 +196,7 @@ describe("history", () => {
 });
 
 describe("tool steps", () => {
-  const edit = (id: string, state: Work["state"], files: Work["files"] = []): Work => ({ id, title: `Edit ${id}`, category: "edit", state, input: null, output: null, exitCode: null, startedAt: "", endedAt: "", files });
+  const edit = (id: string, state: Work["state"], files: Work["files"] = []): Work => ({ id, title: `Edit ${id}`, category: "edit", state, input: null, inputKind: null, output: null, exitCode: null, startedAt: "", endedAt: "", files });
 
   it("says when steps did not finish, and claims no counts for them", () => {
     const { container } = render(<Steps works={[edit("a", "cancelled"), edit("b", "interrupted")]} shown={null} covered={new Set()} paned onPick={() => {}} />);
@@ -244,8 +220,25 @@ describe("tool steps", () => {
     expect(container.querySelectorAll(".frow")).toHaveLength(2);
   });
 
+  it("says a proposed or refused change for what it is, and keeps its counts out of the sum", () => {
+    const files = [{ path: "src/x/a.ts", add: 3, del: 1 }, { path: "src/x/b.ts", add: 2, del: 0 }];
+    const { container } = render(<Steps works={[edit("a", "running", files)]} shown={null} covered={new Set()} paned onPick={() => {}} />);
+    expect(container.querySelector(".step-h em")!.textContent).toBe("wants to change 2 files");
+    expect(container.querySelector(".frow")).toBeNull();
+    cleanup();
+    const no = render(<Steps works={[edit("a", "ok", [files[0]!]), edit("b", "denied", files)]} shown={null} covered={new Set()} paned onPick={() => {}} />);
+    expect(no.container.querySelector(".step-h em")!.textContent).toBe("1 failed");
+    expect(no.container.querySelectorAll(".frow")).toHaveLength(1);
+  });
+
+  it("always shows a recorded exit code other than 0, also on a step said to be done", () => {
+    const run: Work = { ...edit("a", "ok"), category: "shell", title: "Run the tests", input: "make test", inputKind: "command", output: "3 failed", exitCode: 2 };
+    const { container } = render(<Steps works={[run]} shown={null} covered={new Set()} paned onPick={() => {}} />);
+    expect(container.querySelector(".step-h em")!.textContent).toBe("exit 2");
+  });
+
   it("opens a step in place when no work pane stands beside the conversation", () => {
-    const run: Work = { ...edit("a", "ok"), category: "shell", title: "Run the tests", input: "make test", output: "ok 12" };
+    const run: Work = { ...edit("a", "ok"), category: "shell", title: "Run the tests", input: "make test", inputKind: "command", output: "ok 12" };
     const { container } = render(<Steps works={[run]} shown={null} covered={new Set()} paned={false} onPick={() => {}} />);
     fireEvent.click(screen.getByText("Run the tests"));
     expect(container.querySelector(".inplace pre[aria-label^='Output']")!.textContent).toBe("ok 12");

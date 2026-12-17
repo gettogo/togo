@@ -3,7 +3,7 @@ import { Command } from "./Command";
 import { Icon } from "./Icons";
 import type { LineItem, Work } from "./props";
 import { Counts, commonDir, iconFor, stepState } from "./StepRows";
-import { isLive } from "./steps";
+import { changed, isLive } from "./steps";
 import { lasting } from "./words";
 
 // The work pane, one step down from the conversation. Until the helper sends
@@ -21,8 +21,9 @@ const hasContent = (w: Work) => !!(w.input || w.output || w.files.length);
 export function pagesOf(items: readonly LineItem[], runId: string | null): Page[] {
   const works = items.flatMap((it) => (it.kind === "work" ? [it] : []));
   const pages: Page[] = works.filter((it) => hasContent(it.work)).map((it) => ({ kind: "work", work: it.work }));
-  const changed = runId ? works.filter((it) => it.runId === runId && it.work.files.length).map((it) => it.work) : [];
-  if (changed.length > 1) pages.push({ kind: "changes", works: changed });
+  // The run's changes are the files of steps recorded as done; a proposed or refused change is not one.
+  const done = runId ? works.filter((it) => it.runId === runId && changed(it.work)).map((it) => it.work) : [];
+  if (done.length > 1) pages.push({ kind: "changes", works: done });
   return pages;
 }
 
@@ -42,7 +43,7 @@ export const pageId = (p: Page): string => (p.kind === "work" ? p.work.id : CHAN
 
 /** The steps whose changed files a page lists. */
 export const coveredBy = (p: Page | undefined): ReadonlySet<string> =>
-  new Set(!p ? [] : p.kind === "changes" ? p.works.map((w) => w.id) : p.work.files.length ? [p.work.id] : []);
+  new Set(!p ? [] : p.kind === "changes" ? p.works.map((w) => w.id) : changed(p.work) ? [p.work.id] : []);
 
 export interface WorkProps {
   readonly pages: readonly Page[];
@@ -129,8 +130,8 @@ function changesHead(works: readonly Work[]) {
   };
 }
 
-// A command is set as a listing; a path or an address is said plainly.
-const runsCommand = (w: Work) => w.category === "shell" || w.category === "search";
+// Only what the record calls a command is set as one; a path, an address or a short subject is said plainly.
+const runsCommand = (w: Work) => w.inputKind === "command";
 
 function WorkBody({ w, onFile }: { w: Work; onFile: (id: string) => void }) {
   const lines = w.output ? w.output.replace(/\n$/, "").split("\n") : [];
@@ -150,9 +151,15 @@ function WorkBody({ w, onFile }: { w: Work; onFile: (id: string) => void }) {
         <p className="empty-out">{isLive(w) ? "The output shows when the step ends." : "No output was recorded."}</p>
       )}
       {w.files.length > 0 && <Files works={[w]} onFile={onFile} inStep />}
-      {w.exitCode != null && w.exitCode !== 0 && !lines.length && <p className="empty-out">Exit {w.exitCode}.</p>}
     </>
   );
+}
+
+// Under a step: changed only when the step is recorded as done; otherwise what it wanted, or that nothing changed.
+function fileWords(w: Work, n: number): string {
+  const files = n === 1 ? "1 file" : `${n} files`;
+  if (changed(w)) return `${files} changed`;
+  return isLive(w) ? `Wants to change ${files}` : `Not changed: ${files}`;
 }
 
 const LANG: Record<string, string> = {
@@ -169,7 +176,7 @@ function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFi
   return (
     <div className="sect">
       {/* On the run's changes the pane's head already says it; under a step, a line of its own. */}
-      {inStep && <p className="sect-h"><b>{files.length === 1 ? "1 file changed" : `${files.length} files changed`}</b><small><Counts add={add} del={del} /></small></p>}
+      {inStep && <p className="sect-h"><b>{fileWords(works[0]!, files.length)}</b>{changed(works[0]!) && <small><Counts add={add} del={del} /></small>}</p>}
       <ul className="files">
         {files.map((f, i) => {
           const rel = dir && f.path.startsWith(`${dir}/`) ? f.path.slice(dir.length + 1) : f.path;

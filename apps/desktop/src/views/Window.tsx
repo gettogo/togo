@@ -62,12 +62,18 @@ export function plateQuestion(c: OpenConversation): Question | null {
   return null;
 }
 
-/** The step that ran an answered question's command: the same exact text, recorded after it. */
+/**
+ * The step that ran an allowed command. Only on evidence: the record says
+ * the question was allowed, and a step of the same run, recorded after the
+ * question, carries exactly that command. Anything less shows no run.
+ */
 export function runOf(c: OpenConversation, q: Question): Work | null {
-  if (q.state !== "answered" || !q.action.command) return null;
+  if (q.state !== "answered" || q.outcome?.decision !== "allowed" || !q.action.command) return null;
   const at = c.items.findIndex((it) => it.kind === "question" && it.requestId === q.id);
   if (at < 0) return null;
-  for (const it of c.items.slice(at + 1)) if (it.kind === "work" && it.work.input === q.action.command) return it.work;
+  for (const it of c.items.slice(at + 1)) {
+    if (it.kind === "work" && it.runId === q.runId && it.work.inputKind === "command" && it.work.input === q.action.command) return it.work;
+  }
   return null;
 }
 

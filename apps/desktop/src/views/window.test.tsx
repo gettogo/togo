@@ -14,12 +14,12 @@ afterEach(() => {
 });
 
 const q: Question = {
-  id: "q1", rev: "1", conversationId: "c1", question: "Run the tests?", agent: "Pi", projectName: "atlas", machine: "Sample machine",
+  id: "q1", rev: "1", conversationId: "c1", runId: "r1", question: "Run the tests?", agent: "Pi", projectName: "atlas", machine: "Sample machine",
   action: { kind: "command", target: "atlas", command: "pnpm test" }, choices: [{ id: "y", label: "Allow once" }], responseMode: "live", state: "open",
 };
 const tests = (state: Work["state"]): LineItem => ({
   kind: "work", id: "m3", rev: "1", runId: "r1",
-  work: { id: "m3", title: "Run the tests", category: "shell", state, input: "pnpm test", output: state === "running" ? null : "ok 12", exitCode: state === "running" ? null : 0, startedAt: "2026-12-16T10:00:00Z", endedAt: state === "running" ? null : "2026-12-16T10:00:02Z", files: [] },
+  work: { id: "m3", title: "Run the tests", category: "shell", state, input: "pnpm test", inputKind: "command", output: state === "running" ? null : "ok 12", exitCode: state === "running" ? null : 0, startedAt: "2026-12-16T10:00:00Z", endedAt: state === "running" ? null : "2026-12-16T10:00:02Z", files: [] },
 });
 const conv = (asking: boolean, qs: Question = q, more: LineItem[] = []): OpenConversation => {
   const items: LineItem[] = [{ kind: "prompt", id: "m1", rev: "1", text: "Fix it.", at: "", state: "complete" }];
@@ -71,6 +71,19 @@ describe("the question", () => {
     const other = tests("ok") as Extract<LineItem, { kind: "work" }>;
     expect(runOf(conv(true, allowed, [{ ...other, work: { ...other.work, input: "pnpm test --watch" } }]), allowed)).toBeNull();
     expect(runOf(conv(true, q, [tests("ok")]), q)).toBeNull();
+  });
+
+  it("never turns a question that was not allowed into a run", () => {
+    const denied: Question = { ...q, state: "answered", outcome: { decision: "denied" } };
+    expect(runOf(conv(true, denied, [tests("ok")]), denied)).toBeNull();
+    const unsaid: Question = { ...q, state: "answered" };
+    expect(runOf(conv(true, unsaid, [tests("ok")]), unsaid)).toBeNull();
+    // Allowed, but the step belongs to another run.
+    const allowed: Question = { ...q, state: "answered", outcome: { decision: "allowed" } };
+    const other = tests("ok") as Extract<LineItem, { kind: "work" }>;
+    expect(runOf(conv(true, allowed, [{ ...other, runId: "r2" }]), allowed)).toBeNull();
+    const { container } = render(win(conv(true, denied, [tests("ok")])));
+    expect(container.querySelector(".plate .settled")!.textContent).toContain("Not allowed");
   });
 
   it("keeps the command in view while its run goes on, then folds into one row", () => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Command } from "./Command";
 import { Icon, type IconName } from "./Icons";
 import type { Work } from "./props";
-import { isFailed, isLive, notFinished, summarize } from "./steps";
+import { changed, isFailed, isLive, notFinished, summarize } from "./steps";
 
 // Tool steps on the conversation: one quiet row each, as the page shows
 // work. Steps that follow each other share one row, with the files they
@@ -30,7 +30,11 @@ export const iconFor = (w: Work): IconName => ICONS[w.category];
 
 /** The words at the right of a step: counts, or how it stands when it did not simply finish. */
 export function stepState(w: Work): { text: string; tone: "" | "bad" | "live" } | null {
-  if (isLive(w)) return { text: w.state === "waiting" ? "waiting" : "running", tone: "live" };
+  const files = w.files.length;
+  if (isLive(w)) return { text: files ? `wants to change ${files === 1 ? "1 file" : `${files} files`}` : w.state === "waiting" ? "waiting" : "running", tone: "live" };
+  // A recorded exit code other than 0 is always said, whatever the state.
+  if (w.exitCode != null && w.exitCode !== 0) return { text: `exit ${w.exitCode}`, tone: "bad" };
+  if (files && w.state !== "ok") return { text: "not changed", tone: w.state === "denied" || w.state === "failed" ? "bad" : "" };
   if (isFailed(w)) return { text: w.state === "denied" ? "not allowed" : w.exitCode != null ? `exit ${w.exitCode}` : "failed", tone: "bad" };
   if (notFinished(w)) return { text: "not finished", tone: "" };
   return null;
@@ -57,11 +61,12 @@ export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
   // A step chosen from the work pane shows where it sits.
   useEffect(() => { if (holds && works.length > 1) setOpen(true); }, [holds, works.length]);
 
-  const files = works.flatMap((w) => w.files.map((f) => ({ ...f, work: w.id })));
+  // Only files a step really changed are listed here; a proposed or refused change says so on its own row.
+  const files = works.filter(changed).flatMap((w) => w.files.map((f) => ({ ...f, work: w.id })));
   // A group of changes names the folder they share; a mixed group would read wrong with it.
-  const dir = works.length > 1 && works.every((w) => w.files.length) ? commonDir(files.map((f) => f.path)) : "";
+  const dir = works.length > 1 && works.every(changed) ? commonDir(files.map((f) => f.path)) : "";
   // While the pane lists exactly these files, the row alone stands here, as the chosen one.
-  const inPane = paned && files.length > 0 && works.every((w) => !w.files.length || covered.has(w.id));
+  const inPane = paned && files.length > 0 && works.every((w) => !changed(w) || covered.has(w.id));
   const fileRows = files.length > 0 && !inPane && (
     <FileRows files={files} dir={dir} shown={shown} paned={paned} onPick={onPick} />
   );
@@ -77,13 +82,14 @@ export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
   }
   const sum = summarize(works);
   const live = works.some(isLive);
+  const exits = works.filter((w) => w.exitCode != null && w.exitCode !== 0 && !isFailed(w));
   return (
     <div className="step">
       <button tabIndex={0} className="step-h" aria-expanded={open} aria-current={inPane ? "true" : undefined} onClick={() => setOpen((o) => !o)}>
         <Icon name={iconFor(works.find((w) => w.files.length) ?? works[0]!)} />
         <span>{sum.text}{dir ? <> in <span className="mono">{dir}</span></> : null}</span>
-        <em className={sum.failed ? "bad" : live ? "live" : undefined}>
-          {sum.failed > 0 ? `${sum.failed} failed` : live ? "running" : <Counts add={sum.add} del={sum.del} />}
+        <em className={sum.failed || exits.length ? "bad" : live ? "live" : undefined}>
+          {sum.failed > 0 ? `${sum.failed} failed` : exits.length ? `exit ${exits[0]!.exitCode}` : live ? "running" : <Counts add={sum.add} del={sum.del} />}
         </em>
         <Icon name={open ? "down" : "right"} />
       </button>
@@ -100,8 +106,8 @@ export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
 function StepRow({ w, shown, paned, onPick }: { w: Work; shown: string | null; paned: boolean; onPick: (id: string) => void }) {
   const [inPlace, setInPlace] = useState(false);
   const st = stepState(w);
-  const add = w.files.reduce((n, f) => n + f.add, 0);
-  const del = w.files.reduce((n, f) => n + f.del, 0);
+  const add = changed(w) ? w.files.reduce((n, f) => n + f.add, 0) : 0;
+  const del = changed(w) ? w.files.reduce((n, f) => n + f.del, 0) : 0;
   const label = (
     <>
       <Icon name={iconFor(w)} />
