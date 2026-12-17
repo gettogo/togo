@@ -553,19 +553,19 @@ func TestQueuedPromptWithdrawnWhenAnotherProcessTakesTheChatAfterRestart(t *test
 	// The same chat with another process: the restore relaunch continues
 	// Pi on its own transcript, so the queued prompt faces a new process
 	// holding the same conversation.
+	own, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
+	if len(own) != 1 || os.WriteFile(filepath.Join(filepath.Dir(own[0]), "2099-01-01T00-00-00-000Z_neighbour.jsonl"), []byte("{}\n"), 0o600) != nil {
+		t.Fatalf("one transcript, and a newer one beside it: %v", own)
+	}
 	w2.must(wire.MethodSessionRestore, wire.SessionRestoreParams{ID: sid, Resume: true}, &struct{}{})
-	// The withdrawal must come from the same conversation, not a new chat
-	// that left the queue orphaned: the relaunch continued the one
-	// transcript, named with --session.
+	// The withdrawal comes from the same conversation: Pi relaunched on its own transcript.
 	waitPiReceipt(w2, "k6", "withdrawn")
-	paths, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".pi/agent/sessions/*/*.jsonl"))
-	if len(paths) != 1 {
-		t.Fatalf("the resumed Pi should hold exactly one transcript, found %d", len(paths))
-	}
 	argv, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".pi-argv"))
-	if err != nil || !strings.Contains(string(argv), "--session ") || !strings.Contains(string(argv), filepath.Base(paths[0])) {
-		t.Fatalf("the Pi was not relaunched on its transcript %s: %v %s", paths[0], err, argv)
+	runs := strings.Split(strings.TrimSpace(string(argv)), "\n")
+	if err != nil || len(runs) != 2 || !strings.Contains(runs[1], "--session ") || !strings.Contains(runs[1], filepath.Base(own[0])) {
+		t.Fatalf("the Pi was not relaunched on its transcript %s: %v %s", own[0], err, argv)
 	}
+	_ = os.Remove(filepath.Join(filepath.Dir(own[0]), "2099-01-01T00-00-00-000Z_neighbour.jsonl"))
 	settleKill(t, t0, 30*time.Second)
 	if r := readPiReceipt(t, w2, "k6"); r.Reason == "" {
 		t.Fatalf("the withdrawal carries no reason: %+v", r)
