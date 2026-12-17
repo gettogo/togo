@@ -106,8 +106,8 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	if conv != "" && (title != "" || gone) {
 		s.titleSaid = titleKey(conv, title, gone)
 	}
-	box.o.Published(Published{Session: s.id, Run: s.info.Run, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
+	s.tellLocked(box.o, Published{
+		Conversation: conv, Named: named, Title: title, TitleGone: gone, Mapped: mapped, Approvals: approvals, Notice: notice,
 		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
 }
 
@@ -295,8 +295,20 @@ func (s *sess) titleChangedLocked() {
 	if !s.titleNewsLocked(conv, title, gone) {
 		return
 	}
-	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Restoring: s.restoring})
+	s.tellLocked(box.o, Published{Conversation: conv, Named: named, Title: title, TitleGone: gone})
+}
+
+// tellLocked hands the observer a batch, with what every batch carries:
+// the session, the start it was read under, the adapter and version that
+// read it and where the chat stands. All batches go through here, so none
+// can be taken for another start's.
+func (s *sess) tellLocked(o Observer, p Published) {
+	p.Session, p.Run, p.Version = s.id, s.info.Run, s.version
+	p.Generation, p.Restoring = s.convGen, s.restoring
+	if s.ad != nil {
+		p.Adapter = s.ad.Adapter.Adapter
+	}
+	o.Published(p)
 }
 
 // titleNewsLocked reports whether the observer was not told the title, or

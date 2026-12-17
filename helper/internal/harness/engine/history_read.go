@@ -212,16 +212,15 @@ func (s *sess) historyChangedLocked() {
 		return
 	}
 	s.histSaid = state + "\x00" + reason
-	adapter, conv, named := "", "", false
+	conv, named := "", false
 	if s.ad != nil {
 		st, _ := s.mapperStateLocked()
-		adapter, conv, named = s.ad.Adapter.Adapter, st[StateConversation], true
+		conv, named = st[StateConversation], true
 		if conv == "" {
 			conv, named = st["harness_session"], false
 		}
 	}
-	box.o.Published(Published{Session: s.id, Run: s.info.Run, Adapter: adapter, Version: s.version,
-		Conversation: conv, Named: named, Generation: s.convGen, Restoring: s.restoring, History: state, HistoryReason: reason})
+	s.tellLocked(box.o, Published{Conversation: conv, Named: named, History: state, HistoryReason: reason})
 }
 
 // HistoryRead says how far the history of the session's conversation is read;
