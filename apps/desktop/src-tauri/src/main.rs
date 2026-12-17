@@ -32,9 +32,9 @@ pub fn builder<R: Runtime>(launch: launch::Launch) -> Builder<R> {
             #[cfg(target_os = "macos")]
             {
                 let handle = app.handle().clone();
-                terminate::install(move || {
-                    closing::quit(handle.clone(), |app| {
-                        let _ = app.run_on_main_thread(terminate::finish);
+                terminate::install(move |system| {
+                    closing::quit(handle.clone(), system, |app, go| {
+                        let _ = app.run_on_main_thread(move || terminate::finish(go));
                     })
                 });
             }
@@ -42,6 +42,13 @@ pub fn builder<R: Runtime>(launch: launch::Launch) -> Builder<R> {
             Ok(())
         });
     togo_workspace::register(builder)
+}
+
+/// Ends the app after a quit the person did not cancel.
+pub fn end<R: Runtime>(app: &tauri::AppHandle<R>, go: bool) {
+    if go {
+        app.exit(0);
+    }
 }
 
 pub fn run<R: Runtime>(app: App<R>) {
@@ -52,7 +59,7 @@ pub fn run<R: Runtime>(app: App<R>) {
             code: None, api, ..
         } if !tauri::Manager::webview_windows(app).is_empty() => {
             api.prevent_exit();
-            closing::quit(app.clone(), |app| app.exit(0));
+            closing::quit(app.clone(), false, end);
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {

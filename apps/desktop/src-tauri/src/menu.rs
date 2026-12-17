@@ -101,7 +101,7 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             let _ = windows::open(app);
         }
         QUIT => {
-            closing::quit(app.clone(), |app| app.exit(0));
+            closing::quit(app.clone(), false, crate::end);
         }
         _ => {
             if let (Some(name), Some(window)) =
