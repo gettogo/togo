@@ -77,9 +77,8 @@ export function groupSteps(items: readonly LineItem[]): Unit[] {
   return out;
 }
 
-/** The steps since the last prompt: what the current or latest run did. */
-export function currentSteps(items: readonly LineItem[]): Work[] {
-  let from = 0;
-  items.forEach((it, i) => { if (it.kind === "prompt") from = i; });
-  return items.slice(from).flatMap((it) => (it.kind === "work" ? [it.work] : []));
+/** The steps on the line that belong to one run. History can hold more. */
+export function currentSteps(items: readonly LineItem[], runId: string | null): Work[] {
+  if (!runId) return [];
+  return items.flatMap((it) => (it.kind === "work" && it.runId === runId ? [it.work] : []));
 }

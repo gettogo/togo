@@ -214,7 +214,7 @@ function useRemembered(key: string): [boolean, (v: boolean) => void] {
 }
 
 function resolve(c: OpenConversation | null, s: Selection | null): Facing {
-  const none: Facing = { kind: "none", run: c?.lastRun ?? null, steps: c ? currentSteps(c.items) : [], running: c?.running ?? false };
+  const none: Facing = { kind: "none", run: c?.lastRun ?? null, steps: c ? currentSteps(c.items, c.lastRun?.id ?? null) : [], running: c?.running ?? false };
   if (!c || !s) return none;
   if (s.kind === "question") {
     const q = c.questions.get(s.id);

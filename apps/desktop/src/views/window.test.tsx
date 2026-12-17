@@ -55,3 +55,31 @@ describe("facing page", () => {
     expect(again.container.querySelector("#facing")).toBeNull();
   });
 });
+
+describe("what is current", () => {
+  it("does not put a question that is no longer current on the facing page or the dock", () => {
+    const c = conv(true);
+    const old: Question = { ...q, state: "old" };
+    const { container } = render(
+      <Window groups={[]} machine={{ name: "Sample machine", phase: "following", verifiedAt: null }} openId="c1"
+        conversation={{ ...c, questions: new Map([["q1", old]]) }}
+        draft={{ conversationId: "c1", text: "", rev: null, status: "saved" }} conflict={null}
+        onOpen={() => {}} onOlder={() => {}} onDraft={() => {}} onResolve={() => {}} />,
+    );
+    expect(container.querySelector("#facing-title")!.textContent).toBe("This run");
+    expect(container.querySelector(".dock .dq")).toBeNull();
+    expect(container.querySelector(".qline small")!.textContent).toBe("No longer current");
+  });
+
+  it("speaks only of the steps it can see for a run", () => {
+    const c = conv(false);
+    const { container } = render(
+      <Window groups={[]} machine={{ name: "Sample machine", phase: "following", verifiedAt: null }} openId="c1"
+        conversation={{ ...c, running: false, lastRun: { id: "r1", phase: "completed", startedAt: "2026-12-16T10:00:00Z", endedAt: "2026-12-16T10:01:00Z", steps: null, filesChanged: null } }}
+        draft={{ conversationId: "c1", text: "", rev: null, status: "saved" }} conflict={null}
+        onOpen={() => {}} onOlder={() => {}} onDraft={() => {}} onResolve={() => {}} />,
+    );
+    expect(container.querySelector("#facing")!.textContent).not.toMatch(/took no/);
+    expect(container.querySelector("#facing")!.textContent).toMatch(/No steps from this run are shown here/);
+  });
+});

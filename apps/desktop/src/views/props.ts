@@ -70,7 +70,7 @@ export type ToolState = "running" | "waiting" | "ok" | "failed" | "denied" | "ca
 export type LineItem =
   | { readonly kind: "prompt"; readonly id: string; readonly rev: string; readonly text: string; readonly at: string; readonly state: MessageState }
   | { readonly kind: "text"; readonly id: string; readonly rev: string; readonly text: string; readonly by: string; readonly at: string; readonly state: MessageState; readonly pending?: boolean }
-  | { readonly kind: "work"; readonly id: string; readonly rev: string; readonly work: Work }
+  | { readonly kind: "work"; readonly id: string; readonly rev: string; readonly work: Work; readonly runId?: string }
   | { readonly kind: "question"; readonly id: string; readonly rev: string; readonly requestId: string }
   | { readonly kind: "result"; readonly id: string; readonly rev: string; readonly run: RunSummary }
   | { readonly kind: "notice"; readonly id: string; readonly rev: string; readonly level: "info" | "warning" | "error"; readonly text: string }
