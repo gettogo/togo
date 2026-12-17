@@ -87,6 +87,7 @@ func (m *db) State() map[string]string {
 	for k, v := range m.state {
 		out[k] = v
 	}
+	out["title"] = m.title()
 	m.b.State(out)
 	return out
 }
@@ -183,13 +184,6 @@ func (m *db) session(s sessionRow) {
 	}
 	m.sessions[s.ID] = s
 	m.choose()
-	// The followed session's name is the conversation's title, unless it
-	// is "CLI Session", the one Goose's CLI gives a session until it names it.
-	if n := strings.TrimSpace(m.sessions[m.state["harness_session"]].Name); n != "CLI Session" {
-		m.state["title"] = n
-	} else {
-		m.state["title"] = ""
-	}
 }
 
 // choose picks the session the chat follows from the rows seen.

@@ -37,3 +37,26 @@ func TestSessionTitle(t *testing.T) {
 		}
 	}
 }
+
+// The chat moves after a lookup that runs off the lock, when a later State
+// or Woken chooses again, not when a row passes by. The title is the
+// session's the chat then follows, not the one it left: the recorded
+// session's, then the new one's.
+func TestTitleFollowsAMoveAfterTheLookup(t *testing.T) {
+	recorded := `{"id": "20261108_4", "working_dir": "/w/proj", "goose_mode": "chat", "name": "Conformance approval file", "created_at": "2026-11-08 01:29:27", "updated_at": "2026-11-08 01:30:21"}`
+	m := newDB(gooseEnv(t, &soloProcs{}))
+	m.Map(harness.Record{At: time.Unix(1, 0), Data: json.RawMessage(recorded)})
+	m.Map(row(t, userRow(1, "20261108_4")))
+	if got := engine.ConversationTitle(m.State()); got != "Conformance approval file" {
+		t.Fatalf("recorded title %q", got)
+	}
+	b := sess("b", "2026-11-08 01:40:00")
+	b["name"] = "Parser and lexer"
+	m.Map(row(t, b))
+	if got := settles(m, "b"); got != "b" {
+		t.Fatalf("session %q, want b", got)
+	}
+	if got := engine.ConversationTitle(m.State()); got != "Parser and lexer" {
+		t.Fatalf("after the move the title is %q, want b's", got)
+	}
+}

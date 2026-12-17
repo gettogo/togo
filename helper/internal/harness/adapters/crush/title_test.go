@@ -1,7 +1,9 @@
 package crush
 
 import (
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
@@ -34,5 +36,26 @@ func TestSessionTitle(t *testing.T) {
 		if got := engine.ConversationTitle(g.State()); got != c.want {
 			t.Fatalf("after %s: title %q, want %q", c.row, got, c.want)
 		}
+	}
+}
+
+// The chat moves after a lookup that runs off the lock, when a later State
+// or Woken chooses again, not when a row passes by. The title is the
+// session's the chat then follows, not the one it left: the recorded
+// session's, then the new one's.
+func TestTitleFollowsAMoveAfterTheLookup(t *testing.T) {
+	recorded := `{"id": "e78ad987-bdbc-4d2a-9165-4bf1ae2db096", "title": "Reading file contents with tools", "created_at": 1794108512, "updated_at": 1794108521}`
+	m := newDB(crushEnv(t, &soloProcs{}))
+	m.Map(harness.Record{At: time.Unix(1, 0), Data: json.RawMessage(recorded)})
+	m.Map(rec(t, userMsg(sid)))
+	if got := engine.ConversationTitle(m.State()); got != "Reading file contents with tools" {
+		t.Fatalf("recorded title %q", got)
+	}
+	m.Map(rec(t, map[string]any{"id": "b", "title": "Parser and lexer", "created_at": 1794108600, "updated_at": 1794108600}))
+	if got := settles(m, "b"); got != "b" {
+		t.Fatalf("session %q, want b", got)
+	}
+	if got := engine.ConversationTitle(m.State()); got != "Parser and lexer" {
+		t.Fatalf("after the move the title is %q, want b's", got)
 	}
 }
