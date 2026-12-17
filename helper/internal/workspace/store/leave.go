@@ -1,6 +1,14 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+	"errors"
+	"log/slog"
+	"strings"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
 
 // A session's terminal shows one conversation at a time, so the record has
 // at most one conversation online in a session (schemaV8's one_online).
@@ -73,4 +81,16 @@ func (tx *wtx) leave(id string) error {
 		}
 	}
 	return tx.refreshHolds(id)
+}
+
+// secondOnline turns one_online refusing a second conversation online in
+// a session into ErrInvalid, said once in the log: it is a fault of the
+// writer, which a retry would only repeat, not the disk failing.
+func secondOnline(err error) error {
+	var e *sqlite.Error
+	if !errors.As(err, &e) || e.Code() != sqlite3.SQLITE_CONSTRAINT_UNIQUE || !strings.Contains(e.Error(), "conversation.session") {
+		return nil
+	}
+	slog.Warn("workspace refused a second conversation online in a session")
+	return invalid("a session has one conversation online")
 }
