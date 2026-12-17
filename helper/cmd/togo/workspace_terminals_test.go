@@ -72,9 +72,18 @@ func look(w *wsClient) seen {
 		for _, it := range page.Items {
 			switch v := it.(type) {
 			case *workspace.Conversation:
-				if v.SessionID != "" && v.SupersededBy == "" {
-					s.convs[v.SessionID] = v
+				if v.SessionID == "" || v.SupersededBy != "" {
+					continue
 				}
+				// One session shows one conversation: two online is a fault,
+				// and one it left is never taken for the one it shows.
+				if was := s.convs[v.SessionID]; was != nil && was.Availability == "online" {
+					if v.Availability == "online" {
+						w.t.Fatalf("session %s has two conversations online: %s and %s", v.SessionID, was.ID, v.ID)
+					}
+					continue
+				}
+				s.convs[v.SessionID] = v
 			case *workspace.Request:
 				if v.State == "open" {
 					s.open[v.ConversationID] = append(s.open[v.ConversationID], v)

@@ -96,7 +96,9 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	case known && s.current == "" && w.Conversation != "":
 		// Named, and nothing published in this process yet: a request
 		// appears at once all the same, where the batches will go.
-		t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation)
+		if c := t.moveTo(ctx, host, s, w.Conversation, w.Named, w.Generation); c != nil {
+			c.ahead = true
+		}
 	case s.current == "" && (known || len(own) > 0):
 		// A live request appears at once, before the agent names its
 		// conversation or when the engine does not serve the session, in

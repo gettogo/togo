@@ -57,6 +57,10 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 	switch {
 	case native == "" && same && cur.native == "":
 		return cur.id
+	case native == "" && same && cur.ahead:
+		// Placed from what the session waits on, ahead of batches the
+		// engine published before it named the chat: they are this chat.
+		return cur.id
 	case native == "" && s.namedFirst:
 		// The session's first conversation took a name; a later one not
 		// named yet gets an id of its own.

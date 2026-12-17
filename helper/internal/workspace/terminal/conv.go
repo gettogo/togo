@@ -40,6 +40,9 @@ type conv struct {
 	shownAt  time.Time
 	pid      int
 	pidMoved bool
+	// ahead: placed from what the session waits on before any batch named
+	// it; a batch naming no chat in the same generation is this one.
+	ahead bool
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 

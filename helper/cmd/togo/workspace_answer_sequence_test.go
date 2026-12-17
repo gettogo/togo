@@ -33,6 +33,7 @@ type seqCodex struct {
 	interrupts int
 	resumes    int
 	dials      int
+	slowLooks  bool
 	joined     *websocket.Conn
 }
 
@@ -119,6 +120,10 @@ func (a *seqCodex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.joined = ws
 			a.resumes++
 			a.mu.Unlock()
+			if a.slowLooks {
+				// The tmux stand-in finds the agent's pane from now on.
+				os.WriteFile(filepath.Join(a.cwd, "joined"), nil, 0600)
+			}
 		}
 	}
 }
@@ -312,7 +317,18 @@ func seqStopTruth(t *testing.T, w *wsClient, cmd workspace.Command) {
 // test.
 func startSeqCodex(t *testing.T) (string, *wsClient, *seqCodex, string) {
 	t.Helper()
+	return startSeqCodexLooking(t, false)
+}
+
+// startSeqCodexLooking is startSeqCodex; with slowLooks every look for the
+// agent's pane, slow as on a busy machine, fails until the daemon has
+// joined the stand-in.
+func startSeqCodexLooking(t *testing.T, slowLooks bool) (string, *wsClient, *seqCodex, string) {
+	t.Helper()
 	home, root := answerHome(t)
+	if slowLooks {
+		slowPaneLooks(t, root)
+	}
 	const program = `#!/bin/sh
 case "$1" in
   --version) echo 'codex-cli 0.167.0' ;;
@@ -344,7 +360,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &seqCodex{cwd: root, at: time.Now()}
+	a := &seqCodex{cwd: root, at: time.Now(), slowLooks: slowLooks}
 	server := &http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second}
 	t.Cleanup(func() { server.Close() })
 	go server.Serve(ln)

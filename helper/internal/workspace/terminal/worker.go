@@ -302,6 +302,9 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		t.hold(ctx, host, s, heldBatch{p, lost})
 		return
 	}
+	if p.Conversation != "" {
+		c.ahead = false // its own batches have caught up
+	}
 	t.release(s, c)
 	c.lose(lost)
 	c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
