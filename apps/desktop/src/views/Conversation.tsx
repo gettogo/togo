@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { tailOf } from "./anchor";
 import { Line } from "./Line";
 import type { ConversationHead, LineItem, Question, Selection } from "./props";
@@ -38,13 +38,24 @@ export function Conversation(p: ConversationProps) {
     return () => io.disconnect();
   }, [hasOlder, loadingOlder, p.head.id]);
 
+  // The bar names the job only once its headline has scrolled out of sight.
+  const [titleShown, setTitleShown] = useState(false);
+  useEffect(() => {
+    const root = scroller.current;
+    const h = content.current?.querySelector<HTMLElement>("h1.you");
+    if (!root || !h || typeof IntersectionObserver === "undefined") { setTitleShown(false); return; }
+    const io = new IntersectionObserver(([e]) => setTitleShown(!!e && !e.isIntersecting), { root, rootMargin: "-52px 0px 0px 0px" });
+    io.observe(h);
+    return () => io.disconnect();
+  }, [p.head.id, p.items.length]);
+
   const by = [p.head.agent, p.head.projectName && `in ${p.head.projectName}`].filter(Boolean).join(" ");
   const firstIsPrompt = p.items[0]?.kind === "prompt";
 
   return (
     <main className="apage" aria-labelledby="page-title">
       <header className="ahd" data-tauri-drag-region>
-        <b id="page-title" className="ttl">{p.head.title}</b>
+        <b id="page-title" className={`ttl${titleShown ? " shown" : ""}`}>{p.head.title}</b>
         <span className="sp" />
         {p.tools}
       </header>

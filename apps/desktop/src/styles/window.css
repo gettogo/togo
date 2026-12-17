@@ -17,10 +17,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.win.narrow.spread {
-  grid-template-columns: 13rem minmax(0, 1fr);
-}
-
 .win.narrow {
   --index-w: 13rem;
   --sheet-pad: 1.75rem;
@@ -262,30 +258,39 @@
   padding: 1rem 0.625rem;
 }
 
-/* Pointers to waiting jobs out of sight; they stick to the list's edges. */
+/* Pointers to waiting jobs out of sight. They stand on the index's own
+   ground, with a fade, so no row is ever seen cut through behind them. */
 .more {
   position: sticky;
   z-index: 2;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.4375rem;
   width: 100%;
-  margin: 0.25rem 0 0;
-  padding: 0.4375rem 0.625rem;
-  border-radius: 8px;
+  padding: 0.5rem 0.625rem;
   font-size: var(--t-xs);
   font-weight: 600;
-  background: var(--bg);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.1), 0 0 0 0.5px var(--line);
+  background: var(--side-bg);
 }
 
 .more.down {
   bottom: 0;
+  margin-top: auto;
+  box-shadow: 0 -1.25rem 1rem -0.25rem var(--side-bg);
 }
 
 .more.up {
   top: 0;
   order: -1;
+  box-shadow: 0 1.25rem 1rem -0.25rem var(--side-bg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .more:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .mach {

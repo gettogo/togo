@@ -1,7 +1,8 @@
-import { useState } from "react";
 import { Icon } from "./Icon";
 import { QuestionStop } from "./Question";
-import type { LineItem, MessageState, Question, Selection, Work } from "./props";
+import type { LineItem, MessageState, Question, Selection } from "./props";
+import { groupSteps } from "./steps";
+import { StepsStop } from "./StepsStop";
 import { questionOutcome, runText } from "./words";
 
 export interface LineProps {
@@ -24,11 +25,17 @@ export function Line({ items, questions, agent, by, selection, facing, running, 
   const firstPrompt = items[0]?.kind === "prompt" ? items[0].id : null;
   return (
     <ol className={`line${running ? " running" : ""}`}>
-      {items.map((it) => (
-        <li key={it.id} data-anchor={it.id} className={`st ${it.kind}`}>
-          <Stop it={it} agent={agent} by={by} first={it.id === firstPrompt} questions={questions} selection={selection} facing={facing} onSelect={onSelect} />
-        </li>
-      ))}
+      {groupSteps(items).map((u) =>
+        u.kind === "steps" ? (
+          <li key={u.id} data-anchor={u.id} data-works={u.works.map((w) => w.id).join(" ")} className="st work">
+            <StepsStop works={u.works} selection={selection} facing={facing} onSelect={onSelect} />
+          </li>
+        ) : (
+          <li key={u.item.id} data-anchor={u.item.id} className={`st ${u.item.kind}`}>
+            <Stop it={u.item} agent={agent} by={by} first={u.item.id === firstPrompt} questions={questions} selection={selection} facing={facing} onSelect={onSelect} />
+          </li>
+        ),
+      )}
     </ol>
   );
 }
@@ -57,7 +64,7 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: 
         </>
       );
     case "work":
-      return <WorkStop w={it.work} picked={picked("work", it.work.id)} facing={facing} onSelect={onSelect} />;
+      return null;
     case "question": {
       const q = questions.get(it.requestId);
       if (!q) return <p className="quiet">A question that this window could not read.</p>;
@@ -108,55 +115,4 @@ function State({ state }: { state: MessageState }) {
     state === "withdrawn" ? "Withdrawn" :
     state === "uncertain" ? "Not confirmed" : null;
   return word ? <p className={`tag ${state}`}>{word}</p> : null;
-}
-
-function WorkStop({ w, picked, facing, onSelect }: { w: Work; picked: boolean; facing: boolean; onSelect: (s: Selection) => void }) {
-  const [open, setOpen] = useState(false);
-  const add = w.files.reduce((n, f) => n + f.add, 0);
-  const del = w.files.reduce((n, f) => n + f.del, 0);
-  const live = w.state === "running" || w.state === "waiting";
-  const failed = w.state === "failed" || w.state === "denied";
-  const summary = (
-    <>
-      {w.state === "ok" && <Icon name="check" />}
-      <span>{w.title}</span>
-      {w.files.length > 0 && (
-        <span className="cnt"> <b className="add">+{add}</b>{del > 0 && <> <b className="del">−{del}</b></>}</span>
-      )}
-      {failed && <span className="bad"> · {w.state === "denied" ? "not allowed" : w.exitCode != null ? `exit ${w.exitCode}` : "failed"}</span>}
-    </>
-  );
-  if (facing) {
-    return (
-      <button
-        className={`note${live ? " live" : ""}${picked ? " picked" : ""}`}
-        aria-pressed={picked}
-        aria-controls="facing"
-        onClick={() => onSelect({ kind: "work", id: w.id })}
-      >
-        {summary}
-      </button>
-    );
-  }
-  // No facing page in Focus or a narrow window: the output opens in place.
-  return (
-    <>
-      <button className={`note${live ? " live" : ""}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {summary}
-        <Icon name={open ? "down" : "right"} className="chev" />
-      </button>
-      {open && (
-        <div className="inplace">
-          {w.input && <pre className="cmd mono">{w.input}</pre>}
-          {w.output && <pre className="out mono">{w.output}</pre>}
-          {w.files.length > 0 && (
-            <ul className="files mono">
-              {w.files.map((f) => <li key={f.path}>{f.path}</li>)}
-            </ul>
-          )}
-          {!w.input && !w.output && !w.files.length && <p className="quiet">Nothing was recorded for this step.</p>}
-        </div>
-      )}
-    </>
-  );
 }

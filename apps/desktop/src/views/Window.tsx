@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { Index } from "./Index";
 import type { ConversationHead, Draft, DraftConflict, JobRow, Layout, LineItem, Machine, ProjectGroup, Question, RunSummary, Selection } from "./props";
 import { Banner, Blank } from "./Status";
+import { currentSteps } from "./steps";
 import { useAnnouncer, useMedia, useTextSize, useWindowKeys } from "./windowHooks";
 
 export interface OpenConversation {
@@ -39,10 +40,12 @@ const openQuestion = (c: OpenConversation): Question | null => {
 export function Window(p: WindowProps) {
   const [layout, setLayout] = useState<Layout>(p.initialLayout ?? "split");
   const [find, setFind] = useState("");
-  // What each conversation's facing page shows, chosen by the reader.
+  // What each conversation's facing page shows, chosen by the reader; null is the run's steps.
   const [picked, setPicked] = useState<ReadonlyMap<string, Selection | null>>(new Map());
+  const [facingOpen, setFacingOpen] = useRemembered(FACING_KEY);
   const [over, setOver] = useState(false);
-  const narrow = useMedia("(max-width: 1020px)");
+  // Below this width the conversation keeps the room and details lie over it on demand.
+  const narrow = useMedia("(max-width: 1199px)");
   const { announce, region } = useAnnouncer();
   useTextSize();
 
@@ -50,22 +53,38 @@ export function Window(p: WindowProps) {
   const returnTo = useRef<HTMLElement | null>(null);
   const c = p.conversation;
   const id = c?.head.id ?? null;
-  const facingShown = layout === "split" && !!c;
+  const canFace = layout === "split" && !!c;
+  const beside = canFace && !narrow && facingOpen;
+  const shown = beside || (canFace && narrow && over);
   const q = c ? openQuestion(c) : null;
 
-  // A reader's own choice wins; otherwise an open question is what the facing page is for.
+  // A reader's own choice wins; otherwise an open question is what an open facing page shows.
   const selection: Selection | null = id && picked.has(id) ? (picked.get(id) ?? null) : q ? { kind: "question", id: q.id } : null;
   const page = useMemo<Facing>(() => resolve(c, selection), [c, selection]);
 
+  // Choosing a stop opens the facing page; nothing else ever does.
   const select = useCallback(
     (s: Selection) => {
       if (!id) return;
       returnTo.current = document.activeElement as HTMLElement | null;
       setPicked((m) => new Map(m).set(id, s));
       if (narrow) setOver(true);
+      else setFacingOpen(true);
     },
-    [id, narrow],
+    [id, narrow, setFacingOpen],
   );
+
+  // From the facing page's list: also bring that stop into view on the line.
+  const selectFromList = useCallback(
+    (s: Selection) => {
+      select(s);
+      const at = document.querySelector<HTMLElement>(`.line [data-works~="${CSS.escape(s.id)}"], .line [data-anchor="${CSS.escape(s.id)}"]`);
+      at?.scrollIntoView({ block: "center" });
+    },
+    [select],
+  );
+
+  const back = useCallback(() => { if (id) setPicked((m) => new Map(m).set(id, null)); }, [id]);
 
   const closeFacing = useCallback(() => {
     if (narrow) {
@@ -74,8 +93,8 @@ export function Window(p: WindowProps) {
       requestAnimationFrame(() => returnTo.current?.focus());
       return;
     }
-    if (id) setPicked((m) => new Map(m).set(id, null));
-  }, [id, narrow]);
+    setFacingOpen(false);
+  }, [narrow, setFacingOpen]);
 
   useEffect(() => setOver(false), [id, narrow]);
   useEffect(() => {
@@ -104,18 +123,25 @@ export function Window(p: WindowProps) {
 
   const jobs = p.groups.reduce((n, g) => n + g.rows.length, 0);
   const tools = (
-    <div className="seg" role="group" aria-label="Layout">
-      <button aria-pressed={layout === "split"} onClick={() => setLayout("split")} title="Split (⌘\\)">
-        <Icon name="split" /><span>Split</span>
-      </button>
-      <button aria-pressed={layout === "focus"} onClick={() => setLayout("focus")} title="Focus (⌘\\)">
-        <Icon name="focus" /><span>Focus</span>
-      </button>
-    </div>
+    <>
+      {canFace && !narrow && (
+        <button className="tool" aria-pressed={facingOpen} aria-controls="facing" onClick={() => setFacingOpen(!facingOpen)}>
+          Details
+        </button>
+      )}
+      <div className="seg" role="group" aria-label="Layout">
+        <button aria-pressed={layout === "split"} onClick={() => setLayout("split")} title="Split (⌘\\)">
+          <Icon name="split" /><span>Split</span>
+        </button>
+        <button aria-pressed={layout === "focus"} onClick={() => setLayout("focus")} title="Focus (⌘\\)">
+          <Icon name="focus" /><span>Focus</span>
+        </button>
+      </div>
+    </>
   );
 
   return (
-    <div className={`win ${layout}${narrow ? " narrow" : ""}${facingShown ? " spread" : ""}`}>
+    <div className={`win ${layout}${narrow ? " narrow" : ""}${beside ? " spread" : ""}`}>
       {layout === "split" && (
         <Index groups={p.groups} machine={p.machine} openId={p.openId} find={find} onFind={setFind} onOpen={p.onOpen} />
       )}
@@ -124,8 +150,8 @@ export function Window(p: WindowProps) {
           head={c.head}
           items={c.items}
           questions={c.questions}
-          selection={facingShown && (!narrow || over) ? selection : null}
-          facing={facingShown}
+          selection={shown ? selection : null}
+          facing={canFace}
           running={c.running}
           onSelect={select}
           onOlder={() => p.onOlder(c.head.id)}
@@ -136,11 +162,11 @@ export function Window(p: WindowProps) {
               agent={c.head.agent}
               draft={p.draft}
               conflict={p.conflict}
-              question={q && !(facingShown && !narrow && page.kind === "question" && page.question.id === q.id) ? q : null}
+              question={q && !(beside && page.kind === "question" && page.question.id === q.id) ? q : null}
               onChange={(t) => p.onDraft(c.head.id, t)}
               onResolve={(k) => p.onResolve(c.head.id, k)}
               onShowQuestion={(qid) => {
-                select({ kind: "question", id: qid });
+                if (canFace) select({ kind: "question", id: qid });
                 document.querySelector<HTMLElement>(`[data-anchor] .qline.open, [data-anchor] .stop.open`)?.scrollIntoView({ block: "center" });
               }}
             />
@@ -153,14 +179,28 @@ export function Window(p: WindowProps) {
           <Blank machine={p.machine} jobs={jobs} waiting={needs.length} />
         </main>
       )}
-      {facingShown && (!narrow || over) && <FacingPage ref={facingRef} page={page} over={narrow} onClose={closeFacing} />}
+      {shown && <FacingPage ref={facingRef} page={page} over={narrow} onClose={closeFacing} onBack={back} onSelect={selectFromList} />}
       {region}
     </div>
   );
 }
 
+const FACING_KEY = "togo.facingPage";
+
+/** An open or closed state this window keeps between launches. */
+function useRemembered(key: string): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try { return localStorage.getItem(key) !== "closed"; } catch { return true; }
+  });
+  const set = useCallback((v: boolean) => {
+    setOn(v);
+    try { localStorage.setItem(key, v ? "open" : "closed"); } catch { /* private mode: keep it for this session */ }
+  }, [key]);
+  return [on, set];
+}
+
 function resolve(c: OpenConversation | null, s: Selection | null): Facing {
-  const none: Facing = { kind: "none", run: c?.lastRun ?? null };
+  const none: Facing = { kind: "none", run: c?.lastRun ?? null, steps: c ? currentSteps(c.items) : [], running: c?.running ?? false };
   if (!c || !s) return none;
   if (s.kind === "question") {
     const q = c.questions.get(s.id);

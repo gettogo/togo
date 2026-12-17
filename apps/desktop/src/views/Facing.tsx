@@ -1,7 +1,9 @@
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useRef } from "react";
+import { Command } from "./Command";
 import { Icon } from "./Icon";
 import { QuestionStop } from "./Question";
-import type { Question, RunSummary, Work } from "./props";
+import type { Question, RunSummary, Selection, Work } from "./props";
+import { StepLabel } from "./StepsStop";
 import { clock, lasting, runText } from "./words";
 
 /** What the facing page has been asked to show, already resolved by the window. */
@@ -9,16 +11,19 @@ export type Facing =
   | { readonly kind: "question"; readonly question: Question }
   | { readonly kind: "work"; readonly work: Work }
   | { readonly kind: "run"; readonly run: RunSummary }
-  | { readonly kind: "none"; readonly run: RunSummary | null };
+  | { readonly kind: "none"; readonly run: RunSummary | null; readonly steps: readonly Work[]; readonly running: boolean };
 
 export interface FacingProps {
   readonly page: Facing;
   /** In a narrow window the facing page covers the conversation and offers a way back. */
   readonly over: boolean;
   readonly onClose: () => void;
+  /** Back from one step or question to the run's list of steps. */
+  readonly onBack: () => void;
+  readonly onSelect: (s: Selection) => void;
 }
 
-export const FacingPage = forwardRef<HTMLElement, FacingProps>(function FacingPage({ page, over, onClose }, ref) {
+export const FacingPage = forwardRef<HTMLElement, FacingProps>(function FacingPage({ page, over, onClose, onBack, onSelect }, ref) {
   return (
     <section id="facing" ref={ref} className={`two${over ? " over" : ""}`} aria-labelledby="facing-title" tabIndex={-1}>
       <div className="inner" key={keyOf(page)}>
@@ -29,14 +34,20 @@ export const FacingPage = forwardRef<HTMLElement, FacingProps>(function FacingPa
               <span>Back to the conversation</span>
             </button>
           )}
-          <h2 id="facing-title">{title(page)}</h2>
           {!over && page.kind !== "none" && (
-            <button className="shut" onClick={onClose} aria-label="Close details" title="Close details (Esc)">
+            <button className="backto quietly" onClick={onBack}>
+              <Icon name="back" />
+              <span>All steps</span>
+            </button>
+          )}
+          <h2 id="facing-title">{title(page)}</h2>
+          {!over && (
+            <button className="shut" onClick={onClose} aria-label="Close the facing page" title="Close the facing page">
               <Icon name="close" />
             </button>
           )}
         </div>
-        <Body page={page} />
+        <Body page={page} onSelect={onSelect} />
       </div>
     </section>
   );
@@ -52,10 +63,10 @@ function keyOf(p: Facing): string {
 function title(p: Facing): string {
   if (p.kind === "question") return p.question.state === "open" ? "Waiting for you" : "Question";
   if (p.kind === "work") return p.work.title;
-  return p.kind === "run" || p.run ? "This run" : "Details";
+  return "This run";
 }
 
-function Body({ page }: { page: Facing }) {
+function Body({ page, onSelect }: { page: Facing; onSelect: (s: Selection) => void }) {
   switch (page.kind) {
     case "question":
       return <QuestionStop q={page.question} level={3} />;
@@ -64,15 +75,41 @@ function Body({ page }: { page: Facing }) {
     case "run":
       return <RunDetail r={page.run} />;
     case "none":
-      return page.run ? (
+      return (
         <>
-          <RunDetail r={page.run} />
-          <p className="quiet hint">Select a step on the line to read its input and output here.</p>
+          {page.run ? <RunDetail r={page.run} /> : <p className="quiet hint">No run has been recorded yet.</p>}
+          <StepList steps={page.steps} running={page.running} onSelect={onSelect} />
         </>
-      ) : (
-        <p className="quiet hint">Select a step on the line to read its input and output here.</p>
       );
   }
+}
+
+// The run's steps, oldest first. Each one leads to its stop on the line.
+// While the run goes on, a new step comes into view unless the reader scrolled up.
+function StepList({ steps, running, onSelect }: { steps: readonly Work[]; running: boolean; onSelect: (s: Selection) => void }) {
+  const end = useRef<HTMLLIElement>(null);
+  const count = steps.length;
+  useEffect(() => {
+    const el = end.current;
+    const box = el?.closest(".two");
+    if (!el || !box || !running) return;
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 120) el.scrollIntoView({ block: "nearest" });
+  }, [count, running]);
+  if (!count) return <p className="quiet hint">{running ? "Steps show here as the agent takes them." : "This run took no tool steps."}</p>;
+  return (
+    <>
+      <h3 className="stepshd">{count === 1 ? "1 step" : `${count} steps`}</h3>
+      <ol className="steplist">
+        {steps.map((w, i) => (
+          <li key={w.id} ref={i === count - 1 ? end : undefined}>
+            <button className={`note${w.state === "running" || w.state === "waiting" ? " live" : ""}`} onClick={() => onSelect({ kind: "work", id: w.id })}>
+              <StepLabel w={w} />
+            </button>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
 }
 
 function WorkDetail({ w }: { w: Work }) {
@@ -93,7 +130,7 @@ function WorkDetail({ w }: { w: Work }) {
         {took && <div><dt>{w.endedAt ? "Took" : "Running for"}</dt><dd>{took}</dd></div>}
       </dl>
       <h3>Input</h3>
-      {w.input ? <pre className="cmd mono" tabIndex={0}>{w.input}</pre> : <p className="quiet">No input was recorded.</p>}
+      {w.input ? <Command text={w.input} /> : <p className="quiet">No input was recorded.</p>}
       <h3>Output</h3>
       {w.output ? (
         <pre className="out mono" tabIndex={0} aria-label="Output, last part">{w.output}</pre>

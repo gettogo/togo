@@ -22,7 +22,10 @@
   background: linear-gradient(var(--bg) 70%, color-mix(in srgb, var(--bg) 0%, transparent));
 }
 
+/* Present for screen readers always; seen only once the headline has gone, without moving anything. */
 .ahd .ttl {
+  opacity: 0;
+  transition: opacity 160ms ease;
   font-size: var(--t-s);
   font-weight: 600;
   color: var(--ink2);
@@ -30,6 +33,27 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.ahd .ttl.shown {
+  opacity: 1;
+}
+
+.ahd .tool {
+  height: 1.75rem;
+  padding: 0 0.75rem;
+  border-radius: 99px;
+  font-size: var(--t-s);
+  font-weight: 500;
+  color: var(--ink2);
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ahd .tool[aria-pressed="true"] {
+  background: var(--btn);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .focus .ahd .ttl {

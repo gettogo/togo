@@ -1,3 +1,4 @@
+import { Command } from "./Command";
 import { Icon } from "./Icon";
 import type { Question } from "./props";
 import { clock, questionOutcome } from "./words";
@@ -33,7 +34,7 @@ export function QuestionStop({ q, level = 2 }: { q: Question; level?: 2 | 3 }) {
         )}
       </dl>
       {q.action.command && (
-        <pre className="cmd mono" aria-label="Full command" tabIndex={0}>{q.action.command}</pre>
+        <Command text={q.action.command} label="Full command" />
       )}
       {open ? (
         <>

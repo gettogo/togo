@@ -147,6 +147,19 @@
   user-select: text;
 }
 
+/* Each word of a command is one unit: lines break between words, and inside
+   one only when it is wider than the line. */
+.cmd {
+  overflow-wrap: normal;
+}
+
+.cmd .w {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
 .out {
   background: var(--codebg);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -227,4 +240,47 @@
   .how {
     background: color-mix(in srgb, var(--need) 12%, transparent);
   }
+}
+
+.backto.quietly {
+  background: transparent;
+  color: var(--ink2);
+  font-weight: 500;
+  padding-left: 0.25rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .backto.quietly:hover {
+    background: var(--btn);
+    color: var(--ink);
+  }
+}
+
+.spreadhd:has(.quietly) {
+  flex-wrap: wrap;
+}
+
+.spreadhd:has(.quietly) h2 {
+  order: 3;
+  flex-basis: 100%;
+}
+
+.stepshd {
+  margin: 1.25rem 0 0.375rem;
+  font-size: var(--t-s);
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.steplist {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.125rem;
+}
+
+.steplist .note {
+  display: flex;
+  width: calc(100% + 0.75rem);
+  padding: 0.3125rem 0.375rem;
 }

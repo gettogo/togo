@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import type { LineItem, Work } from "./props";
+import { currentSteps, groupSteps, summarize } from "./steps";
+
+const work = (id: string, category: Work["category"], rest: Partial<Work> = {}): Work => ({
+  id, title: `${category} ${id}`, category, state: "ok", input: null, output: null, exitCode: null,
+  startedAt: "2026-12-16T09:00:00Z", endedAt: "2026-12-16T09:00:05Z", files: [], ...rest,
+});
+const item = (w: Work): LineItem => ({ kind: "work", id: w.id, rev: "1", work: w });
+const text = (id: string): LineItem => ({ kind: "text", id, rev: "1", text: "x", by: "", at: "", state: "complete" });
+
+describe("tool steps on the line", () => {
+  it("reads like the page: counts by kind, changes with their numbers", () => {
+    const reads = ["a.ts", "b.ts", "a.ts"].map((f, i) => work(`r${i}`, "read", { input: f }));
+    expect(summarize(reads).text).toBe("Read 2 files");
+    const edits = [
+      work("e1", "edit", { files: [{ path: "a.ts", add: 6, del: 1 }] }),
+      work("e2", "write", { files: [{ path: "b.ts", add: 5, del: 0 }] }),
+    ];
+    const s = summarize([...reads, ...edits, work("s1", "shell")]);
+    expect(s.text).toBe("Read 2 files, changed 2 files, ran 1 command");
+    expect([s.add, s.del]).toEqual([11, 1]);
+  });
+
+  it("keeps a single step's own title", () => {
+    expect(summarize([work("x", "shell", { title: "Run the tests" })]).text).toBe("Run the tests");
+  });
+
+  it("groups steps only while they follow each other", () => {
+    const units = groupSteps([item(work("a", "read")), item(work("b", "read")), text("t"), item(work("c", "edit"))]);
+    expect(units.map((u) => (u.kind === "steps" ? u.works.map((w) => w.id).join("+") : "text"))).toEqual(["a+b", "text", "c"]);
+  });
+
+  it("lists the steps since the last prompt", () => {
+    const p: LineItem = { kind: "prompt", id: "p2", rev: "1", text: "again", at: "", state: "complete" };
+    expect(currentSteps([item(work("old", "read")), p, item(work("new", "edit"))]).map((w) => w.id)).toEqual(["new"]);
+  });
+});
