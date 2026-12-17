@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"database/sql"
 	"strings"
 	"unicode"
@@ -52,8 +51,10 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		}
 	}
 	var generation, session, title, titleFrom, subject string
-	err = tx.row(`SELECT generation, session, title, title_source, subject FROM conversation WHERE id = ?`, id).
-		Scan(&generation, &session, &title, &titleFrom, &subject)
+	var first bool
+	err = tx.row(`SELECT generation, session, title, title_source, subject, subject_first FROM conversation WHERE id = ?`, id).
+		Scan(&generation, &session, &title, &titleFrom, &subject, &first)
+	next, nextFirst := u.subject()
 	if err == sql.ErrNoRows {
 		if u.ProjectID == "" || u.Agent == "" || u.Generation == "" || u.Availability == "" || (u.Route != "terminal" && u.Route != "direct") {
 			return invalid("a new conversation needs project, agent, route, generation and availability")
@@ -61,10 +62,10 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		if u.Title == "" {
 			u.TitleFrom = ""
 		}
-		u.Title, u.TitleFrom = withSubject(u.Title, u.TitleFrom, u.Subject)
-		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, subject, agent, route, generation, availability, session,
-			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
-			u.Title, u.TitleFrom, u.Subject, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
+		u.Title, u.TitleFrom = withSubject(u.Title, u.TitleFrom, next)
+		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, subject, subject_first, agent, route, generation, availability, session,
+			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
+			u.Title, u.TitleFrom, next, nextFirst, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
 			tx.now()); err != nil {
 			return err
 		}
@@ -98,14 +99,18 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
-	if subject == "" {
-		subject = u.Subject
+	if next != "" && (subject == "" || (!first && nextFirst)) {
+		subject, first = next, nextFirst
+	}
+	// The subject is kept for the title of its kind; no client reads it, so
+	// it changes no revision.
+	if _, err := tx.exec(`UPDATE conversation SET subject = ?, subject_first = ? WHERE id = ?`, subject, first, id); err != nil {
+		return err
 	}
 	title, titleFrom = settledTitle(title, titleFrom, subject, u)
 	n, err := tx.exec(`UPDATE conversation SET
 		title = CASE WHEN ? <> '' THEN ? ELSE title END,
 		title_source = CASE WHEN ? <> '' THEN ? ELSE title_source END,
-		subject = CASE WHEN subject = '' THEN ? ELSE subject END,
 		generation = CASE WHEN ? <> '' THEN ? ELSE generation END,
 		availability = CASE WHEN ? <> '' THEN ? ELSE availability END,
 		session = CASE WHEN ? <> '' THEN ? ELSE session END,
@@ -115,13 +120,13 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 		history_reason = CASE WHEN ? <> '' THEN ? ELSE history_reason END,
 		history = CASE WHEN ? <> '' THEN ? ELSE history END,
 		rev = rev + 1
-		WHERE id = ? AND (? NOT IN ('', title) OR (? <> '' AND ? <> title_source) OR (? <> '' AND subject = '') OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
+		WHERE id = ? AND (? NOT IN ('', title) OR (? <> '' AND ? <> title_source) OR ? NOT IN ('', generation) OR ? NOT IN ('', availability)
 			OR ? NOT IN ('', session) OR ? NOT IN ('', status) OR ? NOT IN ('', offered)
 			OR ? NOT IN ('', history) OR (? <> '' AND ? <> history_reason))`,
-		title, title, title, titleFrom, subject, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
+		title, title, title, titleFrom, u.Generation, u.Generation, u.Availability, u.Availability, u.SessionID, u.SessionID,
 		status, status, offered, offered, u.Generation, u.Generation, cleared, cleared,
 		u.History, u.HistoryReason, u.History, u.History,
-		id, title, title, titleFrom, subject, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
+		id, title, title, titleFrom, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.History, u.HistoryReason)
 	if n > 0 {
 		tx.touch(kindConversation, id)
 	}
@@ -345,13 +350,15 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 // conversation's, the one the reading named, is the newer word of its
 // kind whichever wins by age, and the agent taking its title back in that
 // reading (dropped) clears the other's agent title too. Of two prompts'
-// subjects the older conversation's, the winner's, is the first.
+// subjects, one read from the start goes before one read from a tail,
+// else the older conversation's, the winner's.
 func (tx *wtx) carryTitle(winner, loser, live string, dropped bool) error {
 	var wt, wf, ws, lt, lf, ls string
-	if err := tx.row(`SELECT title, title_source, subject FROM conversation WHERE id = ?`, winner).Scan(&wt, &wf, &ws); err != nil {
+	var wFirst, lFirst bool
+	if err := tx.row(`SELECT title, title_source, subject, subject_first FROM conversation WHERE id = ?`, winner).Scan(&wt, &wf, &ws, &wFirst); err != nil {
 		return err
 	}
-	if err := tx.row(`SELECT title, title_source, subject FROM conversation WHERE id = ?`, loser).Scan(&lt, &lf, &ls); err != nil {
+	if err := tx.row(`SELECT title, title_source, subject, subject_first FROM conversation WHERE id = ?`, loser).Scan(&lt, &lf, &ls, &lFirst); err != nil {
 		return err
 	}
 	old, oldFrom, now, nowFrom := wt, wf, lt, lf
@@ -365,8 +372,24 @@ func (tx *wtx) carryTitle(winner, loser, live string, dropped bool) error {
 	if oldFrom == TitlePrompt && nowFrom == TitlePrompt {
 		title, from = wt, wf
 	}
-	subject := cmp.Or(ws, ls)
+	// A first prompt's subject before one read from a tail, else the older
+	// conversation's.
+	subject, first := ws, wFirst
+	if ws == "" || (lFirst && !wFirst) {
+		subject, first = ls, lFirst
+	}
 	title, from = withSubject(title, from, subject)
-	_, err := tx.exec(`UPDATE conversation SET title = ?, title_source = ?, subject = ? WHERE id = ?`, title, from, subject, winner)
+	_, err := tx.exec(`UPDATE conversation SET title = ?, title_source = ?, subject = ?, subject_first = ? WHERE id = ?`,
+		title, from, subject, first, winner)
 	return err
+}
+
+// subject is the prompt's subject an update brings, and whether it is the
+// first prompt's, read from the start of the history. A prompt's title
+// is such a subject when none is named.
+func (u ConversationUpdate) subject() (string, bool) {
+	if u.Subject == "" && u.TitleFrom == TitlePrompt {
+		return u.Title, false
+	}
+	return u.Subject, u.Subject != "" && u.SubjectFirst
 }

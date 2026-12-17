@@ -400,9 +400,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		Generation: c.gen, Availability: c.availability, SessionID: c.session, Status: c.status, Actions: t.offers(ctx, c)}
 	u.Title, u.TitleFrom = c.titled()
 	u.TitleDropped = c.titleGone
-	if c.history == engine.HistoryComplete && !c.tail {
-		u.Subject = c.subject
-	}
+	u.Subject, u.SubjectFirst = c.subject, c.history == engine.HistoryComplete && !c.tail
 	// Only the helper's session directory can name a project.
 	if filepath.IsAbs(c.cwd) {
 		u.ProjectName = filepath.Base(c.cwd)

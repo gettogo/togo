@@ -239,15 +239,16 @@ CREATE UNIQUE INDEX one_online ON conversation(session)
 
 // schemaTitles keeps where each conversation's title came from (TitleGiven and
 // the rest), so a later title of a lower kind leaves it as it is, also
-// after a restart, and the subject of its first prompt, read from the
-// beginning of its history: the title of that kind, kept for itself while
-// another kind wins.
+// after a restart, and the subject of the first prompt read, and whether
+// it was read from the beginning of the history: the title of that kind,
+// kept for itself while another kind wins.
 // Conversations from before start with no source, so a name a person gave
 // earlier can be replaced once; no released helper wrote this store.
 // It is the migration to version 9 (migrations).
 const schemaTitles = `
 ALTER TABLE conversation ADD COLUMN title_source TEXT NOT NULL DEFAULT '';
 ALTER TABLE conversation ADD COLUMN subject TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject_first INTEGER NOT NULL DEFAULT 0;
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

@@ -151,27 +151,32 @@ func recordOK(t *testing.T, s *Store, r Reading) {
 // the agent taking its title back gives the place to the first.
 func TestFirstSubjectKeptBesideTheTitle(t *testing.T) {
 	s, _ := openTest(t)
-	up := func(title, from, subject string, dropped bool) {
+	up := func(title, from, subject string, first, dropped bool) {
 		t.Helper()
 		recordOK(t, s, Reading{ConversationID: "c1", Conversation: &ConversationUpdate{ProjectID: "p", Title: title,
-			TitleFrom: from, Subject: subject, TitleDropped: dropped, Agent: "codex", Route: "terminal", Generation: "g1",
-			Availability: "online"}})
+			TitleFrom: from, Subject: subject, SubjectFirst: first, TitleDropped: dropped, Agent: "codex", Route: "terminal",
+			Generation: "g1", Availability: "online"}})
 	}
-	up("Fix the parser", TitlePrompt, "Fix the parser", false)
-	up("Parser fix", TitleAgent, "", false)
+	up("Fix the parser", TitlePrompt, "Fix the parser", true, false)
+	up("Parser fix", TitleAgent, "", false, false)
 	s = reopen(t, s)
-	up("And the lexer", TitlePrompt, "", true)
+	up("And the lexer", TitlePrompt, "And the lexer", false, true)
 	if got, from := storedTitle(t, s, "c1"); got != "Fix the parser" || from != TitlePrompt {
 		t.Fatalf("after a tail and the title taken back: %q from %q", got, from)
 	}
-	// A subject that comes when the whole history is read replaces one a
-	// tail gave, and is set once.
+	// With only tails read, the first subject seen stays over restarts; the
+	// first prompt's, read from the start, replaces it, and nothing that.
 	s2, _ := openTest(t)
 	s = s2
-	up("Codex", "", "", false)
-	up("And the lexer", TitlePrompt, "", false)
-	up("And the lexer", TitlePrompt, "Fix the parser", false)
-	up("Later", TitlePrompt, "Later", false)
+	up("Codex", "", "", false, false)
+	up("And the lexer", TitlePrompt, "And the lexer", false, false)
+	s = reopen(t, s)
+	up("One more", TitlePrompt, "One more", false, false)
+	if got, _ := storedTitle(t, s, "c1"); got != "And the lexer" {
+		t.Fatalf("a later tail moved the subject: %q", got)
+	}
+	up("Fix the parser", TitlePrompt, "Fix the parser", true, false)
+	up("Later", TitlePrompt, "Later", true, false)
 	if got, _ := storedTitle(t, s, "c1"); got != "Fix the parser" {
 		t.Fatalf("the first subject from the whole history: %q", got)
 	}
@@ -206,5 +211,20 @@ func TestMergeTakesTheLiveTitle(t *testing.T) {
 	conv(s, "live", "Fix the parser", TitlePrompt, "thread-1", "online", true)
 	if got, from := storedTitle(t, s, "old"); got != "Fix the parser" || from != TitlePrompt {
 		t.Fatalf("title taken back on the live one: %q from %q", got, from)
+	}
+}
+
+// In a merge the first prompt's subject, read from the start, goes before
+// one read from a tail, whichever conversation is older.
+func TestMergeKeepsTheFirstSubject(t *testing.T) {
+	s, _ := openTest(t)
+	recordOK(t, s, Reading{ConversationID: "old", Conversation: &ConversationUpdate{ProjectID: "p", Title: "Tail ask",
+		TitleFrom: TitlePrompt, Subject: "Tail ask", Agent: "codex", Route: "terminal", Generation: "g0",
+		Availability: "ended", Native: "thread-1"}})
+	recordOK(t, s, Reading{ConversationID: "live", Conversation: &ConversationUpdate{ProjectID: "p", Title: "First ask",
+		TitleFrom: TitlePrompt, Subject: "First ask", SubjectFirst: true, Agent: "codex", Route: "terminal", Generation: "g1",
+		Availability: "online", Native: "thread-1"}})
+	if got, _ := storedTitle(t, s, "old"); got != "First ask" {
+		t.Fatalf("title %q, want the first subject", got)
 	}
 }

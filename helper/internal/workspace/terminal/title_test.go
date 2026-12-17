@@ -325,3 +325,37 @@ func TestFirstSubjectOutlivesATail(t *testing.T) {
 		t.Fatalf("after the title was taken back on a tail: %q", got)
 	}
 }
+
+// With only the end of a long history read, its first prompt gives the
+// title and keeps it over a restart; the history read again from its
+// start in the same process gives the first prompt's.
+func TestTailSubjectUntilTheStartIsRead(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, dir, Options{})
+	r.session("s1", "omp", "/p", 10)
+	tail := batch("c1", 0, "", prompt("u9", "Only seen in the tail"))
+	tail.History = engine.HistoryPartial
+	r.term.Published(tail)
+	if got := titleOf(t, r, "c1"); got != "Only seen in the tail" {
+		t.Fatalf("from the tail: %q", got)
+	}
+	r.close()
+	r = newRig(t, dir, Options{})
+	defer r.close()
+	r.session("s1", "omp", "/p", 10)
+	later := batch("c1", 0, "", prompt("u10", "Another tail"))
+	later.History = engine.HistoryPartial
+	r.term.Published(later)
+	if got := titleOf(t, r, "c1"); got != "Only seen in the tail" {
+		t.Fatalf("after a restart on another tail: %q", got)
+	}
+	full := batch("c1", 0, "", prompt("u1", "The original subject"), prompt("u9", "Only seen in the tail"))
+	full.History, full.Restoring = engine.HistoryLoading, true
+	r.term.Published(full)
+	done := batch("c1", 0, "")
+	done.Mapped, done.History = false, engine.HistoryComplete
+	r.term.Published(done)
+	if got := titleOf(t, r, "c1"); got != "The original subject" {
+		t.Fatalf("after the start was read: %q", got)
+	}
+}

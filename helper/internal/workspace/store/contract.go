@@ -28,10 +28,13 @@ type ConversationUpdate struct {
 	// TitleDropped: the agent took back its own title, so a stored one of
 	// that kind gives way to Title. A name a person gave still stands.
 	TitleDropped bool
-	// Subject is what the conversation's first prompt is about, from a history
-	// read from its beginning, never from its end only. It is set once, and
-	// is the title of its kind (TitlePrompt) whenever that kind shows.
-	Subject string
+	// Subject is what the first prompt read of the conversation is about;
+	// SubjectFirst says it was read from the beginning of its history. The
+	// store sets a subject once, replaces one that is not the first only
+	// with the first, and that never. It is the title of its kind
+	// (TitlePrompt) whenever that kind shows.
+	Subject      string
+	SubjectFirst bool
 	// Native is the agent's own name for the conversation. It may come
 	// later than the conversation, which then takes it; if an older
 	// conversation already has it, the two are merged into the older one.

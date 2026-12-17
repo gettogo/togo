@@ -151,13 +151,18 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 		c.replays++
 		c.replaces, c.identity, c.pos = c.identity, c.native+"#"+strconv.Itoa(c.replays), 0
 	}
+	if p.Restoring && !c.restoring && c.tail {
+		// The history is read again from its start: what a tail gave up
+		// to is given up, so the first prompt is found.
+		c.tail, c.subject = false, ""
+	}
 	c.restoring = p.Restoring
 	c.reread = c.reread || p.Restoring
 	if p.History != "" && (p.History != c.history || p.HistoryReason != c.historyReason) {
 		c.history, c.historyReason, c.dirty = p.History, p.HistoryReason, true
 	}
 	// A history read from its end only: the first prompt seen is not the
-	// first, here or after more is read.
+	// first, here or after more is read, until it is read from its start.
 	c.tail = c.tail || c.history == engine.HistoryPartial
 	if p.Status != nil {
 		st := *p.Status
