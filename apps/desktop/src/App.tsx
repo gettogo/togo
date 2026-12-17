@@ -17,7 +17,8 @@ export function App({ store }: { store: Store }) {
   const all = projects.flatMap((p) => p.jobs);
   const [picked, setPicked] = useState<string | null>(params.get("open"));
   // Start on the first job that needs a person, once the copy names one, and stay there.
-  const first = useFirstJob(all.find((j) => j.needsYou)?.conversation.id ?? all[0]?.conversation.id ?? null);
+  // A copy still being read may not hold the first job yet.
+  const first = useFirstJob(s.sync === "starting" ? null : all.find((j) => j.needsYou)?.conversation.id ?? all[0]?.conversation.id ?? null);
   const openId = picked ? redirect(s, picked) : first ? redirect(s, first) : null;
 
   const machine = toMachine(s, "This machine");
