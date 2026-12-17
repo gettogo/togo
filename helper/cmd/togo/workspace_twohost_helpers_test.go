@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/awake"
 	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/daemon/daemontest"
 	"github.com/gettogo/togo/helper/internal/rpc"
+	"github.com/gettogo/togo/helper/internal/standin/answers"
 	"github.com/gettogo/togo/helper/internal/tmux/tmuxtest"
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
@@ -52,8 +54,6 @@ func twoPiHosts(t *testing.T, modeA, modeB string) (*piHost, *piHost) {
 	b := newPiHost(t, "b", tmp, modeB)
 	startPiHost(t, a)
 	startPiHost(t, b)
-	awaitWorkspace(t, a.home)
-	awaitWorkspace(t, b.home)
 	return a, b
 }
 
@@ -88,10 +88,22 @@ func newPiHost(t *testing.T, name, tmuxTmp, mode string) *piHost {
 	t.Cleanup(func() { os.RemoveAll(home) })
 	label := tmuxtest.New(t).Socket[1]
 	t.Cleanup(func() { daemontest.Stop(t, home) })
+	// Every TOGO_ variable of the caller is dropped below, so the test
+	// switches TestMain sets for every daemon are carried here by name: the
+	// daemon never holds this machine awake or reads its power state. The
+	// agents' config roots are cleared so hooks only ever land under the
+	// host's own HOME. No other switch is carried: the relay ones would
+	// only loosen what the daemon may reach.
 	own := map[string]string{
 		"TOGO_HOME":                   home,
 		wsrpc.EnvSwitch:               "1",
+		awakeTestEnv:                  "1",
 		"TOGO_TMUX_LABEL":             label,
+		"CLAUDE_CONFIG_DIR":           "",
+		"CODEX_HOME":                  "",
+		"GEMINI_CLI_HOME":             "",
+		"COPILOT_HOME":                "",
+		"VIBE_HOME":                   "",
 		"TMUX":                        "",
 		"TMUX_TMPDIR":                 tmuxTmp,
 		"HOME":                        root,
@@ -115,7 +127,9 @@ func newPiHost(t *testing.T, name, tmuxTmp, mode string) *piHost {
 }
 
 // startPiHost starts the host's daemon with the host's environment, as
-// daemon.Start does with the caller's, and waits until it answers.
+// daemon.Start does with the caller's, waits until it offers the workspace
+// and checks it runs with the test switches: it reports keeping awake as
+// unsupported on this Mac, which does support it.
 func startPiHost(t *testing.T, h *piHost) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(h.home, "log"), 0o700); err != nil {
@@ -138,6 +152,12 @@ func startPiHost(t *testing.T, h *piHost) {
 		t.Fatal(err)
 	}
 	c.Close()
+	awaitWorkspace(t, h.home)
+	var st awake.Status
+	dialWorkspace(t, h.home).must(awake.MethodStatus, struct{}{}, &st)
+	if st.PlatformSupported {
+		t.Fatalf("host %s's daemon may hold this machine awake: %+v", h.name, st)
+	}
 }
 
 // hostTmux runs tmux on the host's private server.
@@ -222,6 +242,17 @@ func lookReceipt(t *testing.T, w *wsClient, id string) (workspace.Receipt, *rpc.
 		t.Fatalf("receipt %s: %v %s", id, err, raw)
 	}
 	return r.Result, r.Error
+}
+
+// noReceipt wants the host to hold no receipt for any of ids: each read
+// fails as not found, not with some other error.
+func noReceipt(t *testing.T, w *wsClient, host string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		if r, e := lookReceipt(t, w, id); e == nil || e.Code != rpc.CodeNotFound {
+			t.Errorf("%s answers %s with %+v and %+v, want not found", host, id, r, e)
+		}
+	}
 }
 
 // receipts reads the stored receipts of commands.
@@ -317,6 +348,51 @@ func openRequest(t *testing.T, w *wsClient, h *piHost) (*workspace.Conversation,
 	}
 	t.Fatal("OpenCode offers an answer but no request is open")
 	return nil, nil, nil
+}
+
+// requestNow is the request id as the host's snapshot shows it, nil when
+// it shows none.
+func requestNow(w *wsClient, id string) *workspace.Request {
+	var page workspace.Page
+	w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot"}, &page)
+	for _, it := range page.Items {
+		if r, ok := it.(*workspace.Request); ok && r.ID == id {
+			return r
+		}
+	}
+	return nil
+}
+
+// answersTaken is every answer the host's stand-in OpenCode took, in all
+// its sessions.
+func answersTaken(t *testing.T, h *piHost) []answers.Answer {
+	t.Helper()
+	paths, _ := filepath.Glob(answers.Path(h.root, "*"))
+	var all []answers.Answer
+	for _, p := range paths {
+		session := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(p), "answers-"), ".jsonl")
+		got, err := answers.Read(h.root, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, got...)
+	}
+	return all
+}
+
+// awaitAnswers waits until the host's stand-in took n answers.
+func awaitAnswers(t *testing.T, h *piHost, n int) []answers.Answer {
+	t.Helper()
+	var got []answers.Answer
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if got = answersTaken(t, h); len(got) >= n {
+			break
+		}
+	}
+	if len(got) != n {
+		t.Fatalf("host %s's OpenCode took %d answers, want %d: %+v", h.name, len(got), n, got)
+	}
+	return got
 }
 
 // answerFiles is everything the host's stand-in OpenCode has been

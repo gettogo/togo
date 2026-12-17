@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -38,7 +39,9 @@ func TestTwoHostsSwapClientsAndNothingCrossesOver(t *testing.T) {
 	fromA, fromB := fa.follow(""), fb.follow("")
 	const text, queued = "the same text on both hosts", "queued on both hosts"
 	ids := []string{"d1", "s1", "h1", "s2", "st1"}
-	work := func(w *wsClient, conv *workspace.Conversation) (*workspace.Run, map[string]workspace.Receipt) {
+	// Both hosts take the same work at the same time: each holds a running
+	// turn with a prompt queued behind it before either is stopped.
+	begin := func(w *wsClient, conv *workspace.Conversation) *workspace.Run {
 		draft(t, w, "d1", conv, "1", text)
 		if r := sendPi(w, "s1", conv, "now", text); r.State != "accepted" {
 			t.Fatalf("send: %+v", r)
@@ -48,16 +51,32 @@ func TestTwoHostsSwapClientsAndNothingCrossesOver(t *testing.T) {
 		if r := sendPi(w, "s2", conv, "queue", queued); r.State != "accepted" {
 			t.Fatalf("queue: %+v", r)
 		}
+		return run
+	}
+	halt := func(w *wsClient, conv *workspace.Conversation, run *workspace.Run) {
 		stop := workspace.Command{Op: "stop", CommandID: "st1", ConversationID: conv.ID, Generation: conv.Generation, RunID: run.ID, RunRev: run.Rev}
 		if r := commandPi(w, stop); r.State != "accepted" {
 			t.Fatalf("stop: %+v", r)
 		}
+	}
+	settle := func(w *wsClient) map[string]workspace.Receipt {
 		waitPiReceipt(w, "st1", "applied")
 		waitPiReceipt(w, "s2", "applied")
-		return run, receipts(t, w, ids...)
+		return receipts(t, w, ids...)
 	}
-	runA, gotA := work(ca, convA)
-	runB, gotB := work(cb, convB)
+	runA := begin(ca, convA)
+	runB := begin(cb, convB)
+	for _, h := range []*piHost{a, b} {
+		if n := keys(t, h, "paste", queued); n != 0 {
+			t.Fatalf("host %s pasted the queued prompt %d times behind its running turn", h.name, n)
+		}
+	}
+	if _, run := piChat(ca, true); run.ID != runA.ID {
+		t.Fatalf("a's turn %s is no longer running while b's runs", runA.ID)
+	}
+	halt(ca, convA, runA)
+	halt(cb, convB, runB)
+	gotA, gotB := settle(ca), settle(cb)
 	for _, id := range ids {
 		if gotA[id].ConversationID != convA.ID || gotB[id].ConversationID != convB.ID {
 			t.Errorf("%s names %s on a and %s on b", id, gotA[id].ConversationID, gotB[id].ConversationID)
@@ -147,11 +166,7 @@ func TestRevokedHostLeavesItsQueuedPromptBehind(t *testing.T) {
 		t.Fatal("the revoked host still answers")
 	}
 	c := dialWorkspace(t, b.home)
-	for _, id := range []string{"h1", "s2"} {
-		if r, e := lookReceipt(t, c, id); e == nil {
-			t.Errorf("b holds a receipt for a's %s: %+v", id, r)
-		}
-	}
+	noReceipt(t, c, "b", "h1", "s2")
 	if r := sendPi(c, "s2", convB, "queue", queued); r.State != "accepted" {
 		t.Fatalf("s2 sent again on b: %+v", r)
 	}
@@ -208,10 +223,10 @@ func TestKillingOneHostMidSendNeverDelaysTheOther(t *testing.T) {
 	if n := keys(t, b, "stop", ""); n != 1 {
 		t.Errorf("b's agent got %d Stops, want 1", n)
 	}
+	noReceipt(t, cb, "b", "k1", "k2")
+	keysB := keyLog(t, b)
 
-	back := time.Now()
 	startPiHost(t, a)
-	awaitWorkspace(t, a.home)
 	ca = dialWorkspace(t, a.home)
 	ca.must(wire.MethodSessionRestore, wire.SessionRestoreParams{ID: sessA, Resume: true}, &struct{}{})
 	now, _ := piChat(ca, false)
@@ -222,6 +237,9 @@ func TestKillingOneHostMidSendNeverDelaysTheOther(t *testing.T) {
 		t.Fatalf("a came back as %s/%s, want %s with a new generation", now.ID, now.Generation, convA.ID)
 	}
 	k1 := settledReceipt(t, ca, "k1")
+	// a has recovered: the watch for a replay starts only now, so a slow
+	// restore cannot use it up.
+	back := time.Now()
 	if k1.State != "uncertain" || k1.Reason == "" || k1.ConversationID != convA.ID {
 		t.Errorf("k1 after a came back: %+v, want uncertain with a reason", k1)
 	}
@@ -242,6 +260,11 @@ func TestKillingOneHostMidSendNeverDelaysTheOther(t *testing.T) {
 	if n := keys(t, a, "paste", "with the old generation"); n != 0 {
 		t.Errorf("the old generation's prompt was pasted %d times", n)
 	}
+	// b, all along, has none of a's commands and its agent got nothing more.
+	noReceipt(t, cb, "b", "k1", "k2")
+	if got := keyLog(t, b); got != keysB {
+		t.Errorf("b's agent got keys while a went down and came back:\n%s", got[len(keysB):])
+	}
 }
 
 // settledReceipt waits until the command's receipt leaves accepted.
@@ -258,9 +281,11 @@ func settledReceipt(t *testing.T, w *wsClient, id string) workspace.Receipt {
 }
 
 // A wrong client sends to b with a's real ids: its conversation, active
-// run, open request and commands. Every command is refused with its exact
-// reason, no receipt on either host changes and no key of any kind reaches
-// either agent. A command id b already uses is refused as reused.
+// run, open request and commands. Both hosts have the same question open.
+// Every command is refused with its exact reason, no receipt on either
+// host changes, no key of any kind reaches either agent and neither
+// question is answered. A command id b already uses is refused as reused.
+// Then each host's own answer lands once, on that host alone.
 func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 	a, b := twoPiHosts(t, "", "")
 	ca, convA, _ := hostChat(t, a)
@@ -268,9 +293,13 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 	runA := holdTurn(t, ca, convA, "h1")
 	runB := holdTurn(t, cb, convB, "h1")
 	oc, ocRun, req := openRequest(t, ca, a)
-	recA, recB := receipts(t, ca, "h1", "ask1"), receipts(t, cb, "h1")
-	keysA, keysB, answersA := keyLog(t, a), keyLog(t, b), answerFiles(t, a)
-	if keysA == "" || keysB == "" || answersA == "" {
+	ocB, ocRunB, reqB := openRequest(t, cb, b)
+	if req.ID == reqB.ID || ocRun.ID == ocRunB.ID || oc.ID == ocB.ID {
+		t.Fatalf("both hosts name their questions alike: %+v %+v", req, reqB)
+	}
+	recA, recB := receipts(t, ca, "h1", "ask1"), receipts(t, cb, "h1", "ask1")
+	keysA, keysB, answersA, answersB := keyLog(t, a), keyLog(t, b), answerFiles(t, a), answerFiles(t, b)
+	if keysA == "" || keysB == "" || answersA == "" || answersB == "" {
 		t.Fatal("a log to compare is empty")
 	}
 
@@ -291,6 +320,9 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 		{"generation_changed", workspace.Command{CommandID: "w7", Op: "send", ConversationID: convB.ID, Generation: convA.Generation, Mode: "now", Content: content}},
 		{"not_found", workspace.Command{CommandID: "w8", Op: "stop", ConversationID: convB.ID, Generation: convB.Generation, RunID: runA.ID, RunRev: runA.Rev}},
 		{"not_found", workspace.Command{CommandID: "w9", Op: "answer", ConversationID: convB.ID, Generation: convB.Generation, RunID: ocRun.ID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
+		// b's own asking conversation, generation and run, which have a
+		// question open, with a's request and choice.
+		{"not_found", workspace.Command{CommandID: "w10", Op: "answer", ConversationID: ocB.ID, Generation: ocB.Generation, RunID: ocRunB.ID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}},
 	} {
 		if r := commandPi(wrong, c.cmd); r.State != "refused" || r.Reason != c.want {
 			t.Errorf("%s %s: %+v, want refused with %s", c.cmd.CommandID, c.cmd.Op, r, c.want)
@@ -308,7 +340,7 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 	if got := receipts(t, ca, "h1", "ask1"); !sameReceipts(got, recA) {
 		t.Errorf("a's receipts moved: %+v, want %+v", got, recA)
 	}
-	if got := receipts(t, cb, "h1"); !sameReceipts(got, recB) {
+	if got := receipts(t, cb, "h1", "ask1"); !sameReceipts(got, recB) {
 		t.Errorf("b's receipts moved: %+v, want %+v", got, recB)
 	}
 	if got := keyLog(t, a); got != keysA {
@@ -320,7 +352,13 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 	if got := answerFiles(t, a); got != answersA {
 		t.Error("a's OpenCode was answered")
 	}
-	// The run and the request the wrong commands named are still open, and
+	if got := answerFiles(t, b); got != answersB {
+		t.Error("b's OpenCode was answered")
+	}
+	if got := requestNow(cb, reqB.ID); !reflect.DeepEqual(got, reqB) {
+		t.Errorf("b's question moved: %+v, want %+v", got, reqB)
+	}
+	// The run and the requests the wrong commands named are still open, and
 	// the counters do see a real Stop and a real answer.
 	if _, run := piChat(cb, true); run.ID != runB.ID {
 		t.Errorf("b's run %s is gone", runB.ID)
@@ -333,12 +371,34 @@ func TestWrongClientIsRefusedOnTheOtherHost(t *testing.T) {
 	if n := keys(t, b, "stop", ""); n != 1 {
 		t.Errorf("b's own Stop reached its agent %d times, want 1", n)
 	}
-	answer := workspace.Command{Op: "answer", CommandID: "an1", ConversationID: oc.ID, Generation: oc.Generation, RunID: ocRun.ID, RequestID: req.ID, RequestRev: req.Rev, ChoiceID: req.Choices[0].ID}
-	if r := commandPi(ca, answer); r.State != "accepted" && r.State != "applied" {
-		t.Fatalf("a's own answer: %+v", r)
+	answer := func(w *wsClient, conv *workspace.Conversation, run *workspace.Run, r *workspace.Request) {
+		cmd := workspace.Command{Op: "answer", CommandID: "an1", ConversationID: conv.ID, Generation: conv.Generation, RunID: run.ID, RequestID: r.ID, RequestRev: r.Rev, ChoiceID: r.Choices[0].ID}
+		if got := commandPi(w, cmd); got.State != "accepted" && got.State != "applied" {
+			t.Fatalf("own answer: %+v", got)
+		}
+		waitPiReceipt(w, "an1", "applied")
 	}
-	waitPiReceipt(ca, "an1", "applied")
-	if got := answerFiles(t, a); got == answersA {
-		t.Error("a's own answer left no trace in its OpenCode")
+	answer(cb, ocB, ocRunB, reqB)
+	if got := awaitAnswers(t, b, 1); got[0].Answer != reqB.Choices[0].Label {
+		t.Errorf("b's OpenCode took %+v, want %q", got[0], reqB.Choices[0].Label)
+	}
+	if got := answerFiles(t, a); got != answersA {
+		t.Error("b's own answer reached a's OpenCode")
+	}
+	answer(ca, oc, ocRun, req)
+	awaitAnswers(t, a, 1)
+	// Late enough for a second delivery of either answer, or for the
+	// wrongly addressed queued prompt to drain behind b's ended turn.
+	time.Sleep(2 * time.Second)
+	if n := len(answersTaken(t, b)); n != 1 {
+		t.Errorf("b's OpenCode took %d answers, want 1", n)
+	}
+	if n := len(answersTaken(t, a)); n != 1 {
+		t.Errorf("a's OpenCode took %d answers, want 1", n)
+	}
+	for _, h := range []*piHost{a, b} {
+		if p, e := keys(t, h, "paste", text), keys(t, h, "enter", text); p != 0 || e != 0 {
+			t.Errorf("host %s's Pi got the wrong client's prompt in %d pastes and %d Enters", h.name, p, e)
+		}
 	}
 }
