@@ -122,6 +122,9 @@ func largestPageWrap() int {
 // each other string it carries at most twice (a draft's conversation is its
 // ID and its conversationId), all escaped as encoding/json writes them.
 func tooLarge(c workspace.Command) bool {
+	// Form values are bounded by their incoming frame and per-value
+	// limits. Only IDs can be copied into a receipt.
+	c.Answers = nil
 	all, err := json.Marshal(c)
 	if err != nil {
 		return true
