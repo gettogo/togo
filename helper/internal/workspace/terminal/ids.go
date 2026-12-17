@@ -285,6 +285,9 @@ func (t *Terminal) hold(ctx context.Context, host string, s *sessionState, h hel
 // merge the two if the chat turns out to be it.
 func (t *Terminal) place(ctx context.Context, host string, s *sessionState, gen uint64) *conv {
 	s.namedFirst = true
+	if cur := t.convs[s.current]; cur != nil {
+		cur.fromRecord = false // the chat is not the provisional one
+	}
 	c := t.moveTo(ctx, host, s, "", false, gen)
 	t.release(s, c)
 	return c
@@ -321,8 +324,13 @@ type heldBatch struct {
 	lost int
 }
 
-// release applies what was held for the chat now placed in c.
+// release applies what was held for the chat now placed in c. One shown
+// from the record is provisional: it may carry the question, but what the
+// chat wrote waits until a batch names the chat.
 func (t *Terminal) release(s *sessionState, c *conv) {
+	if c.fromRecord {
+		return
+	}
 	for _, h := range s.held {
 		c.lose(h.lost)
 		c.apply(h.p, t, t.opt.MaxPending, t.opt.Logf)
