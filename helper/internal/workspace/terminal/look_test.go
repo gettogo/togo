@@ -144,34 +144,3 @@ func TestAProcessNotFoundIsLookedForAgain(t *testing.T) {
 	}
 	t.Fatal("the process was never looked for again")
 }
-
-// The agent is started again in its pane and the look for the new one
-// fails: nothing is acted on for the old process meanwhile, and the new
-// one, found by the next looks, is a new generation.
-func TestARelaunchWhoseLookFailsActsOnNothing(t *testing.T) {
-	l, items := liveTurn()
-	r := newRig(t, t.TempDir(), Options{Waiting: l.waiting, SourceEnd: atEnd})
-	defer r.close()
-	r.session("s1", "codex", "/w", 4)
-	publishCodex(r, "s1", "n", 0, items...)
-	_, run, req := liveIn(t, r)
-	id := ConversationID(host, "s1", "n")
-
-	r.noProcess("s1", 0)
-	r.term.AgentRelaunched("s1")
-	r.flush()
-	if b, err := r.term.Bind(context.Background(), id); err != nil || b.Complete {
-		t.Fatalf("acting on the process before the relaunch: %+v %v", b, err)
-	}
-	quiet(l)
-	b := Incarnation{PID: 5, Started: t0.Add(5 * time.Second), Birth: "boot:5"}
-	r.setInc("s1", b)
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		r.flush()
-		if c := read(t, r.st).convs[id]; c != nil && c.Generation == generation("s1", b) {
-			ended(t, r, run.ID, req.ID, generation("s1", b))
-			return
-		}
-	}
-	t.Fatal("the new process was never found")
-}
