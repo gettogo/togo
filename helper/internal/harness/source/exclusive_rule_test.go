@@ -155,11 +155,12 @@ func TestExclusiveRivalsFileWaitsForEvidence(t *testing.T) {
 }
 
 // A session alone in its folder reads the first file written there, and a
-// file written before it looked only once it is written again.
+// file older than the session only once it is written again.
 func TestExclusiveLoneSessionReadsWhatItWrites(t *testing.T) {
 	env, h := lone(t)
 	old := filepath.Join(h, "old.jsonl")
 	writeLine(t, old, `{"f":"old1"}`)
+	env.Vars["created"] = time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := watch(ctx, folderSpec(h), env)
