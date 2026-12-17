@@ -23,7 +23,8 @@
 .banner code { font-size: .92em; overflow-wrap: anywhere; }
 
 /* ---------- the conversation ---------- */
-.talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px clamp(18px, 2.4vw, 36px) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain; }
+.talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px clamp(18px, 2.4vw, 36px) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); }
 .talk-in > * { max-width: 640px; margin-left: auto; margin-right: auto; }
 .hist { display: block; margin-bottom: 18px; font-size: var(--t-step); color: var(--ink-3); }
 button.hist { color: var(--ink-2); padding: 4px 0; }

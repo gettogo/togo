@@ -103,7 +103,7 @@ export function machineText(m: Machine, now = Date.now()): string {
 }
 
 interface QuestionWords {
-  /** The short state, the same on the index, the line, the facing page and the dock. */
+  /** The short state, the same in the list, on the line and on the question. */
   readonly status: string;
   /** What the reader can do about it, while the request is still pending. */
   readonly how: string | null;

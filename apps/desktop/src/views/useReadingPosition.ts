@@ -127,7 +127,7 @@ export function useReadingPosition(
     s.addEventListener("scroll", onScroll, { passive: true });
     // A resize rewraps every paragraph; put the same line back at the same height.
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => place());
-    // Border boxes: room made for the dock changes padding, not content.
+    // Border boxes: room made for the composer changes padding, not content.
     ro?.observe(s, { box: "border-box" });
     ro?.observe(c, { box: "border-box" });
     return () => {

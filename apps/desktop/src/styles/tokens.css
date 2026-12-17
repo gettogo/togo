@@ -46,6 +46,7 @@
 /* More contrast: the quiet inks step up and the hairlines darken. */
 @media (prefers-contrast: more) {
   :root { --ink-3: var(--ink-2); --hair: color-mix(in srgb, var(--ink) 34%, transparent); --fill: color-mix(in srgb, var(--ink) 14%, transparent); }
+  .row.quiet .pmark { opacity: 1; }
 }
 
 * { box-sizing: border-box; }

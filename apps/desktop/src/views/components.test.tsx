@@ -162,23 +162,23 @@ describe("draft conflict", () => {
     let copied = () => {};
     const writeText = vi.fn(() => new Promise<void>((done) => { copied = done; }));
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    const dock = (text: string, conversationId = "c1") => (
+    const composer = (text: string, conversationId = "c1") => (
       <Composer agent="Pi" asking={false} onChange={() => {}} onResolve={() => {}} onShowSaved={onShowSaved}
         draft={{ conversationId, text, rev: "d4", status: "unsaved", third: true }} conflict={null} />
     );
-    const { rerender } = render(dock("Third."));
+    const { rerender } = render(composer("Third."));
     // The copy ends after one more letter was typed: it is not this text.
     fireEvent.click(screen.getByText("Copy this one"));
-    rerender(dock("Third.x"));
+    rerender(composer("Third.x"));
     await act(async () => { copied(); });
     fireEvent.click(screen.getByText("Show the saved versions"));
     expect(onShowSaved).not.toHaveBeenCalled();
     // A confirming press counts for the text it was given for.
-    rerender(dock("Third.xy"));
+    rerender(composer("Third.xy"));
     fireEvent.click(screen.getByText("Show the saved versions"));
     expect(onShowSaved).not.toHaveBeenCalled();
     // And for its conversation.
-    rerender(dock("Third.xy", "c2"));
+    rerender(composer("Third.xy", "c2"));
     fireEvent.click(screen.getByText("Show the saved versions"));
     expect(onShowSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Press again to drop this one"));

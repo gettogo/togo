@@ -132,12 +132,6 @@ export interface Question {
   readonly expiresAt?: string;
 }
 
-/** What the facing page shows. */
-export type Selection =
-  | { readonly kind: "question"; readonly id: string }
-  | { readonly kind: "work"; readonly id: string }
-  | { readonly kind: "run"; readonly id: string };
-
 export interface Draft {
   readonly conversationId: string;
   readonly text: string;
