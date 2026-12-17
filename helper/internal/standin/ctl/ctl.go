@@ -68,20 +68,75 @@ func seedPath(home, session, ext string) string {
 	return filepath.Join(dir(home), "seed-"+session+"."+ext)
 }
 
+// Turn is one earlier turn in the caller's own words: a prompt, at most
+// one tool step, a reply and how it ended.
+type Turn struct {
+	Prompt string `json:"prompt"`
+	Reply  string `json:"reply"`
+	Tool   *Tool  `json:"tool,omitempty"`
+	// End is how the turn ended: "" or "finished", "failed" (the agent
+	// reported an error) or "stopped" (the user interrupted it). The
+	// reply is on record in each case.
+	End string `json:"end,omitempty"`
+}
+
+// Tool is the tool step of a Turn. Kind is "read", "shell" or "edit".
+type Tool struct {
+	Kind    string `json:"kind"`
+	Path    string `json:"path,omitempty"`
+	Command string `json:"command,omitempty"`
+	Old     string `json:"old,omitempty"`
+	New     string `json:"new,omitempty"`
+	Output  string `json:"output,omitempty"`
+}
+
+// Seed is what a seed request asks for: Turns turns of the stand-in's own
+// stock, or the turns of Story when there are any.
+type Seed struct {
+	Turns int    `json:"turns"`
+	Story []Turn `json:"story,omitempty"`
+}
+
+func (s Seed) valid() bool {
+	if s.Turns < 1 || s.Turns > MaxSeedTurns || len(s.Story) != 0 && len(s.Story) != s.Turns {
+		return false
+	}
+	for _, t := range s.Story {
+		if t.Prompt == "" || t.Reply == "" ||
+			t.Tool != nil && t.Tool.Kind != "read" && t.Tool.Kind != "shell" && t.Tool.Kind != "edit" ||
+			t.End != "" && t.End != "finished" && t.End != "failed" && t.End != "stopped" {
+			return false
+		}
+	}
+	return true
+}
+
 // RequestSeed asks the stand-in of a session to write n finished earlier
 // turns into its conversation, and waits until it has, or ctx ends.
 func RequestSeed(ctx context.Context, home, session string, n int) error {
+	return request(ctx, home, session, Seed{Turns: n})
+}
+
+// RequestSeedTurns is RequestSeed with the turns to write.
+func RequestSeedTurns(ctx context.Context, home, session string, story []Turn) error {
+	return request(ctx, home, session, Seed{Turns: len(story), Story: story})
+}
+
+func request(ctx context.Context, home, session string, seed Seed) error {
 	if !sessionName.MatchString(session) {
 		return errors.New("ctl: not a session id")
 	}
-	if n < 1 || n > MaxSeedTurns {
-		return fmt.Errorf("ctl: turns is 1 to %d", MaxSeedTurns)
+	if !seed.valid() {
+		return fmt.Errorf("ctl: a seed is 1 to %d turns, each with a prompt and a reply", MaxSeedTurns)
 	}
 	if err := os.MkdirAll(dir(home), 0o700); err != nil {
 		return err
 	}
 	os.Remove(seedPath(home, session, "done"))
-	body, _ := json.Marshal(map[string]int{"turns": n})
+	body, err := json.Marshal(seed)
+	if err != nil {
+		return err
+	}
 	tmp := seedPath(home, session, "tmp")
 	if err := os.WriteFile(tmp, body, 0o600); err != nil {
 		return err
@@ -111,23 +166,20 @@ func RequestSeed(ctx context.Context, home, session string, n int) error {
 }
 
 // TakeSeed takes a pending seed request of a session, once.
-func TakeSeed(home, session string) (turns int, ok bool) {
+func TakeSeed(home, session string) (seed Seed, ok bool) {
 	if !sessionName.MatchString(session) {
-		return 0, false
+		return Seed{}, false
 	}
 	path := seedPath(home, session, "req")
 	b, err := os.ReadFile(path)
 	if err != nil || os.Remove(path) != nil {
-		return 0, false
+		return Seed{}, false
 	}
-	var req struct {
-		Turns int `json:"turns"`
-	}
-	if json.Unmarshal(b, &req) != nil || req.Turns < 1 || req.Turns > MaxSeedTurns {
+	if json.Unmarshal(b, &seed) != nil || !seed.valid() {
 		FinishSeed(home, session, errors.New("not a seed request"))
-		return 0, false
+		return Seed{}, false
 	}
-	return req.Turns, true
+	return seed, true
 }
 
 // FinishSeed tells the requester the turns are written, or why not.

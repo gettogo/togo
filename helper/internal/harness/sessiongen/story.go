@@ -1,6 +1,7 @@
 package sessiongen
 
 import (
+	"errors"
 	"path/filepath"
 	"time"
 )
@@ -32,11 +33,30 @@ type Story struct {
 	Reply     string
 }
 
-// SeedTurn is one finished earlier turn: a prompt, at most one tool step
-// and a short reply.
+// SeedTurn is one earlier turn: a prompt, at most one tool step and a
+// short reply, and how the turn ended.
 type SeedTurn struct {
 	Prompt, Reply string
 	Tool          *StoryTool
+	// End is how the turn ended: "" or EndFinished, EndFailed or
+	// EndStopped. The reply is on record in each case.
+	End string
+}
+
+// How a seeded turn ends.
+const (
+	EndFinished = "finished"
+	EndFailed   = "failed"
+	EndStopped  = "stopped"
+)
+
+// checkEnd refuses an end no profile knows how to write.
+func checkEnd(end string) error {
+	switch end {
+	case "", EndFinished, EndFailed, EndStopped:
+		return nil
+	}
+	return errors.New("sessiongen: no seeded turn ends " + end)
 }
 
 // Pace sets the tempo of a played story. The records of each part are on

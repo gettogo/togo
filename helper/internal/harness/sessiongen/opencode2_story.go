@@ -174,6 +174,11 @@ func (p *OpenCode2) Seed(l *Layout, turns []SeedTurn, gap time.Duration) error {
 	if p.ask != nil {
 		return errors.New("sessiongen: a turn waits on a question")
 	}
+	for _, t := range turns {
+		if err := checkEnd(t.End); err != nil {
+			return err
+		}
+	}
 	for i, t := range turns {
 		if i > 0 {
 			l.Skip(gap)
@@ -204,9 +209,23 @@ func (p *OpenCode2) Seed(l *Layout, turns []SeedTurn, gap time.Duration) error {
 			return err
 		}
 		g.L.Truth.Last = msg + "-t0"
-		if err := p.emit(g, g.Tick(), "session.execution.succeeded", false, map[string]any{"sessionID": p.main}); err != nil {
+		if err := p.seedEnd(g, msg, t.End); err != nil {
 			return err
 		}
 	}
 	return g.flush()
+}
+
+// seedEnd closes a seeded turn as OpenCode does: succeeded, failed with
+// the provider's error, or interrupted by the user (the step fails as
+// aborted, then the execution is interrupted).
+func (p *OpenCode2) seedEnd(g *Gen, msg, end string) error {
+	switch end {
+	case EndFailed:
+		return p.emit(g, g.Tick(), "session.execution.failed", false, map[string]any{"sessionID": p.main,
+			"error": map[string]any{"type": "provider.quota", "message": "Quota exceeded", "status": 429}})
+	case EndStopped:
+		return p.Interrupted(g, msg)
+	}
+	return p.emit(g, g.Tick(), "session.execution.succeeded", false, map[string]any{"sessionID": p.main})
 }

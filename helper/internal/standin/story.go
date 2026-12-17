@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
+	"github.com/gettogo/togo/helper/internal/standin/ctl"
 )
 
 // storyContent is the long turn STORY plays: reasoning, three tool steps and
@@ -193,6 +194,21 @@ func seedContent(n int) []sessiongen.SeedTurn {
 	for i := range out {
 		t := seedTemplates[i%len(seedTemplates)](seedModules[(3*i+i/len(seedTemplates))%len(seedModules)])
 		out[i] = sessiongen.SeedTurn{Prompt: t.prompt, Reply: t.reply, Tool: t.tool}
+	}
+	return out
+}
+
+// seedTurns are the turns a request asks for: its own story, or the stock.
+func seedTurns(s ctl.Seed) []sessiongen.SeedTurn {
+	if len(s.Story) == 0 {
+		return seedContent(s.Turns)
+	}
+	out := make([]sessiongen.SeedTurn, len(s.Story))
+	for i, t := range s.Story {
+		out[i] = sessiongen.SeedTurn{Prompt: t.Prompt, Reply: t.Reply, End: t.End}
+		if c := t.Tool; c != nil {
+			out[i].Tool = &sessiongen.StoryTool{Kind: c.Kind, Path: c.Path, Command: c.Command, Old: c.Old, New: c.New, Output: c.Output}
+		}
 	}
 	return out
 }

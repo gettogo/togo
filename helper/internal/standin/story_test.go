@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/standin/ctl"
 )
 
 func lineCount(s string) int { return len(strings.Split(strings.TrimRight(s, "\n"), "\n")) }
@@ -130,5 +132,17 @@ func TestSeedTurnsAreFinishedShortAndInOrder(t *testing.T) {
 	}
 	if first := seedContent(3); first[2].Prompt != turns[2].Prompt {
 		t.Error("a shorter seed is not the start of a longer one")
+	}
+}
+
+// The turns a request brings are the ones written; a bare number still
+// gets the stock turns.
+func TestSeedTurnsPreferTheStory(t *testing.T) {
+	got := seedTurns(ctl.Seed{Turns: 1, Story: []ctl.Turn{{Prompt: "p", Reply: "r", Tool: &ctl.Tool{Kind: "read", Path: "a.go", Output: "x"}}}})
+	if len(got) != 1 || got[0].Prompt != "p" || got[0].Reply != "r" || got[0].Tool == nil || got[0].Tool.Path != "a.go" || got[0].Tool.Output != "x" {
+		t.Errorf("turns %+v", got)
+	}
+	if got := seedTurns(ctl.Seed{Turns: 3}); len(got) != 3 || got[0].Prompt != SeedPrompts(1)[0] {
+		t.Errorf("stock turns %+v", got)
 	}
 }

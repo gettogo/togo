@@ -90,6 +90,11 @@ func (o *OMP) PlayStory(l *Layout, st Story, pace Pace) error {
 // gap apart on the generator's clock.
 func (o *OMP) Seed(l *Layout, turns []SeedTurn, gap time.Duration) error {
 	g := l.g
+	for _, t := range turns {
+		if err := checkEnd(t.End); err != nil {
+			return err
+		}
+	}
 	for i, t := range turns {
 		if i > 0 {
 			l.Skip(gap)
@@ -107,10 +112,27 @@ func (o *OMP) Seed(l *Layout, turns []SeedTurn, gap time.Duration) error {
 				return err
 			}
 		}
-		if err := o.entry(g, o.assistant(g, textBlock(t.Reply), "stop")); err != nil {
+		if err := o.entry(g, o.seedEnd(g, t)); err != nil {
 			return err
 		}
 		g.L.Truth.Last = o.parent
 	}
 	return g.flush()
+}
+
+// seedEnd is the record that ends a seeded turn: the reply with the stop
+// reason omp writes for the way the turn ended - "error" with the
+// failed request's status and message, as omp records a model request
+// that failed, or "aborted" when the user stopped it.
+func (o *OMP) seedEnd(g *Gen, t SeedTurn) map[string]any {
+	switch t.End {
+	case EndFailed:
+		a := o.assistant(g, textBlock(t.Reply), "error")
+		a["message"].(map[string]any)["errorStatus"] = 500
+		a["message"].(map[string]any)["errorMessage"] = "500 Internal server error"
+		return a
+	case EndStopped:
+		return o.assistant(g, textBlock(t.Reply), "aborted")
+	}
+	return o.assistant(g, textBlock(t.Reply), "stop")
 }
