@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 )
 
 // runs reads the session's count of starts as the list, Resolve and the
@@ -85,5 +86,36 @@ func TestRestoreOfASessionFromAnEarlierHelper(t *testing.T) {
 	}
 	if l, r := runs(t, s, created.ID); got.Run != 1 || l != 1 || r != 1 {
 		t.Fatalf("restored: run %d, listed %d, recorded %d; want 1", got.Run, l, r)
+	}
+}
+
+// Start 2 fails while tmux is asked to create it, its outcome unknown.
+// Its number stays used: after a helper restart the next restore gets 3,
+// which lives, and the failed 2 is dead.
+func TestAFailedStartKeepsItsNumber(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	s := newService(t)
+	s.Starts = starts.New()
+	created := mustCreate(t, s, session.CreateOpts{})
+	killServer(t, s)
+	ctx, cancel := context.WithCancel(context.Background())
+	s.PrepareLaunch = func(_ context.Context, _, _ string, l session.Launch) (session.Launch, error) {
+		cancel() // the tmux call that follows cannot finish
+		return l, nil
+	}
+	if _, err := s.Restore(ctx, created.ID, false); err == nil {
+		t.Fatal("the restore went through")
+	}
+	if v := s.Starts.Observe(created.ID, 2); v != starts.Dead {
+		t.Fatalf("the failed start 2 is %v, want dead", v)
+	}
+	again := &session.Service{Tmux: s.Tmux, Recent: s.Recent, LockFile: s.LockFile, Shell: s.Shell,
+		Manifest: &session.Manifest{Path: s.Manifest.Path}, Now: s.Now, Starts: starts.New()}
+	got, err := again.Restore(context.Background(), created.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, live := again.Starts.Current(created.ID); got.Run != 3 || n != 3 || !live {
+		t.Fatalf("the retry: run %d, registry %d live %v; want 3, live", got.Run, n, live)
 	}
 }

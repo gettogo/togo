@@ -110,6 +110,9 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 		}
 		id = s.newID()
 		options[optionBib] = bib
+		if err := s.begin(id, 1); err != nil {
+			return err
+		}
 		run := s.prepareRun(ctx, id, a.ID, dir, launch)
 		run, piFile := s.newPiFile(a.ID, dir, run)
 		err = s.Tmux.NewSession(ctx, tmux.NewSessionOpts{
@@ -121,6 +124,7 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 			Options: options,
 			Env:     withEnv(s.sessionEnv(id, bib, a.ID), run.Env),
 		})
+		s.begun(id, 1, err)
 		if err == nil {
 			if piFile != "" {
 				s.pi.files.Store(id, piFile)

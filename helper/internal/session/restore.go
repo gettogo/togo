@@ -120,9 +120,14 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 				return err
 			}
 		}
-		// The count of starts goes up before tmux starts, so a restore that
-		// fails leaves a gap and no two starts of the id share one.
+		// The count of starts goes up in the record before anything of the
+		// start is prepared, so a restore that fails, or whose tmux call
+		// timed out, leaves its number used, also across a helper restart.
+		// The start before it ends here, before its successor exists.
 		if starts, err = s.raiseRun(e); err != nil {
+			return err
+		}
+		if err := s.begin(id, starts); err != nil {
 			return err
 		}
 		options := map[string]string{optionAgent: e.Agent, optionName: e.Name, optionBib: bib,
@@ -142,6 +147,7 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 			Options: options,
 			Env:     withEnv(s.sessionEnv(id, bib, e.Agent), run.Env),
 		})
+		s.begun(id, starts, err)
 		if err != nil {
 			return err
 		}
@@ -168,6 +174,9 @@ func (s *Service) Dismiss(ctx context.Context, id string) error {
 	return withLock(ctx, s.LockFile, func() error {
 		if _, err := s.restorableEntry(ctx, id); err != nil {
 			return err
+		}
+		if s.Starts != nil {
+			s.Starts.Forget(id)
 		}
 		return s.Manifest.Remove(id)
 	})

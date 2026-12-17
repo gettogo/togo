@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/state"
 	"github.com/gettogo/togo/helper/internal/tmux"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -133,6 +134,9 @@ type Service struct {
 	// PrepareLaunch adds optional per-run integration arguments/environment.
 	// Its result is never saved as the user's original session command.
 	PrepareLaunch func(ctx context.Context, id, agent string, launch Launch) (Launch, error)
+	// Starts, when set, learns each start of a session id as it is
+	// prepared (starts.Registry).
+	Starts *starts.Registry
 	// NewID and Now are test seams; nil means a random id and time.Now.
 	NewID func() string
 	Now   func() time.Time
