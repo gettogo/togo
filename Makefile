@@ -17,6 +17,7 @@ lint:
 	@files="$$(gofmt -l helper)"; \
 	if [ -n "$$files" ]; then echo "gofmt -l reports:"; echo "$$files"; exit 1; fi
 	cd helper && go vet ./...
+	cd helper && go run ./cmd/filecheck
 
 # The end-to-end suite (the engine driven through recorded and generated
 # agent sessions) runs in e2e-test, its own CI job.
