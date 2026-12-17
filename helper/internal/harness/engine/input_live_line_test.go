@@ -1,6 +1,11 @@
 package engine
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+)
 
 // The engine's sends press Enter only on the last prompt row: the typed
 // text on a row with another prompt row under it stands in an echo, and
@@ -35,6 +40,50 @@ func TestEnterOnlyOnLastPromptRow(t *testing.T) {
 				p.holding = "╰─ /login anthropic\n╰─ other"
 				check := e.typedCheck(t.Context(), s, "review")
 				err = e.typeOverSuggestion(t.Context(), s, "review", check)
+			}
+			if p.enters > 0 {
+				t.Errorf("Enter pressed: %v, err=%v", p.keys, err)
+			}
+		})
+	}
+}
+
+// Text that is not a command has no list under its line: whatever the
+// agent drew there after typing (a draft's further row, a modal) holds
+// Enter back. Nor is Enter pressed again over a modal standing above
+// the line. A list that stays open after the dismiss keys leaves the
+// text typed in the line, and says so, so a queue does not type it again.
+func TestEnterOnlyOnTheTypedPrompt(t *testing.T) {
+	for _, which := range []string{"continuationUnder", "modalUnder", "retryUnderModal", "retryListStays"} {
+		t.Run(which, func(t *testing.T) {
+			const id = "s_faketest12"
+			p := &inputPane{}
+			e := newInputEngine(t, id, p)
+			s, err := e.session(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.idle = "╰─"
+			p.holding = "╰─ /login anthropic"
+			check := e.typedCheck(t.Context(), s, "review")
+			switch which {
+			case "continuationUnder":
+				p.holding += "\n  then apply"
+				err = e.typeOverSuggestion(t.Context(), s, "review", check)
+			case "modalUnder":
+				p.holding += "\nUpdate available\n[Confirm] [Cancel]"
+				err = e.typeOverSuggestion(t.Context(), s, "review", check)
+			case "retryUnderModal":
+				p.state, p.text = "text", "review"
+				p.holding = "Update available\n[Confirm] [Cancel]\n" + p.holding
+				err = e.confirmSubmit(t.Context(), s, "review", check)
+			case "retryListStays":
+				p.state, p.text = "text", "review"
+				p.holding += "\n  another completion"
+				err = e.confirmSubmit(t.Context(), s, "review", check)
+				if fb, ok := errors.AsType[*harness.FallbackError](err); !ok || !fb.Typed {
+					t.Errorf("err = %v; want a fallback saying the text is still typed", err)
+				}
 			}
 			if p.enters > 0 {
 				t.Errorf("Enter pressed: %v, err=%v", p.keys, err)

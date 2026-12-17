@@ -47,3 +47,28 @@ func (c *TypedCheck) listRow(line string) bool {
 	m := c.list.FindStringSubmatch(strings.TrimRight(line, " "))
 	return len(m) > 1 && strings.HasPrefix(m[1], fields[0][1:])
 }
+
+// listed reports a command check whose text is a command: only a
+// command opens the list its exception is for. Other text typed under
+// a command check (a prompt typed over a suggestion) has rows under its
+// line judged as any reply's are.
+func (c *TypedCheck) listed() bool {
+	return c.cmd && strings.HasPrefix(strings.TrimSpace(c.typed), "/")
+}
+
+// underLine returns the rows, as the check reads them, that the screen
+// ahead of typing drew under its live line (its lowest draft line): the
+// editor's frame, status and hints. A screen with no draft line gives
+// all its rows, which is what it showed of itself.
+func underLine(lines, rows []string, all map[string]bool) map[string]bool {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if draftLine(lines[i]) {
+			under := map[string]bool{}
+			for _, r := range rows[i+1:] {
+				under[r] = true
+			}
+			return under
+		}
+	}
+	return all
+}

@@ -32,3 +32,22 @@ func TestEnterOnlyOnLastPromptRow(t *testing.T) {
 		})
 	}
 }
+
+// The line holds the typed text and nothing else. A row under it in the
+// editor, whose text or words the screen showed elsewhere before (an
+// earlier turn), is still a row of the draft; a placeholder's first word
+// before the text is text in the line, not the prompt's mark.
+func TestEnterOnlyOnTheTypedDraft(t *testing.T) {
+	before, _ := typedScreens(t, "claude-long")
+	replace := func(body string) string { return strings.Replace(before, "❯\u00a0Try \"fix lint errors\"", body, 1) }
+	for _, tc := range []struct{ name, before, after string }{
+		{"continuationShownBefore", "apply fix\n" + before, "apply fix\n" + replace("❯ review\n  apply fix")},
+		{"continuationOfKnownWords", "fix the tests then apply changes\n" + before, "fix the tests then apply changes\n" + replace("❯ review\n  then apply")},
+		{"placeholderWordBefore", before, replace("❯ Try review")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakePane{screens: []string{tc.before, tc.after}}
+			noEnter(t, f, f.reply("claude", "review"))
+		})
+	}
+}

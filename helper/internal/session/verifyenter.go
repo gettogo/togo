@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -85,7 +86,11 @@ type TypedCheck struct {
 	forms  [][]string
 	before map[string]bool
 	words  map[string]bool
-	had    int
+	// under are the rows the earlier screen drew under its live line
+	// (its frame, status, hints; underLine), and underWords their words:
+	// the only chrome the editor may show under the typed text.
+	under, underWords map[string]bool
+	had               int
 	// cmd exempts the check from the rows-under-the-draft rule: it is
 	// for text typed into an input that keeps its own list under the
 	// line (a slash command's completions), where the caller closes the
@@ -135,6 +140,7 @@ func NewTypedCheck(agent, before, typed string) *TypedCheck {
 		c.before[row] = true
 	}
 	c.drafts = inputDrafts(lines, rows)
+	c.under = underLine(lines, rows, c.before)
 	c.had, _ = c.count(rows)
 	return c
 }
@@ -148,7 +154,7 @@ func NewTypedCheck(agent, before, typed string) *TypedCheck {
 // DrawnUnder) judges that from the same rows.
 func (c *TypedCheck) Verify(screen string) error {
 	if _, dialog := detect.Dialog(verifyCSI.ReplaceAllString(screen, "")); dialog {
-		if c.cmd {
+		if c.listed() {
 			if at, why := c.Where(screen); why == nil && !c.dialogAtOrAbove(screen, at) {
 				return c.Shown(screen)
 			}
@@ -188,7 +194,7 @@ func (c *TypedCheck) Where(screen string) (int, error) {
 	switch {
 	case n > 0 && c.promptUnder(screen, at):
 		return -1, errTypedDrawn
-	case n > 0 && !c.cmd && !c.chromeOk(rows, at):
+	case n > 0 && !c.listed() && !c.chromeOk(rows, at):
 		return -1, errTypedDrawn
 	case n > c.had:
 		return at, nil
@@ -202,8 +208,8 @@ func (c *TypedCheck) Where(screen string) (int, error) {
 
 // chromeOk reports whether what stands under rows[at] is the editor's
 // own chrome, not what it drew after typing (see TypedCheck). A row the
-// earlier screen drew (its edge, its status block moved down or with
-// its numbers changed) is chrome; a blank row is room the editor had;
+// earlier screen drew under its live line (its edge, its status block
+// moved down or with its numbers changed) is chrome; a blank row is room the editor had;
 // a row whose words are all ones the earlier screen said is that block
 // with its numbers moved. An edge the earlier screen drew closes the
 // editor there: what stands under it is outside — the agent's hints,
@@ -219,7 +225,7 @@ func (c *TypedCheck) chromeOk(rows []string, at int) bool {
 			}
 			continue // a new edge above a clipped head
 		}
-		if row == "" || c.before[row] {
+		if row == "" || c.under[row] {
 			continue // room the editor had, or chrome it drew there too
 		}
 		if draftLine(row) {
@@ -233,14 +239,16 @@ func (c *TypedCheck) chromeOk(rows []string, at int) bool {
 }
 
 // wordsKnown reports that every word of the row (three letters or more,
-// in lower case) is one the earlier screen said somewhere: the row
-// changed only its numbers and marks, so the editor drew it before too.
+// in lower case) is one the earlier screen said under its live line: the
+// row changed only its numbers and marks, so the editor drew it before
+// too. Words said elsewhere (an earlier turn) do not count: a draft's
+// further row can repeat them.
 func (c *TypedCheck) wordsKnown(row string) bool {
-	if c.words == nil {
-		c.words = map[string]bool{}
-		for r := range c.before {
+	if c.underWords == nil {
+		c.underWords = map[string]bool{}
+		for r := range c.under {
 			for _, w := range rowWords(r) {
-				c.words[w] = true
+				c.underWords[w] = true
 			}
 		}
 	}
@@ -249,7 +257,7 @@ func (c *TypedCheck) wordsKnown(row string) bool {
 		return false // a row of signs only says something the screen never said
 	}
 	for _, w := range words {
-		if !c.words[w] {
+		if !c.underWords[w] {
 			return false
 		}
 	}
@@ -384,8 +392,11 @@ func (c *TypedCheck) marks(mark string, rows []string, above int) bool {
 	if mark == "" {
 		return above < 0 || c.before[rows[above]]
 	}
+	sign := !strings.ContainsFunc(mark, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 	for _, d := range c.drafts {
-		if d.text == mark || strings.HasPrefix(d.text, mark+" ") {
+		// A placeholder's words before the text are text in the line:
+		// only a mark of signs may stand for the line's opening.
+		if d.text == mark || sign && strings.HasPrefix(d.text, mark+" ") {
 			return true
 		}
 	}
@@ -403,6 +414,14 @@ var ErrDialogOverInput = errors.New("a dialog stands over the input line, where 
 // dialog.
 func (c *TypedCheck) DialogOver(screen string) error {
 	if !c.cmd {
+		return nil
+	}
+	if !c.listed() {
+		// Text that is not a command opens no list: a dialog anywhere
+		// on the screen is the agent's, and may take the keys.
+		if _, ok := detect.Dialog(verifyCSI.ReplaceAllString(screen, "")); ok {
+			return ErrDialogOverInput
+		}
 		return nil
 	}
 	at, why := c.Where(screen)

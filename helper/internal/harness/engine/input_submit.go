@@ -138,9 +138,14 @@ func (e *Engine) confirmSubmit(ctx context.Context, s *sess, text string, check 
 					Detail: s.ad.Name + "’s input line no longer shows what was typed; Enter was not pressed again. Check the terminal."}
 			}
 			if check.DrawnUnder(now.screen) {
-				return &harness.FallbackError{Reason: "source",
+				return &harness.FallbackError{Reason: "source", Typed: true,
 					Detail: s.ad.Name + " kept a list open under its input line; Enter was not pressed again, and “" + clipText(text) + "” is still in the line. Check the terminal."}
 			}
+		}
+		if check.DialogOver(now.screen) != nil {
+			// A modal over the line would take the Enter meant for it.
+			return &harness.FallbackError{Reason: "source", Typed: true,
+				Detail: s.ad.Name + " shows a dialog over its input line; Enter was not pressed again, and “" + clipText(text) + "” is still in the line. Check the terminal."}
 		}
 		if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
 			return err
@@ -264,7 +269,7 @@ func (e *Engine) closePopup(ctx context.Context, s *sess, text string, check *se
 		case !check.DrawnUnder(r.screen):
 			return nil
 		case time.Now().After(deadline):
-			return &harness.FallbackError{Reason: "source",
+			return &harness.FallbackError{Reason: "source", Typed: true,
 				Detail: s.ad.Name + " kept a list open under its input line; Enter was not pressed, and “" + clipText(text) + "” is still in the line. Check the terminal."}
 		}
 	}
