@@ -34,5 +34,4 @@
 596 helper/internal/tmux/client_test.go
 666 helper/internal/wire/wire.go
 518 helper/internal/wire/wire_test.go
-564 helper/internal/workspace/dispatch/answer.go
 537 helper/internal/workspace/dispatch/answer_test.go

@@ -198,6 +198,9 @@ type ApprovalBody struct {
 // QuestionBody is one or more questions the agent asked, each with
 // labelled options. It is answered with the "answer" action.
 type QuestionBody struct {
+	// Occurrence distinguishes live requests whose transport reuses IDs.
+	// It stays inside the helper and survives updates of this item.
+	Occurrence string `json:"-"`
 	// UnrecordedTime means the mapper supplied a display time that
 	// changes on replay. Only the item id identifies this ask then.
 	UnrecordedTime bool       `json:"-"`
@@ -205,6 +208,12 @@ type QuestionBody struct {
 	// Answered holds the chosen option ids or text per question id once the
 	// questions were answered, from the phone or the desk.
 	Answered map[string][]string `json:"answered,omitempty"`
+	// AnsweredInWords names fields for which a workspace transcript
+	// omitted typed text. Answered retains their selected option IDs.
+	AnsweredInWords []string `json:"answeredInWords,omitempty"`
+	// JoinedAnswer means the record has lost the boundary between
+	// choices and words. It is for display only.
+	JoinedAnswer bool `json:"-"`
 	// Answerable is false when the adapter offers no way to answer from
 	// the phone. Nil means true.
 	Answerable *bool `json:"answerable,omitempty"`
@@ -244,6 +253,8 @@ func (q QuestionBody) MarshalJSON() ([]byte, error) {
 
 // Question is one question of a Confirm, in an item or a screen.
 type Question struct {
+	// Secret leaves every field of the containing request at the terminal.
+	Secret    bool     `json:"secret,omitempty"`
 	ID        string   `json:"id"`
 	Header    string   `json:"header,omitempty"`
 	Prompt    string   `json:"prompt"`
@@ -411,6 +422,9 @@ type Record struct {
 	Source string
 	At     time.Time
 	Data   json.RawMessage
+	// RequestOccurrence ties a live RPC request to its pending reply.
+	// Request numbers may be reused, even on the same connection.
+	RequestOccurrence string `json:"-"`
 	// Replay is a source's initial snapshot, in mapper order. The engine
 	// restores it atomically instead of publishing historical transitions.
 	// Nil means an ordinary live record; Data keeps its usual mapper shape.

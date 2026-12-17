@@ -112,7 +112,8 @@ type Request struct {
 	RunID          string   `json:"runId"`
 	Question       string   `json:"question"`
 	Action         Action   `json:"action"`
-	Choices        []Choice `json:"choices"`
+	Choices        []Choice `json:"choices,omitempty"`
+	Form           *Form    `json:"form,omitempty"`
 	State          string   `json:"state"`
 	ResponseMode   string   `json:"responseMode"`
 	ExpiresAt      string   `json:"expiresAt,omitempty"`
