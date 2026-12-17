@@ -12,6 +12,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/rpc"
+	"github.com/gettogo/togo/helper/internal/standin/ctl"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -136,6 +137,22 @@ func seat(ctx context.Context, cl *client, p *Preview, jobs []Job) error {
 			return fmt.Errorf("seat %s job on %s: daemon created no session", job.Agent, job.Project)
 		}
 		p.created = append(p.created, made.ID)
+		if job.Agent == "omp" {
+			// The stand-in writes its own conversation, and it is the
+			// file the engine follows, so its history comes from a seed
+			// request the stand-in answers itself: it replays finished
+			// earlier turns into its own journal.
+			n := len(st.Turns)
+			if job.Special == "long" {
+				n = 12
+			}
+			sctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+			err := ctl.RequestSeed(sctx, p.home, made.ID, n)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("seed %s job on %s: %w", job.Agent, job.Project, err)
+			}
+		}
 		journal := ""
 		if job.Agent == "pi" {
 			// The desk reads the folder's behavior file when it starts,
@@ -224,10 +241,11 @@ func modeFile(job Job, cwd string) error {
 // conversation lives. The pi desk runs on the file the helper named in
 // its --session argument, so the story is appended to that very file
 // with its own older timestamps; the question row answers for itself,
-// the live desk writes that one. The omp and opencode rows keep their
-// seeded files for now; they take their history through the stand-in's
-// own seed request, which writes into the conversation the engine
-// follows.
+// the live desk writes that one. The omp rows need nothing here: their
+// titles ride on the session the daemon created and their earlier
+// turns came from the stand-in's own seed reply (see seat). The
+// opencode rows still take the seeded file; their turn at the seed
+// request comes next.
 func seedJournal(home string, i int, job Job, cwd, journal string) error {
 	st := Stories[i]
 	if job.Special == "question" {
@@ -235,6 +253,9 @@ func seedJournal(home string, i int, job Job, cwd, journal string) error {
 	}
 	span := time.Duration(max(st.Ran, 1)) * time.Minute
 	start := time.Now().Add(-time.Duration(st.Began) * time.Minute)
+	if job.Agent == "omp" {
+		return nil // its story title is on the session; its turns came from its own seed reply
+	}
 	if job.Agent == "pi" {
 		if journal == "" {
 			return fmt.Errorf("seed pi job %d: no desk journal", i)
