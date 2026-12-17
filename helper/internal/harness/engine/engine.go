@@ -46,6 +46,9 @@ type Engine struct {
 	eps         endpoints
 	srv         servers
 	endpointOps endpointOperations
+	// lifeOps orders, per session id, installing a session (track) and
+	// forgetting one (forget, Unload), clean-up by id included.
+	lifeOps endpointOperations
 
 	mu       sync.Mutex
 	sessions map[string]*sess
@@ -162,38 +165,6 @@ func (e *Engine) session(ctx context.Context, id string) (*sess, error) {
 	}
 	s.begin()
 	return s, nil
-}
-
-// track records a session seen in a listing or event. Its adapter starts
-// (version check, feeds) on first use or on its agent's first hook.
-func (e *Engine) track(info session.Session) *sess {
-	e.mu.Lock()
-	s, ok := e.sessions[info.ID]
-	e.mu.Unlock()
-	if ok && s.info.Run >= info.Run {
-		return s
-	} else if ok {
-		e.forgetRun(info.ID, info.Run-1) // restored: the earlier start went
-	}
-	// Built outside the lock: the login PATH lookup can take a while.
-	fresh := newSess(e, info)
-	e.mu.Lock()
-	if s, ok := e.sessions[info.ID]; ok {
-		e.mu.Unlock()
-		fresh.cancel()
-		return s
-	}
-	s = fresh
-	e.sessions[info.ID] = s
-	chat := e.carried[info.ID]
-	s.queue, s.queueConv = chat.queue, chat.conv
-	delete(e.carried, info.ID)
-	e.mu.Unlock()
-	s.carry(chat.subs)
-	if len(chat.queue) > 0 {
-		time.AfterFunc(drainWait, s.checkCarriedQueue)
-	}
-	return s
 }
 
 // Observe takes hub events: sessions start and stop being served, and

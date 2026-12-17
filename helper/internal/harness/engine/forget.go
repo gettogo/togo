@@ -17,6 +17,13 @@ func (e *Engine) Forget(id string) { e.forget(id, -1) }
 func (e *Engine) forgetRun(id string, run int) { e.forget(id, run) }
 
 func (e *Engine) forget(id string, run int) {
+	unlock := e.lifeOps.lock(id)
+	defer unlock()
+	e.forgetLocked(id, run)
+}
+
+// forgetLocked is forget for a caller holding lifeOps for id.
+func (e *Engine) forgetLocked(id string, run int) {
 	s, later := e.unload(id, run)
 	if later {
 		return
@@ -44,7 +51,9 @@ func (e *Engine) forget(id string, run int) {
 // memory, as the helper's exit does; what it keeps under run/ for a
 // restart stays. Serving the session again restores from there.
 func (e *Engine) Unload(id string) {
+	unlock := e.lifeOps.lock(id)
 	e.unload(id, -1)
+	unlock()
 	source.FlushFollowed() // what a mapper handed over is on disk for the next start
 	e.convCarry.take(id)
 	e.dropRelaunch(id)
