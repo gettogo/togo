@@ -125,6 +125,9 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 				return err
 			}
 		}
+		if err := tx.showWaitingRun(r.ConversationID); err != nil {
+			return err
+		}
 		return tx.refreshHolds(r.ConversationID)
 	})
 }

@@ -201,7 +201,7 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 	var n int64
 	switch {
 	case ended != 0:
-		n, err = tx.leaveActiveRun(conversation, id)
+		n, err = tx.exec(`UPDATE conversation SET active_run = '' WHERE id = ? AND active_run = ?`, conversation, id)
 	case IsMadeUpRun(u.Native):
 		// The agent's own run stays the one shown and stopped while it runs;
 		// one made up for a request stands in only where there is none.

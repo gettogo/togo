@@ -16,14 +16,28 @@ func IsMadeUpRun(native string) bool { return strings.HasPrefix(native, madeUpRu
 // ownRun selects a run r the agent itself reported.
 const ownRun = `substr(r.native, 1, 8) <> 'request:'`
 
-// leaveActiveRun ends run's time as the conversation's active one. A
-// question still open on a run made up for it takes its place: the agent
-// waits, whatever its own run says. It returns how many rows it changed.
-func (tx *wtx) leaveActiveRun(conversation, run string) (int64, error) {
-	return tx.exec(`UPDATE conversation SET active_run = COALESCE((SELECT r.id FROM run r WHERE r.conversation = conversation.id
+// RunStands reports whether a stop for the run a person saw (named) still
+// means what the agent does now (active). A run made up for a question is
+// no turn of the agent's: the stop is for the agent that waits, whichever
+// of its runs is shown by now, as long as there is one.
+func RunStands(named, active string) bool {
+	return named == active || IsMadeUpRun(named) && active != ""
+}
+
+// showWaitingRun shows a run made up for a question still open where the
+// conversation shows none: the agent waits, whatever its own runs say. It
+// runs once every part of a reading is in, so it sees them all.
+func (tx *wtx) showWaitingRun(conversation string) error {
+	n, err := tx.exec(`UPDATE conversation SET active_run = COALESCE((SELECT r.id FROM run r WHERE r.conversation = conversation.id
 		AND r.generation = conversation.generation AND r.ended_at = 0 AND NOT `+ownRun+`
 		AND EXISTS (SELECT 1 FROM request q WHERE q.run = r.id AND q.state IN `+pendingRequest+`)
-		ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1), '') WHERE id = ? AND active_run = ?`, conversation, run)
+		ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1), '') WHERE id = ? AND active_run = ''
+		AND EXISTS (SELECT 1 FROM run r JOIN request q ON q.run = r.id WHERE r.conversation = conversation.id AND r.ended_at = 0
+			AND r.generation = conversation.generation AND q.state IN `+pendingRequest+` AND NOT `+ownRun+`)`, conversation)
+	if err != nil || n == 0 {
+		return err
+	}
+	return tx.bumpConversation(conversation)
 }
 
 // endMadeUpRun ends the run made up for a request with the request, in
@@ -49,12 +63,15 @@ func (tx *wtx) endMadeUpRun(request string) error {
 	if err := tx.settleStops(run, "completed"); err != nil {
 		return err
 	}
-	n, err = tx.leaveActiveRun(conversation, run)
+	n, err = tx.exec(`UPDATE conversation SET active_run = '' WHERE id = ? AND active_run = ?`, conversation, run)
 	if err != nil {
 		return err
 	}
 	if n > 0 {
 		if err := tx.bumpConversation(conversation); err != nil {
+			return err
+		}
+		if err := tx.showWaitingRun(conversation); err != nil {
 			return err
 		}
 	}

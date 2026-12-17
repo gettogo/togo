@@ -190,3 +190,81 @@ func TestTheAgentsOwnRunIsShownBeforeAMadeUpOne(t *testing.T) {
 		Runs: []RunUpdate{{Native: made, Phase: "stopped", StartedAt: time.Unix(2, 0), EndedAt: time.Unix(4, 0)}}})
 	active("")
 }
+
+// The agent's run ends and a question is kept on a run made up for it in
+// one reading, asked there or moved there: the conversation shows the one
+// that waits.
+func TestARunEndingAsItsQuestionMovesShowsTheOneThatWaits(t *testing.T) {
+	for _, mode := range []string{"first", "move"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _ := openTest(t)
+			recovered(t, s)
+			seedConversation(t, s, "c1")
+			f := newFeed(s, "c1")
+			made := MadeUpRun("q1")
+			first := RunUpdate{Native: "turn-1", Phase: "running", StartedAt: time1}
+			q := RequestUpdate{RunNative: "turn-1", Native: "q1", Question: "Run?", ResponseMode: "live", State: "open", Action: actionFor(), Choices: choicesFor()}
+			r := Reading{Runs: []RunUpdate{first}}
+			if mode == "move" {
+				r.Requests = []RequestUpdate{q}
+				q.MovedFrom = "turn-1"
+			}
+			f.read(t, 1, r)
+			first.Phase = "completed"
+			first.EndedAt = time2
+			q.RunNative = made
+			f.read(t, 1, Reading{Runs: []RunUpdate{first, {Native: made, Phase: "waiting", StartedAt: time2}}, Requests: []RequestUpdate{q}})
+			var got string
+			if err := s.read.QueryRow("SELECT COALESCE((SELECT native FROM run WHERE id=active_run),'') FROM conversation WHERE id='c1'").Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != made {
+				t.Errorf("active=%q want %q", got, made)
+			}
+		})
+	}
+}
+
+// With two questions on runs made up for them, a stop for the one shown
+// reaches the agent while the binding still names the other; a stop for
+// the agent's own run that is over does not, and neither does one once
+// nothing runs.
+func TestAStopStandsForTheAgentThatWaits(t *testing.T) {
+	a, b := MadeUpRun("q1"), MadeUpRun("q2")
+	for _, c := range []struct {
+		named, active string
+		want          bool
+	}{{a, a, true}, {a, b, true}, {a, "turn-1", true}, {a, "", false}, {"turn-1", "turn-1", true}, {"turn-1", "turn-2", false}, {"turn-1", a, false}, {"turn-1", "", false}} {
+		if got := RunStands(c.named, c.active); got != c.want {
+			t.Errorf("stop for %q while %q runs: %v, want %v", c.named, c.active, got, c.want)
+		}
+	}
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	ask := func(native string, at time.Time) (RunUpdate, RequestUpdate) {
+		return RunUpdate{Native: MadeUpRun(native), Phase: "waiting", StartedAt: at}, RequestUpdate{RunNative: MadeUpRun(native), Native: native,
+			Question: "Continue?", ResponseMode: "live", State: "open", Action: actionFor(), Choices: choicesFor()}
+	}
+	r1, q1 := ask("q1", time1)
+	r2, q2 := ask("q2", time2)
+	f.read(t, 1, Reading{Runs: []RunUpdate{r1, r2}, Requests: []RequestUpdate{q1, q2}})
+	var id string
+	if err := s.read.QueryRow(`SELECT id FROM request WHERE native = 'q2'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	answer(t, s, "k3", id, "once")
+	if !claim(t, s, effectOf(t, s, "k3"), f, "k3").Claimed {
+		t.Fatal("answer not claimed")
+	}
+	recordAnswer(t, s, AnswerAcknowledged, "")
+	var run, native string
+	if err := s.read.QueryRow(`SELECT r.id, r.native FROM conversation c JOIN run r ON r.id = c.active_run WHERE c.id = 'c1'`).Scan(&run, &native); err != nil || native != a {
+		t.Fatalf("shows %q (%v), want the question still open", native, err)
+	}
+	r, w, err := s.Admit(ctx, "phone", "x1", Stop{ConversationID: "c1", Generation: "g1", RunID: run, RunRev: rev(1)}, Admission{RunNative: b, LiveStop: true})
+	if err != nil || r.State != "accepted" || w.EffectID == "" {
+		t.Fatalf("the stop was not let through: %+v %v", r, err)
+	}
+}

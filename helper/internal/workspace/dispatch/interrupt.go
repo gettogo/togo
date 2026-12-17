@@ -117,7 +117,7 @@ func (s *Service) stop(ctx context.Context, principal, id string, in store.Stop)
 			next.ConversationID == b.ConversationID && next.Incarnation == b.Incarnation && next.Agent == b.Agent &&
 			next.Availability != "ended" && next.Availability != "offline" &&
 			(next.Native == b.Native || b.Native == "") &&
-			(next.ActiveRun == w.RunNative || next.ActiveRun == "" && !next.Complete)
+			(store.RunStands(w.RunNative, next.ActiveRun) || next.ActiveRun == "" && !next.Complete)
 	}
 	attempted, err := interrupt.InterruptRun(ctx, valid)
 	outcome := store.NotSent
