@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/termmenu"
+	"github.com/gettogo/togo/helper/internal/session"
 )
 
 // typeMenuCommand types a command into the harness's input line and presses
@@ -50,6 +51,9 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 	if err != nil {
 		return "", err
 	}
+	// The rule every sender shares decides the last read before Enter:
+	// the screen must then show the whole command, where this one did not.
+	check := session.NewTypedCheck(s.ad.Adapter.Adapter, before, full)
 	if err := e.menuType(ctx, s, text); err != nil {
 		return "", err
 	}
@@ -281,9 +285,24 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 			return s.ad.Name + " is offering something for the command's arguments that could not be closed. Nothing was run; check its input line.", nil
 		}
 	}
-	atEnter, _ := e.cfg.Screen(ctx, s.id)
-	if err := e.menuKeys(ctx, s, "Enter"); err != nil {
+	// typedOn reports why a screen does not show the whole command as
+	// typed. Where the harness writes a hint after the text, the text ends
+	// at the cursor, and its line is read up to there.
+	typedOn := func(screen string) error {
+		why := check.Shown(screen)
+		if why != nil && ghost {
+			if x, line, _, ok := e.cursorAt(ctx, s); ok && check.Shown(beforeCursor(line, x)) == nil {
+				return nil
+			}
+		}
+		return why
+	}
+	atEnter, why, err := e.enterOn(ctx, s, typedOn)
+	if err != nil {
 		return "", err
+	}
+	if why != nil {
+		return s.ad.Name + " was not given Enter: " + why.Error() + ". Nothing was run; check its input line.", nil
 	}
 	// Some harnesses take the first Enter to accept the offered command
 	// into the line and the second to run it: if the line still ends with
@@ -300,7 +319,7 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 		if x3, line3, _, ok := e.cursorAt(ctx, s); ok {
 			held := strings.TrimRight(beforeCursor(line3, x3), " ")
 			now, _ := e.cfg.Screen(ctx, s.id)
-			same := trimEdge(line3) == typedLine && nothingNew(now, before, atEnter)
+			same := trimEdge(line3) == typedLine && nothingNew(now, before, atEnter) && typedOn(now) == nil
 			if same && args == "" && (strings.HasSuffix(held, "/"+word) || strings.HasSuffix(held, text)) {
 				if err := e.menuKeys(ctx, s, "Enter"); err != nil {
 					return "", err
@@ -309,6 +328,22 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 		}
 	}
 	return "", nil
+}
+
+// enterOn presses Enter for a command typed into the input line, on one
+// last read of the screen that typedOn finds still showing it. A read
+// that fails, or a screen that no longer shows the command (a dialog took
+// it, the line was changed at the desk), gets no Enter: why says which.
+// The screen read is returned.
+func (e *Engine) enterOn(ctx context.Context, s *sess, typedOn func(screen string) error) (screen string, why, err error) {
+	screen, err = e.cfg.Screen(ctx, s.id)
+	if err != nil {
+		return "", errUnread, nil
+	}
+	if why = typedOn(screen); why != nil {
+		return screen, why, nil
+	}
+	return screen, nil, e.menuKeys(ctx, s, "Enter")
 }
 
 // menuType types text for a list under the same check.

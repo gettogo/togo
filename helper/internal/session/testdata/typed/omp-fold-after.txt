@@ -1,0 +1,22 @@
+
+                                  ████████████
+                                     ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                     ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                     ▒▒  ██                  █
+                                         ██       v19.7.1
+
+               Tip: Pair up live: `/collab` shares your session through an end-to-end
+                encrypted relay link — a teammate runs `/join <link>` to watch tool
+                        calls stream and prompt the agent from their own omp
+
+ Connected to MCP server: context7.  
+
+╭── 📄 #1 ───╮
+│line 1 of a │
+│line 2 of a │
+│line 3 of a │
+│line 4 of a │
+╰ +14 lines ─╯
+
+ π > ◑ Model > 🗑 dev/proj > ⑂ main ▶─5%────────────────╎──┃───262K─
+╰─ 📄 #1 

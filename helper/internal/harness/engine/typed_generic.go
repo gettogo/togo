@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/session"
 )
 
 // Adapters that declare no input line (Pi, Copilot, Goose, Kimi,
@@ -14,10 +15,11 @@ import (
 // same completion popups as omp, whose popup once took the Enter and left
 // the command unsent while the phone was told it was set. For them a typed
 // command is checked by the screen row it shows on: the command is typed,
-// the row holding it is found near the bottom, Enter is pressed, and that
-// row must stop holding it. A row that holds another command instead is a
-// completion that took the Enter: it is emptied and nothing is called
-// sent.
+// the row it ends on is found by the rule every sender shares
+// (session.TypedCheck, against the screen before typing), Enter is
+// pressed, and that row must stop holding it. A row that holds another
+// command instead is a completion that took the Enter: it is emptied and
+// nothing is called sent.
 
 // screenRows splits a capture into rows, escape sequences and odd spaces
 // gone.
@@ -33,17 +35,6 @@ func screenRows(screen string) []string {
 // (the cursor sits after it).
 func endsWith(row, text string) bool {
 	return strings.HasSuffix(squash(strings.Trim(row, "│┃| ")), squash(text))
-}
-
-// commandRow finds the lowest row that ends with text: the input line
-// sits below any earlier echo of the same command.
-func commandRow(rows []string, text string) int {
-	for i := len(rows) - 1; i >= 0; i-- {
-		if endsWith(rows[i], text) {
-			return i
-		}
-	}
-	return -1
 }
 
 // rowCommand is the slash command a row shows, if any: the text from its
@@ -65,29 +56,35 @@ func rowCommand(row string) string {
 // and checks the rows from there down let go of it, with one more Enter
 // if they did not. A completion popup can sit under the input line, so
 // the whole stretch to the bottom is read, not one row. A command the
-// screen never shows gets no Enter, and one the reads cannot follow is
-// not pressed again on a blind guess.
+// screen does not show where the screen before typing did not (an earlier
+// echo of it, a dialog's row, a screen that cannot be read) gets no
+// Enter, the first or the second: each rests on its own read.
 func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error {
+	before, err := e.cfg.Screen(ctx, s.id)
+	if err != nil {
+		// Enter could never follow: the command is not left unsent.
+		return &harness.FallbackError{Reason: "source",
+			Detail: s.ad.Name + "’s screen could not be read. Nothing was typed."}
+	}
+	check := session.NewTypedCheck(s.ad.Adapter.Adapter, before, text)
 	if err := e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
 		return err
 	}
-	row := -1
-	deadline := time.Now().Add(e.scaled(submitWait))
-	for {
-		if screen, err := e.cfg.Screen(ctx, s.id); err == nil {
-			if row = commandRow(screenRows(screen), text); row >= 0 {
-				break
-			}
+	row, why := -1, error(nil)
+	for deadline := time.Now().Add(e.scaled(submitWait)); ; {
+		if row, why = e.typedAt(ctx, s, check); why == nil {
+			break
 		}
 		if time.Now().After(deadline) || !e.pause(ctx) {
 			break
 		}
 	}
-	if row < 0 {
-		// The command never showed on the screen: pressing Enter would be
-		// a guess, so nothing is pressed.
-		return &harness.FallbackError{Reason: "source",
-			Detail: s.ad.Name + " never showed the command on its screen; Enter was not pressed. Check the terminal."}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if why != nil {
+		// Pressing Enter would be a guess, so nothing is pressed.
+		return notEntered(s, why)
 	}
 	if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
 		return err
@@ -106,14 +103,19 @@ func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error 
 				Detail: s.ad.Name + " changed the command in its input line to “" + clipText(other) + "”. Nothing was run."}
 		}
 		if !seen {
-			// Every read failed: there is no evidence of what the line holds,
-			// so a second Enter is not pressed.
+			// The last read failed: there is no evidence of what the line
+			// holds now, so a second Enter is not pressed.
 			return &harness.FallbackError{Reason: "source",
-				Detail: s.ad.Name + "'s screen could not be read after Enter; Enter was not pressed again. Check the terminal."}
+				Detail: s.ad.Name + "’s screen could not be read after Enter; Enter was not pressed again. Check the terminal."}
 		}
 		if try >= 1 {
 			return &harness.FallbackError{Reason: "source",
 				Detail: s.ad.Name + " did not take Enter: “" + clipText(text) + "” is still in its input line. Check the terminal."}
+		}
+		// The second Enter rests on a read of its own that still shows
+		// the command, not on what a read earlier in the wait saw.
+		if _, why := e.typedAt(ctx, s, check); why != nil {
+			return notEntered(s, why)
 		}
 		if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
 			return err
@@ -123,13 +125,16 @@ func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error 
 
 // letGo waits for the rows from row down to stop holding text. other is
 // the command a completion put there instead, when the lowest row that
-// shows a command shows another one. seen reports whether any read of the
-// screen succeeded, so the caller can tell “still held” from “unknown”.
+// shows a command shows another one. seen reports whether the last read
+// of the screen succeeded: what an earlier one showed is not what the
+// line holds now, so the caller can tell “still held” from “unknown”.
 func (e *Engine) letGo(ctx context.Context, s *sess, text string, row int) (other string, taken, seen bool) {
 	deadline := time.Now().Add(e.confirmWait(submitWait))
 	for {
-		if screen, err := e.cfg.Screen(ctx, s.id); err == nil {
-			seen = true
+		screen, err := e.cfg.Screen(ctx, s.id)
+		if seen = err == nil; !seen {
+			other = ""
+		} else {
 			rows := screenRows(screen)
 			holding := false
 			other = ""

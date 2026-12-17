@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/panelock"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -51,13 +52,14 @@ func ValidateSendText(text string) error {
 
 // SendText types text into a managed session's pane as one bracketed paste
 // and, when submit is set, presses Enter once the pane's screen shows it;
-// a screen that does not gets no Enter, and the call fails. status and
-// exit are the session's status as the app sees it (the hub's view); an
-// empty status falls back to what tmux reports. Nothing is typed, and the
-// error is a *ReplyRefusedError, when the session runs the plain shell,
-// waits on an approval, has ended or exited, failed with an exit code, or
-// has a shell in the foreground of its pane, where the text would run as
-// a command. The text is never logged or put in an error.
+// a screen that does not (a dialog, another program, one that cannot be
+// read) gets no Enter, and the error is a *WithheldError that says why.
+// status and exit are the session's status as the app sees it (the hub's
+// view); an empty status falls back to what tmux reports. Nothing is
+// typed, and the error is a *ReplyRefusedError, when the session runs the
+// plain shell, waits on an approval, has ended or exited, failed with an
+// exit code, or has a shell in the foreground of its pane, where the text
+// would run as a command. The text is never logged or put in an error.
 func (s *Service) SendText(ctx context.Context, id, text string, submit bool, status string, exit *wire.SessionExit) error {
 	if err := requireManaged(id); err != nil {
 		return err
@@ -94,7 +96,7 @@ func (s *Service) SendText(ctx context.Context, id, text string, submit bool, st
 	if isShell(cmd, s.shell()) {
 		return &ReplyRefusedError{Reason: wire.ConflictEnded}
 	}
-	if err := typeReply(ctx, s.Tmux, id, text, submit, sleepCtx); err != nil {
+	if err := typeReply(ctx, s.Tmux, typedInto{id: id, agent: sess.Agent, command: cmd}, text, submit, wallClock); err != nil {
 		return notFoundOr(err, id)
 	}
 	return nil
@@ -120,12 +122,29 @@ type replyPane interface {
 	PasteText(ctx context.Context, target, text string) error
 	SendKeys(ctx context.Context, target string, literal bool, keys ...string) error
 	CaptureHistory(ctx context.Context, name string, lines int, join bool) (string, error)
+	PaneCommand(ctx context.Context, target string) (string, error)
 }
+
+// typedInto is the pane a reply goes to: its session, the agent the
+// session runs, and the program in the pane's foreground when the reply
+// was let through.
+type typedInto struct {
+	id, agent, command string
+}
+
+// replyClock is the time typeReply waits by.
+type replyClock struct {
+	now   func() time.Time
+	sleep func(context.Context, time.Duration) error
+}
+
+var wallClock = replyClock{now: time.Now, sleep: sleepCtx}
 
 // How long typeReply lets the pane settle between the paste and Enter.
 // A TUI reading the end of a paste and Enter in one burst can take the
 // Enter as part of the paste and leave the reply unsent. settleMax is how
-// long the reply has to show on the screen; past it nothing is pressed.
+// long the reply has to show on the screen, by the clock: time spent
+// reading the screen counts. Past it nothing is pressed.
 const (
 	settleMin      = 120 * time.Millisecond
 	settleMax      = 2 * time.Second
@@ -136,65 +155,93 @@ const (
 // was being typed: what was left of it was not sent.
 var ErrStopped = errors.New("a stop was sent to the terminal; the rest of the text was not sent")
 
-// typeReply pastes text into session id and, with submit, presses Enter
-// only once a capture shows the typed line on the pane (or the agent's
-// sign for a paste it folded) where the capture before the paste did not,
-// after at least settleMin and at most settleMax. A row that read the same
-// before the paste (an earlier turn, a dialog's option) is not the reply.
-// A screen that cannot be read before the paste gets no paste; a capture
-// that fails after it, or a screen that never shows the text, presses
-// nothing. Each returns an error.
-func typeReply(ctx context.Context, p replyPane, id, text string, submit bool, sleep func(context.Context, time.Duration) error) error {
-	target := "=" + id + ":"
-	gen := panelock.For(id).Gen()
-	if panelock.Stopped(ctx, id, gen) {
+// typeReply pastes text into a session's pane and, with submit, presses
+// Enter only on a capture that lets it (TypedCheck.Verify, against the
+// capture before the paste) with the same program still in the pane's
+// foreground, after at least settleMin and at most settleMax. A screen
+// that cannot be read, or shows a dialog, before the paste gets no paste.
+// One that cannot be read after it, shows a dialog, another program, or
+// never the text, gets no Enter. Each is a *WithheldError.
+func typeReply(ctx context.Context, p replyPane, to typedInto, text string, submit bool, clock replyClock) error {
+	target := "=" + to.id + ":"
+	gen := panelock.For(to.id).Gen()
+	if panelock.Stopped(ctx, to.id, gen) {
 		return ErrStopped
 	}
-	before := 0
-	if submit {
-		screen, err := p.CaptureHistory(ctx, id, 0, true)
-		if err != nil {
-			// Enter could never follow: the reply is not left unsent in
-			// the pane's input.
-			return fmt.Errorf("the pane's screen could not be read, so the reply was not typed: %w", err)
-		}
-		before = typedShown(screen, text)
+	if !submit {
+		return p.PasteText(ctx, target, text)
 	}
+	screen, err := p.CaptureHistory(ctx, to.id, 0, true)
+	if err != nil {
+		// Enter could never follow: the text is not left unsent in the
+		// pane's input.
+		return &WithheldError{Message: "The terminal's screen could not be read, so nothing was typed.", Err: err}
+	}
+	if _, dialog := detect.Dialog(screen); dialog {
+		return &WithheldError{Message: "The terminal shows a dialog, so nothing was typed. Answer it in the terminal, then send again."}
+	}
+	check := NewTypedCheck(to.agent, screen, text)
 	if err := p.PasteText(ctx, target, text); err != nil {
 		return err
 	}
-	if !submit {
-		return nil
-	}
-	if err := settle(ctx, p, id, text, before, sleep); err != nil {
+	if err := settle(ctx, p, to, check, clock); err != nil {
 		return err
 	}
-	if panelock.Stopped(ctx, id, gen) {
+	if panelock.Stopped(ctx, to.id, gen) {
 		// A stop came during the settle: its Enter is not pressed.
 		return ErrStopped
 	}
 	return p.SendKeys(ctx, target, false, "Enter")
 }
 
-// settle waits for the pane to show the reply on more rows than before,
-// the number the capture ahead of the paste showed it on.
-func settle(ctx context.Context, p replyPane, id, text string, before int, sleep func(context.Context, time.Duration) error) error {
-	for waited := time.Duration(0); waited < settleMax; {
-		if err := sleep(ctx, settleInterval); err != nil {
+// notEntered is the error for text left in the pane without Enter; seen
+// is what was found instead of ground to press it.
+func notEntered(seen string, err error) error {
+	return &WithheldError{Message: "The text was typed, but " + seen + ", so Enter was not pressed. Check the terminal.", Typed: true, Err: err}
+}
+
+// settle waits until a capture lets Enter be pressed. The last capture
+// decides: text that showed and went again gets no Enter.
+func settle(ctx context.Context, p replyPane, to typedInto, check *TypedCheck, clock replyClock) error {
+	start := clock.now()
+	showed := false
+	for {
+		if err := clock.sleep(ctx, settleInterval); err != nil {
 			return err
 		}
-		waited += settleInterval
-		cur, err := p.CaptureHistory(ctx, id, 0, true)
+		cur, err := p.CaptureHistory(ctx, to.id, 0, true)
 		if err != nil {
-			// The screen could not be read: there is no evidence the reply
-			// is there, so Enter is not pressed.
-			return fmt.Errorf("the pane's screen could not be read after the reply was typed, so Enter was not pressed: %w", err)
+			return notEntered("the terminal's screen could not be read after it", err)
 		}
-		if waited >= settleMin && typedShown(cur, text) > before {
-			return nil
+		waited := clock.now().Sub(start)
+		why := check.Verify(cur)
+		if why == nil {
+			showed = true
+			if waited >= settleMin {
+				return sameProgram(ctx, p, to)
+			}
+		}
+		if waited >= settleMax {
+			if showed && !errors.Is(why, errDialogShown) {
+				return notEntered("the screen showed it and then no longer did", nil)
+			}
+			return notEntered(why.Error(), nil)
 		}
 	}
-	return errors.New("the reply was not shown on the pane's screen, so Enter was not pressed")
+}
+
+// sameProgram reports, as an error, a pane whose foreground program is no
+// longer the one the text was typed for: the agent ended into its shell,
+// or started something else, and Enter would go there.
+func sameProgram(ctx context.Context, p replyPane, to typedInto) error {
+	now, err := p.PaneCommand(ctx, "="+to.id+":")
+	if err != nil {
+		return notEntered("the program in the terminal could not be read after it", err)
+	}
+	if now != to.command {
+		return notEntered("another program is now in the foreground of the terminal", nil)
+	}
+	return nil
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

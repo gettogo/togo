@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -60,15 +61,19 @@ type ghostPane struct {
 	// ghostAfterEnter is shown again once a typed command is submitted, as
 	// the prediction comes back when the line empties.
 	ghostAfterEnter bool
-	keys            []string
-	submitted       []string
-	relaunches      int
+	// desk is typed at the desk in the moment before the next text
+	// arrives: that text lands after it.
+	desk       string
+	keys       []string
+	submitted  []string
+	relaunches int
 }
 
 func (p *ghostPane) Type(_ context.Context, _, text string, submit, _ bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r := []rune(p.text)
+	text, p.desk = p.desk+text, ""
 	p.text = string(r[:p.cur]) + text + string(r[p.cur:])
 	p.cur += len([]rune(text))
 	if submit {
@@ -198,6 +203,23 @@ func TestPromptGoesInOverOmpsPrediction(t *testing.T) {
 	}
 	if len(p.submitted) != 1 || p.submitted[0] != "Reply with the single word: pear" {
 		t.Fatalf("submitted %q, want the prompt alone", p.submitted)
+	}
+}
+
+// A line that holds the prompt is not a line that shows the prompt: with
+// other text before it, typed at the desk after the line was read empty,
+// Enter would send both. Nothing is sent.
+func TestPromptJoinedToOtherTextIsNotSent(t *testing.T) {
+	t.Parallel()
+	const id = "s_fakeghost9"
+	p := &ghostPane{desk: "rm -rf "}
+	e := newGhostEngine(t, id, p)
+	err := say(e, id, "build")
+	if err == nil || !strings.Contains(err.Error(), "did not show the prompt as typed") {
+		t.Fatalf("err = %v, want the send refused", err)
+	}
+	if len(p.submitted) != 0 || slices.Contains(p.keys, "Enter") {
+		t.Fatalf("submitted %q, keys %v; want no Enter", p.submitted, p.keys)
 	}
 }
 

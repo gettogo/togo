@@ -139,6 +139,44 @@ func TestSendTextSubmitPressesEnter(t *testing.T) {
 	eventually(t, "the submitted line", func() bool { return fileText(t, out) == "draft sent\n" })
 }
 
+// A pane that does not show what is typed into it gets no Enter, and the
+// caller is told why: -32008 fallback with the reason in words, where it
+// used to get an internal error. The agent reads with echo off, as a
+// password prompt does.
+func TestSendTextWithheldEnterReachesTheCaller(t *testing.T) {
+	s := replyService(t)
+	dir := t.TempDir()
+	out, agent := filepath.Join(dir, "in"), filepath.Join(dir, "agent")
+	if err := os.WriteFile(agent, []byte("#!/bin/sh\nstty -echo\nexec /usr/bin/tee \"$1\" >/dev/null\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sess := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: agent, Args: []string{out}})
+	waitPane(t, s, sess.ID, "tee")
+	done := func(ss []session.Session) []session.Session {
+		for i := range ss {
+			ss[i].Status = "done"
+		}
+		return ss
+	}
+	params, _ := json.Marshal(wire.SessionSendTextParams{ID: sess.ID, Text: "do-not-log-me", Submit: true})
+	_, err := api.SendText(s, done)(context.Background(), params)
+	var coded *api.CodeError
+	if !errors.As(err, &coded) || coded.Code != rpc.CodeRefused {
+		t.Fatalf("err = %v, want -32008", err)
+	}
+	data, _ := coded.Data.(map[string]string)
+	if data["reason"] != "fallback" || data["detail"] != "source" || !strings.Contains(data["message"], "does not show the typed text, so Enter was not pressed") {
+		t.Fatalf("data = %v, want the fallback that says what the screen showed", data)
+	}
+	if strings.Contains(err.Error(), "do-not-log-me") || strings.Contains(data["message"], "do-not-log-me") {
+		t.Fatalf("the error quotes the text: %v %v", err, data)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := fileText(t, out); got != "" {
+		t.Fatalf("the agent read %q: Enter reached it", got)
+	}
+}
+
 func TestSendTextRefusesShellForeground(t *testing.T) {
 	s := replyService(t)
 	sess := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: "/usr/bin/true"})

@@ -1,0 +1,22 @@
+
+                                  ████████████
+                                     ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                     ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                     ▒▒  ██                  █
+                                         ██       v19.7.1
+
+              Tip: Turn on `/advisor` to attach a second model that reviews every turn
+                                     and quietly injects advice
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ What's New
+
+ Updated to v19.7.1 · 34 changes in 1 release
+ 2 breaking changes · 7 added · 1 changed · 24 fixed · Use /changelog for details.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ Connected to MCP server: context7.  
+
+ π > ◑ Model > 🗑 dev/proj > ⑂ main ▶─5%────────────────╎──┃───262K─
+╰─ 

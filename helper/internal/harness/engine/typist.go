@@ -13,8 +13,9 @@ import (
 )
 
 // SessionTypist types through the session service's sendText path (one
-// bracketed paste, then Enter) and sends allow-listed keys with tmux, each
-// under the pane's one lock (panelock), as answers and prompts are.
+// bracketed paste, then Enter once the screen shows it) and sends
+// allow-listed keys with tmux, each under the pane's one lock (panelock),
+// as answers and prompts are.
 type SessionTypist struct {
 	Sessions *session.Service
 	Tmux     *tmux.Client
@@ -26,7 +27,8 @@ type SessionTypist struct {
 var _ harness.Typist = SessionTypist{}
 
 // Type pastes text into the session's pane. whenIdle is handled by the
-// engine, which knows the agent's state.
+// engine, which knows the agent's state. Text left without Enter is a
+// fallback that carries the reason to the phone.
 func (t SessionTypist) Type(ctx context.Context, id, text string, submit, _ bool) error {
 	status := ""
 	var exit *wire.SessionExit
@@ -41,7 +43,11 @@ func (t SessionTypist) Type(ctx context.Context, id, text string, submit, _ bool
 	if !currentTarget(ctx, id) {
 		return errNotSent
 	}
-	return t.Sessions.SendText(ctx, id, text, submit, status, exit)
+	err := t.Sessions.SendText(ctx, id, text, submit, status, exit)
+	if withheld, ok := errors.AsType[*session.WithheldError](err); ok {
+		return &harness.FallbackError{Reason: "source", Detail: withheld.Message, Typed: withheld.Typed}
+	}
+	return err
 }
 
 // TypeKeys types text as keystrokes, not as a paste. A harness offers its

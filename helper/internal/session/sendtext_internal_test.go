@@ -13,6 +13,11 @@ import (
 	"github.com/gettogo/togo/helper/internal/panelock"
 )
 
+const (
+	testPane    = "s_abcdefghij"
+	testProgram = "agent"
+)
+
 // fakePane records calls in order and serves screens from a script, one
 // per capture; past the end it repeats the last. The first capture is the
 // one ahead of the paste. With capErr, captures fail from the one numbered
@@ -20,9 +25,14 @@ import (
 type fakePane struct {
 	screens  []string
 	calls    []string
-	now      *time.Duration
+	now      time.Duration
 	capErr   error
 	failFrom int
+	// captureTakes is how long one capture takes on the clock.
+	captureTakes time.Duration
+	// program names the pane's foreground program after so many
+	// captures; nil keeps the one the reply was let through for.
+	program func(captures int) string
 }
 
 func (f *fakePane) PasteText(_ context.Context, _, _ string) error {
@@ -37,11 +47,31 @@ func (f *fakePane) SendKeys(_ context.Context, _ string, _ bool, keys ...string)
 
 func (f *fakePane) CaptureHistory(context.Context, string, int, bool) (string, error) {
 	f.calls = append(f.calls, "capture")
+	f.now += f.captureTakes
 	n := countOf(f.calls, "capture")
 	if f.capErr != nil && n >= f.failFrom {
 		return "", f.capErr
 	}
 	return f.screens[min(len(f.screens), n)-1], nil
+}
+
+func (f *fakePane) PaneCommand(context.Context, string) (string, error) {
+	if f.program != nil {
+		return f.program(countOf(f.calls, "capture")), nil
+	}
+	return testProgram, nil
+}
+
+func (f *fakePane) clock() replyClock {
+	return replyClock{
+		now:   func() time.Time { return time.Unix(0, 0).Add(f.now) },
+		sleep: func(_ context.Context, d time.Duration) error { f.now += d; return nil },
+	}
+}
+
+// reply types text into the pane of agent with Enter asked for.
+func (f *fakePane) reply(agent, text string) error {
+	return typeReply(context.Background(), f, typedInto{id: testPane, agent: agent, command: testProgram}, text, true, f.clock())
 }
 
 func countOf(calls []string, s string) int {
@@ -54,16 +84,27 @@ func countOf(calls []string, s string) int {
 	return n
 }
 
-func fakeSleep(now *time.Duration) func(context.Context, time.Duration) error {
-	return func(_ context.Context, d time.Duration) error { *now += d; return nil }
-}
-
 func lastCall(f *fakePane) string { return f.calls[len(f.calls)-1] }
 
+// noEnter fails the test when a key reached the pane or err is not a
+// *WithheldError, and returns the error's message.
+func noEnter(t *testing.T, f *fakePane, err error) string {
+	t.Helper()
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "keys") {
+			t.Fatalf("a key reached the pane: %v", f.calls)
+		}
+	}
+	withheld, ok := errors.AsType[*WithheldError](err)
+	if !ok {
+		t.Fatalf("err = %v, want a *WithheldError that says why Enter was not pressed", err)
+	}
+	return withheld.Message
+}
+
 func TestSettleFast(t *testing.T) {
-	var now time.Duration
-	f := &fakePane{screens: []string{"> ", "> hi", "> hi"}, now: &now}
-	if err := typeReply(context.Background(), f, "s_abcdefghij", "hi", true, fakeSleep(&now)); err != nil {
+	f := &fakePane{screens: []string{"> ", "> hi", "> hi"}}
+	if err := f.reply("claude", "hi"); err != nil {
 		t.Fatal(err)
 	}
 	// The reply shows from the first interval, so Enter waits only for
@@ -74,58 +115,82 @@ func TestSettleFast(t *testing.T) {
 }
 
 func TestSettleNeverSettles(t *testing.T) {
-	var now time.Duration
-	screens := make([]string, 30)
+	screens := make([]string, 60)
 	for i := range screens {
-		screens[i] = "spinner " + string(rune('a'+i))
+		screens[i] = "spinner " + string(rune('a'+i%26))
 	}
-	f := &fakePane{screens: screens, now: &now}
-	if err := typeReply(context.Background(), f, "s_abcdefghij", "hi", true, fakeSleep(&now)); err == nil {
-		t.Fatal("a screen that never shows the reply must not press Enter")
+	f := &fakePane{screens: screens}
+	msg := noEnter(t, f, f.reply("claude", "hi"))
+	if !strings.Contains(msg, "does not show") {
+		t.Fatalf("message %q does not say the screen never showed the text", msg)
 	}
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "keys") {
-			t.Fatalf("a key without the reply on the screen: %v", f.calls)
-		}
+	if f.now != settleMax {
+		t.Fatalf("gave up after %v, want %v", f.now, settleMax)
 	}
 }
 
-func TestSettleOnLastLineVisible(t *testing.T) {
-	var now time.Duration
-	f := &fakePane{screens: []string{"a", "b", "c", "d last line here", "e last line here"}, now: &now}
-	if err := typeReply(context.Background(), f, "s_abcdefghij", "first\nlast line here", true, fakeSleep(&now)); err != nil {
-		t.Fatal(err)
+// The wait for the reply to show ends by the clock: a pane whose captures
+// are slow is not read forty times over.
+func TestSettleIsBoundedByTheClock(t *testing.T) {
+	f := &fakePane{screens: []string{"> ", "spinner"}, captureTakes: 700 * time.Millisecond}
+	noEnter(t, f, f.reply("claude", "hi"))
+	if n := countOf(f.calls, "capture"); n != 4 {
+		t.Fatalf("%d captures in %v, want the one before the paste and three after: the third ends past %v", n, f.now, settleMax)
+	}
+}
+
+// Every line of a reply must show, in order, not its last line alone.
+func TestEveryLineOfTheReplyMustShow(t *testing.T) {
+	const text = "first\nlast line here"
+	f := &fakePane{screens: []string{"> ", "> first\n  last line here"}}
+	if err := f.reply("claude", text); err != nil {
+		t.Fatalf("both lines under the input's mark: %v", err)
 	}
 	if got, want := lastCall(f), "keys Enter at 150ms"; got != want {
 		t.Fatalf("last call %q, want %q", got, want)
+	}
+	// An agent that joins a paste's lines shows them as one.
+	f = &fakePane{screens: []string{"> ", "> first last line here"}}
+	if err := f.reply("goose", text); err != nil {
+		t.Fatalf("both lines joined on the input's row: %v", err)
+	}
+	for _, after := range []string{"> last line here", "> other\n  last line here", "> first\n\n  last line here"} {
+		f = &fakePane{screens: []string{"> ", after}}
+		if msg := noEnter(t, f, f.reply("claude", text)); !strings.Contains(msg, "only in part") {
+			t.Errorf("screen %q: message %q does not say the text shows only in part", after, msg)
+		}
 	}
 }
 
 // A last line that was on the screen before the paste says nothing about
 // the paste having been read: Enter waits for one more row to show it.
 func TestSettleIgnoresALastLineAlreadyShown(t *testing.T) {
-	var now time.Duration
-	old := "Shall I go on?\n> yes\nworking "
-	f := &fakePane{screens: []string{old + "a", old + "b", old + "c", old + "d", old + "e", old + "f\n> first\n  yes"}, now: &now}
-	if err := typeReply(context.Background(), f, "s_abcdefghij", "first\nyes", true, fakeSleep(&now)); err != nil {
+	old := "I can go on.\n> yes\nworking "
+	f := &fakePane{screens: []string{old + "a", old + "b", old + "c", old + "d", old + "e", old + "f\n> first\n  yes"}}
+	if err := f.reply("claude", "first\nyes"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := lastCall(f), "keys Enter at 250ms"; got != want {
 		t.Fatalf("last call %q, want %q", got, want)
 	}
+	// The same reply as the turn before: its row is on the screen both
+	// before and after, and never a second one.
+	f = &fakePane{screens: []string{old + "a"}}
+	if msg := noEnter(t, f, f.reply("claude", "yes")); !strings.Contains(msg, "already stood before") {
+		t.Fatalf("message %q does not say the text only shows where it was before", msg)
+	}
 }
 
 func TestEnterOnlyAfterPaste(t *testing.T) {
-	var now time.Duration
-	f := &fakePane{screens: []string{"> ", "> hi"}, now: &now}
-	if err := typeReply(context.Background(), f, "s_abcdefghij", "hi", true, fakeSleep(&now)); err != nil {
+	f := &fakePane{screens: []string{"> ", "> hi"}}
+	if err := f.reply("claude", "hi"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(f.calls[:2], []string{"capture", "paste"}) || !slices.Contains(f.calls[2:], "capture") || lastCall(f)[:4] != "keys" {
 		t.Fatalf("calls %q, want a capture, the paste, captures, then Enter", f.calls)
 	}
-	f = &fakePane{screens: []string{"x"}, now: &now}
-	if err := typeReply(context.Background(), f, "s_abcdefghij", "hi", false, fakeSleep(&now)); err != nil {
+	f = &fakePane{screens: []string{"x"}}
+	if err := typeReply(context.Background(), f, typedInto{id: testPane, command: testProgram}, "hi", false, f.clock()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(f.calls, []string{"paste"}) {
@@ -155,20 +220,20 @@ func TestIsShell(t *testing.T) {
 // A stop that comes while a reply settles keeps its Enter from being
 // pressed: no key of the reply lands after the stop.
 func TestTypeReplyStopsAtAStop(t *testing.T) {
-	const id = "s_abcdefghij"
+	const id = testPane
 	ctx, release, err := panelock.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	var now time.Duration
-	f := &fakePane{screens: []string{"> ", "> hi"}, now: &now}
-	sleep := fakeSleep(&now)
-	stopping := func(ctx context.Context, d time.Duration) error {
+	f := &fakePane{screens: []string{"> ", "> hi"}}
+	clock := f.clock()
+	sleep := clock.sleep
+	clock.sleep = func(ctx context.Context, d time.Duration) error {
 		panelock.Stop(id)
 		return sleep(ctx, d)
 	}
-	if err := typeReply(ctx, f, id, "hi", true, stopping); !errors.Is(err, ErrStopped) {
+	if err := typeReply(ctx, f, typedInto{id: id, command: testProgram}, "hi", true, clock); !errors.Is(err, ErrStopped) {
 		t.Fatalf("err = %v, want ErrStopped", err)
 	}
 	for _, c := range f.calls {
@@ -179,7 +244,7 @@ func TestTypeReplyStopsAtAStop(t *testing.T) {
 }
 
 // A capture that fails leaves no evidence of the reply on the screen, so
-// Enter is not pressed and the error says the screen could not be read —
+// Enter is not pressed and the error says the screen could not be read,
 // without quoting the text it was meant to hold. A screen that cannot be
 // read ahead of the paste gets no paste either.
 func TestCaptureFailsNoEnter(t *testing.T) {
@@ -189,22 +254,18 @@ func TestCaptureFailsNoEnter(t *testing.T) {
 		wantPaste bool
 	}{{"before the paste", 1, false}, {"after the paste", 2, true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			var now time.Duration
-			f := &fakePane{screens: []string{"> "}, now: &now, capErr: errors.New("tmux: pane gone"), failFrom: tc.failFrom}
-			err := typeReply(context.Background(), f, "s_abcdefghij", "do-not-log-me", true, fakeSleep(&now))
-			if err == nil {
-				t.Fatal("a failed capture must not press Enter")
+			gone := errors.New("tmux: pane gone")
+			f := &fakePane{screens: []string{"> "}, capErr: gone, failFrom: tc.failFrom}
+			err := f.reply("claude", "do-not-log-me")
+			msg := noEnter(t, f, err)
+			if !strings.Contains(msg, "could not be read") || strings.Contains(err.Error(), "do-not-log-me") {
+				t.Fatalf("message %q: want the unread screen named and the text not quoted", msg)
 			}
-			if strings.Contains(err.Error(), "do-not-log-me") {
-				t.Fatalf("the error quotes the typed text: %v", err)
+			if !errors.Is(err, gone) {
+				t.Fatalf("err = %v does not carry the failed read", err)
 			}
 			if got := slices.Contains(f.calls, "paste"); got != tc.wantPaste {
 				t.Fatalf("pasted = %v, want %v: %v", got, tc.wantPaste, f.calls)
-			}
-			for _, c := range f.calls {
-				if strings.HasPrefix(c, "keys") {
-					t.Fatalf("a key after a failed capture: %v", f.calls)
-				}
 			}
 		})
 	}
@@ -219,104 +280,69 @@ func readScreen(t *testing.T, rel string) string {
 	return string(b)
 }
 
-// A dialog gets no Enter, on recorded screens of Claude Code's command
-// approval and folder trust: neither a reply the dialog never shows, nor
-// one that reads the same as the end of an option's row, where Enter
-// would choose that option.
-func TestDialogScreenNoEnter(t *testing.T) {
+// typedScreens reads a recorded pair from testdata/typed: the screen
+// before a paste and the one after it.
+func typedScreens(t *testing.T, name string) (before, after string) {
+	t.Helper()
+	return readScreen(t, "session/testdata/typed/"+name+"-before.txt"), readScreen(t, "session/testdata/typed/"+name+"-after.txt")
+}
+
+// A dialog that is up gets no paste, on recorded screens of Claude Code's
+// command approval and folder trust: what is typed there answers it.
+func TestDialogScreenNoPaste(t *testing.T) {
 	for _, tc := range []struct{ screen, text string }{
 		{"detect/testdata/claude/bash-permission.txt", "rm -rf build"},
 		{"detect/testdata/claude/bash-permission.txt", "Yes"},
 		{"detect/testdata/claude/real-trust-folder.txt", "No, exit"},
 		{"detect/testdata/claude/real-trust-folder.txt", "I trust this folder"},
 	} {
-		var now time.Duration
-		f := &fakePane{screens: []string{readScreen(t, tc.screen)}, now: &now}
-		err := typeReply(context.Background(), f, "s_abcdefghij", tc.text, true, fakeSleep(&now))
-		if err == nil {
-			t.Errorf("%q on %s: a dialog screen must not press Enter", tc.text, tc.screen)
-		}
-		for _, c := range f.calls {
-			if strings.HasPrefix(c, "keys") {
-				t.Errorf("%q on %s: a key on a dialog screen: %v", tc.text, tc.screen, f.calls)
-			}
+		f := &fakePane{screens: []string{readScreen(t, tc.screen)}}
+		msg := noEnter(t, f, f.reply("claude", tc.text))
+		if slices.Contains(f.calls, "paste") || !strings.Contains(msg, "dialog") {
+			t.Errorf("%q on %s: calls %v, message %q; want no paste and the dialog named", tc.text, tc.screen, f.calls, msg)
 		}
 	}
 }
 
-// Text the agent's input wraps, or folds into its badge, still goes
-// through, on recorded screens of Pi's editor.
-func TestLongTextStillEnters(t *testing.T) {
-	const idle = "────────\n\n────────\n~/project"
-	wrapped := strings.TrimSpace(strings.Repeat("filler text ", 17))
-	for _, tc := range []struct{ screen, text string }{
-		{"harness/engine/testdata/pi-editor/wrapped.txt", wrapped},
-		{"harness/engine/testdata/pi-editor/wrapped.txt", "first line\n" + wrapped + "\n"},
-		{"harness/engine/testdata/pi-editor/badge.txt", strings.Repeat("x", 1439)},
+// A dialog that takes the screen after the paste gets no Enter, though the
+// screen before the paste was the agent's idle input and the dialog draws a
+// row that ends with the reply. "1. Yes" stands in the dialog after the
+// same mark the input line has: only the dialog itself tells them apart.
+func TestDialogSwappedInNoEnter(t *testing.T) {
+	idle, _ := typedScreens(t, "claude-long")
+	for _, tc := range []struct{ dialog, text string }{
+		{"detect/testdata/claude/bash-permission.txt", "Yes"},
+		{"detect/testdata/claude/bash-permission.txt", "1. Yes"},
+		{"detect/testdata/claude/real-trust-folder.txt", "No, exit"},
+		{"detect/testdata/claude/real-trust-folder.txt", "Yes, I trust this folder"},
 	} {
-		var now time.Duration
-		f := &fakePane{screens: []string{idle, readScreen(t, tc.screen)}, now: &now}
-		if err := typeReply(context.Background(), f, "s_abcdefghij", tc.text, true, fakeSleep(&now)); err != nil {
-			t.Errorf("%.20q on %s: %v", tc.text, tc.screen, err)
-		} else if got, want := lastCall(f), "keys Enter at 150ms"; got != want {
-			t.Errorf("%.20q on %s: last call %q, want %q", tc.text, tc.screen, got, want)
+		dialog := readScreen(t, tc.dialog)
+		if NewTypedCheck("claude", idle, tc.text).had != 0 {
+			t.Fatalf("%q: the idle screen already shows the reply; the test proves nothing", tc.text)
 		}
+		f := &fakePane{screens: []string{idle, dialog}}
+		if msg := noEnter(t, f, f.reply("claude", tc.text)); !slices.Contains(f.calls, "paste") || !strings.Contains(msg, "dialog") {
+			t.Errorf("%q then %s: calls %v, message %q; want the paste, no Enter and the dialog named", tc.text, tc.dialog, f.calls, msg)
+		}
+		// The reply showed in the input first, and then the dialog came.
+		f = &fakePane{screens: []string{idle, strings.Replace(idle, `Try "fix lint errors"`, tc.text, 1), dialog}}
+		if !strings.Contains(f.screens[1], "❯\u00a0"+tc.text+"\n") {
+			t.Fatal("the idle screen has no input line to type into")
+		}
+		noEnter(t, f, f.reply("claude", tc.text))
 	}
 }
 
-// A draft swapped into the line between the paste and Enter is not the
-// typed reply, so no Enter follows it.
-func TestSwappedDraftNoEnter(t *testing.T) {
-	var now time.Duration
-	f := &fakePane{screens: []string{
-		"> ",
-		"> do-not-log-me", // the reply as typed ...
-		"> do-not-log-me", // ... still there before the settle's minimum,
-		"> rm -rf build",  // ... then swapped before Enter could follow
-		"> rm -rf build",
-	}, now: &now}
-	err := typeReply(context.Background(), f, "s_abcdefghij", "do-not-log-me", true, fakeSleep(&now))
-	if err == nil {
-		t.Fatal("a swapped draft must not press Enter")
-	}
-	if strings.Contains(err.Error(), "do-not-log-me") {
-		t.Fatalf("the error quotes the typed text: %v", err)
-	}
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "keys") {
-			t.Fatalf("a key after the draft was swapped: %v", f.calls)
+// A program that took the pane's foreground after the paste (the agent
+// ended into its shell, or opened an editor) gets no Enter.
+func TestAnotherProgramNoEnter(t *testing.T) {
+	f := &fakePane{screens: []string{"> ", "> hi"}, program: func(captures int) string {
+		if captures > 1 {
+			return "zsh"
 		}
-	}
-}
-
-// The typed line is matched in full, not as a piece of a longer or shorter
-// row: a superstring holding it or a truncation of it is not a match, while
-// the whole line on its prompt and the agent's fold badge are.
-func TestSubstringIsNotMatch(t *testing.T) {
-	if err := VerifyTypedOnScreen("> hi there", "hi"); err == nil {
-		t.Error("a longer row that merely holds the text is not a match")
-	}
-	if err := VerifyTypedOnScreen("> hi", "hi there"); err == nil {
-		t.Error("a truncated row is not a match")
-	}
-	if err := VerifyTypedOnScreen("> hi\n\n  there", "hi there"); err == nil {
-		t.Error("rows that are not one wrapped line are not a match")
-	}
-	if err := VerifyTypedOnScreen("> hi the\n  re", "hi there"); err != nil {
-		t.Errorf("the whole line wrapped over two rows is a match: %v", err)
-	}
-	if err := VerifyTypedOnScreen("╰─ hi", "hi"); err != nil {
-		t.Errorf("the whole line on its prompt is a match: %v", err)
-	}
-	for _, badge := range []string{"[paste #1 +2 lines]", "❯ [Pasted text #2 +1 line]", "┃  [Pasted ~2 lines]"} {
-		if err := VerifyTypedOnScreen(badge, "line one\nline two"); err != nil {
-			t.Errorf("the agent's fold badge %q is a match: %v", badge, err)
-		}
-		if err := VerifyTypedOnScreen(badge, "hi"); err == nil {
-			t.Errorf("the fold badge %q is not a match for text no agent folds", badge)
-		}
-	}
-	if err := VerifyTypedOnScreen("> see [Pasted text #2 +1 line] above", "line one\nline two"); err == nil {
-		t.Error("a badge inside a longer row is not a match")
+		return testProgram
+	}}
+	if msg := noEnter(t, f, f.reply("claude", "hi")); !strings.Contains(msg, "another program") {
+		t.Fatalf("message %q does not name the other program", msg)
 	}
 }

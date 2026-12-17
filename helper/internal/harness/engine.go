@@ -61,6 +61,9 @@ type FallbackError struct {
 	// Reason is source, version or parse.
 	Reason string
 	Detail string
+	// Typed says the text this was sent with is in the agent's input
+	// line without Enter: typing it again would put it there twice.
+	Typed bool
 }
 
 func (e *FallbackError) Error() string { return "harness fallback: " + e.Reason + ": " + e.Detail }

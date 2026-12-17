@@ -57,12 +57,10 @@ func (p *seqPane) Screen(context.Context, string) (string, error) {
 	return paneScreen(p.mode, p.line), nil
 }
 
-// paneScreen is what the fake panes draw: the mode on the first row and,
-// when a line was typed and not yet entered, that line at its prompt.
+// paneScreen is what the fake panes draw: the mode on the first row and
+// under it the input line at its prompt, empty or holding what was typed
+// and not yet entered.
 func paneScreen(mode, line string) string {
-	if line == "" {
-		return "mode: " + mode
-	}
 	return "mode: " + mode + "\n> " + line
 }
 

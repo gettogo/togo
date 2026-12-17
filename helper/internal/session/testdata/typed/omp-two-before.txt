@@ -1,0 +1,15 @@
+
+                                  ████████████
+                                     ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                     ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                     ▒▒  ██                  █
+                                         ██       v19.7.1
+
+              Tip: Lint/type errors piling up? `omp cleanse` (or /cleanse right here)
+                hunts project diagnostics and fixes them with parallel subagents — ⎋
+                                              cancels
+
+ Connected to MCP server: context7.  
+
+ π > ◑ Model > 🗑 dev/proj > ⑂ main ▶─5%────────────────╎──┃───262K─
+╰─ 

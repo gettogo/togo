@@ -12,7 +12,10 @@ import (
 
 // SendText serves session.sendText. decorate fills a session's status and
 // exit as the app sees them (the hub's Decorate); nil leaves what tmux
-// reports. A refusal is -32006 with its reason.
+// reports. A refusal is -32006 with its reason. Text that was not
+// submitted because the pane's screen gave no ground to press Enter is
+// -32008 fallback with the reason in words, as harness.send gives it: the
+// app shows it and the terminal.
 func SendText(s *session.Service, decorate func([]session.Session) []session.Session) Method {
 	return func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var p wire.SessionSendTextParams
@@ -37,6 +40,9 @@ func SendText(s *session.Service, decorate func([]session.Session) []session.Ses
 		err = s.SendText(ctx, p.ID, p.Text, p.Submit, sess.Status, sess.Exit)
 		if refused, ok := errors.AsType[*session.ReplyRefusedError](err); ok {
 			return nil, &CodeError{Code: rpc.CodeConflict, Data: map[string]string{"reason": refused.Reason}}
+		}
+		if withheld, ok := errors.AsType[*session.WithheldError](err); ok {
+			return nil, &CodeError{Code: rpc.CodeRefused, Data: map[string]string{"reason": "fallback", "detail": "source", "message": withheld.Message}}
 		}
 		if err != nil {
 			return nil, err

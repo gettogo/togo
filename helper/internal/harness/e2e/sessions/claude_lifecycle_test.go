@@ -1,7 +1,9 @@
 package sessions
 
 import (
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,8 +26,10 @@ func ids(st enginetest.State) map[string]bool {
 // with SessionStart whose source is clear or resume. The chat starts over
 // on the new conversation: the old conversation's items go, the log has a
 // new epoch, and the new conversation's items follow. A prompt sent from
-// the phone still reaches Claude, and a /resume of the first transcript
-// starts the chat over on that one.
+// the phone still reaches Claude. A resume of the first transcript, asked
+// for on the phone, is typed as /resume into Claude's input line and
+// entered there; Claude then says so, and the chat starts over on that
+// transcript.
 func TestClaudeNewConversationIsFollowed(t *testing.T) {
 	t.Parallel()
 	coverage.Covers(t, "generated", "claude/lifecycle/new_conversation", "claude/lifecycle/resume")
@@ -62,7 +66,20 @@ func TestClaudeNewConversationIsFollowed(t *testing.T) {
 	if got := r.Term.Submitted(); len(got) != 1 || got[0] != "Carry on here" || len(support.UserPrompts(st)) != 2 {
 		t.Errorf("claude was given %q; %d prompts, want 2", got, len(support.UserPrompts(st)))
 	}
-	claudeStart(r, firstFile, "resume")
+	// Claude takes the entered line: only a /resume that reached Enter
+	// makes it start the first transcript again.
+	firstID := strings.TrimSuffix(filepath.Base(firstFile), ".jsonl")
+	r.Term.OnSubmit = func(text string) {
+		if text == "/resume "+firstID {
+			go claudeStart(r, firstFile, "resume")
+		}
+	}
+	if res, err := r.Act("resume", firstID, nil); err != nil || res.Result == harness.ResultFailed {
+		t.Fatalf("resume = %+v, %v", res, err)
+	}
+	if got := r.Term.Submitted(); len(got) != 2 || got[1] != "/resume "+firstID {
+		t.Fatalf("claude was given %q; want the typed /resume entered after the prompt", got)
+	}
 	back := r.SettleUntil(support.FileLimit, func(s enginetest.State) bool { return s.Epoch != st.Epoch && len(support.UserPrompts(s)) == 2 })
 	if n := len(back.Items); n != len(first.Items) {
 		t.Errorf("after /resume %d items, want the first conversation's %d", n, len(first.Items))
