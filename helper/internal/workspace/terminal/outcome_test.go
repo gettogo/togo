@@ -20,13 +20,20 @@ func TestAQuestionClosureCarriesOnlyWhatItsRecordNames(t *testing.T) {
 	permission := func(answered []string) *harness.QuestionBody {
 		return &harness.QuestionBody{Questions: one(false), Answered: map[string][]string{"0": answered}, Approve: "once", Deny: "reject"}
 	}
+	decided := func(q *harness.QuestionBody, how string) *harness.QuestionBody { q.Decided = how; return q }
+	withText := func(q *harness.QuestionBody) *harness.QuestionBody { q.Questions[0].AllowText = true; return q }
 	for _, c := range []struct {
 		name             string
 		body             *harness.QuestionBody
 		decision, choice string
 	}{
 		{"allowed once", permission([]string{"once"}), "allowed", "once"},
-		{"allowed always", permission([]string{"always"}), "allowed", "always"},
+		{"another choice", permission([]string{"always"}), "answered", "always"},
+		{"allowed always", decided(permission([]string{"always"}), harness.DecidedAllowed), "allowed", "always"},
+		{"denied with a reason", decided(withText(permission([]string{"use make clean"})), harness.DecidedDenied), "denied", textChoice},
+		{"denied with a reason that reads like a choice", decided(withText(permission([]string{"always"})), harness.DecidedDenied), "denied", ""},
+		{"a reason alone", withText(permission([]string{"use make clean"})), "answered", textChoice},
+		{"allowed, choice not named", decided(permission([]string{"later"}), harness.DecidedAllowed), "allowed", ""},
 		{"denied", permission([]string{"reject"}), "denied", "reject"},
 		{"no value", permission([]string{}), "", ""},
 		{"two values", permission([]string{"once", "always"}), "", ""},

@@ -174,6 +174,12 @@ func (w *Wire) resolved(r record) []harness.Item {
 		if a := decided(resp, qb.Questions[0]); a != "" {
 			qb.Answered["0"] = []string{a}
 		}
+		switch resp.Decision {
+		case "approved":
+			qb.Decided = harness.DecidedAllowed
+		case "rejected":
+			qb.Decided = harness.DecidedDenied
+		}
 	} else {
 		for _, q := range qb.Questions {
 			if a, ok := resp.Answers[q.Prompt]; ok && a != "" {
