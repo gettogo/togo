@@ -6,11 +6,12 @@ import (
 	"time"
 )
 
-// record builds a well-formed list-sessions record: the 13 fields joined by
-// the field separator, terminated by the record delimiter.
+// record builds a well-formed list-sessions record: the 14 fields joined by
+// the field separator, terminated by the record delimiter. Given 13, the
+// last is @togo_named and @togo_run is unset before it.
 func record(fields ...string) string {
-	if len(fields) == 12 {
-		fields = append(fields, "") // @togo_run unset
+	if len(fields) == 13 {
+		fields = append(fields[:12:12], "", fields[12])
 	}
 	var out string
 	for i, f := range fields {
