@@ -3,6 +3,7 @@ package session
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // The shapes that say which rows an editor's input holds, and the signs
@@ -154,3 +155,45 @@ var scrollCapable = map[string]bool{
 // scrollNote names rows that say what stands above them: Pi draws
 // "─── ↑ 3 more ───" over the rows its editor scrolled away.
 var scrollNote = regexp.MustCompile(`[↑↓] *[0-9]+ *(more|lines|rows)`)
+
+// verifyCSI strips the ANSI cursor and colour sequences a raw capture can
+// carry, so a screen is compared as the text the user sees.
+var verifyCSI = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+
+// verifyRows splits a capture into rows and reads each as the user sees it:
+// escape sequences gone, box-drawing marks and runs of spaces folded.
+func verifyRows(screen string) []string {
+	rows := strings.Split(verifyCSI.ReplaceAllString(screen, ""), "\n")
+	for i, row := range rows {
+		rows[i] = verifyRow(row)
+	}
+	return rows
+}
+
+// verifyRow reads one row as the user sees it: an editor's box sides
+// come off only when the row opens with one (Amp's and omp's rows read
+// "│ … │"), runs of spaces fold to one, and trailing space goes. A pipe
+// standing after a prompt line's text ("> draft |") was drawn on the
+// line, not as a box side: it stays, so a line that grew a sign after
+// the typed text does not read as the text alone.
+func verifyRow(line string) string {
+	if strings.HasPrefix(line, "│") || strings.HasPrefix(line, "┃") {
+		line = strings.TrimLeft(line, "│┃ ")
+		line = strings.TrimRight(line, "│┃ ")
+	}
+	return strings.Join(strings.Fields(line), " ")
+}
+
+// rowWords returns a row's words of three letters or more, in lower case:
+// what a row says, whatever its numbers and marks are.
+func rowWords(row string) []string {
+	words := strings.FieldsFunc(strings.ToLower(row), func(r rune) bool { return !unicode.IsLetter(r) })
+	n := 0
+	for _, w := range words {
+		if len([]rune(w)) >= 3 {
+			words[n] = w
+			n++
+		}
+	}
+	return words[:n]
+}
