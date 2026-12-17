@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-subscribe"
+description = "Enables the workspace_subscribe command without any pre-configured scope."
+commands.allow = ["workspace_subscribe"]
+
+[[permission]]
+identifier = "deny-workspace-subscribe"
+description = "Denies the workspace_subscribe command without any pre-configured scope."
+commands.deny = ["workspace_subscribe"]

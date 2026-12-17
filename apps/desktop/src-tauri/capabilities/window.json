@@ -1,0 +1,18 @@
+{
+  "identifier": "window",
+  "description": "A preview window may read the workspace through five calls, and drag and zoom itself by its header. Nothing else. No remote origin is listed, so remote pages get none.",
+  "local": true,
+  "windows": [
+    "main",
+    "window-*"
+  ],
+  "permissions": [
+    "allow-workspace-subscribe",
+    "allow-workspace-ack",
+    "allow-workspace-older",
+    "allow-workspace-body",
+    "allow-workspace-draft",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

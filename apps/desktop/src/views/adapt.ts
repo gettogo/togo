@@ -1,0 +1,198 @@
+// From the data side's selector results (src/data/view.ts) to the plain
+// props the views take. Only wording and shape happen here; every decision
+// about what is open, waiting or gone was made by the selectors.
+
+import type { DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot } from "../data/view";
+import type { HarnessItem, Message, Run } from "../seam/records";
+import type { Attention, ConversationHead, Draft, DraftConflict, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
+
+const attention: Record<JobState, Attention> = {
+  needsYou: "needs",
+  running: "working",
+  waiting: "waiting",
+  completed: "finished",
+  failed: "failed",
+  stopped: "stopped",
+  updated: "updated",
+  offline: "offline",
+};
+
+function jobLine(j: Job): string {
+  if (j.needsYou) return (j.requests.find((r) => r.state === "open") ?? j.requests[0])?.question ?? "";
+  if (j.activeRun) return j.activeRun.phase === "waiting" ? "Waiting" : "Working";
+  return "";
+}
+
+export function toGroups(projects: readonly Project[], unreadable = 0): ProjectGroup[] {
+  const groups: ProjectGroup[] = projects.map((p) => ({
+    id: p.projectId,
+    name: p.name,
+    rows: p.jobs.map((j): IndexRow => ({
+      id: j.conversation.id,
+      title: j.conversation.title,
+      agent: agentName(j.conversation.agent),
+      attention: attention[j.state],
+      line: jobLine(j),
+      updatedAt: j.lastRun?.endedAt ?? j.conversation.updatedAt,
+      waiting: j.requests.filter((r) => r.state === "open").length,
+    })),
+  }));
+  if (unreadable > 0) {
+    groups.push({ id: "unreadable", name: "Not readable", rows: Array.from({ length: unreadable }, (_, i) => ({ id: `unreadable-${i}`, unreadable: true as const })) });
+  }
+  return groups;
+}
+
+// Agents arrive as their command names; the window says their product names.
+const AGENTS: Record<string, string> = { opencode: "OpenCode", omp: "OMP", pi: "Pi", claude: "Claude Code", codex: "Codex" };
+export const agentName = (a: string): string => AGENTS[a] ?? a;
+
+export function toMachine(s: Pick<Snapshot, "connection" | "helperChange" | "sync">, fallbackName = "This machine"): Machine {
+  const c = s.connection;
+  const phase = s.sync === "stopped" ? "offline" : s.sync === "resyncing" && c?.phase === "following" ? "refreshing" : c?.phase ?? "connecting";
+  return {
+    // The helper names the machine; before the first copy the name is empty.
+    name: c?.machine || fallbackName,
+    phase,
+    verifiedAt: c?.verifiedAt ?? null,
+    ...(s.helperChange ? { helperChange: { knownHostId: s.helperChange.knownHostId, newHostId: s.helperChange.newHostId } } : {}),
+  };
+}
+
+export function toQuestion(v: QuestionView, machine: string): Question {
+  const r = v.request;
+  const label = v.outcome?.choiceId ? r.choices.find((c) => c.id === v.outcome!.choiceId)?.label : undefined;
+  // Gone from the live set: how it ended is unknown. Pending in a record that
+  // is no longer current: not what is asked now.
+  const pending = r.state === "open" || r.state === "claimed" || r.state === "uncertain";
+  const state = v.gone ? "gone" : pending && !v.current ? "old" : r.state;
+  return {
+    id: r.id,
+    rev: r.rev,
+    conversationId: r.conversationId,
+    question: r.question,
+    agent: "",
+    projectName: null,
+    machine,
+    action: r.action,
+    choices: r.choices,
+    responseMode: r.responseMode,
+    state,
+    ...(v.outcome ? { outcome: { decision: v.outcome.decision, ...(label ? { choiceLabel: label } : {}) } } : {}),
+    ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}),
+  };
+}
+
+export function toRun(r: Run): RunSummary {
+  return { id: r.id, phase: r.phase, startedAt: r.startedAt, endedAt: r.endedAt, steps: null, filesChanged: null, ...(r.reason ? { reason: r.reason } : {}) };
+}
+
+const toolState = (s: string): ToolState =>
+  s === "running" || s === "waiting" || s === "ok" || s === "failed" || s === "denied" || s === "cancelled" || s === "interrupted" ? s : s === "done" ? "ok" : "other";
+
+function work(m: Message, item: HarnessItem): Work | null {
+  if (item.kind === "tool") {
+    const t = item.tool;
+    return {
+      id: m.id, title: t.title || t.name, category: t.category === "mcp" ? "other" : t.category, state: toolState(t.state),
+      input: t.subject?.text ?? null, output: t.output ?? null, exitCode: t.exitCode ?? null,
+      startedAt: t.startedAt, endedAt: t.endedAt,
+      files: (t.files ?? []).map((f) => ({ path: f.path, add: f.added, del: f.removed })),
+    };
+  }
+  if (item.kind === "shell") {
+    const s = item.shell;
+    return {
+      id: m.id, title: `Ran ${s.command.split(/\s+/)[0] ?? "a command"}`, category: "shell", state: toolState(s.state),
+      input: s.command, output: s.output ?? null, exitCode: s.exitCode, startedAt: s.startedAt, endedAt: s.endedAt, files: [],
+    };
+  }
+  return null;
+}
+
+// A turn's state as the helper reads it into a run: anything it does not
+// name has no confirmed outcome.
+function turnPhase(state: string): Pick<RunSummary, "phase" | "reason"> {
+  switch (state) {
+    case "running": return { phase: "running" };
+    case "waiting": return { phase: "waiting" };
+    case "ok": case "done": case "idle": return { phase: "completed" };
+    case "failed": return { phase: "failed" };
+    case "denied": return { phase: "failed", reason: state };
+    case "cancelled": case "interrupted": return { phase: "stopped", reason: state };
+    default: return { phase: "unknown" };
+  }
+}
+
+/** One line item per entry; a request named by a message keeps a single stop. */
+export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
+  // "agent" and the job's own agent are the voice of the page; others get named.
+  const who = (a: string) => (a === "agent" || a === agent ? "" : agentName(a));
+  const out: LineItem[] = [];
+  const asked = new Set<string>();
+  for (const e of entries) {
+    if (e.kind === "unreadable") { out.push({ kind: "unreadable", id: `u-${out.length}` }); continue; }
+    if (e.kind === "request") {
+      if (!asked.has(e.request.id)) { asked.add(e.request.id); out.push({ kind: "question", id: `q-${e.request.id}`, rev: e.request.rev, requestId: e.request.id }); }
+      continue;
+    }
+    // A run still going is the dotted end of the line, not a result.
+    if (e.kind === "run") { if (e.run.endedAt) out.push({ kind: "result", id: `r-${e.run.id}`, rev: e.run.rev, run: toRun(e.run) }); continue; }
+    const m = e.message;
+    const base = { id: m.id, rev: m.rev };
+    if (m.requestId) {
+      if (!asked.has(m.requestId)) { asked.add(m.requestId); out.push({ kind: "question", ...base, requestId: m.requestId }); }
+      continue;
+    }
+    const item = m.item;
+    if (!item) {
+      const text = e.text?.state === "ready" ? e.text.text : "";
+      const pending = e.text?.state === "loading";
+      // A body that could not be read is said so, never shown as empty text.
+      const failed = e.text?.state === "failed";
+      if (m.author === "user" && !pending && !failed) out.push({ kind: "prompt", ...base, text, at: m.at, state: m.state });
+      else out.push({ kind: "text", ...base, text, by: who(m.author), at: m.at, state: m.state, ...(pending ? { pending } : {}), ...(failed ? { failed } : {}) });
+      continue;
+    }
+    switch (item.kind) {
+      case "user": out.push({ kind: "prompt", ...base, text: item.user.text, at: m.at, state: item.user.queued ? "queued" : m.state }); break;
+      case "assistant": out.push({ kind: "text", ...base, text: e.text?.state === "ready" ? e.text.text : item.assistant.text, by: who(m.author), at: m.at, state: m.state,
+        ...(e.text?.state === "loading" ? { pending: true } : {}), ...(e.text?.state === "failed" ? { failed: true } : {}) }); break;
+      case "tool":
+      case "shell": { const w = work(m, item); if (w) out.push({ kind: "work", ...base, work: w, ...(m.runId ? { runId: m.runId } : {}) }); break; }
+      case "turn":
+        out.push({ kind: "result", ...base, run: { id: m.id, ...turnPhase(item.turn.state), startedAt: item.turn.startedAt, endedAt: item.turn.endedAt, steps: item.turn.steps, filesChanged: item.turn.filesChanged } });
+        break;
+      case "notice": out.push({ kind: "notice", ...base, level: item.notice.level, text: item.notice.text }); break;
+      case "plan": out.push({ kind: "notice", ...base, level: "info", text: `Plan: ${item.plan.done} of ${item.plan.total} done${item.plan.current ? `, now ${item.plan.current}` : ""}` }); break;
+      case "agent": out.push({ kind: "notice", ...base, level: "info", text: `${item.agent.name}${item.agent.summary ? `: ${item.agent.summary}` : ""}` }); break;
+      case "background": out.push({ kind: "notice", ...base, level: "info", text: `In the background: ${item.background.title}` }); break;
+      case "approval": case "question": {
+        const rid = item.kind === "approval" ? item.approval.requestId : item.question.requestId;
+        if (rid && !asked.has(rid)) { asked.add(rid); out.push({ kind: "question", ...base, requestId: rid }); }
+        break;
+      }
+      case "thinking": break;
+    }
+  }
+  return out;
+}
+
+export function toHead(line: Line): ConversationHead | null {
+  const c = line.conversation;
+  if (!c) return null;
+  return {
+    id: c.id, title: c.title, agent: agentName(c.agent), projectName: c.projectName ?? null, availability: c.availability,
+    history: line.history?.loading ? "loading" : c.history ?? null,
+    ...(c.historyReason ? { historyReason: c.historyReason } : {}),
+    hasOlder: line.canLoadOlder, loadingOlder: line.history?.loading ?? false,
+  };
+}
+
+export function toDraft(v: DraftView): { draft: Draft; conflict: DraftConflict | null } {
+  const status: Draft["status"] = v.error ? "failed" : v.saving ? "saving" : v.dirty ? "unsaved" : "saved";
+  return {
+    draft: { conversationId: v.conversationId, text: v.text, rev: v.saved?.rev ?? null, status, ...(v.third ? { third: true } : {}) },
+    conflict: v.conflict ? { mine: v.text, theirs: { rev: v.conflict.rev, text: v.conflict.text }, kept: v.kept } : null,
+  };
+}

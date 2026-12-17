@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-draft"
+description = "Enables the workspace_draft command without any pre-configured scope."
+commands.allow = ["workspace_draft"]
+
+[[permission]]
+identifier = "deny-workspace-draft"
+description = "Denies the workspace_draft command without any pre-configured scope."
+commands.deny = ["workspace_draft"]
