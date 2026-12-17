@@ -109,9 +109,10 @@ pub fn home_from(
     }
 }
 
-/// Returns the home unchanged, so the library connects to exactly the
-/// path whose length was counted. A folder that is not there yet is
-/// accepted: the library waits for the launcher to create it.
+/// Returns the home with symbolic links resolved, such as /tmp on macOS:
+/// the library's cache refuses a path through a link. The socket length
+/// is counted on that same path, the one the library connects to. A
+/// folder that is not there yet is accepted: the library waits for it.
 pub fn check(home: &Path, user_home: Option<&Path>) -> Result<PathBuf, Problem> {
     if !home.is_absolute()
         || home
@@ -120,17 +121,25 @@ pub fn check(home: &Path, user_home: Option<&Path>) -> Result<PathBuf, Problem> 
     {
         return Err(Problem::NotAbsolute);
     }
-    if home.join(SOCKET).as_os_str().as_bytes().len() > SOCKET_MAX {
-        return Err(Problem::TooLong);
-    }
     if home.file_name().is_some_and(|name| name == ".togo") {
         return Err(Problem::MainHome);
     }
-    let meta = match fs::metadata(home) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(home.to_owned()),
+    let path = match fs::metadata(home) {
+        Ok(meta) => existing(home, &meta, user_home)?,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => resolve_parent(home),
         Err(_) => return Err(Problem::NotFolder),
     };
+    if path.join(SOCKET).as_os_str().as_bytes().len() > SOCKET_MAX {
+        return Err(Problem::TooLong);
+    }
+    Ok(path)
+}
+
+fn existing(
+    home: &Path,
+    meta: &fs::Metadata,
+    user_home: Option<&Path>,
+) -> Result<PathBuf, Problem> {
     if !meta.is_dir() {
         return Err(Problem::NotFolder);
     }
@@ -150,7 +159,15 @@ pub fn check(home: &Path, user_home: Option<&Path>) -> Result<PathBuf, Problem> 
     if meta.uid() != me || meta.mode() & 0o022 != 0 {
         return Err(Problem::NotPrivate);
     }
-    Ok(home.to_owned())
+    Ok(resolved)
+}
+
+// For a home still to be made, resolve the folder it will be made in.
+fn resolve_parent(home: &Path) -> PathBuf {
+    match (home.parent().map(Path::canonicalize), home.file_name()) {
+        (Some(Ok(parent)), Some(name)) => parent.join(name),
+        _ => home.to_owned(),
+    }
 }
 
 /// The app's own data folder, for the installation ID and window frame.

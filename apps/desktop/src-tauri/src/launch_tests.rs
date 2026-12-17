@@ -2,7 +2,9 @@ use super::*;
 use std::os::unix::fs::PermissionsExt;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = env::temp_dir().join(format!("togo-preview-test-{}-{name}", std::process::id()));
+    // Short, so the resolved path stays under the socket limit; /tmp is
+    // itself a link on macOS.
+    let dir = Path::new("/tmp").join(format!("tpt-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -83,8 +85,9 @@ fn main_home_is_refused() {
 fn folder_must_be_private_and_a_folder() {
     let dir = scratch("private");
     let home = dir.join("home");
+    let real = dir.canonicalize().unwrap().join("home");
     // Not there yet: the library waits for it.
-    assert_eq!(check(&home, None), Ok(home.clone()));
+    assert_eq!(check(&home, None), Ok(real.clone()));
     fs::write(&home, b"").unwrap();
     assert_eq!(check(&home, None), Err(Problem::NotFolder));
     fs::remove_file(&home).unwrap();
@@ -92,7 +95,7 @@ fn folder_must_be_private_and_a_folder() {
     fs::set_permissions(&home, fs::Permissions::from_mode(0o777)).unwrap();
     assert_eq!(check(&home, None), Err(Problem::NotPrivate));
     fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(check(&home, None), Ok(home.clone()));
+    assert_eq!(check(&home, None), Ok(real.clone()));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -110,4 +113,18 @@ fn installation_id_is_made_once() {
     fs::write(dir.join(ID_FILE), "bad id\n").unwrap();
     assert_ne!(installation_id(&dir).unwrap(), first);
     fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn links_are_resolved_and_counted() {
+    let dir = scratch("links");
+    let real = dir.join("real");
+    fs::create_dir(&real).unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o700)).unwrap();
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let resolved = check(&link, None).unwrap();
+    assert_eq!(resolved, real.canonicalize().unwrap());
+    assert!(fs::symlink_metadata(&resolved).unwrap().is_dir());
+    fs::remove_dir_all(dir).unwrap();
 }
