@@ -4,7 +4,9 @@ import type { Event } from "../seam/types";
 import { samplePort } from "./sample";
 
 // Collects what the sample sends, acknowledging each event as a window would.
-async function drain(port = samplePort()) {
+const START = Date.parse("2026-12-16T09:00:00Z")
+
+async function drain(port = samplePort({ start: START })) {
   const events: Event[] = []
   const reply = await port.subscribe((e) => {
     events.push(e)
@@ -30,6 +32,23 @@ describe("sample port", () => {
     expect(new Set(convs.map((c) => c.projectId)).size).toBe(4)
     expect(new Set(convs.map((c) => c.agent))).toEqual(new Set(["opencode", "omp", "pi", "claude", "codex"]))
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1))
+  })
+
+  it("dates live runs minutes back and finished work hours or days back", async () => {
+    const { events } = await drain()
+    const entries = events.flatMap((e) => e.type === "copy" ? e.entries : [])
+    const runs = entries.filter((e) => e.kind === "run")
+    for (const r of runs) {
+      if (r.kind !== "run") continue
+      const began = START - Date.parse(r.startedAt)
+      if (r.endedAt === null) expect(began).toBeLessThan(15 * 60_000)
+      else expect(Date.parse(r.endedAt) - Date.parse(r.startedAt)).toBeLessThan(30 * 60_000)
+      expect(began).toBeLessThan(4 * 24 * 3_600_000)
+    }
+    expect(runs.find((r) => r.kind === "run" && r.phase === "failed" && r.reason)).toBeDefined()
+    const requests = entries.filter((e) => e.kind === "request")
+    expect(requests.some((r) => r.kind === "request" && r.choices.length === 3)).toBe(true)
+    expect(requests.some((r) => r.kind === "request" && r.responseMode === "message" && r.choices[0]!.acceptsText)).toBe(true)
   })
 
   it("is the same on every run", async () => {
@@ -58,5 +77,7 @@ describe("sample port", () => {
     port.step(6_000)
     const saved = await port.draft({ stream: "w1", conversationId: "c09", base: "d1", text: "x" })
     expect(saved).toMatchObject({ error: "conflict", current: { rev: "d2" } })
+    const none = await port.draft({ stream: "w1", conversationId: "c03", base: "d9", text: "x" })
+    expect(none).toMatchObject({ error: "conflict", current: { conversationId: "c03", text: "" } })
   })
 })

@@ -8,7 +8,7 @@ import { createStore } from "./store";
 const settle = async () => { for (let i = 0; i < 200; i++) await Promise.resolve() }
 
 async function setup() {
-  const port = samplePort()
+  const port = samplePort({ start: Date.parse("2026-12-16T09:00:00Z") })
   const store = createStore(port)
   store.start()
   await settle()
@@ -34,13 +34,28 @@ describe("store over the sample port", () => {
   it("streams text, finishes a tool and closes two questions", async () => {
     const { s, play } = await setup()
     await play(2_000)
-    const streaming = line(s(), "c02").entries.find((e) => e.kind === "message" && e.message.id === "c02-m3")
+    const streaming = line(s(), "c02").entries.find((e) => e.kind === "message" && e.message.id === "c02-live")
     expect(streaming?.kind === "message" && streaming.message.item?.kind === "assistant" && streaming.message.item.assistant.text.length).toBeGreaterThan(50)
     await play(9_000)
     expect(question(s(), "c07-q1")).toMatchObject({ phase: "closed", outcome: { choiceId: "next" } })
     expect(question(s(), "c08-q1")).toMatchObject({ phase: "closed", outcome: null, gone: true })
-    const tool = line(s(), "c06").entries.find((e) => e.kind === "message" && e.message.item?.kind === "tool")
+    const tool = line(s(), "c06").entries.find((e) => e.kind === "message" && e.message.id === "c06-run")
     expect(tool?.kind === "message" && tool.message.item?.kind === "tool" && tool.message.item.tool.state).toBe("ok")
+    expect(tool?.kind === "message" && tool.message.item?.kind === "tool" && new TextEncoder().encode(tool.message.item.tool.output).length).toBeLessThanOrEqual(4096)
+  })
+
+  it("tells the invoice story: the question closes and the tests pass", async () => {
+    const { s, play } = await setup()
+    const before = line(s(), "c01").entries.filter((e) => e.kind === "message")
+    expect(before.length).toBeGreaterThanOrEqual(8)
+    expect(openQuestion(s(), "c01")!.phase).toBe("open")
+    await play(25_000)
+    expect(question(s(), "c01-q1")).toMatchObject({ phase: "closed", outcome: { decision: "allowed" } })
+    const tests = line(s(), "c01").entries.find((e) => e.kind === "message" && e.message.id === "c01-tests")
+    expect(tests?.kind === "message" && tests.message.item?.kind === "tool" && tests.message.item.tool.output).toContain("64 passed")
+    const job = jobs(s()).flatMap((p) => p.jobs).find((j) => j.conversation.id === "c01")!
+    expect(job.state).toBe("completed")
+    expect(line(s(), "c01").current).toBe("c01-done")
   })
 
   it("loses the connection, keeps the picture and returns with a fresh copy", async () => {
@@ -48,11 +63,11 @@ describe("store over the sample port", () => {
     await play(12_500)
     expect(s().connection?.phase).toBe("offline")
     expect(jobs(s()).flatMap((p) => p.jobs)).toHaveLength(21)
-    expect(line(s(), "c05").entries.some((e) => e.kind === "message" && e.message.id === "c05-m125")).toBe(false)
+    expect(line(s(), "c05").entries.some((e) => e.kind === "message" && e.message.id === "c05-found")).toBe(false)
     await play(3_000)
     expect(s()).toMatchObject({ sync: "live", stream: "w2" })
     expect(s().connection?.phase).toBe("following")
-    expect(line(s(), "c05").current).toBe("c05-m125")
+    expect(line(s(), "c05").current).toBe("c05-found")
   })
 
   it("pages history, reads a long body and keeps a draft on conflict", async () => {
@@ -62,10 +77,10 @@ describe("store over the sample port", () => {
     store.loadOlder("c05")
     await settle()
     expect(line(s(), "c05").entries.filter((e) => e.kind === "message")).toHaveLength(54)
-    store.loadBody("c06-m4")
+    store.loadBody("c06-log")
     await settle()
-    const body = line(s(), "c06").entries.find((e) => e.kind === "message" && e.message.id === "c06-m4")
-    expect(body?.kind === "message" && body.text?.state).toBe("ready")
+    const body = line(s(), "c06").entries.find((e) => e.kind === "message" && e.message.id === "c06-log")
+    expect(body?.kind === "message" && body.text?.state === "ready" && body.text.text.split("\n").length).toBeGreaterThan(500)
     store.editDraft("c09", "Mine, typed here.")
     await play(5_000)
     await store.saveDraft("c09")

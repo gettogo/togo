@@ -6,7 +6,9 @@
 import type { Port } from "../seam/port";
 import type { Message, Request, Row } from "../seam/records";
 import type { Entry, Event, Grow, Key, Local, State } from "../seam/types";
-import { assistant, at, buildWorld, LONG_OUTPUT, message, STREAM_TEXT, type World } from "./sample-content";
+import { assistant, buildWorld, clock, type Clock, message, type World } from "./sample-content";
+import { INVOICE_RESULT, STREAM_TEXT } from "./sample-stories";
+import { uploadTail } from "./sample-stories-more";
 
 export type SamplePort = Port & {
   now(): number
@@ -26,22 +28,44 @@ const HOST = "host-sample"
 const PART_SIZE = 40
 
 class Sample {
-  world: World = buildWorld()
+  at: Clock
+  world: World
   clock = 0
   stream: string | null = null
   streams = 0
   seq = 0
   cursor = 1
   epoch = "e1"
+  // Fresh revisions for drafts that exist only as a conflict reply.
+  draftRevs = 100
   listener: ((e: Event) => void) | null = null
   outbox: Event[] = []
   waiting: number | null = null
   online = true
   phase: State["phase"] = "following"
-  verifiedAt: string | null = at(0)
+  verifiedAt: string | null
   script: Beat[]
 
-  constructor(script: Beat[]) { this.script = [...script].sort((a, b) => a.t - b.t) }
+  constructor(script: Beat[], start: number) {
+    this.at = clock(start)
+    this.world = buildWorld(this.at)
+    this.verifiedAt = this.at(0)
+    this.script = [...script].sort((a, b) => a.t - b.t)
+  }
+
+  // The next free position in a conversation.
+  next(conversationId: string): number {
+    let max = 0
+    for (const r of this.world.rows.values()) {
+      if (r.kind === "message" && r.conversationId === conversationId) max = Math.max(max, Number(r.position))
+    }
+    return max + 1
+  }
+
+  say(conversationId: string, id: string, text: string, rest: Partial<Message> = {}): Message {
+    const pos = this.next(conversationId)
+    return message(this.at, conversationId, id, pos, this.clock, { item: assistant(this.at, `${id}-i`, pos, this.clock, text), ...rest } as never)
+  }
 
   state(): State {
     return { phase: this.phase, machine: "Sample machine", verifiedAt: this.verifiedAt }
@@ -119,7 +143,7 @@ class Sample {
 // The streaming job grows in small pieces, as a helper coalesces partial text.
 function streamBeats(): Beat[] {
   const beats: Beat[] = []
-  const id = "c02-m3"
+  const id = "c02-live"
   const pieces = STREAM_TEXT.match(/.{1,24}/gs) ?? []
   let length = 0
   pieces.forEach((piece, i) => {
@@ -134,30 +158,41 @@ function streamBeats(): Beat[] {
   beats.push({ t: 500 + pieces.length * 250 + 250, run: (s) => {
     const m = s.row<Message>("message", id)!
     s.change({ put: [{ ...m, rev: String(Number(m.rev) + 1), state: "complete",
-      item: assistant("c02-i3", 4, 40_000, STREAM_TEXT.trimEnd()) } as Message] })
+      item: { ...m.item!, seq: Number(m.position) + 1, assistant: { text: STREAM_TEXT.trimEnd(), partial: false } } } as Message] })
   } })
   return beats
 }
 
+// A run ends: the record says how, and the job is no longer live.
+function finish(s: Sample, conversationId: string, phase: "completed" | "failed"): Row[] {
+  const run = s.row<Row & { kind: "run" }>("run", `${conversationId}-u1`)!
+  const conv = s.row<Row & { kind: "conversation" }>("conversation", conversationId)!
+  const { activeRunId: _, ...rest } = conv
+  return [
+    { ...run, rev: "2", phase, endedAt: s.at(s.clock) },
+    { ...rest, rev: String(Number(conv.rev) + 1), updatedAt: s.at(s.clock), actions: ["send"] },
+  ]
+}
+
 const SCRIPT: Beat[] = [
   ...streamBeats(),
-  // The tool finishes with a long output.
+  // The upload tests finish with a long output.
   { t: 3_000, run: (s) => {
-    const m = s.row<Message>("message", "c06-m3")!
+    const m = s.row<Message>("message", "c06-run")!
     if (m.item?.kind !== "tool") return
-    s.change({ put: [{ ...m, rev: "2", item: { ...m.item, seq: 4, tool: { ...m.item.tool, state: "ok", endedAt: at(3_000), output: LONG_OUTPUT, exitCode: 0 } } } as Message] })
+    s.change({ put: [{ ...m, rev: "2", item: { ...m.item, seq: m.item.seq + 1, tool: {
+      ...m.item.tool, state: "ok", endedAt: s.at(s.clock), output: uploadTail(), exitCode: 0 } } } as Message] })
   } },
   // Another window saves the same draft, so a save from here conflicts.
   { t: 5_000, run: (s) => s.change({ drafts: [{ conversationId: "c09", rev: "d2", text: "Also list the rollback steps, and who signs off on each." }] }) },
-  // A question closes with a known result.
+  // The branch question closes with a known result.
   { t: 8_000, run: (s) => {
     const q = s.row<Request>("request", "c07-q1")!
-    s.change({ put: [
-      { ...q, rev: "2", state: "answered", outcome: { decision: "answered", choiceId: "next" } },
-      message("c07", 4, 8_000, { author: "user", body: "next", runId: "c07-u1" }),
-    ] })
+    const said = message(s.at, "c07", "c07-answer", s.next("c07"), s.clock, { author: "user", body: "next" })
+    s.change({ put: [{ ...q, rev: "2", state: "answered", outcome: { decision: "answered", choiceId: "next" } }, said] })
+    s.change({ put: [s.say("c07", "c07-done", "Committed the notes to next as docs/releases/2.4.md.")] })
   } },
-  // Another closes and leaves the live set; its result is unknown.
+  // The flag question leaves the live set; its result is unknown.
   { t: 10_000, run: (s) => s.change({ remove: [{ kind: "request", id: "c08-q1" }] }) },
   // The connection drops and comes back; the window gets a fresh copy.
   { t: 12_000, run: (s) => {
@@ -167,19 +202,43 @@ const SCRIPT: Beat[] = [
   } },
   // Work goes on while the window is away; the fresh copy brings it.
   { t: 13_000, run: (s) => s.change({ put: [
-    message("c05", 125, 13_000, { item: assistant("c05-a125", 125, 13_000, "Found it: the counter resets when the queue is drained.") }),
-    { ...s.row("conversation", "c05")!, rev: "2", latestMessageId: "c05-m125", updatedAt: at(13_000) } as Row,
+    s.say("c05", "c05-found", "Found it: drain() resets every counter when the queue looks empty, including jobs still in backoff. It should only reset jobs that finished. Want me to change that?"),
+    { ...s.row("conversation", "c05")!, rev: "2", latestMessageId: "c05-found", updatedAt: s.at(13_000) } as Row,
   ] }) },
   { t: 15_000, run: (s) => {
     s.online = true
     s.phase = "following"
-    s.verifiedAt = at(15_000)
+    s.verifiedAt = s.at(15_000)
     if (s.stream) s.queue({ stream: s.stream, seq: 0, type: "reset", reason: "lag" })
   } },
+  // The invoice question is allowed at the terminal; the tests run and pass.
+  { t: 20_000, run: (s) => {
+    const q = s.row<Request>("request", "c01-q1")!
+    const pos = s.next("c01")
+    const tests = message(s.at, "c01", "c01-tests", pos, s.clock, { item: {
+      id: "c01-tests-i", seq: pos, at: s.at(s.clock), kind: "tool", tool: {
+        callId: "c01-tests-call", name: "bash", title: "Run the billing tests", category: "shell",
+        subject: { kind: "command", text: q.action.command! }, state: "running", startedAt: s.at(s.clock), endedAt: null,
+      } } })
+    s.change({ put: [{ ...q, rev: "2", state: "answered", outcome: { decision: "allowed", choiceId: "allow_once" } }, tests] })
+  } },
+  { t: 23_000, run: (s) => {
+    const m = s.row<Message>("message", "c01-tests")!
+    if (m.item?.kind !== "tool") return
+    s.change({ put: [{ ...m, rev: "2", item: { ...m.item, seq: m.item.seq + 1, tool: {
+      ...m.item.tool, state: "ok", endedAt: s.at(s.clock), output: INVOICE_RESULT, exitCode: 0 } } } as Message] })
+  } },
+  { t: 24_000, run: (s) => s.change({ put: [
+    s.say("c01", "c01-done", "All 64 billing tests pass, including the new rounding cases, and money.ts is fully covered. The PDF and the API now show the same totals for the examples in the report."),
+    ...finish(s, "c01", "completed"),
+  ] }) },
 ]
 
-export function samplePort(script: Beat[] = SCRIPT): SamplePort {
-  const s = new Sample(script)
+export type SampleOptions = { start?: number, script?: Beat[] }
+
+// start is the wall time the sample begins at; tests pass a fixed one.
+export function samplePort(options: SampleOptions = {}): SamplePort {
+  const s = new Sample(options.script ?? SCRIPT, options.start ?? Date.now())
   const bound = (stream: string) => stream === s.stream
 
   const port: SamplePort = {
@@ -226,7 +285,8 @@ export function samplePort(script: Beat[] = SCRIPT): SamplePort {
       if (text.length > 64 * 1024) return { stream, error: "limit" }
       const current = s.world.drafts.get(conversationId) ?? null
       if ((current?.rev ?? null) !== base) {
-        return current ? { stream, error: "conflict", current } : { stream, error: "stale" }
+        // A conflict always names the current version; with none saved it is empty.
+        return { stream, error: "conflict", current: current ?? { conversationId, rev: `d${++s.draftRevs}`, text: "" } }
       }
       const n = Number((current?.rev ?? "d0").slice(1)) + 1
       const saved: Local = { conversationId, rev: `d${n}`, text }
@@ -240,7 +300,7 @@ export function samplePort(script: Beat[] = SCRIPT): SamplePort {
       return () => clearInterval(timer)
     },
     helperChange() {
-      if (s.stream) s.queue({ stream: s.stream, seq: 0, type: "helperChange", knownHostId: HOST, newHostId: "host-other", encounter: at(s.clock) })
+      if (s.stream) s.queue({ stream: s.stream, seq: 0, type: "helperChange", knownHostId: HOST, newHostId: "host-other", encounter: s.at(s.clock) })
     },
     scopeLoss() {
       if (s.stream) s.queue({ stream: s.stream, seq: 0, type: "reset", reason: "scope" })
