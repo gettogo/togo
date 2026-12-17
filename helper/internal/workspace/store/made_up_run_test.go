@@ -59,3 +59,90 @@ func TestAnAcknowledgedAnswerEndsTheRunMadeUpForItsRequest(t *testing.T) {
 		wantOutcome(t, s, q, &workspace.Outcome{Decision: "answered", ChoiceID: "once"})
 	}
 }
+
+// What meets the end of a made up run: another request still open on it or
+// a renewed one keeps it open; a request moved to it, a stop sent or still
+// queued for it, a prompt waiting behind it and the agent's later report of
+// its end all leave nothing behind.
+func TestWhatTheEndOfAMadeUpRunMeets(t *testing.T) {
+	for _, mode := range []string{"multiple", "renew", "moved", "stop-sent", "stop-queued", "prompt-waiting", "replayed"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _ := openTest(t)
+			recovered(t, s)
+			seedConversation(t, s, "c1")
+			f := newFeed(s, "c1")
+			made := MadeUpRun("q1")
+			if mode == "moved" {
+				made = "own"
+			}
+			req := RequestUpdate{RunNative: made, Native: "q1", Question: "Continue?", ResponseMode: "live", State: "open", Action: actionFor(), Choices: choicesFor()}
+			u := RunUpdate{Native: made, Phase: "waiting", StartedAt: time1}
+			f.read(t, 1, Reading{Runs: []RunUpdate{u}, Requests: []RequestUpdate{req}})
+			var q, run string
+			if err := s.read.QueryRow("SELECT id,run FROM request WHERE native='q1'").Scan(&q, &run); err != nil {
+				t.Fatal(err)
+			}
+			answer(t, s, "k3", q, "once")
+			if !claim(t, s, effectOf(t, s, "k3"), f, "k3").Claimed {
+				t.Fatal("answer not claimed")
+			}
+			switch mode {
+			case "multiple":
+				req.Native = "q2"
+				f.read(t, 1, Reading{Requests: []RequestUpdate{req}})
+			case "renew":
+				req.Question = "Ask again?"
+				f.read(t, 1, Reading{Requests: []RequestUpdate{req}})
+			case "moved":
+				made = MadeUpRun("q1")
+				req.MovedFrom = "own"
+				req.RunNative = made
+				u.Native = made
+				f.read(t, 1, Reading{Runs: []RunUpdate{u}, Requests: []RequestUpdate{req}})
+			case "stop-sent", "stop-queued":
+				must[Receipt](t)(s.Accept(ctx, "phone", "x1", Stop{ConversationID: "c1", Generation: "g1", RunID: run, RunRev: rev(1)}))
+				if mode == "stop-sent" {
+					if !claim(t, s, effectOf(t, s, "x1"), f, "stop").Claimed {
+						t.Fatal("stop not claimed")
+					}
+					if err := s.RecordDispatch(ctx, effectOf(t, s, "x1"), Sent); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if mode == "prompt-waiting" {
+				send(t, s, "k4", "next")
+			}
+			recordAnswer(t, s, AnswerAcknowledged, "")
+			if mode == "prompt-waiting" {
+				if n := len(must[[]Work](t)(s.Select(ctx, 10))); n != 1 {
+					t.Errorf("%d prompts may go once the run is over, want 1", n)
+				}
+			}
+			if mode == "replayed" || mode == "stop-sent" {
+				u.EndedAt = time2
+				u.Phase = "stopped"
+				f.read(t, 1, Reading{Runs: []RunUpdate{u}})
+			}
+			var ended int64
+			if err := s.read.QueryRow("SELECT ended_at FROM run WHERE native=?", made).Scan(&ended); err != nil {
+				t.Fatal(err)
+			}
+			if (ended == 0) != (mode == "renew" || mode == "multiple") {
+				t.Errorf("unexpected ended_at %d", ended)
+			}
+			if mode == "stop-sent" || mode == "stop-queued" {
+				if mode == "stop-sent" {
+					next := send(t, s, "k4", "next")
+					if n := len(must[[]Work](t)(s.Select(ctx, 10))); n != 1 {
+						t.Errorf("prompt %s %s, selected %d", next.State, next.Reason, n)
+					}
+				}
+				st, why := receipt(t, s, "x1")
+				if why != reasonRunEnded {
+					t.Errorf("ended run, stop receipt %s %q", st, why)
+				}
+			}
+		})
+	}
+}

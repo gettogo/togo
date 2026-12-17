@@ -32,10 +32,21 @@ func (tx *wtx) endMadeUpRun(request string) error {
 		return err
 	}
 	tx.touch(kindRun, run)
-	n, err = tx.exec(`UPDATE conversation SET active_run = COALESCE((SELECT id FROM run WHERE conversation = ? AND generation = ? AND ended_at = 0
-		ORDER BY started_at DESC, rowid DESC LIMIT 1), '') WHERE id = ? AND active_run = ?`, conversation, generation, conversation, run)
-	if err != nil || n == 0 {
+	// No request is open on it any more; a stop sent to it has nothing left
+	// to stop, whether or not it was the run the conversation showed.
+	if err := tx.settleStops(run, "completed"); err != nil {
 		return err
 	}
-	return tx.bumpConversation(conversation)
+	n, err = tx.exec(`UPDATE conversation SET active_run = COALESCE((SELECT id FROM run WHERE conversation = ? AND generation = ? AND ended_at = 0
+		ORDER BY started_at DESC, rowid DESC LIMIT 1), '') WHERE id = ? AND active_run = ?`, conversation, generation, conversation, run)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		if err := tx.bumpConversation(conversation); err != nil {
+			return err
+		}
+	}
+	// What waited for the run or for its stop may go now.
+	return tx.refreshHolds(conversation)
 }
