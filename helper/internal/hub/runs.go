@@ -10,26 +10,65 @@ import (
 // (session.Session.Run). A removal names the start it is about; one about
 // an earlier start than the hub published is late word (a listing taken
 // before the restore) and is not published, so no consumer drops the
-// state of the session that runs now. The highest count stays after a
-// removal, for as long as the helper runs.
+// state of the session that runs now. A later start is a replacement by
+// itself: when its session event comes before any removal of the start
+// it replaces, that removal is published first, so every consumer lets
+// go of the earlier start whether or not the watcher ever reports it.
+// What the hub knows of each id stays for as long as the helper runs.
 
-// noteRunLocked keeps the highest count of starts a session event named.
+// eventLocked numbers one event, takes it in and queues it for the
+// subscribers.
+func (h *Hub) eventLocked(kind string, sessionID *string, payload any) wire.Event {
+	h.seq++
+	ev := wire.Event{Seq: h.seq, TS: wire.Stamp(h.clock()), Kind: kind, SessionID: sessionID, Payload: payload}
+	h.noteRunLocked(ev)
+	h.trackLocked(ev)
+	for _, s := range h.subs {
+		s.enqueue(ev)
+	}
+	return ev
+}
+
+// noteRunLocked keeps the highest start a session event named, and the
+// highest start a removal ended.
 func (h *Hub) noteRunLocked(ev wire.Event) {
-	if ev.Kind != wire.EventSession || ev.SessionID == nil {
+	if ev.SessionID == nil {
 		return
 	}
-	p, ok := ev.Payload.(wire.SessionEvent)
-	if !ok {
+	id := *ev.SessionID
+	if ev.Kind == wire.EventSessionRemoved {
+		if h.gone == nil {
+			h.gone = map[string]int{}
+		}
+		h.gone[id] = max(h.gone[id], removedRun(ev.Payload))
 		return
 	}
-	s, ok := p.Session.(session.Session)
-	if !ok || s.Run <= h.runs[*ev.SessionID] {
-		return
+	if run, ok := sessionRun(ev.Kind, ev.Payload); ok {
+		if known, seen := h.runs[id]; seen && run <= known {
+			return
+		}
+		if h.runs == nil {
+			h.runs = map[string]int{}
+		}
+		h.runs[id] = run
 	}
-	if h.runs == nil {
-		h.runs = map[string]int{}
+}
+
+// replacedLocked reports the start a session event replaces when no
+// removal of it was published: an earlier start known and not ended.
+func (h *Hub) replacedLocked(kind string, sessionID *string, payload any) (int, bool) {
+	if sessionID == nil {
+		return 0, false
 	}
-	h.runs[*ev.SessionID] = s.Run
+	run, ok := sessionRun(kind, payload)
+	known, seen := h.runs[*sessionID]
+	if !ok || !seen || run <= known {
+		return 0, false
+	}
+	if g, ended := h.gone[*sessionID]; ended && g >= known {
+		return 0, false
+	}
+	return known, true
 }
 
 // lateRemovalLocked reports a removal of an earlier start of the session
@@ -38,16 +77,7 @@ func (h *Hub) lateRemovalLocked(kind string, sessionID *string, payload any) boo
 	if kind != wire.EventSessionRemoved || sessionID == nil {
 		return false
 	}
-	run := 0
-	switch p := payload.(type) {
-	case wire.SessionRemovedEvent:
-		run = p.Run
-	case *wire.SessionRemovedEvent:
-		if p != nil {
-			run = p.Run
-		}
-	}
-	return run < h.runs[*sessionID]
+	return removedRun(payload) < h.runs[*sessionID]
 }
 
 // Later reports whether a later start of the session id than run was
@@ -56,4 +86,28 @@ func (h *Hub) Later(id string, run int) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return run < h.runs[id]
+}
+
+func sessionRun(kind string, payload any) (int, bool) {
+	if kind != wire.EventSession {
+		return 0, false
+	}
+	p, ok := payload.(wire.SessionEvent)
+	if !ok {
+		return 0, false
+	}
+	s, ok := p.Session.(session.Session)
+	return s.Run, ok
+}
+
+func removedRun(payload any) int {
+	switch p := payload.(type) {
+	case wire.SessionRemovedEvent:
+		return p.Run
+	case *wire.SessionRemovedEvent:
+		if p != nil {
+			return p.Run
+		}
+	}
+	return 0
 }

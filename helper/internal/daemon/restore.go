@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"context"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // restored follows session.restore: whatever the hub kept about the
@@ -14,4 +16,17 @@ func (c *Components) restored(ctx context.Context, sess session.Session) session
 	c.Watch.Expect(sess.ID, sess.Run) // announced removed even if it dies unseen
 	go c.Watch.Reconcile(context.WithoutCancel(ctx))
 	return c.Hub.PublishSession(sess)
+}
+
+// went lets go of what was kept for a start of a session that went: the
+// watcher's removal, or the one the hub publishes when a restore's later
+// start comes first (hub/runs.go). Requests the earlier start left open
+// end; asks end with their own connection. The approval store publishes
+// through the hub, so it is not called from inside the hub's consumer.
+func (c *Components) went(ev wire.Event) {
+	if ev.SessionID == nil || ev.Kind != wire.EventSessionRemoved {
+		return
+	}
+	c.Local.Forget(*ev.SessionID)
+	go c.Approvals.AgentExited(context.Background(), *ev.SessionID, time.Now())
 }

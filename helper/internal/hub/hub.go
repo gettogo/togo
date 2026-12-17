@@ -50,9 +50,9 @@ type Hub struct {
 	sessions  map[string]*sessionState
 	activity  *activity.Tracker
 	approvals map[string]wire.Approval
-	// runs is the highest count of starts published for each session id
-	// (runs.go).
-	runs map[string]int
+	// runs is the highest count of starts published for each session id,
+	// gone the highest a removal ended (runs.go).
+	runs, gone map[string]int
 	// mission reads a session's harness summary (Session.mission); nil
 	// leaves it out.
 	mission func(id string) (wire.MissionSummary, bool)
@@ -100,18 +100,18 @@ func (h *Hub) emit(kind string, sessionID *string, build func() any) {
 		h.mu.Unlock()
 		return
 	}
-	h.seq++
-	ev := wire.Event{Seq: h.seq, TS: wire.Stamp(h.clock()), Kind: kind, SessionID: sessionID, Payload: payload}
-	h.noteRunLocked(ev)
-	h.trackLocked(ev)
-	for _, s := range h.subs {
-		s.enqueue(ev)
+	var evs []wire.Event
+	if run, ok := h.replacedLocked(kind, sessionID, payload); ok {
+		evs = append(evs, h.eventLocked(wire.EventSessionRemoved, sessionID, wire.SessionRemovedEvent{Run: run}))
 	}
+	evs = append(evs, h.eventLocked(kind, sessionID, payload))
 	consumers := h.consumers
 	h.mu.Unlock()
 
-	for _, fn := range consumers {
-		fn(ev)
+	for _, ev := range evs {
+		for _, fn := range consumers {
+			fn(ev)
+		}
 	}
 }
 
