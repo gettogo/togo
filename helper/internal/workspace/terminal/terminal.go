@@ -180,7 +180,7 @@ func New(opt Options) *Terminal {
 	t := &Terminal{opt: opt, feed: "chat." + hex.EncodeToString(b), wake: make(chan struct{}, 1),
 		calls: make(chan func()), changed: make(chan struct{}), waiting: map[string]int{}, opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
 		cancel: cancel, done: make(chan struct{})}
-	opt.Starts.Own(t.ended)
+	opt.Starts.Own(t.startEnded)
 	go t.run(ctx)
 	return t
 }
@@ -289,9 +289,9 @@ func (t *Terminal) AgentRelaunched(id string) {
 // was removed from Togo. Its conversations stay, ended.
 func (t *Terminal) SessionRemoved(id string, run int) { t.opt.Starts.End(id, run) }
 
-// ended takes the end of the starts of id up to run from the registry,
+// startEnded takes the end of the starts of id up to run from the registry,
 // whose owner the worker is: removed from Togo or started again.
-func (t *Terminal) ended(id string, run int) {
+func (t *Terminal) startEnded(id string, run int) {
 	t.push(event{removed: id, removedRun: run})
 }
 
