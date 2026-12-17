@@ -10,6 +10,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 // A saved reader cannot invoke the typist. FileKey, not the launch
@@ -18,8 +19,15 @@ type reader struct {
 	Anchor              source.PromptAnchor
 	PID                 int
 	Started             time.Time
+	Birth               string `json:",omitempty"`
 	work                store.Work
 	itemID, correlation string
+}
+
+// process is the agent's process the reader was made for; a reader an
+// earlier helper kept names it by its start time alone.
+func (r reader) process() terminal.Incarnation {
+	return terminal.Incarnation{PID: r.PID, Started: r.Started, Birth: r.Birth}
 }
 
 func (r reader) encode() (string, error) {
@@ -89,10 +97,10 @@ func (l *Lane) inspect(ctx context.Context, r reader) (b Binding, changed, ready
 	changed = b.Availability == "ended" || b.SessionID != "" && b.SessionID != l.initial.SessionID ||
 		b.ConversationID != "" && b.ConversationID != r.work.ConversationID ||
 		b.Generation != "" && b.Generation != r.work.Generation ||
-		i.PID > 0 && i.PID != r.PID || !i.Started.IsZero() && !i.Started.Equal(r.Started) ||
+		i.PID > 0 && i.PID != r.PID || i.Known() && !i.Same(r.process()) ||
 		b.Native != "" && r.Anchor.Conversation != "" && b.Native != r.Anchor.Conversation
 	ready = !changed && b.Availability == "online" && b.Generation == r.work.Generation && b.SessionID == l.initial.SessionID &&
-		b.ConversationID == r.work.ConversationID && i.PID == r.PID && i.Started.Equal(r.Started)
+		b.ConversationID == r.work.ConversationID && i.Same(r.process())
 	return b, changed, ready
 }
 
@@ -122,7 +130,7 @@ func (l *Lane) observe(r reader) (bool, error) {
 	if !ready {
 		return true, nil
 	}
-	process := engine.PromptProcess{PID: r.PID, Started: r.Started, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
+	process := engine.PromptProcess{PID: r.PID, Started: r.Started, Birth: r.Birth, Native: r.Anchor.Conversation, LaunchFile: b.LaunchFile}
 	got, err := l.target.Intake(ctx, process, r.Anchor, r.work.Text)
 	if errors.Is(err, source.ErrPromptPending) || errors.Is(err, context.DeadlineExceeded) {
 		return true, nil

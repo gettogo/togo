@@ -59,6 +59,20 @@ func (s *Store) NativeOf(ctx context.Context, id string) (string, error) {
 	return native, nil
 }
 
+// GenerationOf returns the generation recorded for a conversation, or
+// ErrNotFound. It only reads.
+func (s *Store) GenerationOf(ctx context.Context, id string) (string, error) {
+	var generation string
+	err := s.read.QueryRowContext(ctx, `SELECT generation FROM conversation WHERE id = ?`, id).Scan(&generation)
+	switch {
+	case err == sql.ErrNoRows:
+		return "", ErrNotFound
+	case err != nil:
+		return "", unavailable("conversation generation", err)
+	}
+	return generation, nil
+}
+
 // Online is a conversation recorded as online: its id, its agent, the
 // agent's own name for it, and how far its history was recorded as read.
 type Online struct{ ID, Agent, Native, History, HistoryReason string }

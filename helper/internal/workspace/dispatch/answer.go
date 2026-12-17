@@ -407,7 +407,7 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	b, err := s.bind.Bind(probe, t.conversation)
-	if err != nil || b.SessionID != t.session || b.Generation != t.generation || b.Incarnation != t.incarnation ||
+	if err != nil || b.SessionID != t.session || b.Generation != t.generation || !b.Incarnation.Same(t.incarnation) ||
 		b.Availability != "online" || !slices.Contains(b.OpenRequests, t.native) || b.Unanswerable[t.native] != "" {
 		return requestChanged
 	}

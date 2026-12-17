@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,7 +58,7 @@ type Binder interface {
 }
 
 func (b Binding) process() engine.PromptProcess {
-	return engine.PromptProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, Native: b.Native, LaunchFile: b.LaunchFile}
+	return engine.PromptProcess{PID: b.Incarnation.PID, Started: b.Incarnation.Started, Birth: b.Incarnation.Birth, Native: b.Native, LaunchFile: b.LaunchFile}
 }
 
 // Only text can be restored. Image paths never leave this process.
@@ -67,7 +68,12 @@ func (b Binding) owner(token string, named bool) string {
 	if named {
 		native = b.Native
 	}
-	key := fmt.Sprintf("%q/%q/%q/%q/%d/%d/%q", token, b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, b.Incarnation.Started.UnixNano(), native)
+	process := strconv.FormatInt(b.Incarnation.Started.UnixNano(), 10)
+	if b.Incarnation.Birth != "" {
+		// Setting the clock moves the wall start, not the birth.
+		process = "birth/" + b.Incarnation.Birth
+	}
+	key := fmt.Sprintf("%q/%q/%q/%q/%d/%s/%q", token, b.SessionID, b.ConversationID, b.Generation, b.Incarnation.PID, process, native)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }
 
@@ -89,7 +95,7 @@ func RequiresWriter(agent string) bool {
 }
 
 func (b Binding) usable() bool {
-	return b.Complete && RequiresWriter(b.Agent) && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.PID > 0 && !b.Incarnation.Started.IsZero() && b.Actions["send"].Available
+	return b.Complete && RequiresWriter(b.Agent) && b.Availability == "online" && b.SessionID != "" && b.Generation != "" && b.Incarnation.Known() && b.Actions["send"].Available
 }
 func (b Binding) idle() bool {
 	return b.ActiveRun == "" && len(b.OpenRequests) == 0 && !b.Unsure && b.Pending == 0
@@ -232,7 +238,7 @@ func (l *Lane) binding(ctx context.Context) (Binding, bool) {
 }
 
 func (a Binding) sameProcess(b Binding) bool {
-	return b.Agent == a.Agent && b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation == a.Incarnation
+	return b.Agent == a.Agent && b.SessionID == a.SessionID && b.ConversationID == a.ConversationID && b.Generation == a.Generation && b.Incarnation.Same(a.Incarnation)
 }
 
 func (l *Lane) lookup(id string) *projection {

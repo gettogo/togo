@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -361,20 +362,21 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 
 // reidentify looks the pane's process up again. Another process is a new
 // generation: the store ends the old one's runs and requests, and what
-// this one does comes from its own records.
+// this one does comes from its own records. The same process whose wall
+// start reads otherwise, as after the clock was set, is not another one.
 func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
 	t.identify(ctx, s)
 	c := t.convs[s.current]
-	if c == nil || !s.inc.Known() || s.inc == c.inc {
+	if c == nil || !s.inc.Known() {
 		return
 	}
-	if g := generation(s.id, s.inc); g != c.gen {
-		c.gen, c.inc, c.dirty = g, s.inc, true
-		c.newGeneration(time.Now())
-		s.dirty = true
-	} else {
+	if (c.inc.Known() && c.inc.Same(s.inc)) || slices.Contains(generations(s.id, s.inc), c.gen) {
 		c.inc = s.inc
+		return
 	}
+	c.gen, c.inc, c.dirty = generation(s.id, s.inc), s.inc, true
+	c.newGeneration(time.Now())
+	s.dirty = true
 }
 
 // next picks the conversation to write: one with a request first, then

@@ -31,18 +31,26 @@ func Started(pid int) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	stat, err := os.ReadFile("/proc/stat")
+	boot, err := bootTime()
 	if err != nil {
 		return time.Time{}, err
 	}
+	return time.Unix(boot, 0).Add(time.Duration(ticks) * time.Second / clockTicks), nil
+}
+
+// bootTime is the boot's wall time as the kernel works it out now, from
+// the clock: it moves when the clock is set, and is read at every look so
+// a start is shown by the clock as it is. A process is named by its birth,
+// never by this. A variable for tests.
+var bootTime = func() (int64, error) {
+	stat, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, err
+	}
 	for line := range strings.SplitSeq(string(stat), "\n") {
 		if v, ok := strings.CutPrefix(line, "btime "); ok {
-			boot, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-			if err != nil {
-				return time.Time{}, err
-			}
-			return time.Unix(boot, 0).Add(time.Duration(ticks) * time.Second / clockTicks), nil
+			return strconv.ParseInt(strings.TrimSpace(v), 10, 64)
 		}
 	}
-	return time.Time{}, errors.New("no boot time in /proc/stat")
+	return 0, errors.New("no boot time in /proc/stat")
 }

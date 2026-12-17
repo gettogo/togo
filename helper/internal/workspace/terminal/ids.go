@@ -7,7 +7,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -40,27 +39,6 @@ func ConversationID(host, session, native string) string {
 // out of the id, which travels further than the folder's name needs to.
 func projectID(host, cwd string) string { return derive("tp-", host, cwd) }
 
-// Incarnation is one run of the agent's process: a pid alone may be given
-// to another process later, its start time with it may not.
-type Incarnation struct {
-	PID     int
-	Started time.Time
-}
-
-// Known reports whether the process was identified.
-func (i Incarnation) Known() bool { return i.PID > 0 && !i.Started.IsZero() }
-
-// generation names the agent process a conversation is served by. A new
-// process is a new generation, so nothing meant for the old one reaches
-// it. An unidentified process is named after the session, and becomes a
-// new generation once it is identified.
-func generation(session string, inc Incarnation) string {
-	if !inc.Known() {
-		return derive("tg-", session, "unidentified")
-	}
-	return derive("tg-", session, strconv.Itoa(inc.PID), inc.Started.UTC().Format(time.RFC3339Nano))
-}
-
 // convID is the conversation a session's chat is recorded in. One the
 // agent has not named yet is recorded at once and keeps its id when it
 // takes its name; a name already taken then merges it in the store. A
@@ -88,7 +66,7 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		if cur == nil && !s.left {
 			t.describe(ctx, s)
 			if id, was := t.unnamedShown(ctx, s.id); id != "" {
-				if !s.inc.Known() || was == generation(s.id, s.inc) || was == generation(s.id, Incarnation{}) {
+				if !s.inc.Known() || slices.Contains(generations(s.id, s.inc), was) || was == generation(s.id, Incarnation{}) {
 					return id
 				}
 				// Recorded from another process: this is another chat.
@@ -127,7 +105,7 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		// in place, as it would have live. Another process may show
 		// another chat, so that holds for the same one only.
 		t.describe(ctx, s)
-		if id, gen := t.unnamedShown(ctx, s.id); id != "" && s.inc.Known() && gen == generation(s.id, s.inc) {
+		if id, gen := t.unnamedShown(ctx, s.id); id != "" && s.inc.Known() && slices.Contains(generations(s.id, s.inc), gen) {
 			s.names[native] = id
 			if id == base {
 				s.namedFirst = true
@@ -463,7 +441,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	}
 	c.agent = t.agentOf(s)
 	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
-	c.gen = generation(s.id, s.inc)
+	c.gen = t.recordedGeneration(ctx, s, id)
 	c.availability = "online"
 	if s.ended {
 		c.availability = "ended"

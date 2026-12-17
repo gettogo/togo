@@ -46,8 +46,14 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 			if p.PID <= 0 {
 				return terminal.Incarnation{}, errors.New("no agent process in the pane")
 			}
+			// The birth names the process; the wall start moves when the
+			// clock is set and is only shown.
+			birth, err := procs.Birth(p.PID)
+			if err != nil {
+				return terminal.Incarnation{}, err
+			}
 			started, err := procs.Started(p.PID)
-			return terminal.Incarnation{PID: p.PID, Started: started}, err
+			return terminal.Incarnation{PID: p.PID, Started: started, Birth: birth}, err
 		},
 		Approval: func(sessionID, requestID string) (wire.Approval, bool) {
 			for _, a := range c.Approvals.Pending(sessionID) {
