@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Mark } from "./Icon";
+import { NeedsMark, NeedsRing } from "./Needs";
 import { activeRow, moveRow } from "./rowCursor";
 import type { IndexRow, JobRow, Machine, ProjectGroup } from "./props";
 import { machineText, plural, stateText } from "./words";
@@ -149,9 +150,9 @@ function Row({ row, open, tab, onOpen, onFocus }: { row: IndexRow; open: boolean
       onClick={() => onOpen(row.id)}
       onFocus={() => onFocus(row.id)}
     >
-      <span className="t">{needs ? <mark className="hl">{row.title}</mark> : row.title}</span>
+      <span className="t"><NeedsMark on={needs}>{row.title}</NeedsMark></span>
       <small>
-        {needs && <i className="ring" aria-hidden="true" />}
+        {needs && <NeedsRing />}
         {row.attention === "working" && <i className="pulse" aria-hidden="true" />}
         <span>{stateText(row)}</span>
         <span className="who"> · {row.agent}</span>
@@ -192,12 +193,12 @@ function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: s
     <>
       {out.above.length > 0 && (
         <button className="more up" onClick={() => go(out.above[out.above.length - 1])}>
-          <i className="ring" aria-hidden="true" />{plural(out.above.length, "more needs you", "more need you")} above
+          <NeedsRing />{plural(out.above.length, "more needs you", "more need you")} above
         </button>
       )}
       {out.below.length > 0 && (
         <button className="more down" onClick={() => go(out.below[0])}>
-          <i className="ring" aria-hidden="true" />{plural(out.below.length, "more needs you", "more need you")} below
+          <NeedsRing />{plural(out.below.length, "more needs you", "more need you")} below
         </button>
       )}
     </>

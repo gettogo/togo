@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { Icon } from "./Icon";
+import { NeedsMark, NeedsRing } from "./Needs";
 import type { Draft, DraftConflict, Question } from "./props";
+import { questionStatus, questionWords } from "./words";
 
 export interface DockProps {
   readonly agent: string;
   readonly draft: Draft;
   readonly conflict: DraftConflict | null;
-  /** The open question in this conversation, if any; the dock leads back to it. */
+  /** The question asked now in this conversation, if any; the dock leads back to it. */
   readonly question: Question | null;
   readonly onChange: (text: string) => void;
   readonly onResolve: (keep: "mine" | "theirs") => void;
@@ -47,9 +49,9 @@ export function Dock({ agent, draft, conflict, question, onChange, onResolve, on
     <form className={`dock glass${conflict ? " conflict" : ""}`} aria-label="Draft" onSubmit={(e) => e.preventDefault()}>
       {question && (
         <button type="button" className="dq" onClick={() => onShowQuestion(question.id)}>
-          <i className="ring" aria-hidden="true" />
-          <span className="dqt"><mark className="hl">{question.question}</mark></span>
-          <span className="dqa">Read the question</span>
+          {questionWords(question.state).needsYou && <NeedsRing />}
+          <span className="dqt"><NeedsMark on={questionWords(question.state).needsYou}>{question.question}</NeedsMark></span>
+          <span className="dqa">{question.state === "open" ? "Read the question" : questionStatus(question)}</span>
         </button>
       )}
       {conflict && (

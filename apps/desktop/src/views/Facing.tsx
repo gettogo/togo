@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { QuestionStop } from "./Question";
 import type { Question, RunSummary, Selection, Work } from "./props";
 import { StepLabel } from "./StepsStop";
-import { clock, lasting, runText } from "./words";
+import { clock, lasting, questionWords, runText } from "./words";
 
 /** What the facing page has been asked to show, already resolved by the window. */
 export type Facing =
@@ -61,7 +61,7 @@ function keyOf(p: Facing): string {
 }
 
 function title(p: Facing): string {
-  if (p.kind === "question") return p.question.state === "open" ? "Waiting for you" : "Question";
+  if (p.kind === "question") return questionWords(p.question.state).needsYou ? "Waiting for you" : "Question";
   if (p.kind === "work") return p.work.title;
   return "This run";
 }
@@ -78,13 +78,13 @@ function Body({ page, onSelect }: { page: Facing; onSelect: (s: Selection) => vo
       return (
         <>
           {page.run ? <RunDetail r={page.run} /> : <p className="quiet hint">No run has been recorded yet.</p>}
-          <StepList steps={page.steps} running={page.running} onSelect={onSelect} />
+          {page.run && <StepList steps={page.steps} running={page.running} onSelect={onSelect} />}
         </>
       );
   }
 }
 
-// The run's steps, oldest first. Each one leads to its stop on the line.
+// The run's steps on the line, oldest first. Earlier history can hold more. Each one leads to its stop on the line.
 // While the run goes on, a new step comes into view unless the reader scrolled up.
 function StepList({ steps, running, onSelect }: { steps: readonly Work[]; running: boolean; onSelect: (s: Selection) => void }) {
   const end = useRef<HTMLLIElement>(null);
@@ -95,10 +95,10 @@ function StepList({ steps, running, onSelect }: { steps: readonly Work[]; runnin
     if (!el || !box || !running) return;
     if (box.scrollHeight - box.scrollTop - box.clientHeight < 120) el.scrollIntoView({ block: "nearest" });
   }, [count, running]);
-  if (!count) return <p className="quiet hint">{running ? "Steps show here as the agent takes them." : "This run took no tool steps."}</p>;
+  if (!count) return <p className="quiet hint">{running ? "Steps show here as the agent takes them." : "No steps from this run are shown here."}</p>;
   return (
     <>
-      <h3 className="stepshd">{count === 1 ? "1 step" : `${count} steps`}</h3>
+      <h3 className="stepshd">{count === 1 ? "1 step shown" : `${count} steps shown`}</h3>
       <ol className="steplist">
         {steps.map((w, i) => (
           <li key={w.id} ref={i === count - 1 ? end : undefined}>

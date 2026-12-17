@@ -63,6 +63,14 @@ export class FakeNative implements Port {
     return d.ask
   }
 
+  // Answers this very ask; an ask of an old stream can get a late reply.
+  answerAsk(ask: Ask, reply: Reply): void {
+    const d = this.asks.find((x) => x.ask === ask && !x.done)
+    if (!d) throw new Error("ask already answered")
+    d.done = true
+    d.resolve(reply)
+  }
+
   fail(op: Ask["op"]): void {
     const d = this.asks.find((a) => a.ask.op === op && !a.done)
     if (!d) throw new Error(`no pending ${op}`)

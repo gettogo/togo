@@ -13,6 +13,7 @@ export interface ConversationProps {
   readonly running: boolean;
   readonly onSelect: (s: Selection) => void;
   readonly onOlder: () => void;
+  readonly onRetry?: (messageId: string) => void;
   /** Header tools, such as the Split and Focus switch. */
   readonly tools: ReactNode;
   readonly banner: ReactNode;
@@ -94,6 +95,7 @@ export function Conversation(p: ConversationProps) {
             facing={p.facing}
             running={p.running}
             onSelect={p.onSelect}
+            {...(p.onRetry ? { onRetry: p.onRetry } : {})}
           />
         </div>
       </div>
@@ -117,6 +119,7 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
   if (head.hasOlder) {
     return <button className="hist older" onClick={onOlder}>Show earlier messages</button>;
   }
-  if (head.history === "partial") return <p className="hist cut">Earlier messages are not available.</p>;
+  // The helper has read all it can; the agent's own record holds the rest.
+  if (head.history === "partial") return <p className="hist cut">Earlier messages are in the terminal.</p>;
   return null;
 }

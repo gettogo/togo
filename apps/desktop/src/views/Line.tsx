@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Icon } from "./Icon";
+import { NeedsMark } from "./Needs";
 import { QuestionStop } from "./Question";
 import type { LineItem, MessageState, Question, Selection } from "./props";
 import { groupSteps } from "./steps";
 import { StepsStop } from "./StepsStop";
-import { questionOutcome, runText } from "./words";
+import { questionLine, questionWords, runText } from "./words";
 
 export interface LineProps {
   readonly items: readonly LineItem[];
@@ -18,11 +19,13 @@ export interface LineProps {
   /** The run is still going, so the line continues dotted below the last stop. */
   readonly running: boolean;
   readonly onSelect: (s: Selection) => void;
+  /** Asks again for a message whose text could not be read. */
+  readonly onRetry?: (messageId: string) => void;
 }
 
 // Prompt, work, question and result on one line. Each stop carries its
 // message ID in data-anchor, which is what the reading position holds on to.
-export function Line({ items, questions, agent, by, selection, facing, running, onSelect }: LineProps) {
+export function Line({ items, questions, agent, by, selection, facing, running, onSelect, onRetry }: LineProps) {
   const firstPrompt = items[0]?.kind === "prompt" ? items[0].id : null;
   return (
     <ol className={`line${running ? " running" : ""}`}>
@@ -33,7 +36,7 @@ export function Line({ items, questions, agent, by, selection, facing, running, 
           </li>
         ) : (
           <li key={u.item.id} data-anchor={u.item.id} className={`st ${u.item.kind}`}>
-            <Stop it={u.item} agent={agent} by={by} first={u.item.id === firstPrompt} questions={questions} selection={selection} facing={facing} onSelect={onSelect} />
+            <Stop it={u.item} agent={agent} by={by} first={u.item.id === firstPrompt} questions={questions} selection={selection} facing={facing} onSelect={onSelect} onRetry={onRetry} />
           </li>
         ),
       )}
@@ -41,7 +44,7 @@ export function Line({ items, questions, agent, by, selection, facing, running, 
   );
 }
 
-function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: { it: LineItem; agent: string; by: string; first: boolean; questions: ReadonlyMap<string, Question>; selection: Selection | null; facing: boolean; onSelect: (s: Selection) => void }) {
+function Stop({ it, agent, by, first, questions, selection, facing, onSelect, onRetry }: { it: LineItem; agent: string; by: string; first: boolean; questions: ReadonlyMap<string, Question>; selection: Selection | null; facing: boolean; onSelect: (s: Selection) => void; onRetry?: ((id: string) => void) | undefined }) {
   const picked = (kind: Selection["kind"], id: string) => selection?.kind === kind && selection.id === id;
   switch (it.kind) {
     case "prompt": {
@@ -55,6 +58,14 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: 
       );
     }
     case "text":
+      if (it.failed) {
+        return (
+          <p className="txt">
+            <span className="quiet">This message could not be read. </span>
+            {onRetry && <button className="hist" onClick={() => onRetry(it.id)}>Try again</button>}
+          </p>
+        );
+      }
       if (!it.pending && lineCount(it.text) > LONG_LINES) return <LongText text={it.text} />;
       return (
         <>
@@ -71,16 +82,17 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: 
       const q = questions.get(it.requestId);
       if (!q) return <p className="quiet">A question that this window could not read.</p>;
       if (!facing) return <QuestionStop q={q} />;
-      const open = q.state === "open" || q.state === "claimed";
+      const needs = questionWords(q.state).needsYou;
       return (
         <button
-          className={`qline${open ? " open" : ""}${picked("question", q.id) ? " picked" : ""}`}
+          data-request={q.id}
+          className={`qline${needs ? " open" : ""}${picked("question", q.id) ? " picked" : ""}`}
           aria-pressed={picked("question", q.id)}
           aria-controls="facing"
           onClick={() => onSelect({ kind: "question", id: q.id })}
         >
-          <span className="qh">{open ? <mark className="hl">{q.question}</mark> : q.question}</span>
-          <small>{open ? "Needs you · answer in the terminal" : questionOutcome(q)}</small>
+          <span className="qh"><NeedsMark on={needs}>{q.question}</NeedsMark></span>
+          <small>{questionLine(q)}</small>
         </button>
       );
     }

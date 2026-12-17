@@ -5,7 +5,8 @@
 import type { Port } from "../seam/port";
 import { isRow, type Request } from "../seam/records";
 import type { Entry, Event, Grow, Key, Local, Reply } from "../seam/types";
-import { NO_DRAFT, put, removeFromHistory, savedDraft } from "./apply";
+import { put, removeFromHistory, savedDraft } from "./apply";
+import { Drafts } from "./drafts";
 import { Reads } from "./reads";
 import { baseText, growable, isMessage, withText } from "./text";
 import type { Body, DraftState, Snapshot, Stored } from "./view";
@@ -19,6 +20,8 @@ export type StoreOptions = {
   // Pause before subscribing again after the bridge failed: doubles from base
   // up to max; after `attempts` retries fail in a row the store waits for retry().
   retry?: { base: number, max: number, attempts: number }
+  // How long after the last key a draft is saved.
+  saveAfterMs?: number
 }
 
 export interface Store {
@@ -33,6 +36,8 @@ export interface Store {
   saveDraft(conversationId: string): Promise<void>
   // Drops unsaved text and takes the saved version.
   discardDraft(conversationId: string): void
+  // Saves every unsaved draft; resolves within two seconds, for closing.
+  flushDrafts(): Promise<void>
 }
 
 export const rowKey = (kind: string, id: string): string => `${kind}\u0000${id}`
@@ -70,6 +75,9 @@ class WindowStore implements Store {
   // Changes when the scope is lost, so draft replies from before are dropped.
   private scope = 0
   private reads: Reads
+  private drafts: Drafts
+  // Set when the scope was cleared: drafts typed since belong to the next copy.
+  private cleared = false
   // Messages the live set removed since the last copy; history never brings
   // them back.
   private removed = new Set<string>()
@@ -87,6 +95,15 @@ class WindowStore implements Store {
       broken: () => this.broken(this.attempt),
       removed: (id) => this.removed.has(id),
     })
+    this.drafts = new Drafts(port, {
+      snapshot: () => this.snap,
+      update: (patch) => this.publish(patch),
+      stream: () => this.readable() ? this.bound : null,
+      fence: () => ({ attempt: this.attempt, scope: this.scope }),
+      broken: (attempt) => this.broken(attempt),
+      setTimeout: (fn, ms) => this.timers.setTimeout(fn, ms),
+      clearTimeout: (id) => this.timers.clearTimeout(id),
+    }, options.saveAfterMs ?? 600)
   }
 
   getSnapshot = (): Snapshot => this.snap
@@ -120,47 +137,10 @@ class WindowStore implements Store {
   loadOlder(conversationId: string): void { this.reads.older(conversationId) }
   loadBody(messageId: string): void { this.reads.body(messageId) }
 
-  editDraft(conversationId: string, text: string): void {
-    const d = this.snap.drafts.get(conversationId) ?? NO_DRAFT
-    const unsaved = text === (d.saved?.text ?? "") && d.conflict === null ? null : text
-    const base = d.unsaved === null ? d.saved?.rev ?? null : d.base
-    this.setDraft(conversationId, { ...d, unsaved, base, error: null })
-  }
-
-  discardDraft(conversationId: string): void {
-    const d = this.snap.drafts.get(conversationId)
-    if (d) this.setDraft(conversationId, { ...d, unsaved: null, base: d.saved?.rev ?? null, conflict: null, error: null })
-  }
-
-  async saveDraft(conversationId: string): Promise<void> {
-    const d = this.snap.drafts.get(conversationId)
-    const stream = this.bound
-    if (!d || d.unsaved === null || d.saving) return
-    if (stream === null) return this.setDraft(conversationId, { ...d, error: "offline" })
-    const text = d.unsaved
-    const scope = this.scope
-    this.setDraft(conversationId, { ...d, saving: true, error: null })
-    let reply: Reply
-    try {
-      reply = await this.port.draft({ stream, conversationId, base: d.base, text })
-    } catch {
-      if (scope === this.scope) this.setDraft(conversationId, { ...this.draftOf(conversationId), saving: false, error: "busy" })
-      return this.broken(this.attempt)
-    }
-    if (scope !== this.scope) return
-    const now = this.draftOf(conversationId)
-    if ("saved" in reply) {
-      const unsaved = now.unsaved === text || now.unsaved === reply.saved.text ? null : now.unsaved
-      this.setDraft(conversationId, { saved: reply.saved, unsaved, base: reply.saved.rev, saving: false, conflict: null, error: null })
-    } else if ("error" in reply && reply.error === "conflict") {
-      // Their version becomes the base; the text typed here stays unsaved.
-      this.setDraft(conversationId, {
-        ...now, saved: reply.current, unsaved: now.unsaved ?? text, base: reply.current.rev, saving: false, conflict: reply.current,
-      })
-    } else {
-      this.setDraft(conversationId, { ...now, saving: false, error: "error" in reply ? reply.error : "busy" })
-    }
-  }
+  editDraft(conversationId: string, text: string): void { this.drafts.edit(conversationId, text) }
+  discardDraft(conversationId: string): void { this.drafts.discard(conversationId) }
+  saveDraft(conversationId: string): Promise<void> { return this.drafts.save(conversationId) }
+  flushDrafts(): Promise<void> { return this.drafts.flush() }
 
   // --- Stream
 
@@ -217,6 +197,8 @@ class WindowStore implements Store {
         return
       case "connection":
         this.publish({ connection: e.state })
+        // Following again without a copy: reads lost meanwhile go out again.
+        if (e.state.phase === "following" && this.snap.sync === "live") this.reads.resume()
         return this.ack(e)
       case "helperChange":
         this.reads.invalidate()
@@ -227,8 +209,8 @@ class WindowStore implements Store {
         return this.ack(e)
       case "reset":
         this.ack(e)
-        if (e.reason === "scope") this.clearScope()
-        if (e.reason === "epoch") this.publish({ history: new Map(), bodies: new Map(), gone: new Map() })
+        // Another scope or another store history: nothing old may stay or mix in.
+        if (e.reason === "scope" || e.reason === "epoch") this.clearScope()
         return this.resubscribe()
     }
   }
@@ -273,8 +255,12 @@ class WindowStore implements Store {
     for (const entry of st.entries) incomplete = put(rows, entry) || incomplete
     const gone = new Map(same ? this.snap.gone : [])
     for (const [k, r] of this.snap.rows) if (same && r.kind === "request" && !rows.has(k)) gone.set(r.id, r)
+    // Text typed here survives a copy of the same scope, and one typed after
+    // a clear belongs to this copy. The copy's versions are the saved ones.
     const drafts = new Map<string, DraftState>()
-    if (same) for (const [c, d] of this.snap.drafts) if (d.unsaved !== null) drafts.set(c, { ...d, saving: false })
+    if (same || this.cleared) {
+      for (const [c, d] of this.snap.drafts) if (d.unsaved !== null) drafts.set(c, { ...d, saved: null, saving: false })
+    }
     for (const l of st.drafts) drafts.set(l.conversationId, savedDraft(drafts.get(l.conversationId), l))
     // Bodies stay only where the record still has the same revision.
     const bodies = new Map<string, Body>()
@@ -291,8 +277,10 @@ class WindowStore implements Store {
       sync: "live", hostId: e.hostId, epoch: e.epoch, cursor: e.cursor, connection: e.state, helperChange: null,
       rows, incomplete, gone, drafts, bodies, history: same ? this.snap.history : new Map(),
     })
+    this.cleared = false
     this.reads.resume()
     if (same) this.reads.refresh()
+    this.drafts.onCopy()
   }
 
   private commitBatch(st: Staging, cursor: string): void {
@@ -343,7 +331,9 @@ class WindowStore implements Store {
 
   private clearScope(): void {
     this.scope++
+    this.cleared = true
     this.reads.invalidate()
+    this.drafts.clear()
     this.publish({
       rows: new Map(), incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
       gone: new Map(), hostId: null, epoch: null, cursor: null,
@@ -352,16 +342,6 @@ class WindowStore implements Store {
 
   private readable(): boolean {
     return this.running && this.bound !== null && this.snap.sync === "live"
-  }
-
-  private draftOf(conversationId: string): DraftState {
-    return this.snap.drafts.get(conversationId) ?? NO_DRAFT
-  }
-
-  private setDraft(conversationId: string, d: DraftState): void {
-    const drafts = new Map(this.snap.drafts)
-    drafts.set(conversationId, d)
-    this.publish({ drafts })
   }
 
   private publish(patch: Partial<Snapshot>): void {
