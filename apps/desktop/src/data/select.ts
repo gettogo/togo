@@ -1,0 +1,218 @@
+// Selectors over a snapshot for the views. Pure functions; the same snapshot
+// always gives equal results.
+
+import type { Conversation, Message, Receipt, Request, Run } from "../seam/records";
+import { byPosition, isMessage } from "./text";
+import type {
+  DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot, Stored, Text,
+} from "./view";
+
+type Index = {
+  conversations: Conversation[]
+  runs: Map<string, Run[]>
+  requests: Map<string, Request[]>
+  receipts: Receipt[]
+  unreadableRequests: Set<string>
+}
+
+const all = <T extends Stored["kind"]>(s: Snapshot, kind: T) =>
+  [...s.rows.values()].filter((r): r is Extract<Stored, { kind: T }> => r.kind === kind)
+
+const push = <V>(m: Map<string, V[]>, k: string, v: V) => {
+  const list = m.get(k)
+  if (list) list.push(v)
+  else m.set(k, [v])
+}
+
+function index(s: Snapshot): Index {
+  const runs = new Map<string, Run[]>()
+  const requests = new Map<string, Request[]>()
+  for (const r of all(s, "run")) push(runs, r.conversationId, r)
+  for (const r of all(s, "request")) push(requests, r.conversationId, r)
+  const unreadableRequests = new Set<string>()
+  for (const u of all(s, "unreadable")) if (u.key?.kind === "request") unreadableRequests.add(u.key.id)
+  return { conversations: all(s, "conversation"), runs, requests, receipts: all(s, "receipt"), unreadableRequests }
+}
+
+// Requests that wait for a person: open or in doubt, in the current generation.
+const waiting = (c: Conversation, r: Request) =>
+  r.generation === c.generation && (r.state === "open" || r.state === "uncertain")
+
+// The most recently ended run: latest endedAt, then startedAt, then id bytes.
+export function lastRun(runs: Run[]): Run | null {
+  const bytes = (s: string) => new TextEncoder().encode(s)
+  const cmpBytes = (a: string, b: string) => {
+    const x = bytes(a), y = bytes(b)
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! - y[i]!
+    return x.length - y.length
+  }
+  let best: Run | null = null
+  for (const r of runs) {
+    if (r.endedAt === null) continue
+    if (best === null) { best = r; continue }
+    const c = Date.parse(r.endedAt) - Date.parse(best.endedAt!)
+      || Date.parse(r.startedAt) - Date.parse(best.startedAt) || cmpBytes(r.id, best.id)
+    if (c > 0) best = r
+  }
+  return best
+}
+
+function jobState(c: Conversation, needsYou: boolean, active: Run | null, last: Run | null): JobState {
+  if (needsYou) return "needsYou"
+  if (c.availability === "offline" || c.availability === "unknown") return "offline"
+  if (active) return active.phase === "waiting" ? "waiting" : "running"
+  // Only a recorded outcome is claimed; anything else says "Updated".
+  if (last?.phase === "completed" || last?.phase === "failed" || last?.phase === "stopped") return last.phase
+  return "updated"
+}
+
+// Jobs by project. Within a project the ones that need a person come first,
+// then the most recently updated. Projects with waiting work come first.
+export function jobs(s: Snapshot): Project[] {
+  const ix = index(s)
+  const byProject = new Map<string, Project>()
+  for (const c of ix.conversations) {
+    if (c.supersededBy !== undefined) continue
+    const runs = ix.runs.get(c.id) ?? []
+    const requests = (ix.requests.get(c.id) ?? []).filter((r) => waiting(c, r) && !ix.unreadableRequests.has(r.id))
+    const activeRun = runs.find((r) => r.id === c.activeRunId && r.generation === c.generation) ?? null
+    const last = lastRun(runs)
+    const needsYou = requests.length > 0
+    const d = s.drafts.get(c.id)
+    const job: Job = {
+      conversation: c, needsYou, requests, activeRun, lastRun: last,
+      state: jobState(c, needsYou, activeRun, last),
+      hasDraft: (d?.unsaved ?? d?.saved?.text ?? "") !== "",
+    }
+    const p = byProject.get(c.projectId) ?? { projectId: c.projectId, name: c.projectName ?? null, jobs: [], needsYou: 0 }
+    p.jobs.push(job)
+    if (needsYou) p.needsYou++
+    if (p.name === null && c.projectName !== undefined) p.name = c.projectName
+    byProject.set(c.projectId, p)
+  }
+  const recent = (j: Job) => Date.parse(j.conversation.updatedAt)
+  const projects = [...byProject.values()]
+  for (const p of projects) {
+    p.jobs.sort((a, b) => Number(b.needsYou) - Number(a.needsYou) || recent(b) - recent(a)
+      || a.conversation.id.localeCompare(b.conversation.id))
+  }
+  const newest = (p: Project) => Math.max(...p.jobs.map(recent))
+  return projects.sort((a, b) => Number(b.needsYou > 0) - Number(a.needsYou > 0) || newest(b) - newest(a)
+    || a.projectId.localeCompare(b.projectId))
+}
+
+// Follows merges to the conversation that now holds the work.
+export function redirect(s: Snapshot, conversationId: string): string {
+  const seen = new Set<string>()
+  let id = conversationId
+  for (;;) {
+    const c = s.rows.get(`conversation\u0000${id}`)
+    if (c?.kind !== "conversation" || c.supersededBy === undefined || seen.has(id)) return id
+    seen.add(id)
+    id = c.supersededBy
+  }
+}
+
+function textOf(s: Snapshot, m: Message): Text | null {
+  const b = s.bodies.get(m.id)
+  if (b && b.rev === m.rev) {
+    if (b.state === "loading") return { state: "loading" }
+    if (b.state === "failed") return { state: "failed", error: b.error }
+    return { state: "ready", text: b.text }
+  }
+  if (m.body !== undefined) return { state: "ready", text: m.body }
+  if (m.bodyRef !== undefined) return { state: "loading" }
+  return null
+}
+
+// One conversation's line: messages by position with history pages before
+// the live ones, each request after the message that asks it, each run
+// after its last message. Unplaced requests and runs close the line.
+export function line(s: Snapshot, conversationId: string): Line {
+  const row = s.rows.get(`conversation\u0000${conversationId}`)
+  const conversation = row?.kind === "conversation" ? row : null
+  const history = s.history.get(conversationId) ?? null
+  const messages = new Map<string, { m: Message, live: boolean }>()
+  for (const r of history?.entries.values() ?? []) {
+    if (isMessage(r) && !s.rows.has(`message\u0000${r.id}`)) messages.set(r.id, { m: r, live: false })
+  }
+  const unreadable: LineEntry[] = []
+  for (const r of s.rows.values()) {
+    if (isMessage(r) && r.conversationId === conversationId) messages.set(r.id, { m: r, live: true })
+  }
+  for (const r of history?.entries.values() ?? []) if (r.kind === "unreadable") unreadable.push(r)
+  const sorted = [...messages.values()].sort((a, b) => byPosition(a.m, b.m))
+  const requests = all(s, "request").filter((r) => r.conversationId === conversationId)
+  const runs = all(s, "run").filter((r) => r.conversationId === conversationId)
+  const lastOfRun = new Map<string, string>()
+  for (const { m } of sorted) if (m.runId !== undefined) lastOfRun.set(m.runId, m.id)
+
+  const entries: LineEntry[] = [...unreadable]
+  const placed = new Set<string>()
+  for (const { m, live } of sorted) {
+    entries.push({ kind: "message", message: m, text: textOf(s, m), live })
+    for (const r of requests) if (m.requestId === r.id && !placed.has(r.id)) { entries.push({ kind: "request", request: r }); placed.add(r.id) }
+    for (const r of runs) if (lastOfRun.get(r.id) === m.id) { entries.push({ kind: "run", run: r }); placed.add(r.id) }
+  }
+  for (const r of runs) if (!placed.has(r.id)) entries.push({ kind: "run", run: r })
+  for (const r of requests) if (!placed.has(r.id)) entries.push({ kind: "request", request: r })
+
+  // While history is loading the records are only a beginning; when it is
+  // unavailable the end is unknown. Neither names a current message.
+  const cut = conversation?.history === "loading" || conversation?.history === "unavailable"
+  const last = sorted.at(-1)?.m.id ?? null
+  const named = conversation?.latestMessageId
+  const current = cut ? null : named !== undefined ? (messages.has(named) ? named : null) : last
+  const canLoadOlder = sorted.length > 0 && !(history?.done ?? false) && !(history?.loading ?? false)
+    && s.sync === "live"
+  return { conversation, entries, current, history, canLoadOlder }
+}
+
+// One request as the facing page shows it, open or closed.
+export function question(s: Snapshot, requestId: string): QuestionView | null {
+  const live = s.rows.get(`request\u0000${requestId}`)
+  const request = live?.kind === "request" ? live : s.gone.get(requestId)
+  if (!request) return null
+  const gone = live?.kind !== "request"
+  const phase = gone ? "closed" : request.state === "open" ? "open"
+    : request.state === "uncertain" || request.state === "claimed" ? "uncertain" : "closed"
+  const receipt = all(s, "receipt").find((r) => r.requestId === requestId) ?? null
+  return {
+    request, phase, gone, receipt,
+    outcome: !gone && request.state === "answered" ? request.outcome ?? null : null,
+    terminalOnly: request.responseMode === "terminal",
+  }
+}
+
+// The question to put beside a conversation: the first open one in the
+// current generation, else null.
+export function openQuestion(s: Snapshot, conversationId: string): QuestionView | null {
+  const c = s.rows.get(`conversation\u0000${conversationId}`)
+  if (c?.kind !== "conversation") return null
+  const open = all(s, "request").filter((r) => r.conversationId === conversationId && waiting(c, r))
+  const placeOf = (r: Request) => {
+    const m = all(s, "message").find((x) => x.requestId === r.id)
+    return m ? BigInt(m.position) : 0n
+  }
+  open.sort((a, b) => (placeOf(a) < placeOf(b) ? -1 : placeOf(a) > placeOf(b) ? 1 : a.id.localeCompare(b.id)))
+  return open[0] ? question(s, open[0].id) : null
+}
+
+// Whether answers in this scope must stay off: a request could not be read.
+export function decisionsBlocked(s: Snapshot, requestId?: string): boolean {
+  if (s.incomplete || s.sync !== "live") return true
+  return requestId !== undefined && s.rows.get(`request\u0000${requestId}`)?.kind === "unreadable"
+}
+
+export function draft(s: Snapshot, conversationId: string): DraftView {
+  const d = s.drafts.get(conversationId)
+  const saved = d?.saved ?? null
+  return {
+    conversationId, saved,
+    text: d?.unsaved ?? saved?.text ?? "",
+    dirty: d?.unsaved != null,
+    saving: d?.saving ?? false,
+    conflict: d?.conflict ?? null,
+    error: d?.error ?? null,
+  }
+}

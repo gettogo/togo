@@ -41,6 +41,9 @@ export type DraftState = {
   saved: Local | null
   // Text typed here and not yet saved; null when there is none.
   unsaved: string | null
+  // The revision the unsaved text was typed on; a save compares against it,
+  // so a version saved meanwhile elsewhere comes back as a conflict.
+  base: string | null
   saving: boolean
   // The other version when a save lost to a newer one; unsaved text stays.
   conflict: Local | null
