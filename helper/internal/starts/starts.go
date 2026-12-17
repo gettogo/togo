@@ -1,0 +1,253 @@
+// Package starts owns the starts of a session id. A session keeps its id
+// when it is restored, so the helper can hold state of two processes under
+// one id: the one that went and the one that runs now. Each start has a
+// number (session.Session.Run): 1 at create, one more at each restore,
+// kept in the session record and the tmux option @togo_run; a session of
+// an earlier helper has none and counts as 0.
+//
+// What it owns, per id: the newest start known, the highest start ended,
+// whether the newest is still starting (begun, not yet confirmed by tmux,
+// a listing or a publish) and a lock that orders everything that happens
+// to the id. A start that ended never comes back, nor does an earlier one.
+// Letting go is always "up to start n", never "by id".
+//
+// Who calls what:
+//   - session.Service: Begin before it prepares a start (endpoint, tmux),
+//     Confirm once tmux created it, End when it failed, Forget when the
+//     person removes the session or dismisses it.
+//   - watch: Mark before each listing, Observe for each session listed,
+//     Gone for each live start the listing missed; it announces the
+//     removal Gone ends.
+//   - hub: Under around numbering a session event; End for a removal.
+//   - engine: Under around installing a session.
+//   - Owners of per-id state (hub, watcher, engine, approvals, push
+//     reminders, the daemon's own maps, the workspace worker) register an
+//     end function with Own; End calls them, in the order they registered,
+//     each start once.
+//
+// Lock order: the id's lock comes first; the owners' locks (hub.pubMu,
+// hub.mu, engine.mu, the approval store's) after it; r.mu last, held only
+// for the map and counters and never while calling out. So:
+//   - An end function, and a function given to Under, must not call the
+//     registry for the same id, nor wait for a goroutine that does. What
+//     is slow (stopping a feed or a process) it starts and does not wait
+//     for: the next start is safe from it by its number, not by waiting.
+//   - Nobody calls Begin, Confirm, Observe, Under, End, Gone or Forget
+//     while holding a lock an end function takes. Current and Live take
+//     only r.mu and may be called from anywhere.
+package starts
+
+import "sync"
+
+// Verdict is what the registry says of a start someone came across.
+type Verdict int
+
+const (
+	// Current: the newest start known, not ended.
+	Current Verdict = iota
+	// Late: a later start of the id is known.
+	Late
+	// Dead: the start has ended.
+	Dead
+)
+
+// Start names one start of a session id.
+type Start struct {
+	ID  string
+	Run int
+}
+
+// Registry is safe for concurrent use. The zero value is not; call New.
+type Registry struct {
+	mu     sync.Mutex
+	owners []func(id string, upTo int)
+	ids    map[string]*idState
+	scans  uint64
+}
+
+type idState struct {
+	lock  sync.Mutex
+	users int // goroutines holding or waiting for lock, under r.mu
+	// newest is the highest start known, ended the highest ended (-1 for
+	// none); known is false until a start was begun, observed or ended.
+	newest, ended int
+	known         bool
+	// starting: newest was begun and not yet confirmed. seen is r.scans
+	// when it was last confirmed, observed or listed.
+	starting  bool
+	seen      uint64
+	forgotten bool
+}
+
+// New returns an empty registry.
+func New() *Registry { return &Registry{ids: map[string]*idState{}} }
+
+// Own registers end, called with every start of an id that ends: upTo is
+// the highest start of id that ended, and everything at or below it goes.
+// Register owners before the helper serves sessions.
+func (r *Registry) Own(end func(id string, upTo int)) {
+	r.mu.Lock()
+	r.owners = append(r.owners, end)
+	r.mu.Unlock()
+}
+
+// acquire takes id's lock and returns its state and the release.
+func (r *Registry) acquire(id string) (*idState, func()) {
+	r.mu.Lock()
+	st := r.ids[id]
+	if st == nil {
+		st = &idState{ended: -1}
+		r.ids[id] = st
+	}
+	st.users++
+	r.mu.Unlock()
+	st.lock.Lock()
+	return st, func() {
+		st.lock.Unlock()
+		r.mu.Lock()
+		st.users--
+		if st.users == 0 && st.forgotten && r.ids[id] == st {
+			delete(r.ids, id)
+		}
+		r.mu.Unlock()
+	}
+}
+
+// endLocked ends every start of id up to n not ended yet and tells the
+// owners. The caller holds id's lock.
+func (r *Registry) endLocked(id string, st *idState, n int) bool {
+	if n <= st.ended {
+		return false
+	}
+	r.mu.Lock()
+	st.ended, st.known = n, true
+	if st.newest <= n {
+		st.newest, st.starting = n, false
+	}
+	owners := r.owners
+	r.mu.Unlock()
+	for _, end := range owners {
+		end(id, n)
+	}
+	return true
+}
+
+// Begin records start n of id, which is about to be prepared: everything
+// before it ends now, before anything of n exists. n is starting until
+// Confirm, a listing or a publish shows it; until then a listing that
+// misses it does not end it. It reports false, and begins nothing, for a
+// number already used: each number is used once.
+func (r *Registry) Begin(id string, n int) bool {
+	st, release := r.acquire(id)
+	defer release()
+	if n <= st.ended || st.known && n <= st.newest {
+		return false
+	}
+	r.endLocked(id, st, n-1)
+	r.mu.Lock()
+	st.newest, st.known, st.starting, st.forgotten = n, true, true, false
+	r.mu.Unlock()
+	return true
+}
+
+// Confirm records that tmux created start n of id.
+func (r *Registry) Confirm(id string, n int) { r.Observe(id, n) }
+
+// Observe takes start n of id, seen in a listing, a look-up or a publish,
+// and says whether it is current, late or dead. A later start than the
+// newest known replaces it: the earlier ones end.
+func (r *Registry) Observe(id string, n int) Verdict {
+	var v Verdict
+	r.Under(id, n, func(got Verdict) { v = got })
+	return v
+}
+
+// Under is Observe that holds id's lock while fn runs, so no start of id
+// begins or ends meanwhile. fn must keep to the lock order above.
+func (r *Registry) Under(id string, n int, fn func(Verdict)) {
+	st, release := r.acquire(id)
+	defer release()
+	fn(r.observeLocked(id, st, n))
+}
+
+func (r *Registry) observeLocked(id string, st *idState, n int) Verdict {
+	switch {
+	case n <= st.ended:
+		return Dead
+	case st.known && n < st.newest:
+		return Late
+	}
+	if st.known && n > st.newest {
+		r.endLocked(id, st, n-1)
+	}
+	r.mu.Lock()
+	st.newest, st.known, st.starting, st.seen, st.forgotten = n, true, false, r.scans, false
+	r.mu.Unlock()
+	return Current
+}
+
+// End ends every start of id up to n and tells the owners. It reports
+// whether it ended anything: each start ends once.
+func (r *Registry) End(id string, n int) bool {
+	st, release := r.acquire(id)
+	defer release()
+	return r.endLocked(id, st, n)
+}
+
+// Mark starts a listing; call it before the listing is taken and give
+// its value to Gone.
+func (r *Registry) Mark() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.scans++
+	return r.scans
+}
+
+// Gone takes a listing, begun at mark, that did not show id. The newest
+// start of id ends unless it is still starting or was seen after the
+// listing began. It returns the start that ended, once.
+func (r *Registry) Gone(id string, mark uint64) (int, bool) {
+	st, release := r.acquire(id)
+	defer release()
+	if !st.known || st.newest <= st.ended || st.starting || st.seen >= mark {
+		return 0, false
+	}
+	n := st.newest
+	return n, r.endLocked(id, st, n)
+}
+
+// Forget ends every start of id and drops the id once nothing holds it:
+// the person removed the session or dismissed it, and it does not come
+// back.
+func (r *Registry) Forget(id string) {
+	st, release := r.acquire(id)
+	defer release()
+	r.endLocked(id, st, max(st.newest, 0))
+	r.mu.Lock()
+	st.forgotten = true
+	r.mu.Unlock()
+}
+
+// Current returns the newest start of id and whether it is alive.
+func (r *Registry) Current(id string) (int, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.ids[id]
+	if st == nil || !st.known {
+		return 0, false
+	}
+	return st.newest, st.newest > st.ended
+}
+
+// Live lists the newest start of every id that has not ended.
+func (r *Registry) Live() []Start {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []Start
+	for id, st := range r.ids {
+		if st.known && st.newest > st.ended {
+			out = append(out, Start{id, st.newest})
+		}
+	}
+	return out
+}
