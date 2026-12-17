@@ -112,6 +112,8 @@ func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		return a.dropQuestions()
 	case "thread/resume":
 		return a.resumed(m.Params, at)
+	case "thread/name/updated":
+		a.named(m.Params)
 	case "turn/started":
 		return a.turnStarted(m.Params, at)
 	case "turn/completed":
@@ -146,24 +148,6 @@ func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		return a.resolved(m.Params, at)
 	}
 	return nil, nil
-}
-
-func (a *AppServer) parentOf(thread string) string {
-	if t := a.threads[thread]; t != nil {
-		return t.parent
-	}
-	return ""
-}
-
-// setMain follows the top-level thread the TUI shows. It names the
-// conversation: another one (a /new or a /resume at the desk, a resume
-// from the phone) makes the engine start the chat over on it with a fresh
-// mapper; the same thread again (a helper restart) changes nothing.
-func (a *AppServer) setMain(thread string) {
-	a.main = thread
-	a.state["harness_session"] = thread
-	a.state[harness.StateConversation] = thread
-	a.remember(thread)
 }
 
 type resumeResult struct {
@@ -223,6 +207,7 @@ func (a *AppServer) resumed(params json.RawMessage, at time.Time) ([]harness.Ite
 		}
 		a.setMain(id)
 		a.mainFresh = freshness(r)
+		a.nameMain(r.Thread.Name)
 		if p.Late {
 			a.resumedAtDesk(at)
 		}

@@ -158,6 +158,14 @@ func (m *db) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 func (m *db) session(s sessionRow) {
 	m.sessions[s.ID] = s
 	m.choose()
+	// The followed session's title is the conversation's, unless it is one
+	// Crush gives a session before it makes one: a recorded database holds
+	// "Untitled Session", and its binary names "New Session" as well.
+	if t := strings.TrimSpace(m.sessions[m.state["harness_session"]].Title); t != "Untitled Session" && t != "New Session" {
+		m.state["title"] = t
+	} else {
+		m.state["title"] = ""
+	}
 }
 
 // choose picks the session the chat follows from the rows seen.

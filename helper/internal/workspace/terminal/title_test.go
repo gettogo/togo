@@ -61,7 +61,7 @@ func TestRecordedTitles(t *testing.T) {
 	for _, a := range agentCases {
 		all = append(all, tc{a, "", ""})
 	}
-	pinned := map[string]string{"pi": "Parser fix"}
+	pinned := map[string]string{"pi": "Parser fix", "opencode1": "togo spike", "opencode2": "Reply ok", "codex": "Check example.com response"}
 	for _, c := range all {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t, t.TempDir(), Options{Page: 7})
