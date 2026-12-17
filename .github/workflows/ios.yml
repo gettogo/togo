@@ -60,12 +60,24 @@ jobs:
 
       # Collect both results even on a package failure. UI tests and
       # snapshots have their own local flows and reference devices.
+      # Keep the simulator's ad hoc signature for the keychain tests.
+      # No team, certificate or provisioning profile is required.
+      # CodeLines measures every budget and reports a skip if it misses
+      # while the simulator host has more runnable threads than cores.
       - name: Build the app and run its unit tests
+        id: app
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
           make ios-gen lint-motion
           xcodebuild test -project apps/ios/Togo.xcodeproj -scheme Togo \
             -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
             -only-testing:TogoTests -parallel-testing-enabled NO \
-            -skipPackagePluginValidation -skipMacroValidation -quiet \
-            CODE_SIGNING_ALLOWED=NO
+            -resultBundlePath "$RUNNER_TEMP/AppTests.xcresult" \
+            -skipPackagePluginValidation -skipMacroValidation -quiet
+
+      # A quiet build prints failing test names. The bundle adds their
+      # assertions and the counts without publishing the simulator logs.
+      - name: Show the app test results
+        if: ${{ !cancelled() && steps.app.outcome != 'skipped' }}
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/AppTests.xcresult"
