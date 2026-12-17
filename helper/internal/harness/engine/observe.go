@@ -96,7 +96,7 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	history, why := s.historyLocked()
 	s.histSaid = history + "\x00" + why
 	title := ConversationTitle(st)
-	s.titleSaid = title
+	s.titleSaid = conv + "\x00" + title
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
 		Conversation: conv, Named: named, Title: title, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
 		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
@@ -281,10 +281,21 @@ func (s *sess) titleChangedLocked() {
 	st, _ := s.mapperStateLocked()
 	title := ConversationTitle(st)
 	conv, named := s.conversationLocked(st)
-	if title == "" || title == s.titleSaid || conv == "" {
-		return // one read before its conversation is named goes with it
+	if !s.titleNewsLocked(conv, title) {
+		return
 	}
-	s.titleSaid = title
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
 		Conversation: conv, Named: named, Title: title, Generation: s.convGen, Restoring: s.restoring})
+}
+
+// titleNewsLocked reports whether the observer was not told title for conv
+// yet, and notes that it is now. The conversation counts: another one with
+// the same title has not been told it. A title read before its
+// conversation is named goes with the conversation's first batch.
+func (s *sess) titleNewsLocked(conv, title string) bool {
+	if title == "" || conv == "" || conv+"\x00"+title == s.titleSaid {
+		return false
+	}
+	s.titleSaid = conv + "\x00" + title
+	return true
 }

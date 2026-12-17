@@ -18,3 +18,26 @@ func TestConversationTitle(t *testing.T) {
 		}
 	}
 }
+
+// A title is news once per conversation: the same title again is not, the
+// same title in another conversation is, and nothing is told before the
+// conversation is named.
+func TestTitleNews(t *testing.T) {
+	s := &sess{}
+	for i, c := range []struct {
+		conv, title string
+		want        bool
+	}{
+		{"", "Fix the parser", false},
+		{"c1", "", false},
+		{"c1", "Fix the parser", true},
+		{"c1", "Fix the parser", false},
+		{"c2", "Fix the parser", true},
+		{"c2", "Parser and lexer", true},
+		{"c1", "Parser and lexer", true},
+	} {
+		if got := s.titleNewsLocked(c.conv, c.title); got != c.want {
+			t.Fatalf("step %d (%q, %q): %v, want %v", i, c.conv, c.title, got, c.want)
+		}
+	}
+}

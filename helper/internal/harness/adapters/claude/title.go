@@ -18,9 +18,9 @@ func (t *transcript) permissionMode(data json.RawMessage) {
 }
 
 // titled takes Claude Code's titles of the conversation, written again and
-// again through its file, the last of each kind counting: ai-title, the
-// one it makes from the work, and custom-title, the one a person gives
-// with /rename, which wins. Only the main conversation's file names it; a
+// again through its file, the last of each kind counting. There are two
+// kinds of record, ai-title and custom-title; when both are there,
+// custom-title wins. Only the main conversation's file names it; a
 // subagent's records are not its title. The conversation's title is the
 // state's "title" (engine.ConversationTitle).
 func (t *transcript) titled(e entry, rec harness.Record) {
