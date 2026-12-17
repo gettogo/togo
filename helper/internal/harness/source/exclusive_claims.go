@@ -21,7 +21,43 @@ var claims = struct {
 	sure    map[string]bool            // files followed on evidence
 	had     map[string]map[string]bool // file -> sessions that followed it
 	present map[string]map[string]int  // folder -> sessions looking at it
-}{owner: map[string]string{}, sure: map[string]bool{}, had: map[string]map[string]bool{}, present: map[string]map[string]int{}}
+	// gate is held while a file changes hands and while its follower
+	// delivers what it read: nothing read is delivered once it has gone.
+	gate map[string]*sync.Mutex
+}{owner: map[string]string{}, sure: map[string]bool{}, had: map[string]map[string]bool{}, present: map[string]map[string]int{},
+	gate: map[string]*sync.Mutex{}}
+
+// gateOf is path's gate. Lock it before claims, never inside.
+func gateOf(path string) *sync.Mutex {
+	claims.Lock()
+	defer claims.Unlock()
+	g := claims.gate[path]
+	if g == nil {
+		g = &sync.Mutex{}
+		claims.gate[path] = g
+	}
+	return g
+}
+
+// owns reports whether session id follows path now.
+func owns(id, path string) bool {
+	claims.Lock()
+	defer claims.Unlock()
+	return claims.owner[path] == id
+}
+
+// deliver runs f only while session id follows path, with the file kept
+// from changing hands until f returns.
+func deliver(id, path string, f func()) bool {
+	g := gateOf(path)
+	g.Lock()
+	defer g.Unlock()
+	if !owns(id, path) {
+		return false
+	}
+	f()
+	return true
+}
 
 // arrive and leave count a session looking at a folder, by its glob or by
 // the one file its agent names.
@@ -67,8 +103,11 @@ func takeLocked(id, path string, sure bool) {
 
 // claimSure records that session id follows path on evidence. It takes the
 // file from a session that followed it without evidence, which lets go of
-// it (lostTo). It fails when another session follows it on evidence.
+// it (owns). It fails when another session follows it on evidence.
 func claimSure(id, path string) bool {
+	g := gateOf(path)
+	g.Lock()
+	defer g.Unlock()
 	claims.Lock()
 	defer claims.Unlock()
 	if o, ok := claims.owner[path]; ok && o != id && claims.sure[path] {
@@ -81,6 +120,9 @@ func claimSure(id, path string) bool {
 // claimOwn records that session id follows path by exclusion, or on an
 // earlier helper's record. It fails if another session follows it.
 func claimOwn(id, path string) bool {
+	g := gateOf(path)
+	g.Lock()
+	defer g.Unlock()
 	claims.Lock()
 	defer claims.Unlock()
 	if o, ok := claims.owner[path]; ok && o != id {
@@ -94,20 +136,15 @@ func claimOwn(id, path string) bool {
 
 // releaseClaim lets go of a file the session stopped following.
 func releaseClaim(id, path string) {
+	g := gateOf(path)
+	g.Lock()
+	defer g.Unlock()
 	claims.Lock()
 	defer claims.Unlock()
 	if claims.owner[path] == id {
 		delete(claims.owner, path)
 		delete(claims.sure, path)
 	}
-}
-
-// lostTo reports whether another session took path from id.
-func lostTo(id, path string) bool {
-	claims.Lock()
-	defer claims.Unlock()
-	o, ok := claims.owner[path]
-	return ok && o != id
 }
 
 // othersFile reports whether a session other than id follows or followed
@@ -221,4 +258,12 @@ func splitCommand(s string) []string {
 		out = append(out, b.String())
 	}
 	return out
+}
+
+// lostTo reports whether another session took path from id.
+func lostTo(id, path string) bool {
+	claims.Lock()
+	defer claims.Unlock()
+	o, ok := claims.owner[path]
+	return ok && o != id
 }

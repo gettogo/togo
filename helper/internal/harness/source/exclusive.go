@@ -74,6 +74,8 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	tails := map[string]*tail{} // the one file followed, for the watch targets
 	var cur *tail
 	var how ruling
+	// curRec: what the session's own record says of cur.
+	var curRec recordKind
 	// held: cur was taken because the session's own process held it.
 	held := false
 	// dropped holds the files left for a newer one: one is taken back on
@@ -85,6 +87,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 		mtime time.Time
 	}
 	askedDropped := map[string]asked{} // when a dropped file was last put to the process view
+	var curAsked asked                 // when cur was last put to the process view
 	// The launch path counts as evidence until the session proves another
 	// file, also before a helper restart (its record).
 	launch := argFile(env)
@@ -125,7 +128,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 		cur, held = nil, false
 		saveFollow(env, "")
 	}
-	take := func(m match, r ruling, byHold bool) {
+	take := func(m match, r ruling, byHold bool, rec recordKind) {
 		if cur != nil {
 			releaseClaim(id, cur.path)
 			delete(tails, cur.path)
@@ -138,8 +141,9 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 		delete(dropped, m.path)
 		cur = &tail{path: m.path, name: name, header: header, replay: true}
 		tails[m.path] = cur
-		how, held = r, byHold
+		how, held, curRec, curAsked = r, byHold, rec, asked{}
 		if r != tentative {
+			curRec = proven
 			saveFollow(env, m.path)
 			if launched && !samePath(m.path, launch) {
 				// A file proven since: the launch path is only an
@@ -152,10 +156,13 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	return pollWatch(ctx, targets, func(bool) error {
 		if time.Since(lastGlob) >= every || (cur == nil && env.Procs == nil) {
 			lastGlob = time.Now()
-			ms, err := globConfined(pattern, env)
+			// Presence and size count every match: a file that falls out
+			// of the newest MaxGlobFiles and back did not appear.
+			all, err := globAll(pattern, env)
 			if err != nil {
 				return err
 			}
+			ms := all[:min(len(all), MaxGlobFiles)]
 			// Alone: no other session looks at the folder and, with a
 			// process view, no other agent of the kind works in it. A look
 			// without process data is not alone.
@@ -168,16 +175,16 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			wasAlone := alone && prev != nil
 			alone, sizes = nowAlone, nil
 			if alone {
-				sizes = make(map[string]int64, len(ms))
-				for _, m := range ms {
+				sizes = make(map[string]int64, len(all))
+				for _, m := range all {
 					sizes[m.path] = m.size
 				}
 			}
 			if !looked {
 				looked = true
 				if alone {
-					first = make(map[string]bool, len(ms))
-					for _, m := range ms {
+					first = make(map[string]bool, len(all))
+					for _, m := range all {
 						first[m.path] = true
 					}
 				}
@@ -192,16 +199,16 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				return !ok || (m.size > old && endsLine(m.path, m.size))
 			}
 			records := othersRecords(env)
-			if cur != nil {
-				for _, m := range ms {
-					if m.path == cur.path && how == tentative && written(m) {
-						how = excluded // its next write while alone proves it
-						saveFollow(env, m.path)
-					}
-				}
-				if lostTo(id, cur.path) || how == tentative && records[filepath.Clean(cur.path)] {
-					drop()
-				}
+			facts := func(m match, rec recordKind, w bool) fileFacts {
+				bornLate := !m.born.IsZero() && !created.IsZero() && !m.born.Before(created.Add(-2*time.Second))
+				return fileFacts{Launch: launched && samePath(m.path, launch), Record: rec, Written: w, BornLate: bornLate,
+					First: first[m.path], SinceStart: !paneStarted.IsZero() && m.mtime.After(paneStarted),
+					Others: othersFile(id, m.path) || records[filepath.Clean(m.path)]}
+			}
+			// A file given to another session is let go, also when that
+			// session has let go of it since.
+			if cur != nil && !owns(id, cur.path) {
+				drop()
 			}
 			type cand struct {
 				m    match
@@ -210,8 +217,16 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			}
 			var cands []cand
 			var paths []string
+			var mine *cand // the file followed now, judged like any other
 			for i, m := range ms {
 				if cur != nil && m.path == cur.path {
+					mine = &cand{m: m, f: facts(m, curRec, written(m))}
+					// Who holds it is asked while it is tentative, when it
+					// changed, and now and then: a process listing costs.
+					if how == tentative || m.mtime.After(curAsked.mtime) || time.Since(curAsked.at) >= droppedAskEvery() {
+						curAsked = asked{time.Now(), m.mtime}
+						paths = append(paths, m.path)
+					}
 					continue
 				}
 				isLaunch := launched && samePath(m.path, launch)
@@ -235,14 +250,27 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				if !(isLaunch || rec != noRecord || w || first[m.path] || known || m.mtime.After(started)) {
 					continue
 				}
-				bornLate := !m.born.IsZero() && !created.IsZero() && !m.born.Before(created.Add(-2*time.Second))
-				cands = append(cands, cand{m: m, f: fileFacts{Launch: isLaunch, Record: rec, Written: w, BornLate: bornLate,
-					First: first[m.path], SinceStart: !paneStarted.IsZero() && m.mtime.After(paneStarted),
-					Others: othersFile(id, m.path) || records[filepath.Clean(m.path)]}})
+				cands = append(cands, cand{m: m, f: facts(m, rec, w)})
 				paths = append(paths, m.path)
 			}
 			verdicts := Attribute(ctx, env, paths)
 			s := sessionFacts{Launched: launched, Alone: alone, HeldTail: cur != nil && held}
+			if mine != nil {
+				mine.f.Held = verdicts[mine.m.path]
+				switch r := rule(s, mine.f); {
+				case r == evidence || r == excluded:
+					if how == tentative && (r == excluded || claimSure(id, cur.path)) {
+						how, curRec = r, proven // its next write while alone proves it
+						saveFollow(env, cur.path)
+					}
+					held = held || mine.f.Held == Mine
+				case r == unread && (how != tentative || mine.f.Held == Foreign || mine.f.Others):
+					drop()
+				}
+				// A tentative file the rule no longer allows only because
+				// the session is not alone waits, unread.
+				s.HeldTail = cur != nil && held
+			}
 			var allowed []cand
 			for _, c := range cands {
 				c.f.Held = verdicts[c.m.path]
@@ -277,14 +305,17 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 					ok = claimOwn(id, c.m.path)
 				}
 				if ok {
-					take(c.m, r, c.f.Held == Mine)
+					take(c.m, r, c.f.Held == Mine, c.f.Record)
 					break
 				}
 			}
 		}
-		// A tentative file is read only while the session is alone.
+		// A tentative file is read only while the session is alone, and
+		// what was read is delivered only while the session follows it.
 		if cur != nil && (how != tentative || alone) {
-			if err := cur.poll(emit); err != nil && !errors.Is(err, os.ErrNotExist) {
+			path := cur.path
+			err := cur.poll(func(r harness.Record) { deliver(id, path, func() { emit(r) }) })
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 		}

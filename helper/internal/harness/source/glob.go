@@ -48,8 +48,18 @@ type match struct {
 	born  time.Time // creation time, zero when unknown
 }
 
-// globConfined expands, matches and confines a glob, newest first.
+// globConfined expands, matches and confines a glob, newest first, at most
+// MaxGlobFiles.
 func globConfined(pattern string, env harness.Env) ([]match, error) {
+	out, err := globAll(pattern, env)
+	if len(out) > MaxGlobFiles {
+		out = out[:MaxGlobFiles]
+	}
+	return out, err
+}
+
+// globAll is globConfined without the cut: every match, newest first.
+func globAll(pattern string, env harness.Env) ([]match, error) {
 	pattern = Expand(pattern, home(env))
 	if !filepath.IsAbs(pattern) {
 		pattern = filepath.Join(Expand(env.Cwd, home(env)), pattern)
@@ -71,9 +81,6 @@ func globConfined(pattern string, env harness.Env) ([]match, error) {
 		out = append(out, match{path: real, mtime: st.ModTime(), size: st.Size(), born: birth(real, st)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].mtime.After(out[j].mtime) })
-	if len(out) > MaxGlobFiles {
-		out = out[:MaxGlobFiles]
-	}
 	return out, nil
 }
 
