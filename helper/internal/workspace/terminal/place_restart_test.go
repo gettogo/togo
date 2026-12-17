@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -138,4 +139,55 @@ func TestARestartAskedByApprovalIsOneConversation(t *testing.T) {
 	if twice := spy.seen(); len(twice) > 0 || len(before) != 1 || len(after) != 1 {
 		t.Fatalf("two conversations online at once %v; before the records %v, after %v", twice, before, after)
 	}
+}
+
+// After a restart the chat is not named yet while what the agent waits on
+// changes: the question asked again, then the next one, then none. The
+// one conversation shows, after each read, exactly what the agent waits
+// on, and still once the records name the chat.
+func TestAQuestionChangedBeforeTheChatIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	l, items := liveTurn()
+	r := newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
+	r.session("s1", "codex", "/w", 4)
+	publishCodex(r, "s1", "n", 0, items...)
+	r.close()
+
+	r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
+	defer r.close()
+	r.session("s1", "codex", "/w", 4)
+	waits := func(step string, named bool, ids ...string) {
+		t.Helper()
+		w := engine.Waiting{Session: "s1"}
+		if named {
+			w.Conversation, w.Named = "n", true
+		}
+		for _, id := range ids {
+			w.Requests = append(w.Requests, engine.WaitingRequest{ID: id, Item: question(id, "turn-1")})
+		}
+		l.set(true, w)
+		if named {
+			publishCodex(r, "s1", "n", 0)
+		} else {
+			ahead(r)
+		}
+		open, err := r.st.OpenRequests(t.Context(), "s1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, o := range open {
+			got = append(got, o.Native)
+		}
+		if !slices.Equal(got, ids) {
+			t.Fatalf("%s: the record has %v open, the agent waits on %v", step, got, ids)
+		}
+		if n := len(conversationsOf(t, r)); n != 1 {
+			t.Fatalf("%s: %d conversations", step, n)
+		}
+	}
+	waits("asked again", false, "q2")
+	waits("the next question", false, "q3")
+	waits("none", false)
+	waits("named", true)
 }
