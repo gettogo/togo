@@ -120,7 +120,9 @@ export function runText(r: RunSummary): string {
     r.phase === "waiting" ? "Waiting" :
     r.phase === "stopping" ? "Stopping" : "Ended";
   const live = r.endedAt === null;
-  return [took ? `${head} ${live ? "for" : "after"} ${took}` : head, steps, files].filter(Boolean).join(", ");
+  // An end with no recorded outcome claims neither success nor failure.
+  const unconfirmed = r.phase === "unknown" ? "outcome not recorded" : null;
+  return [took ? `${head} ${live ? "for" : "after"} ${took}` : head, unconfirmed, steps, files].filter(Boolean).join(", ");
 }
 
 export function plural(n: number, one: string, many: string): string {

@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { conv, req } from "../data/rows";
+import { conv, itemMsg, req } from "../data/rows";
 import { jobs, question } from "../data/select";
 import type { Snapshot, Stored } from "../data/view";
 import { rowKey } from "../data/store";
 import type { RequestState, Row } from "../seam/records";
-import { toGroups, toQuestion } from "./adapt";
+import { toGroups, toItems, toQuestion } from "./adapt";
 import { Line } from "./Line";
 import type { JobRow, Question } from "./props";
 import { QuestionStop } from "./Question";
-import { questionStatus, stateText } from "./words";
+import { questionStatus, runText, stateText } from "./words";
 
 afterEach(cleanup);
 
@@ -56,5 +56,22 @@ describe("question words", () => {
     expect(at("cancelled")).toBe("Cancelled");
     expect(at("expired")).toBe("Expired");
     expect(at("answered")).toBe("Answered");
+  });
+});
+
+describe("turn results", () => {
+  const turn = (state: string, ended: string | null = "2026-12-16T10:00:00Z") =>
+    toItems([{ kind: "message", live: true, text: null, message: itemMsg("t1", "1", { kind: "turn", turn: { state, startedAt: "2026-12-16T10:00:00Z", endedAt: ended, steps: null, filesChanged: null } }) }]);
+  const phase = (state: string) => { const it = turn(state)[0]!; return it.kind === "result" ? it.run.phase : null; };
+
+  it("reads turn states as the helper does", () => {
+    expect(phase("interrupted")).toBe("stopped");
+    expect(phase("cancelled")).toBe("stopped");
+    expect(phase("denied")).toBe("failed");
+    expect(phase("idle")).toBe("completed");
+    expect(phase("waiting")).toBe("waiting");
+    expect(phase("mystery")).toBe("unknown");
+    const it = turn("interrupted")[0]!;
+    expect(it.kind === "result" && runText(it.run)).toBe("Stopped after 0 s");
   });
 });
