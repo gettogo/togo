@@ -6,9 +6,12 @@ import (
 	"time"
 )
 
-// record builds a well-formed list-sessions record: the 12 fields joined by
+// record builds a well-formed list-sessions record: the 13 fields joined by
 // the field separator, terminated by the record delimiter.
 func record(fields ...string) string {
+	if len(fields) == 12 {
+		fields = append(fields, "") // @togo_run unset
+	}
 	var out string
 	for i, f := range fields {
 		if i > 0 {
@@ -48,7 +51,7 @@ func TestParseListOutputRawNewlineInOption(t *testing.T) {
 }
 
 func TestParseListOutputSkipsMalformedRecord(t *testing.T) {
-	// A record without exactly 12 fields is skipped, not an error; the
+	// A record without exactly 13 fields is skipped, not an error; the
 	// following well-formed record must still be returned.
 	out := "broken" + fieldSep + "record" + recSep + "\n" + record("ok", "1700000000", "1", "0", "/tmp", "b", "a", "t", "c", "0", "", "")
 	sessions, err := parseListOutput(out)

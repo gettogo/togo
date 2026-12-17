@@ -89,6 +89,8 @@ type Session struct {
 	// values in 0...1, oldest first, each covering 30 seconds; the hub
 	// fills it. Omitted when unknown.
 	ActivityHistory []float64 `json:"activityHistory,omitempty"`
+	// Run counts the starts of the id, in-process only (runOf, @togo_run).
+	Run int `json:"-"`
 	// SavedExit is the exit stored in the session's @togo_exit option. It
 	// is not sent: the hub, which owns the exit, reads it after a restart.
 	SavedExit *SavedExit `json:"-"`
@@ -457,13 +459,6 @@ func requireManaged(id string) error {
 	return nil
 }
 
-func notFoundOr(err error, id string) error {
-	if errors.Is(err, tmux.ErrNoSession) {
-		return fmt.Errorf("%w: %s", ErrNotFound, id)
-	}
-	return fmt.Errorf("session %s: %w", id, err)
-}
-
 func managedSession(info tmux.SessionInfo) Session {
 	created := info.Created.UTC()
 	if t, err := time.Parse(time.RFC3339, info.CreatedTag); err == nil {
@@ -481,6 +476,7 @@ func managedSession(info tmux.SessionInfo) Session {
 		AttachedClients: info.Attached,
 		Managed:         true,
 		Muted:           info.Muted,
+		Run:             runOf(info.Run),
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,6 +94,7 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		dir     string
 		launch  Launch
 		created = s.now().UTC().Truncate(time.Second)
+		starts  int
 	)
 	err := withLock(ctx, s.LockFile, func() error {
 		var err error
@@ -118,7 +120,13 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 				return err
 			}
 		}
-		options := map[string]string{optionAgent: e.Agent, optionName: e.Name, optionBib: bib, optionCreated: created.Format(time.RFC3339)}
+		// The count of starts goes up before tmux starts, so a restore that
+		// fails leaves a gap and no two starts of the id share one.
+		if starts, err = s.raiseRun(e); err != nil {
+			return err
+		}
+		options := map[string]string{optionAgent: e.Agent, optionName: e.Name, optionBib: bib,
+			optionCreated: created.Format(time.RFC3339), optionRun: strconv.Itoa(starts)}
 		if e.Muted {
 			options[optionMuted] = "1"
 		}
@@ -137,13 +145,13 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		if err != nil {
 			return err
 		}
-		s.remember(ManifestEntry{ID: id, Bib: bib, Name: e.Name, Agent: e.Agent, Cwd: dir, Command: e.Command, CreatedAt: created, Muted: e.Muted})
+		s.remember(ManifestEntry{ID: id, Bib: bib, Name: e.Name, Agent: e.Agent, Cwd: dir, Command: e.Command, CreatedAt: created, Muted: e.Muted, Run: starts})
 		return nil
 	})
 	if err != nil {
 		return Session{}, err
 	}
-	return s.started(ctx, id, bib, e.Name, e.Agent, dir, created, e.Command)
+	return s.started(ctx, id, bib, e.Name, e.Agent, dir, created, e.Command, starts)
 }
 
 // Dismiss drops a restorable session from the record without running it.
@@ -320,4 +328,22 @@ func (s *Service) settle(changed map[string]judged) {
 	if err != nil {
 		s.logf("session records: %v", err)
 	}
+}
+
+// raiseRun records one more start of e's id and returns its count. It
+// runs under the service lock, so two restores never share a count.
+func (s *Service) raiseRun(e ManifestEntry) (int, error) {
+	run := e.Run + 1
+	err := s.Manifest.update(func(list []ManifestEntry) []ManifestEntry {
+		for i := range list {
+			if list[i].ID == e.ID && list[i].Run < run {
+				list[i].Run = run
+			}
+		}
+		return list
+	})
+	if err != nil {
+		return 0, fmt.Errorf("session record %s: %w", e.ID, err)
+	}
+	return run, nil
 }

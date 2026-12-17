@@ -29,7 +29,6 @@
 521 helper/internal/push/sender.go
 624 helper/internal/push/sender_test.go
 559 helper/internal/session/launch_test.go
-504 helper/internal/session/service.go
 662 helper/internal/session/service_test.go
 596 helper/internal/tmux/client_test.go
 666 helper/internal/wire/wire.go
