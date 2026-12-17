@@ -66,7 +66,10 @@ func (e *Engine) genericSubmit(ctx context.Context, s *sess, text string) error 
 		return &harness.FallbackError{Reason: "source",
 			Detail: s.ad.Name + "’s screen could not be read. Nothing was typed."}
 	}
-	check := session.NewTypedCheck(s.ad.Adapter.Adapter, before, text)
+	// A command's own list may stand under its line: the check carries
+	// that exception (ForCommand); a modal over the line still holds
+	// Enter back, and typedAt reads that from the same screen.
+	check := session.NewTypedCheck(s.ad.Adapter.Adapter, before, text).ForCommand()
 	if err := e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
 		return err
 	}

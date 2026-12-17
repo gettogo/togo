@@ -130,10 +130,20 @@ func (e *Engine) typeOverSuggestion(ctx context.Context, s *sess, text string, c
 // typed prompt. Where the prompt begins the suggestion, the suggestion's
 // rest stays on the row after the cursor: the typed text then ends at the
 // cursor, not at the end of its row, and the row is read up to there.
+// Only a suggestion the clear actually found counts for that reading: a
+// row whose text ends at the cursor with nothing remembered holds a
+// draft someone else finished, and Enter there would send words no one
+// typed.
 func (e *Engine) promptShown(ctx context.Context, s *sess, check *session.TypedCheck) error {
 	_, why := e.typedAt(ctx, s, check)
 	if why == nil {
 		return nil
+	}
+	s.mu.Lock()
+	known := s.suggestion
+	s.mu.Unlock()
+	if known == "" {
+		return why
 	}
 	if x, line, visible, ok := e.cursorAt(ctx, s); ok && visible && check.Shown(beforeCursor(plainSpaces(line), x)) == nil {
 		return nil

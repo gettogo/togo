@@ -64,6 +64,11 @@ type FallbackError struct {
 	// Typed says the text this was sent with is in the agent's input
 	// line without Enter: typing it again would put it there twice.
 	Typed bool
+	// Uncertain says what happened after Enter cannot be read: the
+	// text may have gone, or may stand in the line. A queued prompt
+	// with this is not typed again either, because a second send could
+	// duplicate one that already went.
+	Uncertain bool
 }
 
 func (e *FallbackError) Error() string { return "harness fallback: " + e.Reason + ": " + e.Detail }

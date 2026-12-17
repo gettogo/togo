@@ -53,7 +53,10 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 	}
 	// The rule every sender shares decides the last read before Enter:
 	// the screen must then show the whole command, where this one did not.
-	check := session.NewTypedCheck(s.ad.Adapter.Adapter, before, full)
+	// The command is what opened the list under the line, so the check
+	// carries that exception (ForCommand); a modal over the line still
+	// holds Enter back.
+	check := session.NewTypedCheck(s.ad.Adapter.Adapter, before, full).ForCommand()
 	if err := e.menuType(ctx, s, text); err != nil {
 		return "", err
 	}

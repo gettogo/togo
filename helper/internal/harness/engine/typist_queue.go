@@ -139,10 +139,12 @@ func (e *Engine) typeNext(s *sess) bool {
 			s.dropUnsentLocked(next.item, s.ad.Name+" returned an error for a queued prompt. It may not have arrived and was not sent again: ")
 			return false
 		}
-		if fb, ok := errors.AsType[*harness.FallbackError](err); ok && fb.Typed {
-			// The prompt is in the agent's input line without Enter. Typed
-			// again it would stand there twice, so it leaves the queue
-			// too, and the chat says why Enter was not pressed.
+		if fb, ok := errors.AsType[*harness.FallbackError](err); ok && (fb.Typed || fb.Uncertain) {
+			// The prompt is in the agent's input line without Enter, or
+			// its fate after Enter cannot be read. Typed again it would
+			// stand there twice, or a second send would duplicate one
+			// that already went, so it leaves the queue too, and the
+			// chat says why.
 			s.dropUnsentLocked(next.item, fb.Detail+" The queued prompt was not typed again: ")
 			return false
 		}

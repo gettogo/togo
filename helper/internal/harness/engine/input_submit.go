@@ -17,13 +17,17 @@ import (
 
 // typedCheck starts the shared check for text about to be typed, from the
 // screen as it is now. With no screen to compare with, text counts as
-// shown only on a row that holds nothing else.
+// shown only on a row that holds nothing else. The check carries the
+// rows-under-the-line exception (ForCommand): these panes offer their
+// completion list under whatever stands in the line, and its caller —
+// confirmSubmit's dismiss and re-read, closePopup — judges that list
+// from the same rows before any repeated Enter.
 func (e *Engine) typedCheck(ctx context.Context, s *sess, text string) *session.TypedCheck {
 	before := ""
 	if e.cfg.Screen != nil {
 		before, _ = e.cfg.Screen(ctx, s.id)
 	}
-	return session.NewTypedCheck(s.ad.Adapter.Adapter, before, text)
+	return session.NewTypedCheck(s.ad.Adapter.Adapter, before, text).ForCommand()
 }
 
 // errUnread is what a screen that could not be read shows of typed text.
@@ -36,7 +40,13 @@ func (e *Engine) typedAt(ctx context.Context, s *sess, check *session.TypedCheck
 	if err != nil {
 		return -1, errUnread
 	}
-	return check.Where(screen)
+	at, why := check.Where(screen)
+	if why == nil {
+		// The command's list may stand under the line (that is what it
+		// is for); a modal standing at or above it would take the Enter.
+		why = check.DialogOver(screen)
+	}
+	return at, why
 }
 
 // notEntered is the refusal for typed text that got no Enter. why, from
@@ -73,13 +83,15 @@ func (e *Engine) confirmSubmit(ctx context.Context, s *sess, text string, check 
 		case now.err != nil:
 			// No read says the text went, and none that it is still
 			// there: it is not called sent, and Enter is not repeated.
-			return &harness.FallbackError{Reason: "source",
+			// Uncertain: a queued prompt is not typed again either,
+			// because its text may be in the line now.
+			return &harness.FallbackError{Reason: "source", Uncertain: true,
 				Detail: s.ad.Name + "’s screen could not be read after Enter, so it is not known whether this was sent. Check the terminal."}
 		case !now.found || now.text == "":
 			return nil // taken a moment after the wait ended
 		case typedIn(now, text, check):
 			if try >= submitRetries {
-				return &harness.FallbackError{Reason: "source",
+				return &harness.FallbackError{Reason: "source", Typed: true,
 					Detail: s.ad.Name + " did not take Enter: “" + clipText(text) + "” is still in its input line. Check the terminal."}
 			}
 		case !isCommand(text) && holds(now.text, text):
@@ -104,9 +116,15 @@ func (e *Engine) confirmSubmit(ctx context.Context, s *sess, text string, check 
 			}
 			// Read the line back before pressing Enter again: a dismiss can
 			// leave something else there, and a blind Enter would run it.
+			// A list still drawn under the line takes that Enter too, so
+			// it is read again here as it was before the first one.
 			if now = e.lineNow(ctx, s); !typedIn(now, text, check) {
-				return &harness.FallbackError{Reason: "source",
+				return &harness.FallbackError{Reason: "source", Uncertain: true,
 					Detail: s.ad.Name + "’s input line no longer shows what was typed; Enter was not pressed again. Check the terminal."}
+			}
+			if check.DrawnUnder(now.screen) {
+				return &harness.FallbackError{Reason: "source",
+					Detail: s.ad.Name + " kept a list open under its input line; Enter was not pressed again, and “" + clipText(text) + "” is still in the line. Check the terminal."}
 			}
 		}
 		if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
@@ -223,6 +241,11 @@ func (e *Engine) closePopup(ctx context.Context, s *sess, text string, check *se
 			_ = e.clearInput(ctx, s)
 			return &harness.FallbackError{Reason: "source",
 				Detail: s.ad.Name + " changed the command in its input line to “" + clipText(r.text) + "”. Nothing was run."}
+		case check.DialogOver(r.screen) != nil:
+			// A modal standing over the line takes the Enter meant for
+			// the command; the list under the line is the only thing the
+			// dismiss keys were for.
+			return notEntered(s, session.ErrDialogOverInput)
 		case !check.DrawnUnder(r.screen):
 			return nil
 		case time.Now().After(deadline):

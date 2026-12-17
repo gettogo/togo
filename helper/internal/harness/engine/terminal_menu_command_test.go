@@ -39,7 +39,7 @@ func TestCommandEnterNeedsTheLastRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check := session.NewTypedCheck("fake", before, "/model")
+			check := session.NewTypedCheck("fake", before, "/model").ForCommand()
 			_, why, err := e.enterOn(context.Background(), s, check.Shown)
 			if err != nil {
 				t.Fatal(err)
