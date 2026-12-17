@@ -105,7 +105,7 @@ export interface RunSummary {
 /**
  * The record's request state, plus two the window works out: "gone" left the
  * live set with nothing recorded after, "old" is still pending in a record
- * that is no longer the conversation's current generation or run.
+ * that is no longer the conversation's current generation.
  */
 export type QuestionState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain" | "gone" | "old";
 

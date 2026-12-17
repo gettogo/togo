@@ -107,14 +107,16 @@ describe("question", () => {
 })
 
 describe("current requests", () => {
-  it("keeps a request of an older generation or another run apart from what is asked now", () => {
+  it("keeps a request of an older generation apart from what is asked now", () => {
     const s = snap([conv("c1", { generation: "g2" }), req("q1", { generation: "g1" })])
     expect(question(s, "q1")!.current).toBe(false)
     expect(jobs(s)[0]!.jobs[0]!.needsYou).toBe(false)
-    const other = snap([conv("c1", { activeRunId: "u2" }), run("u2"), req("q1", { runId: "u1" })])
-    expect(question(other, "q1")!.current).toBe(false)
-    expect(openQuestion(other, "c1")).toBeNull()
-    const now = snap([conv("c1", { activeRunId: "u1" }), run("u1", { id: "u1" }), req("q1")])
-    expect(question(now, "q1")!.current).toBe(true)
+  })
+
+  it("keeps a question on a run of its own current after another turn becomes active", () => {
+    const s = snap([conv("c1", { activeRunId: "turn-1" }), run("turn-1"), req("q1", { runId: "run-q1" })])
+    expect(question(s, "q1")!.current).toBe(true)
+    expect(jobs(s)[0]!.jobs[0]!.needsYou).toBe(true)
+    expect(openQuestion(s, "c1")).not.toBeNull()
   })
 })

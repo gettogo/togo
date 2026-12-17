@@ -5,9 +5,17 @@ import { atBottom, capture, grewAtEnd, placement, type Anchor, type Box, type Ta
 // so switching jobs or between Split and Focus comes back to the same line.
 const remembered = new Map<string, { anchor: Anchor | null; following: boolean }>();
 
-/** Forget every remembered position; tests and a scope change use it. */
+/** Forget every remembered position; tests use it. */
 export function forgetReadingPositions(): void {
   remembered.clear();
+}
+
+/** The key a position is kept under: the host and epoch, then the conversation. */
+export const positionKey = (scope: string, conversationId: string): string => `${scope}\u0000${conversationId}`;
+
+/** Forget the positions of every other host and epoch. */
+export function keepReadingPositions(scope: string): void {
+  for (const k of remembered.keys()) if (!k.startsWith(`${scope}\u0000`)) remembered.delete(k);
 }
 
 function measure(content: HTMLElement): Box[] {
@@ -33,7 +41,8 @@ export interface ReadingPosition {
 export function useReadingPosition(
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
-  conversationId: string,
+  /** Where the position is kept: positionKey of the scope and the conversation. */
+  rememberAs: string,
   tail: Tail | null,
   version: unknown,
   /** When the anchored message is gone, the message that now stands in its place. */
@@ -74,7 +83,7 @@ export function useReadingPosition(
 
   // Switching conversations: put the old position away, bring the new one back.
   useLayoutEffect(() => {
-    const saved = remembered.get(conversationId);
+    const saved = remembered.get(rememberAs);
     const st = state.current;
     st.anchor = saved?.anchor ?? null;
     st.following = saved?.following ?? true;
@@ -83,9 +92,9 @@ export function useReadingPosition(
     setFollowing(st.following);
     place();
     return () => {
-      remembered.set(conversationId, { anchor: st.anchor, following: st.following });
+      remembered.set(rememberAs, { anchor: st.anchor, following: st.following });
     };
-  }, [conversationId, place]);
+  }, [rememberAs, place]);
 
   // Every new copy, page or token: restore first, then decide about "New messages".
   useLayoutEffect(() => {

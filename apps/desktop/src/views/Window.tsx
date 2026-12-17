@@ -7,6 +7,7 @@ import { Index } from "./Index";
 import type { ConversationHead, Draft, DraftConflict, JobRow, Layout, LineItem, Machine, ProjectGroup, Question, RunSummary, Selection } from "./props";
 import { Banner, Blank } from "./Status";
 import { currentSteps } from "./steps";
+import { keepReadingPositions } from "./useReadingPosition";
 import { useAnnouncer, useMedia, useTextSize, useWindowKeys } from "./windowHooks";
 import { questionWords } from "./words";
 
@@ -19,6 +20,8 @@ export interface OpenConversation {
 }
 
 export interface WindowProps {
+  /** The host and epoch shown; reading positions are kept per scope. */
+  readonly scope?: string;
   readonly groups: readonly ProjectGroup[];
   readonly machine: Machine;
   readonly openId: string | null;
@@ -102,6 +105,8 @@ export function Window(p: WindowProps) {
     setFacingOpen(false);
   }, [narrow, setFacingOpen]);
 
+  // Positions from another host or epoch would land on the wrong messages.
+  useEffect(() => { if (p.scope !== undefined) keepReadingPositions(p.scope); }, [p.scope]);
   useEffect(() => setOver(false), [id, narrow]);
   useEffect(() => {
     if (over) facingRef.current?.focus();
@@ -163,6 +168,7 @@ export function Window(p: WindowProps) {
       )}
       {c && p.draft ? (
         <Conversation
+          {...(p.scope !== undefined ? { scope: p.scope } : {})}
           head={c.head}
           items={c.items}
           questions={c.questions}
