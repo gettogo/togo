@@ -15,7 +15,7 @@ func TestFollowFilesGarbageAndListing(t *testing.T) {
 	home := t.TempDir()
 	env := harness.Env{SessionID: "s_garbage01", Vars: map[string]string{VarTogoHome: home}}
 	SaveFollowed(env, "claude", "/x.jsonl")
-	saveFollow(env, "/y.jsonl", true)
+	saveFollow(env, "/y.jsonl")
 	SaveFollowed(harness.Env{SessionID: "s_other0001", Vars: env.Vars}, "codex", "t1")
 	got := FollowSessions(home)
 	if len(got) != 2 || got["s_garbage01"].IsZero() || got["s_other0001"].IsZero() {

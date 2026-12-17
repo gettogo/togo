@@ -82,11 +82,11 @@ type Options struct {
 	// the port the engine gave it: the endpoint is published, the session's
 	// history read and stream dial, and only then does the server start.
 	LaunchDelay time.Duration
-	// PanePIDs, when set, names the processes of the session's pane, so
-	// the engine attributes files to the session by who holds them open
-	// (the agents whose feed is exclusive: pi, kimi). Nil leaves the
-	// engine without a process view.
-	PanePIDs func() []int
+	// PanePIDs names the processes of the session's pane, the engine's
+	// process view (nil: none); PaneCommand is the command the pane started
+	// with, where a Pi the helper started names its file.
+	PanePIDs    func() []int
+	PaneCommand string
 	// ID is the Togo session's id; empty means SessionID. Rigs that run
 	// at the same time need ids of their own: the hook bus and the typing
 	// locks are keyed by it. NewID makes one.
@@ -289,7 +289,7 @@ func (r *Rig) start() harness.OpenResult {
 			r.note(Event{Kind: wire.EventNotify, Payload: wire.NotifyEvent{Title: title, Body: body, Level: wire.LevelDone}})
 		},
 		Relaunch:  r.relaunch,
-		Pane:      func(context.Context, string) (engine.PaneInfo, error) { return engine.PaneInfo{TTY: TTY}, nil },
+		Pane:      r.pane,
 		LoginPath: func(context.Context) string { return path },
 		LoginEnv:  func(context.Context) []string { return []string{"HOME=" + r.Opt.Home, "PATH=" + path} },
 		Status: func(string) string {

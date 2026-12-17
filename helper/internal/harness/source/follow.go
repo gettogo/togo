@@ -50,18 +50,19 @@ func followFile(env harness.Env) string {
 	return filepath.Join(home, "run", "follow-"+id+".json")
 }
 
-// saveFollow remembers the file a session follows so that, after a helper
-// restart, it goes back to it instead of guessing, and whether it follows it
-// on evidence (the agent named or held it) or by its times. Best effort.
-func saveFollow(env harness.Env, path string, sure bool) {
+// saveFollow remembers the file a session follows, on evidence or by
+// exclusion, so that after a helper restart it goes back to it: proven, as
+// a record of an earlier helper, which holds only the path, is not. An
+// empty path forgets it. Best effort.
+func saveFollow(env harness.Env, path string) {
 	p := followFile(env)
 	if p == "" {
 		return
 	}
 	b, _ := json.Marshal(struct {
-		Path string `json:"path"`
-		Sure *bool  `json:"sure"`
-	}{path, &sure})
+		Path   string `json:"path"`
+		Proven bool   `json:"proven,omitempty"`
+	}{path, path != ""})
 	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}
@@ -78,28 +79,32 @@ func FollowedFile(env harness.Env) string {
 	return path
 }
 
-// followed is FollowedFile with whether the file was followed on
-// evidence. A record an earlier helper wrote does not say; it counts as
-// evidence: it is what the session followed after it was launched, so it
-// is newer than anything its command line says.
-func followed(env harness.Env) (string, bool) {
+// followed is FollowedFile with what the record says of it: proven, or
+// only a path, as an earlier helper wrote it (see rule).
+func followed(env harness.Env) (string, recordKind) {
 	p := followFile(env)
 	if p == "" {
-		return "", false
+		return "", noRecord
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
-		return "", false
+		return "", noRecord
 	}
 	var v struct {
-		Path string `json:"path"`
-		Sure *bool  `json:"sure"`
+		Path   string `json:"path"`
+		Proven bool   `json:"proven"`
 	}
 	if json.Unmarshal(b, &v) != nil {
 		_ = os.Remove(p) // torn or not ours: forgotten
-		return "", false
+		return "", noRecord
 	}
-	return v.Path, v.Sure == nil || *v.Sure
+	switch {
+	case v.Path == "":
+		return "", noRecord
+	case v.Proven:
+		return v.Path, proven
+	}
+	return v.Path, pathOnly
 }
 
 // SaveFollowed remembers, under the name of the thing followed, which

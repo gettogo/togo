@@ -21,11 +21,12 @@ func TestExclusiveUnheldResumeToDroppedFile(t *testing.T) {
 	env.Vars["togo_home"] = filepath.Join(h, ".togo")
 	env.Procs = &fakeProcs{tree: []int{100}}
 	first, second := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "first")), filepath.Join(h, "second.jsonl")
-	writeLine(t, first, `{"f":"a1"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	time.Sleep(5 * globEvery) // the agent writes its first file once the watch looks
+	writeLine(t, first, `{"f":"a1"}`)
 	c.wait(t, 1)
 	time.Sleep(60 * time.Millisecond)
 	writeLine(t, second, `{"f":"b1"}`) // the /new
@@ -58,11 +59,12 @@ func TestExclusiveUnheldDroppedFileWithForeignAgentStays(t *testing.T) {
 	procs := &fakeProcs{tree: []int{100}}
 	env.Procs = procs
 	first, second := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "first")), filepath.Join(h, "second.jsonl")
-	writeLine(t, first, `{"f":"a1"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	time.Sleep(5 * globEvery) // the agent writes its first file once the watch looks
+	writeLine(t, first, `{"f":"a1"}`)
 	c.wait(t, 1)
 	time.Sleep(60 * time.Millisecond)
 	writeLine(t, second, `{"f":"b1"}`)
@@ -90,11 +92,12 @@ func TestExclusiveLateWriteToTheLeftFileStays(t *testing.T) {
 	env.Vars["created"] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	env.Procs = &fakeProcs{tree: []int{100}}
 	first, second := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "first")), filepath.Join(h, "second.jsonl")
-	writeLine(t, first, `{"f":"a1"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	time.Sleep(5 * globEvery) // the agent writes its first file once the watch looks
+	writeLine(t, first, `{"f":"a1"}`)
 	c.wait(t, 1)
 	time.Sleep(60 * time.Millisecond)
 	writeLine(t, second, `{"f":"b1"}`) // the /new

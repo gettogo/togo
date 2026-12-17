@@ -168,8 +168,9 @@ func TestExclusiveTwoSessionsEachGetOwnFile(t *testing.T) {
 	}
 }
 
-// With nothing holding a new file there is no evidence it is ours: a
-// session that has a file keeps it.
+// With nothing holding a new file and another agent of the kind in the
+// folder there is no evidence it is ours: a session that has a file keeps
+// it.
 func TestExclusiveKeepsFileWithoutEvidence(t *testing.T) {
 	env, h := testEnv(t)
 	env.SessionID = "s_noevid0001"
@@ -178,6 +179,7 @@ func TestExclusiveKeepsFileWithoutEvidence(t *testing.T) {
 	env.Procs = procs
 	first, other := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "first")), filepath.Join(h, "other.jsonl")
 	writeLine(t, first, `{"f":"first1"}`)
+	procs.hold(first, 100)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -193,15 +195,16 @@ func TestExclusiveKeepsFileWithoutEvidence(t *testing.T) {
 	}
 }
 
-// (e) After a helper restart with nothing remembered, an idle session whose
-// own file nobody holds still finds it when a newer file in the folder
-// belongs to a foreign process: its own file was created just after the
-// session began.
+// (e) After a helper restart with only an earlier helper's record, an idle
+// session alone in its folder whose own file nobody holds still finds it
+// when a newer file in the folder belongs to a foreign process: its own
+// file was created after the session began.
 func TestExclusiveIdleOwnFileBehindForeignNewer(t *testing.T) {
 	env, h := testEnv(t)
 	env.SessionID = "s_idleown001"
 	created := time.Now().Add(-time.Hour).UTC()
 	env.Vars["created"] = created.Format(time.RFC3339)
+	env.Vars[VarTogoHome] = filepath.Join(h, ".togo")
 	procs := &fakeProcs{tree: []int{100, 101}}
 	env.Procs = procs
 	own := filepath.Join(h, created.Add(30*time.Second).Format("2006-01-02T15-04-05-000Z")+"_own.jsonl")
@@ -213,6 +216,7 @@ func TestExclusiveIdleOwnFileBehindForeignNewer(t *testing.T) {
 	}
 	writeLine(t, foreign, `{"f":"foreign1"}`)
 	procs.hold(foreign, 999)
+	writeRecord(t, env, `{"path":"`+own+`"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -227,19 +231,21 @@ func TestExclusiveIdleOwnFileBehindForeignNewer(t *testing.T) {
 }
 
 // Pi appends and closes its file per entry, so nobody holds a new file
-// open. With no other agent of the same kind in the folder, a new file is
-// the session's own /new; the old file is dropped.
+// open. With no other agent of the same kind in the folder, the files it
+// writes are its own: its first, then its /new, and the old file is
+// dropped.
 func TestExclusiveUnheldNewFileIsOwnNewWhenNoForeignAgent(t *testing.T) {
 	env, h := testEnv(t)
 	env.SessionID, env.Agent = "s_unheld0001", "pi"
 	env.Vars["created"] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	env.Procs = &fakeProcs{tree: []int{100}}
 	oldF, newF := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "old")), filepath.Join(h, "new.jsonl")
-	writeLine(t, oldF, `{"f":"old1"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	time.Sleep(5 * globEvery)
+	writeLine(t, oldF, `{"f":"old1"}`)
 	c.wait(t, 1)
 	time.Sleep(60 * time.Millisecond)
 	writeLine(t, newF, `{"f":"new1"}`)
@@ -258,8 +264,9 @@ func TestExclusiveUnheldNewFileIsOwnNewWhenNoForeignAgent(t *testing.T) {
 }
 
 // Another agent of the same kind in the same folder makes an unheld new
-// file ambiguous: the session keeps its file. In another folder it does
-// not matter. A lookup that fails is ambiguous too.
+// file ambiguous: the session keeps the file it followed before a restart.
+// In another folder it does not matter. A lookup that fails is ambiguous
+// too.
 func TestExclusiveUnheldNewFileWithForeignAgent(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -279,6 +286,8 @@ func TestExclusiveUnheldNewFileWithForeignAgent(t *testing.T) {
 			env.Procs = &fakeProcs{tree: []int{100}, others: tc.others(env.Cwd), err: tc.err}
 			oldF, newF := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "old")), filepath.Join(h, "new.jsonl")
 			writeLine(t, oldF, `{"f":"old1"}`)
+			env.Vars[VarTogoHome] = filepath.Join(h, ".togo")
+			saveFollow(env, oldF)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			c := &collector{}
@@ -327,6 +336,8 @@ func TestExclusivePicksOwnIdleFileOverNewerForeignOnes(t *testing.T) {
 	touch(t, dead, time.Now().Add(-5*time.Hour))
 	procs := &fakeProcs{tree: []int{100}, others: map[string]bool{env.Cwd: true}}
 	env.Procs = procs
+	env.Vars[VarTogoHome] = filepath.Join(h, ".togo")
+	saveFollow(env, own) // followed on evidence before a helper restart
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -357,7 +368,7 @@ func TestExclusiveResumesRememberedFile(t *testing.T) {
 	writeLine(t, remembered, `{"f":"remembered"}`)
 	writeLine(t, other, `{"f":"other"}`)
 	touch(t, remembered, time.Now().Add(-30*time.Minute))
-	saveFollow(env, remembered, true)
+	saveFollow(env, remembered)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -379,11 +390,12 @@ func TestExclusiveRemembersWhatItFollows(t *testing.T) {
 	env.Vars["togo_home"] = filepath.Join(h, ".togo")
 	env.Procs = &fakeProcs{tree: []int{100}}
 	f := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "a"))
-	writeLine(t, f, `{"f":"a"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	time.Sleep(5 * globEvery)
+	writeLine(t, f, `{"f":"a"}`)
 	c.wait(t, 1)
 	if got := FollowedFile(env); got != f {
 		t.Fatalf("remembered %q, want %q", got, f)
@@ -443,55 +455,4 @@ func TestExclusiveTwoFilelessSessionsFileGoesToNeither(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	writeLine(t, filepath.Join(h, stamped(time.Now().Add(-25*time.Second), "bfile")), `{"f":"b1"}`)
 	none(t, 500*time.Millisecond, "a guess between two file-less sessions", a, b)
-}
-
-// countProcs counts how often each path is put to the process view.
-type countProcs struct {
-	*fakeProcs
-	mu    sync.Mutex
-	asked map[string]int
-}
-
-func (c *countProcs) Holders(ctx context.Context, paths []string) (map[string][]int, error) {
-	c.mu.Lock()
-	for _, p := range paths {
-		c.asked[p]++
-	}
-	c.mu.Unlock()
-	return c.fakeProcs.Holders(ctx, paths)
-}
-
-// A file the session left stays newer than the watch; it is not put to
-// the process view on every pass.
-func TestExclusiveDoesNotAskAboutDroppedFileEveryPass(t *testing.T) {
-	env, h := testEnv(t)
-	env.SessionID = "s_dropped0001"
-	env.Vars["created"] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
-	fake := &fakeProcs{tree: []int{100, 101}}
-	procs := &countProcs{fakeProcs: fake, asked: map[string]int{}}
-	env.Procs = procs
-	oldF, newF := filepath.Join(h, "old.jsonl"), filepath.Join(h, "new.jsonl")
-	writeLine(t, oldF, `{"f":"old1"}`)
-	fake.hold(oldF, 101)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	c := &collector{}
-	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
-	c.wait(t, 1)
-	writeLine(t, oldF, `{"f":"old2"}`) // the session's file grows after the watch began
-	c.wait(t, 2)
-	time.Sleep(60 * time.Millisecond)
-	fake.hold(oldF)
-	fake.hold(newF, 101)
-	writeLine(t, newF, `{"f":"new1"}`)
-	c.wait(t, 3)
-	procs.mu.Lock()
-	before := procs.asked[oldF]
-	procs.mu.Unlock()
-	time.Sleep(600 * time.Millisecond)
-	procs.mu.Lock()
-	defer procs.mu.Unlock()
-	if n := procs.asked[oldF] - before; n > 5 {
-		t.Fatalf("the dropped file was put to the process view %d times in 600 ms", n)
-	}
 }

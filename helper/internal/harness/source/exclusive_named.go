@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 )
@@ -17,11 +18,15 @@ func followNamed(ctx context.Context, name, pattern, header string, env harness.
 	if err != nil {
 		return err
 	}
-	saveFollow(env, p, true)
+	saveFollow(env, p)
 	// The agent's word is evidence: a session that only guessed this file
 	// lets go of it, and no other takes it by its times.
-	claimSure(pattern, env.SessionID, p)
+	claimSure(env.SessionID, p)
 	defer releaseClaim(env.SessionID, p)
+	// The session looks at the folder: no neighbour there is alone.
+	dir := presenceKey(filepath.Dir(p))
+	arrive(dir, env.SessionID)
+	defer leave(dir, env.SessionID)
 	t := &tail{path: p, name: name, header: header, replay: true}
 	return pollWatch(ctx, pacedTargets(func() []string { return fileTargets(p) }, tuningOf(ctx).glob, tuningOf(ctx).scanned, nil), func(bool) error {
 		if err := t.poll(emit); err != nil && !errors.Is(err, os.ErrNotExist) {

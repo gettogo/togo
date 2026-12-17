@@ -13,7 +13,8 @@ import (
 )
 
 // piStart writes the turns as a Pi session of the last ten minutes and
-// starts a rig with a process view over it.
+// starts a rig with a process view over it, launched on the file as the
+// helper starts Pi.
 func piStart(t *testing.T, extra map[int]sessiongen.PiTurn, turns ...sessiongen.Turn) (support.Env, *sessiongen.Layout, *enginetest.Rig) {
 	t.Helper()
 	e := support.NewEnv(t, 10*time.Minute)
@@ -21,7 +22,10 @@ func piStart(t *testing.T, extra map[int]sessiongen.PiTurn, turns ...sessiongen.
 	if err != nil {
 		t.Fatal(err)
 	}
-	return e, l, e.RigMod(t, "pi", func(o *enginetest.Options) { o.PanePIDs = support.ProcsOf(t) })
+	return e, l, e.RigMod(t, "pi", func(o *enginetest.Options) {
+		o.PanePIDs = support.ProcsOf(t)
+		o.PaneCommand = "pi --session " + l.Mains[0]
+	})
 }
 
 func piStarter(t *testing.T, turns ...sessiongen.Turn) (*sessiongen.Layout, *enginetest.Rig) {
