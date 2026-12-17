@@ -3,7 +3,7 @@ import { Command } from "./Command";
 import { Icon } from "./Icons";
 import type { FormField, Question, Work } from "./props";
 import { Spring } from "./spring";
-import { isLive } from "./steps";
+import { isLive, isRunning } from "./steps";
 import { stepState } from "./StepRows";
 import { lasting, questionStatus, questionWords } from "./words";
 
@@ -125,7 +125,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
         {q.state !== "open" && (
           <p className="slot">{allowed ? "Allowed" : questionStatus(q)}{words.how && q.state === "uncertain" ? `. ${words.how}` : ""}</p>
         )}
-        <Details q={q} runningFor={run && isLive(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} />
+        <Details q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} />
         {others.length > 0 && <Others qs={others} />}
       </div>
     </section>
@@ -167,7 +167,7 @@ function Details({ q, runningFor, atId }: { q: Question; runningFor: string | nu
         <div className="keys" id={atId}>
           {where && <span className="where"><Icon name={where.icon} /><span>{where.text}</span></span>}
           {q.state === "open" && (
-            <span className="answer-at"><Icon name="term" />{q.form ? "Fill it in" : "Answer"} in the terminal on {q.machine}</span>
+            <span className="answer-at"><Icon name="term" />{q.form ? "Fill out the form" : "Answer"} in the terminal on {q.machine}</span>
           )}
         </div>
       )}

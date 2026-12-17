@@ -127,8 +127,15 @@ function StepRow({ w, shown, paned, onPick }: { w: Work; shown: string | null; p
       <button tabIndex={0} className="step-h" data-step={w.id} aria-expanded={inPlace} onClick={() => setInPlace((o) => !o)}>{label}</button>
       {inPlace && (
         <div className="inplace">
-          {w.input && <Command text={w.input} label="Input" />}
+          {w.input && (w.inputKind === "command" ? <Command text={w.input} label="Command" /> : <p className="mono quiet">{w.input}</p>)}
           {w.output && <pre tabIndex={0} aria-label="Output, last part">{w.output}</pre>}
+          {/* Files of a change not made are named as what they are, never counted as changed. */}
+          {w.files.length > 0 && !changed(w) && (
+            <>
+              <p className="quiet">{isLive(w) ? "Wants to change:" : "Not changed:"}</p>
+              <ul className="mono proposed">{w.files.map((f, i) => <li key={`${f.path}-${i}`}>{f.path}</li>)}</ul>
+            </>
+          )}
           {!w.input && !w.output && !w.files.length && <p className="quiet">Nothing was recorded for this step.</p>}
         </div>
       )}

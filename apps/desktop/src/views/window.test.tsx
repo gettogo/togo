@@ -103,6 +103,19 @@ describe("the question", () => {
   });
 });
 
+describe("a run on evidence", () => {
+  it("does not call an allowed command running while its step only waits", () => {
+    const allowed: Question = { ...q, state: "answered", outcome: { decision: "allowed" } };
+    const step = tests("running") as Extract<LineItem, { kind: "work" }>;
+    const waiting = { ...step, work: { ...step.work, state: "waiting" as const, output: null, endedAt: null, exitCode: null } };
+    const { container, rerender } = render(win(conv(true, allowed, [waiting])));
+    expect(container.querySelector(".plate")!.textContent).not.toContain("Running");
+    expect(container.querySelector(".plate .slot")!.textContent).toBe("Allowed");
+    rerender(win(conv(true, allowed, [step])));
+    expect(container.querySelector(".plate .running")!.textContent).toContain("Running");
+  });
+});
+
 describe("several questions", () => {
   const second: Question = { ...q, id: "q2", question: "Delete the cache?", action: { kind: "command", target: "atlas", command: "rm -rf .cache" } };
   const two = (): OpenConversation => {
@@ -165,7 +178,7 @@ describe("a form", () => {
     expect(container.querySelector(".plate .form-note")!.textContent).toBe("A form with 3 questions.");
     expect([...container.querySelectorAll(".plate .form li span")].map((x) => x.textContent)).toEqual(["Which port?", "Load the sample data?", "Which email?"]);
     expect(container.querySelector(".plate .choices")).toBeNull();
-    expect(container.querySelector(".plate .answer-at")!.textContent).toBe("Fill it in in the terminal on Sample machine");
+    expect(container.querySelector(".plate .answer-at")!.textContent).toBe("Fill out the form in the terminal on Sample machine");
   });
 });
 

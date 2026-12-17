@@ -250,6 +250,14 @@ describe("tool steps", () => {
     expect(container.querySelector(".step-h em")!.textContent).toBe("exit 2");
   });
 
+  it("names the files of a change still waiting when it opens in place, and counts none", () => {
+    const wants: Work = { ...edit("a", "waiting", [{ path: "first.go", add: 2, del: 1 }]), endedAt: null };
+    const { container } = render(<Steps works={[wants]} shown={null} covered={new Set()} paned={false} onPick={() => {}} />);
+    fireEvent.click(container.querySelector(".step-h")!);
+    expect(container.querySelector(".inplace")!.textContent).toBe("Wants to change:first.go");
+    expect(container.textContent).not.toMatch(/\+2|changed 1/);
+  });
+
   it("opens a step in place when no work pane stands beside the conversation", () => {
     const run: Work = { ...edit("a", "ok"), category: "shell", title: "Run the tests", input: "make test", inputKind: "command", output: "ok 12" };
     const { container } = render(<Steps works={[run]} shown={null} covered={new Set()} paned={false} onPick={() => {}} />);

@@ -18,6 +18,8 @@ export interface StepSummary {
 const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${many}`);
 
 export const isLive = (w: Work) => w.state === "running" || w.state === "waiting";
+/** Running now, on evidence: the step says so, or it has output and no end yet. Waiting proves nothing ran. */
+export const isRunning = (w: Work) => w.endedAt === null && (w.state === "running" || w.output != null);
 export const isFailed = (w: Work) => w.state === "failed" || w.state === "denied";
 /** Ended without being recorded as done or as failed. */
 export const notFinished = (w: Work) => !isLive(w) && !isFailed(w) && w.state !== "ok";

@@ -83,6 +83,8 @@ button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink);
 @media (hover: hover) { button.frow:hover:not([aria-pressed="true"]) { color: var(--ink); } }
 .frow.rest { color: var(--ink-3); font-family: inherit; }
 .inplace { margin: 2px 0 8px 24px; }
+.inplace .proposed { font-size: var(--t-small); color: var(--ink-2); margin: 2px 0 6px; overflow-wrap: anywhere; }
+.inplace > p { margin-top: 4px; font-size: var(--t-step); }
 .inplace pre { font-size: var(--t-code); line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; max-height: 24em; overflow: auto; }
 
 /* ---------- where you write ---------- */
