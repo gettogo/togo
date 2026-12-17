@@ -70,11 +70,14 @@ var (
 // editor before (an agent shows its hints under its frame, outside the
 // editor). A fresh input line or new words under the match mean the
 // agent drew below the draft, so the match stands in an echo above the
-// live line. ForCommand carries the one case where rows under the line
-// are expected — a command's own completion list, whose keys the caller
-// closes or re-reads first — and with it a dialog counts against Enter
-// only when it stands at or above the draft, where the modal, not the
-// input, would take the keys.
+// live line. Above all, the last prompt row on the screen is the live
+// line: a prompt row anywhere under the match makes it an echo.
+// ForCommand carries the one case where rows under the line are
+// expected — a command's own completion list, whose keys the caller
+// closes or re-reads first, and whose rows may open with a prompt's mark
+// when they name a completion of the command — and with it a dialog
+// counts against Enter only when it stands at or above the draft, where
+// the modal, not the input, would take the keys.
 type TypedCheck struct {
 	agent  string
 	typed  string
@@ -179,6 +182,8 @@ func (c *TypedCheck) Where(screen string) (int, error) {
 	rows := verifyRows(screen)
 	n, at := c.count(rows)
 	switch {
+	case n > 0 && c.promptUnder(screen, at):
+		return -1, errTypedDrawn
 	case n > 0 && !c.cmd && !c.chromeOk(rows, at):
 		return -1, errTypedDrawn
 	case n > c.had:

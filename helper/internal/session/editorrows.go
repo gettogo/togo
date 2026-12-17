@@ -125,6 +125,19 @@ var boxSide = regexp.MustCompile(`^ ?[│┃]`)
 // in its output too; an arrow anywhere else on a row is not its prompt.
 var cursorPrompt = regexp.MustCompile(`^  → \S`)
 
+// promptRow reports a row that opens an input line with its prompt mark,
+// as the pane draws its live line or an echo of one: ">", "❯", omp's
+// "╰─", Kimi Code's "> " inside its box, Cursor Agent's "  → ". A box's
+// edge is not one, and neither is a row inside a box that holds no mark
+// (a draft's wrapped tail).
+func promptRow(line string) bool {
+	if cursorPrompt.MatchString(line) {
+		return true
+	}
+	row := verifyRow(line)
+	return !edgeRow(row) && promptMark.MatchString(row)
+}
+
 // promptMark is the mark a draft line opens with, as the check reads the
 // row: a bare mark (">"), or the mark with a draft, a placeholder, or a
 // hint after it. A box row closed at both ends is not one, and neither
