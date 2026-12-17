@@ -51,7 +51,8 @@ export function toMachine(s: Pick<Snapshot, "connection" | "helperChange" | "syn
   const c = s.connection;
   const phase = s.sync === "stopped" ? "offline" : s.sync === "resyncing" && c?.phase === "following" ? "refreshing" : c?.phase ?? "connecting";
   return {
-    name: c?.machine ?? fallbackName,
+    // The helper names the machine; before the first copy the name is empty.
+    name: c?.machine || fallbackName,
     phase,
     verifiedAt: c?.verifiedAt ?? null,
     ...(s.helperChange ? { helperChange: { knownHostId: s.helperChange.knownHostId, newHostId: s.helperChange.newHostId } } : {}),

@@ -6,7 +6,7 @@ import { jobs, question } from "../data/select";
 import type { Snapshot, Stored } from "../data/view";
 import { rowKey } from "../data/store";
 import type { RequestState, Row } from "../seam/records";
-import { toGroups, toItems, toQuestion } from "./adapt";
+import { toGroups, toItems, toMachine, toQuestion } from "./adapt";
 import { Line } from "./Line";
 import type { JobRow, Question } from "./props";
 import { QuestionStop } from "./Question";
@@ -80,5 +80,13 @@ describe("turn results", () => {
     expect(phase("mystery")).toBe("unknown");
     const it = turn("interrupted")[0]!;
     expect(it.kind === "result" && runText(it.run)).toBe("Stopped after 0 s");
+  });
+});
+
+describe("machine name", () => {
+  it("says this machine until a helper has named it", () => {
+    const first = { phase: "offline", machine: "", verifiedAt: null } as const;
+    expect(toMachine({ connection: first, helperChange: null, sync: "live" } as never).name).toBe("This machine");
+    expect(toMachine({ connection: { ...first, machine: "Studio" }, helperChange: null, sync: "live" } as never).name).toBe("Studio");
   });
 });
