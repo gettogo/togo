@@ -35,6 +35,12 @@ func (f *onlineFails) OnlineOf(ctx context.Context, session string) ([]store.Onl
 	return f.Store.OnlineOf(ctx, session)
 }
 
+func (f *onlineFails) isDown() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.down
+}
+
 func (f *onlineFails) up() {
 	f.mu.Lock()
 	f.down = false
@@ -93,7 +99,10 @@ func cutAfterRestart(t *testing.T, cut string, f *onlineFails) (string, func() s
 		r.term.SessionRemoved("s1")
 	}
 	close(resume)
-	r.flush()
+	if !f.isDown() {
+		// While the record cannot be read nothing of the session is written.
+		r.flush()
+	}
 	if cut == "placeholder" {
 		// Nothing is shown for a session before what the record holds of it
 		// is known: a store that cannot say comes back first.

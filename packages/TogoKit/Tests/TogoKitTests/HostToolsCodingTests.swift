@@ -107,6 +107,29 @@ struct HostToolsCodingTests {
         #expect(RPCErrorObject(code: -32006, message: "x").reason == nil)
     }
 
+    @Test(arguments: [
+        "The terminal shows a dialog, so nothing was typed. Answer it in the terminal, then send again.",
+        "The text was typed, but the screen changed, so Enter was not pressed. Check the terminal.",
+        "   ", nil,
+    ] as [String?])
+    func withheldReplyExplainsWhatReachedTheTerminal(_ message: String?) async throws {
+        let (channel, client) = try await readyClient(capabilities: [Capability.reply])
+        let task = Task { try await client.sendText(id: "s_abcdefghij", text: "go", submit: true) }
+        let request = try #require(await channel.nextRequest())
+        var data = ["reason": "fallback", "detail": "source"]
+        data["message"] = message
+        await channel.fail(
+            request.id, code: RPCErrorCode.refused, message: "refused",
+            data: String(decoding: try JSONEncoder().encode(data), as: UTF8.self)
+        )
+        let expected = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let failure = HelperError.replyWithheld(expected.isEmpty ? nil : expected)
+        await #expect(throws: failure) { try await task.value }
+        #expect(failure.isFallback)
+        #expect(failure.localizedDescription == (expected.isEmpty
+            ? "The text may still be in the terminal. Check there before sending again." : expected))
+    }
+
     @Test func conflictReasonsPassThrough() async throws {
         let (channel, client) = try await readyClient(capabilities: [Capability.reply, Capability.launch])
         let reply = Task { try await client.sendText(id: "s_abcdefghij", text: "go", submit: true) }

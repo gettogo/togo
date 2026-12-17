@@ -128,10 +128,18 @@ type Lane struct {
 	items      map[string]*projection
 }
 type projection struct {
-	item    harness.Item
-	images  []string
-	effect  string
+	item   harness.Item
+	images []string
+	effect string
+	// command is the send's command id: its receipt says whether the
+	// store took it back itself.
+	command string
 	stopped atomic.Bool
+	// claimed: this lane claimed the send, so Enter may have gone.
+	claimed atomic.Bool
+	// seen is the binding the send was admitted on: a "now" send that
+	// waits goes only while the agent's record stays where it was.
+	seen *Binding
 }
 
 var (
@@ -185,7 +193,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 		}
 		if p.Mode == "queue" && p.Generation == b.Generation && (p.QueueOwner == b.owner(l.queueToken, true) || p.QueueOwner == b.owner(l.queueToken, false)) {
 			item := l.target.Project(p.MessageID, p.Text, nil, true)
-			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID}
+			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID, command: p.CommandID}
 			continue
 		}
 		ok, err := db.WithdrawPrompt(ctx, p.EffectID)
@@ -287,8 +295,9 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 		}
 	} else {
 		out, err = l.deliver(ctx, p)
+		out, err = l.retryNow(ctx, p, out, err)
 		if err != nil && l.current() {
-			if _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+			if _, _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return r, out, cancelErr
 			}
 		}
@@ -366,7 +375,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	}
 	for _, q := range pending {
 		if q.CommandID == id && q.State == "queued" {
-			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID}
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, seen: &b}
 			l.mu.Lock()
 			l.items[p.item.ID] = p
 			l.mu.Unlock()
@@ -376,17 +385,35 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	return r, nil, ErrUncertain
 }
 
-func (l *Lane) withdraw(ctx context.Context, p *projection) (bool, error) {
-	ok, err := l.ledger.WithdrawPrompt(ctx, p.effect)
+// withdraw takes the send back. took says this call did: only then is it
+// certain the send was cancelled here, and only then may a caller tell a
+// person so. The lane also lets go of a send whose receipt already says
+// withdrawn, so it does not stay busy: the store took it back for a
+// question or a new generation, or recorded a terminal result. untyped
+// says nothing of it was typed: this call took it, or the store took it
+// back before this lane ever claimed it. After a claim Enter may have
+// gone, and the writer settles its projection itself.
+func (l *Lane) withdraw(ctx context.Context, p *projection) (took, untyped bool, err error) {
+	took, err = l.ledger.WithdrawPrompt(ctx, p.effect)
+	gone := took
+	if err == nil && !took && p.command != "" {
+		var r workspace.Receipt
+		if r, err = l.ledger.ReadReceipt(ctx, p.command); err == nil {
+			gone = r.State == "withdrawn"
+		}
+	}
 	if err != nil {
 		l.storageFailure(err)
-		return false, err
+		return false, false, err
 	}
-	if ok {
+	untyped = took || gone && !p.claimed.Load()
+	if untyped {
 		l.target.Withdraw(p.item)
+	}
+	if gone {
 		l.forget(p.item.ID)
 	}
-	return ok, nil
+	return took, untyped, nil
 }
 
 // Stop competes directly with the claim. It never waits for the writer.
@@ -402,7 +429,8 @@ func (l *Lane) Stop(ctx context.Context, id string) (harness.ActionResult, bool,
 		return harness.ActionResult{}, true, ErrUncertain
 	}
 	p.stopped.Store(true)
-	ok, err := l.withdraw(ctx, p)
+	// Only a withdrawal this call made is a cancellation to report.
+	ok, _, err := l.withdraw(ctx, p)
 	if err != nil {
 		return harness.ActionResult{}, true, err
 	}

@@ -1456,6 +1456,17 @@
         }
       }
     },
+    "notif.replyFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply not confirmed. Open Togo and check the session before sending again."
+          }
+        }
+      }
+    },
     "notif.runAgain" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1518,6 +1529,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "There's nothing to send."
+          }
+        }
+      }
+    },
+    "reply.check" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply to %@"
+          }
+        }
+      }
+    },
+    "reply.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Reply"
           }
         }
       }

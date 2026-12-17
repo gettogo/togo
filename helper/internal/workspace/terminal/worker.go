@@ -202,7 +202,10 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 			return t.wait
 		}
 		if err := t.write(ctx, st, host, c); err != nil {
-			return t.opt.Retry
+			// Only this conversation waits; every other one goes on.
+			c.retryAt = time.Now().Add(t.opt.Retry)
+			t.soon(t.opt.Retry)
+			continue
 		}
 		t.noteBacklog()
 		if c.idle() {
@@ -297,13 +300,19 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		t.reidentify(ctx, s)
 	}
 	s.restoring = p.Restoring
+	if cur := t.convs[s.current]; cur != nil && cur.fromRecord && p.Conversation == "" && len(p.Items) > 0 {
+		// Entries of a chat not named yet wait for its name: shown from the
+		// record, the conversation may be another chat's.
+		t.hold(ctx, host, s, heldBatch{p, lost})
+		return
+	}
 	c := t.moveTo(ctx, host, s, p.Conversation, p.Named, p.Generation)
 	if c == nil {
 		t.hold(ctx, host, s, heldBatch{p, lost})
 		return
 	}
 	if p.Conversation != "" {
-		c.ahead = false // its own batches have caught up
+		c.ahead, c.fromRecord = false, false // its own batches have caught up
 	}
 	t.release(s, c)
 	c.lose(lost)
@@ -359,10 +368,16 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 
 // next picks the conversation to write: one with a request first, then
 // each in turn, so a long import never holds up another conversation.
+// A conversation whose write failed waits only for its own retry: the
+// store keeps a session to one conversation online whatever the order.
+// Nothing of a session is written before what its record had online is
+// known: an arrival takes that offline, and what leaving settles of it
+// (leave) is decided from what the record held.
 func (t *Terminal) next() *conv {
 	var pick *conv
+	now := time.Now()
 	for _, c := range t.convs {
-		if t.caughtUp(c) {
+		if t.caughtUp(c) || now.Before(c.retryAt) || !t.recordRead(c.session) {
 			continue
 		}
 		if c.hasRequests() && !t.held(c) {
@@ -406,6 +421,8 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		c.dirty = true
 	}
 	r, commit := c.reading(t.opt.Page, u, t.held(c))
+	var used string
+	r.Routed = &used
 	err := st.RecordReading(ctx, r)
 	switch {
 	case err == nil:
@@ -418,8 +435,8 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		}
 		if r.Conversation != nil && u.Native != "" {
 			c.nameSent = true
-			t.followMerge(ctx, st, c)
 		}
+		t.followMerge(c, used)
 		return nil
 	case errors.Is(err, store.ErrStaleReading):
 		// The store's position is not ours: a commit whose answer was lost.

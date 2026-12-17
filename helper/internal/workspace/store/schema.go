@@ -11,7 +11,7 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -214,6 +214,26 @@ CREATE TABLE past_ask(request TEXT NOT NULL REFERENCES request(id) ON DELETE CAS
     occurrence TEXT NOT NULL, PRIMARY KEY(request, occurrence)) STRICT;
 UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', json('true'))
  WHERE kind = 'answer' AND json_type(payload, '$.text') IS NOT NULL;
+`
+
+// A session's terminal shows one conversation at a time (leave.go). Older
+// helpers could leave a session with more than one online: which one it
+// shows is not known, so none of them is online until the next one shown
+// says so. The index then holds it for good. When it changed any, a follower
+// cannot be told what: the history it follows ends, its cursor expires and
+// it reads a snapshot.
+const schemaV8 = `
+CREATE TEMP VIEW doubles AS SELECT session FROM conversation WHERE availability = 'online' AND route = 'terminal'
+ AND session <> '' AND superseded_by = '' GROUP BY session HAVING COUNT(*) > 1;
+DELETE FROM event WHERE EXISTS (SELECT 1 FROM doubles);
+INSERT INTO meta(name, value) SELECT 'head', '1' WHERE EXISTS (SELECT 1 FROM doubles)
+ ON CONFLICT(name) DO UPDATE SET value = CAST(value AS INTEGER) + 1;
+UPDATE conversation SET availability = 'unknown', rev = rev + 1
+ WHERE availability = 'online' AND route = 'terminal' AND session <> '' AND superseded_by = ''
+   AND session IN (SELECT session FROM doubles);
+DROP VIEW doubles;
+CREATE UNIQUE INDEX one_online ON conversation(session)
+ WHERE availability = 'online' AND route = 'terminal' AND session <> '' AND superseded_by = '';
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

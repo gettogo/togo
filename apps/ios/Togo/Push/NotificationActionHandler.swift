@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import TogoKit
 import TogoPush
 import UserNotifications
@@ -60,7 +61,7 @@ struct DeliveredRequest: Hashable, Sendable {
         var runAgain: (@MainActor (HostID, String) -> Void)? = nil
         /// Sends a reply over the machine's own connection, by the app's machine id, with the
         /// session it belongs to. Never the relay.
-        var reply: (@MainActor (Reply, String?) -> Void)? = nil
+        var reply: (@MainActor (Reply, String?) async -> Void)? = nil
     }
 
     private let deps: Dependencies
@@ -103,9 +104,9 @@ struct DeliveredRequest: Hashable, Sendable {
                 // A request that takes text gets the words as its answer; otherwise they go to
                 // the agent at its prompt.
                 if let requestId = info["requestId"] as? String {
-                    deps.reply?(.answer(host: host, requestID: requestId, text: text), session)
+                    await deps.reply?(.answer(host: host, requestID: requestId, text: text), session)
                 } else if let session {
-                    deps.reply?(.prompt(host: host, session: session, text: text), session)
+                    await deps.reply?(.prompt(host: host, session: session, text: text), session)
                 }
             }
             return target.flatMap(URL.init(string:)).flatMap(DeepLink.init(url:))
@@ -215,7 +216,7 @@ struct DeliveredRequest: Hashable, Sendable {
 }
 
 /// `DeliveredNotifications` over the app's notification center.
-@MainActor final class SystemNotifications: DeliveredNotifications {
+@MainActor final class SystemNotifications: DeliveredNotifications, ReplyWarnings {
     private let center: UNUserNotificationCenter
 
     init(center: UNUserNotificationCenter = .current()) {
@@ -249,6 +250,21 @@ struct DeliveredRequest: Hashable, Sendable {
         await post(threadID: threadID, message: String(localized: "notif.sendFailed", defaultValue: "Could not send. Open Togo to answer."))
     }
 
+    func scheduleReplyWarning(id: UUID, after delay: TimeInterval?) async {
+        // An immediate warning replaces this attempt's delayed one without a cancellation gap.
+        let trigger = delay.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
+        await post(threadID: "reply", message: String(
+            localized: "notif.replyFailed", defaultValue: "Reply not confirmed. Open Togo and check the session before sending again."
+        ), identifier: id.uuidString, trigger: trigger)
+    }
+
+    func clearReplyWarning(id: UUID) {
+        // A trigger that already fired is no longer pending. Clear its entry too, though
+        // the system cannot take back a banner the person has already seen.
+        center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+        center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
+    }
+
     func postRequestExpired(threadID: String) async {
         await post(threadID: threadID, message: String(
             localized: "notif.requestExpired", defaultValue: "This request expired. Open Togo to check the session."
@@ -259,13 +275,19 @@ struct DeliveredRequest: Hashable, Sendable {
         await post(threadID: threadID, message: HelperError.refused("unconfirmed").localizedDescription)
     }
 
-    private func post(threadID: String, message: String) async {
+    private func post(
+        threadID: String, message: String, identifier: String = UUID().uuidString, trigger: UNNotificationTrigger? = nil
+    ) async {
         let content = UNMutableNotificationContent()
         content.title = "Togo"
         content.body = message
         content.categoryIdentifier = NotificationCategoryID.info
         content.threadIdentifier = threadID
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        try? await center.add(request)
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+        do {
+            try await center.add(request)
+        } catch {
+            Logger(subsystem: "app.togo", category: "push").error("Could not post a local notification about a failed action")
+        }
     }
 }

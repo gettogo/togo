@@ -235,7 +235,7 @@ func TestAVersionOneFileIsBroughtForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`DROP INDEX last_ended`, `DROP TABLE project_name`,
+	for _, q := range []string{`DROP INDEX one_online`, `DROP INDEX last_ended`, `DROP TABLE project_name`,
 		`DROP TABLE split`, `DROP TABLE generation_end`, `DROP INDEX conversation_native`, `ALTER TABLE conversation DROP COLUMN native`,
 		`ALTER TABLE conversation DROP COLUMN superseded_by`, `ALTER TABLE source DROP COLUMN generation`, `ALTER TABLE source DROP COLUMN serial`,
 		`ALTER TABLE conversation DROP COLUMN offered`, `ALTER TABLE conversation DROP COLUMN history`,

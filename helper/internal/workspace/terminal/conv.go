@@ -14,6 +14,9 @@ import (
 // write. Only the worker touches it.
 type conv struct {
 	id, session, native string
+	// events counts the runs and requests that began or ended here, so a
+	// sender can tell whether anything a person would see happened.
+	events uint64
 	// named: the agent named the conversation itself, not only its session.
 	named          bool
 	agent, version string
@@ -43,6 +46,11 @@ type conv struct {
 	// ahead: placed from what the session waits on before any batch named
 	// it; a batch naming no chat in the same generation is this one.
 	ahead bool
+	// fromRecord: shown after a restart as the one the store had online,
+	// before any batch named the chat; a read naming none is of it.
+	fromRecord bool
+	// retryAt: its last write failed; it is not tried again before.
+	retryAt time.Time
 	// before holds the runs and requests the conversation had when its
 	// agent was started again: the old process's, which end with it.
 	before map[string]bool
@@ -206,6 +214,9 @@ func (c *conv) setRun(u store.RunUpdate) {
 		e = &runEntry{}
 		c.runs[u.Native] = e
 	}
+	if e.u.Native == "" || e.u.EndedAt.IsZero() != u.EndedAt.IsZero() {
+		c.events++
+	}
 	if !u.EndedAt.IsZero() && c.openOn(u.Native, "") {
 		// A request open on the run is still waited on: the run is not
 		// over for the person, whatever a reread of the agent's past says
@@ -279,6 +290,9 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 	if e == nil {
 		e = &reqEntry{}
 		c.reqs[native] = e
+	}
+	if e.updates == nil || e.closed != closed {
+		c.events++
 	}
 	open := r.updates[0]
 	// A transcript can close a live form. Losing its hook on closure
