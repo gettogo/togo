@@ -66,3 +66,39 @@ func TestALaterStartRemovesTheEarlierOneFirst(t *testing.T) {
 		})
 	}
 }
+
+// Over the wire a later start that comes first is only its session
+// event, with the next seq: the removal the hub makes up for its own
+// consumers would close a person's view of the session in the app. A
+// genuine removal still goes out.
+func TestAMadeUpRemovalStaysOffTheWire(t *testing.T) {
+	for name, removedFirst := range map[string]bool{"no removal": false, "removal first": true} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			c := e.dial(t)
+			last := c.subscribe(true)
+			id := "s_restored03"
+			want := []string{wire.EventSession}
+			e.hub.PublishSession(session.Session{ID: id, Managed: true, Run: 1})
+			if removedFirst {
+				e.hub.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: 1})
+				want = append(want, wire.EventSessionRemoved)
+			}
+			e.hub.PublishSession(session.Session{ID: id, Managed: true, Run: 2})
+			notify(e.hub, 1)
+			want = append(want, wire.EventSession, wire.EventNotify)
+			var got []string
+			for range want {
+				ev := c.event()
+				if ev.Seq != last+1 {
+					t.Fatalf("event seq %d after %d", ev.Seq, last)
+				}
+				last = ev.Seq
+				got = append(got, ev.Kind)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("the wire carried %v, want %v", got, want)
+			}
+		})
+	}
+}

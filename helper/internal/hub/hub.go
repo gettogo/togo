@@ -102,7 +102,7 @@ func (h *Hub) emit(kind string, sessionID *string, build func() any) {
 	}
 	var evs []wire.Event
 	if run, ok := h.replacedLocked(kind, sessionID, payload); ok {
-		evs = append(evs, h.eventLocked(wire.EventSessionRemoved, sessionID, wire.SessionRemovedEvent{Run: run}))
+		evs = append(evs, h.madeUpRemovalLocked(sessionID, run))
 	}
 	evs = append(evs, h.eventLocked(kind, sessionID, payload))
 	consumers := h.consumers

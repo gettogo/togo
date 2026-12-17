@@ -14,8 +14,12 @@ import (
 func (c *Components) restored(ctx context.Context, sess session.Session) session.Session {
 	c.Hub.ClearExit(sess.ID)
 	c.Watch.Expect(sess.ID, sess.Run) // announced removed even if it dies unseen
+	// Published before the tap reports anything of it: the hub lets go of
+	// the earlier start first (hub/runs.go), which must not take the new
+	// start's status with it.
+	sess = c.Hub.PublishSession(sess)
 	go c.Watch.Reconcile(context.WithoutCancel(ctx))
-	return c.Hub.PublishSession(sess)
+	return sess
 }
 
 // went lets go of what was kept for a start of a session that went: the

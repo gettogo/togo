@@ -13,7 +13,10 @@ import (
 // state of the session that runs now. A later start is a replacement by
 // itself: when its session event comes before any removal of the start
 // it replaces, that removal is published first, so every consumer lets
-// go of the earlier start whether or not the watcher ever reports it.
+// go of the earlier start whether or not the watcher ever reports it. That
+// removal stays inside the process: the app would close a person's view
+// of the session on it, and a subscriber sees only the session event,
+// with the next seq.
 // What the hub knows of each id stays for as long as the helper runs.
 
 // eventLocked numbers one event, takes it in and queues it for the
@@ -26,6 +29,17 @@ func (h *Hub) eventLocked(kind string, sessionID *string, payload any) wire.Even
 	for _, s := range h.subs {
 		s.enqueue(ev)
 	}
+	return ev
+}
+
+// madeUpRemovalLocked takes in the removal of the start a later one
+// replaces, for the hub's consumers only: it is not numbered, carries the
+// seq of the last event subscribers saw, and is queued for none of them.
+func (h *Hub) madeUpRemovalLocked(sessionID *string, run int) wire.Event {
+	ev := wire.Event{Seq: h.seq, TS: wire.Stamp(h.clock()), Kind: wire.EventSessionRemoved, SessionID: sessionID,
+		Payload: wire.SessionRemovedEvent{Run: run}}
+	h.noteRunLocked(ev)
+	h.trackLocked(ev)
 	return ev
 }
 
