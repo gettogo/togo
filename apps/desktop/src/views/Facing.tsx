@@ -148,7 +148,7 @@ function WorkDetail({ w }: { w: Work }) {
               </li>
             ))}
           </ul>
-          <p className="quiet hint">The full patch comes when the helper can say which run made it.</p>
+          <p className="quiet hint">The full patch is not part of this preview.</p>
         </>
       )}
     </div>
