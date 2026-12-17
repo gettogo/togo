@@ -88,12 +88,12 @@ func (s *Store) OnlineOf(ctx context.Context, session string) ([]Online, error) 
 	return out, nil
 }
 
-// NativesOf lists the agent's own ids of the runs and requests that a
-// conversation holds under a generation: what that process ran and
-// asked, so a turn its feed sends again is told from a new process's.
-func (s *Store) NativesOf(ctx context.Context, conversation, generation string) ([]string, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT native FROM run WHERE conversation = ? AND generation = ?
-		UNION SELECT native FROM request WHERE conversation = ? AND generation = ?`, conversation, generation, conversation, generation)
+// NativesOf lists the agent's own ids of every run and request a
+// conversation holds, of any process: what was run and asked before now,
+// so a turn a feed sends again is told from a new process's.
+func (s *Store) NativesOf(ctx context.Context, conversation string) ([]string, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT native FROM run WHERE conversation = ?
+		UNION SELECT native FROM request WHERE conversation = ?`, conversation, conversation)
 	if err != nil {
 		return nil, unavailable("recorded runs", err)
 	}

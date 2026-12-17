@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness"
 )
 
 // The helper restarts while agent A runs a turn, with or without a
@@ -14,11 +16,12 @@ import (
 // is A's and ends, also the turn sent again, and an idle B has no run;
 // a turn B begins itself is B's.
 func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
-	for name, tc := range map[string]struct{ replaced, question, ownTurn bool }{
-		"same process":                     {false, true, false},
-		"replaced":                         {true, true, false},
-		"replaced, no question":            {true, false, false},
-		"replaced, with a turn of its own": {true, true, true},
+	for name, tc := range map[string]struct{ replaced, question, ownTurn, older bool }{
+		"same process":                     {false, true, false, false},
+		"replaced":                         {true, true, false, false},
+		"replaced, no question":            {true, false, false, false},
+		"replaced, with a turn of its own": {true, true, true, false},
+		"replaced, an older turn replayed": {true, false, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -30,6 +33,16 @@ func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
 			r := newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
 			r.session("s1", "codex", "/w", 4)
 			a := Incarnation{PID: 4, Started: t0.Add(4 * time.Second)}
+			// An older process A0 was killed mid-turn and A resumed the chat.
+			old := harness.Item{ID: "turn-0", TurnID: "turn-0", Kind: harness.KindTurn, At: t0,
+				Turn: &harness.TurnBody{State: harness.StateRunning, Started: t0}}
+			if tc.older {
+				r.setInc("s1", Incarnation{PID: 3, Started: t0.Add(3 * time.Second)})
+				publishCodex(r, "s1", "n", 0, old)
+				r.setInc("s1", a)
+				r.term.AgentRelaunched("s1")
+				r.flush()
+			}
 			publishCodex(r, "s1", "n", 0, items...)
 			id := ConversationID(host, "s1", "n")
 			first := read(t, r.st)
@@ -48,6 +61,9 @@ func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
 			defer r.close()
 			r.session("s1", "codex", "/w", 4)
 			r.noProcess("s1", 4)
+			if tc.older {
+				publishCodex(r, "s1", "n", 0, old) // replayed as never ended
+			}
 			publishCodex(r, "s1", "n", 0, items...) // the feed's replay
 			if !tc.replaced {
 				r.setInc("s1", a)
