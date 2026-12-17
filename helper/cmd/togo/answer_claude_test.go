@@ -201,8 +201,9 @@ exec sleep 600
 	if step == "claim.loaded" {
 		wantClaudeDecision(t, first, "")
 	}
+	waitForAnswerSession(w2, c)
 	second := waitingClaudeHook(t, home, sess.ID)
-	c2, q2 := awaitNewAnswer(t, w2, sess.ID, q.ID)
+	c2, q2 := awaitNewAnswer(t, w2, sess.ID, q)
 	after := readPiReceipt(t, w2, cmd.CommandID)
 	if step == "proof.applied" {
 		for end := time.Now().Add(9 * time.Second); after.State == "uncertain" && after.Reason == "delivery_unknown" && time.Now().Before(end); {

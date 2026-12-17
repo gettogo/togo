@@ -45,9 +45,9 @@ func answerHome(t *testing.T) (home, root string) {
 
 func awaitAnswer(t *testing.T, w *wsClient, session string) (*workspace.Conversation, *workspace.Request) {
 	t.Helper()
-	return awaitNewAnswer(t, w, session, "")
+	return awaitNewAnswer(t, w, session, nil)
 }
-func awaitNewAnswer(t *testing.T, w *wsClient, session, previous string) (*workspace.Conversation, *workspace.Request) {
+func awaitNewAnswer(t *testing.T, w *wsClient, session string, previous *workspace.Request) (*workspace.Conversation, *workspace.Request) {
 	t.Helper()
 	var c *workspace.Conversation
 	var q *workspace.Request
@@ -56,8 +56,14 @@ func awaitNewAnswer(t *testing.T, w *wsClient, session, previous string) (*works
 		if c == nil || c.Availability != "online" {
 			return false
 		}
+		// A request seen before the transcript can temporarily live in
+		// an unnamed conversation. Replay only after it has moved to
+		// the original, named conversation.
+		if previous != nil && c.ID != previous.ConversationID {
+			return false
+		}
 		for _, r := range s.open[c.ID] {
-			if r.ID != previous && r.ResponseMode == "live" && len(r.Choices) > 0 {
+			if (previous == nil || r.ID != previous.ID) && r.ResponseMode == "live" && len(r.Choices) > 0 {
 				q = r
 				return true
 			}
