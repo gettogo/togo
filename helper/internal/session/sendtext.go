@@ -200,32 +200,46 @@ func notEntered(seen string, err error) error {
 	return &WithheldError{Message: "The text was typed, but " + seen + ", so Enter was not pressed. Check the terminal.", Typed: true, Err: err}
 }
 
-// settle waits until a capture lets Enter be pressed. The last capture
-// decides: text that showed and went again gets no Enter.
+// settle waits until a capture lets Enter be pressed. A read counts
+// for the instant it started (a screen of a past is not the screen that
+// stands now), so one started before the settle's minimum is dropped,
+// and one that finishes strictly after the whole wait presses nothing
+// whatever it read: its answer is too old to press on. A read that
+// finishes exactly at the deadline still decides, and so the wait ends
+// at settleMax, by the clock, with what the last read that could speak
+// said. Text that showed and went again gets no Enter either way: a
+// read that shows it presses Enter at once, so it cannot have gone.
 func settle(ctx context.Context, p replyPane, to typedInto, check *TypedCheck, clock replyClock) error {
 	start := clock.now()
-	showed := false
+	lastWhy := error(errTypedNotShown)
 	for {
 		if err := clock.sleep(ctx, settleInterval); err != nil {
 			return err
+		}
+		seen := clock.now()
+		if !seen.Before(start.Add(settleMax)) {
+			// A read started now could only answer after the wait.
+			return notEntered(lastWhy.Error(), nil)
 		}
 		cur, err := p.CaptureHistory(ctx, to.id, 0, true)
 		if err != nil {
 			return notEntered("the terminal's screen could not be read after it", err)
 		}
-		waited := clock.now().Sub(start)
+		if clock.now().After(start.Add(settleMax)) {
+			return notEntered(errTypedTooLate.Error(), nil)
+		}
+		if seen.Before(start.Add(settleMin)) {
+			continue
+		}
 		why := check.Verify(cur)
 		if why == nil {
-			showed = true
-			if waited >= settleMin {
-				return sameProgram(ctx, p, to)
-			}
+			return sameProgram(ctx, p, to)
 		}
-		if waited >= settleMax {
-			if showed && !errors.Is(why, errDialogShown) {
-				return notEntered("the screen showed it and then no longer did", nil)
-			}
-			return notEntered(why.Error(), nil)
+		if errors.Is(why, errDialogShown) {
+			return notEntered(why.Error(), nil) // a modal ends the wait now
+		}
+		if !errors.Is(why, errTypedNotShown) {
+			lastWhy = why // what it said instead is what the wait ends on
 		}
 	}
 }

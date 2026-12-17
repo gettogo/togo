@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -195,25 +196,31 @@ func TestDrawnUnderTheTypedText(t *testing.T) {
 }
 
 func TestMoreSwaps(t *testing.T) {
- for _, tc := range []struct{name, before,typed,after string}{
- {"extra line","> ","review","> review\n  then apply"},
- {"history and changed draft","> ","review","> review\nOK\n> something else"},
- {"old non-input prefix","summary\n> ","review", "summary\nsummary review\n> something else"},
- {"appended pipe","> ","review","> review |"},
- {"unscrolled short draft","────\n\n────","one\ntwo\nthree\nfour\nfive","────\ntwo\nthree\nfour\nfive\n────"},
- }{
- t.Run(tc.name,func(t *testing.T){
-  f:=&fakePane{screens:[]string{tc.before,tc.after}}
-  noEnter(t,f,f.reply("claude",tc.typed))
- })
- }
- t.Run("late",func(t *testing.T){
-  f:=&fakePane{screens:[]string{"> ","> review"}, captureTakes:settleMax}
-  noEnter(t,f,f.reply("claude","review"))
- })
+	for _, tc := range []struct{ name, before, typed, after string }{
+		{"extra line", "> ", "review", "> review\n  then apply"},
+		{"history and changed draft", "> ", "review", "> review\nOK\n> something else"},
+		{"old non-input prefix", "summary\n> ", "review", "summary\nsummary review\n> something else"},
+		{"appended pipe", "> ", "review", "> review |"},
+		{"unscrolled short draft", "────\n\n────", "one\ntwo\nthree\nfour\nfive", "────\ntwo\nthree\nfour\nfive\n────"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakePane{screens: []string{tc.before, tc.after}}
+			noEnter(t, f, f.reply("claude", tc.typed))
+		})
+	}
+	t.Run("late", func(t *testing.T) {
+		f := &fakePane{screens: []string{"> ", "> review"}, captureTakes: settleMax}
+		noEnter(t, f, f.reply("claude", "review"))
+	})
 }
+
+// A modal that came over the screen takes the keys the command would
+// take, even where the command's own list under the line would not: the
+// command check still refuses Enter on it.
 func TestModalOnCommand(t *testing.T) {
- c:=NewTypedCheck("omp","> ","/model")
- s:="Update available\n[Confirm] [Cancel]\n> /model"
- t.Logf("verify: %v, shown: %v",c.Verify(s),c.Shown(s))
+	c := NewTypedCheck("omp", "> ", "/model").ForCommand()
+	s := "Update available\n[Confirm] [Cancel]\n> /model"
+	if err := c.Verify(s); !errors.Is(err, errDialogShown) {
+		t.Fatalf("verify = %v, want the dialog named", err)
+	}
 }

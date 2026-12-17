@@ -38,6 +38,8 @@ var (
 	errTypedNotShown = errors.New("the screen does not show the typed text")
 	errTypedInPart   = errors.New("the screen shows the typed text only in part, or joined to other text")
 	errTypedBefore   = errors.New("the screen shows the typed text only where it already stood before it was typed")
+	errTypedDrawn    = errors.New("the screen draws something under the typed text, so the line below it is not its end")
+	errTypedTooLate  = errors.New("reading the screen took longer than the whole wait for it")
 	errDialogShown   = errors.New("the screen shows a dialog")
 )
 
@@ -60,9 +62,25 @@ var (
 //
 // An agent that folds a paste draws a badge for it. The badge counts only
 // for the agent that draws it, and only with the count this text gives.
-// An editor that has scrolled, or text taller than the screen, shows the
-// end of the text from its frame's top edge, or the screen's top, down:
-// that counts from tailRows rows on, each of them read.
+// Text whose start an editor clipped counts from tailRows rows of its
+// end on, each read, only with that editor's own sign of the clipping: a
+// scroll note ("↑ 3 more"), a box's top edge, the agent's own badge, or
+// an editor that fills the screen (Pi at a phone's width clips a long
+// line at its top with no note). Claude Code's plain frame rule, which
+// never clips without its badge, is not such a sign.
+//
+// The match is the live draft only when nothing stands under it that the
+// editor did not draw ahead of typing: rows the earlier screen drew too
+// (its bottom edge, its status block moved down or with its numbers
+// changed), blank rows, and anything under an edge that closed the
+// editor before (an agent shows its hints under its frame, outside the
+// editor). A fresh input line or new words under the match mean the
+// agent drew below the draft, so the match stands in an echo above the
+// live line. ForCommand carries the one case where rows under the line
+// are expected — a command's own completion list, whose keys the caller
+// closes or re-reads first — and with it a dialog counts against Enter
+// only when it stands at or above the draft, where the modal, not the
+// input, would take the keys.
 type TypedCheck struct {
 	agent  string
 	typed  string
@@ -70,6 +88,29 @@ type TypedCheck struct {
 	before map[string]bool
 	words  map[string]bool
 	had    int
+	// cmd exempts the check from the rows-under-the-draft rule: it is
+	// for text typed into an input that keeps its own list under the
+	// line (a slash command's completions), where the caller closes the
+	// list or reads it again before a repeated Enter. It does not make
+	// any row of the earlier screen a mark.
+	cmd bool
+	// drafts are the earlier screen's draft lines: a prompt line or an
+	// open box side (see inputDrafts). The mark of the typed text's
+	// first row must be one of theirs.
+	drafts []draftRegion
+}
+
+// ForCommand returns the check for text typed into an input that lists
+// its own commands under the line (a slash command's completions): rows
+// drawn under the draft are that list, which its caller closes or reads
+// again before Enter, and a dialog counts against Enter only when its
+// rows stand at or above the draft's row — a modal over the input takes
+// the keys; a list under the line cannot have taken what the input
+// already holds.
+func (c *TypedCheck) ForCommand() *TypedCheck {
+	x := *c
+	x.cmd = true
+	return &x
 }
 
 // NewTypedCheck starts a check from the capture taken before typed went
@@ -87,22 +128,44 @@ func NewTypedCheck(agent, before, typed string) *TypedCheck {
 		}
 		c.forms = [][]string{lines, {strings.Join(joined, " ")}}
 	}
+	lines := strings.Split(verifyCSI.ReplaceAllString(before, ""), "\n")
 	rows := verifyRows(before)
 	for _, row := range rows {
 		c.before[row] = true
 	}
+	c.drafts = inputDrafts(lines, rows)
 	c.had, _ = c.count(rows)
 	return c
 }
 
 // Verify reports whether screen, captured after typing, lets Enter be
 // pressed: it shows no dialog, and it shows the typed text (Shown). The
-// error says what the screen shows instead.
+// error says what the screen shows instead. For a command check, only a
+// dialog at or above the draft's row counts: the completion list the
+// command itself opened stands under the line and takes the keys only
+// if the line is not holding the command — its own reader (DialogOver,
+// DrawnUnder) judges that from the same rows.
 func (c *TypedCheck) Verify(screen string) error {
 	if _, dialog := detect.Dialog(verifyCSI.ReplaceAllString(screen, "")); dialog {
+		if c.cmd {
+			if at, why := c.Where(screen); why == nil && !c.dialogAtOrAbove(screen, at) {
+				return c.Shown(screen)
+			}
+		}
 		return errDialogShown
 	}
 	return c.Shown(screen)
+}
+
+// dialogAtOrAbove reports whether the screen's dialog covers the rows
+// down to row at: its title stands at or above there.
+func (c *TypedCheck) dialogAtOrAbove(screen string, at int) bool {
+	lines := strings.Split(verifyCSI.ReplaceAllString(screen, ""), "\n")
+	if at >= len(lines) {
+		at = len(lines) - 1
+	}
+	_, ok := detect.Dialog(strings.Join(lines[:at+1], "\n"))
+	return ok
 }
 
 // Shown reports whether screen shows the typed text where the screen
@@ -116,10 +179,14 @@ func (c *TypedCheck) Shown(screen string) error {
 
 // Where is Shown that also returns the lowest row of screen the typed
 // text ends on: the input line sits below an earlier echo of the same
-// text.
+// text. A match counts only in the active editor (see TypedCheck); a
+// command check skips the rows-under rule (ForCommand).
 func (c *TypedCheck) Where(screen string) (int, error) {
 	rows := verifyRows(screen)
-	switch n, at := c.count(rows); {
+	n, at := c.count(rows)
+	switch {
+	case n > 0 && !c.cmd && !c.chromeOk(rows, at):
+		return -1, errTypedDrawn
 	case n > c.had:
 		return at, nil
 	case n > 0:
@@ -128,6 +195,62 @@ func (c *TypedCheck) Where(screen string) (int, error) {
 		return -1, errTypedInPart
 	}
 	return -1, errTypedNotShown
+}
+
+// chromeOk reports whether what stands under rows[at] is the editor's
+// own chrome, not what it drew after typing (see TypedCheck). A row the
+// earlier screen drew (its edge, its status block moved down or with
+// its numbers changed) is chrome; a blank row is room the editor had;
+// a row whose words are all ones the earlier screen said is that block
+// with its numbers moved. An edge the earlier screen drew closes the
+// editor there: what stands under it is outside — the agent's hints,
+// its mode row — and says nothing about the line. A fresh input line
+// under the match is a line the agent started below the echo, new words
+// are its answer; either way the match stands above the live line, in
+// an echo, not in it.
+func (c *TypedCheck) chromeOk(rows []string, at int) bool {
+	for _, row := range rows[at+1:] {
+		if edgeRow(row) {
+			if c.before[row] {
+				return true // the frame that closed the editor before
+			}
+			continue // a new edge above a clipped head
+		}
+		if row == "" || c.before[row] {
+			continue // room the editor had, or chrome it drew there too
+		}
+		if draftLine(row) {
+			return false // a fresh input line stands under the match
+		}
+		if !c.wordsKnown(row) {
+			return false // new words: the agent's answer, not the draft
+		}
+	}
+	return true
+}
+
+// wordsKnown reports that every word of the row (three letters or more,
+// in lower case) is one the earlier screen said somewhere: the row
+// changed only its numbers and marks, so the editor drew it before too.
+func (c *TypedCheck) wordsKnown(row string) bool {
+	if c.words == nil {
+		c.words = map[string]bool{}
+		for r := range c.before {
+			for _, w := range rowWords(r) {
+				c.words[w] = true
+			}
+		}
+	}
+	words := rowWords(row)
+	if len(words) == 0 {
+		return false // a row of signs only says something the screen never said
+	}
+	for _, w := range words {
+		if !c.words[w] {
+			return false
+		}
+	}
+	return true
 }
 
 // DrawnUnder reports whether screen draws something under the typed text
@@ -228,36 +351,69 @@ func (c *TypedCheck) endsDraft(rows []string, i int, lines []string) (mark strin
 }
 
 // hiddenAbove reports whether row, the first one that is not the text's,
-// stands where an editor has scrolled the rest of the text out of view:
-// with tailRows rows read, the frame's top edge.
+// stands where this editor has clipped the rest of the text out of
+// view: with tailRows rows read, and this editor's own sign of the
+// clipping (see TypedCheck). Everyone who does not clip their input that
+// way draws a badge or a note instead — Claude Code's plain frame rule
+// stands even when nothing is hidden — so on them the rule alone is not
+// proof.
 func (c *TypedCheck) hiddenAbove(row string, read int) bool {
-	return read >= tailRows && frameEdge.MatchString(row)
+	if read < tailRows || !frameEdge.MatchString(row) {
+		return false
+	}
+	if scrollNote.MatchString(row) || boxTopEdge.MatchString(row) {
+		return true
+	}
+	return c.agent == wire.AgentCustom || scrollCapable[c.agent]
 }
 
-// frameEdge is a row that starts as a frame's top edge or a rule does. The
-// rule may carry a note: Pi writes "─── ↑ 3 more ───" over the rows it
-// hides, Amp the model's name on its frame.
-var frameEdge = regexp.MustCompile(`^[╭┌┏╔]?[─━═]{3}`)
-
-// marks reports whether mark, what a row holds before the typed text, is
-// the input's own, with rows[above] the row over the text's first: see
-// TypedCheck.
+// marks reports whether mark, what a row holds before the typed text,
+// stood on the pane's own input line ahead of typing: the draft the text
+// was added to ("╰─" then "/login", so "╰─ /login" reads the whole of
+// it), or the mark (or placeholder) that line started with — its prompt
+// with the hint swapped for a completion or a placeholder keeps the
+// line's own opening. An output row that reads like the prompt's sign
+// proves nothing: "summary" is not ">", and letters stand where the
+// draft's words would have. rows[above] is the row over the text's
+// first: an unmarked row counts when that row stood before, as a fresh
+// row of a growing draft does.
 func (c *TypedCheck) marks(mark string, rows []string, above int) bool {
 	if mark == "" {
 		return above < 0 || c.before[rows[above]]
 	}
-	if c.before[mark] {
-		return true
-	}
-	if strings.ContainsFunc(mark, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-		return false
-	}
-	for row := range c.before {
-		if strings.HasPrefix(row, mark+" ") {
+	for _, d := range c.drafts {
+		if d.text == mark || strings.HasPrefix(d.text, mark+" ") {
 			return true
 		}
 	}
 	return false
+}
+
+// ErrDialogOverInput says a modal stands over the line the text was
+// typed into: the next key, Enter included, goes to the modal.
+var ErrDialogOverInput = errors.New("a dialog stands over the input line, where the keys would go to it")
+
+// DialogOver reports such a dialog for a command check: a modal whose
+// rows stand at or above the row the typed text ends on. A completion
+// list under the line is not one; a check that is not a command check
+// returns nil, because its Verify already reads the whole screen for a
+// dialog.
+func (c *TypedCheck) DialogOver(screen string) error {
+	if !c.cmd {
+		return nil
+	}
+	at, why := c.Where(screen)
+	if why != nil || at < 0 {
+		return nil
+	}
+	lines := strings.Split(verifyCSI.ReplaceAllString(screen, ""), "\n")
+	if at+1 > len(lines) {
+		at = len(lines) - 1
+	}
+	if _, ok := detect.Dialog(strings.Join(lines[:at+1], "\n")); ok {
+		return ErrDialogOverInput
+	}
+	return nil
 }
 
 // inPart reports a screen that holds the end of the typed text without
@@ -395,8 +551,18 @@ func verifyRows(screen string) []string {
 	return rows
 }
 
+// verifyRow reads one row as the user sees it: an editor's box sides
+// come off only when the row opens with one (Amp's and omp's rows read
+// "│ … │"), runs of spaces fold to one, and trailing space goes. A pipe
+// standing after a prompt line's text ("> draft |") was drawn on the
+// line, not as a box side: it stays, so a line that grew a sign after
+// the typed text does not read as the text alone.
 func verifyRow(line string) string {
-	return strings.Join(strings.Fields(strings.Trim(line, "│┃| ")), " ")
+	if strings.HasPrefix(line, "│") || strings.HasPrefix(line, "┃") {
+		line = strings.TrimLeft(line, "│┃ ")
+		line = strings.TrimRight(line, "│┃ ")
+	}
+	return strings.Join(strings.Fields(line), " ")
 }
 
 // rowWords returns a row's words of three letters or more, in lower case:
