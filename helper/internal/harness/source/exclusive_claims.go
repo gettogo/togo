@@ -24,8 +24,11 @@ var claims = struct {
 	// gate is held while a file changes hands and while its follower
 	// delivers what it read: nothing read is delivered once it has gone.
 	gate map[string]*sync.Mutex
+	// arrived counts every session that began to look at a folder, never
+	// less when one leaves.
+	arrived map[string]int
 }{owner: map[string]string{}, sure: map[string]bool{}, had: map[string]map[string]bool{}, present: map[string]map[string]int{},
-	gate: map[string]*sync.Mutex{}}
+	gate: map[string]*sync.Mutex{}, arrived: map[string]int{}}
 
 // gateOf is path's gate. Lock it before claims, never inside.
 func gateOf(path string) *sync.Mutex {
@@ -68,6 +71,7 @@ func arrive(dir, id string) {
 		claims.present[dir] = map[string]int{}
 	}
 	claims.present[dir][id]++
+	claims.arrived[dir]++
 }
 
 func leave(dir, id string) {
@@ -266,4 +270,11 @@ func lostTo(id, path string) bool {
 	defer claims.Unlock()
 	o, ok := claims.owner[path]
 	return ok && o != id
+}
+
+// arrivals is how many sessions ever began to look at dir.
+func arrivals(dir string) int {
+	claims.Lock()
+	defer claims.Unlock()
+	return claims.arrived[dir]
 }

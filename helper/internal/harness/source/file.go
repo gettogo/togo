@@ -204,6 +204,9 @@ type tail struct {
 	replay  bool
 	skip    bool
 	ident   os.FileInfo // the file as last seen, to notice a replacement
+	// capped: read no further than capAt, what a judgement saw.
+	capped bool
+	capAt  int64
 }
 
 func (t *tail) poll(emit func(harness.Record)) error {
@@ -211,7 +214,11 @@ func (t *tail) poll(emit func(harness.Record)) error {
 	if err != nil {
 		return err
 	}
-	if st.Size() == t.size && st.ModTime().Equal(t.mtime) && (t.ident == nil || os.SameFile(t.ident, st)) {
+	size := st.Size()
+	if t.capped && size > t.capAt {
+		size = t.capAt
+	}
+	if size == t.size && st.ModTime().Equal(t.mtime) && (t.ident == nil || os.SameFile(t.ident, st)) {
 		return nil
 	}
 	if st.Size() < t.offset || (t.ident != nil && !os.SameFile(t.ident, st)) {
@@ -220,7 +227,7 @@ func (t *tail) poll(emit func(harness.Record)) error {
 		t.replay = true
 	}
 	t.ident = st
-	t.size, t.mtime = st.Size(), st.ModTime()
+	t.size, t.mtime = size, st.ModTime()
 	fh, err := openRegular(t.path)
 	if err != nil {
 		return err
@@ -235,7 +242,7 @@ func (t *tail) poll(emit func(harness.Record)) error {
 		// Replay at most the last MaxFileRead bytes, then the last
 		// MaxRecords records of those. The records up to the one that
 		// names the session (head.go) are always kept.
-		if start := st.Size() - MaxFileRead; start > t.offset {
+		if start := size - MaxFileRead; start > t.offset {
 			skip := true
 			if !t.lines && t.offset == 0 {
 				var end int64
@@ -247,8 +254,8 @@ func (t *tail) poll(emit func(harness.Record)) error {
 			t.offset, t.skip = start, skip
 		}
 	}
-	for t.offset < st.Size() {
-		n := min(st.Size()-t.offset, MaxFileRead)
+	for t.offset < size {
+		n := min(size-t.offset, MaxFileRead)
 		buf := make([]byte, n)
 		got, err := fh.ReadAt(buf, t.offset)
 		if err != nil && !errors.Is(err, io.EOF) {

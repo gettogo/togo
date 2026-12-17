@@ -108,6 +108,8 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	// sizes are the files as the last such look found them.
 	alone := false
 	var sizes map[string]int64
+	// seenArrivals: the folder's arrival count at the last look.
+	var seenArrivals int
 	// first: the files of the first look, when it found the session alone.
 	looked := false
 	var first map[string]bool
@@ -139,7 +141,8 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			dropped[cur.path] = &leftFile{size: size, at: time.Now()}
 		}
 		delete(dropped, m.path)
-		cur = &tail{path: m.path, name: name, header: header, replay: true}
+		// A tentative file is read only as far as a judgement saw it.
+		cur = &tail{path: m.path, name: name, header: header, replay: true, capped: r == tentative, capAt: m.size}
 		tails[m.path] = cur
 		how, held, curRec, curAsked = r, byHold, rec, asked{}
 		if r != tentative {
@@ -162,11 +165,24 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			if err != nil {
 				return err
 			}
+			// The cap is for guesses: the file followed, the launch path and
+			// the remembered one are looked at wherever they are.
 			ms := all[:min(len(all), MaxGlobFiles)]
+			for _, m := range all[len(ms):] {
+				if cur != nil && m.path == cur.path || launched && samePath(m.path, launch) ||
+					cur == nil && remembered != "" && samePath(m.path, remembered) {
+					ms = append(ms[:len(ms):len(ms)], m)
+				}
+			}
 			// Alone: no other session looks at the folder and, with a
 			// process view, no other agent of the kind works in it. A look
-			// without process data is not alone.
+			// without process data is not alone. One that arrived and left
+			// since the last look ends the interval too.
+			n := arrivals(dir)
 			nowAlone := !othersLook(dir, id)
+			if n != seenArrivals {
+				seenArrivals, sizes = n, nil
+			}
 			if nowAlone && env.Procs != nil {
 				others, err := env.Procs.Others(ctx, []string{env.Agent}, env.Cwd)
 				nowAlone = err == nil && !others
@@ -218,6 +234,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			var cands []cand
 			var paths []string
 			var mine *cand // the file followed now, judged like any other
+			askedMine := false
 			for i, m := range ms {
 				if cur != nil && m.path == cur.path {
 					mine = &cand{m: m, f: facts(m, curRec, written(m))}
@@ -226,6 +243,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 					if how == tentative || m.mtime.After(curAsked.mtime) || time.Since(curAsked.at) >= droppedAskEvery() {
 						curAsked = asked{time.Now(), m.mtime}
 						paths = append(paths, m.path)
+						askedMine = true
 					}
 					continue
 				}
@@ -253,22 +271,36 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				cands = append(cands, cand{m: m, f: facts(m, rec, w)})
 				paths = append(paths, m.path)
 			}
+			// Whether its own process still holds the file followed decides
+			// whether another file can be its /new: asked afresh when one
+			// competes.
+			if mine != nil && !askedMine && len(cands) > 0 {
+				curAsked = asked{time.Now(), mine.m.mtime}
+				paths = append(paths, mine.m.path)
+				askedMine = true
+			}
 			verdicts := Attribute(ctx, env, paths)
 			s := sessionFacts{Launched: launched, Alone: alone, HeldTail: cur != nil && held}
 			if mine != nil {
 				mine.f.Held = verdicts[mine.m.path]
+				if askedMine {
+					held = mine.f.Held == Mine
+				}
 				switch r := rule(s, mine.f); {
 				case r == evidence || r == excluded:
 					if how == tentative && (r == excluded || claimSure(id, cur.path)) {
 						how, curRec = r, proven // its next write while alone proves it
 						saveFollow(env, cur.path)
 					}
-					held = held || mine.f.Held == Mine
 				case r == unread && (how != tentative || mine.f.Held == Foreign || mine.f.Others):
 					drop()
 				}
 				// A tentative file the rule no longer allows only because
-				// the session is not alone waits, unread.
+				// the session is not alone waits, unread; one it allows is
+				// read as far as this judgement saw it.
+				if cur != nil {
+					cur.capped, cur.capAt = how == tentative, mine.m.size
+				}
 				s.HeldTail = cur != nil && held
 			}
 			var allowed []cand
