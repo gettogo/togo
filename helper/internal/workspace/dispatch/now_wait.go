@@ -34,8 +34,14 @@ func atWork(b Binding) bool {
 // moved says a run or request began or ended since the complete look the
 // send was admitted on: something happened the person did not see when
 // sending. Entries that are no turn, such as a header or a title, do not
-// count.
-func moved(seen *Binding, b Binding) bool {
+// count. A look that had not yet counted the turn of the lane's own last
+// prompt lets that one turn begin and end: the person sent that prompt
+// and saw it taken. A turn still running is caught as at work.
+func moved(p *projection, b Binding) bool {
+	seen := p.seen
+	if p.ownTurn && seen != nil && b.Events >= seen.Events && b.Events-seen.Events <= 2 {
+		return false
+	}
 	return seen != nil && seen.Complete && b.Complete && b.Events != seen.Events
 }
 
@@ -62,7 +68,7 @@ func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResu
 		// question that begins meanwhile ends the wait at once.
 		if b, _ := l.binding(ctx); atWork(b) {
 			return out, errAtWork
-		} else if moved(p.seen, b) {
+		} else if moved(p, b) {
 			return out, errMoved
 		}
 		// A slow look may end past the bound: no delivery starts after it.
@@ -72,6 +78,16 @@ func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResu
 		out, err = l.deliver(ctx, p)
 	}
 	return out, err
+}
+
+// behind says b has not yet counted the turn of the text prompt this
+// lane entered last. The lane proves a prompt from the agent's record
+// itself, so its receipt can say applied before the projection behind the
+// binding has taken that prompt's turn in.
+func (l *Lane) behind(b Binding) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.hasEntered && b.Events <= l.entered
 }
 
 func momentary(err error) bool {
