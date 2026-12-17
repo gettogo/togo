@@ -53,9 +53,27 @@ func twoPiHosts(t *testing.T, modeA, modeB string) (*piHost, *piHost) {
 	t.Setenv("TMUX_TMPDIR", tmp)
 	a := newPiHost(t, "a", tmp, modeA)
 	b := newPiHost(t, "b", tmp, modeB)
+	// Runs before the homes are removed: a red run names why each send
+	// its daemon gave up on did not go.
+	t.Cleanup(func() {
+		if t.Failed() {
+			notSent(t, a)
+			notSent(t, b)
+		}
+	})
 	startPiHost(t, a)
 	startPiHost(t, b)
 	return a, b
+}
+
+// notSent logs the host's daemon lines on sends it did not send.
+func notSent(t *testing.T, h *piHost) {
+	data, _ := os.ReadFile(filepath.Join(h.home, "log", "daemon.log"))
+	for line := range strings.Lines(string(data)) {
+		if strings.Contains(line, "was not sent") {
+			t.Logf("host %s: %s", h.name, strings.TrimSpace(line))
+		}
+	}
 }
 
 // newPiHost builds the host's stand-in Pi and allocates its home, tmux

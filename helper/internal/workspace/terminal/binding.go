@@ -44,7 +44,10 @@ type Binding struct {
 	// published and the store does not hold yet.
 	Feed, Source string
 	Read         int64
-	Pending      int
+	// Events counts the runs and requests that began or ended: unlike
+	// Read, it does not move for a header, a title or a model change.
+	Events  uint64
+	Pending int
 	// Actions says, for send, queue, answer and stop, whether the adapter
 	// can do it for this agent and version, and why not. Unanswerable
 	// says the same for a request that cannot be answered from here.
@@ -180,7 +183,7 @@ func (t *Terminal) describeBinding(ctx context.Context, b *Binding) {
 func (t *Terminal) bindingOf(c *conv) Binding {
 	b := Binding{ConversationID: c.id, Generation: c.gen, SessionID: c.session, Agent: c.agent, Version: c.version,
 		Availability: c.availability, Native: c.native, Incarnation: c.inc, Feed: c.feed, Source: c.identity,
-		Read: c.pos, Pending: len(c.pending), Unanswerable: map[string]string{}}
+		Read: c.pos, Events: c.events, Pending: len(c.pending), Unanswerable: map[string]string{}}
 	switch {
 	case c.named:
 		b.Identity = "agent"

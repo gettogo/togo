@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -249,12 +250,21 @@ func (s *Service) write(l *Lane, p *projection, now bool) {
 		defer s.wg.Done()
 		ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 		defer cancel()
-		_, err := l.deliver(ctx, p)
+		out, err := l.deliver(ctx, p)
+		if now {
+			_, err = l.retryNow(ctx, p, out, err)
+		}
 		if err != nil && now {
 			l.recheckEditor()
 			finish, done := context.WithTimeout(context.Background(), 3*time.Second)
 			defer done()
-			_, _ = l.withdraw(finish, p)
+			// "Not sent" only when the store confirms it took the send back;
+			// after a claim Enter may have gone, and the evidence decides.
+			if _, untyped, _ := l.withdraw(finish, p); untyped {
+				log.Printf("workspace: a send was not sent: %v", err)
+			} else {
+				log.Printf("workspace: a send ended without proof: %v", err)
+			}
 		}
 	}()
 }
