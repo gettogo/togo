@@ -6,6 +6,8 @@ mod cache;
 mod follow;
 mod reads;
 mod records;
+#[cfg(any(test, feature = "tauri"))]
+mod startup;
 mod window;
 mod wire;
 #[cfg(feature = "tauri")]

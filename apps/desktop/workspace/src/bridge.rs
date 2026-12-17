@@ -1,11 +1,10 @@
 use super::{error, reads::Query, reply, window::Signal, Workspace};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{env, path::Path, sync::OnceLock, thread};
+use std::{env, path::PathBuf, sync::mpsc::RecvTimeoutError, thread, time::Duration};
 use tauri::{ipc::Channel, Builder, Manager, Runtime, WebviewWindow, WindowEvent};
 
-#[derive(Default)]
-struct Host(OnceLock<Option<Workspace>>);
+use crate::{cache::Fault, startup::Host};
 
 fn permitted(url: &tauri::Url) -> bool {
     if url.host_str() != Some("localhost") || !url.username().is_empty() || url.password().is_some()
@@ -23,15 +22,46 @@ fn workspace<R: Runtime>(window: &WebviewWindow<R>) -> Option<Workspace> {
     if !permitted(&window.url().ok()?) {
         return None;
     }
-    let state = window.state::<Host>();
-    state
-        .0
-        .get_or_init(|| {
-            let home = env::var_os("TOGO_PREVIEW_HOME")?;
-            let installation = env::var("TOGO_PREVIEW_ID").ok()?;
-            Workspace::start(Path::new(&home), &installation).ok()
-        })
-        .clone()
+    window.state::<Host>().current()
+}
+
+// The launcher can create the home just after the webview mounts. Give
+// this window the normal connection event and request a new subscription
+// once the folder appears. Replacing or closing it drops the wake sender.
+fn awaiting_home<R: Runtime>(
+    window: WebviewWindow<R>,
+    home: PathBuf,
+    channel: Channel<Value>,
+) -> Value {
+    let host = window.state::<Host>();
+    let (id, rx) = host.wait(window.label());
+    let label = window.label().to_owned();
+    let target = window.clone();
+    let stream = id.clone();
+    let worker = thread::Builder::new()
+        .name("workspace-launch".into())
+        .spawn(move || loop {
+            let available = match rx.recv_timeout(Duration::from_millis(250)) {
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => home.try_exists().unwrap_or(true),
+                Ok(_) => false,
+            };
+            let Some(event) = target.state::<Host>().next(&label, &stream, available) else {
+                continue;
+            };
+            let reset = event["type"] == "reset";
+            if !target.url().is_ok_and(|url| permitted(&url))
+                || channel.send(event).is_err()
+                || reset
+            {
+                break;
+            }
+        });
+    if worker.is_err() {
+        host.cancel_wait(window.label());
+        return error("", "busy");
+    }
+    reply(&id, json!({"ok":true}))
 }
 
 #[tauri::command]
@@ -39,9 +69,30 @@ async fn workspace_subscribe<R: Runtime>(
     window: WebviewWindow<R>,
     channel: Channel<Value>,
 ) -> Value {
-    let Some(work) = workspace(&window) else {
+    if !window.url().is_ok_and(|url| permitted(&url)) {
+        return error("", "storage");
+    }
+    let (Some(home), Ok(installation)) = (
+        env::var_os("TOGO_PREVIEW_HOME"),
+        env::var("TOGO_PREVIEW_ID"),
+    ) else {
         return error("", "storage");
     };
+    let home = PathBuf::from(home);
+    let opener = window.clone();
+    let path = home.clone();
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        opener.state::<Host>().open(&path, &installation)
+    })
+    .await;
+    let work = match opened {
+        Ok(Ok(Some(work))) => work,
+        Ok(Ok(None)) => return awaiting_home(window, home, channel),
+        Ok(Err(Fault::Busy)) => return error("", "busy"),
+        Ok(Err(Fault::Limit)) => return error("", "limit"),
+        _ => return error("", "storage"),
+    };
+    window.state::<Host>().cancel_wait(window.label());
     let name = window.label().to_owned();
     let (stream, rx) = work.subscribe(&name);
     let id = stream.clone();
@@ -114,8 +165,15 @@ struct Draft {
 
 #[tauri::command]
 async fn workspace_ack<R: Runtime>(window: WebviewWindow<R>, ask: Ack) -> Value {
-    let Some(work) = workspace(&window) else {
-        return error(&ask.stream, "storage");
+    if !window.url().is_ok_and(|url| permitted(&url)) {
+        return error(&ask.stream, "stale");
+    }
+    let host = window.state::<Host>();
+    if host.ack(window.label(), &ask.stream, ask.seq) {
+        return reply(&ask.stream, json!({"ok":true}));
+    }
+    let Some(work) = host.current() else {
+        return error(&ask.stream, "stale");
     };
     work.ack(window.label(), &ask.stream, ask.seq)
 }
@@ -181,7 +239,8 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         .manage(Host::default())
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Destroyed) {
-                if let Some(Some(work)) = window.state::<Host>().0.get() {
+                window.state::<Host>().cancel_wait(window.label());
+                if let Some(work) = window.state::<Host>().current() {
                     work.lock().windows.remove(window.label());
                 }
             }
