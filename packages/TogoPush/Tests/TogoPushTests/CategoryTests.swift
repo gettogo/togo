@@ -12,7 +12,7 @@ struct CategoryTests {
         #expect(content.categoryIdentifier == NotificationCategoryID.info)
         let pending = PendingStore(directory: directory, clock: { Self.now })
         let request = try #require(pending.request("r_aaaaaaaaaa"))
-        #expect(LiveContext(pending: request, now: Self.now).answer == nil)
+        #expect(LiveContext(pending: request).answer == nil)
     }
 
     static let now = Date(timeIntervalSince1970: 1_793_707_200)

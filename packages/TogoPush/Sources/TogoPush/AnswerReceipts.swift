@@ -89,4 +89,17 @@ extension PendingStore {
         }
         return changed
     }
+
+    /// The request now open in the session an answer was refused for. The helper gives a
+    /// prompt a new id when what it asks changes, and refuses an answer to the old one.
+    public func replacement(of requestId: String, now: Date) -> PendingRequest? {
+        let values = all()
+        guard let old = values.first(where: { $0.requestId == requestId }), let session = old.sessionId else { return nil }
+        return values
+            .filter {
+                $0.requestId != requestId && $0.hostId == old.hostId && $0.sessionId == session
+                    && !$0.isPlaceholder && $0.isAnswerable(at: now)
+            }
+            .max { $0.receivedAt < $1.receivedAt }
+    }
 }
