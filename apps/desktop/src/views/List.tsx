@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Icon, PMark } from "./Icons";
 import type { IndexRow, JobRow, Machine, ProjectGroup, ProjectMark } from "./props";
 import { activeRow, moveRow } from "./rowCursor";
@@ -78,6 +78,19 @@ export function List(p: ListProps) {
   }, [placed, p.find, unfolded, p.openId]);
   const order = useMemo(() => sections.flatMap((s) => s.rows.map((x) => x.row.id)), [sections]);
   const active = activeRow(order, cursor, p.openId);
+  // Which rows wait matters as much as their order: a row can start to wait in place.
+  const watched = useMemo(() => sections.flatMap((s) => s.rows.map((x) => `${s.id}:${x.row.id}`)).join("\n"), [sections]);
+
+  // A row the keyboard is on keeps the focus through any change of the list,
+  // also if its element had to be made again.
+  const held = typeof document !== "undefined" ? (document.activeElement as HTMLElement | null)?.closest?.("[data-row]")?.getAttribute("data-row") ?? null : null;
+  const holding = useRef<string | null>(null);
+  holding.current = held && list.current?.contains(document.activeElement) ? held : null;
+  useLayoutEffect(() => {
+    const id = holding.current;
+    if (!id || document.activeElement?.getAttribute("data-row") === id) return;
+    list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  });
 
   useEffect(() => { if (p.finding) findRef.current?.focus(); }, [p.finding]);
 
@@ -96,6 +109,8 @@ export function List(p: ListProps) {
   };
 
   const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    // A key that ends what an input method composes belongs to the text, not to the list.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown" || (e.key === "Enter" && order.length)) {
       e.preventDefault();
       if (e.key === "Enter") p.onOpen(order[0]!);
@@ -135,26 +150,25 @@ export function List(p: ListProps) {
           />
         </label>
       )}
+      {/* Headings and rows are siblings in one run, so a job that moves to another section keeps its element, and the focus with it. */}
       <div className="rows" id="job-list" ref={list} onKeyDown={onListKey}>
-        {sections.map((s) => (
-          <section key={s.id} className={`sec-${s.id}`} aria-labelledby={`sec-${s.id}`}>
-            <h2 id={`sec-${s.id}`}>
-              {TITLES[s.id]}
-              {s.id !== "recent" && <span>{s.total}</span>}
-            </h2>
-            {s.rows.map((x) => (
-              <Row key={x.row.id} x={x} need={s.id === "need"} open={x.row.id === p.openId} tab={x.row.id === active} now={p.now} onOpen={p.onOpen} onFocus={setCursor} />
-            ))}
-            {s.id === "recent" && (s.folded > 0 || (unfolded && s.total > RECENT_SHOWN)) && !p.find && (
-              <button tabIndex={0} className="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
-                {unfolded ? "Show fewer" : `Show ${s.folded} more`}
-              </button>
-            )}
-          </section>
-        ))}
+        {sections.flatMap((s) => [
+          <h2 key={`h-${s.id}`} className={s.id}>
+            {TITLES[s.id]}
+            {s.id !== "recent" && <span>{s.total}</span>}
+          </h2>,
+          ...s.rows.map((x) => (
+            <Row key={x.row.id} x={x} need={s.id === "need"} open={x.row.id === p.openId} tab={x.row.id === active} now={p.now} onOpen={p.onOpen} onFocus={setCursor} />
+          )),
+          ...(s.id === "recent" && (s.folded > 0 || (unfolded && s.total > RECENT_SHOWN)) && !p.find ? [
+            <button key="fold" tabIndex={0} className="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
+              {unfolded ? "Show fewer" : `Show ${s.folded} more`}
+            </button>,
+          ] : []),
+        ])}
         {!sections.length && <p className="empty">{p.find ? "No job with that name." : "No jobs on this machine yet."}</p>}
       </div>
-      <Below list={list} deps={order.join("\n")} />
+      <Below list={list} deps={watched} />
       <footer>
         <Icon name="mac" />
         <b>{p.machine.name}</b>
