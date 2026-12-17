@@ -124,8 +124,17 @@ export function Window(p: WindowProps) {
   const jobs = p.groups.reduce((n, g) => n + g.rows.length, 0);
   const tools = (
     <>
-      {canFace && !narrow && (
-        <button className="tool" aria-pressed={facingOpen} aria-controls="facing" onClick={() => setFacingOpen(!facingOpen)}>
+      {canFace && (
+        <button
+          className="tool"
+          aria-pressed={narrow ? over : facingOpen}
+          aria-controls="facing"
+          onClick={() => {
+            if (!narrow) return setFacingOpen(!facingOpen);
+            returnTo.current = document.activeElement as HTMLElement | null;
+            setOver(!over);
+          }}
+        >
           Details
         </button>
       )}

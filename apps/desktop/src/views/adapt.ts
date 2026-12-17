@@ -137,7 +137,7 @@ export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
     }
     switch (item.kind) {
       case "user": out.push({ kind: "prompt", ...base, text: item.user.text, at: m.at, state: item.user.queued ? "queued" : m.state }); break;
-      case "assistant": out.push({ kind: "text", ...base, text: e.text?.state === "ready" ? e.text.text : item.assistant.text, by: who(m.author), at: m.at, state: e.live ? "streaming" : m.state }); break;
+      case "assistant": out.push({ kind: "text", ...base, text: e.text?.state === "ready" ? e.text.text : item.assistant.text, by: who(m.author), at: m.at, state: m.state }); break;
       case "tool":
       case "shell": { const w = work(m, item); if (w) out.push({ kind: "work", ...base, work: w }); break; }
       case "turn":
