@@ -104,3 +104,32 @@ func TestReusedPermissionNumberRetiresThePendingOffer(t *testing.T) {
 		})
 	}
 }
+
+// A transport can reuse a question's number for a new request. An answer
+// held for the earlier one must not go to the next, permission or not.
+func TestReusedQuestionNumberDoesNotTakeTheEarlierAnswer(t *testing.T) {
+	const id = "s_inspect03"
+	ap := &askingApprovals{}
+	e, s := questionEngine(t, id, ap)
+	answering(s)
+	publish := func(occurrence string) {
+		x := plainQuestion("Which branch?")
+		x.Question.Occurrence = occurrence
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.publishLocked([]harness.Item{x}, nil)
+	}
+	publish("first")
+	first, ok := e.log.Get(id, "frm_9~ses_1")
+	if !ok {
+		t.Fatal("question missing")
+	}
+	o := askOffer(first)
+	if _, ok := s.pinOffer(t.Context(), o); !ok {
+		t.Fatal("offer refused for its own question")
+	}
+	publish("second")
+	if _, ok := s.pinOffer(t.Context(), o); ok {
+		t.Fatal("an answer to the earlier request was pinned to the next")
+	}
+}

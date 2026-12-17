@@ -35,12 +35,16 @@ func (s *sess) inspectPermissionLocked(it *harness.Item) {
 }
 
 // An offer can outlive both the grace timer and a delivery already on
-// its way from the Watch. Never transfer it to a replacement permission.
+// its way from the Watch. Never transfer it to a replacement request,
+// including a plain question whose transport reused the item id.
 func (o permissionOffer) matches(q harness.QuestionBody) bool {
-	if o.inspection == nil && q.Inspection == nil {
-		return true
+	if o.occurrence != q.Occurrence {
+		return false
 	}
-	return o.inspection != nil && q.Inspection != nil && *o.inspection == *q.Inspection && o.occurrence == q.Occurrence
+	if o.inspection == nil || q.Inspection == nil {
+		return o.inspection == nil && q.Inspection == nil
+	}
+	return *o.inspection == *q.Inspection
 }
 
 func (s *sess) pinOffer(ctx context.Context, o permissionOffer) (context.Context, bool) {
