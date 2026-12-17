@@ -72,7 +72,7 @@ export function App({ store }: { store: Store }) {
       onRetry={(id) => store.loadBody(id)}
       onDraft={(id, t) => store.editDraft(id, t)}
       // Keeping mine saves it over the other version; using theirs drops mine.
-      onResolve={(id, k) => (k === "mine" ? void store.saveDraft(id) : store.discardDraft(id))}
+      onResolve={(id, k) => (k === "mine" ? void store.keepDraft(id) : store.discardDraft(id))}
       refind={refind}
       initialLayout={(params.get("layout") as Layout | null) ?? "split"}
     />

@@ -20,7 +20,7 @@ function snap(rows: Stored[], rest: Partial<Snapshot> = {}): Snapshot {
   return {
     sync: "live", connection: null, stream: "w1", hostId: "h", epoch: "e", cursor: "k",
     rows: map, incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
-    gone: new Map(), helperChange: null, ...rest,
+    gone: new Map(), helperChange: null, closing: false, ...rest,
   };
 }
 const asQ = (s: Snapshot, id = "q1"): Question => toQuestion(question(s, id)!, "Sample machine");

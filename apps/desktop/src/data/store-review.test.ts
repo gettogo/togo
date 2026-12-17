@@ -217,3 +217,143 @@ describe("8. a body read across a disconnect", () => {
     expect(get().bodies.get("b")).toMatchObject({ state: "ready", text: "hello" })
   })
 })
+
+describe("no automatic write over a conflict", () => {
+  const conflict = { error: "conflict", current: { conversationId: "c1", text: "other", rev: "r2" } }
+
+  it("does not write mine again when closing while the save that conflicts is out", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "mine")
+    const p = store.saveDraft("c1")
+    const exit = store.flushDrafts()
+    native.answer("draft", conflict)
+    await p
+    await flush()
+    expect(native.open("draft")).toEqual([])
+    timers.advance(2_000)
+    await exit
+    expect(draft(get(), "c1")).toMatchObject({ text: "mine", conflict: { rev: "r2", text: "other" } })
+  })
+
+  it("does not write from the clock, a flush, a reconnect or a held edit while the conflict is open", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "mine")
+    void store.saveDraft("c1")
+    native.answer("draft", conflict)
+    await flush()
+    store.editDraft("c1", "mine, changed")
+    timers.advance(5_000)
+    void store.flushDrafts()
+    await store.saveDraft("c1")
+    native.emit({ type: "reset", reason: "lag" })
+    await copy([conv("c1")], "a", [{ conversationId: "c1", rev: "r2", text: "other" }])
+    native.emit({ type: "connection", state: state() })
+    timers.advance(5_000)
+    await flush()
+    expect(native.open("draft")).toEqual([])
+    expect(draft(get(), "c1")).toMatchObject({ text: "mine, changed", conflict: { rev: "r2" } })
+  })
+
+  it("does not write a reply's leftover edit when that reply brought a conflict", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "mine")
+    void store.saveDraft("c1")
+    store.editDraft("c1", "mine and more")
+    native.answer("draft", conflict)
+    await flush()
+    timers.advance(5_000)
+    await flush()
+    expect(native.open("draft")).toEqual([])
+  })
+
+  it("writes mine once when Keep mine is chosen, against the version shown", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "mine")
+    void store.saveDraft("c1")
+    native.answer("draft", conflict)
+    await flush()
+    const kept = store.keepDraft("c1")
+    expect(native.open("draft")).toEqual([{ op: "draft", stream: "w1", conversationId: "c1", base: "r2", text: "mine" }])
+    native.answer("draft", { saved: { conversationId: "c1", rev: "r3", text: "mine" } })
+    await kept
+    expect(draft(get(), "c1")).toMatchObject({ text: "mine", dirty: false, conflict: null })
+  })
+
+  it("drops a Keep mine that waited on a save from another scope", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "mine")
+    void store.saveDraft("c1")
+    native.answer("draft", conflict)
+    await flush()
+    native.emit({ type: "reset", reason: "scope" })
+    await store.keepDraft("c1")
+    await copy([conv("c1")], "b")
+    await flush()
+    expect(native.open("draft")).toEqual([])
+  })
+})
+
+describe("closing", () => {
+  it("stops editing before the closing save and saves the text as it stood", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "abc")
+    const exit = store.flushDrafts()
+    expect(get().closing).toBe(true)
+    store.editDraft("c1", "abcd")
+    expect(draft(get(), "c1").text).toBe("abc")
+    native.answer("draft", { saved: { conversationId: "c1", rev: "r1", text: "abc" } })
+    expect(await exit).toEqual([])
+    expect(draft(get(), "c1")).toMatchObject({ text: "abc", dirty: false })
+    store.cancelClosing()
+    store.editDraft("c1", "abcd")
+    expect(draft(get(), "c1").text).toBe("abcd")
+  })
+
+  it("names what is still unsaved when the time is up", async () => {
+    await open([conv("c1"), conv("c2")])
+    store.editDraft("c1", "abc")
+    store.editDraft("c2", "mine")
+    void store.saveDraft("c2")
+    native.answer("draft", { error: "conflict", current: { conversationId: "c2", rev: "r2", text: "other" } })
+    await flush()
+    const exit = store.flushDrafts()
+    timers.advance(2_000)
+    expect((await exit).sort()).toEqual(["c1", "c2"])
+  })
+
+  it("saves after a helper change, since drafts are kept on this computer", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "abc")
+    native.emit({ type: "helperChange", knownHostId: "h", newHostId: "new", encounter: "x" })
+    void store.flushDrafts()
+    expect(native.open("draft")).toHaveLength(1)
+  })
+
+  it("waits for the fresh copy during a resync and saves within two seconds", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "abc")
+    native.emit({ type: "reset", reason: "lag" })
+    let done = false
+    const exit = store.flushDrafts().then(() => { done = true })
+    await flush()
+    expect(done).toBe(false)
+    await copy([conv("c1")])
+    expect(native.open("draft")).toHaveLength(1)
+    native.answer("draft", { saved: { conversationId: "c1", rev: "r1", text: "abc" } })
+    await exit
+    expect(draft(get(), "c1").dirty).toBe(false)
+  })
+
+  it("gives up after two seconds when no copy comes", async () => {
+    await open([conv("c1")])
+    store.editDraft("c1", "abc")
+    native.emit({ type: "reset", reason: "lag" })
+    let done = false
+    void store.flushDrafts().then(() => { done = true })
+    await flush()
+    expect(done).toBe(false)
+    timers.advance(2_000)
+    await flush()
+    expect(done).toBe(true)
+  })
+})

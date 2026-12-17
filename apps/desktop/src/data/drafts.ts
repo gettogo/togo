@@ -28,10 +28,15 @@ export class Drafts {
   private inflight = new Map<string, Promise<void>>()
   // Saves asked for while there was no copy to write against.
   private held = new Set<string>()
+  // While the window closes nothing more is typed.
+  private closing = false
+  private waiting: (() => void)[] = []
+  private stopDeadline: (() => void) | null = null
 
   constructor(private port: Port, private host: Host, private saveAfterMs: number) {}
 
   edit(conversationId: string, text: string): void {
+    if (this.closing) return
     const d = this.get(conversationId)
     // While a save is out or a conflict is shown, every edit counts, even
     // one back to the saved text.
@@ -49,45 +54,102 @@ export class Drafts {
     if (d) this.set(conversationId, { ...d, unsaved: null, base: d.saved?.rev ?? null, conflict: null, error: null })
   }
 
+  // An automatic save: from the clock, a flush, a held edit or a reconnect.
+  // It never writes while the conversation shows a conflict.
   save(conversationId: string): Promise<void> {
+    return this.request(conversationId, false, this.host.fence().scope)
+  }
+
+  // Keep mine, chosen by the person: one write of mine over the version
+  // shown, after any save still out, and only in the scope it was chosen in.
+  keep(conversationId: string): Promise<void> {
+    const scope = this.host.fence().scope
+    const out = this.inflight.get(conversationId)
+    if (out) return out.then(() => this.request(conversationId, true, scope))
+    return this.request(conversationId, true, scope)
+  }
+
+  private request(conversationId: string, chosen: boolean, scope: number): Promise<void> {
     const d = this.get(conversationId)
     if (d.unsaved === null) return Promise.resolve()
     const out = this.inflight.get(conversationId)
     if (out) return out
+    if (!this.writable(conversationId, chosen, scope)) return Promise.resolve()
     const stream = this.host.stream()
     if (stream === null) {
-      this.held.add(conversationId)
+      // A choice is not carried into a later copy; an automatic save is.
+      if (chosen) this.set(conversationId, { ...d, error: "offline" })
+      else this.held.add(conversationId)
       return Promise.resolve()
     }
     this.stopClock(conversationId)
-    const p = this.send(conversationId, d, stream).finally(() => this.inflight.delete(conversationId))
+    const p = this.send(conversationId, stream, chosen, scope).finally(() => this.inflight.delete(conversationId))
     this.inflight.set(conversationId, p)
     return p
   }
 
-  // Saves everything unsaved now; resolves when done or after two seconds,
-  // whichever comes first, so a closing window never hangs.
-  async flush(): Promise<void> {
-    const work: Promise<void>[] = []
-    for (const [c, d] of this.host.snapshot().drafts) {
-      const out = this.inflight.get(c)
-      if (out) work.push(out.then(() => this.save(c)))
-      else if (d.unsaved !== null && d.conflict === null) work.push(this.save(c))
-    }
-    if (work.length === 0) return
-    let timer: unknown = null
-    await Promise.race([
-      Promise.all(work),
-      new Promise<void>((resolve) => { timer = this.host.setTimeout(resolve, FLUSH_MS) }),
-    ])
-    if (timer !== null) this.host.clearTimeout(timer)
+  // Checked right before every write: something to write, the same scope as
+  // when it was asked for, and no conflict unless the person chose to keep mine.
+  private writable(conversationId: string, chosen: boolean, scope: number): boolean {
+    const d = this.get(conversationId)
+    return d.unsaved !== null && scope === this.host.fence().scope && (chosen || d.conflict === null)
   }
+
+  // Closing: editing stops, and everything typed is saved as it is now.
+  // Resolves once every text is acknowledged at its current state, or after
+  // two seconds, with the conversations whose text is still not saved: those
+  // left at the deadline and those with an open conflict, which nothing
+  // writes without a choice.
+  async flush(): Promise<string[]> {
+    this.closing = true
+    this.host.update({ closing: true })
+    let expired = false
+    const deadline = new Promise<void>((resolve) => {
+      const id = this.host.setTimeout(() => { expired = true; resolve() }, FLUSH_MS)
+      this.stopDeadline = () => this.host.clearTimeout(id)
+    })
+    let rounds = 0
+    while (!expired) {
+      const todo = this.unsaved().filter((c) => this.get(c).conflict === null)
+      if (todo.length === 0 && this.inflight.size === 0) break
+      const work = todo.map((c) => this.inflight.get(c) ?? this.save(c))
+      // Nothing could go out (no stream, or the reconnect is under way):
+      // wait for the next copy or the deadline.
+      if (this.inflight.size === 0 || ++rounds > 20) await Promise.race([this.change(), deadline])
+      else await Promise.race([Promise.all([...work, ...this.inflight.values()]), deadline])
+    }
+    this.stopDeadline?.()
+    this.stopDeadline = null
+    return this.unsaved()
+  }
+
+  // Closing was called off: editing returns.
+  reopen(): void {
+    this.closing = false
+    this.host.update({ closing: false })
+  }
+
+  private unsaved(): string[] {
+    return [...this.host.snapshot().drafts].filter(([, d]) => d.unsaved !== null || d.saving).map(([c]) => c)
+  }
+
+  private change(): Promise<void> {
+    return new Promise((resolve) => this.waiting.push(resolve))
+  }
+
+  private wake(): void {
+    const waiting = this.waiting
+    this.waiting = []
+    for (const w of waiting) w()
+  }
+
 
   // A copy is there: saves asked for meanwhile go out now.
   onCopy(): void {
     const held = [...this.held]
     this.held.clear()
     for (const c of held) void this.save(c)
+    this.wake()
   }
 
   // The scope is gone: nothing typed before may reach the next one.
@@ -96,9 +158,12 @@ export class Drafts {
     this.clocks.clear()
     this.inflight.clear()
     this.held.clear()
+    this.wake()
   }
 
-  private async send(conversationId: string, d: DraftState, stream: string): Promise<void> {
+  private async send(conversationId: string, stream: string, chosen: boolean, scope: number): Promise<void> {
+    if (!this.writable(conversationId, chosen, scope)) return
+    const d = this.get(conversationId)
     const text = d.unsaved!
     const edits = d.edits
     const fence = this.host.fence()

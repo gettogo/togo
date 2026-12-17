@@ -33,7 +33,23 @@ describe("closing", () => {
     native.answer("draft", { saved: { conversationId: "c1", text: "typed just before quit", rev: "r1" } }, "w1")
     await flush()
     expect(globalThis.togoSaving).toBe(false)
+    expect(globalThis.togoUnsaved).toEqual([])
     stop()
+  })
+
+  it("keeps typing out while closing, and lets it back in when closing is called off", async () => {
+    listenToShell(store, target)
+    store.editDraft("c1", "abc")
+    target.dispatchEvent(new Event("togo:closing"))
+    store.editDraft("c1", "abcd")
+    native.answer("draft", { saved: { conversationId: "c1", text: "abc", rev: "r1" } }, "w1")
+    await flush()
+    expect(globalThis.togoSaving).toBe(false)
+    expect(globalThis.togoUnsaved).toEqual([])
+    expect(store.getSnapshot().drafts.get("c1")).toMatchObject({ unsaved: null, saved: { text: "abc" } })
+    target.dispatchEvent(new Event("togo:closing-cancelled"))
+    store.editDraft("c1", "abcd")
+    expect(store.getSnapshot().drafts.get("c1")?.unsaved).toBe("abcd")
   })
 
   it("lets the shell go at once when nothing is unsaved", async () => {

@@ -249,7 +249,7 @@ async function trial(seed: number): Promise<Stats> {
           store.discardDraft(`c${c}`)
           typed.delete(`c${c}`)
           expect(draft(store.getSnapshot(), `c${c}`)).toMatchObject({ text: shown, dirty: false })
-        } else void store.saveDraft(`c${c}`)
+        } else void store.keepDraft(`c${c}`)
       }
     }
   }
