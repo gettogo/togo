@@ -75,6 +75,9 @@ func (tx *wtx) merge(winner, loser, live, native string) error {
 	if err := tx.moveDraft(winner, loser); err != nil {
 		return err
 	}
+	if err := tx.carryTitle(winner, loser); err != nil {
+		return err
+	}
 	if _, err := tx.exec(`UPDATE conversation SET native = '', superseded_by = ?, availability = 'ended', offered = '',
 		active_run = '', rev = rev + 1 WHERE id = ?`, winner, loser); err != nil {
 		return err

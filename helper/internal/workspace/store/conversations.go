@@ -90,7 +90,7 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			return err
 		}
 	}
-	title, titleFrom = nextTitle(title, titleFrom, u.Title, u.TitleFrom)
+	title, titleFrom = nextTitle(title, titleFrom, u.Title, u.TitleFrom, u.TitleDropped)
 	n, err := tx.exec(`UPDATE conversation SET
 		title = CASE WHEN ? <> '' THEN ? ELSE title END,
 		title_source = CASE WHEN ? <> '' THEN ? ELSE title_source END,
@@ -132,11 +132,16 @@ func titleRank(from string) int {
 
 // nextTitle is the title and its source an update leaves on a stored
 // conversation, "" to keep the stored one. A title of a lower kind never
-// replaces one of a higher; a name and an agent's title follow their
-// source; a prompt's subject, once there, is kept.
-func nextTitle(title, from, next, nextFrom string) (string, string) {
+// replaces one of a higher, unless the agent took back its own title
+// (dropped); a name and an agent's title follow their source; a prompt's
+// subject, once there, is kept.
+func nextTitle(title, from, next, nextFrom string, dropped bool) (string, string) {
 	switch r, n := titleRank(from), titleRank(nextFrom); {
-	case next == "", n < r:
+	case next == "":
+		return "", ""
+	case dropped && from == TitleAgent && n < r:
+		return next, nextFrom
+	case n < r:
 		return "", ""
 	case n == r && nextFrom == TitlePrompt && title != "":
 		return "", ""
@@ -294,4 +299,22 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 		}
 	}
 	return id, ended != 0, nil
+}
+
+// carryTitle gives the winner of a merge the loser's title where the order
+// of titles prefers it: the loser is the conversation the reading named,
+// whose title is the newer word on it.
+func (tx *wtx) carryTitle(winner, loser string) error {
+	var title, from, next, nextFrom string
+	if err := tx.row(`SELECT title, title_source FROM conversation WHERE id = ?`, winner).Scan(&title, &from); err != nil {
+		return err
+	}
+	if err := tx.row(`SELECT title, title_source FROM conversation WHERE id = ?`, loser).Scan(&next, &nextFrom); err != nil {
+		return err
+	}
+	if title, from = nextTitle(title, from, next, nextFrom, false); title == "" {
+		return nil
+	}
+	_, err := tx.exec(`UPDATE conversation SET title = ?, title_source = ? WHERE id = ?`, title, from, winner)
+	return err
 }

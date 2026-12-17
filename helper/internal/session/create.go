@@ -129,20 +129,20 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 	if err != nil {
 		return Session{}, fmt.Errorf("create session: %w", err)
 	}
-	return s.started(ctx, id, bib, name, a.ID, dir, created, launch.Argv())
+	return s.started(ctx, id, bib, name, a.ID, dir, created, launch.Argv(), namedValue(given))
 }
 
 // started returns a session just started in tmux as List would. When the
 // pane's process already exited and tmux destroyed the session, the caller
-// still gets the session it started, as exited.
-func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string, created time.Time, argv []string) (Session, error) {
+// still gets the session it started, as exited; named is its optionNamed.
+func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string, created time.Time, argv []string, named string) (Session, error) {
 	sess, err := s.find(ctx, id)
 	if errors.Is(err, ErrNotFound) {
 		cwd, evalErr := filepath.EvalSymlinks(dir)
 		if evalErr != nil {
 			cwd = dir
 		}
-		return Session{
+		return withNamed(Session{
 			ID:        id,
 			Bib:       &bib,
 			Name:      name,
@@ -152,7 +152,7 @@ func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string,
 			Status:    statusExited,
 			Managed:   true,
 			Command:   argv,
-		}, nil
+		}, named), nil
 	}
 	return sess, err
 }

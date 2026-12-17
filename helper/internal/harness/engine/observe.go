@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"strings"
+
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -31,6 +33,9 @@ type Published struct {
 	// adapter reads one into the mappers' state: OMP's title records
 	// ("title"), Pi's session name ("session_title"). Empty when it has none.
 	Title string
+	// TitleGone: the agent took back the title it gave the conversation, so
+	// Title is empty because there is none now, not because none is known.
+	TitleGone bool
 	// Generation counts the times the chat started over in this engine,
 	// which it does for a new conversation in the same terminal.
 	Generation uint64
@@ -96,9 +101,10 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	history, why := s.historyLocked()
 	s.histSaid = history + "\x00" + why
 	title := ConversationTitle(st)
+	gone := s.titleGoneLocked(conv, title)
 	s.titleSaid = conv + "\x00" + title
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Title: title, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
+		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
 		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
 }
 
@@ -281,11 +287,14 @@ func (s *sess) titleChangedLocked() {
 	st, _ := s.mapperStateLocked()
 	title := ConversationTitle(st)
 	conv, named := s.conversationLocked(st)
-	if !s.titleNewsLocked(conv, title) {
+	gone := s.titleGoneLocked(conv, title)
+	if gone {
+		s.titleSaid = conv + "\x00"
+	} else if !s.titleNewsLocked(conv, title) {
 		return
 	}
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Title: title, Generation: s.convGen, Restoring: s.restoring})
+		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Restoring: s.restoring})
 }
 
 // titleNewsLocked reports whether the observer was not told title for conv
@@ -298,4 +307,12 @@ func (s *sess) titleNewsLocked(conv, title string) bool {
 	}
 	s.titleSaid = conv + "\x00" + title
 	return true
+}
+
+// titleGoneLocked reports whether the agent took back the title the
+// observer was last told for conv: it has none now (Codex can remove a
+// thread's name).
+func (s *sess) titleGoneLocked(conv, title string) bool {
+	told, ok := strings.CutPrefix(s.titleSaid, conv+"\x00")
+	return conv != "" && title == "" && ok && told != ""
 }

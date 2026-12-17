@@ -201,7 +201,7 @@ func (t *Terminal) Published(p engine.Published) {
 	case !p.Mapped:
 		p.Items = nil
 	}
-	if len(p.Items) == 0 && p.Status == nil && p.History == "" && (p.Title == "" || p.Conversation == "") {
+	if len(p.Items) == 0 && p.Status == nil && p.History == "" && ((p.Title == "" && !p.TitleGone) || p.Conversation == "") {
 		return
 	}
 	// The engine may change what the items point to once its lock is

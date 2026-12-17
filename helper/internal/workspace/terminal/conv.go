@@ -93,7 +93,9 @@ type conv struct {
 	// subject what its first prompt is about, as this process read them:
 	// a new conversation is a new conv, and the store keeps what a
 	// restart forgets (store.TitleGiven and the rest).
-	given               bool
+	// titleGone: the agent took its title back, and the store gives the
+	// next kind its place.
+	given, titleGone    bool
 	agentTitle, subject string
 }
 
@@ -155,7 +157,9 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 		c.version = p.Version
 	}
 	if t := cleanTitle(p.Title); t != "" && t != c.agentTitle {
-		c.agentTitle, c.dirty = t, true
+		c.agentTitle, c.titleGone, c.dirty = t, false, true
+	} else if p.TitleGone && !c.titleGone {
+		c.agentTitle, c.titleGone, c.dirty = "", true, true
 	}
 	for _, it := range p.Items {
 		c.takeSubject(it)

@@ -300,10 +300,12 @@ func (s *Service) Rename(ctx context.Context, id, name string) (Session, error) 
 	if err := s.checkTmux(ctx); err != nil {
 		return Session{}, err
 	}
-	if err := s.Tmux.SetOption(ctx, id, optionName, name); err != nil {
+	// The mark goes first: stopped between the two, the session keeps its
+	// old name marked as given, never a new name taken for the default.
+	if err := s.Tmux.SetOption(ctx, id, optionNamed, "1"); err != nil {
 		return Session{}, notFoundOr(err, id)
 	}
-	if err := s.Tmux.SetOption(ctx, id, optionNamed, "1"); err != nil {
+	if err := s.Tmux.SetOption(ctx, id, optionName, name); err != nil {
 		return Session{}, notFoundOr(err, id)
 	}
 	sess, err := s.find(ctx, id)

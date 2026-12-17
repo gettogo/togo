@@ -41,3 +41,26 @@ func TestTitleNews(t *testing.T) {
 		}
 	}
 }
+
+// A title is gone when the conversation it was told for has none now; a
+// conversation never told one, or another conversation, has lost nothing.
+func TestTitleGone(t *testing.T) {
+	s := &sess{titleSaid: "c1\x00Fix the parser"}
+	for _, c := range []struct {
+		conv, title string
+		want        bool
+	}{
+		{"c1", "", true},
+		{"c1", "Fix the parser", false},
+		{"c2", "", false},
+		{"", "", false},
+	} {
+		if got := s.titleGoneLocked(c.conv, c.title); got != c.want {
+			t.Fatalf("(%q, %q): %v, want %v", c.conv, c.title, got, c.want)
+		}
+	}
+	s.titleSaid = "c1\x00"
+	if s.titleGoneLocked("c1", "") {
+		t.Fatal("a conversation told no title lost one")
+	}
+}

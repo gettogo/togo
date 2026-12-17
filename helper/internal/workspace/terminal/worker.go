@@ -384,6 +384,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 	u := store.ConversationUpdate{ProjectID: projectID(host, c.cwd), Agent: c.agent, Route: "terminal",
 		Generation: c.gen, Availability: c.availability, SessionID: c.session, Status: c.status, Actions: t.offers(ctx, c)}
 	u.Title, u.TitleFrom = c.titled()
+	u.TitleDropped = c.titleGone
 	// Only the helper's session directory can name a project.
 	if filepath.IsAbs(c.cwd) {
 		u.ProjectName = filepath.Base(c.cwd)

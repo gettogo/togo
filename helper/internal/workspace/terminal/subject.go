@@ -39,7 +39,8 @@ func subjectOf(text string) string {
 	if slashCommand(strings.TrimSpace(text)) {
 		return ""
 	}
-	// Secrets that span lines (a PEM block) are found in the whole text.
+	// Secrets that span lines (a PEM block) are found in the whole text, and
+	// each line is read again once its markdown is gone.
 	text = redact.String(text)
 	fenced := false
 	for _, line := range strings.Split(text, "\n") {
@@ -51,7 +52,12 @@ func subjectOf(text string) string {
 		if fenced || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "    ") {
 			continue // code
 		}
-		if s := strings.Join(words(trimmed), " "); strings.IndexFunc(s, unicode.IsLetter) >= 0 {
+		plain := stripMarks(trimmed)
+		if secretLine(plain) {
+			continue // a missing title is cheap, a password in a list is not
+		}
+		plain = strings.TrimSpace(redact.String(" " + plain))
+		if s := strings.Join(words(plain), " "); strings.IndexFunc(s, unicode.IsLetter) >= 0 {
 			return cut(s, subjectRunes)
 		}
 	}
@@ -63,7 +69,7 @@ func subjectOf(text string) string {
 func cleanTitle(title string) string {
 	var out []string
 	for _, w := range strings.Fields(redact.String(cleanRunes(title))) {
-		if !strings.Contains(w, redact.Marker) {
+		if !strings.Contains(w, redact.Marker) && !longRun(w) {
 			out = append(out, w)
 		}
 	}
@@ -104,7 +110,7 @@ func unwrap(text string) string {
 		if !tagName(name) || i < 0 {
 			break
 		}
-		text, all = strings.TrimSpace(text[i+len(closing):]), ""
+		text, all = afterWrapper(text[i+len(closing):]), ""
 	}
 	if all != "" {
 		return all
@@ -135,9 +141,9 @@ func slashCommand(text string) bool {
 	return unicode.IsLetter(rune(first[1]))
 }
 
-// words is a line's words without markdown marks, secrets or long strings
-// of letters and digits, with a pasted path shortened to its file name.
-func words(line string) []string {
+// stripMarks is a line without its markdown marks: block marks, links,
+// emphasis, code ticks and the placeholders of pasted pictures and text.
+func stripMarks(line string) string {
 	for {
 		m := blockMark.FindStringIndex(line)
 		if m == nil {
@@ -146,7 +152,12 @@ func words(line string) []string {
 		line = line[m[1]:]
 	}
 	line = pasted.ReplaceAllString(mdLink.ReplaceAllString(line, "$1"), " ")
-	line = strings.NewReplacer("**", "", "~~", "", "`", "").Replace(line)
+	return strings.NewReplacer("**", "", "~~", "", "`", "").Replace(line)
+}
+
+// words is a line's words without secrets or long strings of letters and
+// digits, with a pasted path shortened to its file name.
+func words(line string) []string {
 	line = quotedPath.ReplaceAllStringFunc(line, func(q string) string { return filepath.Base(strings.Trim(q, `'"`)) })
 	// A path with an escaped space stays one word until it is shortened.
 	line = strings.ReplaceAll(line, `\ `, "\x00")
@@ -182,14 +193,12 @@ func longRun(w string) bool {
 	return false
 }
 
-// shortPath gives a pasted file path as its file name, quotes and trailing
-// punctuation kept apart; any other word is returned as it is.
+// shortPath gives a pasted file path or file URL as its file name, without
+// quotes and with brackets and punctuation around it kept; any other word
+// is returned as it is.
 func shortPath(w string) string {
-	core := strings.Trim(w, `'"`)
-	tail := ""
-	if i := strings.LastIndexFunc(core, func(r rune) bool { return !strings.ContainsRune(",.;:!?)", r) }); i >= 0 && i < len(core)-1 {
-		core, tail = core[:i+1], core[i+1:]
-	}
+	lead, core, tail := pathParts(w)
+	lead, tail = strings.Trim(lead, `'"`), strings.Trim(tail, `'"`)
 	isPath := strings.HasPrefix(core, "/") || strings.HasPrefix(core, "~/") || strings.HasPrefix(core, "./") || strings.HasPrefix(core, "../")
 	if !isPath || strings.Count(core, "/") < 2 {
 		return w
@@ -198,7 +207,7 @@ func shortPath(w string) string {
 	if base == "." || base == "/" || base == ".." {
 		return ""
 	}
-	return base + tail
+	return lead + base + tail
 }
 
 // cut shortens s to about max runes at a word, with an ellipsis. A word

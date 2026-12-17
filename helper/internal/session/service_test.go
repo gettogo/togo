@@ -464,8 +464,8 @@ func TestCreateWhenPaneExitsAtOnce(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	if !managedID.MatchString(got.ID) || got.Bib == nil || *got.Bib != "01" || got.Name != "gone" ||
-		got.Agent != "shell" || got.Cwd != realpath(t, dir) || !got.CreatedAt.Equal(fixedNow) || !got.Managed {
-		t.Fatalf("Create = %+v, want the session Create made", got)
+		got.Agent != "shell" || got.Cwd != realpath(t, dir) || !got.CreatedAt.Equal(fixedNow) || !got.Managed || !got.Named {
+		t.Fatalf("Create = %+v, want the session Create made, named", got)
 	}
 	if got.Status != "exited" {
 		t.Fatalf("Status = %q, want exited", got.Status)

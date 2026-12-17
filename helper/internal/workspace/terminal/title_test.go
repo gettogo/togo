@@ -3,9 +3,13 @@ package terminal
 import (
 	"cmp"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/harness/enginetest"
+	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
@@ -207,5 +211,71 @@ func TestTitleAfterRestart(t *testing.T) {
 	r.term.Published(batch("c2", 1, "", prompt("v9", "one more")))
 	if got := titleOf(t, r, "c2"); got != "Release notes" {
 		t.Fatalf("the agent's title after a restart: %q", got)
+	}
+}
+
+// A name Pi recorded as the last thing in its file is read again when the
+// engine starts on it, with nothing after it to carry it, and after a
+// restart of the helper too.
+func TestLastTitleReadAgain(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, dir, Options{Page: 3})
+	turns := []sessiongen.Turn{{Prompt: "fix the parser", Say: 20}, {Say: 20}}
+	e := support.NewEnv(t, 10*time.Minute)
+	pi := &sessiongen.Pi{Extra: map[int]sessiongen.PiTurn{2: {Title: "Parser fix"}}}
+	if _, err := sessiongen.Write(e.Home, pi, sessiongen.Script{Seed: 31, Start: e.Start, Cwd: e.Cwd, Turns: turns}); err != nil {
+		t.Fatal(err)
+	}
+	er := e.RigMod(t, "pi", func(o *enginetest.Options) {
+		o.PanePIDs = support.ProcsOf(t)
+		o.Observer = r.term
+	})
+	support.SettleUntil(er, len(turns))
+	titled := func(r *rig) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			r.flush()
+			st := read(t, r.st)
+			for _, c := range st.convs {
+				if c.Title == "Parser fix" {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no conversation titled with Pi's name: %d conversations", len(st.convs))
+			}
+		}
+	}
+	titled(r)
+	er.Stop()
+	r.close()
+
+	r = newRig(t, dir, Options{Page: 3})
+	defer r.close()
+	er.Opt.Observer = r.term
+	er.Start()
+	support.SettleUntil(er, len(turns))
+	titled(r)
+}
+
+// An agent that takes its title back (Codex can remove a thread's name)
+// leaves the subject in its place; a later title of its own comes back.
+func TestAgentTakesTitleBack(t *testing.T) {
+	r := newRig(t, t.TempDir(), Options{})
+	defer r.close()
+	r.session("s1", "codex", "/p", 10)
+	r.term.Published(batch("c1", 0, "Parser fix", prompt("u1", "fix the parser")))
+	if got := titleOf(t, r, "c1"); got != "Parser fix" {
+		t.Fatalf("the agent's title: %q", got)
+	}
+	gone := batch("c1", 0, "")
+	gone.TitleGone, gone.Mapped = true, false
+	r.term.Published(gone)
+	if got := titleOf(t, r, "c1"); got != "fix the parser" {
+		t.Fatalf("after the agent took its title back: %q", got)
+	}
+	r.term.Published(batch("c1", 0, "Parser and lexer"))
+	if got := titleOf(t, r, "c1"); got != "Parser and lexer" {
+		t.Fatalf("the agent's next title: %q", got)
 	}
 }

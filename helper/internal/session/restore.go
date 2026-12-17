@@ -146,7 +146,11 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 	if err != nil {
 		return Session{}, err
 	}
-	return s.started(ctx, id, bib, e.Name, e.Agent, dir, created, e.Command)
+	named := ""
+	if e.Named != nil {
+		named = namedValue(*e.Named)
+	}
+	return s.started(ctx, id, bib, e.Name, e.Agent, dir, created, e.Command, named)
 }
 
 // Dismiss drops a restorable session from the record without running it.
