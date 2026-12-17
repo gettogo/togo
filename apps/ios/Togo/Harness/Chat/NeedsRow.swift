@@ -1,5 +1,6 @@
 import SwiftUI
 import TogoKit
+import TogoPush
 
 /// What the chat needs from the window around it to answer approvals.
 struct ChatActions {
@@ -138,7 +139,10 @@ struct ApprovalRow: View {
                         .font(.body)
                         .foregroundStyle(Color.togoSnow)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let detail = card.detail, !detail.isEmpty {
+                    if let inspection = card.inspection {
+                        // The exact target, scrolling past a bound, with what is missing named.
+                        ExactRequestWell(inspection: inspection, cap: 200, approvalWithheld: card.approvalWithheld)
+                    } else if let detail = card.detail, !detail.isEmpty {
                         CodeWell(text: detail)
                     }
                     answers(card)
@@ -157,6 +161,9 @@ struct ApprovalRow: View {
                 // Not answerable from here: the prompt waits in the terminal, and the card
                 // says so with the way there. Never an Approve or Deny that cannot work.
                 VStack(alignment: .leading, spacing: 8) {
+                    if let inspection = shownCard?.inspection {
+                        ExactRequestWell(inspection: inspection, cap: 200)
+                    }
                     Text(openNative == nil ? ChatCopy.waitingInTerminal : SurfaceCopy.openForm)
                         .font(.subheadline)
                         .foregroundStyle(Color.togoMute)

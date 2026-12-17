@@ -36,16 +36,21 @@ enum PromptFeed {
     static func request(_ card: RequestCard, row: SessionRow?, machineName: String, failure: String? = nil) -> PromptRequest {
         let name = row.map { $0.name.isEmpty ? $0.agentName : $0.name } ?? card.agentName
         let choices = RequestChoices(card.options)
+        // Approving waits in the terminal: the agent's deny is the one answer here.
+        let deny = card.approvalWithheld && card.answerable ? choices.deny ?? card.options.first : nil
         return PromptRequest(
             id: card.id, sessionID: card.sessionID ?? "", bib: card.bib ?? row?.bib ?? "",
             sessionName: name, agentName: card.agentName, machineName: machineName,
-            question: card.title, command: card.detail.flatMap { $0.isEmpty ? nil : $0 },
+            // An inspected target replaces the older summary in `detail`.
+            question: card.title, command: card.inspection == nil ? card.detail.flatMap { $0.isEmpty ? nil : $0 } : nil,
+            exact: card.inspection, approvalWithheld: card.approvalWithheld,
+            denyOption: deny.map { PromptOption(id: $0.n, label: $0.label) },
             allowsReply: card.answerable && card.allowText,
             // A question with no options that takes words is answered in words alone.
             // A sign-in step with nothing to choose is answered on its page or in its field.
             asksYesOrNo: card.answerable && choices.yesOrNo,
             approveTitle: choices.approveTitle, denyTitle: choices.denyTitle,
-            more: card.answerable ? choices.more.map { PromptOption(id: $0.n, label: $0.label) } : [],
+            more: card.answerable && deny == nil ? choices.more.map { PromptOption(id: $0.n, label: $0.label) } : [],
             state: state(of: card, failure: failure),
             signIn: card.signIn, hostID: card.hostID,
             requiresTerminal: !card.answerable || (card.options.isEmpty && !card.allowText && card.signIn == nil)

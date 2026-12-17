@@ -1,10 +1,13 @@
 import SwiftUI
+import TogoPush
 
 /// The whole request when it runs past what the bar shows: the question, then the command.
 struct PromptCommandSheet: View {
     @Environment(\.dismiss) private var dismiss
     var question = ""
     let command: String
+    /// The inspected target, drawn exactly, in place of `command`.
+    var exact: RequestInspection?
 
     var body: some View {
         NavigationStack {
@@ -16,7 +19,10 @@ struct PromptCommandSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding([.horizontal, .top], Layout.margin)
                 }
-                if !command.isEmpty {
+                if let exact {
+                    ExactRequestWell(inspection: exact)
+                        .padding(Layout.margin)
+                } else if !command.isEmpty {
                     commandWell
                 }
             }

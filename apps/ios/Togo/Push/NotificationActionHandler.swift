@@ -199,16 +199,18 @@ struct DeliveredRequest: Hashable, Sendable {
     }
 
     /// `approve`, `deny`, or an option the pending request lists with a role other than
-    /// `approve_always`.
+    /// `approve_always`. Anything but a deny needs a request whose text the notification
+    /// showed whole, as its category did when it was posted.
     private func wireDecision(_ decision: String, request: PendingRequest?) -> Decision? {
+        let whole = request.map { RequestText.mayApprove(title: $0.title, subject: $0.subject, on: .notification) } ?? true
         switch decision {
-        case "approve": return .approve
+        case "approve": return whole ? .approve : nil
         case "deny": return .deny
         default:
             guard decision.hasPrefix("option:"), let n = Int(decision.dropFirst("option:".count)), n > 0,
                   "option:\(n)" == decision,
                   let option = request?.options.first(where: { $0.n == n }),
-                  option.role != "approve_always"
+                  option.role != "approve_always", whole || option.role == "deny"
             else { return nil }
             return .option(n)
         }
