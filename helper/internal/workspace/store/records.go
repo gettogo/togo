@@ -85,7 +85,12 @@ const reasonExpired = "expired"
 
 // requestGone says why a request can no longer take an answer although
 // nobody closed it: its deadline has passed, or it is a live request and
-// the run that asked is no longer the active one.
+// the agent has left it: the run that asked ended, or a later run asks
+// under the same id, which an answer to it would reach instead. That
+// another run is the active one says nothing by itself: a request asked
+// in a turn the terminal had not read yet waits on a run of its own while
+// the turn it belongs to becomes the active one, and the agent still
+// waits on it.
 func (tx *wtx) requestGone(r requestRow) (string, error) {
 	if r.Expires != "" {
 		deadline, err := time.Parse(time.RFC3339Nano, r.Expires)
@@ -94,11 +99,16 @@ func (tx *wtx) requestGone(r requestRow) (string, error) {
 		}
 	}
 	if r.Mode == "live" {
-		var active string
-		if err := tx.row(`SELECT active_run FROM conversation WHERE id = ?`, r.Conversation).Scan(&active); err != nil {
+		var ended int64
+		var again bool
+		err := tx.row(`SELECT u.ended_at, EXISTS(SELECT 1 FROM request o JOIN run v ON v.id = o.run
+			WHERE o.conversation = ? AND o.generation = ? AND o.native = ? AND o.id <> ?
+			AND o.state IN `+pendingRequest+` AND v.started_at >= u.started_at)
+			FROM run u WHERE u.id = ?`, r.Conversation, r.Generation, r.Native, r.ID, r.Run).Scan(&ended, &again)
+		if err != nil {
 			return "", err
 		}
-		if active != r.Run {
+		if ended != 0 || again {
 			return reasonRequestClosed, nil
 		}
 	}

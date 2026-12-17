@@ -50,12 +50,17 @@ func TestServeWithoutADaemonOffersNothingNew(t *testing.T) {
 // switched on or off, and waits until it answers.
 func runWorkspaceDaemon(t *testing.T, home string, on bool) {
 	t.Helper()
+	runWorkspaceDaemonFrom(t, togoBin, home, on)
+}
+
+func runWorkspaceDaemonFrom(t *testing.T, bin, home string, on bool) {
+	t.Helper()
 	value := ""
 	if on {
 		value = "1"
 	}
 	t.Setenv(wsrpc.EnvSwitch, value)
-	if _, err := daemon.Start(togoBin, home); err != nil {
+	if _, err := daemon.Start(bin, home); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { daemontest.Stop(t, home) })

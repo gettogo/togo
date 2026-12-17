@@ -296,10 +296,15 @@ func (r *Runner) watchOnce(ctx context.Context, name string, b spec.RPC, env har
 			if entry.deskHint != "" {
 				if move := tr.claimDesk(entry.deskHint, source.LoadFollowed(env, FollowedThread)); move != nil {
 					go func() {
-						res, err := callResume(ctx, c, move.to, tr)
-						if err == nil && topThread(res) == move.to {
-							enqueue(feedMessage{Message: joinRecord(res, true), deskMove: move})
-						} else {
+						// The thread's record goes in its place in the stream.
+						_, err := callResume(ctx, c, move.to, tr, func(res json.RawMessage) {
+							if topThread(res) == move.to {
+								enqueue(feedMessage{Message: joinRecord(res, true), deskMove: move})
+							} else {
+								enqueue(feedMessage{deskMove: move})
+							}
+						})
+						if err != nil {
 							enqueue(feedMessage{deskMove: move})
 						}
 					}()
