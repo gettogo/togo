@@ -193,13 +193,9 @@ func (t *Terminal) followMerge(ctx context.Context, c *conv, id string) {
 				c.runs[n] = e
 			}
 		}
-		// What either fenced stays fenced: the older one's past is not
-		// the new process's for being merged into the chat it names.
-		c.fence = c.fence.join(into.fence)
 		c.dirty = true
-	} else if s := t.sessions[c.session]; s != nil {
-		t.fenceMerged(ctx, s, c, id)
 	}
+	t.fenceMerged(ctx, c, id)
 	c.id = id
 	t.convs[id] = c
 	delete(t.convs, old)
@@ -457,9 +453,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	}
 	c.agent = t.agentOf(s)
 	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
-	if c.revived {
-		// Its process went with the removed session: which one serves it
-		// now is settled once its past is read again (settleRevived).
+	if c.revived { // its process went with the removed session (settleRevived)
 		c.inc = Incarnation{}
 	}
 	c.gen = generation(s.id, c.inc)

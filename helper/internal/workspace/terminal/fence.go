@@ -255,13 +255,20 @@ func (t *Terminal) takeUp(ctx context.Context, s *sessionState, c *conv) {
 	c.fence = c.fence.join(f)
 }
 
-// fenceMerged follows the store's merge of c into the recorded
-// conversation into, which the worker does not hold (after a helper
-// restart): what into holds of earlier starts of s is fenced. A store
-// that cannot say leaves it unfenced and says so in the log. Worker only.
-func (t *Terminal) fenceMerged(ctx context.Context, s *sessionState, c *conv, into string) {
+// fenceMerged follows the store's merge of c into the conversation into.
+// What either fenced stays fenced: the older one's past is not the new
+// process's for being merged into the chat it names. One the worker does
+// not hold (after a helper restart) has what it holds of earlier starts
+// of c's session fenced; a store that cannot say leaves it unfenced and
+// says so in the log. Call it before c takes into's id. Worker only.
+func (t *Terminal) fenceMerged(ctx context.Context, c *conv, into string) {
+	if held := t.convs[into]; held != nil {
+		c.fence = c.fence.join(held.fence)
+		return
+	}
 	rd, ok := t.store().(fenceStore)
-	if !ok {
+	s := t.sessions[c.session]
+	if !ok || s == nil {
 		return
 	}
 	f := newFence()
