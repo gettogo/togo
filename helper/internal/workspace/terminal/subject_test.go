@@ -156,3 +156,24 @@ func TestSecretValueInFront(t *testing.T) {
 		}
 	}
 }
+
+// Lines are judged with their neighbours: a value on the line after one
+// that gives it, a label and a value clean alone but not together, digits
+// alone, and markdown inside a name. A line keeps its subject when only
+// the next one is a secret's line of its own.
+func TestSecretOverLines(t *testing.T) {
+	for _, f := range []struct {
+		name  string
+		clean func(string) string
+	}{{"prompt", subjectOf}, {"agent", cleanTitle}} {
+		for _, text := range []string{"database password is:\nFictionalMarker", "FictionalMarker\nis the password",
+			"token for the app:\nFictionalMarker", "password for the wifi, 00000000", "my **pass**word = FictionalMarker"} {
+			if got := f.clean(text); strings.Contains(got, "FictionalMarker") || strings.Contains(got, "0000") {
+				t.Errorf("%s: %q kept as %q", f.name, text, got)
+			}
+		}
+	}
+	if got := subjectOf("Fix the login\nThe password is wrong"); got != "Fix the login" {
+		t.Errorf("a line before a secret's own line: %q", got)
+	}
+}

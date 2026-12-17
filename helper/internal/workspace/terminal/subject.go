@@ -3,6 +3,7 @@ package terminal
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -43,6 +44,7 @@ func subjectOf(text string) string {
 	// each line is read again once its markdown is gone.
 	text = redact.String(text)
 	fenced := false
+	var plains []string
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
@@ -52,9 +54,15 @@ func subjectOf(text string) string {
 		if fenced || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "    ") {
 			continue // code
 		}
-		plain := stripMarks(trimmed)
-		if secretLine(plain) {
-			continue // a missing title is cheap, a password in a list is not
+		if plain := stripMarks(trimmed); hasWords(plain) {
+			plains = append(plains, plain)
+		}
+	}
+	// A missing title is cheap, a password in a list is not.
+	private := privateLines(plains)
+	for i, plain := range plains {
+		if private[i] {
+			continue
 		}
 		plain = strings.TrimSpace(redact.String(" " + plain))
 		if s := strings.Join(words(plain), " "); strings.IndexFunc(s, unicode.IsLetter) >= 0 {
@@ -66,9 +74,16 @@ func subjectOf(text string) string {
 
 // cleanTitle is an agent's own title as a list shows it: one line, no
 // control characters or secrets, at most harness.MaxTitle runes. One that
-// may hold a secret (secretLine) is none, and the next kind takes over.
+// may hold a secret is none, and the next kind takes over. It is judged as
+// a prompt is: without its marks, line by line (privateLines).
 func cleanTitle(title string) string {
-	if secretLine(cleanRunes(title)) {
+	var plains []string
+	for _, line := range strings.Split(cleanRunes(title), "\n") {
+		if plain := stripMarks(strings.TrimSpace(line)); hasWords(plain) {
+			plains = append(plains, plain)
+		}
+	}
+	if slices.Contains(privateLines(plains), true) {
 		return "" // a title with a secret in it counts as none
 	}
 	var out []string

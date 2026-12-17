@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -143,8 +144,8 @@ func signOnly(tok string) bool {
 var codeWord = regexp.MustCompile(`^[\pL\pN_]+(?:[.\-'’][\pL\pN_]+)*$`)
 
 // valueLike reports a token shaped like a value: letters and digits mixed,
-// what the redaction took out, or signs no path, file name or identifier of
-// code has.
+// four digits or more in a row, what the redaction took out, or signs no
+// path, file name or identifier of code has.
 func valueLike(tok string) bool {
 	w := strings.Trim(tok, edgeMarks+quoteMarks)
 	if w == "" {
@@ -156,7 +157,7 @@ func valueLike(tok string) bool {
 	letter := strings.IndexFunc(w, unicode.IsLetter) >= 0
 	digit := strings.IndexFunc(w, unicode.IsDigit) >= 0
 	switch {
-	case letter && digit:
+	case letter && digit, !letter && digitRun(w) >= 4:
 		return true
 	case strings.Contains(w, "/"), codeWord.MatchString(w):
 		return false
@@ -305,4 +306,61 @@ func pathParts(w string) (lead, core, tail string) {
 		core, tail = core[:i+1], core[i+1:]
 	}
 	return lead, strings.TrimPrefix(core, "file://"), tail
+}
+
+// privateLines marks the lines, with words and without their marks, that
+// may hold a secret, each judged with its neighbours: a line that alone
+// names a secret given a value; the line after one that ends giving a
+// value ("database password is:"); and two lines that are clean alone but
+// not joined ("hunter2", then "is the password"). A line is not marked
+// only because its neighbour is a secret's line of its own.
+func privateLines(plains []string) []bool {
+	alone := make([]bool, len(plains))
+	for i, p := range plains {
+		alone[i] = secretLine(p)
+	}
+	out := slices.Clone(alone)
+	for i := 1; i < len(plains); i++ {
+		switch {
+		case alone[i-1] && givesNext(plains[i-1]):
+			out[i] = true
+		case !alone[i-1] && !alone[i] && secretLine(plains[i-1]+" "+plains[i]):
+			out[i-1], out[i] = true, true
+		}
+	}
+	return out
+}
+
+// givesNext reports a line that ends giving a value, which the next line
+// holds: in a sign, a copula or a linking word.
+func givesNext(line string) bool {
+	line = strings.TrimSpace(line)
+	if strings.HasSuffix(line, ":") || strings.HasSuffix(line, "=") {
+		return true
+	}
+	toks := strings.Fields(line)
+	if len(toks) == 0 {
+		return false
+	}
+	last := strings.ToLower(strings.Trim(toks[len(toks)-1], edgeMarks))
+	return copulas[last] || linkWords[last]
+}
+
+// hasWords reports a line with a letter or a digit in it.
+func hasWords(line string) bool {
+	return strings.IndexFunc(line, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
+}
+
+// digitRun is the longest run of digits in w.
+func digitRun(w string) int {
+	n, best := 0, 0
+	for _, r := range w {
+		if unicode.IsDigit(r) {
+			n++
+			best = max(best, n)
+		} else {
+			n = 0
+		}
+	}
+	return best
 }
