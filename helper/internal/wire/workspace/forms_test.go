@@ -202,7 +202,10 @@ func TestDamagedFormDefinition(t *testing.T) {
 }
 
 func TestFormRecordRecovery(t *testing.T) {
-	const good = `{"kind":"request","id":"q","rev":"1","conversationId":"c","generation":"g","runId":"r","state":"open","responseMode":"live","question":"Choose","action":{"kind":"question","target":"project"},"form":{"questions":[{"id":"a","prompt":"Pick","options":[{"id":"x","label":"X"}],"multi":false,"allowText":true}]}}`
+	const good = `{"kind":"request","id":"q","rev":"1","conversationId":"c","generation":"g","runId":"r","state":"open","responseMode":"live","question":"Choose","action":{"kind":"question","target":"project"},"form":{"questions":[
+		{"id":"a","prompt":"Pick","options":[{"id":"x","label":"X"}],"multi":false,"allowText":true},
+		{"id":"b","prompt":"Explain","options":[],"multi":false,"allowText":true,"when":{"question":"a","equals":["x"]}}
+	]}}`
 	for _, edit := range [][2]string{
 		{`"form":`, `"choices":null,"form":`},
 		{`"form":`, `"choices":[{"id":"x","label":"X"}],"form":`},
@@ -215,6 +218,13 @@ func TestFormRecordRecovery(t *testing.T) {
 		{`"allowText":true`, `"allowText":null`},
 		{`"prompt":"Pick",`, ``},
 		{`,"label":"X"`, ``},
+		{`"label":"X"`, `"label":null`},
+		{`"label":"X"`, `"label":"X","detail":null`},
+		{`"question":"a",`, ``},
+		{`,"equals":["x"]`, ``},
+		{`"equals":["x"]`, `"equals":[null]`},
+		{`"equals":["x"]`, `"equals":["x",null]`},
+		{`"allowText":true`, `"allowText":true,"default":[null]`},
 		{`"multi":false`, `"multi":false,"secret":true`},
 	} {
 		bad := strings.Replace(good, edit[0], edit[1], 1)

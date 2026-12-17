@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -203,12 +204,21 @@ func questionShape(fields map[string]json.RawMessage, secret bool) bool {
 			return false
 		}
 	}
-	var options []json.RawMessage
+	// Decoding null into a string silently leaves it empty. In a
+	// condition that could hide a required field.
+	if raw := fields["when"]; raw != nil {
+		var when struct{ Equals []*string }
+		if json.Unmarshal(raw, &when) != nil || slices.Contains(when.Equals, nil) {
+			return false
+		}
+	}
+	var options []map[string]*string
 	if json.Unmarshal(fields["options"], &options) != nil {
 		return false
 	}
 	for _, option := range options {
-		if !hasFields(option, "id", "label") {
+		detail, present := option["detail"]
+		if option["id"] == nil || option["label"] == nil || present && detail == nil {
 			return false
 		}
 	}
