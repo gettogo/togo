@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Command } from "./Command";
 import { Icon } from "./Icon";
 import type { Selection, Work } from "./props";
-import { summarize } from "./steps";
+import { isFailed, isLive, notFinished, summarize } from "./steps";
 
 // Tool steps on the line: one quiet line, as the page shows work. Several
 // steps in a row share that line and open into a short list.
@@ -18,7 +18,7 @@ export function StepsStop({ works, selection, facing, onSelect }: { works: reado
   return (
     <>
       <button className={`note${sum.live ? " live" : ""}${picked && !open ? " picked" : ""}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {!sum.live && !sum.failed && <Icon name="check" />}
+        {sum.done && <Icon name="check" />}
         <span>{sum.text}</span>
         <Counts add={sum.add} del={sum.del} />
         {sum.failed > 0 && <span className="bad"> · {sum.failed} failed</span>}
@@ -41,13 +41,14 @@ export function Counts({ add, del }: { add: number; del: number }) {
 }
 
 export function StepLabel({ w }: { w: Work }) {
-  const failed = w.state === "failed" || w.state === "denied";
+  const failed = isFailed(w);
   return (
     <>
       {w.state === "ok" && <Icon name="check" />}
       <span>{w.title}</span>
       <Counts add={w.files.reduce((n, f) => n + f.add, 0)} del={w.files.reduce((n, f) => n + f.del, 0)} />
-      {(w.state === "running" || w.state === "waiting") && <span className="quiet"> · {w.state === "waiting" ? "waiting" : "running"}</span>}
+      {isLive(w) && <span className="quiet"> · {w.state === "waiting" ? "waiting" : "running"}</span>}
+      {notFinished(w) && <span className="quiet"> · not finished</span>}
       {failed && <span className="bad"> · {w.state === "denied" ? "not allowed" : w.exitCode != null ? `exit ${w.exitCode}` : "failed"}</span>}
     </>
   );

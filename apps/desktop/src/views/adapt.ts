@@ -9,7 +9,7 @@ import type { Attention, ConversationHead, Draft, DraftConflict, IndexRow, LineI
 const attention: Record<JobState, Attention> = {
   needsYou: "needs",
   running: "working",
-  waiting: "working",
+  waiting: "waiting",
   completed: "finished",
   failed: "failed",
   stopped: "stopped",
@@ -18,8 +18,8 @@ const attention: Record<JobState, Attention> = {
 };
 
 function jobLine(j: Job): string {
-  if (j.needsYou) return j.requests.find((r) => r.state === "open")?.question ?? "";
-  if (j.activeRun) return "Working";
+  if (j.needsYou) return (j.requests.find((r) => r.state === "open") ?? j.requests[0])?.question ?? "";
+  if (j.activeRun) return j.activeRun.phase === "waiting" ? "Waiting" : "Working";
   return "";
 }
 
@@ -61,8 +61,10 @@ export function toMachine(s: Pick<Snapshot, "connection" | "helperChange" | "syn
 export function toQuestion(v: QuestionView, machine: string): Question {
   const r = v.request;
   const label = v.outcome?.choiceId ? r.choices.find((c) => c.id === v.outcome!.choiceId)?.label : undefined;
-  // Gone from the live set with no recorded outcome: the result is unknown.
-  const state = v.gone && !v.outcome ? "uncertain" : r.state;
+  // Gone from the live set: how it ended is unknown. Pending in a record that
+  // is no longer current: not what is asked now.
+  const pending = r.state === "open" || r.state === "claimed" || r.state === "uncertain";
+  const state = v.gone ? "gone" : pending && !v.current ? "old" : r.state;
   return {
     id: r.id,
     rev: r.rev,
@@ -107,6 +109,20 @@ function work(m: Message, item: HarnessItem): Work | null {
   return null;
 }
 
+// A turn's state as the helper reads it into a run: anything it does not
+// name has no confirmed outcome.
+function turnPhase(state: string): Pick<RunSummary, "phase" | "reason"> {
+  switch (state) {
+    case "running": return { phase: "running" };
+    case "waiting": return { phase: "waiting" };
+    case "ok": case "done": case "idle": return { phase: "completed" };
+    case "failed": return { phase: "failed" };
+    case "denied": return { phase: "failed", reason: state };
+    case "cancelled": case "interrupted": return { phase: "stopped", reason: state };
+    default: return { phase: "unknown" };
+  }
+}
+
 /** One line item per entry; a request named by a message keeps a single stop. */
 export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
   // "agent" and the job's own agent are the voice of the page; others get named.
@@ -142,9 +158,9 @@ export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
       case "assistant": out.push({ kind: "text", ...base, text: e.text?.state === "ready" ? e.text.text : item.assistant.text, by: who(m.author), at: m.at, state: m.state,
         ...(e.text?.state === "loading" ? { pending: true } : {}), ...(e.text?.state === "failed" ? { failed: true } : {}) }); break;
       case "tool":
-      case "shell": { const w = work(m, item); if (w) out.push({ kind: "work", ...base, work: w }); break; }
+      case "shell": { const w = work(m, item); if (w) out.push({ kind: "work", ...base, work: w, ...(m.runId ? { runId: m.runId } : {}) }); break; }
       case "turn":
-        out.push({ kind: "result", ...base, run: { id: m.id, phase: item.turn.state === "ok" || item.turn.state === "done" ? "completed" : item.turn.state === "failed" ? "failed" : "running", startedAt: item.turn.startedAt, endedAt: item.turn.endedAt, steps: item.turn.steps, filesChanged: item.turn.filesChanged } });
+        out.push({ kind: "result", ...base, run: { id: m.id, ...turnPhase(item.turn.state), startedAt: item.turn.startedAt, endedAt: item.turn.endedAt, steps: item.turn.steps, filesChanged: item.turn.filesChanged } });
         break;
       case "notice": out.push({ kind: "notice", ...base, level: item.notice.level, text: item.notice.text }); break;
       case "plan": out.push({ kind: "notice", ...base, level: "info", text: `Plan: ${item.plan.done} of ${item.plan.total} done${item.plan.current ? `, now ${item.plan.current}` : ""}` }); break;

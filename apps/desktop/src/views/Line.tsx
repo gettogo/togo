@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Icon } from "./Icon";
+import { NeedsMark } from "./Needs";
 import { QuestionStop } from "./Question";
 import type { LineItem, MessageState, Question, Selection } from "./props";
 import { groupSteps } from "./steps";
 import { StepsStop } from "./StepsStop";
-import { questionOutcome, runText } from "./words";
+import { questionLine, questionWords, runText } from "./words";
 
 export interface LineProps {
   readonly items: readonly LineItem[];
@@ -81,16 +82,17 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect, on
       const q = questions.get(it.requestId);
       if (!q) return <p className="quiet">A question that this window could not read.</p>;
       if (!facing) return <QuestionStop q={q} />;
-      const open = q.state === "open" || q.state === "claimed";
+      const needs = questionWords(q.state).needsYou;
       return (
         <button
-          className={`qline${open ? " open" : ""}${picked("question", q.id) ? " picked" : ""}`}
+          data-request={q.id}
+          className={`qline${needs ? " open" : ""}${picked("question", q.id) ? " picked" : ""}`}
           aria-pressed={picked("question", q.id)}
           aria-controls="facing"
           onClick={() => onSelect({ kind: "question", id: q.id })}
         >
-          <span className="qh">{open ? <mark className="hl">{q.question}</mark> : q.question}</span>
-          <small>{open ? "Needs you · answer in the terminal" : questionOutcome(q)}</small>
+          <span className="qh"><NeedsMark on={needs}>{q.question}</NeedsMark></span>
+          <small>{questionLine(q)}</small>
         </button>
       );
     }

@@ -6,7 +6,7 @@ const work = (id: string, category: Work["category"], rest: Partial<Work> = {}):
   id, title: `${category} ${id}`, category, state: "ok", input: null, output: null, exitCode: null,
   startedAt: "2026-12-16T09:00:00Z", endedAt: "2026-12-16T09:00:05Z", files: [], ...rest,
 });
-const item = (w: Work): LineItem => ({ kind: "work", id: w.id, rev: "1", work: w });
+const item = (w: Work, runId?: string): LineItem => ({ kind: "work", id: w.id, rev: "1", work: w, ...(runId ? { runId } : {}) });
 const text = (id: string): LineItem => ({ kind: "text", id, rev: "1", text: "x", by: "", at: "", state: "complete" });
 
 describe("tool steps on the line", () => {
@@ -31,8 +31,21 @@ describe("tool steps on the line", () => {
     expect(units.map((u) => (u.kind === "steps" ? u.works.map((w) => w.id).join("+") : "text"))).toEqual(["a+b", "text", "c"]);
   });
 
-  it("lists the steps since the last prompt", () => {
-    const p: LineItem = { kind: "prompt", id: "p2", rev: "1", text: "again", at: "", state: "complete" };
-    expect(currentSteps([item(work("old", "read")), p, item(work("new", "edit"))]).map((w) => w.id)).toEqual(["new"]);
+  it("lists the steps of one run, wherever its prompts fall", () => {
+    const p: LineItem = { kind: "prompt", id: "p2", rev: "1", text: "again", at: "", state: "queued" };
+    const items = [item(work("old", "read"), "r0"), item(work("tool", "shell"), "r1"), p, item(work("next", "edit"), "r1")];
+    expect(currentSteps(items, "r1").map((w) => w.id)).toEqual(["tool", "next"]);
+    expect(currentSteps(items, null)).toEqual([]);
+  });
+
+  it("counts files only from recorded changes and says when edits did not finish", () => {
+    const tried = [work("e1", "edit", { state: "cancelled", input: "a.ts" }), work("e2", "edit", { state: "interrupted", input: "b.ts" })];
+    const s = summarize(tried);
+    expect(s.text).toBe("2 edits, not finished");
+    expect(s.done).toBe(false);
+    expect(summarize([work("e3", "edit", { input: "a.ts" }), work("e4", "edit")]).text).toBe("Made 2 edits");
+    expect(summarize([work("c1", "shell"), work("c2", "shell", { state: "interrupted" })]).text).toBe("2 commands, 1 not finished");
+    expect(summarize([work("s1", "search"), work("s2", "search", { state: "running" })]).text).toBe("2 searches, 1 running");
+    expect(summarize([work("r1", "read", { input: "a" }), work("r2", "read", { input: "b" })]).done).toBe(true);
   });
 });

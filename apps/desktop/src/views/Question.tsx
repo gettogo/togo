@@ -1,22 +1,24 @@
 import { Command } from "./Command";
 import { Icon } from "./Icon";
+import { NeedsMark } from "./Needs";
 import type { Question } from "./props";
-import { clock, questionOutcome } from "./words";
+import { clock, questionStatus, questionWords } from "./words";
 
 // One stop per request, the same on the line and on the facing page. The
 // choices are shown so the reader knows what is being asked, but this
 // preview never answers: the answer goes in the terminal.
 
 export function QuestionStop({ q, level = 2 }: { q: Question; level?: 2 | 3 }) {
-  const open = q.state === "open" || q.state === "claimed";
-  const outcome = questionOutcome(q);
+  const words = questionWords(q.state);
+  const open = words.pending;
+  const needs = words.needsYou;
   const H = level === 2 ? "h2" : "h3";
   const where = [q.projectName && `in ${q.projectName}`, `on ${q.machine}`].filter(Boolean).join(" ");
   const titleId = `q-${q.id}`;
   return (
-    <div className={`stop${open ? " open" : " shut"}`} role="group" aria-labelledby={titleId}>
+    <div className={`stop${needs ? " open" : " shut"}`} data-request={q.id} role="group" aria-labelledby={titleId}>
       <H id={titleId} className="qh">
-        {open ? <mark className="hl">{q.question}</mark> : q.question}
+        <NeedsMark on={needs}>{q.question}</NeedsMark>
       </H>
       <p className="qwho">
         {q.agent} {verb(q.action.kind)} {where}.
@@ -38,24 +40,27 @@ export function QuestionStop({ q, level = 2 }: { q: Question; level?: 2 | 3 }) {
       )}
       {open ? (
         <>
-          <div className="acts" aria-describedby={`${titleId}-how`}>
-            {q.choices.map((c) => (
-              <button key={c.id} className="btn" disabled aria-disabled="true">
-                {c.label}
-              </button>
-            ))}
-          </div>
+          {q.state === "open" && (
+            <div className="acts" aria-describedby={`${titleId}-how`}>
+              {q.choices.map((c) => (
+                <button key={c.id} className="btn" disabled aria-disabled="true">
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="how" id={`${titleId}-how`}>
             <Icon name="term" />
             <span>
-              {q.state === "claimed" ? "An answer is on its way from another device." : "Answer in the terminal. This preview shows the question but does not answer it."}
+              {q.state === "open" ? null : <b>{questionStatus(q)}. </b>}
+              {words.how}
             </span>
           </p>
         </>
       ) : (
         <p className="ended">
           <Icon name={q.state === "answered" && q.outcome ? "check" : "close"} />
-          <span>{outcome}</span>
+          <span>{questionStatus(q)}</span>
         </p>
       )}
     </div>

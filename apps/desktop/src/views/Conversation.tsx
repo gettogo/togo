@@ -119,6 +119,7 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
   if (head.hasOlder) {
     return <button className="hist older" onClick={onOlder}>Show earlier messages</button>;
   }
-  if (head.history === "partial") return <p className="hist cut">Earlier messages are not available.</p>;
+  // The helper has read all it can; the agent's own record holds the rest.
+  if (head.history === "partial") return <p className="hist cut">Earlier messages are in the terminal.</p>;
   return null;
 }

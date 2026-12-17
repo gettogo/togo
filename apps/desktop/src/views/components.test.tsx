@@ -5,7 +5,8 @@ import { Command } from "./Command";
 import { Conversation } from "./Conversation";
 import { Dock } from "./Dock";
 import { Index } from "./Index";
-import type { ConversationHead, LineItem, Machine, ProjectGroup } from "./props";
+import { StepsStop } from "./StepsStop";
+import type { ConversationHead, LineItem, Machine, ProjectGroup, Work } from "./props";
 import { forgetReadingPositions } from "./useReadingPosition";
 
 afterEach(() => {
@@ -108,5 +109,26 @@ describe("command", () => {
     const pre = container.querySelector("pre")!;
     expect(pre.textContent).toBe(cmd);
     expect([...pre.querySelectorAll(".w")].map((w) => w.textContent)).toContain("--coverage.include='src/**'");
+  });
+});
+
+describe("history", () => {
+  it("says the terminal holds earlier messages when the history is partial", () => {
+    const head: ConversationHead = { id: "c9", title: "Job", agent: "Pi", projectName: null, availability: "online", history: "partial", hasOlder: false, loadingOlder: false };
+    render(<Conversation head={head} items={[]} questions={new Map()} selection={null} facing running={false}
+      onSelect={() => {}} onOlder={() => {}} tools={null} banner={null} dock={null} />);
+    expect(document.querySelector(".hist")!.textContent).toBe("Earlier messages are in the terminal.");
+  });
+});
+
+describe("tool steps stop", () => {
+  const edit = (id: string, state: Work["state"]): Work => ({ id, title: `Edit ${id}`, category: "edit", state, input: null, output: null, exitCode: null, startedAt: "", endedAt: "", files: [] });
+  it("shows the check mark only when every step is recorded as done", () => {
+    const { container } = render(<StepsStop works={[edit("a", "cancelled"), edit("b", "interrupted")]} selection={null} facing onSelect={() => {}} />);
+    expect(container.textContent).toContain("2 edits, not finished");
+    expect(container.querySelector("svg.ic:not(.chev)")).toBeNull();
+    cleanup();
+    const done = render(<StepsStop works={[edit("a", "ok"), edit("b", "ok")]} selection={null} facing onSelect={() => {}} />);
+    expect(done.container.querySelector("svg.ic:not(.chev)")).not.toBeNull();
   });
 });

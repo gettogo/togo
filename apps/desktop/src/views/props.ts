@@ -7,7 +7,7 @@ import type { State } from "../seam/types";
 export type Phase = State["phase"];
 
 /** What a job needs from a person, in the order the index explains it. */
-export type Attention = "needs" | "working" | "finished" | "stopped" | "failed" | "updated" | "ended" | "offline";
+export type Attention = "needs" | "working" | "waiting" | "finished" | "stopped" | "failed" | "updated" | "ended" | "offline";
 
 export interface JobRow {
   readonly id: string;
@@ -70,7 +70,7 @@ export type ToolState = "running" | "waiting" | "ok" | "failed" | "denied" | "ca
 export type LineItem =
   | { readonly kind: "prompt"; readonly id: string; readonly rev: string; readonly text: string; readonly at: string; readonly state: MessageState }
   | { readonly kind: "text"; readonly id: string; readonly rev: string; readonly text: string; readonly by: string; readonly at: string; readonly state: MessageState; readonly pending?: boolean; readonly failed?: boolean }
-  | { readonly kind: "work"; readonly id: string; readonly rev: string; readonly work: Work }
+  | { readonly kind: "work"; readonly id: string; readonly rev: string; readonly work: Work; readonly runId?: string }
   | { readonly kind: "question"; readonly id: string; readonly rev: string; readonly requestId: string }
   | { readonly kind: "result"; readonly id: string; readonly rev: string; readonly run: RunSummary }
   | { readonly kind: "notice"; readonly id: string; readonly rev: string; readonly level: "info" | "warning" | "error"; readonly text: string }
@@ -102,7 +102,12 @@ export interface RunSummary {
   readonly reason?: string;
 }
 
-export type QuestionState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain";
+/**
+ * The record's request state, plus two the window works out: "gone" left the
+ * live set with nothing recorded after, "old" is still pending in a record
+ * that is no longer the conversation's current generation or run.
+ */
+export type QuestionState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain" | "gone" | "old";
 
 export interface Question {
   readonly id: string;
