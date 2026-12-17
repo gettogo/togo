@@ -75,6 +75,9 @@ func runOf(it harness.Item) (store.RunUpdate, bool) {
 // workspace can not do with it.
 type request struct {
 	updates []store.RequestUpdate
+	// route is the definition a live hook or server must be able to take.
+	// A lone free-text reply also needs this evidence.
+	route *workspace.Form
 	// move lets an open request change run: only when its run ended.
 	move bool
 	// unanswerable says why an answer cannot be offered for it, when one
@@ -198,10 +201,10 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	if strings.TrimSpace(open.Question) == "" {
 		open.Question = "Question"
 	}
-	form := questionForm(q.Questions)
+	form := QuestionForm(q.Questions)
 	if form != nil {
 		open.Choices = displayChoices(form.Questions[0])
-		if needsForm(form) {
+		if NeedsForm(form) {
 			open.Form = form
 		}
 	}
@@ -209,8 +212,9 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	switch {
 	case form == nil:
 		r.unanswerable = "this question must be answered in the terminal"
-	case open.Form != nil:
-		r.unanswerable = "answer the whole form in the terminal"
+	case open.Form != nil || first.AllowText && len(first.Options) == 0:
+		r.route = form
+		r.unanswerable = "answer this question in the terminal"
 	case len(open.Choices) == 0:
 		r.unanswerable = "the agent offered no choice to answer with"
 	case q.Answerable != nil && !*q.Answerable:
@@ -230,7 +234,12 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 		// it is never said.
 		closed := open
 		closed.State = "answered"
-		if form != nil && open.Form == nil {
+		if open.Form != nil {
+			closed.Answers = observedAnswers(open.Form, q)
+			if closed.Answers != nil {
+				closed.Decision = "answered"
+			}
+		} else if form != nil {
 			closed.Decision, closed.ChoiceID = answeredWith(q, open.Choices)
 		}
 		r.updates = append(r.updates, closed)

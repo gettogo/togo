@@ -317,6 +317,10 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 		return
 	}
 	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
+	if open := &r.updates[0]; r.route != nil && it.Question != nil &&
+		(it.Question.Answerable == nil || *it.Question.Answerable) && FormAvailable(q.FormAdapter, r.route) {
+		open.ResponseMode, r.unanswerable = "live", ""
+	}
 	r.move = move
 	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) && c.unanswerable[q.ID] == r.unanswerable {
 		return

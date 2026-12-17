@@ -1,9 +1,7 @@
 package dispatch
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -40,7 +38,6 @@ const (
 	answerNotReady    = "The agent cannot be reached from here now."
 	answerBusy        = "Another answer to this agent is being sent. Nothing was sent; try again."
 	answerTyped       = "It is answered with keys in the terminal, which the workspace does not type yet."
-	answerText        = "A typed reply is not sent from the workspace yet. Answer it in the terminal."
 	answerTerminal    = "It can only be answered in the terminal."
 	answerUnserved    = "This agent cannot answer from here."
 	answerUntied      = "The question waiting cannot be told apart from another one. Answer it in the terminal."
@@ -113,6 +110,9 @@ type target struct {
 	seen        wire.Approval
 	first       string
 	print       string
+	adapter     string
+	// form also covers the existing single typed reply on a question.
+	form *workspace.Form
 }
 
 func (s *Service) answer(ctx context.Context, principal, id string, in store.Answer) (workspace.Receipt, error) {
@@ -141,7 +141,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		return refuse(ctx, answerBusy)
 	}
 	defer release()
-	if why := pin(locked, &t, apr, eng); why != "" {
+	if why := pin(locked, &t, apr, eng, in); why != "" {
 		return refuse(ctx, why)
 	}
 	r, w, err := s.db.Admit(locked, principal, id, in, gate)
@@ -220,14 +220,16 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 	case b.Unanswerable[o.Native] != "":
 		return target{}, b.Unanswerable[o.Native]
 	}
-	for _, c := range o.Choices {
-		if c.ID == in.ChoiceID && c.AcceptsText != nil && *c.AcceptsText {
-			return target{}, answerText
+	if o.Form == nil {
+		for _, c := range o.Choices {
+			if c.ID == in.ChoiceID && (c.AcceptsText != nil && *c.AcceptsText) != (in.Text != "") {
+				return target{}, "invalid_form"
+			}
 		}
 	}
 	t := target{session: b.SessionID, generation: b.Generation, native: o.Native, linked: o.Linked, expires: o.ExpiresAt,
 		conversation: in.ConversationID, agent: b.Agent, asked: *o, incarnation: b.Incarnation}
-	if a, ok := apr.Waiting(o.Native); ok {
+	if a, ok := apr.Waiting(o.Native); ok && o.Form == nil && in.Text == "" {
 		t.approval = true
 		if a.Source == wire.SourceAsk {
 			return t, ""
@@ -242,7 +244,7 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 		t.typed = true
 		return t, ""
 	}
-	if _, ok := apr.Ended(o.Native); ok {
+	if _, ok := apr.Ended(o.Native); ok && o.Form == nil && in.Text == "" {
 		t.approval = true
 		return t, ""
 	}
@@ -318,7 +320,7 @@ func observe(ctx context.Context, t target, apr Approvals, eng Answerer) (string
 
 // pin looks at the request under the answer lock and keeps what it is
 // now, which the last look compares.
-func pin(ctx context.Context, t *target, apr Approvals, eng Answerer) string {
+func pin(ctx context.Context, t *target, apr Approvals, eng Answerer, in store.Answer) string {
 	why, q, a := observe(ctx, *t, apr, eng)
 	if why != "" {
 		return why
@@ -338,21 +340,7 @@ func pin(ctx context.Context, t *target, apr Approvals, eng Answerer) string {
 		return requestChanged
 	}
 	t.first, t.print = q.First, q.Print
-	return ""
-}
-
-// shownQuestion reports whether question item q asks what request asked
-// showed the person: its prompt, and its choices with their labels.
-func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
-	var want []workspace.Choice
-	for _, o := range q.Options {
-		want = append(want, workspace.Choice{ID: o.ID, Label: cmp.Or(o.Label, o.ID)})
-	}
-	// The whole form: one answer is for a form of one question with one
-	// choice to take, which is all the request shows. A form that gained a
-	// question, or now takes several choices, is another form.
-	return q.Count == 1 && !q.Multi && q.Answerable && q.Prompt == asked.Question &&
-		sameChoices(want, q.AllowText || len(q.Options) == 0, asked.Choices)
+	return t.pinForm(q, in)
 }
 
 // askedThen reports whether question item q was asked when the request
@@ -362,38 +350,6 @@ func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 func askedThen(q engine.Question, asked store.OpenRequest) bool {
 	at, err := time.Parse(time.RFC3339Nano, asked.AskedAt)
 	return (asked.Occurrence == "" || q.Occurrence == asked.Occurrence) && err == nil && !q.At.IsZero() && q.At.Equal(at)
-}
-
-// shownApproval is shownQuestion for an approval the approval store holds.
-func shownApproval(a wire.Approval, asked store.OpenRequest) bool {
-	question := a.Title
-	if a.Detail != nil && *a.Detail != "" {
-		question += "\n" + *a.Detail
-	}
-	if a.Change != "" {
-		// A file's change, as its request shows it (terminal.askedBy).
-		question = a.Title + "\n\n" + a.Change
-	}
-	var want []workspace.Choice
-	for _, o := range a.Options {
-		want = append(want, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
-	}
-	return cmp.Or(question, "Approval") == asked.Question && sameChoices(want, a.AllowText, asked.Choices)
-}
-
-// sameChoices compares offered choices, and whether a typed reply is one,
-// with the request's.
-func sameChoices(want []workspace.Choice, text bool, asked []workspace.Choice) bool {
-	var got []workspace.Choice
-	typed := false
-	for _, c := range asked {
-		if c.AcceptsText != nil && *c.AcceptsText {
-			typed = true
-			continue
-		}
-		got = append(got, workspace.Choice{ID: c.ID, Label: c.Label})
-	}
-	return typed == text && slices.Equal(want, got)
 }
 
 // unchanged is the last look before the answer goes: the claim still
@@ -429,6 +385,8 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 		return requestChanged
 	case !t.approval && (q.Print != t.print || q.First != t.first):
 		return requestChanged
+	case t.form != nil && (t.adapter != q.FormAdapter || !q.Answerable || !reflect.DeepEqual(t.form, terminal.QuestionForm(q.Fields))):
+		return requestChanged
 	}
 	return ""
 }
@@ -438,7 +396,7 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 func sameRequest(a, b store.OpenRequest) bool {
 	return a.Occurrence == b.Occurrence && a.Native == b.Native && a.RunNative == b.RunNative && a.Generation == b.Generation && a.Question == b.Question &&
 		a.ResponseMode == b.ResponseMode && a.ExpiresAt == b.ExpiresAt && a.Linked == b.Linked &&
-		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
+		reflect.DeepEqual(a.Form, b.Form) && reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
 }
 
 func ended(apr Approvals, id string) string {
@@ -453,55 +411,6 @@ func expiresAt(a wire.Approval) string {
 		return ""
 	}
 	return a.ExpiresAt.UTC().Format(time.RFC3339Nano)
-}
-
-// send gives the answer the way version 1 does and says what came of it.
-func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answerer) (store.AnswerOutcome, string) {
-	if t.typed {
-		return sendTyped(ctx, t, w, apr)
-	}
-	if t.approval {
-		taken, err := apr.AnswerTaken(ctx, t.native, "option:"+w.ChoiceID, wire.ByPhone)
-		switch {
-		case err == nil && taken:
-			return store.AnswerAcknowledged, ""
-		case err == nil:
-			// The asker did not take the reply in time; it is left for it
-			// and may still be taken, so it cannot be told whether it went.
-			return store.AnswerAmbiguous, ""
-		}
-		return failed(err)
-	}
-	answers, err := json.Marshal(map[string][]string{t.first: {w.ChoiceID}})
-	if err != nil {
-		return store.AnswerNotSent, ""
-	}
-	res, err := eng.Act(engine.WithQuestion(engine.WithoutKeys(ctx), t.print), harness.ActionRequest{Session: t.session, Action: harness.ActionAnswer,
-		Target: t.native, Args: map[string]json.RawMessage{"answers": answers}})
-	if err != nil {
-		return failed(err)
-	}
-	switch res.Result {
-	case harness.ResultApplied:
-		if res.Acknowledged || t.affirms {
-			return store.AnswerAcknowledged, ""
-		}
-		return store.AnswerSent, ""
-	case harness.ResultFallback:
-		return store.AnswerNotSent, ""
-	}
-	switch res.Reason {
-	case harness.ReasonAnswered:
-		return store.AnswerElsewhere, ""
-	case harness.ReasonClosed:
-		return store.AnswerNotSent, requestClosed
-	case harness.ReasonUntied:
-		return store.AnswerNotSent, answerUntied
-	case harness.ReasonChanged:
-		return store.AnswerNotSent, requestChanged
-	}
-	// A server that refused, or a call that timed out: it cannot be told.
-	return store.AnswerAmbiguous, ""
 }
 
 // typedWait bounds a typed answer from its claim: the pane lease, the
