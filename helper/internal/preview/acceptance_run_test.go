@@ -82,8 +82,10 @@ func TestLauncherTakesDownOnlyItsOwnRun(t *testing.T) {
 		t.Fatalf("B under the same path: %v", err)
 	}
 	defer func() { _ = DownRun(context.Background(), b.Root(), b.Run(), nil) }()
-	a.signal(syscall.SIGTERM)
+	// Continued first: macOS drops a SIGTERM sent to a stopped process.
 	a.signal(syscall.SIGCONT)
+	time.Sleep(200 * time.Millisecond)
+	a.signal(syscall.SIGTERM)
 	select {
 	case <-a.done:
 	case <-time.After(3 * time.Minute):

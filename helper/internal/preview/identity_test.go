@@ -21,10 +21,17 @@ func TestLockHolderProcess(t *testing.T) {
 	if err != nil {
 		os.Exit(3)
 	}
-	if unixFlockNB(f.Fd()) != nil {
-		os.Exit(4)
+	// The test asks whether the lock is held by taking it for a moment,
+	// so a first try may meet that.
+	for deadline := time.Now().Add(5 * time.Second); unixFlockNB(f.Fd()) != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			os.Exit(4)
+		}
 	}
-	select {}
+	// Not select {}: with nothing left to run, Go ends the process as a
+	// deadlock. The file stays open, and with it the lock, until then.
+	time.Sleep(10 * time.Minute)
+	_ = f.Close()
 }
 
 // holdLock starts a process that holds the sandbox's lock until stopped.
