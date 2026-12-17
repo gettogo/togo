@@ -176,7 +176,9 @@ func TestLeavingSettlesWhatTheRecordHeld(t *testing.T) {
 		r := newRig(t, dir, Options{SourceEnd: atEnd})
 		r.session("s1", "codex", "/w", 4)
 		publishCodex(r, "s1", "A", 0)
-		spy := &crashAfter{twoSessions: twoSessions{Store: r.st}}
+		// Only B's arrival is written, then the helper is killed: nothing
+		// of A's own leaving reaches the record.
+		spy := &arrivalOnly{Store: r.st, native: "B"}
 		r.term.Attach(spy)
 		post(r, "s1", "B")
 		for i := 0; i < 500 && !spy.dead.Load(); i++ {
@@ -305,4 +307,25 @@ func TestATwinIsMergedOnceTheOtherLeft(t *testing.T) {
 			}
 		})
 	}
+}
+
+// arrivalOnly fails every reading but the one that brings the chat named
+// native online, and every one after it: a helper killed right after the
+// next conversation arrived.
+type arrivalOnly struct {
+	*store.Store
+	native string
+	dead   atomic.Bool
+}
+
+func (o *arrivalOnly) RecordReading(ctx context.Context, r store.Reading) error {
+	u := r.Conversation
+	if o.dead.Load() || u == nil || u.Availability != "online" || u.Native != o.native {
+		return errors.New("not yet")
+	}
+	err := o.Store.RecordReading(ctx, r)
+	if err == nil {
+		o.dead.Store(true)
+	}
+	return err
 }
