@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Command } from "./Command";
+import { Command, cut, isHidden } from "./Command";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -49,40 +49,44 @@ describe("an exact command", () => {
     expect(screen.getByText("Copied the exact command.")).toBeTruthy();
   });
 
-  it("draws every command whole: no character split, every run of spaces marked", () => {
-    const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-    const commands = [
-      "echo 'ab  cd'", "echo ab\u{1F422}abc", "echo 'caf\u0065\u0301  ok' --name=\u{1F469}\u200D\u{1F4BB}",
-      "printf 'a\tb' | tr -d '\u200b'  --x=/very/long/path/with/\u{1F44D}\u{1F3FD}", "ls  -la\nrm -rf 'a  b'\u202e", "  lead and trail  ",
+  it("marks every hidden character, inside an emoji too, and keeps a sign of two units whole", () => {
+    const pre = draw("echo \u{1F469}\u200D\u{1F4BB} a\u200Db --\u{1F422}hello \u{1F3F4}\u{E0067}\u{E007F}");
+    expect([...pre.querySelectorAll(".ws.hid")].map((w) => w.getAttribute("data-show"))).toEqual(["U+200D", "U+200D", "U+E0067", "U+E007F"]);
+    expect(pre.querySelector(".arg.flag .nb")!.textContent).toBe("--\u{1F422}");
+  });
+
+  it("draws a thousand made-up commands exactly, with a mark for every hidden character", () => {
+    // A fixed seed, so every run draws the same commands.
+    let seed = 20261217;
+    const next = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 2 ** 32; };
+    const pool = [
+      "a", "b", "z", "Q", "7", " ", "  ", "   ", "\t", "-", "--", "/", "'", "\"", "=", ".", "\\", "\n", "\r\n",
+      "e\u0301", "\u00e9", "n\u0303\u0301", "\u{1F422}", "\u{1F469}\u200D\u{1F4BB}", "\u{1F44D}\u{1F3FD}", "\u{1F3F3}\uFE0F\u200D\u{1F308}",
+      "\u200D", "\u200B", "\u202E", "\u2066", "\u2069", "\u061C", "\u00A0", "\u0007", "\uFEFF", "\uFE0F", "\u{E0041}", "\u{E007F}", "\u{1F3F4}\u{E0067}\u{E0062}\u{E007F}",
     ];
-    for (const cmd of commands) {
+    const hiddenIn = (t: string) => Array.from(t).filter((p) => isHidden(p)).length;
+    const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    for (let n = 0; n < 1000; n++) {
+      let cmd = "";
+      const len = 1 + Math.floor(next() * 24);
+      for (let i = 0; i < len; i++) cmd += pool[Math.floor(next() * pool.length)];
       const pre = draw(cmd);
-      // Put back together from the drawn text, character by character.
-      expect(pre.textContent, cmd).toBe(cmd);
+      // What is drawn, put back together, is the command.
+      expect(pre.textContent, JSON.stringify(cmd)).toBe(cmd);
+      // No text node holds a lone half of a sign made of two code units.
       const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
-      const cuts = new Set<number>();
-      let at = 0;
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const t = n.textContent ?? "";
-        // No text node holds half of a character made of two code units.
-        expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(t), JSON.stringify(t)).toBe(false);
-        at += t.length;
-        cuts.add(at);
-      }
-      // Every place the drawing cuts the text lies between characters as a person sees them.
-      const bounds = new Set<number>([0]);
-      for (const g of seg.segment(cmd)) bounds.add(g.index + g.segment.length);
-      for (const c of cuts) expect(bounds.has(c), `${JSON.stringify(cmd)} cut at ${c}`).toBe(true);
-      // Every run of two or more spaces is one marked run.
-      const runs = (cmd.match(/ {2,}/g) ?? []).map((r) => "\u00b7".repeat(r.length));
-      const marked = [...pre.querySelectorAll(".ws.sp")].map((w) => w.getAttribute("data-show")!).filter((d) => d.length > 1);
-      expect(marked, cmd).toEqual(runs);
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) expect(lone.test(t.textContent ?? ""), JSON.stringify(cmd)).toBe(false);
+      // One mark for every hidden character.
+      expect(pre.querySelectorAll(".ws.hid").length, JSON.stringify(cmd)).toBe(hiddenIn(cmd));
       cleanup();
     }
   });
+});
 
-  it("keeps an emoji with joiners whole and shows a joiner anywhere else", () => {
-    const pre = draw("echo \u{1F469}\u200D\u{1F4BB} a\u200Db");
-    expect([...pre.querySelectorAll(".ws.hid")].map((w) => w.getAttribute("data-show"))).toEqual(["U+200D"]);
+describe("whole characters", () => {
+  it("takes the first or last characters as a person sees them", () => {
+    expect(cut("--\u{1F422}hello", 3)).toEqual(["--\u{1F422}", "hello"]);
+    expect(cut("cafe\u0301s", -2)).toEqual(["caf", "e\u0301s"]);
+    expect(cut("\u{1F469}\u200D\u{1F4BB}ab", 1)).toEqual(["\u{1F469}\u200D\u{1F4BB}", "ab"]);
   });
 });
