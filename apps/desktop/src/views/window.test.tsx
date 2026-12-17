@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LineItem, Question, Work } from "./props";
 import { plateQuestion, runOf, Window, type OpenConversation } from "./Window";
 
@@ -11,7 +11,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.restoreAllMocks();
 });
+
+// Moves the clock the question's guard reads.
+const later = (ms: number) => { const t = performance.now() + ms; vi.spyOn(performance, "now").mockReturnValue(t); };
 
 const q: Question = {
   id: "q1", rev: "1", conversationId: "c1", runId: "r1", question: "Run the tests?", agent: "Pi", projectName: "atlas", machine: "Sample machine",
@@ -109,9 +113,23 @@ describe("several questions", () => {
     expect(container.querySelector(".plate h2")!.textContent).toBe("Run the tests?");
     const other = getByText("Delete the cache?").closest("button")!;
     expect(other.getAttribute("aria-expanded")).toBe("false");
+    later(600);
     fireEvent.click(other);
     expect(container.querySelector(".other-in pre")!.textContent).toBe("rm -rf .cache");
     expect(container.querySelector(".line [data-request]")).toBeNull();
+  });
+
+  it("swallows a press in the first moment after it appears, and takes one after", () => {
+    const { getByText } = render(win(two()));
+    const other = getByText("Delete the cache?").closest("button")!;
+    const down = fireEvent.mouseDown(other);
+    fireEvent.click(other);
+    expect(down).toBe(false);
+    expect(other.getAttribute("aria-expanded")).toBe("false");
+    later(600);
+    fireEvent.mouseDown(other);
+    fireEvent.click(other);
+    expect(other.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("names a file or an address as the target, and shows a single choice", () => {

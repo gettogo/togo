@@ -18,7 +18,7 @@
 .rows h2 { font-size: var(--t-small); font-weight: 600; color: var(--ink-3); padding: 16px 10px 6px; display: flex; gap: 6px; }
 .rows h2 span { font-weight: 500; font-variant-numeric: tabular-nums; }
 .rows h2:first-child { padding-top: 4px; }
-.rows h2.need { color: var(--ink-2); }
+.rows h2.sec-need { color: var(--ink-2); }
 .row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 10px; align-items: start; width: calc(100% - 10px); text-align: left;
   padding: 8px 10px 9px; border-radius: var(--r2); position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .row .pmark { margin-top: 1px; }

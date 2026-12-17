@@ -235,11 +235,25 @@ const SCRIPT: Beat[] = [
   ] }) },
 ]
 
-export type SampleOptions = { start?: number, script?: Beat[] }
+// Not part of the script: a question that arrives in a job while it is
+// open, three seconds in, for looking at how it comes in.
+export const ARRIVING: Beat[] = [
+  { t: 3_000, run: (s) => {
+    const r: Request = {
+      kind: "request", id: "c05-q1", rev: "1", conversationId: "c05", generation: "g1", runId: "c05-u1",
+      question: "Run the queue tests?", action: { kind: "command", target: "atlas", command: "pnpm vitest run src/queue --reporter=dot" },
+      choices: [{ id: "allow_once", label: "Allow once" }, { id: "deny", label: "Deny" }], state: "open", responseMode: "live",
+    }
+    const asks = message(s.at, "c05", "c05-ask", s.next("c05"), s.clock, { body: "Asks to run the queue tests.", requestId: r.id })
+    s.change({ put: [r, asks] })
+  } },
+]
+
+export type SampleOptions = { start?: number, script?: Beat[], extra?: Beat[] }
 
 // start is the wall time the sample begins at; tests pass a fixed one.
 export function samplePort(options: SampleOptions = {}): SamplePort {
-  const s = new Sample(options.script ?? SCRIPT, options.start ?? Date.now())
+  const s = new Sample([...(options.script ?? SCRIPT), ...(options.extra ?? [])], options.start ?? Date.now())
   const bound = (stream: string) => stream === s.stream
 
   const port: SamplePort = {

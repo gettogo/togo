@@ -1,19 +1,20 @@
 // Reshapes the sample's copy for looking at the window's states in a
 // browser, in development only. ?shape=empty shows a machine with no jobs,
-// ?shape=unreadable damages two records as a broken copy would, and
+// ?shape=unreadable damages two records as a broken copy would,
 // ?shape=many,200,10000 adds 200 jobs and a conversation of 10,000
-// messages, to measure scrolling. The sample itself is not changed.
+// messages, to measure scrolling, and ?shape=ask lets a question arrive in
+// the retry counter job three seconds in (with ?play, so the clock runs).
 
 import type { Port } from "./seam/port";
 import type { Conversation, Message, Row, Run } from "./seam/records";
 import type { Entry, Event } from "./seam/types";
 
-type Shape = { kind: "empty" } | { kind: "unreadable" } | { kind: "many"; jobs: number; messages: number };
+type Shape = { kind: "empty" } | { kind: "unreadable" } | { kind: "ask" } | { kind: "many"; jobs: number; messages: number };
 
 export function shapeAsked(value: string | null): Shape | null {
   if (!value) return null;
   const [kind, a, b] = value.split(",");
-  if (kind === "empty" || kind === "unreadable") return { kind };
+  if (kind === "empty" || kind === "unreadable" || kind === "ask") return { kind };
   if (kind === "many") return { kind, jobs: clamp(Number(a ?? 200), 0, 2000), messages: clamp(Number(b ?? 10000), 0, 50000) };
   return null;
 }
@@ -60,6 +61,7 @@ function many(jobs: number, messages: number, now: number): Row[] {
 }
 
 function reshape(entries: Entry[], shape: Shape, extra: Row[] | null): Entry[] {
+  if (shape.kind === "ask") return entries;
   if (shape.kind === "empty") return entries.filter((e) => e.kind !== "conversation" && e.kind !== "request" && e.kind !== "run" && e.kind !== "message");
   if (shape.kind === "unreadable") {
     // One job and one message of the invoice job arrive damaged.

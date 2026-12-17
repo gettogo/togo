@@ -113,7 +113,9 @@ export function Window(p: WindowProps) {
   const run = c && q ? runOf(c, q) : null;
   const page = chosen && pages.some((x) => pageId(x) === chosen) ? chosen : c ? defaultPage(c.items, pages, runId, q && run && !isFolded(q, run) ? run.id : null) : null;
   const covered = useMemo(() => coveredBy(pages.find((x) => pageId(x) === page)), [pages, page]);
-  const paned = roomy && !!c && (!!q || (!!page && !(id && closed.has(id))));
+  // The pane stands only with something to show; with nothing, the conversation
+  // takes the width and a question stands at its foot instead.
+  const paned = roomy && !!c && !!page && !(id && closed.has(id));
 
   // A question that comes while its conversation is open slides in; one there already does not.
   const known = useRef(new Map<string, Set<string>>());
@@ -159,7 +161,7 @@ export function Window(p: WindowProps) {
   });
 
   const plate = c && q ? (
-    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} now={now} onShowStep={pick} others={others} />
+    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} inPane={paned} now={now} onShowStep={pick} others={others} />
   ) : null;
   // The shortcut is shown only while something is still asked.
   const asking = !!q && questionWords(q.state).pending;
@@ -226,7 +228,7 @@ export function Window(p: WindowProps) {
                   now={now}
                   onPage={pick}
                   onFile={pickAndShow}
-                  {...(q ? {} : { onClose: () => id && setClosed((s) => new Set(s).add(id)) })}
+                  onClose={() => id && setClosed((s) => new Set(s).add(id))}
                   plate={plate}
                   plateRef={plateRef}
                   plateKey={q?.id ?? ""}

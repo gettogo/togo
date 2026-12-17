@@ -52,7 +52,7 @@ export interface WorkProps {
   readonly onPage: (id: string) => void;
   /** Leads from a changed file to the step that recorded it. */
   readonly onFile: (workId: string) => void;
-  /** Closes the pane; absent while a question stands at its foot. */
+  /** Closes the pane; a question at its foot then stands at the conversation's foot. */
   readonly onClose?: () => void;
   readonly plate: ReactNode;
   readonly plateRef: RefObject<HTMLElement | null>;

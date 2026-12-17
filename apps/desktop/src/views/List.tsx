@@ -153,7 +153,7 @@ export function List(p: ListProps) {
       {/* Headings and rows are siblings in one run, so a job that moves to another section keeps its element, and the focus with it. */}
       <div className="rows" id="job-list" ref={list} onKeyDown={onListKey}>
         {sections.flatMap((s) => [
-          <h2 key={`h-${s.id}`} className={s.id}>
+          <h2 key={`h-${s.id}`} className={`sec-${s.id}`}>
             {TITLES[s.id]}
             {s.id !== "recent" && <span>{s.total}</span>}
           </h2>,

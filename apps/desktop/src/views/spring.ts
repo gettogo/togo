@@ -3,6 +3,9 @@
 // transform or opacity, or the height of the question while it folds. Under
 // reduced motion a spring lands at once.
 
+// In development, ?slow=4 runs every spring four times slower, to look at a motion.
+const SLOW = import.meta.env.DEV && typeof location !== "undefined" ? Math.max(1, Number(new URLSearchParams(location.search).get("slow")) || 1) : 1;
+
 export const reducedMotion = (): boolean =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -43,7 +46,7 @@ export class Spring {
   }
 
   private step = (t: number): void => {
-    const dt = Math.min(1 / 30, this.last === null ? 1 / 60 : (t - this.last) / 1000);
+    const dt = Math.min(1 / 30, this.last === null ? 1 / 60 : (t - this.last) / 1000) / SLOW;
     this.last = t;
     const w = (2 * Math.PI) / this.response;
     const x0 = this.x - this.target;

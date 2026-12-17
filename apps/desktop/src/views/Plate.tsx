@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type Ref, type SyntheticEvent } from "react";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
 import type { Question, Work } from "./props";
@@ -19,6 +19,8 @@ export interface PlateProps {
   readonly run: Work | null;
   /** True when the question arrived while the conversation was open; it then slides in. */
   readonly arrive: boolean;
+  /** True when it stands at the work pane's foot, false at the conversation's. */
+  readonly inPane: boolean;
   readonly now: number;
   readonly onShowStep: (workId: string) => void;
   /** Further questions of the job still pending; each can be opened. */
@@ -26,26 +28,51 @@ export interface PlateProps {
 }
 
 const RESPONSE = 0.5;
+/** Nothing counts in the first moment after a question appears. */
+export const GUARD_MS = 550;
 
 /** Folded: nothing is pending any more, and nothing it started is still running. */
 export const isFolded = (q: Question, run: Work | null): boolean => !questionWords(q.state).pending && !(run && isLive(run));
 
-export const Plate = forwardRef(function Plate({ q, run, arrive, now, onShowStep, others = [] }: PlateProps, ref: Ref<HTMLElement>) {
+export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, onShowStep, others = [] }: PlateProps, ref: Ref<HTMLElement>) {
   const el = useRef<HTMLElement | null>(null);
   const folded = isFolded(q, run);
   const titleId = `ask-${q.id}`;
 
-  // Arrival: up out of the pane's foot, on a spring that a second question can turn around.
+  // Arrival. In the pane it rises out of the foot over the work; at the
+  // conversation's foot it opens from nothing while its words rise, so the
+  // conversation gives up its room frame by frame instead of all at once.
+  // A second question can turn the spring around at any point.
   const slide = useRef<Spring | null>(null);
+  const arrivedAt = useRef(0);
   useLayoutEffect(() => {
+    arrivedAt.current = performance.now();
     const node = el.current;
     if (!node || !arrive) return;
-    const s = new Spring(node.offsetHeight + 24, (y) => { node.style.transform = y > 0.5 ? `translateY(${y}px)` : ""; }, RESPONSE);
+    const full = node.offsetHeight;
+    const inner = node.firstElementChild as HTMLElement | null;
+    const s = inPane
+      ? new Spring(full + 24, (y) => { node.style.transform = y > 0.5 ? `translateY(${y}px)` : ""; }, RESPONSE)
+      : new Spring(0, (h) => {
+        node.style.height = h < full - 0.5 ? `${Math.max(0, h)}px` : "";
+        if (inner) inner.style.transform = h < full - 0.5 ? `translateY(${full - h}px)` : "";
+      }, RESPONSE);
     slide.current = s;
-    s.set(node.offsetHeight + 24);
-    s.to(0);
-    return () => { s.stop(); node.style.transform = ""; };
-  }, [arrive, q.id]);
+    s.set(inPane ? full + 24 : 0);
+    s.to(inPane ? 0 : full);
+    return () => { s.stop(); node.style.transform = ""; node.style.height = ""; if (inner) inner.style.transform = ""; };
+  }, [arrive, q.id, inPane]);
+
+  // A press counts only when it went down after the question came to rest
+  // and after its first 550 ms. An earlier one is swallowed whole: it takes
+  // no focus, selects nothing, and its click reaches nothing.
+  const eaten = useRef(false);
+  const early = () => performance.now() - arrivedAt.current < GUARD_MS || !!(slide.current && !slide.current.resting);
+  const guard = {
+    onPointerDownCapture: (e: SyntheticEvent) => { eaten.current = early(); if (eaten.current) { e.preventDefault(); e.stopPropagation(); } },
+    onMouseDownCapture: (e: SyntheticEvent) => { if (eaten.current || early()) { e.preventDefault(); e.stopPropagation(); } },
+    onClickCapture: (e: SyntheticEvent) => { if (eaten.current || early()) { e.preventDefault(); e.stopPropagation(); } eaten.current = false; },
+  };
 
   // Folding: the height follows from what it was to the one row. The last
   // height is kept as it changes, so the fold measures only once, when it comes.
@@ -83,7 +110,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, now, onShowStep
 
   if (folded) {
     return (
-      <section ref={setRef} className="plate folded" tabIndex={-1} aria-labelledby={titleId} data-request={q.id}>
+      <section ref={setRef} className="plate folded" tabIndex={-1} aria-labelledby={titleId} data-request={q.id} {...guard}>
         <Settled q={q} run={run} titleId={titleId} onShowStep={onShowStep} />
       </section>
     );
@@ -92,7 +119,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, now, onShowStep
   const words = questionWords(q.state);
   const allowed = q.state === "answered" && q.outcome?.decision === "allowed";
   return (
-    <section ref={setRef} className="plate" tabIndex={0} role="group" aria-labelledby={titleId} aria-describedby={`${titleId}-at`} data-request={q.id}>
+    <section ref={setRef} className="plate" tabIndex={0} role="group" aria-labelledby={titleId} aria-describedby={`${titleId}-at`} data-request={q.id} {...guard}>
       <div className="plate-in">
         <h2 id={titleId}>{q.question}</h2>
         {q.state !== "open" && (

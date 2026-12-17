@@ -45,7 +45,7 @@ describe("question words", () => {
     const q = asQ(snap([conv("c1"), req("q1", { state: "claimed" })]));
     expect(lineText(q)).toBe("Answer on its way");
     cleanup();
-    const { container } = render(<Plate q={q} run={null} arrive={false} now={0} onShowStep={() => {}} />);
+    const { container } = render(<Plate q={q} run={null} arrive={false} inPane now={0} onShowStep={() => {}} />);
     const text = container.textContent!;
     expect(text).toContain("Answer on its way");
     expect(text).not.toMatch(/device|Answer in the terminal/);
