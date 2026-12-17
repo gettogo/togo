@@ -287,6 +287,7 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 		}
 	} else {
 		out, err = l.deliver(ctx, p)
+		out, err = l.retryNow(ctx, p, out, err)
 		if err != nil && l.current() {
 			if _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return r, out, cancelErr
