@@ -372,10 +372,9 @@ impl Cache {
             return Err(Fault::Stale);
         }
         let prior = self.drafts.get(&id);
-        // Closing a window can add a second text. It cannot replace either
-        // text already on disk. A resolution uses the pair's new revision.
-        let conflict = aside.is_some()
-            && prior.is_none_or(|d| d.text != text || d.aside.is_some() && d.aside != aside);
+        // Editing the aside requires the current pair and preserves its
+        // primary text. Choosing a winner writes only the primary.
+        let conflict = aside.is_some() && prior.is_none_or(|d| d.text != text);
         if prior.map(|d| &d.rev) != base.as_ref() || conflict {
             let current = match prior {
                 Some(current) => current.clone(),

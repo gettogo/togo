@@ -395,10 +395,6 @@ fn an_unresolved_conflict_returns_in_the_next_copy_until_one_revision_wins() {
         assert_ne!(pair["rev"], primary["saved"]["rev"]);
         assert_eq!(save(base, "late", None)["current"], pair);
         let revision = Some(pair["rev"].as_str().unwrap().to_owned());
-        assert_eq!(
-            save(revision.clone(), "saved", Some("third".into()))["current"],
-            pair
-        );
         work.lock().flush();
         assert_eq!(take(&work, "one", &id)["drafts"][0], pair);
         drop(work);
@@ -413,4 +409,42 @@ fn an_unresolved_conflict_returns_in_the_next_copy_until_one_revision_wins() {
         let cache = Cache::open(&home.0, "installation").unwrap();
         assert_eq!(json!(cache.drafts["c2"]), winner["saved"]);
     }
+}
+
+#[test]
+fn two_windows_editing_the_aside_cannot_overwrite_an_unseen_revision() {
+    let home = Home::new();
+    let work = offline(seeded(&home.0));
+    let (one, _rx) = work.subscribe("one");
+    take(&work, "one", &one);
+    let primary = work.draft("one", &one, "c2".into(), None, "saved".into(), None);
+    let edit = |name, id: &str, pair: &Value, text: &str| {
+        let rev = pair["rev"].as_str().unwrap().to_owned();
+        work.draft(
+            name,
+            id,
+            "c2".into(),
+            Some(rev),
+            "saved".into(),
+            Some(text.to_owned()),
+        )
+    };
+    let first = edit("one", &one, &primary["saved"], "min");
+    work.lock().flush();
+    let (two, _ry) = work.subscribe("two");
+    let seen = take(&work, "two", &two)["drafts"][0].clone();
+    assert_eq!(seen, first["saved"]);
+    let last = edit("one", &one, &seen, "mine");
+    let saved = &last["saved"];
+    assert_eq!(saved["aside"], "mine");
+    assert_ne!(saved["rev"], seen["rev"]);
+    let late = edit("two", &two, &seen, "minor");
+    assert_eq!(late["error"], "conflict");
+    assert_eq!(late["current"], *saved);
+    drop(work);
+    let reopened = offline(Cache::open(&home.0, "installation").unwrap());
+    let (id, _rx) = reopened.subscribe("next");
+    let next = take(&reopened, "next", &id);
+    assert_eq!(next["drafts"][0]["text"], "saved");
+    assert_eq!(next["drafts"][0]["aside"], "mine");
 }
