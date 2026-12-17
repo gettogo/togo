@@ -28,19 +28,27 @@ func ended(t *testing.T, r *rig, run, req, gen string) {
 	if c == nil || c.Generation != gen || c.ActiveRunID == run {
 		t.Fatalf("conversation %+v, want it under %s without run %s", c, gen, run)
 	}
-	if u := st.runs[run]; u == nil || u.EndedAt == nil {
-		t.Fatalf("run %s goes on: %+v", run, u)
-	}
-	// A snapshot holds open requests only: the record of this one is read.
+	// A snapshot holds open requests and recent runs only: their own
+	// records are read.
 	ev, err := r.st.Follow(t.Context(), store.FollowRequest{After: r.st.Epoch() + ".0"})
 	if err != nil || ev == nil {
 		t.Fatalf("the record cannot be read: %v", err)
 	}
-	state := ""
+	state, over := "", false
 	for _, it := range decode(t, ev.Put) {
-		if q, ok := it.(*workspace.Request); ok && q.ID == req {
-			state = q.State
+		switch v := it.(type) {
+		case *workspace.Request:
+			if v.ID == req {
+				state = v.State
+			}
+		case *workspace.Run:
+			if v.ID == run {
+				over = v.EndedAt != nil
+			}
 		}
+	}
+	if !over {
+		t.Fatalf("run %s goes on", run)
 	}
 	if state == "" || state == "open" {
 		t.Fatalf("request %s is %q, want it closed", req, state)

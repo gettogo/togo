@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"strconv"
 	"time"
 )
@@ -74,8 +75,8 @@ func (t *Terminal) settle(s *sessionState) {
 		}
 		return
 	}
-	held, before := t.held(c), c.before
-	c.before = nil
+	held, before, all := t.held(c), c.before, c.beforeAll
+	c.before, c.beforeAll = nil, false
 	if !c.inc.Known() {
 		unidentified := generation(s.id, Incarnation{})
 		switch {
@@ -101,7 +102,7 @@ func (t *Terminal) settle(s *sessionState) {
 	// Another birth is another process, whatever its start reads. What was
 	// held, begun since the old one was last known, is the new one's.
 	c.gen, c.inc, c.unidentified, c.dirty = g, s.inc, false, true
-	c.newGeneration(time.Now(), func(native string) bool { return held && !before[native] })
+	c.newGeneration(time.Now(), func(native string) bool { return held && !all && !before[native] })
 	s.dirty = true
 }
 
@@ -145,4 +146,28 @@ func (c *conv) markBefore(native string) {
 		c.before = map[string]bool{}
 	}
 	c.before[native] = true
+}
+
+// recordedBefore marks what the store holds of the conversation under
+// the generation it names as that process's: runs and requests, with or
+// without a question, and a turn the feed sends again when it replays.
+// When the store cannot say, everything held is taken for that process's.
+func (t *Terminal) recordedBefore(ctx context.Context, c *conv) {
+	if c.stored == "" || c.stored == generation(c.session, Incarnation{}) {
+		return
+	}
+	rd, ok := t.store().(interface {
+		NativesOf(ctx context.Context, conversation, generation string) ([]string, error)
+	})
+	if !ok {
+		return
+	}
+	natives, err := rd.NativesOf(ctx, c.id, c.stored)
+	if err != nil {
+		c.beforeAll = true
+		return
+	}
+	for _, n := range natives {
+		c.markBefore(n)
+	}
 }

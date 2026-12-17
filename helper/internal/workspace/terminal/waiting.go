@@ -202,6 +202,7 @@ func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
 		}
 		if c.stored == "" && c.session == s.id {
 			c.stored = o.Generation
+			t.recordedBefore(ctx, c)
 		}
 		if !c.readBack || c.session != s.id || o.History == "" {
 			// A record that never said how far it was read says nothing now.

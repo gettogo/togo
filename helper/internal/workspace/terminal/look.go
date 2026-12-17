@@ -130,6 +130,7 @@ func (t *Terminal) relaunched(ctx context.Context, s *sessionState) {
 		for n := range c.reqs {
 			c.before[n] = true
 		}
+		t.recordedBefore(ctx, c) // also what this helper no longer keeps
 		c.inc, c.dirty = Incarnation{}, true
 	}
 	t.reidentify(ctx, s)

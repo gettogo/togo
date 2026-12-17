@@ -46,6 +46,8 @@ type conv struct {
 	// before holds the runs and requests the conversation had when its
 	// agent was started again: the old process's, which end with it.
 	before map[string]bool
+	// beforeAll: the store could not say what it held; all is the old one's.
+	beforeAll bool
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 
