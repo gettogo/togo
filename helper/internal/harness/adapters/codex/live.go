@@ -621,11 +621,19 @@ func (a *AppServer) resolved(params json.RawMessage, at time.Time) ([]harness.It
 // server requests behind them went with it, so they can no longer be
 // answered here, and a later request may reuse their ids.
 func (a *AppServer) dropQuestions() ([]harness.Item, []harness.Op) {
+	return a.dropTurnQuestions("")
+}
+
+// dropTurnQuestions closes the open questions of the turn named, or every
+// open question when turn is empty (the connection ended). The requests
+// behind a finished turn's questions ended with the turn, so they can no
+// longer be answered here; another turn's open requests are untouched.
+func (a *AppServer) dropTurnQuestions(turn string) ([]harness.Item, []harness.Op) {
 	var items []harness.Item
 	var ops []harness.Op
 	for _, key := range sortedKeys(a.tools) {
 		x := a.tools[key]
-		if x.Question == nil {
+		if x.Question == nil || (turn != "" && x.TurnID != turn) {
 			continue
 		}
 		delete(a.tools, key)

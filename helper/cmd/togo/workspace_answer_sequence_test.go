@@ -184,6 +184,34 @@ func (a *seqCodex) release(t *testing.T) {
 	}
 }
 
+// releaseNoResolved lets go of the held reply without the resolved line:
+// idle and turn/completed only, the crash-shaped or server-shaped end a
+// real Codex can leave. The finished turn must close the ask it leaves
+// open, so the run ends and the answer receipt settles.
+func (a *seqCodex) releaseNoResolved(t *testing.T) {
+	t.Helper()
+	a.mu.Lock()
+	ws := a.joined
+	a.mu.Unlock()
+	if ws == nil {
+		t.Fatal("no live connection to complete the turn on")
+	}
+	now := time.Now()
+	idle := sessiongen.CodexStatus(seqAnswerThread, "idle")
+	idle["jsonrpc"] = "2.0"
+	event := sessiongen.CodexTurnCompleted(seqAnswerThread,
+		sessiongen.CodexTurn("turn-1", "completed", a.at, &now, nil))
+	event["jsonrpc"] = "2.0"
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := wsjson.Write(ctx, ws, idle); err != nil {
+		t.Fatal(err)
+	}
+	if err := wsjson.Write(ctx, ws, event); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // seqRun reads the live run out of a snapshot the way piChat does, for
 // a Codex conversation: the Run item that matches ActiveRunID.
 func seqRun(t *testing.T, w *wsClient, session string) (*workspace.Conversation, *workspace.Run) {
@@ -207,9 +235,9 @@ func seqRun(t *testing.T, w *wsClient, session string) (*workspace.Conversation,
 }
 
 // seqReleased reports whether the released turn's end reached the
-// workspace. It does once the ask is resolved first: the run closes on
-// the resolved line, not on the turn end alone - a turn that ends
-// without it leaves its question and the run open.
+// workspace. The run lands on the resolved line when it comes first;
+// a turn that ends without it closes its own open ask, which lands the
+// run the same way.
 func seqReleased(w *wsClient, session string) bool {
 	for range 12 {
 		s := look(w)
@@ -473,4 +501,63 @@ func TestSeqStopThenAnswer(t *testing.T) {
 	}
 	t.Logf("order 2: answer receipt %s/%s, stop receipt %s/%s",
 		reA["seq-ans"].State, reA["seq-ans"].Reason, reA["seq-stop"].State, reA["seq-stop"].Reason)
+}
+
+// TestSeqTurnEndWithoutResolved is order 1's flow released without the
+// resolved line: idle and turn/completed only. The finished turn closes
+// the ask it leaves open, so the run does end and the answer receipt
+// settles, exactly as in the with-resolved case.
+func TestSeqTurnEndWithoutResolved(t *testing.T) {
+	home, w, a, session := startSeqCodex(t)
+	a.ask(t, w, session)
+	conv, req := awaitAnswer(t, w, session)
+	b := dialWorkspace(t, home)
+	seqRun(t, b, session)
+
+	// A answers; the agent takes it and holds its reply.
+	cmd := answerFor(conv, req, "seq-ans")
+	w.send(wire.MethodWorkspaceCommand, cmd)
+	answered := false
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if n, _, _ := a.counts(); n >= 1 {
+			answered = true
+			break
+		}
+	}
+	if !answered {
+		r, e := lookReceipt(t, w, "seq-ans")
+		t.Fatalf("answer never reached the agent; receipt %s/%s error %v", r.State, r.Reason, e)
+	}
+
+	// The agent lets go without ever saying resolved: idle, then
+	// turn/completed. The run must end and the answer receipt must
+	// settle, like the with-resolved release.
+	a.releaseNoResolved(t)
+	if !seqReleased(w, session) {
+		t.Fatal("the run never ended after the turn completed without a resolved")
+	}
+	postA := receipts(t, w, "seq-ans")
+	postB := receipts(t, b, "seq-ans")
+	if !reflect.DeepEqual(postA, postB) {
+		t.Fatalf("clients read different receipts after release:\nA %s/%s\nB %s/%s",
+			postA["seq-ans"].State, postA["seq-ans"].Reason,
+			postB["seq-ans"].State, postB["seq-ans"].Reason)
+	}
+	if postA["seq-ans"].State != "settled" || postA["seq-ans"].Reason != "closed_unknown" {
+		t.Fatalf("answer receipt after release: %s/%s, want settled/closed_unknown",
+			postA["seq-ans"].State, postA["seq-ans"].Reason)
+	}
+
+	replies, interrupts, resumes := a.counts()
+	if replies != 1 {
+		t.Errorf("answer reached the agent %d times, want exactly 1", replies)
+	}
+	if interrupts != 0 {
+		t.Errorf("agent was interrupted %d times, want 0", interrupts)
+	}
+	if resumes != 1 {
+		t.Errorf("daemon rejoined the agent %d times, want 1 (it never died)", resumes)
+	}
+	t.Logf("order 3: answer receipt %s/%s",
+		postA["seq-ans"].State, postA["seq-ans"].Reason)
 }

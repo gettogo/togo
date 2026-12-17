@@ -403,10 +403,18 @@ func (a *AppServer) turnCompleted(params json.RawMessage, at time.Time) ([]harne
 	}
 	ti.done = true
 	delete(a.retries, p.Turn.ID)
+	// The turn is over: its asks and approvals ended with it and can no
+	// longer be answered. Another turn's open requests are untouched.
+	// They close before the turn's own end, the way a resolved line does:
+	// the run's end then finds no request open on it and lands at once.
+	closed, closeOps := a.dropTurnQuestions(p.Turn.ID)
 	// A subagent's own state comes from its collab call, not from the end
 	// of one of its turns.
-	items := []harness.Item{a.turnItem(p.Turn.ID, ti, p.Turn.Status, ended, at)}
-	return append(items, a.turnFailure(p.Turn, p.ThreadID, orNow(derefTime(ended), at))...), nil
+	items := make([]harness.Item, 0, 2+len(closed))
+	items = append(items, closed...)
+	items = append(items, a.turnItem(p.Turn.ID, ti, p.Turn.Status, ended, at))
+	items = append(items, a.turnFailure(p.Turn, p.ThreadID, orNow(derefTime(ended), at))...)
+	return items, closeOps
 }
 
 // turnFailure is the error notice of a failed turn, from the turn's own
