@@ -69,18 +69,20 @@ type rig struct {
 	// forth, as a clock being set does.
 	starts  *Starts
 	flicker int
+	// panes is the pid a look that finds no process still sees.
+	panes map[string]int
 }
 
 func newRig(t testing.TB, dir string, opt Options) *rig {
 	t.Helper()
-	r := &rig{t: t, dir: dir, inc: map[string]Incarnation{}, info: map[string]session.Session{}}
+	r := &rig{t: t, dir: dir, inc: map[string]Incarnation{}, info: map[string]session.Session{}, panes: map[string]int{}}
 	r.st = openStore(t, dir)
 	opt.Incarnation = func(_ context.Context, id string) (Incarnation, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		inc, ok := r.inc[id]
 		if !ok {
-			return Incarnation{}, errors.New("no pane")
+			return Incarnation{PID: r.panes[id]}, errors.New("no pane")
 		}
 		if r.flicker > 0 {
 			r.flicker++
