@@ -96,7 +96,24 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if state != "open" && state != "claimed" && state != stateUncertain {
 		return nil
 	}
-	if question != u.Question || oldAction != action || oldChoices != choices || oldForm != form || mode != u.ResponseMode || expires != u.ExpiresAt {
+	if question != u.Question || oldAction != action || oldChoices != choices || oldForm != form || expires != u.ExpiresAt {
+		return tx.changeRequest(id, u, action, choices, form)
+	}
+	if mode != u.ResponseMode {
+		// A hook can stop waiting as it takes a reply. Change the offer,
+		// but keep the same claim and its evidence through the interval
+		// before acknowledgment. A queued answer still has to withdraw.
+		if u.Action.Kind == "question" && mode != "message" && u.ResponseMode != "message" {
+			n, err := tx.exec(`UPDATE request SET mode=?, rev=rev+1 WHERE id=? AND state IN ('claimed','uncertain')
+                AND EXISTS (SELECT 1 FROM effect e WHERE e.request=request.id AND e.command=request.command
+                AND e.kind='answer' AND e.stale=0 AND e.state IN ('claimed','uncertain'))`, u.ResponseMode, id)
+			if err != nil {
+				return err
+			}
+			if n != 0 {
+				return tx.requestChanged(id)
+			}
+		}
 		return tx.changeRequest(id, u, action, choices, form)
 	}
 	// A request the store had stopped trusting is open after all.

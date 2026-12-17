@@ -267,3 +267,53 @@ func TestFormHistoryKeepsPicksOnlyOnTheirOwnNonsecretField(t *testing.T) {
 		}
 	}
 }
+
+// A hook leaves the waiting set as it consumes the answer, before the
+// transcript can close the question or the receipt can be acknowledged.
+func TestFormRouteDisappearingDoesNotReplaceAnAnswerInFlight(t *testing.T) {
+	for _, ack := range []bool{false, true} {
+		f, ask, in := newForm(t)
+		w := submitForm(t, f, in, true)
+		ask.ResponseMode = "terminal"
+		f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
+		if q := requestRecord(t, f.s, in.RequestID); q.State != "claimed" || q.ResponseMode != "terminal" {
+			t.Fatalf("lost the single claim when its hook went away: %s/%s", q.State, q.ResponseMode)
+		}
+		if ack {
+			if err := f.s.RecordAnswer(ctx, w.EffectID, AnswerAcknowledged, ""); err != nil {
+				t.Fatal(err)
+			}
+			wantReceipt(t, f.s, "submit", "applied", "")
+		} else {
+			f.read(t, 1, Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: "q1", State: "answered", Decision: "answered", Answers: in.Answers}}})
+			wantReceipt(t, f.s, "submit", "settled", "closed_as_sent")
+		}
+	}
+}
+
+func TestFormRouteLossWithdrawsOnlyBeforeDispatch(t *testing.T) {
+	for _, claimed := range []bool{false, true} {
+		f, ask, in := newForm(t)
+		w := submitForm(t, f, in, claimed)
+		if claimed {
+			if err := f.s.RecordAnswer(ctx, w.EffectID, AnswerAmbiguous, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, mode := range []string{"terminal", "live"} {
+			ask.ResponseMode = mode
+			f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
+		}
+		if !claimed {
+			wantReceipt(t, f.s, "submit", "withdrawn", "request_changed")
+			continue
+		}
+		wantReceipt(t, f.s, "submit", "uncertain", "delivery_unknown")
+		q := requestRecord(t, f.s, in.RequestID)
+		in.RequestRev = q.Rev
+		got := must[Receipt](t)(f.s.Accept(ctx, "phone", "next", in))
+		if q.State != "uncertain" || got.Reason != "answer_uncertain" {
+			t.Fatalf("a returning route reopened an uncertain answer: %s/%s", q.State, got.Reason)
+		}
+	}
+}
