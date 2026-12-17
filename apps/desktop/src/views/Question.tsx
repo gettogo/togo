@@ -1,5 +1,6 @@
 import { Command } from "./Command";
 import { Icon } from "./Icon";
+import { NeedsMark } from "./Needs";
 import type { Question } from "./props";
 import { clock, questionStatus, questionWords } from "./words";
 
@@ -17,7 +18,7 @@ export function QuestionStop({ q, level = 2 }: { q: Question; level?: 2 | 3 }) {
   return (
     <div className={`stop${needs ? " open" : " shut"}`} data-request={q.id} role="group" aria-labelledby={titleId}>
       <H id={titleId} className="qh">
-        {needs ? <mark className="hl">{q.question}</mark> : q.question}
+        <NeedsMark on={needs}>{q.question}</NeedsMark>
       </H>
       <p className="qwho">
         {q.agent} {verb(q.action.kind)} {where}.

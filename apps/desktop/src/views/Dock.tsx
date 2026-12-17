@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { Icon } from "./Icon";
+import { NeedsMark, NeedsRing } from "./Needs";
 import type { Draft, DraftConflict, Question } from "./props";
 import { questionStatus, questionWords } from "./words";
 
@@ -48,8 +49,8 @@ export function Dock({ agent, draft, conflict, question, onChange, onResolve, on
     <form className={`dock glass${conflict ? " conflict" : ""}`} aria-label="Draft" onSubmit={(e) => e.preventDefault()}>
       {question && (
         <button type="button" className="dq" onClick={() => onShowQuestion(question.id)}>
-          {questionWords(question.state).needsYou && <i className="ring" aria-hidden="true" />}
-          <span className="dqt">{questionWords(question.state).needsYou ? <mark className="hl">{question.question}</mark> : question.question}</span>
+          {questionWords(question.state).needsYou && <NeedsRing />}
+          <span className="dqt"><NeedsMark on={questionWords(question.state).needsYou}>{question.question}</NeedsMark></span>
           <span className="dqa">{question.state === "open" ? "Read the question" : questionStatus(question)}</span>
         </button>
       )}

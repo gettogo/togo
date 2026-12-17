@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./Icon";
+import { NeedsMark } from "./Needs";
 import { QuestionStop } from "./Question";
 import type { LineItem, MessageState, Question, Selection } from "./props";
 import { groupSteps } from "./steps";
@@ -80,7 +81,7 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: 
           aria-controls="facing"
           onClick={() => onSelect({ kind: "question", id: q.id })}
         >
-          <span className="qh">{needs ? <mark className="hl">{q.question}</mark> : q.question}</span>
+          <span className="qh"><NeedsMark on={needs}>{q.question}</NeedsMark></span>
           <small>{questionLine(q)}</small>
         </button>
       );
