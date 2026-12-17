@@ -5,13 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/session"
-	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // A session removed while the helper was down leaves its follow files:
@@ -39,7 +39,7 @@ func TestSweepFollowsRemovesUnknownSessions(t *testing.T) {
 	}
 }
 
-// restorableSessions is a session list that also names sessions a
+// restorableSessions is a session list that also knows which sessions a
 // restart ended.
 type restorableSessions struct {
 	fakeSessions
@@ -47,12 +47,18 @@ type restorableSessions struct {
 	err   error
 }
 
-func (r restorableSessions) Restorable(context.Context) ([]wire.RestorableSession, error) {
-	var out []wire.RestorableSession
-	for _, id := range r.ended {
-		out = append(out, wire.RestorableSession{ID: id})
+func (r restorableSessions) CanRestore(_ context.Context, id string) (bool, error) {
+	return slices.Contains(r.ended, id), r.err
+}
+
+func saveOld(t *testing.T, home, id string) {
+	t.Helper()
+	source.SaveFollowed(harness.Env{SessionID: id, Vars: map[string]string{source.VarTogoHome: home}}, "claude", "/p.jsonl")
+	p := filepath.Join(home, "run", "follow-"+id+".claude.json")
+	at := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(p, at, at); err != nil {
+		t.Fatal(err)
 	}
-	return out, r.err
 }
 
 // A session a reboot ended keeps what it followed while it can be
@@ -61,14 +67,8 @@ func (r restorableSessions) Restorable(context.Context) ([]wire.RestorableSessio
 func TestSweepFollowsKeepsRestorableSessions(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	for _, id := range []string{"s_endedend01", "s_gonegone02"} {
-		source.SaveFollowed(harness.Env{SessionID: id, Vars: map[string]string{source.VarTogoHome: home}}, "claude", "/p.jsonl")
-		p := filepath.Join(home, "run", "follow-"+id+".claude.json")
-		at := time.Now().Add(-time.Hour)
-		if err := os.Chtimes(p, at, at); err != nil {
-			t.Fatal(err)
-		}
-	}
+	saveOld(t, home, "s_endedend01")
+	saveOld(t, home, "s_gonegone02")
 	sweepFollows(context.Background(), restorableSessions{fakeSessions{}, []string{"s_endedend01"}, errors.New("tmux")}, home, time.Now)
 	if got := source.FollowSessions(home); len(got) != 2 {
 		t.Fatalf("an unreadable list swept: %v", got)
@@ -77,5 +77,22 @@ func TestSweepFollowsKeepsRestorableSessions(t *testing.T) {
 	got := source.FollowSessions(home)
 	if _, ok := got["s_endedend01"]; !ok || len(got) != 1 {
 		t.Fatalf("after the sweep: %v", got)
+	}
+}
+
+// A session whose tmux server was killed under a live helper is reported
+// removed, and can still be restored: forgetting it keeps what it
+// followed. One that is gone for good loses it.
+func TestForgetKeepsARestorableSessionsRecord(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	saveOld(t, home, "s_endedend03")
+	saveOld(t, home, "s_gonegone04")
+	e := New(Config{TogoHome: home, Sessions: restorableSessions{fakeSessions{}, []string{"s_endedend03"}, nil}, Now: time.Now})
+	e.Forget("s_endedend03")
+	e.Forget("s_gonegone04")
+	got := source.FollowSessions(home)
+	if _, ok := got["s_endedend03"]; !ok || len(got) != 1 {
+		t.Fatalf("after forgetting: %v", got)
 	}
 }
