@@ -197,6 +197,34 @@ describe("history read again while offline", () => {
   })
 })
 
+describe("history read again while the helper is busy", () => {
+  it("tries again a few times while following, then offers a read that works", async () => {
+    await open([conv("c1"), m(10)])
+    store.loadOlder("c1")
+    native.answer("older", { items: [m(7), m(8)] })
+    await flush()
+    native.emit({ type: "reset", reason: "lag" })
+    await copy([conv("c1"), m(10)])
+    native.answer("older", { error: "busy" })
+    await flush()
+    expect(get().history.get("c1")).toMatchObject({ refreshing: true })
+    timers.advance(1_000)
+    expect(native.open("older")).toHaveLength(1)
+    native.answer("older", { error: "busy" })
+    await flush()
+    timers.advance(2_000)
+    native.answer("older", { error: "busy" })
+    await flush()
+    expect(get().history.get("c1")).toMatchObject({ refreshing: false, error: "busy" })
+    expect(line(get(), "c1").canLoadOlder).toBe(true)
+    store.loadOlder("c1")
+    expect(native.open("older")).toEqual([{ op: "older", stream: "w2", conversationId: "c1", before: "m10" }])
+    native.answer("older", { items: [m(8)] })
+    await flush()
+    expect(ids()).toEqual(["m8", "m10"])
+  })
+})
+
 describe("8. a body read across a disconnect", () => {
   it("shows a failure, asks again once following and can be retried", async () => {
     await open([conv("c1"), refMsg("b", "4", "token")])

@@ -99,6 +99,7 @@ class WindowStore implements Store {
       update: (patch) => this.publish(patch),
       broken: () => this.broken(this.attempt),
       removed: (id) => this.removed.has(id),
+      setTimeout: (fn, ms) => this.timers.setTimeout(fn, ms),
     })
     this.drafts = new Drafts(port, {
       snapshot: () => this.snap,
