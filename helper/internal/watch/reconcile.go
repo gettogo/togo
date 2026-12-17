@@ -81,14 +81,17 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 	}
 
 	// A start the listing missed ends, unless it was still being started
-	// or was seen after the listing began (starts.Registry.Gone); its
-	// going is announced once, tapped or not.
+	// or was seen after the listing began (starts.Registry.Gone). Its going
+	// is announced once, and only for a start the app may know of: one
+	// this helper tapped, confirmed or published. A start that failed and
+	// never appeared, or one never shown, ends without a word on the wire.
 	var gone []starts.Start
 	for _, st := range w.starts.Live() {
 		if live[st.ID] {
 			continue
 		}
-		if n, ended := w.starts.Gone(st.ID, mark); ended {
+		tapped := w.tapped(st.ID)
+		if n, ended, shown := w.starts.Gone(st.ID, mark); ended && (shown || tapped) {
 			gone = append(gone, starts.Start{ID: st.ID, Run: n})
 		}
 	}

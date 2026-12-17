@@ -77,10 +77,16 @@ type idState struct {
 	newest, ended int
 	known         bool
 	// starting: newest was begun and not yet confirmed. seen is r.scans
-	// when it was last confirmed, observed or listed.
-	starting  bool
-	seen      uint64
+	// when it was last confirmed, observed or listed. failed: its start
+	// failed in a way that leaves open whether tmux made it, at r.scans
+	// failedAt. shown: confirmed by its creator or published, so its
+	// going is announced.
+	starting, failed, shown bool
+	seen, failedAt          uint64
+	// forgotten: Forget ended the id at r.scans forgotAt; it is dropped
+	// at the first Mark after, so a look taken before finds it dead.
 	forgotten bool
+	forgotAt  uint64
 }
 
 // New returns an empty registry.
@@ -110,9 +116,6 @@ func (r *Registry) acquire(id string) (*idState, func()) {
 		st.lock.Unlock()
 		r.mu.Lock()
 		st.users--
-		if st.users == 0 && st.forgotten && r.ids[id] == st {
-			delete(r.ids, id)
-		}
 		r.mu.Unlock()
 	}
 }
@@ -150,12 +153,39 @@ func (r *Registry) Begin(id string, n int) bool {
 	r.endLocked(id, st, n-1)
 	r.mu.Lock()
 	st.newest, st.known, st.starting, st.forgotten = n, true, true, false
+	st.failed, st.shown = false, false
 	r.mu.Unlock()
 	return true
 }
 
-// Confirm records that tmux created start n of id.
-func (r *Registry) Confirm(id string, n int) { r.Observe(id, n) }
+// Confirm records that tmux created start n of id: it is shown, and its
+// going is announced.
+func (r *Registry) Confirm(id string, n int) {
+	if r.Observe(id, n) == Current {
+		r.Shown(id, n)
+	}
+}
+
+// Failed records that preparing start n of id failed, perhaps after tmux
+// made it (a call that timed out). It is not ended yet: a listing begun
+// after this that shows it confirms it, one that misses it ends it.
+func (r *Registry) Failed(id string, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st := r.ids[id]; st != nil && st.newest == n && st.starting {
+		st.failed, st.failedAt = true, r.scans
+	}
+}
+
+// Shown records that start n of id was published. It takes only r.mu, so
+// a function given to Under may call it.
+func (r *Registry) Shown(id string, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st := r.ids[id]; st != nil && st.newest == n {
+		st.shown = true
+	}
+}
 
 // Observe takes start n of id, seen in a listing, a look-up or a publish,
 // and says whether it is current, late or dead. A later start than the
@@ -183,9 +213,10 @@ func (r *Registry) observeLocked(id string, st *idState, n int) Verdict {
 	}
 	if st.known && n > st.newest {
 		r.endLocked(id, st, n-1)
+		st.shown = false
 	}
 	r.mu.Lock()
-	st.newest, st.known, st.starting, st.seen, st.forgotten = n, true, false, r.scans, false
+	st.newest, st.known, st.starting, st.failed, st.seen = n, true, false, false, r.scans
 	r.mu.Unlock()
 	return Current
 }
@@ -204,31 +235,39 @@ func (r *Registry) Mark() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.scans++
+	for id, st := range r.ids {
+		if st.forgotten && st.forgotAt < r.scans && st.users == 0 {
+			delete(r.ids, id)
+		}
+	}
 	return r.scans
 }
 
 // Gone takes a listing, begun at mark, that did not show id. The newest
-// start of id ends unless it is still starting or was seen after the
-// listing began. It returns the start that ended, once.
-func (r *Registry) Gone(id string, mark uint64) (int, bool) {
+// start of id ends unless it is still starting (a failed one only until a
+// listing begun after the failure) or was seen after the listing began.
+// It returns the start that ended, once, and whether it was shown: only
+// then does its going concern anyone outside the helper.
+func (r *Registry) Gone(id string, mark uint64) (n int, ended, shown bool) {
 	st, release := r.acquire(id)
 	defer release()
-	if !st.known || st.newest <= st.ended || st.starting || st.seen >= mark {
-		return 0, false
+	provisioned := st.starting && (!st.failed || st.failedAt >= mark)
+	if !st.known || st.newest <= st.ended || provisioned || st.seen >= mark {
+		return 0, false, false
 	}
-	n := st.newest
-	return n, r.endLocked(id, st, n)
+	n, shown = st.newest, st.shown
+	return n, r.endLocked(id, st, n), shown
 }
 
-// Forget ends every start of id and drops the id once nothing holds it:
-// the person removed the session or dismissed it, and it does not come
-// back.
+// Forget ends every start of id: the person removed the session or
+// dismissed it, and it does not come back. The id is dropped at the next
+// Mark, so a look-up or listing taken before still finds it dead.
 func (r *Registry) Forget(id string) {
 	st, release := r.acquire(id)
 	defer release()
 	r.endLocked(id, st, max(st.newest, 0))
 	r.mu.Lock()
-	st.forgotten = true
+	st.forgotten, st.forgotAt = true, r.scans
 	r.mu.Unlock()
 }
 

@@ -82,6 +82,7 @@ func TestAStartBeingProvisionedOutlivesAnEmptyScan(t *testing.T) {
 		t.Fatalf("removals %v during provisioning, want none", got)
 	}
 	h.w.starts.Observe(sid, 2) // published
+	h.w.starts.Shown(sid, 2)
 	h.w.Reconcile(ctx)
 	h.w.Reconcile(ctx)
 	if got := h.removals(); !slices.Equal(got, []int{2}) {

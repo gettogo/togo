@@ -27,6 +27,9 @@ func (h *Hub) emitStart(kind, id string, run int, build func() any) {
 		if cur, _ := h.starts.Current(id); run < cur {
 			return
 		}
+		if kind == wire.EventSession {
+			h.starts.Shown(id, run) // its going is announced from now on
+		}
 		h.emitNow(kind, &id, build)
 	})
 }

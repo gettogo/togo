@@ -81,3 +81,35 @@ func TestARestoreBeforeTheChatIsNamedFencesThePast(t *testing.T) {
 	underGeneration(t, r, id, g)
 	replayPast(t, r, items, id, g, run.ID, req.ID)
 }
+
+// The helper restarts between the starts, and start 2's chat is shown
+// unnamed before the agent names it as start 1's conversation: the store
+// merges the new conversation into the recorded one, which the worker
+// does not hold. What start 1 ran and asked stays fenced all the same.
+func TestARestoreMergedAcrossAHelperRestartFencesThePast(t *testing.T) {
+	l, items := liveTurn()
+	dir := t.TempDir()
+	r := newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd, Tick: 30 * time.Millisecond})
+	r.session("s1", "codex", "/w", 4)
+	r.term.SessionChanged(r.started("s1", 1))
+	publishCodex(r, "s1", "n", 0, items...)
+	_, run, req := liveIn(t, r)
+	quiet(l)
+	r.term.SessionRemoved("s1", 1)
+	r.flush()
+	r.close()
+
+	r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd, Tick: 30 * time.Millisecond})
+	defer r.close()
+	r.session("s1", "codex", "/w", 9)
+	b := Incarnation{PID: 9, Started: t0.Add(time.Hour), Birth: "boot:9"}
+	id, g := ConversationID(host, "s1", "n"), generation("s1", b)
+	r.setInc("s1", b)
+	r.term.SessionChanged(r.started("s1", 2))
+	publishCodex(r, "s1", "", 0)
+	r.flush()
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "n", Named: true})
+	publishCodex(r, "s1", "n", 0)
+	underGeneration(t, r, id, g)
+	replayPast(t, r, items, id, g, run.ID, req.ID)
+}

@@ -106,8 +106,9 @@ func TestAFailedStartKeepsItsNumber(t *testing.T) {
 	if _, err := s.Restore(ctx, created.ID, false); err == nil {
 		t.Fatal("the restore went through")
 	}
-	if v := s.Starts.Observe(created.ID, 2); v != starts.Dead {
-		t.Fatalf("the failed start 2 is %v, want dead", v)
+	// Not made: the next listing misses it and ends it, unannounced.
+	if n, ended, shown := s.Starts.Gone(created.ID, s.Starts.Mark()); !ended || n != 2 || shown {
+		t.Fatalf("the failed start 2: %d ended %v shown %v", n, ended, shown)
 	}
 	again := &session.Service{Tmux: s.Tmux, Recent: s.Recent, LockFile: s.LockFile, Shell: s.Shell,
 		Manifest: &session.Manifest{Path: s.Manifest.Path}, Now: s.Now, Starts: starts.New()}

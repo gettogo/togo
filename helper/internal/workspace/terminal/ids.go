@@ -201,6 +201,8 @@ func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
 		// the new process's for being merged into the chat it names.
 		c.fence, c.start = c.fence.join(into.fence), max(c.start, into.start)
 		c.dirty = true
+	} else if s := t.sessions[c.session]; s != nil {
+		t.fenceMerged(ctx, s, c, id)
 	}
 	c.id = id
 	t.convs[id] = c

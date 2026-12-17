@@ -11,17 +11,16 @@ func (s *Service) begin(id string, n int) error {
 	return nil
 }
 
-// begun settles a start begin recorded: confirmed when tmux created it,
-// ended when it did not, so its number is never used again. A failed
-// first start of a new id is forgotten: the id never comes back.
+// begun settles a start begin recorded: confirmed when tmux created it.
+// A failed call, a timeout among them, may still have made the session,
+// so the start is not ended here: the next listing shows it or ends it
+// (starts.Registry.Failed). Its number is never used again either way.
 func (s *Service) begun(id string, n int, err error) {
 	switch {
 	case s.Starts == nil:
 	case err == nil:
 		s.Starts.Confirm(id, n)
-	case n == 1:
-		s.Starts.Forget(id)
 	default:
-		s.Starts.End(id, n)
+		s.Starts.Failed(id, n)
 	}
 }

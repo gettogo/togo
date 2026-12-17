@@ -17,7 +17,13 @@ import (
 func (e *Engine) track(info session.Session) *sess {
 	var s *sess
 	var chat carriedChat
-	e.starts.Under(info.ID, info.Run, func(v starts.Verdict) {
+	under := e.starts.Under
+	if !info.Managed {
+		// Not a start of Togo's: someone else's tmux session stays out
+		// of the registry, and nothing of it is ever announced.
+		under = func(_ string, _ int, fn func(starts.Verdict)) { fn(starts.Current) }
+	}
+	under(info.ID, info.Run, func(v starts.Verdict) {
 		e.mu.Lock()
 		cur, ok := e.sessions[info.ID]
 		e.mu.Unlock()
@@ -26,8 +32,15 @@ func (e *Engine) track(info session.Session) *sess {
 			return
 		}
 		// Built outside e.mu: the login PATH lookup can take a while.
-		s = newSess(e, info)
+		fresh := newSess(e, info)
 		e.mu.Lock()
+		if cur, ok := e.sessions[info.ID]; ok { // only without the registry's hold
+			e.mu.Unlock()
+			fresh.cancel()
+			s = cur
+			return
+		}
+		s = fresh
 		e.sessions[info.ID] = s
 		chat = e.carried[info.ID]
 		s.queue, s.queueConv = chat.queue, chat.conv

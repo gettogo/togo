@@ -102,16 +102,16 @@ func TestAStartingStartOutlivesAnEmptyScan(t *testing.T) {
 	r.Observe("s", 1)
 	r.Begin("s", 2)
 	mark := r.Mark()
-	if _, ended := r.Gone("s", mark); ended {
+	if _, ended, _ := r.Gone("s", mark); ended {
 		t.Fatal("an empty scan during provisioning ended start 2")
 	}
 	r.Observe("s", 2) // published
 	mark = r.Mark()
-	n, ended := r.Gone("s", mark)
+	n, ended, _ := r.Gone("s", mark)
 	if !ended || n != 2 {
 		t.Fatalf("the scan after the publish: %d %v", n, ended)
 	}
-	if _, again := r.Gone("s", r.Mark()); again {
+	if _, again, _ := r.Gone("s", r.Mark()); again {
 		t.Fatal("start 2 ended twice")
 	}
 	if got := e.list(); !slices.Equal(got, []string{"s:1", "s:2"}) {
@@ -125,22 +125,32 @@ func TestAListingFromBeforeTheConfirmationEndsNothing(t *testing.T) {
 	mark := r.Mark()
 	r.Begin("s", 1)
 	r.Confirm("s", 1)
-	if _, ended := r.Gone("s", mark); ended {
+	if _, ended, _ := r.Gone("s", mark); ended {
 		t.Fatal("a listing from before the start ended it")
 	}
-	if n, ended := r.Gone("s", r.Mark()); !ended || n != 1 {
+	if n, ended, _ := r.Gone("s", r.Mark()); !ended || n != 1 {
 		t.Fatalf("a listing after it: %d %v", n, ended)
 	}
 }
 
-// Forget ends the id and drops it, so the registry does not grow.
-func TestForgetDropsTheID(t *testing.T) {
+// Forget ends the id. A look-up or listing taken before it and observed
+// after it finds the start dead, not a new one; the next listing's Mark
+// drops the id, so the registry does not grow.
+func TestForgetDropsTheIDAfterTheNextMark(t *testing.T) {
 	r, e := newRecorded()
 	r.Observe("s", 3)
+	mark := r.Mark() // a listing begun before the kill
 	r.Forget("s")
 	if got := e.list(); !slices.Equal(got, []string{"s:3"}) {
 		t.Fatalf("ends %v", got)
 	}
+	if v := r.Observe("s", 3); v != Dead {
+		t.Fatalf("the listing from before the kill found start 3 %v", v)
+	}
+	if _, ended, _ := r.Gone("s", mark); ended {
+		t.Fatal("ended twice")
+	}
+	r.Mark()
 	r.mu.Lock()
 	n := len(r.ids)
 	r.mu.Unlock()
@@ -199,4 +209,40 @@ func TestABlockedOwnerHoldsOnlyItsID(t *testing.T) {
 		t.Fatal("another id waited for a blocked owner")
 	}
 	close(block)
+}
+
+// Preparing start 2 fails in a way that leaves open whether tmux made it.
+// A listing begun after the failure decides: it shows the session, which
+// is then current, or misses it, which ends it without announcing it.
+// A listing begun before the failure decides nothing.
+func TestAFailedStartIsDecidedByTheNextListing(t *testing.T) {
+	for name, created := range map[string]bool{"created": true, "not created": false} {
+		t.Run(name, func(t *testing.T) {
+			r, e := newRecorded()
+			r.Observe("s", 1)
+			early := r.Mark()
+			r.Begin("s", 2)
+			r.Failed("s", 2)
+			if _, ended, _ := r.Gone("s", early); ended {
+				t.Fatal("a listing from before the failure ended start 2")
+			}
+			mark := r.Mark()
+			if created {
+				if v := r.Observe("s", 2); v != Current {
+					t.Fatalf("start 2 listed: %v", v)
+				}
+				if _, ended, _ := r.Gone("s", mark); ended {
+					t.Fatal("start 2 ended though listed")
+				}
+				return
+			}
+			n, ended, shown := r.Gone("s", mark)
+			if !ended || n != 2 || shown {
+				t.Fatalf("start 2 missed: %d ended %v shown %v; want ended, not shown", n, ended, shown)
+			}
+			if got := e.list(); !slices.Equal(got, []string{"s:1", "s:2"}) {
+				t.Fatalf("ends %v", got)
+			}
+		})
+	}
 }

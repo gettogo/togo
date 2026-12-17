@@ -178,3 +178,42 @@ func (f *fence) join(g *fence) *fence {
 	maps.Copy(f.reqs, g.reqs)
 	return f
 }
+
+// fenceMerged follows the store's merge of c into the recorded
+// conversation into, which the worker does not hold (after a helper
+// restart): when into was recorded under an earlier start than s runs,
+// what it ran and asked is fenced; what c brought is its own. A store
+// that cannot say leaves it unfenced and says so in the log. Worker only.
+func (t *Terminal) fenceMerged(ctx context.Context, s *sessionState, c *conv, into string) {
+	rd, ok := t.store().(interface {
+		StartOf(ctx context.Context, conversation string) (int, bool, error)
+		FenceOf(ctx context.Context, conversation string) ([]string, []store.FencedRequest, error)
+	})
+	if !ok {
+		return
+	}
+	n, recorded, err := rd.StartOf(ctx, into)
+	if err == nil && (!recorded || n >= s.run) {
+		return
+	}
+	var runs []string
+	var reqs []store.FencedRequest
+	if err == nil {
+		runs, reqs, err = rd.FenceOf(ctx, into)
+	}
+	if err != nil {
+		t.opt.Logf("workspace: %s merged into %s; its earlier start could not be fenced: %v", c.id, into, err)
+		return
+	}
+	c.fence = c.fence.join(&fence{runs: map[string]bool{}, reqs: map[string]bool{}})
+	for _, r := range runs {
+		if c.runs[r] == nil {
+			c.fence.runs[r] = true
+		}
+	}
+	for _, q := range reqs {
+		if e := c.reqs[q.Native]; (e == nil || e.open.Occurrence != q.Occurrence) && c.runs[q.Run] == nil {
+			c.fence.addRequest(q.Native, q.Occurrence, q.Run)
+		}
+	}
+}

@@ -37,10 +37,10 @@ type sessionState struct {
 	gen     uint64 // the engine's count of start-overs for it
 	ended   bool
 	// removed: the session was removed from Togo and takes nothing more,
-	// unless a later start of its id than removedRun comes back (revive.go).
-	// run is the latest start of the id known (session.Session.Run).
-	removed         bool
-	run, removedRun int
+	// unless a later start of its id comes back (revive.go). run is the
+	// start held (session.Session.Run).
+	removed bool
+	run     int
 	// dirty: something may have changed what the session waits on;
 	// unknown: the last read could not tell.
 	dirty, unknown bool
@@ -318,7 +318,7 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 	if !s.known && t.opt.Resolve != nil {
 		if info, err := t.opt.Resolve(ctx, s.id); err == nil {
 			s.info, s.known = info, true
-			s.run = max(s.run, info.Run)
+			s.run = info.Run
 			s.ended = info.Status == "ended" || info.Status == "failed"
 		}
 	}
@@ -333,18 +333,18 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 // saying the agent ended.
 func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	s := t.sessionFor(info.ID)
-	switch {
-	case s.removed && s.restored(info):
-		s = t.revive(ctx, s)
-	case !s.removed && s.known && info.Run > s.run:
-		// A later start replaces the known one by itself, as if its
-		// removal had come first; that removal is then late word.
-		t.remove(s, s.run)
-		s = t.revive(ctx, s)
-	case s.removed || s.older(info):
+	if !t.taken(info) {
 		return
 	}
-	s.run = max(s.run, info.Run)
+	if s.removed || s.known && info.Run != s.run {
+		// The current start is another than the one held, which ended
+		// before it, whether word of that came yet or not.
+		if !s.removed {
+			t.remove(s, s.run)
+		}
+		s = t.revive(ctx, s)
+	}
+	s.run = info.Run
 	s.info, s.known, s.dirty = info, true, true
 	s.ended = info.Status == "ended" || info.Status == "failed"
 	if !s.ended {

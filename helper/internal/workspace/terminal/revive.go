@@ -4,40 +4,32 @@ import (
 	"context"
 
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 )
 
 // A session removed from Togo can come back under its id: its tmux server
 // died while the helper went on, and the person restored it, which starts
-// a new tmux session with the same id (session.Service.Restore). What
-// tells the two apart is the count of starts of the id (session.Session.
-// Run): Restore raises it before tmux starts, the session events of the
-// new session carry the higher count and a removal names the count it is
-// about. A session event revives the id only with a count above the
-// removed one's; one of the removed session, and a removal of an earlier
-// start than is known, are late word wherever they arrive. A batch the
-// engine published carries no count, so a batch alone never revives.
+// a new tmux session with the same id (session.Service.Restore). Which
+// start of the id is current, late or ended is the registry's to say
+// (starts.Registry); the worker holds one start of each id and is told
+// when starts end. A batch the engine published carries no start, so a
+// batch alone never revives.
 
 // remove ends the session's conversations for good, unless a later start
-// of its id comes back. A removal of an earlier start than the one known
-// is late word: the restored session stays. Worker only.
+// of its id comes back. The registry ends starts up to run, so a start
+// held after run stays: it was taken up once run had ended. Worker only.
 func (t *Terminal) remove(s *sessionState, run int) {
-	if run < s.run {
+	if s.run > run {
 		return
 	}
-	s.removed, s.removedRun = true, max(s.removedRun, run, s.run)
+	s.removed = true
 	t.removeConvs(s.id)
 }
 
-// restored reports whether info is a later start of the id than the one
-// removed.
-func (s *sessionState) restored(info session.Session) bool {
-	return s.removed && info.Run > s.removedRun
-}
-
-// older reports whether info is of an earlier start of the id than the
-// one known: late word about one that was removed and restored since.
-func (s *sessionState) older(info session.Session) bool {
-	return info.Run < s.run
+// taken reports whether info is a start the worker should take: the
+// current one, as the registry says, never a late or ended one.
+func (t *Terminal) taken(info session.Session) bool {
+	return t.opt.Starts.Observe(info.ID, info.Run) == starts.Current
 }
 
 // revive takes up a restored session in place of the removed one. Nothing

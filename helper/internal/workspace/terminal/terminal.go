@@ -21,6 +21,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -35,6 +36,9 @@ type Store interface {
 // Options are the services a Terminal reads from. Nil functions leave out
 // what they would tell.
 type Options struct {
+	// Starts says which start of a session id is current and tells the
+	// worker when starts end. Nil means one of its own.
+	Starts *starts.Registry
 	// SourceEnd checks whether the live source can be marked now. The
 	// writer still takes its own fresh mark under the target lease.
 	SourceEnd func(ctx context.Context, sessionID string) error
@@ -167,12 +171,16 @@ func New(opt Options) *Terminal {
 	if opt.Tick <= 0 {
 		opt.Tick = 30 * time.Second
 	}
+	if opt.Starts == nil {
+		opt.Starts = starts.New()
+	}
 	b := make([]byte, 6)
 	rand.Read(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Terminal{opt: opt, feed: "chat." + hex.EncodeToString(b), wake: make(chan struct{}, 1),
 		calls: make(chan func()), changed: make(chan struct{}), waiting: map[string]int{}, opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
 		cancel: cancel, done: make(chan struct{})}
+	opt.Starts.Own(t.ended)
 	go t.run(ctx)
 	return t
 }
@@ -277,10 +285,13 @@ func (t *Terminal) AgentRelaunched(id string) {
 	t.push(event{relaunched: id})
 }
 
-// SessionRemoved takes the end of the starts of a session id up to run
-// (starts.Registry, whose owner it is): the session was removed from Togo
-// or started again. Its conversations stay, ended.
-func (t *Terminal) SessionRemoved(id string, run int) {
+// SessionRemoved ends the starts of a session id up to run: the session
+// was removed from Togo. Its conversations stay, ended.
+func (t *Terminal) SessionRemoved(id string, run int) { t.opt.Starts.End(id, run) }
+
+// ended takes the end of the starts of id up to run from the registry,
+// whose owner the worker is: removed from Togo or started again.
+func (t *Terminal) ended(id string, run int) {
 	t.push(event{removed: id, removedRun: run})
 }
 
