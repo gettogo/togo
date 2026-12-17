@@ -127,7 +127,7 @@ func readable(item Item, data []byte) bool {
 	case *Run:
 		return !v.StartedAt.IsZero() && v.ConversationID != "" && v.Generation != "" && v.Phase != ""
 	case *Request:
-		return v.readable()
+		return v.readable(data)
 	case *Change:
 		return v.ConversationID != "" && v.RunID != "" && v.Base != "" && v.Head != "" && v.Path != "" && v.PatchRef != ""
 	case *Assignment:
@@ -152,9 +152,9 @@ func readable(item Item, data []byte) bool {
 	return false
 }
 
-func (r Request) readable() bool {
+func (r Request) readable(data []byte) bool {
 	if r.ConversationID == "" || r.Generation == "" || r.RunID == "" || strings.TrimSpace(r.Question) == "" ||
-		r.Action.Kind == "" || r.Action.Target == "" || len(r.Choices) == 0 {
+		r.Action.Kind == "" || r.Action.Target == "" || !r.answerShape(data) {
 		return false
 	}
 	if r.Action.Kind == "command" && strings.TrimSpace(r.Action.Command) == "" {
@@ -213,7 +213,22 @@ func readableHarness(m *Message) bool {
 	case harness.KindApproval:
 		return i.Approval != nil && i.Approval.RequestID != "" && m.RequestID != ""
 	case harness.KindQuestion:
-		return i.Question != nil && len(i.Question.Questions) > 0 && m.RequestID != ""
+		if i.Question == nil || len(i.Question.Questions) == 0 || m.RequestID == "" {
+			return false
+		}
+		f := Form{Questions: i.Question.Questions}
+		if f.Secret() {
+			if i.Question.Answerable == nil || *i.Question.Answerable || !f.Valid() {
+				return false
+			}
+			// An empty list can mark closure, but carries no submitted values.
+			for _, values := range i.Question.Answered {
+				if len(values) > 0 {
+					return false
+				}
+			}
+		}
+		return true
 	case harness.KindPlan:
 		return i.Plan != nil
 	case harness.KindAgent:
