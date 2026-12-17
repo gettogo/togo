@@ -316,6 +316,16 @@ func (s *CodexServer) Append(msgs ...sessiongen.CodexMsg) {
 	}
 }
 
+// Unread runs write while the server reads nothing of the journal. A test
+// that writes a whole turn and then cuts it short needs it: a server that
+// reads in between has already seen the turn end. write must not call the
+// server.
+func (s *CodexServer) Unread(write func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	write()
+}
+
 // Flush waits until the journal written so far has been sent.
 func (s *CodexServer) Flush() {
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
