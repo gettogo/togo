@@ -59,9 +59,33 @@ func main() {
 	if explicit != "" && explicit != "private-pi" {
 		path = explicit
 	}
+	// "real" in .pi-test makes it write as the real Pi does: nothing before
+	// the first prompt, a file and an id of its own, opened for each entry
+	// and closed again, so no process holds it; the file the helper names
+	// with --session when it does.
+	modeEarly, _ := os.ReadFile(filepath.Join(cwd, ".pi-test"))
+	realPi := strings.Contains(string(modeEarly), "real") && explicit != "private-pi"
+	id := "private-pi"
+	if realPi {
+		id = fmt.Sprintf("pi-%d-%d", os.Getpid(), time.Now().UnixNano())
+	}
+	if realPi && explicit == "" {
+		path = filepath.Join(filepath.Dir(path), time.Now().UTC().Format("2006-01-02T15-04-05-000Z")+"_"+id+".jsonl")
+	}
 	must(os.MkdirAll(filepath.Dir(path), 0700))
 	stamp := func() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 	var enc *json.Encoder
+	opened := false
+	put := func(v any) {
+		if !realPi {
+			must(enc.Encode(v))
+			return
+		}
+		w, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		must(err)
+		must(json.NewEncoder(w).Encode(v))
+		must(w.Close())
+	}
 	var f *os.File
 	defer func() {
 		if f != nil {
@@ -70,11 +94,15 @@ func main() {
 	}()
 	seq := 0
 	openTranscript := func() {
-		if enc == nil {
+		if realPi && !opened {
+			opened = true
+			put(map[string]any{"type": "session", "version": 3, "id": id, "timestamp": stamp(), "cwd": cwd})
+		}
+		if enc == nil && !realPi {
 			f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			must(err)
 			enc = json.NewEncoder(f)
-			must(enc.Encode(map[string]any{"type": "session", "version": 3, "id": "private-pi", "timestamp": stamp(), "cwd": cwd}))
+			must(enc.Encode(map[string]any{"type": "session", "version": 3, "id": id, "timestamp": stamp(), "cwd": cwd}))
 		}
 	}
 	entry := func(role, text, reason string) {
@@ -90,7 +118,7 @@ func main() {
 			msg["model"] = "test"
 			msg["provider"] = "local"
 		}
-		must(enc.Encode(map[string]any{"type": "message", "id": fmt.Sprint(seq), "parentId": parent, "timestamp": stamp(), "message": msg}))
+		put(map[string]any{"type": "message", "id": fmt.Sprint(seq), "parentId": parent, "timestamp": stamp(), "message": msg})
 	}
 	// A .pi-test file in the folder sets what a test needs: "quiet" starts
 	// with no prompt at all, "fill=N" first writes about N bytes of past
@@ -175,7 +203,7 @@ func main() {
 			}
 		}
 		resumeFrom(from)
-	} else if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) {
+	} else if _, err := os.Stat(filepath.Join(cwd, "empty-chat")); os.IsNotExist(err) && !realPi {
 		openTranscript()
 		var fill int
 		for _, word := range strings.Fields(string(mode)) {

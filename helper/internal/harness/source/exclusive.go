@@ -20,8 +20,9 @@ import (
 var claims = struct {
 	sync.Mutex
 	owner    map[string]string                 // file -> session
+	sure     map[string]bool                   // files owned on evidence (claimSure)
 	watchers map[string]map[string]*claimWatch // pattern -> session -> watcher
-}{owner: map[string]string{}, watchers: map[string]map[string]*claimWatch{}}
+}{owner: map[string]string{}, sure: map[string]bool{}, watchers: map[string]map[string]*claimWatch{}}
 
 type claimWatch struct {
 	created time.Time
@@ -114,6 +115,14 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 		mtime time.Time
 	}
 	askedDropped := map[string]asked{} // when a dropped file was last put to the process view
+	// unsure: candidates that could be another session's file, by when
+	// first seen. named: the file the command line gives the session,
+	// kept from other sessions from the start.
+	unsure := doubt{}
+	named := argFile(env)
+	if named != "" {
+		claimSure(pattern, id, named)
+	}
 	defer unregisterWatch(pattern, id, me, tails)
 	var lastGlob time.Time
 	every := tuningOf(ctx).glob
@@ -152,6 +161,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 					continue
 				}
 				rem := m.path == remembered
+				arg := len(tails) == 0 && remembered == "" && samePath(m.path, named)
 				var pick bool
 				if env.Procs == nil {
 					// No process view: the newest file written since the
@@ -174,12 +184,17 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 					}
 					askedDropped[m.path] = asked{time.Now(), m.mtime}
 				}
-				if known || pick || rem {
+				if known || pick || rem || arg {
 					cands = append(cands, cand{m, pick, rem})
 					paths = append(paths, m.path)
 				}
 			}
 			verdicts := Attribute(ctx, env, paths)
+			for _, c := range cands {
+				if samePath(c.m.path, named) && len(tails) == 0 && remembered == "" && verdicts[c.m.path] != Foreign {
+					verdicts[c.m.path] = Mine // the session was started on it
+				}
+			}
 			take := func(m match, byHold bool) {
 				held = byHold
 				for p := range tails {
@@ -227,7 +242,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				case Foreign:
 					continue
 				case Mine:
-					if !claimOwn(pattern, id, m.path) {
+					if !claimSure(pattern, id, m.path) {
 						continue
 					}
 					take(m, true)
@@ -256,7 +271,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 						take(m, false)
 						switched = true
 					case env.Procs == nil:
-						if c.pick && claim(pattern, id, m.path, true) {
+						if c.pick && !unsure.waits(m.path, contested(pattern, id, m.born)) && claim(pattern, id, m.path, true) {
 							tails[m.path] = &tail{path: m.path, name: name, header: header, replay: true}
 							saveFollow(env, m.path)
 						}
@@ -266,13 +281,24 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 						// merely is newer qualifies only when no other agent
 						// of the kind runs in the folder.
 						inWindow := bornAfter(m.born, created)
-						if !c.pick || !(inWindow || (m.mtime.After(started) && !ambiguous())) || !latestFileless(pattern, id, m.born, created) || !claimOwn(pattern, id, m.path) {
+						if !c.pick || !(inWindow || (m.mtime.After(started) && !ambiguous())) ||
+							unsure.waits(m.path, contested(pattern, id, m.born) || ambiguous()) || !latestFileless(pattern, id, m.born, created) || !claimOwn(pattern, id, m.path) {
 							continue
 						}
 						take(m, false)
 						switched = true
 					}
 				}
+			}
+		}
+		// A file another session showed to be its own is let go at once:
+		// nothing more of it is read here.
+		for p := range tails {
+			if lostTo(id, p) {
+				delete(tails, p)
+				unfile(pattern, id)
+				held = false
+				saveFollow(env, "")
 			}
 		}
 		for _, t := range tails {
@@ -331,6 +357,7 @@ func unregisterWatch(pattern, id string, me *claimWatch, tails map[string]*tail)
 	for p := range tails {
 		if claims.owner[p] == id {
 			delete(claims.owner, p)
+			delete(claims.sure, p)
 		}
 	}
 }
@@ -381,6 +408,7 @@ func releaseClaim(id, path string) {
 	defer claims.Unlock()
 	if claims.owner[path] == id {
 		delete(claims.owner, path)
+		delete(claims.sure, path)
 	}
 }
 
@@ -444,6 +472,10 @@ func followNamed(ctx context.Context, name, pattern, header string, env harness.
 		return err
 	}
 	saveFollow(env, p)
+	// The agent's word is evidence: a session that only guessed this file
+	// lets go of it, and no other takes it by its times.
+	claimSure(pattern, env.SessionID, p)
+	defer releaseClaim(env.SessionID, p)
 	t := &tail{path: p, name: name, header: header, replay: true}
 	return pollWatch(ctx, pacedTargets(func() []string { return fileTargets(p) }, tuningOf(ctx).glob, tuningOf(ctx).scanned, nil), func(bool) error {
 		if err := t.poll(emit); err != nil && !errors.Is(err, os.ErrNotExist) {
