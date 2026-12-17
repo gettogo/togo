@@ -100,10 +100,11 @@ describe("draft conflict", () => {
     const onChange = vi.fn();
     const onResolve = vi.fn();
     render(
-      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={onChange} onResolve={onResolve}
+      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={onChange} onResolve={onResolve} onShowSaved={() => {}}
         draft={{ conversationId: "c1", text: "Mine.", rev: "d2", status: "unsaved" }}
-        conflict={{ mine: "Mine.", theirs: { rev: "d2", text: "Theirs." } }} />,
+        conflict={{ mine: "Mine.", theirs: { rev: "d2", text: "Theirs." }, kept: true }} />,
     );
+    expect(screen.getByText(/Both are kept/)).toBeTruthy();
     expect(screen.getByText("Theirs.")).toBeTruthy();
     const field = screen.getByLabelText("Draft for Pi") as HTMLTextAreaElement;
     expect(field.value).toBe("Mine.");
@@ -112,6 +113,34 @@ describe("draft conflict", () => {
     expect(onResolve).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Keep mine"));
     expect(onResolve).toHaveBeenCalledWith("mine");
+  });
+
+  it("says when mine is not kept yet", () => {
+    render(
+      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={() => {}} onResolve={() => {}} onShowSaved={() => {}}
+        draft={{ conversationId: "c1", text: "Mine.", rev: "d2", status: "saving" }}
+        conflict={{ mine: "Mine.", theirs: { rev: "d2", text: "Theirs." }, kept: false }} />,
+    );
+    expect(screen.queryByText(/Both are kept/)).toBeNull();
+    expect(screen.getByText(/not kept yet/)).toBeTruthy();
+  });
+
+  it("offers a third text only copying or the saved versions, after a second press", () => {
+    const onResolve = vi.fn();
+    const onShowSaved = vi.fn();
+    render(
+      <Dock agent="Pi" question={null} onShowQuestion={() => {}} onChange={() => {}} onResolve={onResolve} onShowSaved={onShowSaved}
+        draft={{ conversationId: "c1", text: "Third.", rev: "d4", status: "unsaved", third: true }} conflict={null} />,
+    );
+    expect(screen.getByText("Two other versions of this draft are saved. This one is not.")).toBeTruthy();
+    expect(screen.queryByText("Keep mine")).toBeNull();
+    expect(screen.queryByText("Use the other")).toBeNull();
+    expect(screen.getByText("Copy this one")).toBeTruthy();
+    fireEvent.click(screen.getByText("Show the saved versions"));
+    expect(onShowSaved).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Press again to drop this one"));
+    expect(onShowSaved).toHaveBeenCalledTimes(1);
+    expect(onResolve).not.toHaveBeenCalled();
   });
 });
 

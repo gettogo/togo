@@ -138,12 +138,16 @@ export interface Draft {
   /** Null when nothing has been saved for this conversation. */
   readonly rev: string | null;
   readonly status: "saved" | "saving" | "unsaved" | "failed";
+  /** This text is neither of two other saved versions; it is not saved and offers no choice. */
+  readonly third?: boolean;
 }
 
-/** Another window saved a different text on top of ours. Both are kept. */
+/** Another window saved a different text on top of ours. */
 export interface DraftConflict {
   readonly mine: string;
   readonly theirs: { readonly rev: string; readonly text: string };
+  /** Both texts are stored on this computer. */
+  readonly kept: boolean;
 }
 
 export type Layout = "split" | "focus";

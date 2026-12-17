@@ -34,6 +34,8 @@ export interface WindowProps {
   readonly onRetry?: (messageId: string) => void;
   readonly onDraft: (conversationId: string, text: string) => void;
   readonly onResolve: (conversationId: string, keep: "mine" | "theirs") => void;
+  /** Drops a third text and shows the saved versions. */
+  readonly onShowSaved?: (conversationId: string) => void;
   /** Finds the message that took the place of one that left the line. */
   readonly refind?: (id: string) => string | null;
   /** Start in Focus instead of Split; the window remembers the switch after that. */
@@ -189,6 +191,7 @@ export function Window(p: WindowProps) {
               question={q && !(beside && page.kind === "question" && page.question.id === q.id) ? q : null}
               onChange={(t) => p.onDraft(c.head.id, t)}
               onResolve={(k) => p.onResolve(c.head.id, k)}
+              onShowSaved={() => p.onShowSaved?.(c.head.id)}
               onShowQuestion={(qid) => {
                 if (canFace) select({ kind: "question", id: qid });
                 document.querySelector<HTMLElement>(`.line [data-request="${CSS.escape(qid)}"]`)?.scrollIntoView({ block: "center" });

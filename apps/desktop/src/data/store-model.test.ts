@@ -243,7 +243,12 @@ async function trial(seed: number): Promise<Stats> {
       const v = draft(store.getSnapshot(), `c${c}`)
       // A conflict always shows the version that taking theirs takes.
       const state = store.getSnapshot().drafts.get(`c${c}`)
-      if (v.conflict !== null && state?.asideRefused === null) expect(v.conflict).toEqual(v.saved)
+      if (v.conflict !== null) expect(v.conflict).toEqual(v.saved)
+      // A third text shows no pair and offers no choice; dropping it shows the stored versions.
+      if (state?.third) {
+        expect(v.conflict).toBeNull()
+        if (r(3) === 0) { store.showSavedDrafts(`c${c}`); typed.delete(`c${c}`) }
+      }
       if (v.conflict !== null && r(3) === 0) {
         const shown = v.conflict.text
         if (r(2) === 0) {

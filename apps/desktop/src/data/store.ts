@@ -39,6 +39,9 @@ export interface Store {
   // Use the other: writes the other text over the pair, without aside.
   // Without a conflict it drops what was typed here.
   discardDraft(conversationId: string): Promise<void>
+  // Drops a third text, after it was copied or the press confirmed, and
+  // shows the saved versions. Writes nothing.
+  showSavedDrafts(conversationId: string): void
   // Closing: stops editing and saves every draft; resolves within two
   // seconds with the conversations whose text could not be saved.
   flushDrafts(): Promise<string[]>
@@ -146,6 +149,7 @@ class WindowStore implements Store {
 
   editDraft(conversationId: string, text: string): void { this.drafts.edit(conversationId, text) }
   discardDraft(conversationId: string): Promise<void> { return this.drafts.discard(conversationId) }
+  showSavedDrafts(conversationId: string): void { this.drafts.showSaved(conversationId) }
   saveDraft(conversationId: string): Promise<void> { return this.drafts.save(conversationId) }
   keepDraft(conversationId: string): Promise<void> { return this.drafts.keep(conversationId) }
   flushDrafts(): Promise<string[]> { return this.drafts.flush() }

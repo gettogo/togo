@@ -8,7 +8,7 @@
 
 import type { Port } from "../seam/port";
 import type { Local, Reply } from "../seam/types";
-import { automaticWrite, NO_DRAFT, ownAside, pending, type DraftWrite } from "./apply";
+import { automaticWrite, NO_DRAFT, ownAside, pending, showStored, thirdText, type DraftWrite } from "./apply";
 import type { DraftState, Snapshot } from "./view";
 
 export type Fence = { attempt: number, scope: number }
@@ -25,7 +25,9 @@ type Host = {
 }
 
 type Winner = "mine" | "theirs"
-type Kind = "auto" | Winner
+// A choice holds what was on screen when it was made.
+type Choice = { winner: Winner, rev: string, theirs: string, mine: string }
+type Kind = "auto" | Choice
 
 // How long close waits for drafts to be saved.
 const FLUSH_MS = 2_000
@@ -55,9 +57,11 @@ export class Drafts {
     this.arm(conversationId)
   }
 
-  // Use the other. Without a conflict it only drops what was typed here.
+  // Use the other. Without a conflict it only drops what was typed here; a
+  // third text offers no choice.
   discard(conversationId: string): Promise<void> {
     const d = this.get(conversationId)
+    if (d.third) return Promise.resolve()
     if (d.conflict !== null) return this.choose(conversationId, "theirs")
     this.stopClock(conversationId)
     if (this.host.snapshot().drafts.has(conversationId)) {
@@ -77,13 +81,29 @@ export class Drafts {
     return this.choose(conversationId, "mine")
   }
 
-  // A choice: one write of the winner over the pair as shown, after any save
-  // still out, and only in the scope it was chosen in.
+  // Drops a third text, once the person has copied it or confirmed, and
+  // shows the stored versions. Writes nothing.
+  showSaved(conversationId: string): void {
+    const d = this.get(conversationId)
+    if (!d.third) return
+    this.stopClock(conversationId)
+    this.set(conversationId, showStored(d))
+  }
+
+  // A choice: one write of the winner, bound to the revision and both texts
+  // on screen at the press, also while it waits behind a write still out.
+  // If the pair has changed by then, nothing is written and the new pair is
+  // what the window shows.
   private choose(conversationId: string, winner: Winner): Promise<void> {
+    const d = this.get(conversationId)
+    const pair = d.conflict
+    const mine = d.unsaved ?? pair?.aside
+    if (d.third || pair === null || mine === undefined) return Promise.resolve()
+    const choice: Choice = { winner, rev: pair.rev, theirs: pair.text, mine }
     const scope = this.host.fence().scope
     const out = this.inflight.get(conversationId)
-    if (out) return out.then(() => this.request(conversationId, winner, scope))
-    return this.request(conversationId, winner, scope)
+    if (out) return out.then(() => this.request(conversationId, choice, scope))
+    return this.request(conversationId, choice, scope)
   }
 
   private request(conversationId: string, kind: Kind, scope: number): Promise<void> {
@@ -110,9 +130,9 @@ export class Drafts {
     const d = this.get(conversationId)
     if (kind === "auto") return automaticWrite(d)
     const pair = d.conflict
-    if (pair === null) return null
-    const text = kind === "theirs" ? pair.text : d.unsaved ?? pair.aside
-    return text === undefined ? null : { base: pair.rev, text }
+    if (d.third || pair === null) return null
+    if (pair.rev !== kind.rev || pair.text !== kind.theirs || (d.unsaved ?? pair.aside) !== kind.mine) return null
+    return { base: kind.rev, text: kind.winner === "mine" ? kind.mine : kind.theirs }
   }
 
   // Closing: editing stops, and everything typed is saved as it is now.
@@ -207,11 +227,11 @@ export class Drafts {
     if (l.aside !== undefined) {
       // Mine is kept beside the other text; typing since goes out next.
       const unsaved = changed && now.unsaved !== null ? now.unsaved : l.aside
-      this.set(conversationId, { ...now, saved: l, conflict: l, unsaved, base: l.rev, saving: false, asideRefused: null, error: null })
+      this.set(conversationId, { ...now, saved: l, conflict: l, unsaved, base: l.rev, saving: false, third: false, error: null })
     } else {
       const unsaved = changed && now.unsaved !== l.text ? now.unsaved : null
       this.set(conversationId, {
-        ...now, saved: l, unsaved, base: l.rev, saving: false, conflict: null, asideRefused: null, asideSent: null, error: null,
+        ...now, saved: l, unsaved, base: l.rev, saving: false, conflict: null, third: false, asideSent: null, error: null,
       })
     }
     this.arm(conversationId)
@@ -219,24 +239,23 @@ export class Drafts {
 
   private conflict(conversationId: string, now: DraftState, current: Local, w: DraftWrite, kind: Kind): void {
     // A refused choice for theirs leaves mine as it was before the choice.
-    const mine = now.unsaved ?? (kind === "theirs" ? null : w.aside ?? w.text)
+    const mine = now.unsaved ?? (kind !== "auto" && kind.winner === "theirs" ? null : w.aside ?? w.text)
     const base = { ...now, saved: current, base: current.rev, saving: false, error: null }
     if (current.aside !== undefined) {
       // A pair is open. When it keeps another window's text, mine is not
       // written over it and the base does not move to a revision whose text
       // this window has not shown: mine stays on screen, only here.
-      const other = mine !== null && mine !== current.aside && !ownAside(now, current)
+      const other = mine !== null && mine !== current.aside && mine !== current.text && !ownAside(now, current)
       if (other) {
-        const shown = now.conflict ?? current
-        this.set(conversationId, { ...now, saved: current, conflict: shown, unsaved: mine, saving: false, error: null, asideRefused: shown.rev })
+        this.set(conversationId, thirdText(now, current, mine))
       } else {
-        this.set(conversationId, { ...base, conflict: current, unsaved: mine ?? current.aside, asideRefused: null })
+        this.set(conversationId, { ...base, conflict: current, unsaved: mine === current.text ? current.aside : mine ?? current.aside, third: false })
       }
     } else if (mine === null || mine === current.text) {
-      this.set(conversationId, { ...base, conflict: null, unsaved: null, asideRefused: null })
+      this.set(conversationId, { ...base, conflict: null, unsaved: null, third: false })
     } else {
       // A new conflict: kept at once with mine as aside.
-      this.set(conversationId, { ...base, conflict: current, unsaved: mine, asideRefused: null })
+      this.set(conversationId, { ...base, conflict: current, unsaved: mine, third: false })
     }
     this.arm(conversationId)
   }

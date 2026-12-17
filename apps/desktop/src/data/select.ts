@@ -237,6 +237,8 @@ export function draft(s: Snapshot, conversationId: string): DraftView {
     dirty: d?.unsaved != null,
     saving: d?.saving ?? false,
     conflict: d?.conflict ?? null,
+    kept: d?.conflict != null && d.conflict.aside !== undefined && d.conflict.aside === d.unsaved,
+    third: d?.third ?? false,
     error: d?.error ?? null,
   }
 }

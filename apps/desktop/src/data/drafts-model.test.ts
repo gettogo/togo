@@ -44,7 +44,7 @@ type Win = {
 
 type Stats = {
   writes: number, conflicts: number, asides: number, refused: number, closes: number,
-  early: number, late: number, choices: number, restarts: number,
+  early: number, late: number, choices: number, restarts: number, thirds: number,
 }
 
 async function trial(seed: number, stats: Stats): Promise<void> {
@@ -60,10 +60,15 @@ async function trial(seed: number, stats: Stats): Promise<void> {
   let step = 0
   const check = (ok: boolean, what: string) => { if (!ok) problems.push(`step ${step}: ${what}`) }
 
-  // Beside a conflict the window shows its own text as mine; that, and what
-  // it writes, are the asides it has shown.
+  // What a window has had on screen: a third text alone; beside a conflict
+  // the other text and mine; otherwise its text.
   function look(w: Win): void {
-    for (const d of w.store.getSnapshot().drafts.values()) if (d.conflict !== null && d.unsaved !== null) w.asides.add(d.unsaved)
+    for (const d of w.store.getSnapshot().drafts.values()) {
+      if (d.third) { if (d.unsaved !== null) w.asides.add(d.unsaved); continue }
+      if (d.conflict !== null) w.asides.add(d.conflict.text)
+      const text = d.unsaved ?? d.saved?.text
+      if (text !== undefined) w.asides.add(text)
+    }
   }
 
   function open(name: string): Win {
@@ -83,9 +88,7 @@ async function trial(seed: number, stats: Stats): Promise<void> {
         if (a.aside !== undefined) {
           check(pair !== null && a.base === pair.rev && a.text === pair.text, `${w.name} wrote an aside beside a pair it does not show`)
           check(typed.has(a.aside), `${w.name} wrote an aside nobody typed`)
-          if (stored?.aside !== undefined && stored.rev === a.base) {
-            check(w.asides.has(stored.aside), `${w.name} replaced an aside it has not shown`)
-          }
+          void stored
           w.asides.add(a.aside)
         } else if (pair !== null) {
           check(w.chosen.has(a.conversationId), `${w.name} wrote over a conflict without a choice`)
@@ -131,8 +134,14 @@ async function trial(seed: number, stats: Stats): Promise<void> {
         w.native.answerAsk(ask, { stream: ask.stream, saved: { conversationId: ask.conversationId, rev: "late", text: "LATE" } })
         continue
       }
+      const before = drafts.get(ask.conversationId)
       const answer = nativeDraft(drafts, ask, () => `d${++revs}`)
       if ("saved" in answer) {
+        // No stored text disappears that the writing window has not had on screen.
+        const now = [answer.saved.text, answer.saved.aside]
+        for (const t of [before?.text, before?.aside]) {
+          if (t !== undefined && t !== "" && !now.includes(t)) check(w.asides.has(t), `${w.name} replaced a stored text it has not shown`)
+        }
         acknowledged.add(JSON.stringify(answer.saved)).add(answer.saved.text)
         if (answer.saved.aside !== undefined) stats.asides++
         w.native.answerAsk(ask, { stream: ask.stream, saved: answer.saved })
@@ -180,7 +189,16 @@ async function trial(seed: number, stats: Stats): Promise<void> {
       if (w.closing) check(w.store.getSnapshot().drafts.get(c) === before, `${w.name} took typing while closing`)
     } else if (op < 6) {
       const d = w.store.getSnapshot().drafts.get(c)
-      if (d?.conflict && !w.closing) {
+      if (d?.third && !w.closing) {
+        // A third text: pressing choices, twice too, writes nothing.
+        const before = stats.writes
+        void w.store.keepDraft(c)
+        void w.store.keepDraft(c)
+        void w.store.discardDraft(c)
+        check(stats.writes === before, `${w.name} wrote from a third text`)
+        stats.thirds++
+        if (r(2) === 0) { look(w); w.store.showSavedDrafts(c) }
+      } else if (d?.conflict && !w.closing) {
         stats.choices++
         w.chosen.add(c)
         const done = r(2) === 0 ? w.store.keepDraft(c) : w.store.discardDraft(c)
@@ -210,8 +228,8 @@ async function trial(seed: number, stats: Stats): Promise<void> {
           stats.early++
           for (const k of result) {
             const d = s.drafts.get(k)
-            check(d?.conflict != null && (d.asideRefused !== null || d.error !== null), `${w.name} closed early with ${k} unsaved`)
-            if (d?.asideRefused !== null) stats.refused++
+            check(d?.third === true || (d?.conflict != null && d.error !== null), `${w.name} closed early with ${k} unsaved`)
+            if (d?.third) stats.refused++
           }
           // Everything shown as saved was acknowledged by the native side.
           for (const d of s.drafts.values()) {
@@ -238,7 +256,7 @@ async function trial(seed: number, stats: Stats): Promise<void> {
 
 describe("drafts in two windows", () => {
   it("keep conflicts beside, write over a pair only by choice and close only when saved or out of time", async () => {
-    const stats: Stats = { writes: 0, conflicts: 0, asides: 0, refused: 0, closes: 0, early: 0, late: 0, choices: 0, restarts: 0 }
+    const stats: Stats = { writes: 0, conflicts: 0, asides: 0, refused: 0, closes: 0, early: 0, late: 0, choices: 0, restarts: 0, thirds: 0 }
     for (let seed = 1; seed <= 200; seed++) {
       try { await trial(seed, stats) } catch (e) { throw new Error(`seed ${seed}: ${(e as Error).message}`) }
     }
@@ -249,5 +267,6 @@ describe("drafts in two windows", () => {
     expect(stats.early).toBeGreaterThan(50)
     expect(stats.choices).toBeGreaterThan(30)
     expect(stats.restarts).toBeGreaterThan(30)
+    expect(stats.thirds).toBeGreaterThan(10)
   })
 })

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "./Icon";
 import { NeedsMark, NeedsRing } from "./Needs";
 import type { Draft, DraftConflict, Question } from "./props";
@@ -12,7 +12,34 @@ export interface DockProps {
   readonly question: Question | null;
   readonly onChange: (text: string) => void;
   readonly onResolve: (keep: "mine" | "theirs") => void;
+  /** Drops a third text and shows the saved versions. */
+  readonly onShowSaved: () => void;
   readonly onShowQuestion: (id: string) => void;
+}
+
+// A third text: neither of two saved versions. It can be copied, or dropped
+// to see the saved ones; dropping asks for a second press unless it was copied.
+function Third({ text, onShowSaved }: { text: string; onShowSaved: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
+  };
+  const show = () => {
+    if (copied || confirm) onShowSaved();
+    else setConfirm(true);
+  };
+  return (
+    <div className="clash third" role="alert">
+      <p>Two other versions of this draft are saved. This one is not.</p>
+      <div className="acts">
+        <button type="button" className="btn" onClick={copy}>{copied ? "Copied" : "Copy this one"}</button>
+        <button type="button" className="btn" onClick={show}>
+          {confirm && !copied ? "Press again to drop this one" : "Show the saved versions"}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 const statusWords: Record<Draft["status"], string> = {
@@ -24,7 +51,7 @@ const statusWords: Record<Draft["status"], string> = {
 
 // Where you write. In this preview a draft is kept on this computer only;
 // nothing here sends, queues or stops anything.
-export function Dock({ agent, draft, conflict, question, onChange, onResolve, onShowQuestion }: DockProps) {
+export function Dock({ agent, draft, conflict, question, onChange, onResolve, onShowSaved, onShowQuestion }: DockProps) {
   const field = useRef<HTMLTextAreaElement>(null);
 
   // Grow with the text up to a limit, then scroll inside.
@@ -54,9 +81,13 @@ export function Dock({ agent, draft, conflict, question, onChange, onResolve, on
           <span className="dqa">{question.state === "open" ? "Read the question" : questionStatus(question)}</span>
         </button>
       )}
+      {draft.third && <Third text={draft.text} onShowSaved={onShowSaved} />}
       {conflict && (
         <div className="clash" role="alert">
-          <p><b>Another window saved a different draft.</b> Both are kept until you choose.</p>
+          <p>
+            <b>Another window saved a different draft.</b>{" "}
+            {conflict.kept ? "Both are kept until you choose." : "Yours is not kept yet."}
+          </p>
           <div className="theirs">
             <span className="lbl">Other window</span>
             <p className="ttxt">{conflict.theirs.text || <span className="quiet">Empty</span>}</p>

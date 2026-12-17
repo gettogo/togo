@@ -128,7 +128,7 @@ describe("a conflict kept beside the other text", () => {
     expect(draft(b.store.getSnapshot(), "c1")).toMatchObject({ text: "typed in b", conflict: { text: "mine", aside: "typed in b" } })
   })
 
-  it("leaves the losing window its own text and the pair it has shown", async () => {
+  it("makes the losing window's text a third text that writes nothing, choices included", async () => {
     const x = world([{ ...other, aside: "mine" }])
     const a = await x.open()
     const b = await x.open()
@@ -138,15 +138,61 @@ describe("a conflict kept beside the other text", () => {
     b.store.editDraft("c1", "edited in b")
     await x.tick(b, 600)
     await x.serve(b)
-    const shown = draft(b.store.getSnapshot(), "c1")
-    expect(shown).toMatchObject({ text: "edited in b", conflict: { rev: "r1", aside: "mine" } })
-    expect(b.store.getSnapshot().drafts.get("c1")?.base).toBe("r1")
+    expect(draft(b.store.getSnapshot(), "c1")).toMatchObject({ text: "edited in b", third: true, conflict: null, dirty: true })
     await x.tell(b, fromA)
-    expect(draft(b.store.getSnapshot(), "c1")).toMatchObject({ text: "edited in b", conflict: { rev: "r1" } })
+    const before = writes(b).length
+    // Keep mine twice and Use the other: no choice exists here, nothing is written.
+    await b.store.keepDraft("c1")
+    await b.store.keepDraft("c1")
+    await b.store.discardDraft("c1")
     await x.tick(b, 5_000)
-    expect(b.native.open("draft")).toEqual([])
-    expect(x.drafts.get("c1")).toMatchObject({ aside: "edited in a" })
+    expect(writes(b)).toHaveLength(before)
+    expect(x.drafts.get("c1")).toMatchObject({ text: "other", aside: "edited in a" })
     expect(await b.store.flushDrafts()).toEqual(["c1"])
+    b.store.cancelClosing()
+    // Dropping it shows the stored pair as the ordinary conflict.
+    b.store.showSavedDrafts("c1")
+    expect(draft(b.store.getSnapshot(), "c1")).toMatchObject({
+      text: "edited in a", third: false, kept: true, conflict: { rev: "r11", text: "other", aside: "edited in a" },
+    })
+    await x.tick(b, 5_000)
+    expect(writes(b)).toHaveLength(before)
+  })
+
+  it("makes a third text of text typed before a pair it had not seen arrived", async () => {
+    // a opened before the primary was saved, so its own save meets it as a conflict.
+    const x = world()
+    const a = await x.open()
+    x.drafts.set("c1", other)
+    const b = await x.open()
+    b.store.editDraft("c1", "new-b")
+    a.store.editDraft("c1", "new-a")
+    await x.tick(a, 600)
+    await x.serve(a)
+    await x.tick(a)
+    const pair = await x.serve(a)
+    expect(pair[0]).toMatchObject({ text: "other", aside: "new-a" })
+    await x.tell(b, pair)
+    expect(draft(b.store.getSnapshot(), "c1")).toMatchObject({ text: "new-b", third: true, conflict: null })
+    await b.store.keepDraft("c1")
+    await x.tick(b, 5_000)
+    expect(writes(b)).toEqual([])
+    expect(x.drafts.get("c1")).toMatchObject({ aside: "new-a" })
+  })
+
+  it("binds a choice to the pair on screen, also behind a write still out", async () => {
+    const x = world([{ ...other, aside: "mine" }])
+    const a = await x.open()
+    a.store.editDraft("c1", "mine, edited")
+    await x.tick(a, 600)
+    // The aside write is out; Keep mine waits behind it.
+    const kept = a.store.keepDraft("c1")
+    await x.serve(a)
+    await kept
+    await flush()
+    // The pair changed under the press (a new revision), so nothing more went out.
+    expect(writes(a)).toHaveLength(1)
+    expect(draft(a.store.getSnapshot(), "c1")).toMatchObject({ kept: true, conflict: { rev: "r11", aside: "mine, edited" } })
   })
 
   it("still leaves another window's aside alone after a fresh copy", async () => {
@@ -158,7 +204,7 @@ describe("a conflict kept beside the other text", () => {
     await x.tick(b, 600)
     await x.serve(b)
     const held = b.store.getSnapshot().drafts.get("c1")!
-    expect(held).toMatchObject({ unsaved: "typed in b", asideRefused: "r1" })
+    expect(held).toMatchObject({ unsaved: "typed in b", third: true })
     b.native.emit({ type: "reset", reason: "lag" })
     b.native.answer("subscribe", { ok: true })
     await flush()

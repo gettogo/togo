@@ -192,7 +192,7 @@ export function toHead(line: Line): ConversationHead | null {
 export function toDraft(v: DraftView): { draft: Draft; conflict: DraftConflict | null } {
   const status: Draft["status"] = v.error ? "failed" : v.saving ? "saving" : v.dirty ? "unsaved" : "saved";
   return {
-    draft: { conversationId: v.conversationId, text: v.text, rev: v.saved?.rev ?? null, status },
-    conflict: v.conflict ? { mine: v.text, theirs: { rev: v.conflict.rev, text: v.conflict.text } } : null,
+    draft: { conversationId: v.conversationId, text: v.text, rev: v.saved?.rev ?? null, status, ...(v.third ? { third: true } : {}) },
+    conflict: v.conflict ? { mine: v.text, theirs: { rev: v.conflict.rev, text: v.conflict.text }, kept: v.kept } : null,
   };
 }

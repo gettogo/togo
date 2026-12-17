@@ -53,9 +53,10 @@ export type DraftState = {
   // The other version when a save lost to a newer one; unsaved text stays.
   // Once mine is kept beside it on this computer, it carries mine as aside.
   conflict: Local | null
-  // The pair revision at which writing mine as aside was refused, because
-  // another text is already kept there; mine then stays only in this window.
-  asideRefused: string | null
+  // Mine is neither text of the stored pair, which this window has not
+  // shown: a third text. It stays on screen, unsaved, and nothing is
+  // written until the person drops it to see the saved versions.
+  third: boolean
   // The aside this window last wrote, to tell its own from another window's.
   asideSent: string | null
   error: string | null
@@ -150,5 +151,9 @@ export type DraftView = {
   dirty: boolean
   saving: boolean
   conflict: Local | null
+  // Both texts of the conflict are stored: mine is the kept aside.
+  kept: boolean
+  // Mine is a third text, neither of the stored pair: no choice is offered.
+  third: boolean
   error: string | null
 }
