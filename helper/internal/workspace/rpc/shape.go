@@ -3,6 +3,8 @@ package rpc
 import (
 	"encoding/json"
 	"slices"
+
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // A field's kind, as command.schema.json gives it.
@@ -37,6 +39,7 @@ type shape struct {
 var (
 	nonEmpty = field{kind: word}
 	base     = []string{"commandId", "op", "conversationId", "generation"}
+	markName = field{kind: choice, choices: store.MarkNames()}
 	answerTo = map[string]field{"runId": nonEmpty, "requestId": nonEmpty, "requestRev": nonEmpty, "choiceId": nonEmpty}
 )
 
@@ -56,6 +59,8 @@ var commandShapes = map[string]shape{
 			"decision": {kind: choice, choices: []string{"arrived", "send_again"}}})},
 	"stop":         {required: append(slices.Clone(base), "runId", "runRev"), fields: map[string]field{"runId": nonEmpty, "runRev": nonEmpty}},
 	"read.advance": {required: append(slices.Clone(base), "messageId"), fields: map[string]field{"messageId": nonEmpty}},
+	"project.mark": {required: []string{"commandId", "op", "projectId", "mark", "tint"},
+		fields: map[string]field{"projectId": nonEmpty, "mark": markName, "tint": markName}},
 }
 
 func merge(a, b map[string]field) map[string]field {

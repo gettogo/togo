@@ -133,6 +133,8 @@ func (s *Store) apply(tx *wtx, c *command, in Intent, gate *Admission) error {
 		return s.resolve(tx, c, in, gate)
 	case Advance:
 		return s.advance(tx, c, in)
+	case SetMark:
+		return s.setMark(tx, c, in)
 	}
 	return invalid("unknown operation")
 }
@@ -179,6 +181,9 @@ func (tx *wtx) newEffect(c *command, kind, mode, run, request string, p payload)
 func (s *Store) startConversation(tx *wtx, c *command, in Start) error {
 	c.Conversation, c.Generation = s.opts.NewID(), s.opts.NewID()
 	now := tx.now()
+	if err := tx.giveMark(in.ProjectID); err != nil {
+		return err
+	}
 	if _, err := tx.exec(`INSERT INTO conversation(id, project, title, agent, route, generation, availability,
 		updated_at, rev) VALUES(?,?,'',?,?,?,'unknown',?,1)`, c.Conversation, in.ProjectID, in.Agent, in.Route, c.Generation, now); err != nil {
 		return err

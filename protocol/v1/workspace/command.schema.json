@@ -9,6 +9,7 @@
     {"$ref": "#/$defs/Resolve"},
     {"$ref": "#/$defs/Stop"},
     {"$ref": "#/$defs/Advance"},
+    {"$ref": "#/$defs/SetMark"},
     {"$ref": "urn:togo:protocol:v1:workspace:form"}
   ],
   "$defs": {
@@ -129,6 +130,18 @@
         "messageId": {"type": "string", "minLength": 1}
       },
       "required": ["commandId", "op", "conversationId", "generation", "messageId"],
+      "additionalProperties": false
+    },
+    "SetMark": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "project.mark"},
+        "projectId": {"type": "string", "minLength": 1},
+        "mark": {"enum": ["atlas", "harbor", "ledger", "meadow", "portico", "brook", "loom", "relay", "quarry", "petal", "kite", "grove", "pulse", "tide", "frame", "swiftlet"]},
+        "tint": {"enum": ["atlas", "harbor", "ledger", "meadow", "portico", "brook", "loom", "relay", "quarry", "petal", "kite", "grove", "pulse", "tide", "frame", "swiftlet"]}
+      },
+      "required": ["commandId", "op", "projectId", "mark", "tint"],
       "additionalProperties": false
     }
   }

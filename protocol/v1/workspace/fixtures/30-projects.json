@@ -1,5 +1,5 @@
 {
-  "description": "Two distinct projects named app. One has a new active run beside a completed one. The other conversations failed and stopped.",
+  "description": "Two distinct projects named app, each with its own mark and tint. One has a new active run beside a completed one. The other conversations failed and stopped.",
   "frames": [
     {
       "jsonrpc": "2.0",
@@ -21,6 +21,7 @@
             "generation": "g1",
             "projectId": "p1",
             "projectName": "app",
+            "projectMark": {"mark": "atlas", "tint": "atlas"},
             "title": "Job 1",
             "agent": "pi",
             "route": "terminal",
@@ -46,6 +47,7 @@
             "generation": "g2",
             "projectId": "p2",
             "projectName": "app",
+            "projectMark": {"mark": "harbor", "tint": "harbor"},
             "title": "Job 2",
             "agent": "pi",
             "route": "terminal",
@@ -70,6 +72,7 @@
             "generation": "g3",
             "projectId": "p1",
             "projectName": "app",
+            "projectMark": {"mark": "atlas", "tint": "atlas"},
             "title": "Job 3",
             "agent": "pi",
             "route": "terminal",

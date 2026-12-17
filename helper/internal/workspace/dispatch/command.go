@@ -21,7 +21,7 @@ const (
 func (s *Service) Command(ctx context.Context, principal, id string, in store.Intent) (workspace.Receipt, error) {
 	gate := store.Admission{}
 	switch v := in.(type) {
-	case store.DraftPut, store.Advance:
+	case store.DraftPut, store.Advance, store.SetMark:
 		return s.db.Accept(ctx, principal, id, in)
 	case store.Send:
 		return s.prompt(ctx, principal, id, in, v.ConversationID, v.Generation, v.Mode)
