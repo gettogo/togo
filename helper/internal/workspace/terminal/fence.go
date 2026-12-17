@@ -271,3 +271,15 @@ func (t *Terminal) fenceMerged(ctx context.Context, s *sessionState, c *conv, in
 	}
 	c.fence = c.fence.join(f)
 }
+
+// reading is c's next reading (conv.reading), each run and request in it
+// named with the session and start it belongs to.
+func (t *Terminal) reading(c *conv, u store.ConversationUpdate) (store.Reading, func()) {
+	r, commit := c.reading(t.opt.Page, u, t.held(c))
+	run := 0
+	if s := t.sessions[c.session]; s != nil {
+		run = s.run
+	}
+	c.stamp(&r, run)
+	return r, commit
+}

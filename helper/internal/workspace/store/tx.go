@@ -99,6 +99,9 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error) error {
 	tx := &wtx{Tx: sqlTx, ctx: ctx, s: s, seen: map[ref]bool{}, bumped: map[string]bool{}}
 	if err := fn(tx); err != nil {
 		sqlTx.Rollback()
+		if bad := secondOnline(err); bad != nil {
+			return bad
+		}
 		return unavailable("write", err)
 	}
 	if len(tx.changed) > 0 {
