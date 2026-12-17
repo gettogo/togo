@@ -200,9 +200,15 @@ func othersRecords(env harness.Env) map[string]bool {
 	return out
 }
 
+// VarLaunchFile is the conversation file this helper started the
+// session's agent on (a fresh Pi), handed over without reading tmux.
+const VarLaunchFile = "launch_file"
+
 // argFile is the transcript the session's command line names with
 // --session (the helper starts a new Pi on a file it names), cleaned;
-// "" when it names none or no absolute path.
+// "" when it names none or no absolute path. A command line read from
+// the pane outranks the file the helper remembers starting it on, which
+// counts when the pane names none or could not be read.
 func argFile(env harness.Env) string {
 	words := splitCommand(env.Vars[VarPaneCommand])
 	for i, w := range words {
@@ -213,6 +219,9 @@ func argFile(env harness.Env) string {
 		if ok && filepath.IsAbs(v) {
 			return filepath.Clean(v)
 		}
+	}
+	if v := env.Vars[VarLaunchFile]; filepath.IsAbs(v) {
+		return filepath.Clean(v)
 	}
 	return ""
 }

@@ -96,6 +96,30 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	if launched {
 		claimSure(id, launch)
 	}
+	// A pane that could not be read is not one without a launch path: it
+	// is asked again at each look until it answers, while the session
+	// waits for a file.
+	paneUnread := env.PaneVars != nil && env.Vars[VarTTY] == ""
+	var paneAsked time.Time
+	paneStarted, _ := time.Parse(time.RFC3339Nano, env.Vars[VarPaneStarted])
+	askPane := func() {
+		vars := env.PaneVars(ctx)
+		if vars[VarTTY] == "" {
+			return
+		}
+		paneUnread = false
+		if t, err := time.Parse(time.RFC3339Nano, vars[VarPaneStarted]); err == nil {
+			paneStarted = t
+		}
+		if launch != "" {
+			return
+		}
+		launch = argFile(harness.Env{Vars: map[string]string{VarPaneCommand: vars[VarPaneCommand]}})
+		launched = launch != "" && !(record == proven && !samePath(remembered, launch))
+		if launched {
+			claimSure(id, launch)
+		}
+	}
 	defer func() {
 		if launch != "" {
 			releaseClaim(id, launch)
@@ -113,7 +137,6 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	// first: the files of the first look, when it found the session alone.
 	looked := false
 	var first map[string]bool
-	paneStarted, _ := time.Parse(time.RFC3339Nano, env.Vars[VarPaneStarted])
 	var lastGlob time.Time
 	every := tuningOf(ctx).glob
 	tu := tuningOf(ctx)
@@ -159,6 +182,10 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	return pollWatch(ctx, targets, func(bool) error {
 		if time.Since(lastGlob) >= every || (cur == nil && env.Procs == nil) {
 			lastGlob = time.Now()
+			if paneUnread && (cur == nil || how == tentative) && time.Since(paneAsked) >= every {
+				paneAsked = time.Now()
+				askPane()
+			}
 			// Presence and size count every match: a file that falls out
 			// of the newest MaxGlobFiles and back did not appear.
 			all, err := globAll(pattern, env)
