@@ -8,6 +8,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/activity"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -277,7 +278,12 @@ func (h *Hub) decorateLocked(sessions []session.Session) []session.Session {
 			waiting[*a.SessionID] = true
 		}
 	}
-	out := append(make([]session.Session, 0, len(sessions)), sessions...)
+	// A session read before a later start of its id began, or before its
+	// start ended, is left out: its mute, exit and status are not the
+	// current start's, and the hub must not take them as such.
+	out := slices.DeleteFunc(slices.Clone(sessions), func(s session.Session) bool {
+		return s.Managed && h.starts.Is(s.ID, s.Run) != starts.Current
+	})
 	for i := range out {
 		s := &out[i]
 		if !s.Managed {
@@ -362,12 +368,17 @@ func (h *Hub) publishSession(id string) {
 }
 
 // PublishSession decorates sess, publishes it as a session event and
-// returns the decorated session.
+// returns the decorated session. A start that is late or ended publishes
+// nothing and comes back as given: the caller of session.create or
+// session.restore learns the id of what it made, also when that start
+// ended before the answer was built.
 func (h *Hub) PublishSession(sess session.Session) session.Session {
-	var decorated session.Session
+	decorated := sess
 	id := sess.ID
 	h.emit(wire.EventSession, &id, sess.Run, sess.Managed, func() any {
-		decorated = h.decorateLocked([]session.Session{sess})[0]
+		if d := h.decorateLocked([]session.Session{sess}); len(d) == 1 {
+			decorated = d[0]
+		}
 		return wire.SessionEvent{Session: decorated}
 	})
 	return decorated

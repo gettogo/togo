@@ -50,7 +50,7 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 			continue
 		}
 		live[s.ID] = true
-		if w.starts.Observe(s.ID, s.Run) != starts.Current {
+		if w.starts.Listed(s.ID, s.Run, mark) != starts.Current {
 			continue // an earlier or ended start, listed before it went
 		}
 		e := w.entry(s.ID)

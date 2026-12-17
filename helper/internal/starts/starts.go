@@ -19,7 +19,7 @@
 //   - session.Service: Begin before it prepares a start (endpoint, tmux),
 //     Confirm once tmux created it, End when it failed, Forget when the
 //     person removes the session or dismisses it.
-//   - watch: Mark before each listing, Observe for each session listed,
+//   - watch: Mark before each listing, Listed for each session listed,
 //     Shown for each it tapped, Gone for each open id the listing
 //     missed; it announces the removals Gone says are owed.
 //   - hub: Under around numbering a session event, Shown once one is
@@ -81,6 +81,10 @@ type Registry struct {
 	owners []func(id string, upTo int)
 	ids    map[string]*idState
 	scans  uint64
+	// dropped is the highest forgotAt of an id forgotten and dropped: an
+	// id not known is refused to a read begun at or before it, as it may
+	// be one of those.
+	dropped uint64
 }
 
 type idState struct {
@@ -102,9 +106,9 @@ type idState struct {
 	// restore or a kill leaves it, and only a removal really sent pays it
 	// (Paid).
 	owed bool
-	// forgotten: Forget ended the id at r.scans forgotAt; it is dropped
-	// at the first Mark after once no removal is owed, so a look taken
-	// before finds it dead.
+	// forgotten: Forget ended the id at r.scans forgotAt. It comes back
+	// only when a listing begun after that shows it, and is dropped once a
+	// listing begun after it missed it and no removal is owed.
 	forgotten bool
 	forgotAt  uint64
 }
@@ -190,9 +194,11 @@ func (r *Registry) Confirm(id string, n int) {
 // made it (a call that timed out). It is not ended yet: a listing begun
 // after this that shows it confirms it, one that misses it ends it.
 func (r *Registry) Failed(id string, n int) {
+	st, release := r.acquire(id)
+	defer release()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if st := r.ids[id]; st != nil && st.newest == n && st.starting {
+	if st.newest == n && st.starting {
 		st.failed, st.failedAt = true, r.scans
 	}
 }
@@ -221,13 +227,22 @@ func (r *Registry) Paid(id string, n int) {
 	}
 }
 
-// Observe takes start n of id, seen in a listing, a look-up or a publish,
-// and says whether it is current, late or dead. A later start than the
-// newest known replaces it: the earlier ones end.
+// Observe takes start n of id, seen in a look-up or a publish, and says
+// whether it is current, late or dead. A later start than the newest
+// known replaces it: the earlier ones end. A forgotten id stays dead to
+// it, and so does an id not known once a forgotten one was dropped: only
+// a listing begun later can show that one lives (Listed).
 func (r *Registry) Observe(id string, n int) Verdict {
-	var v Verdict
-	r.Under(id, n, func(got Verdict) { v = got })
-	return v
+	return r.Listed(id, n, 0)
+}
+
+// Listed is Observe for start n of id shown by a listing begun at mark
+// (Mark). A forgotten id comes back only from a listing begun after it
+// was forgotten; one begun before is refused however late it arrives.
+func (r *Registry) Listed(id string, n int, mark uint64) Verdict {
+	st, release := r.acquire(id)
+	defer release()
+	return r.observeLocked(id, st, n, mark)
 }
 
 // Under is Observe that holds id's lock while fn runs, so no start of id
@@ -235,12 +250,22 @@ func (r *Registry) Observe(id string, n int) Verdict {
 func (r *Registry) Under(id string, n int, fn func(Verdict)) {
 	st, release := r.acquire(id)
 	defer release()
-	fn(r.observeLocked(id, st, n))
+	fn(r.observeLocked(id, st, n, 0))
 }
 
-func (r *Registry) observeLocked(id string, st *idState, n int) Verdict {
+// observeLocked is Listed; mark 0 is a read that is not a listing.
+func (r *Registry) observeLocked(id string, st *idState, n int, mark uint64) Verdict {
+	r.mu.Lock()
+	refused := st.forgotten && (mark <= st.forgotAt || n < st.newest) ||
+		!st.known && r.dropped > 0 && mark <= r.dropped
+	if st.forgotten && !refused {
+		// A listing begun after the Forget shows it: it lives after all.
+		st.forgotten = false
+		st.ended = min(st.ended, n-1)
+	}
+	r.mu.Unlock()
 	switch {
-	case n <= st.ended:
+	case refused, n <= st.ended:
 		return Dead
 	case st.known && n < st.newest:
 		return Late
@@ -263,16 +288,11 @@ func (r *Registry) End(id string, n int) bool {
 }
 
 // Mark starts a listing; call it before the listing is taken and give
-// its value to Gone.
+// its value to Listed and Gone.
 func (r *Registry) Mark() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.scans++
-	for id, st := range r.ids {
-		if st.forgotten && !st.owed && st.forgotAt < r.scans && st.users == 0 {
-			delete(r.ids, id)
-		}
-	}
 	return r.scans
 }
 
@@ -282,7 +302,8 @@ func (r *Registry) Mark() uint64 {
 // It returns the newest start, whether it ended now, and whether a
 // removal of it is owed: the id has no live start and one of its starts
 // was shown since the last removal sent. That is asked again at each
-// listing until the removal is sent (Paid).
+// listing until the removal is sent (Paid). A forgotten id that such a
+// listing, begun after the Forget, missed is dropped once nothing is owed.
 func (r *Registry) Gone(id string, mark uint64) (n int, ended, owed bool) {
 	st, release := r.acquire(id)
 	defer release()
@@ -292,13 +313,18 @@ func (r *Registry) Gone(id string, mark uint64) (n int, ended, owed bool) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return st.newest, ended, st.known && st.owed && st.newest <= st.ended
+	owed = st.known && st.owed && st.newest <= st.ended
+	if st.forgotten && !st.owed && mark > st.forgotAt && st.users == 1 && r.ids[id] == st {
+		delete(r.ids, id)
+		r.dropped = max(r.dropped, st.forgotAt)
+	}
+	return st.newest, ended, owed
 }
 
 // Forget ends every start of id: the person removed the session or
-// dismissed it, and it does not come back. The id is dropped at the next
-// Mark once no removal is owed, so a look-up or listing taken before
-// still finds it dead.
+// dismissed it, and it does not come back unless a listing begun after
+// this shows it. A look-up or listing taken before finds it dead, also
+// once the id was dropped (Gone).
 func (r *Registry) Forget(id string) {
 	st, release := r.acquire(id)
 	defer release()
@@ -339,13 +365,13 @@ func (r *Registry) Is(id string, n int) Verdict {
 }
 
 // Open lists the ids a listing that misses them concerns: those with a
-// start that has not ended, or whose removal is owed.
+// start that has not ended, whose removal is owed or that were forgotten.
 func (r *Registry) Open() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []string
 	for id, st := range r.ids {
-		if st.known && (st.newest > st.ended || st.owed) {
+		if st.known && (st.newest > st.ended || st.owed || st.forgotten) {
 			out = append(out, id)
 		}
 	}

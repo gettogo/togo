@@ -32,7 +32,11 @@ func SendText(s *session.Service, decorate func([]session.Session) []session.Ses
 			return nil, err
 		}
 		if decorate != nil {
-			sess = decorate([]session.Session{sess})[0]
+			// A start the registry calls late or ended is left out: its
+			// status is not the current one's, so tmux's is kept.
+			if d := decorate([]session.Session{sess}); len(d) == 1 {
+				sess = d[0]
+			}
 		}
 		err = s.SendText(ctx, p.ID, p.Text, p.Submit, sess.Status, sess.Exit)
 		if refused, ok := errors.AsType[*session.ReplyRefusedError](err); ok {

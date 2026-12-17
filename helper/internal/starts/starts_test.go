@@ -133,29 +133,57 @@ func TestAListingFromBeforeTheConfirmationEndsNothing(t *testing.T) {
 	}
 }
 
-// Forget ends the id. A look-up or listing taken before it and observed
-// after it finds the start dead, not a new one; the next listing's Mark
-// drops the id, so the registry does not grow.
-func TestForgetDropsTheIDAfterTheNextMark(t *testing.T) {
+// Forget ends the id. A look-up, or a listing begun before it, finds the
+// start dead however late it comes; a listing begun after it that misses
+// the id drops it, so the registry does not grow, and reads from before
+// stay refused after that too.
+func TestForgetDropsTheIDAfterAListingWithoutIt(t *testing.T) {
 	r, e := newRecorded()
 	r.Observe("s", 3)
-	mark := r.Mark() // a listing begun before the kill
+	early := r.Mark() // a listing begun before the kill
 	r.Forget("s")
 	if got := e.list(); !slices.Equal(got, []string{"s:3"}) {
 		t.Fatalf("ends %v", got)
 	}
-	if v := r.Observe("s", 3); v != Dead {
+	if v := r.Listed("s", 3, early); v != Dead {
 		t.Fatalf("the listing from before the kill found start 3 %v", v)
 	}
-	if _, ended, _ := r.Gone("s", mark); ended {
+	if v := r.Observe("s", 3); v != Dead {
+		t.Fatalf("a look-up after the kill found start 3 %v", v)
+	}
+	if _, ended, _ := r.Gone("s", early); ended {
 		t.Fatal("ended twice")
 	}
-	r.Mark()
+	r.Gone("s", r.Mark())
 	r.mu.Lock()
 	n := len(r.ids)
 	r.mu.Unlock()
 	if n != 0 {
 		t.Fatalf("%d ids kept", n)
+	}
+	if v := r.Listed("s", 3, early); v != Dead {
+		t.Fatalf("the listing from before the kill, after the drop: %v", v)
+	}
+	if v := r.Observe("s", 3); v != Dead {
+		t.Fatalf("a look-up after the drop: %v", v)
+	}
+}
+
+// After Forget an id is taken again only on positive evidence: a listing
+// begun after the Forget that shows it. Then it is current once more.
+func TestAForgottenIDComesBackOnlyFromALaterListing(t *testing.T) {
+	r, _ := newRecorded()
+	r.Observe("s", 2)
+	early := r.Mark()
+	r.Forget("s")
+	if v := r.Listed("s", 2, early); v != Dead {
+		t.Fatalf("a listing from before: %v", v)
+	}
+	if v := r.Listed("s", 2, r.Mark()); v != Current {
+		t.Fatalf("a listing from after that shows it: %v", v)
+	}
+	if n, live := r.Current("s"); n != 2 || !live {
+		t.Fatalf("current %d %v", n, live)
 	}
 }
 
