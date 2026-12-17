@@ -7,6 +7,9 @@ public struct WorkspaceConversation: Codable, Sendable {
     public let actions: [String]
     public let status: HarnessStatus?
     public let sessionId, activeRunId, readThroughId, supersededBy: String?
+    /// The project's mark as the helper sent it, kept unchanged so it is
+    /// passed on as it came; read it through `mark`.
+    public let projectMark: JSONValue?
 
     public enum History: String, Sendable {
         case loading, complete, partial, unavailable
@@ -17,10 +20,18 @@ public struct WorkspaceConversation: Codable, Sendable {
     private let recordedHistory, recordedReason, recordedLatest: String?
     private enum CodingKeys: String, CodingKey {
         case projectId, projectName, title, agent, route, generation, availability, updatedAt, actions, status
-        case sessionId, activeRunId, readThroughId, supersededBy
+        case sessionId, activeRunId, readThroughId, supersededBy, projectMark
         case recordedHistory = "history"
         case recordedReason = "historyReason"
         case recordedLatest = "latestMessageId"
+    }
+
+    /// The project's mark and colour, or nil when the helper sent none or a
+    /// name this client does not know: then a neutral mark, never a guess.
+    public var mark: WorkspaceProjectMark? {
+        guard case .object(let fields)? = projectMark, case .string(let shape)? = fields["mark"],
+              case .string(let colour)? = fields["tint"] else { return nil }
+        return WorkspaceProjectMark(mark: shape, tint: colour)
     }
 
     /// Missing or unfamiliar history carries no claim about completeness.
@@ -28,6 +39,21 @@ public struct WorkspaceConversation: Codable, Sendable {
     public var historyReason: String? { history == .unavailable ? recordedReason : nil }
     public var latestMessageId: String? {
         supersededBy != nil || history == .loading || history == .unavailable ? nil : recordedLatest
+    }
+}
+
+/// One of the sixteen project marks and the mark whose colour it is drawn in.
+/// Names, not colours: each client draws them for its own theme.
+public struct WorkspaceProjectMark: Equatable, Sendable {
+    public static let names = ["atlas", "harbor", "ledger", "meadow", "portico", "brook", "loom", "relay",
+                               "quarry", "petal", "kite", "grove", "pulse", "tide", "frame", "swiftlet"]
+    public let mark, tint: String
+
+    /// Nil unless both are known names.
+    public init?(mark: String, tint: String) {
+        guard Self.names.contains(mark), Self.names.contains(tint) else { return nil }
+        self.mark = mark
+        self.tint = tint
     }
 }
 
