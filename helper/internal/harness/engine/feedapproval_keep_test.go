@@ -41,10 +41,12 @@ func TestOfferedAskIsKeptOnlyWhileItsQuestionIsOpen(t *testing.T) {
 			defer s.mu.Unlock()
 			s.publishLocked([]harness.Item{permission("Allow shell: npm test", map[string][]string{"0": {"once"}})}, nil)
 		},
-		"answered on the phone": func(e *Engine, s *sess) {
-			_, _ = e.byPhone(s, "per_1~ses_1", func() (harness.ActionResult, error) {
-				return harness.ActionResult{Result: harness.ResultApplied}, nil
-			})
+		"answered on the phone": func(_ *Engine, s *sess) {
+			p := s.phoneBegins("per_1~ses_1", map[string][]string{"0": {"once"}})
+			s.phoneReturned("per_1~ses_1", p, harness.ActionResult{Result: harness.ResultApplied}, nil)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.publishLocked([]harness.Item{permission("Allow shell: npm test", map[string][]string{"0": {"once"}})}, nil)
 		},
 		"the agent exited": func(_ *Engine, s *sess) {
 			s.mu.Lock()

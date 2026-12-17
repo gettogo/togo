@@ -144,7 +144,9 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	}
 	s.answering[req.Target] = false
 	s.mu.Unlock()
+	phone := s.phoneBegins(req.Target, sentAnswers(req.Args["answers"]))
 	res, err := e.Act(ctx, req)
+	s.phoneReturned(req.Target, phone, res, err)
 	s.mu.Lock()
 	closed := s.answering[req.Target]
 	delete(s.answering, req.Target)

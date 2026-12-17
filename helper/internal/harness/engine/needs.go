@@ -21,10 +21,12 @@ type needsState struct {
 	// request id; once the question's asked entry is gone, the ask is a
 	// copy of a question no longer open, and is not drawn.
 	opening map[string]string
-	// phone holds the question items the phone is answering right now: the
-	// agent's record of the answer can be read before the answer returns,
-	// and the offer it settles then closes as the phone's.
-	phone map[string]bool
+	// phone holds, by question item, an answer sent to it whose question
+	// the agent has not recorded answered yet (phone_answer.go). Set when
+	// an answer begins; gone when it returns without having gone out, when
+	// the record settles it, when the agent exits and when the chat
+	// starts over.
+	phone map[string]*phoneAnswer
 	hint  bool // the setup-hooks notice is showing
 }
 
@@ -277,6 +279,7 @@ func (s *sess) unansweredLocked() []harness.Item {
 // exited as needing the user and takes their Needs rows away. Left open,
 // they kept the session at "needs you" and held back every later done.
 func (s *sess) forgetQuestionsLocked() {
+	s.needs.phone = nil
 	if len(s.needs.open) == 0 {
 		return
 	}

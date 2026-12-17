@@ -246,3 +246,6 @@ type phoneState struct {
 	prompt    string
 	look      sync.Mutex
 }
+
+// CloseGone closes a request nobody answered, as the store does.
+func (a approvals) CloseGone(requestID string) { a.store().CloseGone(requestID) }
