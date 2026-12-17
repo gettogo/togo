@@ -247,10 +247,9 @@ pub(super) fn apply(socket: &mut Connection, shared: &Shared, event: Value) -> R
                 }
             }
         }
+        // Eviction only bounds future copies. Existing readers retain
+        // their rows and run markers until a wire removal reaches them.
         records::trim(&mut rows);
-        for key in core.cache.rows.keys().filter(|k| !rows.contains_key(*k)) {
-            core.pending.remove(key.clone());
-        }
         if core.cache.publish(rows, next.into(), false).is_err() {
             core.pending = Default::default();
             core.invalidate("refresh");

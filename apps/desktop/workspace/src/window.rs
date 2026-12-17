@@ -44,9 +44,6 @@ impl Changes {
                 suffixes.insert(key, grow);
             }
         }
-        for key in old.keys().filter(|k| !new.contains_key(*k)) {
-            self.operations.insert(key.clone(), ("remove", json!(key)));
-        }
         for (key, row) in new {
             if old.get(key) == Some(row) {
                 continue;
