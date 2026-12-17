@@ -49,7 +49,9 @@ private final class PasswordHelper: HelperCalling {
         )
     }
 
-    private func services(helper: PasswordHelper) -> (LiveServices, PairingCoordinator) {
+    private func services(
+        helper: PasswordHelper, watch: @escaping (HostRecord) -> any HostWatch = { FakeWatch(record: $0) }
+    ) -> (LiveServices, PairingCoordinator) {
         let now = Samples.now
         let registrar = PushRegistrar(permissions: FakePermissions(.authorized), registerForRemote: {})
         let coordinator = PairingCoordinator(
@@ -64,7 +66,7 @@ private final class PasswordHelper: HelperCalling {
             settingsRecords: SyncedRecordStore(prefix: "settings.", local: MemoryBackend(), remote: nil, deviceID: "a", clock: { now }),
             syncSwitch: SyncSwitch(backend: MemoryBackend()),
             dependencies: LiveServices.Dependencies(
-                watch: { FakeWatch(record: $0) },
+                watch: watch,
                 helpers: helper,
                 connect: { _, _, _, _ in { _, _, _ in throw PasswordHelper.Unreachable() } },
                 forgetPassword: { id in forgotten.ids.withLock { $0.append(id) } },
@@ -107,6 +109,49 @@ private final class PasswordHelper: HelperCalling {
         #expect(helper.unpaired.withLock { $0 } == [Samples.studio])
         #expect(forgotten.ids.withLock { $0 } == [Samples.studio])
         #expect(PendingUnpairStore(directory: directory).all().isEmpty)
+    }
+
+    @Test func lateHostListsCannotBringBackARemovedMachineOrLoseItsPassword() async throws {
+        let helper = PasswordHelper(forgotten: forgotten)
+        var watched: [HostID] = []
+        let (services, pairing) = services(helper: helper) { record in
+            watched.append(record.id)
+            return FakeWatch(record: record)
+        }
+        var removed: [HostID] = []
+        services.onMachineRemoved = { removed.append($0) }
+        pairStudio()
+
+        // Hold the listener back while the direct save and removal take effect.
+        // The real store now has [Studio] and [] queued in that order.
+        try await services.saveHost(record())
+        try await services.removeHost(Samples.studio)
+        await pairing.settled()
+        try #require(pairing.pendingUnpairs.map(\.id) == ["h_studio"])
+        try #require(services.hosts.isEmpty)
+
+        // Start consuming those lists. Only the listener can publish this next
+        // machine, so seeing it proves the older signals have reached the app.
+        await services.start()
+        let build = HostRecord(
+            id: Samples.build,
+            profile: HostProfile(id: Samples.build, name: "Build", endpoint: HostEndpoint(host: "build.local", port: 22, user: "sam"),
+                                 auth: .password),
+            symbol: "desktop"
+        )
+        await services.hostStore.save(build)
+        await eventually { services.hosts.map(\.id) == [Samples.build] }
+        try #require(services.hosts.map(\.id) == [Samples.build])
+        await pairing.settled()
+        #expect(watched == [Samples.studio, Samples.build], "A removed machine must never get another monitor")
+        #expect(removed == [Samples.studio])
+        #expect(forgotten.ids.withLock { $0 }.isEmpty, "the password is kept for the unpair")
+
+        helper.reachable.withLock { $0 = true }
+        await services.retryUnpairs()?.value
+        #expect(helper.unpaired.withLock { $0 } == [Samples.studio])
+        #expect(forgotten.ids.withLock { $0 } == [Samples.studio])
+        #expect(services.pendingRemovals.isEmpty)
     }
 
     @Test func forgetNowDropsTheEntryAndThePassword() async throws {

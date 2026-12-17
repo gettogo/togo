@@ -112,9 +112,10 @@ func newHarness(c *Components, svc *session.Service, git *gitx.Git, o ComposeOpt
 		Done: func(id, title, body string) {
 			c.Local.Pub.Publish(wire.EventNotify, &id, wire.NotifyEvent{Title: title, Body: body, Level: wire.LevelDone})
 		},
-		Git:      git.Status,
-		Ports:    pl.List,
-		PanePIDs: svc.Tmux.PanePIDs,
+		Git:        git.Status,
+		Ports:      pl.List,
+		PanePIDs:   svc.Tmux.PanePIDs,
+		LaunchFile: svc.PiLaunchFile,
 		Pane: func(ctx context.Context, id string) (engine.PaneInfo, error) {
 			p, err := svc.Tmux.AgentPane(ctx, id)
 			info := engine.PaneInfo{TTY: p.TTY, PID: p.PID, Command: p.StartCommand, Path: p.Path}

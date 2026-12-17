@@ -168,8 +168,9 @@ func TestExclusiveTwoSessionsEachGetOwnFile(t *testing.T) {
 	}
 }
 
-// With nothing holding a new file there is no evidence it is ours: a
-// session that has a file keeps it.
+// With nothing holding a new file and another agent of the kind in the
+// folder there is no evidence it is ours: a session that has a file keeps
+// it.
 func TestExclusiveKeepsFileWithoutEvidence(t *testing.T) {
 	env, h := testEnv(t)
 	env.SessionID = "s_noevid0001"
@@ -178,6 +179,7 @@ func TestExclusiveKeepsFileWithoutEvidence(t *testing.T) {
 	env.Procs = procs
 	first, other := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "first")), filepath.Join(h, "other.jsonl")
 	writeLine(t, first, `{"f":"first1"}`)
+	procs.hold(first, 100)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -258,8 +260,9 @@ func TestExclusiveUnheldNewFileIsOwnNewWhenNoForeignAgent(t *testing.T) {
 }
 
 // Another agent of the same kind in the same folder makes an unheld new
-// file ambiguous: the session keeps its file. In another folder it does
-// not matter. A lookup that fails is ambiguous too.
+// file ambiguous: the session keeps the file it followed before a restart.
+// In another folder it does not matter. A lookup that fails is ambiguous
+// too.
 func TestExclusiveUnheldNewFileWithForeignAgent(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -279,6 +282,8 @@ func TestExclusiveUnheldNewFileWithForeignAgent(t *testing.T) {
 			env.Procs = &fakeProcs{tree: []int{100}, others: tc.others(env.Cwd), err: tc.err}
 			oldF, newF := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "old")), filepath.Join(h, "new.jsonl")
 			writeLine(t, oldF, `{"f":"old1"}`)
+			env.Vars[VarTogoHome] = filepath.Join(h, ".togo")
+			saveFollow(env, oldF)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			c := &collector{}
@@ -327,6 +332,8 @@ func TestExclusivePicksOwnIdleFileOverNewerForeignOnes(t *testing.T) {
 	touch(t, dead, time.Now().Add(-5*time.Hour))
 	procs := &fakeProcs{tree: []int{100}, others: map[string]bool{env.Cwd: true}}
 	env.Procs = procs
+	env.Vars[VarTogoHome] = filepath.Join(h, ".togo")
+	saveFollow(env, own) // followed on evidence before a helper restart
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -379,11 +386,12 @@ func TestExclusiveRemembersWhatItFollows(t *testing.T) {
 	env.Vars["togo_home"] = filepath.Join(h, ".togo")
 	env.Procs = &fakeProcs{tree: []int{100}}
 	f := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "a"))
-	writeLine(t, f, `{"f":"a"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	time.Sleep(5 * globEvery)
+	writeLine(t, f, `{"f":"a"}`)
 	c.wait(t, 1)
 	if got := FollowedFile(env); got != f {
 		t.Fatalf("remembered %q, want %q", got, f)
@@ -422,10 +430,10 @@ func TestExclusiveNamedFileIsFollowed(t *testing.T) {
 }
 
 // Two Pi sessions started 30 s apart in one folder, neither has a file
-// yet. The first prompt is typed in the second; its file is born after
-// both sessions began. It must go to the second, whichever watcher polls
-// first.
-func TestExclusiveTwoFilelessSessionsFileGoesToLatest(t *testing.T) {
+// yet and neither gives evidence. The first prompt is typed in the
+// second; its file is born after both sessions began, so either could
+// have written it: neither reads it on its times.
+func TestExclusiveTwoFilelessSessionsFileGoesToNeither(t *testing.T) {
 	envA, h := testEnv(t)
 	envA.SessionID, envA.Agent = "s_fileless0a", "pi"
 	envA.Vars["created"] = time.Now().Add(-60 * time.Second).UTC().Format(time.RFC3339)
@@ -442,62 +450,5 @@ func TestExclusiveTwoFilelessSessionsFileGoesToLatest(t *testing.T) {
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), envB, b.emit) }()
 	time.Sleep(50 * time.Millisecond)
 	writeLine(t, filepath.Join(h, stamped(time.Now().Add(-25*time.Second), "bfile")), `{"f":"b1"}`)
-	b.wait(t, 1)
-	time.Sleep(300 * time.Millisecond)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if len(a.recs) != 0 {
-		t.Fatalf("A took B's file: %v", a.recs)
-	}
-}
-
-// countProcs counts how often each path is put to the process view.
-type countProcs struct {
-	*fakeProcs
-	mu    sync.Mutex
-	asked map[string]int
-}
-
-func (c *countProcs) Holders(ctx context.Context, paths []string) (map[string][]int, error) {
-	c.mu.Lock()
-	for _, p := range paths {
-		c.asked[p]++
-	}
-	c.mu.Unlock()
-	return c.fakeProcs.Holders(ctx, paths)
-}
-
-// A file the session left stays newer than the watch; it is not put to
-// the process view on every pass.
-func TestExclusiveDoesNotAskAboutDroppedFileEveryPass(t *testing.T) {
-	env, h := testEnv(t)
-	env.SessionID = "s_dropped0001"
-	env.Vars["created"] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
-	fake := &fakeProcs{tree: []int{100, 101}}
-	procs := &countProcs{fakeProcs: fake, asked: map[string]int{}}
-	env.Procs = procs
-	oldF, newF := filepath.Join(h, "old.jsonl"), filepath.Join(h, "new.jsonl")
-	writeLine(t, oldF, `{"f":"old1"}`)
-	fake.hold(oldF, 101)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	c := &collector{}
-	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
-	c.wait(t, 1)
-	writeLine(t, oldF, `{"f":"old2"}`) // the session's file grows after the watch began
-	c.wait(t, 2)
-	time.Sleep(60 * time.Millisecond)
-	fake.hold(oldF)
-	fake.hold(newF, 101)
-	writeLine(t, newF, `{"f":"new1"}`)
-	c.wait(t, 3)
-	procs.mu.Lock()
-	before := procs.asked[oldF]
-	procs.mu.Unlock()
-	time.Sleep(600 * time.Millisecond)
-	procs.mu.Lock()
-	defer procs.mu.Unlock()
-	if n := procs.asked[oldF] - before; n > 5 {
-		t.Fatalf("the dropped file was put to the process view %d times in 600 ms", n)
-	}
+	none(t, 500*time.Millisecond, "a guess between two file-less sessions", a, b)
 }

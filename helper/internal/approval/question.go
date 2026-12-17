@@ -141,6 +141,16 @@ func (s *Store) closeScreenLocked(sessionID string) {
 	}
 }
 
+// CloseGone closes a pending approval nobody answered: withdrawn because
+// another request stands for its prompt, or its question went away.
+func (s *Store) CloseGone(requestID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.entries[requestID]; ok && e.state == statePending {
+		s.closeLocked(e, wire.ResolutionGone)
+	}
+}
+
 // ClosePhone closes a pending approval as answered on the phone, for an
 // answer that reached the agent another way than approval.answer: the
 // keys of a question card, or a hook's reply.
