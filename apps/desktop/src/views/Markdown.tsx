@@ -18,7 +18,8 @@ export type Block =
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+-]*)/;
 const BULLET = /^ {0,3}[-*+]\s+(.*)$/;
 const NUMBER = /^ {0,3}(\d{1,9})[.)]\s+(.*)$/;
-const HEADING = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
+// A closing run of # counts only after a space, so "C#" keeps its sign.
+const HEADING = /^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/;
 const QUOTE = /^ {0,3}>\s?(.*)$/;
 
 export function blocks(src: string): Block[] {
@@ -32,8 +33,10 @@ export function blocks(src: string): Block[] {
     if (fence) {
       flush();
       const mark = fence[1]!;
+      // Only a line of the same marks, at least as many and nothing after them, closes the block.
+      const close = new RegExp(`^ {0,3}${mark[0] === "`" ? "`" : "~"}{${mark.length},}\\s*$`);
       const body: string[] = [];
-      for (i++; i < lines.length && !lines[i]!.trimStart().startsWith(mark); i++) body.push(lines[i]!);
+      for (i++; i < lines.length && !close.test(lines[i]!); i++) body.push(lines[i]!);
       out.push({ kind: "code", lang: fence[2] ?? "", text: body.join("\n") });
       continue;
     }

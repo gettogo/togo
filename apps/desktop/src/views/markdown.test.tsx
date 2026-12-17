@@ -46,4 +46,25 @@ describe("markdown", () => {
     expect(c.querySelector("pre code")!.textContent).toBe("**not bold**");
     expect(c.querySelector("strong")).toBeNull();
   });
+
+  it("keeps every character that is not a mark", () => {
+    const texts = [
+      "## C# and F#\nUse `a*b` and **bold**, *em* and _em_.",
+      "```sh\n```not the end\necho 'x' # comment\n```\nafter ``` the block",
+      "- one: 1 < 2 > 0\n- two & three\n1. first\n2. second\n> quoted *really*",
+      "Links [here](https://example.com/a_b) and [there](x.md), 50% off, a_b_c, 2*3*4, tabs\there.",
+      "A ~~strike~~ is not a mark here, nor <b>this</b>, nor \\escapes.",
+    ];
+    // Marks: emphasis and code signs, list and quote markers, heading signs before a space, link brackets, fence lines.
+    const strip = (t: string) => t
+      .split("\n").filter((l) => !/^ {0,3}(`{3,}|~{3,})[\w+-]*\s*$/.test(l)).join("\n")
+      .replace(/^ {0,3}#{1,6}\s+/gm, "").replace(/^ {0,3}(?:[-*+]|\d+[.)]|>)\s?/gm, "")
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1$2")
+      .replace(/[\s*_`]/g, "");
+    for (const t of texts) {
+      const c = draw(t);
+      expect(c.textContent!.replace(/[\s*_`()]/g, ""), t).toBe(strip(t).replace(/[()]/g, ""));
+      cleanup();
+    }
+  });
 });
