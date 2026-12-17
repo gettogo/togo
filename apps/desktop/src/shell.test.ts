@@ -8,11 +8,18 @@ let native: FakeNative
 let store: Store
 let target: EventTarget
 
+const closing = (attempt?: unknown) =>
+  target.dispatchEvent(new CustomEvent("togo:closing", { detail: attempt === undefined ? undefined : { attempt } }))
+const cancelled = (attempt: number) =>
+  target.dispatchEvent(new CustomEvent("togo:closing-cancelled", { detail: { attempt } }))
+const saved = (text: string) =>
+  native.answer("draft", { saved: { conversationId: "c1", text, rev: "r1" } }, "w1")
+
 beforeEach(async () => {
   native = new FakeNative()
   store = createStore(native, { timers: new ManualTimers() })
   target = new EventTarget()
-  globalThis.togoSaving = undefined
+  globalThis.togoClosing = undefined
   store.start()
   native.answer("subscribe", { ok: true })
   await flush()
@@ -21,42 +28,74 @@ beforeEach(async () => {
 })
 
 describe("closing", () => {
-  it("saves text typed just before quit and holds the shell until the reply", async () => {
+  it("saves text typed just before quit and proves it for that attempt only", async () => {
     const stop = listenToShell(store, target)
     // The last keystroke, with no typing pause left before the quit.
     store.editDraft("c1", "typed just before quit")
-    target.dispatchEvent(new Event("togo:closing"))
-    expect(globalThis.togoSaving).toBe(true)
+    closing(1)
+    expect(globalThis.togoClosing).toEqual({ attempt: 1, saving: true })
     await flush()
     expect(native.open("draft")).toEqual([{ op: "draft", stream: "w1", conversationId: "c1", base: null, text: "typed just before quit" }])
-    expect(globalThis.togoSaving).toBe(true)
-    native.answer("draft", { saved: { conversationId: "c1", text: "typed just before quit", rev: "r1" } }, "w1")
+    expect(globalThis.togoClosing).toEqual({ attempt: 1, saving: true })
+    saved("typed just before quit")
     await flush()
-    expect(globalThis.togoSaving).toBe(false)
-    expect(globalThis.togoUnsaved).toEqual([])
+    expect(globalThis.togoClosing).toEqual({ attempt: 1, saving: false, unsaved: [] })
     stop()
   })
 
-  it("keeps typing out while closing, and lets it back in when closing is called off", async () => {
+  it("keeps typing out while closing, and lets it back in only for the same attempt", async () => {
     listenToShell(store, target)
     store.editDraft("c1", "abc")
-    target.dispatchEvent(new Event("togo:closing"))
+    closing(4)
     store.editDraft("c1", "abcd")
-    native.answer("draft", { saved: { conversationId: "c1", text: "abc", rev: "r1" } }, "w1")
+    saved("abc")
     await flush()
-    expect(globalThis.togoSaving).toBe(false)
-    expect(globalThis.togoUnsaved).toEqual([])
-    expect(store.getSnapshot().drafts.get("c1")).toMatchObject({ unsaved: null, saved: { text: "abc" } })
-    target.dispatchEvent(new Event("togo:closing-cancelled"))
+    expect(globalThis.togoClosing).toEqual({ attempt: 4, saving: false, unsaved: [] })
+    cancelled(3)
+    store.editDraft("c1", "abcd")
+    expect(store.getSnapshot().drafts.get("c1")?.unsaved).toBe(null)
+    cancelled(4)
+    expect(globalThis.togoClosing).toBeUndefined()
     store.editDraft("c1", "abcd")
     expect(store.getSnapshot().drafts.get("c1")?.unsaved).toBe("abcd")
   })
 
-  it("lets the shell go at once when nothing is unsaved", async () => {
+  it("runs one flush at a time and reports only the newest attempt", async () => {
     listenToShell(store, target)
-    target.dispatchEvent(new Event("togo:closing"))
+    store.editDraft("c1", "one")
+    closing(1)
+    await flush()
+    closing(2)
+    await flush()
+    // The second attempt waits for the first flush: still one save out.
+    expect(native.open("draft")).toHaveLength(1)
+    expect(globalThis.togoClosing).toEqual({ attempt: 2, saving: true })
+    saved("one")
+    // The first flush ends, then the second runs: more turns than one.
+    await flush()
+    await flush()
+    expect(globalThis.togoClosing).toEqual({ attempt: 2, saving: false, unsaved: [] })
+  })
+
+  it("drops a late result after its attempt was called off", async () => {
+    listenToShell(store, target)
+    store.editDraft("c1", "late")
+    closing(1)
+    await flush()
+    cancelled(1)
+    saved("late")
+    await flush()
+    expect(globalThis.togoClosing).toBeUndefined()
+  })
+
+  it("ignores a closing without a number, and proves at once when nothing is unsaved", async () => {
+    listenToShell(store, target)
+    closing()
+    closing("7")
+    expect(globalThis.togoClosing).toBeUndefined()
+    closing(9)
     await flush()
     expect(native.open("draft")).toEqual([])
-    expect(globalThis.togoSaving).toBe(false)
+    expect(globalThis.togoClosing).toEqual({ attempt: 9, saving: false, unsaved: [] })
   })
 })

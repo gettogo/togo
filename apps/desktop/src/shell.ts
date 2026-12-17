@@ -1,29 +1,52 @@
 // Events from the native shell. Menu items arrive as togo:find, togo:split
 // and togo:focus (see the window keys). Before a window closes or the app
-// quits the shell sends togo:closing, then waits at most two seconds while
-// togoSaving is true. This is the only way drafts are saved on the way out.
-// Editing stops at once. togoSaving turns false only when every draft is
-// acknowledged as it stands, or the time is up; togoUnsaved then lists the
-// conversations whose text is not saved, empty on success.
-// togo:closing-cancelled lets editing return.
+// quits the shell sends togo:closing with a numbered attempt, then reads
+// togoClosing for that number. Editing stops at once. Only saving: false
+// with an empty unsaved list for the same attempt proves every draft is
+// acknowledged as it stands; anything else counts as not saved.
+// togo:closing-cancelled with the same number lets editing return; a
+// cancel or a result of any other attempt is ignored.
 
 import type { Store } from "./data/store";
 
+export type Closing = { attempt: number, saving: boolean, unsaved?: string[] }
+
 declare global {
-  var togoSaving: boolean | undefined
-  var togoUnsaved: string[] | undefined
+  var togoClosing: Closing | undefined
+}
+
+const attemptOf = (e: Event): number | null => {
+  const n = (e as CustomEvent<{ attempt?: unknown }>).detail?.attempt
+  return typeof n === "number" && Number.isSafeInteger(n) ? n : null
 }
 
 export function listenToShell(store: Pick<Store, "flushDrafts" | "cancelClosing">, target: EventTarget = window): () => void {
-  const closing = () => {
-    globalThis.togoSaving = true
-    globalThis.togoUnsaved = undefined
-    store.flushDrafts().then(
-      (unsaved) => { globalThis.togoUnsaved = unsaved },
-      () => { globalThis.togoUnsaved = ["*"] },
-    ).finally(() => { globalThis.togoSaving = false })
+  let current: number | null = null
+  // One flush at a time: an attempt that comes while one runs starts after
+  // it. Otherwise the flush starts now, so editing stops at once.
+  let running: Promise<unknown> | null = null
+  const closing = (e: Event) => {
+    const attempt = attemptOf(e)
+    if (attempt === null) return
+    current = attempt
+    globalThis.togoClosing = { attempt, saving: true }
+    const run = running ? running.then(() => store.flushDrafts()) : store.flushDrafts()
+    const done = run.catch(() => undefined)
+    running = done
+    void done.then(() => { if (running === done) running = null })
+    run.then(
+      (unsaved) => { if (current === attempt) globalThis.togoClosing = { attempt, saving: false, unsaved } },
+      // A failed flush proves nothing: no list.
+      () => { if (current === attempt) globalThis.togoClosing = { attempt, saving: false } },
+    )
   }
-  const stay = () => store.cancelClosing()
+  const stay = (e: Event) => {
+    const attempt = attemptOf(e)
+    if (attempt === null || attempt !== current) return
+    current = null
+    globalThis.togoClosing = undefined
+    store.cancelClosing()
+  }
   target.addEventListener("togo:closing", closing)
   target.addEventListener("togo:closing-cancelled", stay)
   return () => {
