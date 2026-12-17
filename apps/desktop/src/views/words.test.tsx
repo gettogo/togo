@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { conv, itemMsg, req } from "../data/rows";
+import { conv, itemMsg, req, run } from "../data/rows";
 import { jobs, question } from "../data/select";
 import type { Snapshot, Stored } from "../data/view";
 import { rowKey } from "../data/store";
@@ -56,6 +56,13 @@ describe("question words", () => {
     expect(at("cancelled")).toBe("Cancelled");
     expect(at("expired")).toBe("Expired");
     expect(at("answered")).toBe("Answered");
+  });
+});
+
+describe("job states", () => {
+  it("says a job whose run waits is waiting, not working", () => {
+    const s = snap([conv("c1", { activeRunId: "u1" }), run("u1", { id: "u1", phase: "waiting" })]);
+    expect(stateText(row(s))).toBe("Waiting");
   });
 });
 

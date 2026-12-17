@@ -9,7 +9,7 @@ import type { Attention, ConversationHead, Draft, DraftConflict, IndexRow, LineI
 const attention: Record<JobState, Attention> = {
   needsYou: "needs",
   running: "working",
-  waiting: "working",
+  waiting: "waiting",
   completed: "finished",
   failed: "failed",
   stopped: "stopped",
@@ -19,7 +19,7 @@ const attention: Record<JobState, Attention> = {
 
 function jobLine(j: Job): string {
   if (j.needsYou) return (j.requests.find((r) => r.state === "open") ?? j.requests[0])?.question ?? "";
-  if (j.activeRun) return "Working";
+  if (j.activeRun) return j.activeRun.phase === "waiting" ? "Waiting" : "Working";
   return "";
 }
 

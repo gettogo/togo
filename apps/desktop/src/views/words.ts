@@ -31,6 +31,7 @@ export function lasting(fromIso: string, toIso: string | null, now = Date.now())
 const attentionWords: Record<Attention, string> = {
   needs: "Needs you",
   working: "Working",
+  waiting: "Waiting",
   finished: "Finished",
   stopped: "Stopped",
   failed: "Failed",
