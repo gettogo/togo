@@ -303,7 +303,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 		return
 	}
 	if p.Conversation != "" {
-		c.ahead = false // its own batches have caught up
+		c.ahead, c.fromRecord = false, false // its own batches have caught up
 	}
 	t.release(s, c)
 	c.lose(lost)
@@ -359,11 +359,17 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 
 // next picks the conversation to write: one with a request first, then
 // each in turn, so a long import never holds up another conversation.
+// A conversation the session left goes first: its leaving is written
+// before the one it shows now goes online, so a session never has two
+// online at once.
 func (t *Terminal) next() *conv {
 	var pick *conv
 	for _, c := range t.convs {
 		if t.caughtUp(c) {
 			continue
+		}
+		if c.dirty && c.created && c.availability != "online" {
+			return c
 		}
 		if c.hasRequests() && !t.held(c) {
 			return c

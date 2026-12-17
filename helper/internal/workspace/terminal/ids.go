@@ -57,9 +57,10 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 	switch {
 	case native == "" && same && cur.native == "":
 		return cur.id
-	case native == "" && same && cur.ahead:
+	case native == "" && same && (cur.ahead || cur.fromRecord):
 		// Placed from what the session waits on, ahead of batches the
-		// engine published before it named the chat: they are this chat.
+		// engine published before it named the chat, or shown after a
+		// restart as the one the store had online: they are this chat.
 		return cur.id
 	case native == "" && s.namedFirst:
 		// The session's first conversation took a name; a later one not
@@ -81,6 +82,12 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 		}
 		if t.baseNamed(ctx, base) || t.namedShown(ctx, s) {
 			if cur == nil {
+				// After a restart, before the records name the chat: the one
+				// conversation the store had online goes on (moveTo), until
+				// they say otherwise. With none or several it cannot be told.
+				if o, ok := t.recordedOne(s); ok && !s.left {
+					return o.ID
+				}
 				return ""
 			}
 			// Another chat of this process was shown: this one is new.
@@ -343,7 +350,12 @@ func (t *Terminal) moveTo(ctx context.Context, host string, s *sessionState, nat
 		// Which conversation this is cannot be told yet (unplaced).
 		return nil
 	}
-	return t.show(ctx, s, id, native, named, gen)
+	c := t.show(ctx, s, id, native, named, gen)
+	if o, ok := t.recordedOne(s); ok && native == "" && o.ID == id && c.native == "" {
+		// The one the store had online, under the name it recorded.
+		c.native, c.nameSent, c.fromRecord = o.Native, o.Native != "", true
+	}
+	return c
 }
 
 // onlineReader is the part of the store that says what a session showed.
