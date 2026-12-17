@@ -10,6 +10,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source/rpc"
 	"github.com/gettogo/togo/helper/internal/panelock"
 )
 
@@ -124,6 +125,15 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	}
 	if pin := pinnedTo(ctx); pin != "" && pin != print {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
+	}
+	if found && it.Question != nil {
+		if q := it.Question; q.Answerable != nil && !*q.Answerable {
+			return harness.ActionResult{Result: harness.ResultFallback, Message: "Answer this question in the terminal"}, nil
+		}
+		if it.Question.Occurrence != "" {
+			// The runner can see the next request before the mapper does.
+			ctx = rpc.WithRequestOccurrence(ctx, it.Question.Occurrence)
+		}
 	}
 	// What the answer goes to is taken before it goes: a question asked
 	// anew, or another endpoint, while the call is under way is not the

@@ -18,6 +18,7 @@ type questionWait struct {
 	session string
 	prompts []string
 	ch      chan []string
+	done    <-chan struct{}
 	// tool is the agent's own id of the ask the hook waits for, when the
 	// hook said it; since is when the hook began to wait.
 	tool  string
@@ -40,7 +41,7 @@ func (s *Store) WaitQuestion(ctx context.Context, sessionID string, prompts []st
 // ask reaches it.
 func (s *Store) WaitQuestionFor(ctx context.Context, sessionID string, prompts []string, tool string) ([]string, bool) {
 	w := &questionWait{session: sessionID, prompts: slices.Clone(prompts), ch: make(chan []string, 1),
-		tool: tool, since: s.cfg.Clock(), asked: RedactPrompts(prompts)}
+		tool: tool, since: s.cfg.Clock(), asked: RedactPrompts(prompts), done: ctx.Done()}
 	s.mu.Lock()
 	for id, old := range s.questions {
 		if old.session == sessionID && slices.Equal(old.prompts, prompts) {
@@ -181,6 +182,49 @@ func (s *Store) screenRequestFor(ctx context.Context, sessionID string) string {
 // answer reaches it.
 const Untied = "\x00untied"
 
+// QuestionWaitingFor checks the workspace route without consuming the hook.
+// Its eventual handoff repeats this check under the same lock.
+func (s *Store) QuestionWaitingFor(sessionID, target string, prompts []string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pick, _ := s.questionMatchLocked(sessionID, target, prompts, true)
+	return pick != 0
+}
+
+// Compare the displayed wording with the redacted ask, but check uniqueness
+// against the actual prompts Claude will use as keys in the answer.
+func (s *Store) questionMatchLocked(sessionID, target string, prompts []string, workspace bool) (uint64, bool) {
+	var pick, last uint64
+	matches := 0
+	for id, q := range s.questions {
+		if q.session != sessionID || !slices.Equal(q.asked, prompts) {
+			continue
+		}
+		last = id
+		matches++
+		if q.tool != "" && q.tool != Untied && q.tool == target {
+			if pick != 0 {
+				return 0, true
+			}
+			pick = id
+		}
+	}
+	if pick == 0 && !workspace && matches == 1 && s.questions[last].tool == "" {
+		pick = last
+	}
+	if pick != 0 {
+		select {
+		case <-s.questions[pick].done:
+			return 0, true
+		default:
+		}
+		if alike(s.questions[pick].prompts) {
+			return 0, true
+		}
+	}
+	return pick, matches > 0
+}
+
 // AnswerQuestionFor hands choices, one per question in their order, to
 // the hook waiting on the ask the
 // person saw, question item target. A hook that names its ask takes the
@@ -195,29 +239,10 @@ func (s *Store) AnswerQuestionFor(sessionID, target string, prompts, choices []s
 		return false, false, false
 	}
 	s.mu.Lock()
-	var match []uint64
-	pick := uint64(0)
-	for id, q := range s.questions {
-		// Like with like: the item's questions are redacted, as Claude's
-		// record is; the hook's are as Claude asked them.
-		if q.session != sessionID || !slices.Equal(q.asked, prompts) {
-			continue
-		}
-		match = append(match, id)
-		if q.tool != "" && q.tool == target {
-			pick = id
-		}
-	}
-	if pick == 0 && !workspace && len(match) == 1 && s.questions[match[0]].tool == "" {
-		pick = match[0]
-	}
-	if pick != 0 && alike(s.questions[pick].prompts) {
-		// Two of Claude's own questions read the same: refused whole.
-		pick = 0
-	}
+	pick, matched := s.questionMatchLocked(sessionID, target, prompts, workspace)
 	if pick == 0 {
 		s.mu.Unlock()
-		return false, false, len(match) > 0
+		return false, false, matched
 	}
 	w := s.questions[pick]
 	// In the order of the questions, never by their text: the hook puts

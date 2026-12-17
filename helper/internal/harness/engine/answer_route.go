@@ -77,6 +77,10 @@ func (e *Engine) AnswerRoute(ctx context.Context, session string) (way string, a
 
 // Question is an open question item as an answer sees it.
 type Question struct {
+	Occurrence string
+	// Fields and the live reply route belong to this same read.
+	Fields      []harness.Question
+	FormAdapter string
 	// First is the id of its first question, the one a single answer
 	// answers.
 	First string
@@ -97,8 +101,7 @@ type Question struct {
 	AllowText bool
 	// Count is how many questions the item asks, Multi whether its first
 	// takes several choices, and Answerable whether the adapter takes an
-	// answer to it from here: one answer is only for a one-question form
-	// that takes one choice.
+	// answer to it from here.
 	Count      int
 	Multi      bool
 	Answerable bool
@@ -123,16 +126,22 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
 	it = harness.Clone(it)
+	endpoint := s.env.Endpoint
+	var adapter string
+	if ok {
+		adapter = s.formAdapterLocked(it)
+	}
 	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return Question{}, false
 	}
+	adapter = e.liveFormAdapter(session, endpoint, adapter, it)
 	if afterQuestionRead != nil {
 		afterQuestionRead()
 	}
 	print := printOf(it)
 	first := it.Question.Questions[0]
-	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: print,
+	q := Question{Fields: it.Question.Questions, FormAdapter: adapter, First: first.ID, Occurrence: it.Question.Occurrence, Open: len(it.Question.Answered) == 0, Print: print,
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
 		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
 		At: it.At}

@@ -56,8 +56,9 @@ func formQuestions(f *form2) (qs []harness.Question, answerable bool) {
 			answerable = false
 			break
 		}
-		if !replyKey.MatchString(fl.Key) {
-			// A reply cannot name this field, so it cannot be complete.
+		if _, repeated := shown[fl.Key]; repeated || !replyKey.MatchString(fl.Key) {
+			// Two fields can have distinct type marks yet share one
+			// property in the reply. Never let one overwrite the other.
 			answerable = false
 			fl.Key = "?" + strconv.Itoa(i)
 		}

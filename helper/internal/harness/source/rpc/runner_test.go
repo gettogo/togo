@@ -166,9 +166,10 @@ func feedSpec(t *testing.T, b spec.RPC) harness.SourceSpec {
 }
 
 type recorder struct {
-	mu        sync.Mutex
-	recs      []Message
-	restoring int
+	mu         sync.Mutex
+	recs       []Message
+	restoring  int
+	occurrence string
 }
 
 func (r *recorder) emit(rec harness.Record) {
@@ -177,6 +178,9 @@ func (r *recorder) emit(rec harness.Record) {
 	r.mu.Lock()
 	if rec.Replay != nil {
 		r.restoring++
+	}
+	if m.IsRequest() {
+		r.occurrence = rec.RequestOccurrence
 	}
 	r.recs = append(r.recs, m)
 	r.mu.Unlock()
@@ -251,6 +255,12 @@ func TestWatchAttachesStreamsAndAnswers(t *testing.T) {
 	}
 
 	// Answer through the registered shape.
+	rec.mu.Lock()
+	marker := rec.occurrence
+	rec.mu.Unlock()
+	if marker == "" || r.QuestionPending(env.Endpoint, "rq-0", marker) {
+		t.Fatal("a live occurrence must not be offered until an answer shape exists")
+	}
 	err := r.Answer(ctx, env, "rq-0", map[string]json.RawMessage{"answers": json.RawMessage(`{"q":["A"]}`)})
 	if !errors.Is(err, ErrNoAnswerer) {
 		t.Fatalf("answer without a shape: %v", err)
@@ -261,8 +271,15 @@ func TestWatchAttachesStreamsAndAnswers(t *testing.T) {
 	}
 	answers.Unlock()
 	defer func() { answers.Lock(); delete(answers.m, "item/tool/requestUserInput"); answers.Unlock() }()
-	if err := r.Answer(ctx, env, "rq-0", map[string]json.RawMessage{"answers": json.RawMessage(`{"q":["A"]}`)}); err != nil {
+	if !r.QuestionPending(env.Endpoint, "rq-0", marker) || r.QuestionPending(env.Endpoint, "rq-0", "other") ||
+		r.QuestionPending("other", "rq-0", marker) || r.QuestionPending(env.Endpoint, "rq-1", marker) {
+		t.Fatal("availability must match the occurrence, endpoint and request")
+	}
+	if err := r.Answer(WithRequestOccurrence(ctx, marker), env, "rq-0", map[string]json.RawMessage{"answers": json.RawMessage(`{"q":["A"]}`)}); err != nil {
 		t.Fatal(err)
+	}
+	if r.QuestionPending(env.Endpoint, "rq-0", marker) {
+		t.Fatal("answered request still offered")
 	}
 	waitFor(t, "reply", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.replies) == 1 })
 	f.mu.Lock()

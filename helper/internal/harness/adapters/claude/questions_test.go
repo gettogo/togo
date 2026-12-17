@@ -96,3 +96,16 @@ func TestExitPlanModeIsAPlanAndAQuestion(t *testing.T) {
 		t.Fatalf("rejected %+v", items)
 	}
 }
+
+func TestCustomWordsKeepSpacesForAnswerComparison(t *testing.T) {
+	m := newTranscript(env())
+	m.Map(rec(askUse))
+	items, _ := m.Map(rec(askResult(`{"answers":{"Which color do you prefer?":" Teal ","Which fruits do you like (pick any)":"Apple,  Other "}}`, false)))
+	want := map[string][]string{"q1": {" Teal "}, "q2": {"opt1", " Other "}}
+	if !reflect.DeepEqual(settled(t, items), want) {
+		t.Fatal("custom words changed on replay")
+	}
+	if !items[0].Question.JoinedAnswer {
+		t.Fatal("a joined pick and text could be misread as exact evidence")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source/rpc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 )
 
@@ -58,6 +59,9 @@ func (e *Engine) rpcReply(ctx context.Context, s *sess, args map[string]any) (ha
 		raw[k] = b
 	}
 	if err := ans.Answer(ctx, s.env, target, raw); err != nil {
+		if err == rpc.ErrNoRequest {
+			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
+		}
 		e.cfg.Logf("harness: %s answer: %v", s.ad.Adapter.Adapter, err)
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer was not accepted"}, nil
 	}
