@@ -14,7 +14,6 @@
 565 helper/internal/gitx/write.go
 629 helper/internal/gitx/write_test.go
 516 helper/internal/harness/adapters/claude/transcript.go
-651 helper/internal/harness/adapters/codex/live.go
 504 helper/internal/harness/adapters/internal/evidence/evidence.go
 504 helper/internal/harness/adapters/omp/omp_test.go
 696 helper/internal/harness/e2e/hookfed/hooks_scenarios_test.go
