@@ -2,11 +2,13 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -163,9 +165,17 @@ type fieldRig struct {
 	last string
 }
 
+var ownSessions atomic.Int64
+
+// ownSession is name made a session of its own: what is kept by session
+// for the whole process, such as who may type, is then not shared between
+// tests that run side by side.
+func ownSession(name string) string { return fmt.Sprintf("%s_%d", name, ownSessions.Add(1)) }
+
 func newFieldRig(t *testing.T, view func(typed, enters int) []string) *fieldRig {
-	e, pane := newFake(t, "s1", "1.2.3")
-	r := &fieldRig{e: e, pane: pane, id: "s1", view: view}
+	id := ownSession("s1")
+	e, pane := newFake(t, id, "1.2.3")
+	r := &fieldRig{e: e, pane: pane, id: id, view: view}
 	e.cfg.StyledScreen = func(context.Context, string) (string, error) {
 		pane.mu.Lock()
 		typed, enters := len(pane.typed), 0
@@ -246,6 +256,7 @@ const afterList = "╭─ Choose ─────────╮\n│ ❯ one    
 // added to is not submitted. A field that takes the entry in several
 // draws is waited for.
 func TestTheFieldMustHoldTheEntryBeforeEnter(t *testing.T) {
+	t.Parallel()
 	for _, box := range recordedFields {
 		b := loadFieldBox(t, box.file)
 		w := b.width
@@ -283,6 +294,7 @@ func TestTheFieldMustHoldTheEntryBeforeEnter(t *testing.T) {
 			{"masked long, not filling", long, []string{marks(w - 5)}, false},
 		} {
 			t.Run(box.name+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
 				r := newFieldRig(t, func(typed, enters int) []string {
 					switch {
 					case enters > 0:
@@ -314,6 +326,7 @@ func TestTheFieldMustHoldTheEntryBeforeEnter(t *testing.T) {
 // The field changed under the pin: before the entry is typed nothing is
 // typed, and after it is typed no Enter goes.
 func TestTheFieldMustStillBeThePinnedOne(t *testing.T) {
+	t.Parallel()
 	const entry = "neutral-entry 73"
 	for _, box := range recordedFields {
 		b := loadFieldBox(t, box.file)
@@ -327,6 +340,7 @@ func TestTheFieldMustStillBeThePinnedOne(t *testing.T) {
 			{"other menu", b.otherMenu},
 		} {
 			t.Run(box.name+"/"+c.name+" before typing", func(t *testing.T) {
+				t.Parallel()
 				r := newFieldRig(t, func(typed, enters int) []string {
 					if typed == 0 {
 						return []string{b.draw(""), c.changed("")}
@@ -339,6 +353,7 @@ func TestTheFieldMustStillBeThePinnedOne(t *testing.T) {
 				}
 			})
 			t.Run(box.name+"/"+c.name+" after typing", func(t *testing.T) {
+				t.Parallel()
 				r := newFieldRig(t, func(typed, enters int) []string {
 					switch {
 					case enters > 0:
@@ -359,6 +374,7 @@ func TestTheFieldMustStillBeThePinnedOne(t *testing.T) {
 
 // A refusal never carries the entry, whatever the field showed.
 func TestARefusalNeverRepeatsTheEntry(t *testing.T) {
+	t.Parallel()
 	const entry = "neutral-entry 73"
 	for _, box := range recordedFields {
 		b := loadFieldBox(t, box.file)

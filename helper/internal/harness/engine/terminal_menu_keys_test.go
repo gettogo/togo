@@ -142,6 +142,7 @@ func keyCases() map[string]keyCase {
 }
 
 func TestNoKeyGoesIntoAMenuThatIsNoLongerTheCalls(t *testing.T) {
+	t.Parallel()
 	for name, c := range keyCases() {
 		stages := []string{""}
 		for st := range c.stages {
@@ -157,6 +158,7 @@ func TestNoKeyGoesIntoAMenuThatIsNoLongerTheCalls(t *testing.T) {
 					label = name + "/one phone alone"
 				}
 				t.Run(label, func(t *testing.T) {
+					t.Parallel()
 					r := newFollowRig(t, c.view)
 					a := context.WithValue(t.Context(), phoneKey{}, "A")
 					first := r.attach(t)

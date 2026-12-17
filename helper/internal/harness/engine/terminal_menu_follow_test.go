@@ -200,6 +200,7 @@ var followers = []string{"a list", "a list that comes late", "a prompt", "a pane
 // One phone, no one else: what follows a list choice or a prompt's entry
 // becomes the phone's next screen and menu, or ends the menu.
 func TestWhatFollowsAnEnterForOnePhone(t *testing.T) {
+	t.Parallel()
 	applied, fallback, failed := string(harness.ResultApplied), string(harness.ResultFallback), string(harness.ResultFailed)
 	want := map[string]followOutcome{
 		"a list choice/a list":                 {applied, "picker", "new", "Enter"},
@@ -222,6 +223,7 @@ func TestWhatFollowsAnEnterForOnePhone(t *testing.T) {
 	for _, origin := range []string{"a list choice", "a prompt"} {
 		for _, f := range followers {
 			t.Run(origin+"/"+f, func(t *testing.T) {
+				t.Parallel()
 				got := runFollow(t, origin, f, "")
 				if w := want[origin+"/"+f]; got != w {
 					t.Errorf("got %+v, want %+v", got, w)
@@ -235,10 +237,12 @@ func TestWhatFollowsAnEnterForOnePhone(t *testing.T) {
 // its call waited after Enter: whatever follows, the call hands back "not
 // shown", changes no menu and sends no further key.
 func TestWhatFollowsAnEnterForAPhoneOvertaken(t *testing.T) {
+	t.Parallel()
 	for _, origin := range []string{"a list choice", "a prompt"} {
 		for _, f := range followers {
 			for _, how := range []string{"released", "replaced"} {
 				t.Run(origin+"/"+f+"/"+how, func(t *testing.T) {
+					t.Parallel()
 					got := runFollow(t, origin, f, how)
 					holder := map[string]string{"released": "none", "replaced": "other"}[how]
 					if w := (followOutcome{string(harness.ResultFallback), "none", holder, "Enter"}); got != w {

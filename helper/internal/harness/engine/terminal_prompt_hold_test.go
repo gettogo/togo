@@ -14,6 +14,7 @@ import (
 // let go of after it is typed, Enter does not go. A prompt opened since
 // by another attach is left as it is.
 func TestAPromptLetGoOfTakesNothingMore(t *testing.T) {
+	t.Parallel()
 	const entry = "neutral-entry 73"
 	for _, c := range []struct {
 		name     string
@@ -27,6 +28,7 @@ func TestAPromptLetGoOfTakesNothingMore(t *testing.T) {
 		{"after typing", 1, false, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			b := loadFieldBox(t, "omp-move-prompt-cursor.ansi")
 			r := newFieldRig(t, func(typed, enters int) []string {
 				if enters > 0 {
@@ -80,12 +82,14 @@ func TestAPromptLetGoOfTakesNothingMore(t *testing.T) {
 // A field after a mark, whose box title names it, replaced by a field
 // labelled with the same words, is another field: nothing is typed.
 func TestALabelLikeTheTitleIsAnotherField(t *testing.T) {
+	t.Parallel()
 	b := loadFieldBox(t, "omp-prompt.ansi")
 	labelled := func(text string) string {
 		return b.with(strings.Replace(b.fieldLine(text), "> ", "Neutral entry check: ", 1))
 	}
 	for _, when := range []string{"before typing", "after typing"} {
 		t.Run(when, func(t *testing.T) {
+			t.Parallel()
 			r := newFieldRig(t, func(typed, enters int) []string {
 				switch {
 				case enters > 0:
@@ -109,6 +113,7 @@ func TestALabelLikeTheTitleIsAnotherField(t *testing.T) {
 // the whole entry, not on the first text drawn; a field that was seen to
 // change ends the wait for good, while a reading with no box does not.
 func TestTheReadingThatHoldsTheEntryDecides(t *testing.T) {
+	t.Parallel()
 	b := loadFieldBox(t, "omp-move-prompt-cursor.ansi")
 	w := b.width
 	marks := func(n int) string { return strings.Repeat("•", n) }
@@ -131,6 +136,7 @@ func TestTheReadingThatHoldsTheEntryDecides(t *testing.T) {
 		{"no box for a moment", "abc", []string{b.draw("a"), "redrawing", b.draw("abc")}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r := newFieldRig(t, func(typed, enters int) []string {
 				switch {
 				case enters > 0:

@@ -66,6 +66,7 @@ type pinRig struct {
 }
 
 func newPinRig(t *testing.T, id string, steps ...string) *pinRig {
+	id = ownSession(id)
 	e, pane := newFake(t, id, "1.2.3")
 	r := &pinRig{e: e, pane: pane, id: id, steps: steps}
 	r.e.cfg.StyledScreen = func(context.Context, string) (string, error) {
@@ -114,8 +115,10 @@ var promptLabelLine = regexp.MustCompile(`^([A-Z][A-Za-z ]{0,18}):`)
 // field; one that does not — a prose confirm, a list, a panel — takes
 // nothing, the taker path leaving it alone.
 func TestARecordedSignInIsTakenUpOnlyThroughItsOwnField(t *testing.T) {
+	t.Parallel()
 	for _, rec := range signInRecordings {
 		t.Run(rec.agent, func(t *testing.T) {
+			t.Parallel()
 			screen, title := signInRecording(t, rec.file)
 			r := newPinRig(t, "1.2.3", screen)
 			ctx := context.Background()
@@ -198,6 +201,7 @@ func (r *fieldRig) attach(t *testing.T) *harness.Screen {
 // token of its own. The request for the field before, sent again, is
 // refused before anything is typed.
 func TestTheNextFieldHasATokenOfItsOwn(t *testing.T) {
+	t.Parallel()
 	const entry, next = "neutral-entry 73", "second-entry 73"
 	b := loadFieldBox(t, "omp-move-prompt.ansi")
 	r := newFieldRig(t, func(typed, enters int) []string {
@@ -240,6 +244,7 @@ func TestTheNextFieldHasATokenOfItsOwn(t *testing.T) {
 // only under the same token, but the same request sent again is not
 // typed a second time. Nothing of the entry is in the refusal or the log.
 func TestARefusedEntryCanBeEnteredAgainButNotReplayed(t *testing.T) {
+	t.Parallel()
 	const entry, retry = "neutral-entry 73", "second-entry 73"
 	b := loadFieldBox(t, "omp-move-prompt.ansi")
 	r := newFieldRig(t, func(typed, enters int) []string {
