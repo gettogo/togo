@@ -187,13 +187,11 @@ func (e *Engine) Observe(ev wire.Event) {
 	case wire.EventSession:
 		if p, ok := ev.Payload.(wire.SessionEvent); ok {
 			if info, ok := p.Session.(session.Session); ok && info.Managed {
-				// Off the hub's goroutine, which holds the id in the
-				// registry of starts that track waits for.
-				go func() {
-					if s := e.track(info); s != nil {
-						s.statusChanged()
-					}
-				}()
+				// The hub holds the id while it delivers the current
+				// start's event: installed now, in the order of events.
+				if s := e.installed(info, starts.Current); s != nil {
+					go s.statusChanged()
+				}
 			}
 		}
 	case wire.EventApprovalOpen:
