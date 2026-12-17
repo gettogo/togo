@@ -96,3 +96,22 @@ func TestTitleArrivesAndChanges(t *testing.T) {
 		}
 	}
 }
+
+// A resumed 2.x conversation's title is in its own session object, read
+// with its past (GET /api/session/{id}, 2.2.5-session-busy.json): a chat
+// not renamed after the resume still has it.
+func TestResumedTitleFromTheSessionObject(t *testing.T) {
+	m := NewEvents2(harness.Env{Cwd: "/w"})
+	m.Map(pastRec(t, historyMessage, realMain, json.RawMessage(`{"id":"msg_2018b0717001a9E5732DHgCdVv","type":"user","text":"Write","time":{"created":1795322218273}}`)))
+	m.Map(pastRec(t, historyInfo, realMain, busyInfo(t)))
+	if got := engine.ConversationTitle(m.State()); got != "note.txt one-word report" {
+		t.Fatalf("title %q after the session object", got)
+	}
+	// Another session's object names nothing here.
+	other := busyInfo(t)
+	other["id"], other["title"] = "ses_other", "Elsewhere"
+	m.Map(pastRec(t, historyInfo, "ses_other", other))
+	if got := engine.ConversationTitle(m.State()); got != "note.txt one-word report" {
+		t.Fatalf("title %q after another session's object", got)
+	}
+}
