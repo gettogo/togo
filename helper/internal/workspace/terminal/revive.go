@@ -27,9 +27,13 @@ func (t *Terminal) remove(s *sessionState, run int) {
 }
 
 // taken reports whether info is a start the worker should take: the
-// current one, as the registry says, never a late or ended one.
+// current one, as the registry says, never a late or ended one. It reads
+// the registry and never waits for the id: whoever holds it may be ending
+// a start and wait, through the pane, on this worker. A session reaches
+// the worker only in the hub's events, each sent after the registry
+// observed its start, so the start is known by then.
 func (t *Terminal) taken(info session.Session) bool {
-	return t.opt.Starts.Observe(info.ID, info.Run) == starts.Current
+	return t.opt.Starts.Is(info.ID, info.Run) == starts.Current
 }
 
 // revive takes up a restored session in place of the removed one. Nothing

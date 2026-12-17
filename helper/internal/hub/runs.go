@@ -35,10 +35,18 @@ func (h *Hub) emitStart(kind, id string, run int, build func() any) {
 }
 
 // ended lets go of what the hub kept for the starts of id up to upTo: its
-// status, exit, mute and activity were the earlier process's.
+// status, exit, mute and activity were the earlier process's, and so are
+// the agent's requests it tracks as open, whose closes the approval
+// store announces once the id is let go. It takes h.mu and the tracker's lock,
+// both held for memory only.
 func (h *Hub) ended(id string, _ int) {
 	h.mu.Lock()
 	delete(h.sessions, id)
+	for rid, a := range h.approvals {
+		if a.SessionID != nil && *a.SessionID == id && a.Source != wire.SourceAsk {
+			delete(h.approvals, rid) // asks stay open: a script waits on them
+		}
+	}
 	h.mu.Unlock()
 	h.activity.Forget(id)
 }

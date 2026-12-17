@@ -40,7 +40,7 @@ func (s *sess) hookStoreLocked() *hookStore {
 	if s.hooks == nil {
 		path := ""
 		if s.ad != nil && s.hooksOnly() {
-			path = hookStorePath(s.e.cfg.TogoHome, s.id)
+			path = hookStorePath(s.e.cfg.TogoHome, s.id, s.info.Run)
 		}
 		s.hooks = &hookStore{path: path}
 	}

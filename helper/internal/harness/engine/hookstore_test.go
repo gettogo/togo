@@ -94,7 +94,7 @@ func TestHookChatSurvivesRestart(t *testing.T) {
 		before[id] = itemView(items)
 		e1.Unload(id)
 	}
-	path := hookStorePath(togoHome, ids[0])
+	path := hookStorePath(togoHome, ids[0], 1)
 	st, err := os.Stat(path)
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("store file: %v %v", st, err)
@@ -128,7 +128,7 @@ func TestHookChatSurvivesRestart(t *testing.T) {
 	}
 	for _, id := range ids {
 		e2.Forget(id)
-		if _, err := os.Stat(hookStorePath(togoHome, id)); !os.IsNotExist(err) {
+		if _, err := os.Stat(hookStorePath(togoHome, id, 1)); !os.IsNotExist(err) {
 			t.Errorf("%s: the store outlived its session: %v", id, err)
 		}
 	}
@@ -151,7 +151,7 @@ func indexOf(t *testing.T, l hookLine) int {
 
 func TestHookStoreRoundTrip(t *testing.T) {
 	t.Parallel()
-	path := hookStorePath(t.TempDir(), "s_store01")
+	path := hookStorePath(t.TempDir(), "s_store01", 1)
 	h := &hookStore{path: path}
 	for i := range 5 {
 		if err := h.add(line(i, 10)); err != nil {
@@ -174,7 +174,7 @@ func TestHookStoreRoundTrip(t *testing.T) {
 // A line torn by a crash is cut; what follows it is read.
 func TestHookStoreTornLine(t *testing.T) {
 	t.Parallel()
-	path := hookStorePath(t.TempDir(), "s_store02")
+	path := hookStorePath(t.TempDir(), "s_store02", 1)
 	h := &hookStore{path: path}
 	for i := range 3 {
 		_ = h.add(line(i, 10))
@@ -205,7 +205,7 @@ func TestHookStoreTornLine(t *testing.T) {
 func TestHookStoreOtherFormats(t *testing.T) {
 	t.Parallel()
 	for name, head := range map[string]string{"newer": `{"togo_hooks":2}`, "garbage": `not json`, "empty": ``} {
-		path := hookStorePath(t.TempDir(), "s_store03")
+		path := hookStorePath(t.TempDir(), "s_store03", 1)
 		_ = os.MkdirAll(filepath.Dir(path), 0o700)
 		body := head + "\n" + `{"feed":"events","at":"2026-11-18T00:00:00Z","data":{"i":9}}` + "\n"
 		_ = os.WriteFile(path, []byte(body), 0o600)
@@ -224,7 +224,7 @@ func TestHookStoreOtherFormats(t *testing.T) {
 // Past either bound the oldest are cut, by count and by size.
 func TestHookStoreBounds(t *testing.T) {
 	t.Parallel()
-	path := hookStorePath(t.TempDir(), "s_store04")
+	path := hookStorePath(t.TempDir(), "s_store04", 1)
 	h := &hookStore{path: path}
 	for i := range hookKeep + 1 {
 		if err := h.add(line(i, 0)); err != nil {
@@ -236,7 +236,7 @@ func TestHookStoreBounds(t *testing.T) {
 		t.Fatalf("count bound: %d records, last %d", len(got), indexOf(t, got[len(got)-1]))
 	}
 
-	path = hookStorePath(t.TempDir(), "s_store05")
+	path = hookStorePath(t.TempDir(), "s_store05", 1)
 	h = &hookStore{path: path}
 	const big = 256 << 10
 	n := hookKeepBytes/big + 2
@@ -263,7 +263,7 @@ func TestHookStoreBounds(t *testing.T) {
 func TestHookStoreAge(t *testing.T) {
 	t.Parallel()
 	togoHome := t.TempDir()
-	path := hookStorePath(togoHome, "s_store06")
+	path := hookStorePath(togoHome, "s_store06", 1)
 	h := &hookStore{path: path}
 	_ = h.add(line(1, 10))
 	old := time.Now().Add(-hookKeepAge - time.Hour)
@@ -274,7 +274,7 @@ func TestHookStoreAge(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("old file kept: %v", err)
 	}
-	fresh, stale := hookStorePath(togoHome, "s_store07"), hookStorePath(togoHome, "s_store08")
+	fresh, stale := hookStorePath(togoHome, "s_store07", 1), hookStorePath(togoHome, "s_store08", 1)
 	_ = (&hookStore{path: fresh}).add(line(1, 10))
 	_ = (&hookStore{path: stale}).add(line(1, 10))
 	_ = os.Chtimes(stale, old, old)
@@ -295,11 +295,11 @@ func TestHookStoreAge(t *testing.T) {
 
 func TestHookStorePath(t *testing.T) {
 	for _, id := range []string{"", "../x", ".hidden", "a/b"} {
-		if p := hookStorePath("/home/u/.togo", id); p != "" {
+		if p := hookStorePath("/home/u/.togo", id, 1); p != "" {
 			t.Errorf("%q: %s", id, p)
 		}
 	}
-	if p := hookStorePath("", "s_x"); p != "" {
+	if p := hookStorePath("", "s_x", 1); p != "" {
 		t.Errorf("no run folder: %s", p)
 	}
 }
@@ -308,7 +308,7 @@ func TestHookStorePath(t *testing.T) {
 func TestHookStoreRefusesALink(t *testing.T) {
 	t.Parallel()
 	togoHome := t.TempDir()
-	path := hookStorePath(togoHome, "s_store09")
+	path := hookStorePath(togoHome, "s_store09", 1)
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	target := filepath.Join(t.TempDir(), "elsewhere")
 	_ = os.WriteFile(target, []byte("{\"togo_hooks\":1}\n"+string(mustLine(t, line(1, 10)))), 0o600)

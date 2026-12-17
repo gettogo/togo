@@ -29,7 +29,7 @@ func TestHookStoreSpanningAMoveRestoresOnlyTheLastConversation(t *testing.T) {
 		b, _ := json.Marshal(r)
 		return b
 	}
-	h := &hookStore{path: hookStorePath(togoHome, id)}
+	h := &hookStore{path: hookStorePath(togoHome, id, 1)}
 	at := time.Now().Add(-time.Minute)
 	for i, conv := range []string{"A", "A", "B", "B"} {
 		if err := h.add(hookLine{Feed: "events", At: at.Add(time.Duration(i) * time.Second), Data: rec(conv, i)}); err != nil {

@@ -41,40 +41,39 @@ func TestALaterStartOfAnIDOutlivesTheEarlierOnesEnd(t *testing.T) {
 	}
 }
 
-// The end of start 1 stops its session and clears what it kept by id. A
-// later start that arrives meanwhile is installed only once that is done,
-// whatever stop does.
-func TestALaterStartWaitsForTheEarlierOnesCleanUp(t *testing.T) {
+// The end of start 1 detaches its session while the registry holds the
+// id and stops it afterwards: Begin of start 2 does not wait for the stop,
+// start 2 is installed while it still waits, and the stop, once it goes
+// on, lets start 2 be.
+func TestALaterStartIsInstalledWhileTheEarlierOneIsStopped(t *testing.T) {
 	const id = "s_forgetrun2"
 	e, first, second := twoStarts(t, id)
 	old := e.track(first)
 	old.mu.Lock() // stop blocks on it
 	begun := make(chan struct{})
 	go func() { e.starts.Begin(id, 2); close(begun) }()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
-		e.mu.Lock()
-		_, still := e.sessions[id]
-		e.mu.Unlock()
-		if !still || time.Now().After(deadline) {
-			break
-		}
+	select {
+	case <-begun:
+	case <-time.After(2 * time.Second):
+		old.mu.Unlock()
+		t.Fatal("begin waited for the earlier start's stop")
 	}
 	installed := make(chan *sess, 1)
 	go func() { installed <- e.track(second) }()
+	var now *sess
 	select {
-	case <-installed:
+	case now = <-installed:
+	case <-time.After(2 * time.Second):
 		old.mu.Unlock()
-		t.Fatal("the later start was installed while the earlier one's clean-up ran")
-	case <-time.After(100 * time.Millisecond):
+		t.Fatal("the later start waited for the earlier one's stop")
 	}
 	old.mu.Unlock()
-	<-begun
-	now := <-installed
+	time.Sleep(100 * time.Millisecond) // the stop goes on and finishes
 	e.mu.Lock()
 	kept := e.sessions[id]
 	e.mu.Unlock()
-	if kept != now || now.info.Run != 2 {
-		t.Fatal("the later start is not the one served")
+	if kept != now || now.info.Run != 2 || now.ctx.Err() != nil {
+		t.Fatal("the earlier start's clean-up took the later one")
 	}
 }
 

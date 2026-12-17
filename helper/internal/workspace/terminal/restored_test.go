@@ -13,13 +13,15 @@ import (
 
 // started is the session as the hub publishes it at its run-th start,
 // running. Every start reads the same creation time: the clock decides
-// nothing.
+// nothing. The registry observes it first, as the hub has it do before it
+// publishes.
 func (r *rig) started(id string, run int) session.Session {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	info := r.info[id]
 	info.CreatedAt, info.Run, info.Status = t0, run, "running"
 	r.info[id] = info
+	r.mu.Unlock()
+	r.term.opt.Starts.Observe(id, run)
 	return info
 }
 

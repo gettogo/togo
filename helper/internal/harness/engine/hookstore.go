@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -78,13 +79,38 @@ type hookStore struct {
 	gone  bool // removed with its session: nothing is written again
 }
 
-// hookStorePath is the session's file, "" when there is no run folder or
-// the id is not a plain name.
-func hookStorePath(togoHome, id string) string {
+// hookStorePath is the file of start run of the session, "" when there is
+// no run folder or the id is not a plain name. The first start (and a
+// session of an earlier helper) keeps the plain name; each later start has
+// its own, so the clean-up of an ended start never takes the file of the
+// one after it.
+func hookStorePath(togoHome, id string, run int) string {
 	if togoHome == "" || id == "" || id != filepath.Base(id) || strings.HasPrefix(id, ".") {
 		return ""
 	}
-	return filepath.Join(togoHome, "run", hookFilePrefix+id+hookFileSuffix)
+	name := hookFilePrefix + id + hookFileSuffix
+	if run > 1 {
+		name = hookFilePrefix + id + "." + strconv.Itoa(run) + hookFileSuffix
+	}
+	return filepath.Join(togoHome, "run", name)
+}
+
+// hookStorePaths are the files of the starts of a session up to upTo, of
+// every start when upTo is negative.
+func hookStorePaths(togoHome, id string, upTo int) []string {
+	first := hookStorePath(togoHome, id, 1)
+	if first == "" {
+		return nil
+	}
+	out := []string{first}
+	more, _ := filepath.Glob(strings.TrimSuffix(first, hookFileSuffix) + ".*" + hookFileSuffix)
+	for _, p := range more {
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(p, strings.TrimSuffix(first, hookFileSuffix)+"."), hookFileSuffix))
+		if err == nil && (upTo < 0 || n <= upTo) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // load reads the stored records, newest last, and leaves the file ready

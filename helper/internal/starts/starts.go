@@ -29,16 +29,28 @@
 //     end function with Own; End calls them, in the order they registered,
 //     each start once.
 //
+// An end has two halves. The end function registered with Own is the
+// mark: it runs while the id is held and touches memory only, under locks
+// that are never held across a wait. It may not take the pane, call tmux,
+// wait for a connection, a process or another goroutine, nor take a lock
+// that somebody holds while waiting for those. What it holds by id it
+// detaches there, the exact handle (a session, an endpoint's generation, a
+// waiting question), and what is slow it hands that handle to a clean of
+// its own, which runs after the id is let go and touches only the handle.
+// Where the old start and the next share a name (a port, a file), the
+// clean checks that the thing is still the ended start's and lets go of it
+// in one step under the lock its replacement takes, never by the id alone.
+//
 // Lock order: the id's lock comes first; the owners' locks (hub.pubMu,
 // hub.mu, engine.mu, the approval store's) after it; r.mu last, held only
 // for the map and counters and never while calling out. So:
 //   - An end function, and a function given to Under, must not call the
-//     registry for the same id, nor wait for a goroutine that does. What
-//     is slow (stopping a feed or a process) it starts and does not wait
-//     for: the next start is safe from it by its number, not by waiting.
-//   - Nobody calls Begin, Confirm, Observe, Under, End, Gone or Forget
-//     while holding a lock an end function takes. Current and Live take
-//     only r.mu and may be called from anywhere.
+//     registry for the same id, nor wait for a goroutine that does.
+//   - Nobody calls Begin, Confirm, Failed, Observe, Under, End, Gone or
+//     Forget while holding a lock an end function takes. Current, Is,
+//     Shown and Live take only r.mu and may be called from anywhere; the
+//     workspace worker uses only those, as whoever holds an id may wait,
+//     through the pane, on that worker.
 package starts
 
 import "sync"
@@ -280,6 +292,25 @@ func (r *Registry) Current(id string) (int, bool) {
 		return 0, false
 	}
 	return st.newest, st.newest > st.ended
+}
+
+// Is says what start n of id is without observing it: Dead when it
+// ended, Late when a later one is known, else Current (also for an id the
+// registry does not know, and for a start later than the newest, which an
+// Observe would make current). It takes only r.mu.
+func (r *Registry) Is(id string, n int) Verdict {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.ids[id]
+	switch {
+	case st == nil || !st.known:
+		return Current
+	case n <= st.ended:
+		return Dead
+	case n < st.newest:
+		return Late
+	}
+	return Current
 }
 
 // Live lists the newest start of every id that has not ended.

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"os"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/source"
 )
@@ -10,43 +11,137 @@ import (
 // Forget stops serving a session and drops its state, on disk too: the
 // session was removed.
 func (e *Engine) Forget(id string) {
-	if s := e.unload(id); s != nil {
-		s.mu.Lock()
-		if h := s.hookStoreLocked(); h != nil {
-			h.remove(true)
-		}
-		s.mu.Unlock()
-	} else if p := hookStorePath(e.cfg.TogoHome, id); p != "" {
-		_ = os.Remove(p)
+	e.clean(e.mark(id, -1))
+}
+
+// ended takes the end of the starts of id up to upTo (starts.Registry).
+// It runs while the registry holds the id, so only the mark is done here;
+// the clean, which waits for the session's lock, the server and tmux,
+// runs on its own with the handles the mark took.
+func (e *Engine) ended(id string, upTo int) {
+	if g := e.mark(id, upTo); g.id != "" {
+		go e.clean(g)
 	}
+}
+
+// gone is what a mark detached from the engine for its clean: the session
+// served, its endpoint's generation and the last start it covered.
+type gone struct {
+	id       string
+	upTo     int
+	s        *sess
+	endpoint string
+}
+
+// mark detaches the session served under id, unless it is a start after
+// upTo (-1 for any), and lets go of what is kept in memory or named by
+// the id on disk (a file removed or read, never a wait on a process, tmux
+// or another goroutine). It takes only locks that are never held across a
+// wait: e.mu, menuMu, eps.mu and those of the log, the cache, the hook bus
+// and the exit fences. Nothing of a later start exists yet, so what is
+// named by the id is the earlier one's. It returns a zero gone when a
+// later start is served.
+func (e *Engine) mark(id string, upTo int) gone {
+	g := gone{id: id, upTo: upTo}
+	e.mu.Lock()
+	s, ok := e.sessions[id]
+	if ok && upTo >= 0 && s.info.Run > upTo {
+		e.mu.Unlock()
+		return gone{}
+	}
+	delete(e.sessions, id)
+	delete(e.carried, id)
+	retireTarget(id)
+	e.mu.Unlock()
+	e.forgetEntered(id)
+	if ok {
+		g.s = s
+		s.cancel()
+		e.menuMu.Lock()
+		delete(e.catalogs, s)
+		e.menuMu.Unlock()
+	} else {
+		for _, p := range hookStorePaths(e.cfg.TogoHome, id, upTo) {
+			_ = os.Remove(p)
+		}
+	}
+	e.log.Forget(id)
+	e.cache.forget(id)
+	source.Hooks.Forget(id)
 	e.forgetConversation(id)
 	e.forgetExitFence(id)
-	if keepFollows(context.Background(), e.cfg.Sessions, id) {
-		// Removed because its tmux server went, yet a restore goes back
-		// to what it followed: that stays on disk.
-		source.FlushFollowed()
-	} else {
-		source.RemoveFollows(e.cfg.TogoHome, id)
-	}
 	e.convCarry.take(id)
-	unlock := e.endpointOps.lock(id)
-	e.retireEndpoint(id)
+	g.endpoint = e.endpointGeneration(id)
 	e.dropRelaunch(id)
+	return g
+}
+
+// clean finishes what mark detached. It touches the handles it was given
+// and, for what is named by the id (the endpoint, what the session
+// followed), checks in one step with their replacement that they are
+// still the ended start's.
+func (e *Engine) clean(g gone) {
+	if g.s != nil {
+		g.s.stop()
+		g.s.mu.Lock()
+		if h := g.s.hookStoreLocked(); h != nil {
+			h.remove(true) // its own file: hook stores are named by start
+		}
+		g.s.mu.Unlock()
+	}
+	e.settleFollows(g.id, g.upTo)
+	unlock := e.endpointOps.lock(g.id)
+	if g.upTo < 0 || e.endpointGeneration(g.id) == g.endpoint {
+		e.retireEndpoint(g.id)
+		e.dropRelaunch(g.id) // what a recovery meanwhile published
+	}
 	unlock()
 }
 
-// ended forgets the starts of id up to upTo (starts.Registry). It runs
-// while the registry holds the id: before a restore prepares the next
-// start's endpoint, so what is cleared by id is all the earlier start's,
-// and never while a later start is installed.
-func (e *Engine) ended(id string, upTo int) {
-	e.mu.Lock()
-	s, ok := e.sessions[id]
-	e.mu.Unlock()
-	if ok && s.info.Run > upTo {
+// endpointGeneration names the endpoint the session has now: the one
+// picked in this process, else the one its record on disk names, "" when
+// none. A later start's endpoint has another.
+func (e *Engine) endpointGeneration(id string) string {
+	e.eps.mu.Lock()
+	ep, ok := e.eps.byID[id]
+	e.eps.mu.Unlock()
+	if ok {
+		return ep.generation
+	}
+	if record, err := e.readEndpointRecord(id); err == nil {
+		return record.Generation
+	}
+	return ""
+}
+
+// endedSettler is a session list that runs a function only while no
+// later start of an id than the one given has begun (session.Service).
+type endedSettler interface {
+	WhileEnded(ctx context.Context, id string, upTo int, fn func(restorable bool)) error
+}
+
+// settleFollows keeps what an ended session followed when it can be
+// restored and removes it when not, unless a later start of the id began:
+// then the records are that one's.
+func (e *Engine) settleFollows(id string, upTo int) {
+	keep := func(restorable bool) {
+		if restorable {
+			// Removed because its tmux server went, yet a restore goes
+			// back to what it followed: that stays on disk.
+			source.FlushFollowed()
+		} else {
+			source.RemoveFollows(e.cfg.TogoHome, id)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if c, ok := e.cfg.Sessions.(endedSettler); ok && upTo >= 0 {
+		if err := c.WhileEnded(ctx, id, upTo, keep); err != nil {
+			e.cfg.Logf("harness: %s: what it followed is kept: %v", id, err)
+		}
 		return
 	}
-	e.Forget(id)
+	keep(keepFollows(ctx, e.cfg.Sessions, id))
 }
 
 // Unload stops serving a session and drops what the engine holds of it in

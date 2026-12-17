@@ -18,12 +18,16 @@ func (c *Components) restored(ctx context.Context, sess session.Session) session
 // ended lets go of what the daemon's own parts kept for the starts of a
 // session id that ended (starts.Registry): asks waiting on a local
 // connection, the last done notification, the reminders of its requests
-// and the requests, commands and pane lock the approval store kept.
+// and the requests, commands and pane lock the approval store kept. It is
+// the mark of the end, all under locks held for memory only; the closes
+// of the requests are announced afterwards, as publishing waits for the
+// hub.
 func (c *Components) ended(id string, _ int) {
 	c.Local.Forget(id)
 	c.Local.TurnStarted(id) // forgets its last done
 	c.Sender.Remind.CancelSession(id)
-	c.Approvals.SessionGone(context.Background(), id)
+	announce := c.Approvals.EndStart(id)
+	go announce()
 }
 
 // killed forgets the starts of a session the person removed, once the
