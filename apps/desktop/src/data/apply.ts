@@ -5,7 +5,36 @@ import type { Entry, Key, Local } from "../seam/types";
 import type { DraftState, History, Stored } from "./view";
 
 export const NO_DRAFT: DraftState = {
-  saved: null, unsaved: null, base: null, edits: 0, saving: false, conflict: null, error: null,
+  saved: null, unsaved: null, base: null, edits: 0, saving: false, conflict: null, asideRefused: null, asideSent: null, error: null,
+}
+
+// Whether the aside kept in this pair is this window's own, so mine may
+// replace it: the one it wrote last, or the one of the pair it shows,
+// unless that pair is one whose aside it was refused.
+export function ownAside(d: DraftState, pair: Local): boolean {
+  if (pair.aside === d.asideSent) return true
+  return d.asideRefused === null && pair.aside === d.conflict?.aside
+}
+
+// Whether the window holds text the native side has not acknowledged as it
+// stands: a save out, plain unsaved text, or mine beside a conflict that is
+// not yet the kept aside.
+export function pending(d: DraftState): boolean {
+  if (d.saving) return true
+  if (d.unsaved === null) return false
+  return d.conflict === null || d.unsaved !== d.conflict.aside
+}
+
+export type DraftWrite = { base: string | null, text: string, aside?: string }
+
+// The one write an automatic save may make: plain text without a conflict;
+// with one, mine as aside beside the other text, unless it is already kept
+// there or was refused at this revision. Never a choice.
+export function automaticWrite(d: DraftState): DraftWrite | null {
+  if (d.unsaved === null) return null
+  if (d.conflict === null) return { base: d.base, text: d.unsaved }
+  if (d.unsaved === d.conflict.aside || d.asideRefused === d.conflict.rev) return null
+  return { base: d.conflict.rev, text: d.conflict.text, aside: d.unsaved }
 }
 
 const rowKey = (kind: string, id: string): string => `${kind}\u0000${id}`
@@ -26,10 +55,31 @@ export function put(rows: Map<string, Stored>, entry: Entry): boolean {
 // conflict; a shown conflict always shows the newest version, which is also
 // what taking theirs takes. Unsaved text otherwise keeps the revision it was
 // typed on, so saving it reports the conflict.
+//
+// A version that carries an aside is an open conflict, at start or from
+// another window: it opens with both texts, mine being the aside unless
+// different text was typed here, which is kept.
 export function savedDraft(d: DraftState | undefined, saved: Local): DraftState {
   const old = d ?? NO_DRAFT
-  if (old.unsaved === saved.text) return { ...old, saved, unsaved: null, base: saved.rev, conflict: null }
-  if (old.conflict !== null) return { ...old, saved, conflict: saved, base: saved.rev }
+  if (saved.aside !== undefined) {
+    const typed = pending(old) && old.unsaved !== null && old.unsaved !== saved.aside
+    if (typed && !ownAside(old, saved)) {
+      // Another window's aside over text typed here: mine stays on screen,
+      // is not written over theirs, and the pair shown stays the one seen.
+      const shown = old.conflict ?? saved
+      return { ...old, saved, conflict: shown, asideRefused: shown.rev }
+    }
+    return { ...old, saved, conflict: saved, unsaved: typed ? old.unsaved : saved.aside, base: saved.rev, asideRefused: null }
+  }
+  const settled = { ...old, saved, conflict: null, base: saved.rev, asideRefused: null, asideSent: null }
+  if (old.unsaved === saved.text) return { ...settled, unsaved: null }
+  if (old.conflict !== null) {
+    if (old.conflict.aside === undefined) return { ...old, saved, conflict: saved, base: saved.rev, asideRefused: null }
+    // The kept pair was settled elsewhere. Text typed here since stays, on
+    // the pair's revision, so saving it reports the new conflict.
+    const typed = old.unsaved !== null && old.unsaved !== old.conflict.aside
+    return typed ? { ...settled, unsaved: old.unsaved, base: old.conflict.rev } : { ...settled, unsaved: null }
+  }
   if (old.unsaved === null) return { ...old, saved, base: saved.rev }
   return { ...old, saved }
 }

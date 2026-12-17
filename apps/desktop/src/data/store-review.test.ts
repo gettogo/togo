@@ -83,8 +83,11 @@ describe("3. a conflict", () => {
     await b
     native.emit(batch({ drafts: [{ conversationId: "c1", rev: "three", text: "third" }] }))
     expect(draft(get(), "c1").conflict?.text).toBe("third")
-    store.discardDraft("c1")
-    expect(draft(get(), "c1")).toMatchObject({ text: "third", dirty: false })
+    const chosen = store.discardDraft("c1")
+    expect(native.open("draft")).toEqual([{ op: "draft", stream: "w1", conversationId: "c1", base: "three", text: "third" }])
+    native.answer("draft", { saved: { conversationId: "c1", rev: "four", text: "third" } })
+    await chosen
+    expect(draft(get(), "c1")).toMatchObject({ text: "third", dirty: false, conflict: null })
   })
 
   it("ends when the other version equals mine", async () => {
@@ -246,80 +249,6 @@ describe("8. a body read across a disconnect", () => {
   })
 })
 
-describe("no automatic write over a conflict", () => {
-  const conflict = { error: "conflict", current: { conversationId: "c1", text: "other", rev: "r2" } }
-
-  it("does not write mine again when closing while the save that conflicts is out", async () => {
-    await open([conv("c1")])
-    store.editDraft("c1", "mine")
-    const p = store.saveDraft("c1")
-    const exit = store.flushDrafts()
-    native.answer("draft", conflict)
-    await p
-    await flush()
-    expect(native.open("draft")).toEqual([])
-    timers.advance(2_000)
-    await exit
-    expect(draft(get(), "c1")).toMatchObject({ text: "mine", conflict: { rev: "r2", text: "other" } })
-  })
-
-  it("does not write from the clock, a flush, a reconnect or a held edit while the conflict is open", async () => {
-    await open([conv("c1")])
-    store.editDraft("c1", "mine")
-    void store.saveDraft("c1")
-    native.answer("draft", conflict)
-    await flush()
-    store.editDraft("c1", "mine, changed")
-    timers.advance(5_000)
-    void store.flushDrafts()
-    await store.saveDraft("c1")
-    native.emit({ type: "reset", reason: "lag" })
-    await copy([conv("c1")], "a", [{ conversationId: "c1", rev: "r2", text: "other" }])
-    native.emit({ type: "connection", state: state() })
-    timers.advance(5_000)
-    await flush()
-    expect(native.open("draft")).toEqual([])
-    expect(draft(get(), "c1")).toMatchObject({ text: "mine, changed", conflict: { rev: "r2" } })
-  })
-
-  it("does not write a reply's leftover edit when that reply brought a conflict", async () => {
-    await open([conv("c1")])
-    store.editDraft("c1", "mine")
-    void store.saveDraft("c1")
-    store.editDraft("c1", "mine and more")
-    native.answer("draft", conflict)
-    await flush()
-    timers.advance(5_000)
-    await flush()
-    expect(native.open("draft")).toEqual([])
-  })
-
-  it("writes mine once when Keep mine is chosen, against the version shown", async () => {
-    await open([conv("c1")])
-    store.editDraft("c1", "mine")
-    void store.saveDraft("c1")
-    native.answer("draft", conflict)
-    await flush()
-    const kept = store.keepDraft("c1")
-    expect(native.open("draft")).toEqual([{ op: "draft", stream: "w1", conversationId: "c1", base: "r2", text: "mine" }])
-    native.answer("draft", { saved: { conversationId: "c1", rev: "r3", text: "mine" } })
-    await kept
-    expect(draft(get(), "c1")).toMatchObject({ text: "mine", dirty: false, conflict: null })
-  })
-
-  it("drops a Keep mine that waited on a save from another scope", async () => {
-    await open([conv("c1")])
-    store.editDraft("c1", "mine")
-    void store.saveDraft("c1")
-    native.answer("draft", conflict)
-    await flush()
-    native.emit({ type: "reset", reason: "scope" })
-    await store.keepDraft("c1")
-    await copy([conv("c1")], "b")
-    await flush()
-    expect(native.open("draft")).toEqual([])
-  })
-})
 
 describe("closing", () => {
   it("stops editing before the closing save and saves the text as it stood", async () => {

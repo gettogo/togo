@@ -51,7 +51,13 @@ export type DraftState = {
   edits: number
   saving: boolean
   // The other version when a save lost to a newer one; unsaved text stays.
+  // Once mine is kept beside it on this computer, it carries mine as aside.
   conflict: Local | null
+  // The pair revision at which writing mine as aside was refused, because
+  // another text is already kept there; mine then stays only in this window.
+  asideRefused: string | null
+  // The aside this window last wrote, to tell its own from another window's.
+  asideSent: string | null
   error: string | null
 }
 

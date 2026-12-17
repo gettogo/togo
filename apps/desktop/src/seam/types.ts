@@ -6,7 +6,9 @@
 import type { Row } from "./records";
 
 export type Key = { kind: string, id: string }
-export type Local = { conversationId: string, rev: string, text: string }
+// aside: the text that lost a conflict, kept beside the saved one until a
+// choice; at most 64 KiB of UTF-8, and an empty string is a real text.
+export type Local = { conversationId: string, rev: string, text: string, aside?: string }
 export type Entry = Row | { kind: "unreadable", key: Key | null }
 export type State = { phase: "connecting" | "following" | "offline" | "refreshing" | "unsupported",
                machine: string, verifiedAt: string | null }
@@ -26,7 +28,7 @@ export type Ask =
   | (Bound & { op: "ack", seq: number })
   | (Bound & { op: "older", conversationId: string, before: string, page?: string })
   | (Bound & { op: "body", messageId: string, rev: string })
-  | (Bound & { op: "draft", conversationId: string, base: string | null, text: string })
+  | (Bound & { op: "draft", conversationId: string, base: string | null, text: string, aside?: string })
 export type Reply = { stream: string } & ( { ok: true }
   | { items: Entry[], next?: string } | { body: string, rev: string } | { saved: Local }
   | { error: "offline" | "stale" | "limit" | "storage" | "busy" }

@@ -7,7 +7,8 @@
 import { describe, expect, it } from "vitest";
 import type { Message, Row } from "../seam/records";
 import type { Ask, Grow, Key, Local } from "../seam/types";
-import { FakeNative, flush, ManualTimers, type EventBody } from "./fake-native";
+import { FakeNative, flush, ManualTimers, nativeDraft, type EventBody } from "./fake-native";
+import { pending } from "./apply";
 import { conv, msg } from "./rows";
 import { draft, line } from "./select";
 import { createStore, rowKey } from "./store";
@@ -130,13 +131,7 @@ async function trial(seed: number): Promise<Stats> {
     }
     if (ask.op === "draft") {
       stats.saves++
-      const current = drafts.get(ask.conversationId)
-      if ((current?.rev ?? null) !== ask.base) {
-        return { stream, error: "conflict", current: current ?? { conversationId: ask.conversationId, rev: `d${++revs}`, text: "" } } as never
-      }
-      const saved = { conversationId: ask.conversationId, rev: `d${++revs}`, text: ask.text }
-      drafts.set(ask.conversationId, saved)
-      return { stream, saved } as never
+      return { stream, ...nativeDraft(drafts, ask, () => `d${++revs}`) } as never
     }
     throw new Error("unexpected ask")
   }
@@ -175,7 +170,8 @@ async function trial(seed: number): Promise<Stats> {
         put(next); grow.push({ key: { kind: "message", id: m.id }, rev: next.rev, from, text: t })
       } else if (op < 10) {
         const c = `c${r(4)}`
-        const d = { conversationId: c, rev: `d${++revs}`, text: r(3) === 0 ? "" : text() }
+        // Another window's version, now and then a conflict it keeps with an aside.
+        const d: Local = { conversationId: c, rev: `d${++revs}`, text: r(3) === 0 ? "" : text(), ...(r(4) === 0 ? { aside: text() } : {}) }
         drafts.set(c, d); local.push(d)
         typed.delete(c)
       } else if (op < 11) {
@@ -209,7 +205,11 @@ async function trial(seed: number): Promise<Stats> {
       if (fault === 1 && p === 0 && parts > 1) { native.emit({ type: "reset", reason: r(2) ? "lag" : "refresh" }); break }
     }
     // Another window's save reached this one after an edit that changed nothing: it wins.
-    for (const d of local) if (!draft(store.getSnapshot(), d.conversationId).dirty) typed.delete(d.conversationId)
+    // So does a choice elsewhere over a pair whose aside already kept mine.
+    for (const d of local) {
+      const held = store.getSnapshot().drafts.get(d.conversationId)
+      if (!held || !pending(held)) typed.delete(d.conversationId)
+    }
     if (fault === 2) native.emit({ type: "connection", state: { phase: "offline", machine: "m", verifiedAt: null } })
     if (fault === 3) native.emitTo(0, { type: "batch", cursor: "x", part: 0, last: true, entries: [conv("intruder")], remove: [], grow: [], drafts: [] } as EventBody, "w0", 1)
     if (fault === 4) {
@@ -242,13 +242,18 @@ async function trial(seed: number): Promise<Stats> {
       if (h && !h.refreshing) for (const k of h.entries.keys()) expect(exists).toContain(k)
       const v = draft(store.getSnapshot(), `c${c}`)
       // A conflict always shows the version that taking theirs takes.
-      if (v.conflict !== null) expect(v.conflict).toEqual(v.saved)
+      const state = store.getSnapshot().drafts.get(`c${c}`)
+      if (v.conflict !== null && state?.asideRefused === null) expect(v.conflict).toEqual(v.saved)
       if (v.conflict !== null && r(3) === 0) {
         const shown = v.conflict.text
         if (r(2) === 0) {
-          store.discardDraft(`c${c}`)
+          const before = native.open("draft").length
+          void store.discardDraft(`c${c}`)
           typed.delete(`c${c}`)
-          expect(draft(store.getSnapshot(), `c${c}`)).toMatchObject({ text: shown, dirty: false })
+          // Taking theirs writes exactly the text shown, without aside.
+          const sent = native.open("draft").slice(before)
+          for (const a of sent) expect(a).toMatchObject({ conversationId: `c${c}`, text: shown })
+          for (const a of sent) expect(a.op === "draft" && a.aside).toBe(undefined)
         } else void store.keepDraft(`c${c}`)
       }
     }

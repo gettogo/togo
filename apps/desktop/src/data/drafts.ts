@@ -1,10 +1,14 @@
 // Drafts typed in this window. Each conversation saves on its own clock a
 // moment after typing stops. A reply counts only for the stream and scope it
 // was asked on; edits made while a save is in flight are never lost.
+//
+// A conflict is kept on this computer at once: the other text stays the
+// saved one and mine is written beside it as aside. Only a choice by the
+// person writes over the pair, with the winner and no aside.
 
 import type { Port } from "../seam/port";
-import type { Reply } from "../seam/types";
-import { NO_DRAFT } from "./apply";
+import type { Local, Reply } from "../seam/types";
+import { automaticWrite, NO_DRAFT, ownAside, pending, type DraftWrite } from "./apply";
 import type { DraftState, Snapshot } from "./view";
 
 export type Fence = { attempt: number, scope: number }
@@ -19,6 +23,9 @@ type Host = {
   setTimeout(fn: () => void, ms: number): unknown
   clearTimeout(id: unknown): void
 }
+
+type Winner = "mine" | "theirs"
+type Kind = "auto" | Winner
 
 // How long close waits for drafts to be saved.
 const FLUSH_MS = 2_000
@@ -48,58 +55,70 @@ export class Drafts {
     this.arm(conversationId)
   }
 
-  discard(conversationId: string): void {
-    const d = this.host.snapshot().drafts.get(conversationId)
+  // Use the other. Without a conflict it only drops what was typed here.
+  discard(conversationId: string): Promise<void> {
+    const d = this.get(conversationId)
+    if (d.conflict !== null) return this.choose(conversationId, "theirs")
     this.stopClock(conversationId)
-    if (d) this.set(conversationId, { ...d, unsaved: null, base: d.saved?.rev ?? null, conflict: null, error: null })
+    if (this.host.snapshot().drafts.has(conversationId)) {
+      this.set(conversationId, { ...d, unsaved: null, base: d.saved?.rev ?? null, error: null })
+    }
+    return Promise.resolve()
   }
 
-  // An automatic save: from the clock, a flush, a held edit or a reconnect.
-  // It never writes while the conversation shows a conflict.
+  // An automatic save: from the clock, a flush, a held edit, a reconnect or
+  // a version that arrived. It never writes over a conflict.
   save(conversationId: string): Promise<void> {
-    return this.request(conversationId, false, this.host.fence().scope)
+    return this.request(conversationId, "auto", this.host.fence().scope)
   }
 
-  // Keep mine, chosen by the person: one write of mine over the version
-  // shown, after any save still out, and only in the scope it was chosen in.
+  // Keep mine, chosen by the person.
   keep(conversationId: string): Promise<void> {
+    return this.choose(conversationId, "mine")
+  }
+
+  // A choice: one write of the winner over the pair as shown, after any save
+  // still out, and only in the scope it was chosen in.
+  private choose(conversationId: string, winner: Winner): Promise<void> {
     const scope = this.host.fence().scope
     const out = this.inflight.get(conversationId)
-    if (out) return out.then(() => this.request(conversationId, true, scope))
-    return this.request(conversationId, true, scope)
+    if (out) return out.then(() => this.request(conversationId, winner, scope))
+    return this.request(conversationId, winner, scope)
   }
 
-  private request(conversationId: string, chosen: boolean, scope: number): Promise<void> {
-    const d = this.get(conversationId)
-    if (d.unsaved === null) return Promise.resolve()
+  private request(conversationId: string, kind: Kind, scope: number): Promise<void> {
     const out = this.inflight.get(conversationId)
     if (out) return out
-    if (!this.writable(conversationId, chosen, scope)) return Promise.resolve()
+    if (this.write(conversationId, kind, scope) === null) return Promise.resolve()
     const stream = this.host.stream()
     if (stream === null) {
       // A choice is not carried into a later copy; an automatic save is.
-      if (chosen) this.set(conversationId, { ...d, error: "offline" })
-      else this.held.add(conversationId)
+      if (kind === "auto") this.held.add(conversationId)
+      else this.set(conversationId, { ...this.get(conversationId), error: "offline" })
       return Promise.resolve()
     }
     this.stopClock(conversationId)
-    const p = this.send(conversationId, stream, chosen, scope).finally(() => this.inflight.delete(conversationId))
+    const p = this.send(conversationId, stream, kind, scope).finally(() => this.inflight.delete(conversationId))
     this.inflight.set(conversationId, p)
     return p
   }
 
-  // Checked right before every write: something to write, the same scope as
-  // when it was asked for, and no conflict unless the person chose to keep mine.
-  private writable(conversationId: string, chosen: boolean, scope: number): boolean {
+  // Worked out again right before every write: nothing if the scope changed
+  // since it was asked for; a choice only while the conflict stands.
+  private write(conversationId: string, kind: Kind, scope: number): DraftWrite | null {
+    if (scope !== this.host.fence().scope) return null
     const d = this.get(conversationId)
-    return d.unsaved !== null && scope === this.host.fence().scope && (chosen || d.conflict === null)
+    if (kind === "auto") return automaticWrite(d)
+    const pair = d.conflict
+    if (pair === null) return null
+    const text = kind === "theirs" ? pair.text : d.unsaved ?? pair.aside
+    return text === undefined ? null : { base: pair.rev, text }
   }
 
   // Closing: editing stops, and everything typed is saved as it is now.
-  // Resolves once every text is acknowledged at its current state, or after
-  // two seconds, with the conversations whose text is still not saved: those
-  // left at the deadline and those with an open conflict, which nothing
-  // writes without a choice.
+  // Resolves once every text is acknowledged as it stands, mine beside a
+  // conflict included, or after two seconds, with the conversations whose
+  // text is still not acknowledged.
   async flush(): Promise<string[]> {
     this.closing = true
     this.host.update({ closing: true })
@@ -110,7 +129,7 @@ export class Drafts {
     })
     let rounds = 0
     while (!expired) {
-      const todo = this.unsaved().filter((c) => this.get(c).conflict === null)
+      const todo = this.drafts().filter(([, d]) => automaticWrite(d) !== null).map(([c]) => c)
       if (todo.length === 0 && this.inflight.size === 0) break
       const work = todo.map((c) => this.inflight.get(c) ?? this.save(c))
       // Nothing could go out (no stream, or the reconnect is under way):
@@ -120,7 +139,7 @@ export class Drafts {
     }
     this.stopDeadline?.()
     this.stopDeadline = null
-    return this.unsaved()
+    return this.drafts().filter(([, d]) => pending(d)).map(([c]) => c)
   }
 
   // Closing was called off: editing returns.
@@ -129,8 +148,121 @@ export class Drafts {
     this.host.update({ closing: false })
   }
 
-  private unsaved(): string[] {
-    return [...this.host.snapshot().drafts].filter(([, d]) => d.unsaved !== null || d.saving).map(([c]) => c)
+  // A copy is there: saves asked for meanwhile go out now.
+  onCopy(): void {
+    const held = [...this.held]
+    this.held.clear()
+    for (const c of held) void this.save(c)
+    for (const [c] of this.drafts()) this.arm(c)
+    this.wake()
+  }
+
+  // Versions arrived from elsewhere; a conflict they open is kept at once.
+  onVersions(conversationIds: string[]): void {
+    for (const c of conversationIds) this.arm(c)
+  }
+
+  // The scope is gone: nothing typed before may reach the next one.
+  clear(): void {
+    for (const id of this.clocks.values()) this.host.clearTimeout(id)
+    this.clocks.clear()
+    this.inflight.clear()
+    this.held.clear()
+    this.wake()
+  }
+
+  private async send(conversationId: string, stream: string, kind: Kind, scope: number): Promise<void> {
+    const w = this.write(conversationId, kind, scope)
+    if (w === null) return
+    const d = this.get(conversationId)
+    const edits = d.edits
+    const fence = this.host.fence()
+    this.set(conversationId, { ...d, saving: true, error: null, ...(w.aside !== undefined ? { asideSent: w.aside } : {}) })
+    let reply: Reply
+    try {
+      reply = await this.port.draft({ stream, conversationId, ...w })
+    } catch {
+      if (!this.current(fence)) return
+      this.set(conversationId, { ...this.get(conversationId), saving: false, error: "busy" })
+      return this.host.broken(fence.attempt)
+    }
+    if (fence.scope !== this.host.fence().scope) return
+    const now = this.get(conversationId)
+    if (fence.attempt !== this.host.fence().attempt) {
+      // The stream moved on; whether it was saved is unknown. An automatic
+      // write goes out again, where a conflict with itself resolves; a
+      // choice waits to be made again.
+      this.set(conversationId, { ...now, saving: false })
+      if (this.host.stream() === null) this.held.add(conversationId)
+      else this.arm(conversationId)
+      return
+    }
+    const changed = now.edits !== edits
+    if ("saved" in reply) this.saved(conversationId, now, reply.saved, changed)
+    else if ("error" in reply && reply.error === "conflict") this.conflict(conversationId, now, reply.current, w, kind)
+    else this.set(conversationId, { ...now, saving: false, error: "error" in reply ? reply.error : "busy" })
+  }
+
+  private saved(conversationId: string, now: DraftState, l: Local, changed: boolean): void {
+    if (l.aside !== undefined) {
+      // Mine is kept beside the other text; typing since goes out next.
+      const unsaved = changed && now.unsaved !== null ? now.unsaved : l.aside
+      this.set(conversationId, { ...now, saved: l, conflict: l, unsaved, base: l.rev, saving: false, asideRefused: null, error: null })
+    } else {
+      const unsaved = changed && now.unsaved !== l.text ? now.unsaved : null
+      this.set(conversationId, {
+        ...now, saved: l, unsaved, base: l.rev, saving: false, conflict: null, asideRefused: null, asideSent: null, error: null,
+      })
+    }
+    this.arm(conversationId)
+  }
+
+  private conflict(conversationId: string, now: DraftState, current: Local, w: DraftWrite, kind: Kind): void {
+    // A refused choice for theirs leaves mine as it was before the choice.
+    const mine = now.unsaved ?? (kind === "theirs" ? null : w.aside ?? w.text)
+    const base = { ...now, saved: current, base: current.rev, saving: false, error: null }
+    if (current.aside !== undefined) {
+      // A pair is open. When it keeps another window's text, mine is not
+      // written over it and the base does not move to a revision whose text
+      // this window has not shown: mine stays on screen, only here.
+      const other = mine !== null && mine !== current.aside && !ownAside(now, current)
+      if (other) {
+        const shown = now.conflict ?? current
+        this.set(conversationId, { ...now, saved: current, conflict: shown, unsaved: mine, saving: false, error: null, asideRefused: shown.rev })
+      } else {
+        this.set(conversationId, { ...base, conflict: current, unsaved: mine ?? current.aside, asideRefused: null })
+      }
+    } else if (mine === null || mine === current.text) {
+      this.set(conversationId, { ...base, conflict: null, unsaved: null, asideRefused: null })
+    } else {
+      // A new conflict: kept at once with mine as aside.
+      this.set(conversationId, { ...base, conflict: current, unsaved: mine, asideRefused: null })
+    }
+    this.arm(conversationId)
+  }
+
+  private current(f: Fence): boolean {
+    const now = this.host.fence()
+    return f.attempt === now.attempt && f.scope === now.scope
+  }
+
+  // Schedules the automatic write, if there is one to make. Plain text waits
+  // for typing to pause; a conflict is kept without waiting.
+  private arm(conversationId: string): void {
+    this.stopClock(conversationId)
+    const d = this.get(conversationId)
+    if (d.saving || automaticWrite(d) === null) return
+    const wait = d.conflict !== null && d.conflict.aside === undefined ? 0 : this.saveAfterMs
+    this.clocks.set(conversationId, this.host.setTimeout(() => {
+      this.clocks.delete(conversationId)
+      void this.save(conversationId)
+    }, wait))
+  }
+
+  private stopClock(conversationId: string): void {
+    const id = this.clocks.get(conversationId)
+    if (id !== undefined) this.host.clearTimeout(id)
+    this.clocks.delete(conversationId)
   }
 
   private change(): Promise<void> {
@@ -143,86 +275,8 @@ export class Drafts {
     for (const w of waiting) w()
   }
 
-
-  // A copy is there: saves asked for meanwhile go out now.
-  onCopy(): void {
-    const held = [...this.held]
-    this.held.clear()
-    for (const c of held) void this.save(c)
-    this.wake()
-  }
-
-  // The scope is gone: nothing typed before may reach the next one.
-  clear(): void {
-    for (const id of this.clocks.values()) this.host.clearTimeout(id)
-    this.clocks.clear()
-    this.inflight.clear()
-    this.held.clear()
-    this.wake()
-  }
-
-  private async send(conversationId: string, stream: string, chosen: boolean, scope: number): Promise<void> {
-    if (!this.writable(conversationId, chosen, scope)) return
-    const d = this.get(conversationId)
-    const text = d.unsaved!
-    const edits = d.edits
-    const fence = this.host.fence()
-    this.set(conversationId, { ...d, saving: true, error: null })
-    let reply: Reply
-    try {
-      reply = await this.port.draft({ stream, conversationId, base: d.base, text })
-    } catch {
-      if (!this.current(fence)) return
-      this.set(conversationId, { ...this.get(conversationId), saving: false, error: "busy" })
-      return this.host.broken(fence.attempt)
-    }
-    if (fence.scope !== this.host.fence().scope) return
-    const now = this.get(conversationId)
-    if (fence.attempt !== this.host.fence().attempt) {
-      // The stream moved on; whether it was saved is unknown. The text stays
-      // unsaved and goes out again, where a conflict with itself resolves.
-      this.set(conversationId, { ...now, saving: false })
-      if (this.host.stream() === null) this.held.add(conversationId)
-      else this.arm(conversationId)
-      return
-    }
-    const changed = now.edits !== edits
-    if ("saved" in reply) {
-      const unsaved = changed && now.unsaved !== reply.saved.text ? now.unsaved : null
-      this.set(conversationId, { ...now, saved: reply.saved, unsaved, base: reply.saved.rev, saving: false, conflict: null, error: null })
-      if (unsaved !== null) this.arm(conversationId)
-    } else if ("error" in reply && reply.error === "conflict") {
-      const mine = now.unsaved ?? text
-      const same = mine === reply.current.text
-      // Their version becomes the base; the text typed here stays unless it is the same.
-      this.set(conversationId, {
-        ...now, saved: reply.current, unsaved: same ? null : mine, base: reply.current.rev, saving: false,
-        conflict: same ? null : reply.current, error: null,
-      })
-    } else {
-      this.set(conversationId, { ...now, saving: false, error: "error" in reply ? reply.error : "busy" })
-    }
-  }
-
-  private current(f: Fence): boolean {
-    const now = this.host.fence()
-    return f.attempt === now.attempt && f.scope === now.scope
-  }
-
-  private arm(conversationId: string): void {
-    this.stopClock(conversationId)
-    const d = this.get(conversationId)
-    if (d.unsaved === null || d.conflict !== null || d.saving) return
-    this.clocks.set(conversationId, this.host.setTimeout(() => {
-      this.clocks.delete(conversationId)
-      void this.save(conversationId)
-    }, this.saveAfterMs))
-  }
-
-  private stopClock(conversationId: string): void {
-    const id = this.clocks.get(conversationId)
-    if (id !== undefined) this.host.clearTimeout(id)
-    this.clocks.delete(conversationId)
+  private drafts(): [string, DraftState][] {
+    return [...this.host.snapshot().drafts]
   }
 
   private get(conversationId: string): DraftState {

@@ -34,10 +34,11 @@ export interface Store {
   loadBody(messageId: string): void
   editDraft(conversationId: string, text: string): void
   saveDraft(conversationId: string): Promise<void>
-  // Keep mine: writes the unsaved text over the version a conflict shows.
+  // Keep mine: writes mine over the pair a conflict shows, without aside.
   keepDraft(conversationId: string): Promise<void>
-  // Drops unsaved text and takes the saved version.
-  discardDraft(conversationId: string): void
+  // Use the other: writes the other text over the pair, without aside.
+  // Without a conflict it drops what was typed here.
+  discardDraft(conversationId: string): Promise<void>
   // Closing: stops editing and saves every draft; resolves within two
   // seconds with the conversations whose text could not be saved.
   flushDrafts(): Promise<string[]>
@@ -144,7 +145,7 @@ class WindowStore implements Store {
   loadBody(messageId: string): void { this.reads.body(messageId) }
 
   editDraft(conversationId: string, text: string): void { this.drafts.edit(conversationId, text) }
-  discardDraft(conversationId: string): void { this.drafts.discard(conversationId) }
+  discardDraft(conversationId: string): Promise<void> { return this.drafts.discard(conversationId) }
   saveDraft(conversationId: string): Promise<void> { return this.drafts.save(conversationId) }
   keepDraft(conversationId: string): Promise<void> { return this.drafts.keep(conversationId) }
   flushDrafts(): Promise<string[]> { return this.drafts.flush() }
@@ -335,6 +336,7 @@ class WindowStore implements Store {
     const history = removeFromHistory(this.snap.history, st.remove)
     this.publish({ rows, bodies, gone, incomplete, drafts, history, cursor })
     for (const r of repairs) this.reads.repair(r.id, r.rev)
+    this.drafts.onVersions(st.drafts.map((l) => l.conversationId))
   }
 
   private clearScope(): void {

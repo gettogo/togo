@@ -2,7 +2,38 @@
 // sent by the test, so each rule can be checked on its own.
 
 import type { Port } from "../seam/port";
-import type { Ask, Event, Reply } from "../seam/types";
+import type { Ask, Event, Local, Reply } from "../seam/types";
+
+type DraftAsk = { conversationId: string, base: string | null, text: string, aside?: string }
+type DraftAnswer = { saved: Local } | { error: "conflict", current: Local } | { error: "limit" }
+
+const ASIDE_LIMIT = 64 * 1024
+
+// The native side's rules for one draft write, for tests and the sample.
+// A stale base is a conflict with the current version, which is created
+// empty when none exists. An aside write keeps the primary text; it may
+// replace the aside of the pair at its current revision.
+export function nativeDraft(drafts: Map<string, Local>, ask: DraftAsk, nextRev: () => string): DraftAnswer {
+  let current = drafts.get(ask.conversationId)
+  const conflict = (): DraftAnswer => {
+    if (!current) {
+      current = { conversationId: ask.conversationId, rev: nextRev(), text: "" }
+      drafts.set(ask.conversationId, current)
+    }
+    return { error: "conflict", current }
+  }
+  if ((current?.rev ?? null) !== ask.base) return conflict()
+  if (ask.aside !== undefined) {
+    if (new TextEncoder().encode(ask.aside).length > ASIDE_LIMIT) return { error: "limit" }
+    if (!current || ask.text !== current.text) return conflict()
+  }
+  const saved: Local = {
+    conversationId: ask.conversationId, rev: nextRev(), text: ask.text,
+    ...(ask.aside !== undefined ? { aside: ask.aside } : {}),
+  }
+  drafts.set(ask.conversationId, saved)
+  return { saved }
+}
 
 type Deferred = { ask: Ask, resolve: (r: Reply) => void, reject: (e: unknown) => void, done?: boolean }
 type Body<E> = E extends unknown ? Omit<E, "stream" | "seq"> : never
