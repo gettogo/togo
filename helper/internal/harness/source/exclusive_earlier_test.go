@@ -38,12 +38,11 @@ func TestExclusiveUnheldResumeOfAnEarlierConversation(t *testing.T) {
 		writeLine(t, earlier, string(l))
 	}
 	touch(t, earlier, time.Now().Add(-time.Hour))
+	writeLine(t, current, `{"type":"session","version":3,"id":"0d9f6c1e-0000-4000-8000-00000000c0de","timestamp":"2026-11-06T15:00:00.000Z","cwd":"/Users/user/proj"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
-	time.Sleep(5 * globEvery) // the agent writes its file once the watch looks
-	writeLine(t, current, `{"type":"session","version":3,"id":"0d9f6c1e-0000-4000-8000-00000000c0de","timestamp":"2026-11-06T15:00:00.000Z","cwd":"/Users/user/proj"}`)
 	c.wait(t, 1)
 
 	// The prompt typed after /resume of the earlier conversation.

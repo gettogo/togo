@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// Two Pi sessions in one folder with no process view: A writes its first
-// file while it is alone there and reads it. B starts and writes its own:
-// with A looking at the folder neither is alone, so A never joins B's
-// file and B, with no evidence, reads nothing.
+// Two Pi sessions in one folder with no process view: A, alone there,
+// has its transcript. B starts and writes its own: with A looking at the
+// folder neither is alone, so A never joins B's file and B, with no
+// evidence, reads nothing.
 func TestExclusiveGlobKeepsNeighboursApart(t *testing.T) {
 	envA, h := testEnv(t)
 	envA.SessionID = "s_exclaaaa01"
@@ -25,9 +25,8 @@ func TestExclusiveGlobKeepsNeighboursApart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	spec := folderSpec(h)
-	a := watch(ctx, spec, envA)
-	time.Sleep(5 * globEvery)
 	_ = os.WriteFile(filepath.Join(h, "a.jsonl"), []byte(`{"f":"a1"}`+"\n"), 0o600)
+	a := watch(ctx, spec, envA)
 	if got := a.wait(t, 1); got[0] != `{"f":"a1"}` {
 		t.Fatalf("A first = %v", got)
 	}

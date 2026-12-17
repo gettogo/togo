@@ -195,16 +195,15 @@ func TestExclusiveKeepsFileWithoutEvidence(t *testing.T) {
 	}
 }
 
-// (e) After a helper restart with only an earlier helper's record, an idle
-// session alone in its folder whose own file nobody holds still finds it
-// when a newer file in the folder belongs to a foreign process: its own
-// file was created after the session began.
+// (e) After a helper restart with nothing remembered, an idle session whose
+// own file nobody holds still finds it when a newer file in the folder
+// belongs to a foreign process: its own file was created just after the
+// session began.
 func TestExclusiveIdleOwnFileBehindForeignNewer(t *testing.T) {
 	env, h := testEnv(t)
 	env.SessionID = "s_idleown001"
 	created := time.Now().Add(-time.Hour).UTC()
 	env.Vars["created"] = created.Format(time.RFC3339)
-	env.Vars[VarTogoHome] = filepath.Join(h, ".togo")
 	procs := &fakeProcs{tree: []int{100, 101}}
 	env.Procs = procs
 	own := filepath.Join(h, created.Add(30*time.Second).Format("2006-01-02T15-04-05-000Z")+"_own.jsonl")
@@ -216,7 +215,6 @@ func TestExclusiveIdleOwnFileBehindForeignNewer(t *testing.T) {
 	}
 	writeLine(t, foreign, `{"f":"foreign1"}`)
 	procs.hold(foreign, 999)
-	writeRecord(t, env, `{"path":"`+own+`"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
@@ -231,21 +229,19 @@ func TestExclusiveIdleOwnFileBehindForeignNewer(t *testing.T) {
 }
 
 // Pi appends and closes its file per entry, so nobody holds a new file
-// open. With no other agent of the same kind in the folder, the files it
-// writes are its own: its first, then its /new, and the old file is
-// dropped.
+// open. With no other agent of the same kind in the folder, a new file is
+// the session's own /new; the old file is dropped.
 func TestExclusiveUnheldNewFileIsOwnNewWhenNoForeignAgent(t *testing.T) {
 	env, h := testEnv(t)
 	env.SessionID, env.Agent = "s_unheld0001", "pi"
 	env.Vars["created"] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	env.Procs = &fakeProcs{tree: []int{100}}
 	oldF, newF := filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "old")), filepath.Join(h, "new.jsonl")
+	writeLine(t, oldF, `{"f":"old1"}`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
 	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
-	time.Sleep(5 * globEvery)
-	writeLine(t, oldF, `{"f":"old1"}`)
 	c.wait(t, 1)
 	time.Sleep(60 * time.Millisecond)
 	writeLine(t, newF, `{"f":"new1"}`)

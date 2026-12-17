@@ -27,10 +27,21 @@ package source
 // gone). It is followed, not as proven, only while the session is alone,
 // the file was born after the session began and no other record names it;
 // its next write while alone proves it, and evidence for another session
-// takes it away. What stays open: if the guess was wrong and the session
-// it belonged to ended while no helper ran, nothing is left to say so, and
-// the file stays with this session until a write by its true owner, which
-// is gone, never comes.
+// takes it away.
+//
+// A file that was there at the watch's first look counts the same (the
+// engine may first watch a session an hour after it began, when an app
+// opens it): taken tentatively, the newest written first, only while the
+// session is alone and was at that first look, has no file and no launch
+// path, the file was born after the session began or written after its
+// process started, and no other session follows, followed or records it.
+// A file that appears later needs a write while alone, so a neighbour that
+// ends never leaves its file to a session that waits. What stays open: a
+// neighbour of the same kind that nobody watched and that ended before
+// the first look leaves a file this session may take for its own; and if
+// an earlier helper's record was a wrong guess and the session it belonged
+// to ended while no helper ran, nothing is left to say so, and the file
+// stays with this session.
 
 // ruling is what the rule says of one file.
 type ruling int
@@ -70,6 +81,10 @@ type fileFacts struct {
 	Others   bool       // another session follows, followed or records it
 	Written  bool       // grew or appeared while the session was alone
 	BornLate bool       // born after the session began
+	// First: it was there at the watch's first look, which found the
+	// session alone; SinceStart: written after the agent's process
+	// started (an agent that appends to one file per folder for ever).
+	First, SinceStart bool
 }
 
 // rule decides one file. It is pure: everything it needs is in its
@@ -88,7 +103,7 @@ func rule(s sessionFacts, f fileFacts) ruling {
 		return unread
 	case f.Written && !s.HeldTail:
 		return excluded
-	case f.Record == pathOnly && f.BornLate && !s.Launched:
+	case !s.Launched && ((f.Record == pathOnly && f.BornLate) || (f.First && (f.BornLate || f.SinceStart))):
 		return tentative
 	}
 	return unread

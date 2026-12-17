@@ -36,6 +36,12 @@ func TestRule(t *testing.T) {
 		{"a path-only record of an older file", alone, fileFacts{Record: pathOnly}, unread},
 		{"a path-only record with a neighbour", sessionFacts{}, fileFacts{Record: pathOnly, BornLate: true}, unread},
 		{"a path-only record another names", alone, fileFacts{Record: pathOnly, BornLate: true, Others: true}, unread},
+		{"a file of the first look", alone, fileFacts{First: true, BornLate: true}, tentative},
+		{"an appending file of the first look", alone, fileFacts{First: true, SinceStart: true}, tentative},
+		{"an old file of the first look", alone, fileFacts{First: true}, unread},
+		{"a file of the first look while launched", launched, fileFacts{First: true, BornLate: true}, unread},
+		{"a file of the first look another follows", alone, fileFacts{First: true, BornLate: true, Others: true}, unread},
+		{"a file of the first look with a neighbour", sessionFacts{}, fileFacts{First: true, BornLate: true}, unread},
 	} {
 		if got := rule(c.s, c.f); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
@@ -373,4 +379,47 @@ func TestOthersRecords(t *testing.T) {
 	if !strings.HasSuffix(followFile(env), env.SessionID+".json") {
 		t.Fatal(followFile(env))
 	}
+}
+
+// An agent worked at the desk before anything watched its session; the app
+// opens it later. Alone in its folder, its conversation is read at the
+// first look and proven by its next write: Kimi, and Pi resumed with
+// --continue, which names no file.
+func TestExclusiveDeskConversationReadAtFirstLook(t *testing.T) {
+	for _, tc := range []struct{ agent, command string }{{"kimi", "kimi"}, {"pi", "pi --continue"}} {
+		t.Run(tc.agent, func(t *testing.T) {
+			env, h := lone(t)
+			env.Agent = tc.agent
+			env.Vars[VarPaneCommand] = tc.command
+			f := filepath.Join(h, "desk.jsonl")
+			writeLine(t, f, `{"f":"d1"}`)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c := watch(ctx, folderSpec(h), env)
+			c.wait(t, 1)
+			writeLine(t, f, `{"f":"d2"}`)
+			c.wait(t, 2)
+			for end := time.Now().Add(time.Second); ; time.Sleep(globEvery) {
+				if _, rec := followed(env); rec == proven {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatal("the next write while alone did not prove the file")
+				}
+			}
+		})
+	}
+}
+
+// The same conversation with a live neighbour of the kind in the folder
+// stays unread, also once the neighbour ends while the session waits.
+func TestExclusiveDeskConversationWithANeighbour(t *testing.T) {
+	env, _, h := neighbours(t)
+	writeLine(t, filepath.Join(h, "desk.jsonl"), `{"f":"d1"}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := watch(ctx, folderSpec(h), env)
+	none(t, 20*globEvery, "with a live neighbour", c)
+	env.Procs.(*fakeProcs).setOthers(env.Cwd, false)
+	none(t, 30*globEvery, "after the neighbour ended", c)
 }

@@ -105,6 +105,10 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	// sizes are the files as the last such look found them.
 	alone := false
 	var sizes map[string]int64
+	// first: the files of the first look, when it found the session alone.
+	looked := false
+	var first map[string]bool
+	paneStarted, _ := time.Parse(time.RFC3339Nano, env.Vars[VarPaneStarted])
 	var lastGlob time.Time
 	every := tuningOf(ctx).glob
 	tu := tuningOf(ctx)
@@ -169,6 +173,15 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 					sizes[m.path] = m.size
 				}
 			}
+			if !looked {
+				looked = true
+				if alone {
+					first = make(map[string]bool, len(ms))
+					for _, m := range ms {
+						first[m.path] = true
+					}
+				}
+			}
 			// written: it appeared, or grew by a whole record, between two
 			// looks that both found the session alone.
 			written := func(m match) bool {
@@ -219,11 +232,12 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				// With no file yet, an agent that was already writing before
 				// the watch began (a helper restart) is found by who holds it.
 				known := env.Procs != nil && cur == nil && i < maxHeldCandidates
-				if !(isLaunch || rec != noRecord || w || known || m.mtime.After(started)) {
+				if !(isLaunch || rec != noRecord || w || first[m.path] || known || m.mtime.After(started)) {
 					continue
 				}
 				bornLate := !m.born.IsZero() && !created.IsZero() && !m.born.Before(created.Add(-2*time.Second))
 				cands = append(cands, cand{m: m, f: fileFacts{Launch: isLaunch, Record: rec, Written: w, BornLate: bornLate,
+					First: first[m.path], SinceStart: !paneStarted.IsZero() && m.mtime.After(paneStarted),
 					Others: othersFile(id, m.path) || records[filepath.Clean(m.path)]}})
 				paths = append(paths, m.path)
 			}
