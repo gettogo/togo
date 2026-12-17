@@ -98,7 +98,7 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let id = event.id().as_ref();
     match id {
         NEW_WINDOW => {
-            let _ = windows::open(app);
+            let _ = windows::open_another(app);
         }
         QUIT => {
             closing::quit(app.clone(), false, crate::end);

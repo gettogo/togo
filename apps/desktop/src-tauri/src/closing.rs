@@ -1,210 +1,215 @@
-//! Closing a window or quitting waits at most two seconds for drafts to
-//! reach the disk. The page gets `togo:closing`, stops editing and saves.
-//! `globalThis.togoSaving` stays true until every draft is acknowledged as
-//! it stands or its own time is up; `globalThis.togoUnsaved` then lists
-//! what was not saved. If anything is unsaved when the wait ends, a sheet
-//! asks once; Cancel sends `togo:closing-cancelled` and editing returns.
-//! A logout or shutdown never waits on a person: it ends after the two
-//! seconds and says on stderr that a draft was lost, without its text.
+//! Carries out the ending state (ending.rs) on real windows: announces a
+//! numbered attempt to each page, reads its answer for that number,
+//! destroys windows, asks the person and ends the app. The page keeps
+//! `globalThis.togoClosing = { attempt, saving, unsaved }` for the attempt
+//! it was last given; only `saving: false` with an empty `unsaved` list
+//! for the same number counts as saved.
+//!
+//! The machine's lock is never held while calling into Tauri: destroying a
+//! window comes back here as `gone`.
 
-use crate::{notice, windows};
+use crate::{
+    ending::{Effect, Machine, Report},
+    notice, windows,
+};
 use std::{
-    collections::HashSet,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Mutex,
+        Mutex, MutexGuard,
     },
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Runtime, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-pub const WAIT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(40);
-const ANNOUNCE: &str = "window.dispatchEvent(new CustomEvent('togo:closing'))";
-const CANCELLED: &str = "window.dispatchEvent(new CustomEvent('togo:closing-cancelled'))";
-// A page without these flags has nothing to save and answers "saved".
-const ASK: &str = "globalThis.togoSaving === true ? 'saving' \
-    : (Array.isArray(globalThis.togoUnsaved) && globalThis.togoUnsaved.length > 0) \
-    ? 'unsaved' : 'saved'";
 
-static QUITTING: AtomicBool = AtomicBool::new(false);
-static CLOSING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+type Finish = Box<dyn FnOnce(bool) + Send>;
 
-fn claim(label: &str) -> bool {
-    let mut set = CLOSING.lock().unwrap_or_else(|e| e.into_inner());
-    set.get_or_insert_with(HashSet::new)
-        .insert(label.to_owned())
+static MACHINE: Mutex<Option<Machine>> = Mutex::new(None);
+// Everyone waiting for the outcome of the quit under way.
+static FINISH: Mutex<Vec<Finish>> = Mutex::new(Vec::new());
+static TICKING: AtomicBool = AtomicBool::new(false);
+
+fn with<T>(f: impl FnOnce(&mut Machine) -> T) -> T {
+    let mut guard: MutexGuard<'_, Option<Machine>> =
+        MACHINE.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(Machine::default))
 }
 
-fn release(label: &str) {
-    if let Some(set) = CLOSING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        set.remove(label);
+fn announce(attempt: u64) -> String {
+    format!("window.dispatchEvent(new CustomEvent('togo:closing', {{ detail: {{ attempt: {attempt} }} }}))")
+}
+
+fn cancelled(attempt: u64) -> String {
+    format!("window.dispatchEvent(new CustomEvent('togo:closing-cancelled', {{ detail: {{ attempt: {attempt} }} }}))")
+}
+
+fn ask(attempt: u64) -> String {
+    format!(
+        "(() => {{ const c = globalThis.togoClosing; \
+         if (!c || c.attempt !== {attempt}) return 'unknown'; \
+         if (c.saving === true) return 'saving'; \
+         if (!Array.isArray(c.unsaved)) return 'unknown'; \
+         return c.unsaved.length === 0 ? 'saved' : 'unsaved'; }})()"
+    )
+}
+
+/// The callback gets the result as JSON, a quoted string here.
+pub fn parse(raw: &str) -> Report {
+    match raw.trim() {
+        "\"saved\"" => Report::Saved,
+        "\"unsaved\"" => Report::Unsaved,
+        "\"saving\"" => Report::Saving,
+        _ => Report::Unknown,
     }
 }
 
-/// What a page says about its drafts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answer {
-    Saving,
-    Saved,
-    Unsaved,
+pub fn opened(label: &str) {
+    with(|m| m.opened(label));
 }
 
-impl Answer {
-    /// The callback gets the result as JSON, a quoted string here.
-    pub fn parse(raw: &str) -> Self {
-        match raw.trim().trim_matches('"') {
-            "saved" => Answer::Saved,
-            "unsaved" => Answer::Unsaved,
-            _ => Answer::Saving,
-        }
-    }
+pub fn may_open() -> bool {
+    with(|m| m.may_open())
 }
 
-/// What the wait needs from a page: tell it the window is closing, and ask
-/// how its drafts stand. Both return false once the page is gone.
-pub trait Page {
-    fn announce(&self) -> bool;
-    fn ask(&self, reply: Box<dyn Fn(Answer) + Send>) -> bool;
+pub fn gone<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    let out = with(|m| m.gone(label, Instant::now()));
+    apply(app, out);
 }
 
-impl<R: Runtime> Page for WebviewWindow<R> {
-    fn announce(&self) -> bool {
-        self.eval(ANNOUNCE).is_ok()
-    }
-
-    fn ask(&self, reply: Box<dyn Fn(Answer) + Send>) -> bool {
-        self.eval_with_callback(ASK, move |raw| reply(Answer::parse(&raw)))
-            .is_ok()
-    }
+/// The person closes a window.
+pub fn close<R: Runtime>(window: &WebviewWindow<R>) {
+    let app = window.app_handle().clone();
+    let out = with(|m| m.close(window.label(), Instant::now()));
+    apply(&app, out);
+    watch(app);
 }
 
-pub struct Settled {
-    /// Indexes of pages with a draft not saved, or still saving, or silent
-    /// when the time was up.
-    pub unsaved: Vec<usize>,
-}
-
-/// Returns when every page has answered saved or unsaved, or the deadline
-/// passes. A page that is gone has nothing left to save.
-pub fn settle<P: Page>(pages: &[P], deadline: Instant) -> Settled {
-    let mut pending: Vec<usize> = (0..pages.len()).filter(|&i| pages[i].announce()).collect();
-    let mut unsaved = Vec::new();
-    while !pending.is_empty() && Instant::now() < deadline {
-        let (tx, rx) = mpsc::channel();
-        for (slot, &index) in pending.iter().enumerate() {
-            let reply = tx.clone();
-            let asked = pages[index].ask(Box::new(move |answer| {
-                let _ = reply.send((slot, answer));
-            }));
-            if !asked {
-                let _ = tx.send((slot, Answer::Saved));
-            }
-        }
-        drop(tx);
-        let mut answers = vec![None; pending.len()];
-        for _ in 0..pending.len() {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(left) {
-                Ok((slot, answer)) => answers[slot] = Some(answer),
-                Err(_) => break,
-            }
-        }
-        let mut next = Vec::new();
-        for (slot, &index) in pending.iter().enumerate() {
-            match answers[slot] {
-                Some(Answer::Saved) => {}
-                Some(Answer::Unsaved) => unsaved.push(index),
-                Some(Answer::Saving) | None => next.push(index),
-            }
-        }
-        pending = next;
-        if !pending.is_empty() {
-            thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
-        }
-    }
-    unsaved.extend(pending);
-    unsaved.sort_unstable();
-    Settled { unsaved }
-}
-
-/// Closes one window after its drafts settle, asking first if one could
-/// not be saved. A second request while it waits or asks is ignored.
-pub fn close<R: Runtime>(window: WebviewWindow<R>) {
-    if QUITTING.load(Ordering::SeqCst) || !claim(window.label()) {
-        return;
-    }
-    thread::spawn(move || {
-        let settled = settle(std::slice::from_ref(&window), Instant::now() + WAIT);
-        if settled.unsaved.is_empty() {
-            return gone(&window);
-        }
-        let target = window.clone();
-        notice::ask_unsaved(&window, notice::Ending::Close, move |anyway| {
-            if anyway {
-                gone(&target);
-            } else {
-                let _ = target.eval(CANCELLED);
-                release(target.label());
-            }
-        });
-    });
-}
-
-fn gone<R: Runtime>(window: &WebviewWindow<R>) {
-    windows::remember(window);
-    let _ = window.destroy();
-    release(window.label());
-}
-
-/// Quits after every window's drafts settle, sharing one deadline. If a
-/// draft could not be saved a person is asked, except for a logout or
-/// shutdown (`system`). `finish` gets true to end the app and false when
-/// the quit was cancelled. Returns false if a quit is already under way.
+/// The person or the system quits. `finish` gets true to end the app and
+/// false when the quit was called off. Returns false if the quit was not
+/// taken, because a person is answering a question first.
 pub fn quit<R: Runtime>(
     app: AppHandle<R>,
     system: bool,
     finish: impl FnOnce(&AppHandle<R>, bool) + Send + 'static,
 ) -> bool {
-    if QUITTING.swap(true, Ordering::SeqCst) {
-        return false;
-    }
-    let all: Vec<_> = tauri::Manager::webview_windows(&app)
-        .into_values()
-        .collect();
-    thread::spawn(move || {
-        let settled = settle(&all, Instant::now() + WAIT);
-        let end = |app: &AppHandle<R>| {
-            if let Some(window) = windows::front(app) {
-                windows::remember(&window);
-            }
-        };
-        if settled.unsaved.is_empty() {
-            end(&app);
-            return finish(&app, true);
-        }
-        if system {
-            eprintln!(
-                "togo-preview: quitting for the system with {} window(s) holding a draft that was not saved",
-                settled.unsaved.len()
-            );
-            end(&app);
-            return finish(&app, true);
-        }
-        let asked = all[settled.unsaved[0]].clone();
-        notice::ask_unsaved(&asked, notice::Ending::Quit, move |anyway| {
-            if anyway {
-                end(&app);
-                finish(&app, true);
-            } else {
-                for window in &all {
-                    let _ = window.eval(CANCELLED);
-                }
-                QUITTING.store(false, Ordering::SeqCst);
-                finish(&app, false);
-            }
-        });
+    let (out, taken) = with(|m| {
+        let out = m.quit(system, Instant::now());
+        let taken = !m.may_open() || out.contains(&Effect::EndApp);
+        (out, taken)
     });
-    true
+    if taken {
+        let handle = app.clone();
+        FINISH
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::new(move |go| finish(&handle, go)));
+    }
+    apply(&app, out);
+    watch(app);
+    taken
+}
+
+fn outcome(go: bool) {
+    let waiting: Vec<Finish> =
+        std::mem::take(&mut *FINISH.lock().unwrap_or_else(|e| e.into_inner()));
+    for finish in waiting {
+        finish(go);
+    }
+}
+
+fn apply<R: Runtime>(app: &AppHandle<R>, effects: Vec<Effect>) {
+    for effect in effects {
+        match effect {
+            Effect::Announce { window, attempt } => {
+                if let Some(w) = app.get_webview_window(&window) {
+                    // A failed announcement leaves the window not known.
+                    let _ = w.eval(announce(attempt));
+                }
+            }
+            Effect::GiveBack { window, attempt } => {
+                if let Some(w) = app.get_webview_window(&window) {
+                    let _ = w.eval(cancelled(attempt));
+                }
+            }
+            Effect::Ask { window, quit } => {
+                let on = window.and_then(|w| app.get_webview_window(&w));
+                let ending = if quit {
+                    notice::Ending::Quit
+                } else {
+                    notice::Ending::Close
+                };
+                let handle = app.clone();
+                notice::ask_unsaved(app, on, ending, move |anyway| {
+                    let out = with(|m| m.chose(anyway));
+                    apply(&handle, out);
+                });
+            }
+            Effect::Destroy(window) => {
+                if let Some(w) = app.get_webview_window(&window) {
+                    windows::remember(&w);
+                    let _ = w.destroy();
+                }
+            }
+            Effect::EndApp => {
+                if let Some(w) = windows::front(app) {
+                    windows::remember(&w);
+                }
+                outcome(true);
+            }
+            Effect::QuitCancelled => outcome(false),
+            Effect::Log(line) => eprintln!("{line}"),
+        }
+    }
+}
+
+/// Asks every waited page for its answer and moves time on, until the
+/// ending is decided. One watcher at a time.
+fn watch<R: Runtime>(app: AppHandle<R>) {
+    if TICKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    thread::spawn(move || loop {
+        while with(|m| m.busy()) {
+            for (label, attempt) in with(|m| m.waiting()) {
+                let Some(window) = app.get_webview_window(&label) else {
+                    continue;
+                };
+                let handle = app.clone();
+                let asked = window.eval_with_callback(ask(attempt), move |raw| {
+                    let out = with(|m| m.reply(&label, attempt, parse(&raw), Instant::now()));
+                    apply(&handle, out);
+                });
+                // A question that cannot be sent leaves the window not known.
+                let _ = asked;
+            }
+            thread::sleep(POLL);
+            let out = with(|m| m.tick(Instant::now()));
+            apply(&app, out);
+        }
+        TICKING.store(false, Ordering::SeqCst);
+        // An ending that began just now, after the last look, needs us.
+        if !with(|m| m.busy()) || TICKING.swap(true, Ordering::SeqCst) {
+            break;
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_exact_answers_are_read() {
+        assert_eq!(parse("\"saved\""), Report::Saved);
+        assert_eq!(parse("\"unsaved\""), Report::Unsaved);
+        assert_eq!(parse("\"saving\""), Report::Saving);
+        for other in ["\"unknown\"", "null", "", "saved", "true", "\"Saved\""] {
+            assert_eq!(parse(other), Report::Unknown, "{other}");
+        }
+        assert!(ask(7).contains("c.attempt !== 7"));
+        assert!(announce(7).contains("attempt: 7"));
+        assert!(cancelled(7).contains("attempt: 7"));
+    }
 }

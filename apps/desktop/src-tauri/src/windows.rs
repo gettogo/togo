@@ -112,6 +112,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
             .traffic_light_position(tauri::LogicalPosition::new(LIGHTS.0, LIGHTS.1));
     }
     let window = builder.build()?;
+    closing::opened(window.label());
     if let Ok(theme) = window.theme() {
         let _ = window.set_background_color(Some(background(theme)));
     }
@@ -119,8 +120,9 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     window.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
-            closing::close(events.clone());
+            closing::close(&events);
         }
+        WindowEvent::Destroyed => closing::gone(events.app_handle(), events.label()),
         WindowEvent::ThemeChanged(theme) => {
             let _ = events.set_background_color(Some(background(*theme)));
         }
@@ -165,8 +167,18 @@ pub fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
             let _ = window.set_focus();
         }
         None => {
-            let _ = open(app);
+            let _ = open_another(app);
         }
+    }
+}
+
+/// Opens a window unless a quit is under way; a window opened then would
+/// not be waited on.
+pub fn open_another<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+    if closing::may_open() {
+        open(app).ok()
+    } else {
+        None
     }
 }
 

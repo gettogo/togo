@@ -2,6 +2,7 @@
 //! The window gets the five workspace calls and nothing else.
 
 mod closing;
+mod ending;
 mod launch;
 mod menu;
 mod notice;
@@ -11,8 +12,6 @@ mod windows;
 
 #[cfg(test)]
 mod acl_tests;
-#[cfg(test)]
-mod quit_tests;
 
 use tauri::{App, Builder, RunEvent, Runtime};
 

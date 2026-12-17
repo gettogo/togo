@@ -5,7 +5,8 @@ use tauri::{Runtime, WebviewWindow};
 
 const HEADING: &str = "Togo Preview cannot reach its helper";
 const UNSAVED: &str = "A draft could not be saved.";
-// Passed instead of a sheet response when the window was already gone.
+// Passed instead of a response when no question could be shown; it
+// counts as Cancel.
 #[cfg(target_os = "macos")]
 const GONE: isize = isize::MIN;
 
@@ -46,9 +47,18 @@ fn sheet<R: Runtime>(
     let target = window.clone();
     window
         .run_on_main_thread(move || {
-            let (Some(mtm), Ok(raw)) = (MainThreadMarker::new(), target.ns_window()) else {
+            let Some(mtm) = MainThreadMarker::new() else {
                 if let Some(done) = done {
                     done(GONE);
+                }
+                return;
+            };
+            let Ok(raw) = target.ns_window() else {
+                // The window went away: a question still needs an answer.
+                if let Some(done) = done {
+                    let alert = NSAlert::new(mtm);
+                    build(&alert);
+                    done(alert.runModal());
                 }
                 return;
             };
@@ -81,38 +91,50 @@ pub fn show<R: Runtime>(window: &WebviewWindow<R>, text: &'static str) {
     );
 }
 
-/// Asks once whether to end anyway. `then` gets true for the Anyway button
-/// and false for Cancel. Cancel is first, so Return and Escape keep the
-/// text. If the window is already gone there is nothing left to keep.
+/// Asks once whether to end anyway. `then` gets true only for the Anyway
+/// button; everything else, including no answer at all, keeps the text.
+/// Cancel is first, so Return and Escape keep it too. Without a window to
+/// hang the sheet on, the app asks with a plain alert of its own.
 #[cfg(target_os = "macos")]
 pub fn ask_unsaved<R: Runtime>(
-    window: &WebviewWindow<R>,
+    app: &tauri::AppHandle<R>,
+    window: Option<WebviewWindow<R>>,
     ending: Ending,
     then: impl FnOnce(bool) + Send + 'static,
 ) {
-    use objc2_app_kit::NSAlertSecondButtonReturn;
+    use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn};
     use objc2_foundation::NSString;
     use std::sync::{Arc, Mutex};
 
     let then = Arc::new(Mutex::new(Some(then)));
     let answer = then.clone();
-    let asked = sheet(
-        window,
-        move |alert| {
-            alert.setMessageText(&NSString::from_str(UNSAVED));
-            alert.setInformativeText(&NSString::from_str(ending.detail()));
-            alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-            alert.addButtonWithTitle(&NSString::from_str(ending.button()));
-        },
-        Some(Box::new(move |response| {
-            if let Some(then) = answer.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                then(response == GONE || response == NSAlertSecondButtonReturn);
-            }
-        })),
-    );
+    let build = move |alert: &NSAlert| {
+        alert.setMessageText(&NSString::from_str(UNSAVED));
+        alert.setInformativeText(&NSString::from_str(ending.detail()));
+        alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+        alert.addButtonWithTitle(&NSString::from_str(ending.button()));
+    };
+    let done = move |response: isize| {
+        if let Some(then) = answer.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            then(response == NSAlertSecondButtonReturn);
+        }
+    };
+    let asked = match &window {
+        Some(window) => sheet(window, build, Some(Box::new(done))),
+        None => app
+            .run_on_main_thread(move || {
+                let Some(mtm) = objc2::MainThreadMarker::new() else {
+                    return done(GONE);
+                };
+                let alert = NSAlert::new(mtm);
+                build(&alert);
+                done(alert.runModal());
+            })
+            .is_ok(),
+    };
     if !asked {
         if let Some(then) = then.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            then(true);
+            then(false);
         }
     }
 }
@@ -125,7 +147,8 @@ pub fn show<R: Runtime>(_window: &WebviewWindow<R>, text: &'static str) {
 // No native sheet here yet: say so and keep the text by cancelling.
 #[cfg(not(target_os = "macos"))]
 pub fn ask_unsaved<R: Runtime>(
-    _window: &WebviewWindow<R>,
+    _app: &tauri::AppHandle<R>,
+    _window: Option<WebviewWindow<R>>,
     ending: Ending,
     then: impl FnOnce(bool) + Send + 'static,
 ) {
