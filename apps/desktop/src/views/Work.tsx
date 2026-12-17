@@ -98,8 +98,10 @@ export function WorkPane({ pages, page, now, onPage, onFile, onClose, plate, pla
         </div>
       )}
       <div className="work-scroll" ref={scroll} tabIndex={p ? 0 : -1} aria-label={p ? head?.title : undefined}>
-        {p?.kind === "work" && <WorkBody w={p.work} onFile={onFile} />}
-        {p?.kind === "changes" && <Files works={p.works} onFile={onFile} />}
+        <div className="work-body">
+          {p?.kind === "work" && <WorkBody w={p.work} onFile={onFile} />}
+          {p?.kind === "changes" && <Files works={p.works} onFile={onFile} />}
+        </div>
       </div>
       {plate}
     </section>
@@ -238,6 +240,9 @@ function useWholeLines(pane: RefObject<HTMLElement | null>, scroll: RefObject<HT
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(ask);
     ro?.observe(sc);
     if (plate.current) ro?.observe(plate.current);
+    // Output that grows while the page is open moves the edge as well.
+    const body = sc.querySelector(".work-body");
+    if (body) ro?.observe(body);
     return () => { sc.removeEventListener("scroll", ask); ro?.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, [pane, scroll, plate, key]);
 }

@@ -26,7 +26,7 @@ export function keepReadingPositions(scope: string): void {
 
 const boxOf = (el: HTMLElement): Box => ({ id: el.dataset.anchor!, top: el.offsetTop, height: el.offsetHeight });
 
-/** The stops in order. Kept between scrolls and read again only when the line changed. */
+/** The stops in order. Kept between scrolls of the same line; read again whenever the line changed. */
 function stopsOf(content: HTMLElement, kept: HTMLElement[]): HTMLElement[] {
   const first = kept[0];
   const last = kept[kept.length - 1];
@@ -100,6 +100,7 @@ export function useReadingPosition(
   useLayoutEffect(() => {
     const saved = remembered.get(rememberAs);
     const st = state.current;
+    st.stops = [];
     st.anchor = saved?.anchor ?? null;
     st.following = saved?.following ?? true;
     st.tail = null;
@@ -113,6 +114,8 @@ export function useReadingPosition(
 
   // Every new copy, page or token: restore first, then decide about "New messages".
   useLayoutEffect(() => {
+    // The line changed: its stops are read afresh, so no replaced element is measured.
+    state.current.stops = [];
     place();
     const st = state.current;
     if (!st.following && grewAtEnd(st.tail, tail)) setUnseen(true);

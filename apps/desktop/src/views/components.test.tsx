@@ -67,6 +67,19 @@ describe("reading position", () => {
     expect(screen.queryByText("New messages")).toBeNull();
   });
 
+  it("finds the message that took the place of one in the middle of the line", () => {
+    const items = ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"].map((i) => msg(i));
+    const at = (list: LineItem[]) => (
+      <Talk head={head} items={list} questions={new Map()} shown={null} covered={new Set()} paned onPlate={new Set()} now={0}
+        onPick={() => {}} onOlder={() => {}} composer={null} refind={(id) => (id === "m3" ? "m3b" : null)} />
+    );
+    const { rerender } = render(at(items));
+    act(() => { scroller().scrollTop = 220; fireEvent.scroll(scroller()); });
+    // Same count, same ends: only the message being read was replaced.
+    rerender(at(["m1", "m2", "m3b", "m4", "m5", "m6", "m7", "m8"].map((i) => msg(i))));
+    expect(scroller().scrollTop).toBe(220);
+  });
+
   it("does not carry a remembered position into another host or epoch", () => {
     const items = ["m1", "m2", "m3", "m4", "m5"].map((i) => msg(i));
     const at = (scope: string) => (

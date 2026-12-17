@@ -57,7 +57,9 @@ export function Talk(p: TalkProps) {
   const from = found < 0 ? Math.max(0, ids.length - DRAWN) : found;
 
   const tail = tailOf(p.items);
-  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, key, tail, p.items, p.refind);
+  // Drawing earlier stops changes the line as much as new messages do.
+  const drawn = useMemo(() => ({ items: p.items, from }), [p.items, from]);
+  const { unseen, jumpToEnd } = useReadingPosition(scroller, content, key, tail, drawn, p.refind);
 
   // Near the top: first draw the stops waiting above, then ask for an older
   // page. Either way the anchor keeps the reader in place.
