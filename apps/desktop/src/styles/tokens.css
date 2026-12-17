@@ -10,7 +10,8 @@
   --fill: rgba(255, 255, 255, .08);
   --fill-2: rgba(255, 255, 255, .12);
   --hair: rgba(255, 255, 255, .09);
-  --ink: #f0f0f0; --ink-2: #b4b4b4; --ink-3: #8c8c8c;
+  /* The quiet ink keeps 4.5 to 1 on every ground it stands on, fills included. */
+  --ink: #f0f0f0; --ink-2: #b4b4b4; --ink-3: #979797;
   --shadow: 0 14px 44px rgba(0, 0, 0, .5);
   --add: #7fd39a; --del: #f2a0a4; --run: #8cbdea;
   --ring: #8cbdea;
@@ -35,7 +36,7 @@
     --fill: rgba(0, 0, 0, .055);
     --fill-2: rgba(0, 0, 0, .085);
     --hair: rgba(0, 0, 0, .1);
-    --ink: #1b1b1b; --ink-2: #4f4f4f; --ink-3: #6e6e6e;
+    --ink: #1b1b1b; --ink-2: #4f4f4f; --ink-3: #626262;
     --shadow: 0 14px 44px rgba(0, 0, 0, .14);
     --add: #17693b; --del: #b0323b; --run: #1d5fae;
     --ring: #1d5fae;

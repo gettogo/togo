@@ -59,15 +59,18 @@ button.hist { color: var(--ink-2); padding: 4px 0; }
 
 /* Steps and changed files are rows on the sheet, not wells. */
 .step { margin: 6px 0; }
-.step-h { display: flex; align-items: center; gap: 9px; width: 100%; padding: 5px 6px; margin: 0 -6px; width: calc(100% + 12px); border-radius: var(--r3); font-size: var(--t-step); color: var(--ink-2); text-align: left; }
+/* A step row reaches 11 px beyond the text on both sides, so its icon and words stay on the conversation's line. */
+.step-h { display: flex; align-items: center; gap: 9px; padding: 5px 11px; margin: 0 -11px; width: calc(100% + 22px); border-radius: var(--r2); font-size: var(--t-step); color: var(--ink-2); text-align: left; }
+button.step-h:focus-visible { outline-offset: 0; }
 .step-h .ic { width: 15px; height: 15px; color: var(--ink-3); }
 .step-h > span { min-width: 0; overflow-wrap: anywhere; }
 .step-h em { margin-left: auto; padding-left: 10px; font-style: normal; color: var(--ink-3); font: var(--t-small) var(--mono); white-space: nowrap; }
 .step-h em.bad, .step-h .bad { color: var(--del); }
 .step-h .live { color: var(--run); }
 button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
-@media (hover: hover) { button.step-h:hover:not([aria-pressed="true"]) { color: var(--ink); } }
+@media (hover: hover) { button.step-h:hover:not([aria-pressed="true"]):not([aria-current="true"]) { color: var(--ink); background: var(--fill); } }
 .flist { padding: 2px 0 4px 16px; margin-left: 7px; box-shadow: inset 1px 0 0 var(--hair); }
+.flist .step-h { margin-left: 0; width: calc(100% + 11px); }
 .frow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 4px 8px; border-radius: var(--r3);
   font: var(--t-small)/1.45 var(--mono); color: var(--ink-2); }
 .frow > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
