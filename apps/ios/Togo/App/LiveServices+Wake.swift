@@ -14,6 +14,6 @@ extension LiveServices {
     /// since the report arrived is kept. Saving only changes what the machine said.
     func learnWake(_ id: HostID, _ target: WakeTarget) async {
         guard await hostStore.update(id, { $0.wake = target }) != nil else { return }
-        reconcile(await hostStore.hosts())
+        await refreshHosts()
     }
 }

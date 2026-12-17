@@ -4,6 +4,22 @@ import TogoKit
 @testable import Togo
 
 @MainActor struct SignInRecoveryTests {
+    @Test func withheldEnterLeavesTheCodeInTheField() async {
+        let tools = FakeMachineTools()
+        tools.defaultCapabilities = [Capability.reply]
+        let message = "Enter was not pressed. Check the terminal."
+        tools.fail("session.sendText", code: RPCErrorCode.refused, data: #"{"reason":"fallback","message":"\#(message)"}"#)
+        let sender = LiveSignInCodeSender(tools: tools, answer: { _, _, _ in Issue.record("Unexpected answer") },
+                                          pendingSecret: { _, _ in nil })
+        let model = PasteCodeModel(hostID: UUID(), sessionID: "test", sender: sender)
+        model.text = "test-code"
+        await model.send()
+        #expect(model.phase == .failed(message))
+        #expect(model.text == "test-code")
+        #expect(model.canSend)
+        #expect(tools.requests.map(\.method) == ["session.sendText"])
+    }
+
     @Test func editingAnotherCodeAfterSendReenablesTheVisibleButton() async {
         let sender = FakeCodeSender()
         let model = PasteCodeModel(hostID: UUID(), sessionID: "test", sender: sender)

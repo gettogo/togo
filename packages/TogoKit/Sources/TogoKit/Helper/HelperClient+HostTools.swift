@@ -52,10 +52,17 @@ extension HelperClient {
     // MARK: - Reply
 
     /// Types `text` into the agent waiting at its prompt; `submit` presses Enter after it.
-    /// Throws `.conflict` with `shell`, `ended` or `needs_you` when nothing was typed.
+    /// A conflict means nothing was typed. A fallback may have left text in the terminal.
     public func sendText(id: String, text: String, submit: Bool) async throws {
-        let _: EmptyResult = try await mapped {
-            try await readyCall(.sessionSendText, SendTextParams(id: id, text: text, submit: submit), needs: Capability.reply)
+        do {
+            let _: EmptyResult = try await readyCall(
+                .sessionSendText, SendTextParams(id: id, text: text, submit: submit), needs: Capability.reply
+            )
+        } catch HelperError.rpc(let error) where error.code == RPCErrorCode.conflict {
+            throw Self.conflict(error)
+        } catch HelperError.rpc(let error) where error.code == RPCErrorCode.refused {
+            if error.reason == "fallback" { throw HelperError.replyWithheld(error.refusalMessage) }
+            throw HelperError.refused(error.reason ?? "")
         }
     }
 

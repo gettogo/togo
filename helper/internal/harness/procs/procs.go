@@ -58,54 +58,6 @@ func (Session) Holders(ctx context.Context, paths []string) (map[string][]int, e
 	return Holders(ctx, paths)
 }
 
-// Others reports whether a process running one of commands has cwd as its
-// working directory and is not in the session's tree. It is an error when
-// the tree or the processes cannot be listed: the caller must then treat
-// the answer as unknown.
-func (s Session) Others(ctx context.Context, commands []string, cwd string) (bool, error) {
-	tree := s.Tree(ctx)
-	if len(tree) == 0 {
-		return false, errors.New("procs: session tree unknown")
-	}
-	out, err := run(ctx, "ps", "-A", "-o", "pid=,command=")
-	if err != nil {
-		return false, err
-	}
-	own := map[int]bool{}
-	for _, p := range tree {
-		own[p] = true
-	}
-	var pids []int
-	for _, pid := range MatchCommands(string(out), commands) {
-		if !own[pid] {
-			pids = append(pids, pid)
-		}
-	}
-	if len(pids) == 0 {
-		return false, nil
-	}
-	dirs, err := workingDirs(ctx, pids)
-	if err != nil {
-		return false, err
-	}
-	want := resolveDir(cwd)
-	for _, p := range pids {
-		d, ok := dirs[p]
-		if !ok {
-			// A process of the kind whose folder cannot be read may be
-			// working in this one: it is not evidence of being alone.
-			if alive(p) {
-				return true, nil
-			}
-			continue
-		}
-		if resolveDir(d) == want {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // alive reports whether pid is a process (one of another user counts).
 func alive(pid int) bool {
 	err := syscall.Kill(pid, 0)
@@ -214,7 +166,7 @@ func workingDirs(ctx context.Context, pids []int) (map[int]string, error) {
 	for i, p := range pids {
 		list[i] = strconv.Itoa(p)
 	}
-	out, err := run(ctx, "lsof", "-nP", "-a", "-d", "cwd", "-Fn", "-p", strings.Join(list, ","))
+	out, err := run(ctx, tool("lsof"), "-nP", "-a", "-d", "cwd", "-Fn", "-p", strings.Join(list, ","))
 	var exit *exec.ExitError
 	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 		return nil, err
@@ -346,7 +298,7 @@ func lsofHolders(ctx context.Context, real map[string]string) (map[string][]int,
 	for r := range real {
 		args = append(args, r)
 	}
-	out, err := run(ctx, "lsof", args...)
+	out, err := run(ctx, tool("lsof"), args...)
 	var exit *exec.ExitError
 	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 		return nil, err

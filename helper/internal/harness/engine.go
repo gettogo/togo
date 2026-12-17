@@ -95,6 +95,10 @@ type Env struct {
 	// Roots are folders outside the home and the session folder that
 	// sources may read: the agent's own storage when it was moved.
 	Roots []string
+	// PaneVars reads the session's pane again, as Vars holds it: "tty",
+	// "pane_started", "pane_command" and the rest; "tty" is "" when the
+	// pane could not be read. Nil when there is no pane to read.
+	PaneVars func(ctx context.Context) map[string]string
 }
 
 // Procs attributes files to the session's own agent process. A source that

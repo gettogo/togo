@@ -102,9 +102,13 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		if dir, err = fsx.ValidateDir(e.Cwd); err != nil {
 			return err
 		}
+		s.recoverFollows(id)
 		if launch, err = s.restoreCommand(ctx, e, resume); err != nil {
 			return err
 		}
+		// A fresh conversation under the old id: what the former process
+		// was followed on is not this one's (follows.go).
+		fresh := !resume || e.Command == nil || !resumable(e.Agent, e.Command)
 		infos, err := s.Tmux.ListSessions(ctx)
 		if err != nil {
 			return err
@@ -131,12 +135,18 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 			}
 		}
 		run := s.prepareRun(ctx, id, e.Agent, dir, launch)
+		if fresh {
+			s.moveFollowsAside(id)
+		}
 		err = s.Tmux.NewSession(ctx, tmux.NewSessionOpts{
 			Name: id, Dir: dir, Cols: defaultCols, Rows: defaultRows,
 			Command: launchWrapper(s.shell(), s.TogoPath, run),
 			Options: options,
 			Env:     withEnv(s.sessionEnv(id, bib, e.Agent), run.Env),
 		})
+		if fresh {
+			s.settleFollows(id, err == nil)
+		}
 		if err != nil {
 			return err
 		}
@@ -168,7 +178,11 @@ func (s *Service) Dismiss(ctx context.Context, id string) error {
 		if _, err := s.restorableEntry(ctx, id); err != nil {
 			return err
 		}
-		return s.Manifest.Remove(id)
+		if err := s.Manifest.Remove(id); err != nil {
+			return err
+		}
+		s.forgetFollows(id)
+		return nil
 	})
 }
 
@@ -201,7 +215,13 @@ func (s *Service) restoreCommand(ctx context.Context, e ManifestEntry, resume bo
 	}
 	if resume && resumable(e.Agent, e.Command) {
 		a, _ := agents.Lookup(e.Agent)
-		launch.Args = append(launch.Args, a.Resume...)
+		if f := s.knownPiFile(e); f != "" && piOwnChoice(launch.Args) {
+			// The conversation the session showed, not the newest in the
+			// folder, which may be a neighbour's.
+			launch.Args = append(launch.Args, "--session", f)
+		} else {
+			launch.Args = append(launch.Args, a.Resume...)
+		}
 	}
 	return launch, nil
 }
@@ -309,8 +329,10 @@ func (s *Service) judge(ctx context.Context) ([]judged, error) {
 // settle writes judge's findings back: gone entries leave the record and
 // restorable ones keep the time they ended.
 func (s *Service) settle(changed map[string]judged) {
+	var dropped []string
 	err := s.Manifest.update(func(list []ManifestEntry) []ManifestEntry {
 		out := list[:0]
+		dropped = dropped[:0] // update may run again
 		for _, e := range list {
 			j, ok := changed[e.ID]
 			if !ok || !e.CreatedAt.Equal(j.entry.CreatedAt) {
@@ -320,11 +342,18 @@ func (s *Service) settle(changed map[string]judged) {
 			if j.verdict == restorable {
 				e.EndedAt = j.endedAt
 				out = append(out, e)
+			} else {
+				dropped = append(dropped, e.ID)
 			}
 		}
 		return out
 	})
 	if err != nil {
 		s.logf("session records: %v", err)
+		return
+	}
+	// Gone for good: what they followed goes too.
+	for _, id := range dropped {
+		s.forgetFollows(id)
 	}
 }
