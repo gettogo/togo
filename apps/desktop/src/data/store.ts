@@ -47,7 +47,7 @@ const EMPTY: Snapshot = Object.freeze({
   gone: new Map(), helperChange: null,
 })
 
-const NO_DRAFT: DraftState = { saved: null, unsaved: null, saving: false, conflict: null, error: null }
+const NO_DRAFT: DraftState = { saved: null, unsaved: null, base: null, saving: false, conflict: null, error: null }
 
 export function createStore(port: Port, options: StoreOptions = {}): Store {
   return new WindowStore(port, options)
@@ -119,12 +119,13 @@ class WindowStore implements Store {
   editDraft(conversationId: string, text: string): void {
     const d = this.snap.drafts.get(conversationId) ?? NO_DRAFT
     const unsaved = text === (d.saved?.text ?? "") && d.conflict === null ? null : text
-    this.setDraft(conversationId, { ...d, unsaved, error: null })
+    const base = d.unsaved === null ? d.saved?.rev ?? null : d.base
+    this.setDraft(conversationId, { ...d, unsaved, base, error: null })
   }
 
   discardDraft(conversationId: string): void {
     const d = this.snap.drafts.get(conversationId)
-    if (d) this.setDraft(conversationId, { ...d, unsaved: null, conflict: null, error: null })
+    if (d) this.setDraft(conversationId, { ...d, unsaved: null, base: d.saved?.rev ?? null, conflict: null, error: null })
   }
 
   async saveDraft(conversationId: string): Promise<void> {
@@ -137,7 +138,7 @@ class WindowStore implements Store {
     this.setDraft(conversationId, { ...d, saving: true, error: null })
     let reply: Reply
     try {
-      reply = await this.port.draft({ stream, conversationId, base: d.saved?.rev ?? null, text })
+      reply = await this.port.draft({ stream, conversationId, base: d.base, text })
     } catch {
       if (scope === this.scope) this.setDraft(conversationId, { ...this.draftOf(conversationId), saving: false, error: "busy" })
       return this.broken(this.attempt)
@@ -146,10 +147,12 @@ class WindowStore implements Store {
     const now = this.draftOf(conversationId)
     if ("saved" in reply) {
       const unsaved = now.unsaved === text || now.unsaved === reply.saved.text ? null : now.unsaved
-      this.setDraft(conversationId, { saved: reply.saved, unsaved, saving: false, conflict: null, error: null })
+      this.setDraft(conversationId, { saved: reply.saved, unsaved, base: reply.saved.rev, saving: false, conflict: null, error: null })
     } else if ("error" in reply && reply.error === "conflict") {
       // Their version becomes the base; the text typed here stays unsaved.
-      this.setDraft(conversationId, { ...now, saved: reply.current, unsaved: now.unsaved ?? text, saving: false, conflict: reply.current })
+      this.setDraft(conversationId, {
+        ...now, saved: reply.current, unsaved: now.unsaved ?? text, base: reply.current.rev, saving: false, conflict: reply.current,
+      })
     } else {
       this.setDraft(conversationId, { ...now, saving: false, error: "error" in reply ? reply.error : "busy" })
     }
@@ -375,7 +378,8 @@ function put(rows: Map<string, Stored>, entry: Entry): boolean {
 function savedDraft(d: DraftState | undefined, saved: Local): DraftState {
   const old = d ?? NO_DRAFT
   const unsaved = old.unsaved === saved.text ? null : old.unsaved
-  return { ...old, saved, unsaved }
+  // Unsaved text keeps the revision it was typed on.
+  return { ...old, saved, unsaved, base: unsaved === null ? saved.rev : old.base }
 }
 
 function removeFromHistory(history: ReadonlyMap<string, History>, remove: Key[]): ReadonlyMap<string, History> {

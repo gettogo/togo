@@ -174,6 +174,15 @@ describe("drafts", () => {
     expect(draftOf(store.getSnapshot(), "c1")).toMatchObject({ text: "one two", dirty: true })
   })
 
+  it("reports a conflict when another window saved while typing here", async () => {
+    await open([conv("c1")], [{ conversationId: "c1", rev: "d1", text: "first" }])
+    store.editDraft("c1", "mine")
+    native.emit(batch({ drafts: [{ conversationId: "c1", rev: "d2", text: "theirs" }] }))
+    expect(draftOf(store.getSnapshot(), "c1")).toMatchObject({ text: "mine", saved: { rev: "d2" } })
+    void store.saveDraft("c1")
+    expect(native.open("draft")[0]).toMatchObject({ base: "d1", text: "mine" })
+  })
+
   it("takes drafts saved by another window", async () => {
     await open([conv("c1")])
     native.emit(batch({ drafts: [{ conversationId: "c1", rev: "d5", text: "from elsewhere" }] }))
