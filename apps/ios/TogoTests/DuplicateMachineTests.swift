@@ -142,6 +142,11 @@ import TogoKit
         let stored = try #require(await services.hostStore.hosts().first)
         #expect(!stored.noHelper)
         #expect(stored.helperPath == "/opt/homebrew/bin/togo")
+        // Replacing the watch schedules its stop on a separate task.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !first.stopped.withLock({ $0 }), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(first.stopped.withLock { $0 }, "the plain tmux watch is replaced")
         let second = try #require(watches[synced])
         #expect(second !== first)
