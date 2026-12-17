@@ -94,17 +94,13 @@ func answersArg(args map[string]json.RawMessage) (map[string][]string, error) {
 // answerUserInput builds {"answers": {id: {"answers": [...]}}} for every
 // question the request asked; a question left out gets no answer.
 func answerUserInput(params json.RawMessage, args map[string]json.RawMessage) (json.RawMessage, error) {
+	var p userInput
+	if err := json.Unmarshal(params, &p); err != nil || p.hasSecret() {
+		return nil, errAnswer
+	}
 	given, err := answersArg(args)
 	if err != nil {
 		return nil, err
-	}
-	var p struct {
-		Questions []struct {
-			ID string `json:"id"`
-		} `json:"questions"`
-	}
-	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, errAnswer
 	}
 	type answer struct {
 		Answers []string `json:"answers"`

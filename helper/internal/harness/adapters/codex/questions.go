@@ -73,41 +73,63 @@ func (a *AppServer) request(m msg, at time.Time) ([]harness.Item, []harness.Op) 
 	return nil, nil
 }
 
-func (a *AppServer) question(key string, params json.RawMessage, at time.Time) ([]harness.Item, []harness.Op) {
-	var p struct {
-		ThreadID  string `json:"threadId"`
-		TurnID    string `json:"turnId"`
-		Questions []struct {
-			ID       string `json:"id"`
-			Header   string `json:"header"`
-			Question string `json:"question"`
-			IsOther  bool   `json:"isOther"`
-			Options  []struct {
-				Label       string `json:"label"`
-				Description string `json:"description"`
-			} `json:"options"`
-		} `json:"questions"`
+type userInput struct {
+	ThreadID  string `json:"threadId"`
+	TurnID    string `json:"turnId"`
+	Questions []struct {
+		ID       string `json:"id"`
+		Header   string `json:"header"`
+		Question string `json:"question"`
+		IsOther  bool   `json:"isOther"`
+		IsSecret bool   `json:"isSecret"`
+		Options  []struct {
+			Label       string `json:"label"`
+			Description string `json:"description"`
+		} `json:"options"`
+	} `json:"questions"`
+}
+
+// Codex takes one reply for the entire request. Even its ordinary fields
+// must stay in the terminal when another field asks for a secret.
+func (p userInput) hasSecret() bool {
+	for _, q := range p.Questions {
+		if q.IsSecret {
+			return true
+		}
 	}
+	return false
+}
+
+func (a *AppServer) question(key string, params json.RawMessage, at time.Time) ([]harness.Item, []harness.Op) {
+	var p userInput
 	if json.Unmarshal(params, &p) != nil || len(p.Questions) == 0 {
 		return nil, nil
 	}
 	qs := make([]harness.Question, 0, len(p.Questions))
 	for _, q := range p.Questions {
-		hq := harness.Question{ID: q.ID, Header: q.Header, Prompt: q.Question, AllowText: q.IsOther || len(q.Options) == 0}
-		for _, o := range q.Options {
-			hq.Options = append(hq.Options, harness.Choice{ID: o.Label, Label: o.Label, Detail: o.Description})
+		hq := harness.Question{ID: q.ID, Header: q.Header, Prompt: q.Question, Secret: q.IsSecret}
+		if !q.IsSecret {
+			hq.AllowText = q.IsOther || len(q.Options) == 0
+			for _, o := range q.Options {
+				hq.Options = append(hq.Options, harness.Choice{ID: o.Label, Label: o.Label, Detail: o.Description})
+			}
 		}
 		qs = append(qs, hq)
 	}
 	x := harness.Item{ID: key, TurnID: p.TurnID, Parent: a.parentOf(p.ThreadID), Kind: harness.KindQuestion, At: at,
 		Question: &harness.QuestionBody{Questions: qs}}
-	a.tools[key] = x // kept until resolved
 	title := qs[0].Header
 	if title == "" {
 		title = qs[0].Prompt
 	}
 	row := harness.Row{ID: key, Title: truncate(title, harness.MaxTitle), Subtitle: truncate(qs[0].Prompt, harness.MaxTitle),
-		State: harness.StateWaiting, Started: ptr(at), Actions: []harness.ActionRef{{ID: harness.ActionAnswer, Label: "Answer", Role: harness.RolePrimary}}}
+		State: harness.StateWaiting, Started: ptr(at)}
+	if p.hasSecret() {
+		x.Question.Answerable = ptr(false)
+	} else {
+		row.Actions = []harness.ActionRef{{ID: harness.ActionAnswer, Label: "Answer", Role: harness.RolePrimary}}
+	}
+	a.tools[key] = x // kept until resolved
 	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}}
 }
 

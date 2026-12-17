@@ -244,6 +244,8 @@ func (q QuestionBody) MarshalJSON() ([]byte, error) {
 
 // Question is one question of a Confirm, in an item or a screen.
 type Question struct {
+	// Secret leaves every field of the containing request at the terminal.
+	Secret    bool     `json:"secret,omitempty"`
 	ID        string   `json:"id"`
 	Header    string   `json:"header,omitempty"`
 	Prompt    string   `json:"prompt"`
