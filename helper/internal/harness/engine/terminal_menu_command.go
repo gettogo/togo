@@ -209,7 +209,13 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 	}
 	// The input line was empty and is this one: its look is the proof,
 	// later, that the harness is back at it.
+	// Only while no other phone took up a menu meanwhile: the screen is
+	// then that phone's, and this command presses nothing more in it.
 	e.menuMu.Lock()
+	if e.currentLocked(s.id) != nil {
+		e.menuMu.Unlock()
+		return "A menu was opened on another phone. Nothing more was typed.", nil
+	}
 	if e.composers == nil {
 		e.composers = map[string]composerMark{}
 	}

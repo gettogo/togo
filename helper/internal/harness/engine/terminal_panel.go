@@ -31,11 +31,14 @@ func (e *Engine) readPanel(ctx context.Context, s *sess) (termmenu.Panel, bool) 
 	return termmenu.ReadPanel(screen)
 }
 
-// openPanel holds the panel for the caller and returns its screen.
-func (e *Engine) openPanel(ctx context.Context, s *sess, title string, p termmenu.Panel) harness.ActionResult {
+// openPanel holds the panel for the caller, in the place of was (nil:
+// none) while that is still the session's menu, and returns its screen.
+func (e *Engine) openPanel(ctx context.Context, s *sess, title string, p termmenu.Panel, was *terminalMenu) harness.ActionResult {
 	m := &terminalMenu{client: e.client(ctx), sess: s, conv: menuConv(ctx, s), token: newToken(), title: title,
 		panel: p.Title, info: true}
-	e.setMenu(s.id, m)
+	if !e.swapMenu(s.id, was, m) {
+		return overtaken(s)
+	}
 	return harness.ActionResult{Result: harness.ResultApplied, Screen: e.panelScreen(m, p)}
 }
 

@@ -101,23 +101,15 @@ func (e *Engine) promptOurs(session string, m *terminalMenu) bool {
 	return e.menus[session] == m && m.token == m.pin.token
 }
 
-// dropPrompt lets go of m only while it is still the session's prompt: a
-// prompt opened since, by another call, is left as it is.
-func (e *Engine) dropPrompt(session string, m *terminalMenu) {
-	e.menuMu.Lock()
-	defer e.menuMu.Unlock()
-	if e.menus[session] == m {
-		e.markLeftLocked(session, m)
-		delete(e.menus, session)
-	}
-}
-
-// openPrompt holds the prompt for the caller and returns its screen.
-func (e *Engine) openPrompt(ctx context.Context, s *sess, title string, p termmenu.Prompt) harness.ActionResult {
+// openPrompt holds the prompt for the caller, in the place of was (nil:
+// none) while that is still the session's menu, and returns its screen.
+func (e *Engine) openPrompt(ctx context.Context, s *sess, title string, p termmenu.Prompt, was *terminalMenu) harness.ActionResult {
 	m := &terminalMenu{client: e.client(ctx), sess: s, conv: menuConv(ctx, s), token: newToken(), title: title,
 		panel: p.Title, prompt: true, keys: hintKeys(p.Hint)}
 	m.pin = pinOf(m.token, p)
-	e.setMenu(s.id, m)
+	if !e.swapMenu(s.id, was, m) {
+		return overtaken(s)
+	}
 	return harness.ActionResult{Result: harness.ResultApplied, Screen: e.promptScreen(m, p)}
 }
 
@@ -160,7 +152,7 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 	// the pinned field, not to any field under the title.
 	p, is := e.readPrompt(ctx, s)
 	if !is || !m.pinField(p) {
-		e.dropPrompt(s.id, m)
+		e.dropMenu(s.id, m)
 		return failed("This prompt has closed. Nothing was typed.")
 	}
 	if !p.Empty {
@@ -216,7 +208,7 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 	}
 	// Still this call's prompt, after that reading and right before Enter.
 	if !ready || !e.promptOurs(s.id, m) {
-		e.dropPrompt(s.id, m)
+		e.dropMenu(s.id, m)
 		return e.notShown(s, composerMark{}), nil
 	}
 	if err := e.menuKeys(ctx, s, "Enter"); err != nil {
@@ -238,7 +230,7 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 			if !e.promptOurs(s.id, m) {
 				return e.notShown(s, composerMark{}), nil
 			}
-			return e.openPrompt(ctx, s, m.title, now), nil
+			return e.openPrompt(ctx, s, m.title, now, m), nil
 		}
 		if now.Empty {
 			// The same field is shown empty again: the entry was refused.
@@ -251,7 +243,7 @@ func (e *Engine) answerPrompt(ctx context.Context, s *sess, m *terminalMenu, val
 		time.Sleep(e.scaled(80 * time.Millisecond))
 	}
 	// Still showing the entry: not known to be taken or refused.
-	e.dropPrompt(s.id, m)
+	e.dropMenu(s.id, m)
 	return e.notShown(s, composerMark{}), nil
 }
 

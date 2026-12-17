@@ -2,8 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -80,28 +78,7 @@ type terminalMenu struct {
 func (e *Engine) drivingMenu(session string) bool {
 	e.menuMu.Lock()
 	defer e.menuMu.Unlock()
-	m := e.menus[session]
-	if m == nil {
-		return false
-	}
-	if m.sess != nil && !e.stillServedLocked(m.sess, m.conv) {
-		delete(e.menus, session)
-		delete(e.leftOpen, session)
-		return false
-	}
-	// The connection that was driving it has ended: the list is let go
-	// now, as one left open, so the phone can take it up again at once.
-	if m.client != nil && e.cfg.ClientClosed != nil && e.cfg.ClientClosed(m.client) {
-		e.markLeftLocked(session, m)
-		delete(e.menus, session)
-		return false
-	}
-	if time.Now().After(m.expires) {
-		e.markLeftLocked(session, m)
-		delete(e.menus, session)
-		return false
-	}
-	return true
+	return e.currentLocked(session) != nil
 }
 
 // menuLeftOpen reports a list the phone let go of that the harness still
@@ -206,31 +183,6 @@ func (e *Engine) menuOf(ctx context.Context, session, token string) *terminalMen
 	return m
 }
 
-func (e *Engine) setMenu(session string, m *terminalMenu) {
-	e.menuMu.Lock()
-	defer e.menuMu.Unlock()
-	if e.menus == nil {
-		e.menus = map[string]*terminalMenu{}
-	}
-	if m == nil {
-		// Whether the list is still on screen is not known here: it is
-		// remembered, and checked before anything is typed.
-		if old := e.menus[session]; old != nil {
-			e.markLeftLocked(session, old)
-		}
-		delete(e.menus, session)
-		return
-	}
-	m.expires = time.Now().Add(menuLife)
-	e.menus[session] = m
-}
-
-func newToken() string {
-	b := make([]byte, 12)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 // PhoneDriving reports whether what the session's terminal shows now is a
 // screen the phone asked for: a command, choice or entry of its own is
 // under way, or it holds the list or prompt that came of one. Such a
@@ -296,6 +248,7 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 			token = named
 		}
 	}
+	ctx = withCallMenu(ctx, token)
 	verb := strings.TrimPrefix(req.Action, terminalPrefix)
 	if strings.HasPrefix(verb, "key.") {
 		verb = "key"
@@ -340,10 +293,10 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 		if !chooser {
 			// A text prompt left open is taken up the same way.
 			if p, is := e.readPrompt(ctx, s); is && p.Empty {
-				return e.openPrompt(ctx, s, p.Title, p), nil
+				return e.openPrompt(ctx, s, p.Title, p, nil), nil
 			}
 			if p, is := e.readPanel(ctx, s); is {
-				return e.openPanel(ctx, s, p.Title, p), nil
+				return e.openPanel(ctx, s, p.Title, p, nil), nil
 			}
 		}
 		if !chooser {
@@ -352,7 +305,10 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 		rows, complete := e.wholeList(ctx, s, menu)
 		m := &terminalMenu{client: e.client(ctx), sess: s, conv: menuConv(ctx, s), token: newToken(), title: menu.Title, panel: menu.Title, rows: rows, keys: hintKeys(menu.Hint)}
 		m.whole = wholeOnScreen(menu) && len(rows) == len(menu.Items)
-		e.setMenu(s.id, m)
+		// Only if no other phone took up a menu while this one was read.
+		if !e.swapMenu(s.id, nil, m) {
+			return overtaken(s), nil
+		}
 		return harness.ActionResult{Result: harness.ResultApplied, Screen: e.menuScreen(m, menu, complete && (menu.Total > 0 || rowsEndOnScreen(menu)))}, nil
 	case "select":
 		m := e.menuOf(ctx, s.id, token)
@@ -388,7 +344,7 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 		}
 		if m.info {
 			closed, err := e.closePanel(ctx, s, m)
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			if err != nil {
 				return harness.ActionResult{}, err
 			}
@@ -413,17 +369,17 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 					time.Sleep(e.scaled(80 * time.Millisecond))
 				}
 				if !closed {
-					e.setMenu(s.id, nil)
+					e.dropMenu(s.id, m)
 					return failed("The prompt did not close. Open the terminal to close it.")
 				}
 			}
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			return harness.ActionResult{Result: harness.ResultApplied}, nil
 		}
 		before, ok := e.readMenu(ctx, s)
 		if ok && before.Title != m.panel {
 			// Another list is on the screen now: it is not this one to close.
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			return failed("The screen changed at the desk. Nothing was pressed.")
 		}
 		if ok {
@@ -453,12 +409,12 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 					return harness.ActionResult{}, err
 				}
 				if same() {
-					e.setMenu(s.id, nil)
+					e.dropMenu(s.id, m)
 					return failed("The menu did not close. Open the terminal to close it.")
 				}
 			}
 		}
-		e.setMenu(s.id, nil)
+		e.dropMenu(s.id, m)
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
 	case "key":
 		m := e.menuOf(ctx, s.id, token)
@@ -475,7 +431,7 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 			return failed("This menu does not offer that key.")
 		}
 		if now, ok := e.readMenu(ctx, s); !ok || now.Title != m.panel {
-			e.setMenu(s.id, nil)
+			e.dropMenu(s.id, m)
 			return failed("The screen changed at the desk. Nothing was pressed.")
 		}
 		if err := e.menuKeys(ctx, s, key); err != nil {
@@ -493,8 +449,8 @@ func (e *Engine) terminalAct(ctx context.Context, s *sess, req harness.ActionReq
 		}
 		return harness.ActionResult{Result: harness.ResultApplied, Screen: sc}, nil
 	case "release":
-		if e.menuOf(ctx, s.id, token) != nil {
-			e.setMenu(s.id, nil)
+		if m := e.menuOf(ctx, s.id, token); m != nil {
+			e.dropMenu(s.id, m)
 		}
 		return harness.ActionResult{Result: harness.ResultApplied}, nil
 	}

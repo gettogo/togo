@@ -222,7 +222,7 @@ func (r *fieldRig) answer(t *testing.T, entry string) (harness.ActionResult, int
 	if !is || !p.Empty {
 		t.Fatalf("the box is not an empty prompt field (read %v)", is)
 	}
-	r.e.openPrompt(withMenuConv(ctx, s), s, p.Title, p)
+	r.e.openPrompt(withMenuConv(ctx, s), s, p.Title, p, nil)
 	res, err := r.e.answerPrompt(ctx, s, r.e.menus[r.id], entry)
 	if err != nil {
 		t.Fatal(err)

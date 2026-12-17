@@ -141,7 +141,7 @@ func TestARecordedSignInIsTakenUpOnlyThroughItsOwnField(t *testing.T) {
 			}
 			// A field: taken up through its own field.
 			t.Logf("record title %q: a field", title)
-			r.e.openPrompt(withMenuConv(ctx, s), s, p.Title, p)
+			r.e.openPrompt(withMenuConv(ctx, s), s, p.Title, p, nil)
 			if _, err := r.e.answerPrompt(ctx, s, r.e.menus[r.id], "neutral-entry 73"); err != nil {
 				t.Fatal(err)
 			}

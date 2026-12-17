@@ -36,7 +36,7 @@ func TestASignInPanelIsShownAsItsLinesWithItsLink(t *testing.T) {
 	if !ok {
 		t.Fatal("the panel is not read")
 	}
-	sc := e.openPanel(withMenuConv(ctx, s), s, "/connect", p).Screen
+	sc := e.openPanel(withMenuConv(ctx, s), s, "/connect", p, nil).Screen
 	if sc.Primitive != harness.PrimDetail || !strings.HasPrefix(sc.ID, panelScreenPrefix) || sc.Interaction == "" ||
 		sc.Title != "Login with GitHub Copilot" || sc.Detail.Body.Kind != harness.BodyText ||
 		sc.Detail.Body.Text != "https://github.com/login/device\nEnter code: WXYZ-1234\nWaiting for authorization…" {
@@ -86,7 +86,7 @@ func TestAPanelThatGoesHandsOverWhatTookItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := e.readPanel(ctx, s)
-	sc := e.openPanel(withMenuConv(ctx, s), s, "/connect", p).Screen
+	sc := e.openPanel(withMenuConv(ctx, s), s, "/connect", p, nil).Screen
 	shown = readFixture(t, "oc-models.ansi")
 	next, err := e.Screen(ctx, id, "terminal.menu", map[string]string{"interaction": sc.Interaction})
 	if err != nil || next.Primitive != harness.PrimPicker || next.Interaction == "" || next.Interaction == sc.Interaction {
@@ -106,7 +106,7 @@ func TestAPanelThatGoesHandsOverWhatTookItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	p2, _ := e2.readPanel(ctx, s2)
-	sc2 := e2.openPanel(withMenuConv(ctx, s2), s2, "/connect", p2).Screen
+	sc2 := e2.openPanel(withMenuConv(ctx, s2), s2, "/connect", p2, nil).Screen
 	shown2 = ""
 	if _, err := e2.Screen(ctx, id2, "terminal.menu", map[string]string{"interaction": sc2.Interaction}); !errors.As(err, &fb) || fb.Reason != "closed" {
 		t.Errorf("a panel with nothing after it: %v", err)
@@ -141,18 +141,18 @@ func TestAPanelIsClosedByEscapeAndHoldsTypingWhileOpen(t *testing.T) {
 	p, _ := e.readPanel(ctx, s)
 	// The screen is a fixed capture: Escape is pressed and the panel is
 	// seen to stay, which is said.
-	sc := e.openPanel(withMenuConv(ctx, s), s, "/connect", p).Screen
+	sc := e.openPanel(withMenuConv(ctx, s), s, "/connect", p, nil).Screen
 	if res := cancel(sc.Interaction); res.Result != harness.ResultFailed || strings.Join(keys(), ",") != "Escape" {
 		t.Fatalf("cancel = %+v, keys %v", res, keys())
 	}
 	// Another screen in its place takes no key.
-	sc = e.openPanel(withMenuConv(ctx, s), s, "/connect", p).Screen
+	sc = e.openPanel(withMenuConv(ctx, s), s, "/connect", p, nil).Screen
 	shown = readFixture(t, "oc-models.ansi")
 	if res := cancel(sc.Interaction); res.Result != harness.ResultApplied || len(keys()) != 1 {
 		t.Fatalf("cancel on another screen = %+v, keys %v", res, keys())
 	}
 	shown = readFixture(t, "oc-device-login.ansi")
-	e.openPanel(withMenuConv(ctx, s), s, "/connect", p)
+	e.openPanel(withMenuConv(ctx, s), s, "/connect", p, nil)
 	e.setMenu(id, nil) // released
 	if _, held := e.menuLeftOpen(s); !held {
 		t.Fatal("a released panel still on the screen does not hold typing")

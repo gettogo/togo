@@ -172,11 +172,11 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 				if !p.Empty {
 					return e.notShown(s, mark), nil
 				}
-				return e.openPrompt(ctx, s, title, p), nil
+				return e.openPrompt(ctx, s, title, p, previous), nil
 			}
 			// A panel that only tells something is its own screen too.
 			if p, is := e.readPanel(ctx, s); is {
-				return e.openPanel(ctx, s, title, p), nil
+				return e.openPanel(ctx, s, title, p, previous), nil
 			}
 			if e.composerBack(ctx, s, mark) {
 				if backSince.IsZero() {
@@ -221,7 +221,11 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 		m.title = previous.title
 	}
 	m.whole = wholeOnScreen(menu) && len(rows) == len(menu.Items)
-	e.setMenu(s.id, m)
+	// In the place of the list this followed, or of none, and only while
+	// that is still the session's: another phone may hold the screen now.
+	if !e.swapMenu(s.id, previous, m) {
+		return overtaken(s), nil
+	}
 	return harness.ActionResult{Result: harness.ResultApplied, Screen: e.menuScreen(m, menu, complete)}, nil
 }
 
@@ -231,7 +235,7 @@ func (e *Engine) afterKey(ctx context.Context, s *sess, title string, previous *
 func (e *Engine) selectRow(ctx context.Context, s *sess, m *terminalMenu, target int) (harness.ActionResult, error) {
 	want := m.rows[target]
 	fail := func(msg string) (harness.ActionResult, error) {
-		e.setMenu(s.id, nil)
+		e.dropMenu(s.id, m)
 		return harness.ActionResult{Result: harness.ResultFailed, Message: msg}, nil
 	}
 	// Two rows that say the same can be told apart only by their place,
@@ -363,11 +367,11 @@ func (e *Engine) menuKeysJustNow(session string, now time.Time) bool {
 // session, in the conversation the call began in.
 func (e *Engine) menuStillOurs(ctx context.Context, s *sess) error {
 	if ctx.Err() != nil || (e.cfg.ClientGone != nil && e.cfg.ClientGone(ctx)) {
-		// Only this phone's own list is let go of: one another phone
-		// opened since is not this call's to end.
-		me := e.client(ctx)
+		// Only the list this call drove is let go of: one opened since,
+		// by another call or another phone, is not this call's to end.
+		token, _ := ctx.Value(callMenuKey{}).(string)
 		e.menuMu.Lock()
-		if m := e.menus[s.id]; m != nil && (m.client == nil || m.client == me) {
+		if m := e.menus[s.id]; m != nil && token != "" && m.token == token {
 			e.markLeftLocked(s.id, m)
 			delete(e.menus, s.id)
 		}
@@ -375,9 +379,12 @@ func (e *Engine) menuStillOurs(ctx context.Context, s *sess) error {
 		return errMenuAbandoned
 	}
 	if conv, ok := ctx.Value(menuConvKey{}).(uint64); ok && !e.stillServed(s, conv) {
+		// A list opened since in the session's new conversation stays.
 		e.menuMu.Lock()
-		delete(e.menus, s.id)
-		delete(e.leftOpen, s.id)
+		if m := e.menus[s.id]; m == nil || m.sess == nil || !e.stillServedLocked(m.sess, m.conv) {
+			delete(e.menus, s.id)
+			delete(e.leftOpen, s.id)
+		}
 		e.menuMu.Unlock()
 		return errMenuMoved
 	}
