@@ -151,11 +151,19 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		if fresh {
 			s.moveFollowsAside(id)
 		}
-		err = s.Tmux.NewSession(ctx, tmux.NewSessionOpts{
-			Name: id, Dir: dir, Cols: defaultCols, Rows: defaultRows,
-			Command: launchWrapper(s.shell(), s.TogoPath, run),
-			Options: options,
-			Env:     withEnv(s.sessionEnv(id, bib, e.Agent), run.Env),
+		// Made and recorded under the pane (hold.go): whoever looked at
+		// the start before this one is done with it first.
+		err = s.underPane(ctx, id, func(ctx context.Context) error {
+			if err := s.Tmux.NewSession(ctx, tmux.NewSessionOpts{
+				Name: id, Dir: dir, Cols: defaultCols, Rows: defaultRows,
+				Command: launchWrapper(s.shell(), s.TogoPath, run),
+				Options: options,
+				Env:     withEnv(s.sessionEnv(id, bib, e.Agent), run.Env),
+			}); err != nil {
+				return err
+			}
+			s.remember(ManifestEntry{ID: id, Bib: bib, Name: e.Name, Agent: e.Agent, Cwd: dir, Command: e.Command, CreatedAt: created, Muted: e.Muted, Named: e.Named, Run: starts})
+			return nil
 		})
 		// A fresh start's records go once it is made, and back when it
 		// was not; when that is unknown they stay aside, which the next
@@ -163,11 +171,7 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		if made, known := s.begun(id, starts, err); fresh && known {
 			s.settleFollows(id, made)
 		}
-		if err != nil {
-			return err
-		}
-		s.remember(ManifestEntry{ID: id, Bib: bib, Name: e.Name, Agent: e.Agent, Cwd: dir, Command: e.Command, CreatedAt: created, Muted: e.Muted, Named: e.Named, Run: starts})
-		return nil
+		return err
 	})
 	if err != nil {
 		return Session{}, err

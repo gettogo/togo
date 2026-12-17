@@ -122,6 +122,13 @@ func Forget(id string) {
 // Held reports whether id has a pane, for tests.
 func Held(id string) bool { _, ok := panes.Load(id); return ok }
 
+// Waiting reports whether someone waits for id's pane, for tests that
+// order a write against one held.
+func Waiting(id string) bool {
+	v, ok := panes.Load(id)
+	return ok && v.(*Pane).waiters.Load() > 0
+}
+
 // TryAcquire is Acquire that does not wait: ok is false when the pane is
 // taken.
 func TryAcquire(ctx context.Context, id string) (context.Context, func(), bool) {

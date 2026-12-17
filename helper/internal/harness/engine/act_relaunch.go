@@ -64,7 +64,7 @@ group:
 	e.forgetConversation(s.id)
 	s.relaunching.Store(true)
 	defer s.relaunching.Store(false)
-	err := e.cfg.Relaunch(ctx, s.id, argv)
+	err := e.cfg.Relaunch(ctx, s.id, s.info.Run, argv)
 	replace := s.restartPending.Swap(false)
 	if err != nil {
 		if replace {

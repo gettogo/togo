@@ -56,8 +56,9 @@ type Config struct {
 	// Exit returns how the session's agent exited, nil when it runs or it
 	// is not known. It names the exit status in the chat's ended notice.
 	Exit func(id string) *wire.SessionExit
-	// Relaunch restarts the agent with argv in its pane.
-	Relaunch func(ctx context.Context, id string, argv []string) error
+	// Relaunch restarts start run of the agent with argv in its pane, and
+	// fails when the pane holds another start.
+	Relaunch func(ctx context.Context, id string, run int, argv []string) error
 	Git      func(ctx context.Context, dir string) (gitx.Status, error)
 	Ports    func(ctx context.Context, id string) ([]ports.Listener, error)
 	// PanePIDs lists the pane processes of a session's tmux session; with

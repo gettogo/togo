@@ -100,7 +100,7 @@ func newOmpRig(t *testing.T, id string) *ompRig {
 			defer r.mu.Unlock()
 			return r.status
 		},
-		Relaunch: func(_ context.Context, _ string, argv []string) error {
+		Relaunch: func(_ context.Context, _ string, _ int, argv []string) error {
 			r.respawn(argv)
 			return nil
 		},

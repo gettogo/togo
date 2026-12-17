@@ -40,9 +40,9 @@ func newHarness(c *Components, svc *session.Service, git *gitx.Git, o ComposeOpt
 		Typist:   engine.SessionTypist{Sessions: svc, Tmux: svc.Tmux, Status: c.Hub.AgentStatus},
 		// Marked first, so the exit the killed run reports at once is not
 		// taken for the session ending (it went "ended" and refused sends).
-		Relaunch: func(ctx context.Context, id string, argv []string) error {
+		Relaunch: func(ctx context.Context, id string, run int, argv []string) error {
 			undo := c.Hub.Relaunched(id)
-			err := svc.RelaunchWith(ctx, id, argv)
+			err := svc.RelaunchWith(ctx, id, run, argv)
 			if err != nil {
 				undo()
 			}

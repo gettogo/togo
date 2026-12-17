@@ -137,7 +137,7 @@ func TestFailedRespawnKeepsQueue(t *testing.T) {
 	p := &seqPane{}
 	var e *Engine
 	e = statusEngine(t, id, p, &status, func(c *Config) {
-		c.Relaunch = func(context.Context, string, []string) error {
+		c.Relaunch = func(context.Context, string, int, []string) error {
 			e.restart(id) // EndpointArgs succeeded, then RespawnPane failed.
 			return errors.New("respawn failed")
 		}

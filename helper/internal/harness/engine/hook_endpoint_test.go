@@ -78,7 +78,7 @@ func TestCodexHooksAcrossEndpointReplacement(t *testing.T) {
 			}
 			var old *sess
 			var want []string
-			e.cfg.Relaunch = func(context.Context, string, []string) error {
+			e.cfg.Relaunch = func(context.Context, string, int, []string) error {
 				launch()
 				if !old.restartPending.Load() {
 					t.Fatal("endpoint replacement was not pending")

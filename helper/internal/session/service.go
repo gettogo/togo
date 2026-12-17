@@ -139,6 +139,9 @@ type Service struct {
 	PrepareLaunch func(ctx context.Context, id, agent string, launch Launch) (Launch, error)
 	// Starts, when set, is told of each start as it is prepared.
 	Starts *starts.Registry
+	// checked, a test seam, runs where an operation has looked at the
+	// session it acts on and is about to act.
+	checked func(op string)
 	// NewID and Now are test seams; nil means a random id and time.Now.
 	NewID func() string
 	Now   func() time.Time
@@ -305,6 +308,13 @@ func (s *Service) Rename(ctx context.Context, id, name string) (Session, error) 
 	if err := s.checkTmux(ctx); err != nil {
 		return Session{}, err
 	}
+	// Set, recorded and read back as one (hold.go): a restore between
+	// them would read the old name and report it as the new.
+	ctx, release, err := s.holdPane(ctx, id)
+	if err != nil {
+		return Session{}, err
+	}
+	defer release()
 	// The mark goes first: stopped between the two, the session keeps its
 	// old name marked as given, never a new name taken for the default.
 	if err := s.Tmux.SetOption(ctx, id, optionNamed, "1"); err != nil {
@@ -313,6 +323,7 @@ func (s *Service) Rename(ctx context.Context, id, name string) (Session, error) 
 	if err := s.Tmux.SetOption(ctx, id, optionName, name); err != nil {
 		return Session{}, notFoundOr(err, id)
 	}
+	s.atCheck("rename")
 	sess, err := s.find(ctx, id)
 	if err == nil {
 		s.rememberName(sess)
@@ -329,6 +340,13 @@ func (s *Service) SetMuted(ctx context.Context, id string, muted bool) (Session,
 	if err := s.checkTmux(ctx); err != nil {
 		return Session{}, err
 	}
+	// Set, recorded and read back as one (hold.go): a restore between
+	// them would leave its start unmuted under a muted record.
+	ctx, release, err := s.holdPane(ctx, id)
+	if err != nil {
+		return Session{}, err
+	}
+	defer release()
 	value := "0"
 	if muted {
 		value = "1"
@@ -336,6 +354,7 @@ func (s *Service) SetMuted(ctx context.Context, id string, muted bool) (Session,
 	if err := s.Tmux.SetOption(ctx, id, optionMuted, value); err != nil {
 		return Session{}, notFoundOr(err, id)
 	}
+	s.atCheck("mute")
 	s.rememberMuted(id, muted)
 	return s.find(ctx, id)
 }
@@ -451,6 +470,12 @@ func (s *Service) now() time.Time {
 		return s.Now()
 	}
 	return time.Now()
+}
+
+func (s *Service) atCheck(op string) {
+	if s.checked != nil {
+		s.checked(op)
+	}
 }
 
 func (s *Service) shell() string {

@@ -37,7 +37,7 @@ func NewID() string {
 // relaunch is the engine's Config.Relaunch: the daemon kills the pane's
 // program and starts argv in its place (session.Service.RelaunchWith).
 // Here the pane's program runs again and the input line is empty.
-func (r *Rig) relaunch(_ context.Context, _ string, argv []string) error {
+func (r *Rig) relaunch(_ context.Context, _ string, _ int, argv []string) error {
 	if f := r.Opt.BeforeRelaunch; f != nil {
 		f()
 	}
