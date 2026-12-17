@@ -33,14 +33,8 @@ func piHome(t *testing.T) string {
 	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "pi"), "./testdata/pi").CombinedOutput(); err != nil {
 		t.Fatalf("build pi: %v %s", err, out)
 	}
-	tmp, err := os.MkdirTemp("/tmp", "tgpi")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(tmp) })
 	home := shortHome(t)
 	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_TMPDIR", tmp)
 	tm := tmuxtest.New(t)
 	t.Setenv("TOGO_TMUX_LABEL", tm.Socket[1])
 	t.Setenv("HOME", root)
