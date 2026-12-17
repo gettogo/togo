@@ -9,8 +9,19 @@ import {
 
 export type { HarnessItem, HarnessStatus, Timestamp } from "./harness";
 
+// The sixteen project marks. A mark's name also names the colour drawn with
+// it; projectMark.tint says which colour the project's mark takes.
+export const PROJECT_MARKS = [
+  "atlas", "harbor", "ledger", "meadow", "portico", "brook", "loom", "relay",
+  "quarry", "petal", "kite", "grove", "pulse", "tide", "frame", "swiftlet",
+] as const
+export type MarkName = typeof PROJECT_MARKS[number]
+export type ProjectMark = { mark: MarkName, tint: MarkName }
+
 export type Conversation = {
   kind: "conversation", id: string, rev: string, projectId: string, projectName?: string,
+  // As sent; read it with projectMarkOf.
+  projectMark?: unknown,
   updatedAt: Timestamp, title: string, agent: string, route: "terminal" | "direct",
   generation: string, availability: "online" | "offline" | "ended" | "unknown",
   actions: string[], status?: HarnessStatus, sessionId?: string, activeRunId?: string,
@@ -92,6 +103,9 @@ const checks: Record<RowKind, Check> = {
     generation: id, availability: oneOf("online", "offline", "ended", "unknown"), actions: ids,
   }, {
     projectName: pattern(/^[^/\\\u0000-\u001f\u007f]{1,255}$/u),
+    // A newer helper may send marks this window does not know. That is no
+    // mark, never a damaged record (projectMarkOf).
+    projectMark: () => true,
     status: harnessStatus, sessionId: id, activeRunId: id, latestMessageId: id,
     readThroughId: id, supersededBy: id,
     history: oneOf("loading", "complete", "partial", "unavailable"), historyReason: id,
@@ -165,6 +179,17 @@ function receiptRules(o: Record<string, unknown>): boolean {
     !["closed_as_sent", "closed_otherwise", "closed_unknown", "sent_only"].includes(o.reason as string)) return false
   if (o.reason === "sent_only" && (o.state !== "settled" || !has(o, "messageId") || has(o, "requestId"))) return false
   return true
+}
+
+const markName = (v: unknown): v is MarkName => (PROJECT_MARKS as readonly unknown[]).includes(v)
+
+// The project's mark and colour, or null when the helper sent none or a name
+// this window does not know: then a neutral mark is shown, not a guess.
+export function projectMarkOf(c: Conversation): ProjectMark | null {
+  const p = c.projectMark
+  if (typeof p !== "object" || p === null) return null
+  const { mark, tint } = p as { mark?: unknown, tint?: unknown }
+  return markName(mark) && markName(tint) ? { mark, tint } : null
 }
 
 export const ROW_KINDS = Object.keys(checks) as RowKind[]

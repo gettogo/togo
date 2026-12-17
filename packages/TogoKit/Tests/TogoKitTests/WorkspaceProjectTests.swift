@@ -11,6 +11,18 @@ struct WorkspaceProjectTests {
         return copy
     }
 
+    // A newer helper sends each project's mark. Known or not, it never makes
+    // the conversation unreadable.
+    @Test func aProjectMarkLeavesTheConversationReadable() throws {
+        for mark in [#"{"mark":"atlas","tint":"atlas"}"#, #"{"mark":"comet","tint":"atlas"}"#, #""atlas""#] {
+            let json = #"{"kind":"conversation","id":"c","rev":"1","projectId":"p","projectMark":"# + mark +
+                #","updatedAt":"2026-12-16T12:00:05Z","title":"Job","agent":"pi","route":"terminal","#
+                + #""generation":"g","availability":"online","actions":[]}"#
+            let record = try JSONDecoder().decode(WorkspaceRecord.self, from: Data(json.utf8))
+            #expect(!record.isUnreadable)
+        }
+    }
+
     @Test func namesakesAndOutcomesSurviveAReopen() throws {
         let data = try JSONEncoder().encode(snapshot())
         let copy = try JSONDecoder().decode(WorkspaceCopy.self, from: data)

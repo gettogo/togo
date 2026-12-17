@@ -260,3 +260,25 @@ fn a_repair_can_be_more_than_one_event_ahead() {
     }
     assert_eq!(rows[&key("receipt", "other")]["state"], "applied");
 }
+
+#[test]
+fn a_project_mark_is_kept_and_an_unknown_one_is_no_damage() {
+    let page = fixture("fixtures/30-projects.json")["frames"][1]["result"]["items"].take();
+    let conversation = page[0].clone();
+    assert_eq!(conversation["projectMark"], json!({"mark":"atlas","tint":"atlas"}));
+    for mark in [
+        conversation["projectMark"].clone(),
+        json!({"mark":"comet","tint":"atlas"}),
+        json!("atlas"),
+    ] {
+        let mut row = conversation.clone();
+        row["projectMark"] = mark.clone();
+        let (id, row) = decode(row);
+        assert_eq!(id, Some(key("conversation", "c1")));
+        assert_eq!(row["kind"], "conversation");
+        assert_eq!(row["projectMark"], mark);
+    }
+    let mut without = conversation;
+    without.as_object_mut().unwrap().remove("projectMark");
+    assert_eq!(decode(without).1["kind"], "conversation");
+}

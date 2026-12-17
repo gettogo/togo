@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRow, recoverKey } from "./records";
+import { isRow, projectMarkOf, recoverKey, type Conversation } from "./records";
 
 type Frame = { params?: unknown, result?: unknown }
 type Fixture = { description: string, frames: Frame[] }
@@ -70,5 +70,25 @@ describe("records", () => {
     expect(isRow({ kind: "receipt", id: "k", rev: "1", state: "refused" })).toBe(false)
     expect(isRow({ kind: "receipt", id: "k", rev: "1", state: "settled", reason: "sent_only", messageId: "m" })).toBe(true)
     expect(isRow(null)).toBe(false)
+  })
+
+  const conversation = {
+    kind: "conversation", id: "c", rev: "1", projectId: "p", updatedAt: "2026-12-16T10:00:00Z",
+    title: "Job", agent: "pi", route: "terminal", generation: "g", availability: "online", actions: [],
+  }
+
+  it("reads a project mark by its names and takes anything else as none", () => {
+    const read = (projectMark?: unknown) => {
+      const row = projectMark === undefined ? conversation : { ...conversation, projectMark }
+      expect(isRow(row)).toBe(true)
+      return projectMarkOf(row as Conversation)
+    }
+    expect(read({ mark: "kite", tint: "grove" })).toEqual({ mark: "kite", tint: "grove" })
+    expect(read()).toBeNull()
+    expect(read({ mark: "comet", tint: "grove" })).toBeNull()
+    expect(read({ mark: "kite" })).toBeNull()
+    expect(read({ mark: "Kite", tint: "kite" })).toBeNull()
+    expect(read("kite")).toBeNull()
+    expect(read(null)).toBeNull()
   })
 })
