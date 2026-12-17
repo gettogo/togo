@@ -265,7 +265,10 @@ fn a_repair_can_be_more_than_one_event_ahead() {
 fn a_project_mark_is_kept_and_an_unknown_one_is_no_damage() {
     let page = fixture("fixtures/30-projects.json")["frames"][1]["result"]["items"].take();
     let conversation = page[0].clone();
-    assert_eq!(conversation["projectMark"], json!({"mark":"atlas","tint":"atlas"}));
+    assert_eq!(
+        conversation["projectMark"],
+        json!({"mark":"atlas","tint":"atlas"})
+    );
     for mark in [
         conversation["projectMark"].clone(),
         json!({"mark":"comet","tint":"atlas"}),
