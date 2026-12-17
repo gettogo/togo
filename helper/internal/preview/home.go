@@ -20,7 +20,6 @@
 package preview
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -227,5 +226,3 @@ func logf(fn func(string, ...any), format string, args ...any) {
 		fn(format, args...)
 	}
 }
-
-var _ = context.Background

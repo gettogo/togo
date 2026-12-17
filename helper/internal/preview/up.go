@@ -76,7 +76,8 @@ func Up(ctx context.Context, opt Options) (*Preview, error) {
 		return nil, err
 	}
 	defer daemonLog.Close()
-	daemonEnv := append(os.Environ(),
+	// Without the caller's own tmux in it.
+	daemonEnv := append(killEnv(p.root),
 		"HOME="+p.home, "TOGO_HOME="+p.togoHome, "TOGO_TMUX_LABEL="+p.label,
 		"TMUX_TMPDIR="+p.root, "TOGO_WORKSPACE=1", "TOGO_TEST_AWAKE_OFF=1",
 		"PATH="+p.bin+string(os.PathListSeparator)+os.Getenv("PATH"))

@@ -21,7 +21,7 @@ import (
 // pidfile currently names (verified three ways before any signal), the
 // processes that descend from that daemon or the sandbox's tmux panes,
 // the tmux server under the marker's label, and - only after proving it
-// is a real folder under /private/tmp carrying this user's own preview
+// is a real folder under the system's /tmp carrying this user's own preview
 // marker - the sandbox folder. It works after the launcher was killed
 // as well as after a clean SIGTERM because everything is rebuilt from
 // the marker and the sandbox.
@@ -45,14 +45,13 @@ func Down(ctx context.Context, root string) error {
 }
 
 // guardSandbox refuses to touch any path that is not a real folder
-// (not a link) directly under /private/tmp with the preview prefix,
+// (not a link) directly under the real /tmp with the preview prefix,
 // owned by this user. No marker or pid discovery is allowed to drag a
 // RemoveAll outside that boundary.
 func guardSandbox(path string) error {
 	clean := filepath.Clean(path)
-	if !strings.HasPrefix(clean, "/private/tmp/"+sandboxPrefix) ||
-		filepath.Dir(clean) != "/private/tmp" {
-		return fmt.Errorf("%s: not a preview sandbox folder under /private/tmp", path)
+	if filepath.Dir(clean) != tmpRoot() || !strings.HasPrefix(filepath.Base(clean), sandboxPrefix) {
+		return fmt.Errorf("%s: not a preview sandbox folder under %s", path, tmpRoot())
 	}
 	info, err := os.Lstat(clean)
 	if err != nil {
@@ -65,6 +64,15 @@ func guardSandbox(path string) error {
 		return fmt.Errorf("%s: not owned by this user", path)
 	}
 	return nil
+}
+
+// tmpRoot is /tmp by its real name: a link to /private/tmp on the Mac, a
+// folder of its own on Linux.
+func tmpRoot() string {
+	if real, err := filepath.EvalSymlinks("/tmp"); err == nil {
+		return real
+	}
+	return "/tmp"
 }
 
 // killEnv builds an environment for tmux calls that pins tmux to the
@@ -320,24 +328,25 @@ func tmuxPids(m *markerFile) ([]int, bool) {
 // the scan and the kill survives.
 func stopStrays(m *markerFile) {
 	victims := sandboxDescendants(m)
-	var killed []int
+	var asked []procRow
 	for _, row := range victims {
-		if !signalIfSame(row) {
-			continue
+		if signalIfSame(row, syscall.SIGTERM) {
+			asked = append(asked, row)
 		}
-		killed = append(killed, row.pid)
+	}
+	if len(asked) == 0 {
+		return
 	}
 	time.Sleep(2 * time.Second)
-	for _, pid := range killed {
-		if syscall.Kill(pid, 0) == nil {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
+	for _, row := range asked {
+		signalIfSame(row, syscall.SIGKILL)
 	}
 }
 
-// signalIfSame SIGTERMs pid only if it is still alive with exactly the
-// start time it was collected with.
-func signalIfSame(row procRow) bool {
+// signalIfSame signals a process only if it is still alive with exactly
+// the start time it was collected with: in the two seconds before the
+// last signal, its pid may have gone to a stranger.
+func signalIfSame(row procRow, sig syscall.Signal) bool {
 	table, err := procTable()
 	if err != nil {
 		return false
@@ -346,5 +355,5 @@ func signalIfSame(row procRow) bool {
 	if !ok || !now.started.Equal(row.started) {
 		return false
 	}
-	return syscall.Kill(row.pid, syscall.SIGTERM) == nil
+	return syscall.Kill(row.pid, sig) == nil
 }
