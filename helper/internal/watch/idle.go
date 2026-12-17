@@ -35,8 +35,10 @@ type sessionState struct {
 	notifyTitle, notifyBody string
 
 	// agent is the session's agent id from the listing; it picks how
-	// output is read (see busy.go).
+	// output is read (see busy.go). run is its count of starts there
+	// (session.Session.Run), which a removal names.
 	agent string
+	run   int
 	// attachedAt is when the tap was attached; output soon after is the
 	// program starting up, not work.
 	attachedAt time.Time

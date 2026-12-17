@@ -170,8 +170,10 @@ func (e *Engine) track(info session.Session) *sess {
 	e.mu.Lock()
 	s, ok := e.sessions[info.ID]
 	e.mu.Unlock()
-	if ok {
+	if ok && s.info.Run >= info.Run {
 		return s
+	} else if ok {
+		e.forgetRun(info.ID, info.Run-1) // restored: the earlier start went
 	}
 	// Built outside the lock: the login PATH lookup can take a while.
 	fresh := newSess(e, info)
@@ -212,7 +214,7 @@ func (e *Engine) Observe(ev wire.Event) {
 			}
 		}
 	case wire.EventSessionRemoved:
-		go e.Forget(id)
+		go e.forgetRun(id, removedRun(ev.Payload))
 	case wire.EventApprovalOpen:
 		go e.approvalOpened(id, ev)
 	case wire.EventApprovalClosed:

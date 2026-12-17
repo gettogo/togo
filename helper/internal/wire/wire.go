@@ -402,8 +402,7 @@ type (
 	SessionEvent struct {
 		Session any `json:"session"`
 	}
-	SessionRemovedEvent struct{}
-	ApprovalOpenEvent   struct {
+	ApprovalOpenEvent struct {
 		Approval Approval `json:"approval"`
 		// Restored marks a request the helper opened again after a
 		// restart, already announced before it: the push sender does not

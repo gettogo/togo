@@ -71,6 +71,9 @@ type Config struct {
 	Status  StatusSink
 	Prompts PromptSink
 	Pub     wire.Publisher
+	// Later, when set, reports that a later start of the session id than
+	// run is known (a restore): a removal of run is late word.
+	Later func(id string, run int) bool
 	// Activity, when set, hears every output signal.
 	Activity ActivitySink
 	Shell    func(id string, body []byte) // when set, takes OSC 133 shell marks

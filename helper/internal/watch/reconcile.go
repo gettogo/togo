@@ -50,7 +50,7 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		live[s.ID] = true
 		e := w.entry(s.ID)
 		e.mu.Lock()
-		e.agent = s.Agent
+		e.agent, e.run = s.Agent, s.Run
 		if e.attached && piped != nil && !piped[s.ID] {
 			e.attached = false
 		}
@@ -78,6 +78,7 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 	type vanished struct {
 		id       string
 		attached bool
+		run      int
 	}
 	var gone []vanished
 	w.mu.Lock()
@@ -87,7 +88,7 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		}
 		delete(w.sessions, id)
 		e.mu.Lock()
-		gone = append(gone, vanished{id, e.attached})
+		gone = append(gone, vanished{id, e.attached, e.run})
 		e.mu.Unlock()
 	}
 	prune := w.pruneRecord != nil && (!w.pruned || len(gone) > 0)
@@ -99,12 +100,17 @@ func (w *Watcher) Reconcile(ctx context.Context) {
 		_ = w.pruneRecord(ctx)
 	}
 	for _, g := range gone {
+		if w.cfg.Later != nil && w.cfg.Later(g.id, g.run) {
+			// Listed before a restore started it again: the session that
+			// went is an earlier one, and the one known now stays.
+			continue
+		}
 		if w.cfg.Prompts != nil {
 			w.cfg.Prompts.SessionGone(ctx, g.id)
 		}
 		if g.attached && w.cfg.Pub != nil {
 			id := g.id
-			w.cfg.Pub.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{})
+			w.cfg.Pub.Publish(wire.EventSessionRemoved, &id, wire.SessionRemovedEvent{Run: g.run})
 		}
 	}
 }

@@ -151,7 +151,7 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	w, err := watch.New(watch.Config{
 		Tmux: svc.Tmux, Sessions: svc, TogoPath: o.TogoPath, Home: o.Home,
 		Status: c.Hub, Activity: c.Hub, Prompts: ownScreens{Store: c.Approvals, c: c}, Pub: pub,
-		Shell: deliverShell,
+		Later: c.Hub.Later, Shell: deliverShell,
 	})
 	if err != nil {
 		return nil, err
