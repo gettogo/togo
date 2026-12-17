@@ -206,13 +206,14 @@ impl Workspace {
         conversation: String,
         base: Option<String>,
         text: String,
+        aside: Option<String>,
     ) -> Value {
         let mut core = self.lock();
         if !core.stream(window, id).is_some_and(|s| s.active()) {
             return error(id, "stale");
         }
         let absent = !core.cache.drafts.contains_key(&conversation);
-        match core.cache.save(conversation, base, text) {
+        match core.cache.save(conversation, base, text, aside) {
             Ok(saved) => {
                 let result = reply(id, json!({"saved":saved}));
                 core.pending.save(saved);

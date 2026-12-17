@@ -158,6 +158,7 @@ struct Draft {
     conversation_id: String,
     base: Option<String>,
     text: String,
+    aside: Option<String>,
 }
 
 #[tauri::command]
@@ -224,7 +225,7 @@ async fn workspace_body<R: Runtime>(window: WebviewWindow<R>, ask: Body) -> Valu
 #[tauri::command]
 async fn workspace_draft<R: Runtime>(window: WebviewWindow<R>, ask: Draft) -> Value {
     blocking(window, ask.stream, move |work, name, id| {
-        work.draft(name, id, ask.conversation_id, ask.base, ask.text)
+        work.draft(name, id, ask.conversation_id, ask.base, ask.text, ask.aside)
     })
     .await
 }

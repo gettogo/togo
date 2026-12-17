@@ -286,7 +286,14 @@ fn scope_loss_clears_rows_and_drafts_and_retires_a_blocked_window() {
     snapshot(&mut peer, "p0", "1", START);
     let mut fast = Window::subscribe(&ws, "fast");
     assert_eq!(fast.until("copy")["cursor"], "p0");
-    let saved = ws.draft("fast", &fast.stream, "c".into(), None, "unshared".into());
+    let saved = ws.draft(
+        "fast",
+        &fast.stream,
+        "c".into(),
+        None,
+        "unshared".into(),
+        None,
+    );
     assert_eq!(saved["saved"]["text"], "unshared");
     assert_eq!(fast.until("batch")["drafts"][0], saved["saved"]);
     let mut blocked = Window::subscribe(&ws, "blocked");
@@ -298,7 +305,14 @@ fn scope_loss_clears_rows_and_drafts_and_retires_a_blocked_window() {
     assert_eq!(fast.until("reset")["reason"], "scope");
     blocked.expect_close();
     assert_eq!(
-        ws.draft("blocked", &blocked.stream, "c".into(), None, "x".into())["error"],
+        ws.draft(
+            "blocked",
+            &blocked.stream,
+            "c".into(),
+            None,
+            "x".into(),
+            None
+        )["error"],
         "stale"
     );
     let mut next = accept(&listener, "a", "e");

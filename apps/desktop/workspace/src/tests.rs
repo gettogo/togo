@@ -61,8 +61,8 @@ fn one_draft_wins_offline_and_a_clear_keeps_its_revision_after_reopen() {
     assert_eq!(take(&work, "one", &one)["drafts"], json!([]));
     take(&work, "two", &two);
     let mut results = thread::scope(|scope| {
-        let a = scope.spawn(|| work.draft("one", &one, "c2".into(), None, "👋".into()));
-        let b = scope.spawn(|| work.draft("two", &two, "c2".into(), None, "café".into()));
+        let a = scope.spawn(|| work.draft("one", &one, "c2".into(), None, "👋".into(), None));
+        let b = scope.spawn(|| work.draft("two", &two, "c2".into(), None, "café".into(), None));
         [a.join().unwrap(), b.join().unwrap()]
     });
     if results[0].get("saved").is_none() {
@@ -84,11 +84,19 @@ fn one_draft_wins_offline_and_a_clear_keeps_its_revision_after_reopen() {
             &one,
             "c2".into(),
             Some(rev.into()),
-            "é".repeat(32769)
+            "é".repeat(32769),
+            None
         )["error"],
         "limit"
     );
-    let cleared = work.draft("one", &one, "c2".into(), Some(rev.into()), String::new());
+    let cleared = work.draft(
+        "one",
+        &one,
+        "c2".into(),
+        Some(rev.into()),
+        String::new(),
+        None,
+    );
     assert_ne!(cleared["saved"]["rev"], rev);
     drop(work);
     let cache = Cache::open(&home.0, "installation").unwrap();
@@ -126,7 +134,7 @@ fn stream_identity_binds_all_reads_writes_and_acknowledgements() {
     work.disconnect("page", &id);
     assert_eq!(work.ack("page", &id, 1)["error"], "stale");
     assert_eq!(
-        work.draft("page", &id, "c2".into(), None, "bad".into())["error"],
+        work.draft("page", &id, "c2".into(), None, "bad".into(), None)["error"],
         "stale"
     );
     assert_eq!(work.read("page", &id, query())["error"], "stale");
@@ -149,7 +157,7 @@ fn a_slow_reader_resets_only_after_ack_and_gets_the_same_copy() {
     let held = work.next("slow", &slow).unwrap();
     let mut rev = None;
     for n in 0..34 {
-        let result = work.draft("fast", &fast, "c2".into(), rev, n.to_string());
+        let result = work.draft("fast", &fast, "c2".into(), rev, n.to_string(), None);
         rev = Some(result["saved"]["rev"].as_str().unwrap().to_owned());
         work.lock().flush();
         let batch = take(&work, "fast", &fast);
@@ -242,7 +250,7 @@ fn consecutive_suffixes_coalesce_but_a_replacement_breaks_the_chain() {
 fn damaged_rows_rebuild_without_releasing_the_pin_or_discarding_drafts() {
     let home = Home::new();
     let mut cache = seeded(&home.0);
-    cache.save("c2".into(), None, "keep".into()).unwrap();
+    cache.save("c2".into(), None, "keep".into(), None).unwrap();
     drop(cache);
     let path = home.0.join("preview-cache/copy.sqlite");
     Connection::open(&path)
@@ -280,7 +288,9 @@ fn a_substituted_cache_never_opens() {
 fn revocation_survives_a_purge_that_could_not_commit() {
     let home = Home::new();
     let mut cache = seeded(&home.0);
-    cache.save("c2".into(), None, "private".into()).unwrap();
+    cache
+        .save("c2".into(), None, "private".into(), None)
+        .unwrap();
     drop(cache);
     let dir = home.0.join("preview-cache");
     let path = dir.join("copy.sqlite");
@@ -327,6 +337,7 @@ fn a_stale_editor_without_a_stored_draft_can_retry_from_the_conflict() {
         "c2".into(),
         Some("old".into()),
         "edit".into(),
+        None,
     );
     assert_eq!(first["error"], "conflict");
     assert_eq!(first["current"]["text"], "");
@@ -334,7 +345,14 @@ fn a_stale_editor_without_a_stored_draft_can_retry_from_the_conflict() {
     assert!(!rev.is_empty());
     work.lock().flush();
     assert_eq!(take(&work, "editor", &id)["drafts"][0], first["current"]);
-    let second = work.draft("editor", &id, "c2".into(), Some(rev.into()), "edit".into());
+    let second = work.draft(
+        "editor",
+        &id,
+        "c2".into(),
+        Some(rev.into()),
+        "edit".into(),
+        None,
+    );
     assert_eq!(second["saved"]["text"], "edit");
 }
 
@@ -349,4 +367,84 @@ fn after_helper_change_only_a_reset_can_reach_that_stream() {
     assert!(stream.next().is_none());
     stream.connection(json!({"phase":"following"}));
     assert_eq!(stream.next().unwrap()["type"], "reset");
+}
+
+#[test]
+fn an_unresolved_conflict_returns_in_the_next_copy_until_one_revision_wins() {
+    for mine in ["other draft", ""] {
+        let home = Home::new();
+        let work = offline(seeded(&home.0));
+        let (id, _rx) = work.subscribe("one");
+        take(&work, "one", &id);
+        let save =
+            |base, text: &str, aside| work.draft("one", &id, "c2".into(), base, text.into(), aside);
+        let primary = save(None, "saved", None);
+        assert!(primary["saved"].get("aside").is_none());
+        let base = Some(primary["saved"]["rev"].as_str().unwrap().to_owned());
+        assert_eq!(
+            save(base.clone(), "saved", Some("é".repeat(32769)))["error"],
+            "limit"
+        );
+        assert_eq!(
+            save(base.clone(), "changed", Some(mine.into()))["current"],
+            primary["saved"]
+        );
+        let pair = save(base.clone(), "saved", Some(mine.into()))["saved"].clone();
+        assert_eq!(pair["aside"], mine);
+        assert_eq!(pair["text"], "saved");
+        assert_ne!(pair["rev"], primary["saved"]["rev"]);
+        assert_eq!(save(base, "late", None)["current"], pair);
+        let revision = Some(pair["rev"].as_str().unwrap().to_owned());
+        work.lock().flush();
+        assert_eq!(take(&work, "one", &id)["drafts"][0], pair);
+        drop(work);
+
+        let work = offline(Cache::open(&home.0, "installation").unwrap());
+        let (id, _rx) = work.subscribe("two");
+        assert_eq!(take(&work, "two", &id)["drafts"][0], pair);
+        let winner = work.draft("two", &id, "c2".into(), revision, mine.into(), None);
+        assert_eq!(winner["saved"]["text"], mine);
+        assert!(winner["saved"].get("aside").is_none());
+        drop(work);
+        let cache = Cache::open(&home.0, "installation").unwrap();
+        assert_eq!(json!(cache.drafts["c2"]), winner["saved"]);
+    }
+}
+
+#[test]
+fn two_windows_editing_the_aside_cannot_overwrite_an_unseen_revision() {
+    let home = Home::new();
+    let work = offline(seeded(&home.0));
+    let (one, _rx) = work.subscribe("one");
+    take(&work, "one", &one);
+    let primary = work.draft("one", &one, "c2".into(), None, "saved".into(), None);
+    let edit = |name, id: &str, pair: &Value, text: &str| {
+        let rev = pair["rev"].as_str().unwrap().to_owned();
+        work.draft(
+            name,
+            id,
+            "c2".into(),
+            Some(rev),
+            "saved".into(),
+            Some(text.to_owned()),
+        )
+    };
+    let first = edit("one", &one, &primary["saved"], "min");
+    work.lock().flush();
+    let (two, _ry) = work.subscribe("two");
+    let seen = take(&work, "two", &two)["drafts"][0].clone();
+    assert_eq!(seen, first["saved"]);
+    let last = edit("one", &one, &seen, "mine");
+    let saved = &last["saved"];
+    assert_eq!(saved["aside"], "mine");
+    assert_ne!(saved["rev"], seen["rev"]);
+    let late = edit("two", &two, &seen, "minor");
+    assert_eq!(late["error"], "conflict");
+    assert_eq!(late["current"], *saved);
+    drop(work);
+    let reopened = offline(Cache::open(&home.0, "installation").unwrap());
+    let (id, _rx) = reopened.subscribe("next");
+    let next = take(&reopened, "next", &id);
+    assert_eq!(next["drafts"][0]["text"], "saved");
+    assert_eq!(next["drafts"][0]["aside"], "mine");
 }

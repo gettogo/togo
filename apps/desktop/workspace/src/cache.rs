@@ -21,6 +21,9 @@ pub(crate) struct Local {
     pub conversation_id: String,
     pub rev: String,
     pub text: String,
+    // Some("") is a conflicting clear. None means there is no conflict.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aside: Option<String>,
 }
 
 #[derive(Debug)]
@@ -185,11 +188,24 @@ impl Cache {
         // The pin already binds this entire file to one installation, user
         // and host. Preserve the old local table on upgrade. Only that table
         // supplies drafts to windows, even if a conversation ID is reused.
-        db.execute_batch(
+        let upgrade = db.transaction()?;
+        upgrade.execute_batch(
             "CREATE TABLE IF NOT EXISTS archived_local (
                 epoch TEXT NOT NULL, id TEXT NOT NULL, rev TEXT NOT NULL, body TEXT NOT NULL,
                 PRIMARY KEY(epoch,id,rev));",
         )?;
+        // Both live and archived drafts predate conflict recovery.
+        for table in ["local", "archived_local"] {
+            let present: bool = upgrade.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name='aside')",
+                [table],
+                |row| row.get(0),
+            )?;
+            if !present {
+                upgrade.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN aside TEXT"))?;
+            }
+        }
+        upgrade.commit()?;
         // Unlike the revocable restoration permit, this marker survives
         // scope loss. Never rebuild an established but truncated pin.
         if !established {
@@ -204,17 +220,18 @@ impl Cache {
         }
         let mut drafts = BTreeMap::new();
         {
-            let mut query = db.prepare("SELECT id,rev,body FROM local")?;
+            let mut query = db.prepare("SELECT id,rev,body,aside FROM local")?;
             let mut rows = query.query([])?;
             while let Some(row) = rows.next()? {
                 let local = Local {
                     conversation_id: row.get(0)?,
                     rev: row.get(1)?,
                     text: row.get(2)?,
+                    aside: row.get(3)?,
                 };
                 if local.conversation_id.is_empty()
                     || local.rev.is_empty()
-                    || local.text.len() > 65536
+                    || too_long(&local.text, local.aside.as_deref())
                 {
                     return Err(Fault::Storage);
                 }
@@ -266,8 +283,8 @@ impl Cache {
             // Copy the acknowledged text with its original epoch. An error
             // writing even the new pin leaves the old live copy intact.
             tx.execute(
-                "INSERT INTO archived_local(epoch,id,rev,body)
-                 SELECT p.epoch,d.id,d.rev,d.body FROM local d CROSS JOIN pin p WHERE p.id=1",
+                "INSERT INTO archived_local(epoch,id,rev,body,aside)
+                 SELECT p.epoch,d.id,d.rev,d.body,d.aside FROM local d CROSS JOIN pin p WHERE p.id=1",
                 [],
             )?;
             clear_live(&tx)?;
@@ -338,8 +355,14 @@ impl Cache {
         Ok(())
     }
 
-    pub fn save(&mut self, id: String, base: Option<String>, text: String) -> Result<Local, Fault> {
-        if text.len() > 65536 {
+    pub fn save(
+        &mut self,
+        id: String,
+        base: Option<String>,
+        text: String,
+        aside: Option<String>,
+    ) -> Result<Local, Fault> {
+        if too_long(&text, aside.as_deref()) {
             return Err(Fault::Limit);
         }
         if !self.rows.contains_key(&Key {
@@ -349,12 +372,15 @@ impl Cache {
             return Err(Fault::Stale);
         }
         let prior = self.drafts.get(&id);
-        if prior.map(|d| &d.rev) != base.as_ref() {
+        // Editing the aside requires the current pair and preserves its
+        // primary text. Choosing a winner writes only the primary.
+        let conflict = aside.is_some() && prior.is_none_or(|d| d.text != text);
+        if prior.map(|d| &d.rev) != base.as_ref() || conflict {
             let current = match prior {
                 Some(current) => current.clone(),
                 // A stale editor needs a real revision against which it can
                 // retry. Materialize the empty value, never the stale edit.
-                None => self.save(id, None, String::new())?,
+                None => self.save(id, None, String::new(), None)?,
             };
             return Err(Fault::Conflict(current));
         }
@@ -362,14 +388,19 @@ impl Cache {
             conversation_id: id.clone(),
             rev: Uuid::new_v4().to_string(),
             text,
+            aside,
         };
         self.writer()?.execute(
-            "INSERT OR REPLACE INTO local VALUES (?1,?2,?3)",
-            params![id, local.rev, local.text],
+            "INSERT OR REPLACE INTO local(id,rev,body,aside) VALUES (?1,?2,?3,?4)",
+            params![id, local.rev, local.text, local.aside],
         )?;
         self.drafts.insert(id, local.clone());
         Ok(local)
     }
+}
+
+fn too_long(text: &str, aside: Option<&str>) -> bool {
+    text.len() > 65536 || aside.is_some_and(|value| value.len() > 65536)
 }
 
 fn restore(db: &Connection) -> Result<Option<Rows>, Fault> {

@@ -15,13 +15,13 @@ fn draft(cache: &mut Cache, text: &str) -> Local {
         }
     }
     cache.publish(rows, "s7".into(), true).unwrap();
-    cache.save("c2".into(), None, text.into()).unwrap()
+    cache.save("c2".into(), None, text.into(), None).unwrap()
 }
 
 fn archived(cache: &Cache) -> Vec<(String, Local)> {
     let db = cache.db.as_ref().unwrap();
     let mut stmt = db
-        .prepare("SELECT epoch,id,rev,body FROM archived_local ORDER BY epoch,id,rev")
+        .prepare("SELECT epoch,id,rev,body,aside FROM archived_local ORDER BY epoch,id,rev")
         .unwrap();
     let rows = stmt
         .query_map([], |r| {
@@ -31,6 +31,7 @@ fn archived(cache: &Cache) -> Vec<(String, Local)> {
                     conversation_id: r.get(1)?,
                     rev: r.get(2)?,
                     text: r.get(3)?,
+                    aside: r.get(4)?,
                 },
             ))
         })
@@ -53,7 +54,7 @@ fn upgrading_an_existing_copy_preserves_drafts_under_their_original_epochs() {
     cache
         .writer()
         .unwrap()
-        .execute_batch("DROP TABLE IF EXISTS archived_local")
+        .execute_batch("DROP TABLE IF EXISTS archived_local; ALTER TABLE local DROP COLUMN aside")
         .unwrap();
     drop(cache);
 
@@ -116,9 +117,22 @@ fn scope_loss_purges_every_epoch_even_if_the_first_delete_fails() {
         let home = Home::new();
         let mut cache = open(&home);
         cache.identify("host", "e1", "desk").unwrap();
-        draft(&mut cache, "old");
+        let first = draft(&mut cache, "old");
+        let pair = cache
+            .save(
+                "c2".into(),
+                Some(first.rev),
+                first.text,
+                Some("unsaved".into()),
+            )
+            .unwrap();
         cache.identify("host", "e2", "desk").unwrap();
-        draft(&mut cache, "recent");
+        assert_empty(&cache);
+        assert_eq!(archived(&cache), vec![("e1".to_owned(), pair)]);
+        let next = draft(&mut cache, "recent");
+        cache
+            .save("c2".into(), Some(next.rev), next.text, Some("new".into()))
+            .unwrap();
         assert_eq!(archived(&cache).len(), 1);
         if fail {
             cache
