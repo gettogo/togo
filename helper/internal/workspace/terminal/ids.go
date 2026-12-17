@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -371,6 +372,7 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 		if c == nil {
 			c = newConv(o.ID, s.id, "", t.feed)
 			c.created = true
+			c.stored = o.Generation
 			t.convs[o.ID] = c
 		}
 		if c.native == "" && c.agent == "" {
@@ -442,6 +444,9 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	c.agent = t.agentOf(s)
 	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
 	c.gen = generation(s.id, s.inc)
+	if !c.inc.Known() && c.shownAt.IsZero() {
+		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
+	}
 	c.availability = "online"
 	if s.ended {
 		c.availability = "ended"

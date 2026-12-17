@@ -198,6 +198,9 @@ func (t *Terminal) knowRecorded(ctx context.Context, s *sessionState) bool {
 			c.created, c.readBack = true, true
 			t.convs[o.ID] = c
 		}
+		if c.stored == "" && c.session == s.id {
+			c.stored = o.Generation
+		}
 		if !c.readBack || c.session != s.id || o.History == "" {
 			// A record that never said how far it was read says nothing now.
 			continue

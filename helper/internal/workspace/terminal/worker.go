@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -16,11 +17,21 @@ import (
 
 // sessionState is what the worker knows of one Togo session.
 type sessionState struct {
-	id      string
-	info    session.Session
-	known   bool
-	inc     Incarnation
-	incErr  string
+	id     string
+	info   session.Session
+	known  bool
+	inc    Incarnation
+	incErr string
+	// pid is the pane's pid the last failed look saw; looking, that a
+	// look runs off the worker (lookAgain); backedOff, that its retries
+	// ran out and the tick looks next; relaunches counts the agent's starts
+	// in the pane, so a look begun before one answers for nothing.
+	pid                int
+	looking, backedOff bool
+	relaunches         int
+	// lookMu lets one look for the process run at a time, on the worker or
+	// off it.
+	lookMu  sync.Mutex
 	agent   string
 	current string // the conversation the terminal shows
 	gen     uint64 // the engine's count of start-overs for it
@@ -229,7 +240,7 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 		t.sessionChanged(ctx, *ev.session)
 	case ev.relaunched != "":
 		if s := t.sessions[ev.relaunched]; s != nil && !s.removed {
-			t.reidentify(ctx, s)
+			t.relaunched(ctx, s)
 		}
 	case ev.removed != "":
 		s := t.sessionFor(ev.removed)
@@ -398,8 +409,8 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		commit()
 		if r.Conversation != nil {
 			c.offered = u.Actions
-			if u.Adopts != "" && u.Generation != "" {
-				c.adopts = "" // the store holds it under its own generation now
+			if u.Generation != "" {
+				c.stored, c.adopts = u.Generation, "" // adopted, when asked
 			}
 		}
 		if r.Conversation != nil && u.Native != "" {

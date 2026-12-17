@@ -60,14 +60,15 @@ func (s *Store) NativeOf(ctx context.Context, id string) (string, error) {
 }
 
 // Online is a conversation recorded as online: its id, its agent, the
-// agent's own name for it, and how far its history was recorded as read.
-type Online struct{ ID, Agent, Native, History, HistoryReason string }
+// agent's own name for it, how far its history was recorded as read,
+// and the generation it is recorded under.
+type Online struct{ ID, Agent, Native, History, HistoryReason, Generation string }
 
 // OnlineOf lists the conversations recorded as online in a session, so a
 // helper that started again can tell the one its terminal shows from one
 // it has left meanwhile. It only reads.
 func (s *Store) OnlineOf(ctx context.Context, session string) ([]Online, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT id, agent, native, history, history_reason FROM conversation WHERE session = ? AND superseded_by = ''
+	rows, err := s.read.QueryContext(ctx, `SELECT id, agent, native, history, history_reason, generation FROM conversation WHERE session = ? AND superseded_by = ''
 		AND availability = 'online' ORDER BY rowid`, session)
 	if err != nil {
 		return nil, unavailable("online conversations", err)
@@ -76,7 +77,7 @@ func (s *Store) OnlineOf(ctx context.Context, session string) ([]Online, error) 
 	var out []Online
 	for rows.Next() {
 		var o Online
-		if err := rows.Scan(&o.ID, &o.Agent, &o.Native, &o.History, &o.HistoryReason); err != nil {
+		if err := rows.Scan(&o.ID, &o.Agent, &o.Native, &o.History, &o.HistoryReason, &o.Generation); err != nil {
 			return nil, unavailable("online conversations", err)
 		}
 		out = append(out, o)

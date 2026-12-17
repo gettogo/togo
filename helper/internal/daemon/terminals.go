@@ -55,7 +55,9 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 			// clock is set, so the one kept for the birth is given.
 			birth, err := procs.Birth(p.PID)
 			if err != nil {
-				return terminal.Incarnation{}, err
+				// The pane's pid alone, seen: another one later is another
+				// process.
+				return terminal.Incarnation{PID: p.PID}, err
 			}
 			started, err := procs.Started(p.PID)
 			return starts.Of(terminal.Incarnation{PID: p.PID, Started: started, Birth: birth}), err

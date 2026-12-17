@@ -32,6 +32,14 @@ type conv struct {
 	// adopts is that unidentified generation once the process was found:
 	// the store moves what it holds under it to gen (store.Adopts).
 	adopts string
+	// stored is the generation the store holds the conversation under, as
+	// far as this process knows. shownAt is when this process first
+	// showed it without a known process, pid the pane's pid a failed look
+	// saw then, and pidMoved that a later failed look saw another one.
+	stored   string
+	shownAt  time.Time
+	pid      int
+	pidMoved bool
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
 

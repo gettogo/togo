@@ -1,7 +1,6 @@
 package terminal
 
 import (
-	"context"
 	"strconv"
 	"time"
 )
@@ -33,8 +32,9 @@ func (i Incarnation) Same(o Incarnation) bool {
 
 // generation names the agent process a conversation is served by. A new
 // process is a new generation, so nothing meant for the old one reaches
-// it. An unidentified process is named after the session, and becomes a
-// new generation once it is identified.
+// it. An unidentified process is named after the session; once it is
+// identified, what was recorded under that name is taken on or ended
+// (settle).
 func generation(session string, inc Incarnation) string {
 	if !inc.Known() {
 		return derive("tg-", session, "unidentified")
@@ -42,35 +42,28 @@ func generation(session string, inc Incarnation) string {
 	return derive("tg-", session, strconv.Itoa(inc.PID), inc.Started.UTC().Format(time.RFC3339Nano))
 }
 
-// identify looks the session's agent process up. A look that fails says
-// nothing of the process: one known before stays known, and nothing is
-// ended or renamed for it.
-func (t *Terminal) identify(ctx context.Context, s *sessionState) {
-	if t.opt.Incarnation == nil {
-		s.incErr = "the agent's process is not looked up here"
-		return
-	}
-	inc, err := t.opt.Incarnation(ctx, s.id)
-	switch {
-	case err != nil:
-		s.incErr = "the agent's process could not be found"
-	case !inc.Known():
-		s.incErr = "the agent's process could not be identified"
-	default:
-		s.inc, s.incErr = inc, ""
-	}
-}
-
-// reidentify looks the pane's process up again. Another process is a new
+// settle follows the session's process, as the last look found it, in
+// the conversation its terminal shows. Another process is a new
 // generation: the store ends the old one's runs and requests, and what
 // this one does comes from its own records. The same process whose wall
 // start reads otherwise, as after the clock was set, is not another one.
-// A process found only now is the one the conversation was shown with:
-// what it runs and asks goes on under its own generation.
-func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
-	t.identify(ctx, s)
+// A conversation shown while no look succeeded goes on with the process
+// found later when that is the one the store names (a helper restart),
+// or when it can only be the one it was shown with (adoptable): its runs
+// and requests go on under its generation. Worker only.
+func (t *Terminal) settle(s *sessionState) {
 	c := t.convs[s.current]
-	if c == nil || !s.inc.Known() {
+	if c == nil {
+		return
+	}
+	if !c.inc.Known() && s.pid > 0 {
+		if c.pid == 0 {
+			c.pid = s.pid
+		} else if c.pid != s.pid {
+			c.pidMoved = true
+		}
+	}
+	if !s.inc.Known() {
 		return
 	}
 	g := generation(s.id, s.inc)
@@ -81,24 +74,46 @@ func (t *Terminal) reidentify(ctx context.Context, s *sessionState) {
 		}
 		return
 	}
-	if !c.inc.Known() && g == c.gen {
-		c.inc = s.inc
-		return
-	}
-	if !c.inc.Known() && (c.unidentified || !c.created) {
-		// Written under the unidentified generation, or not at all: the
-		// store moves it to the process's own, and nothing ends. Nothing
-		// was sent to it meanwhile: a binding without a known process is
-		// never complete.
-		if c.unidentified {
-			c.adopts = c.gen
+	if !c.inc.Known() {
+		unidentified := generation(s.id, Incarnation{})
+		switch {
+		case g == c.gen || g == c.stored:
+			// The process the store names: nothing changed.
+			if c.gen != g {
+				c.gen, c.dirty, s.dirty = g, true, true
+			}
+			c.inc, c.unidentified = s.inc, false
+			return
+		case (c.stored == "" || c.stored == unidentified) && c.adoptable(s.inc, time.Now()):
+			// Nothing written under another process: what was written
+			// under the unidentified generation moves to this one. Nothing
+			// was sent to it meanwhile: a binding without a known process
+			// is never complete.
+			c.adopts = c.stored
+			c.gen, c.inc, c.unidentified, c.dirty = g, s.inc, false, true
+			s.dirty = true
+			return
 		}
-		c.gen, c.inc, c.unidentified, c.dirty = g, s.inc, false, true
-		s.dirty = true
-		return
 	}
 	// Another birth is another process, whatever its start reads.
-	c.gen, c.inc, c.dirty = g, s.inc, true
+	c.gen, c.inc, c.unidentified, c.dirty = g, s.inc, false, true
 	c.newGeneration(time.Now())
 	s.dirty = true
+}
+
+// adoptable says whether process inc, found only now, can be the one the
+// conversation was shown with while no look succeeded: it began before
+// this process first showed it, rounded to the whole second a start may
+// be read to, no other pane pid was seen meanwhile, and the clock was not
+// set in between. When in doubt it is another process, which ends what
+// the conversation ran.
+func (c *conv) adoptable(inc Incarnation, now time.Time) bool {
+	if c.shownAt.IsZero() || !inc.Known() || c.pidMoved || c.pid > 0 && c.pid != inc.PID {
+		return false
+	}
+	// The wall clock against the monotonic one since it was shown.
+	if d := now.Round(0).Sub(c.shownAt.Round(0)) - now.Sub(c.shownAt); d > time.Second || d < -time.Second {
+		return false
+	}
+	return inc.Started.Before(c.shownAt.Truncate(time.Second))
 }
