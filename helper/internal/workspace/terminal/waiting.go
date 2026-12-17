@@ -108,6 +108,11 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 			t.release(s, c)
 		} else if id := t.holding(s, w, own); id != "" {
 			t.release(s, t.show(ctx, s, id, "", false, w.Generation))
+		} else if o, ok := t.recordedOne(s); ok && (len(w.Requests) > 0 || len(own) > 0) {
+			// After a restart, before the records name the chat: the one
+			// conversation the session showed when the last helper stopped
+			// goes on, under its own name, until they say otherwise.
+			t.release(s, t.show(ctx, s, o.ID, o.Native, false, w.Generation))
 		} else if len(w.Requests) > 0 || len(own) > 0 {
 			t.place(ctx, host, s, w.Generation)
 		}

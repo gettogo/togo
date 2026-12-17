@@ -462,3 +462,14 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	}
 	return c
 }
+
+// recordedOne is the one conversation of the session's agent the store
+// had online when this process started, as knowRecorded took it in. With
+// none, or more than one, the chat cannot be told and false is returned.
+func (t *Terminal) recordedOne(s *sessionState) (store.Online, bool) {
+	on := t.stillOnline(s)
+	if !s.recordKnown || len(on) != 1 || on[0].Agent != t.agentOf(s) {
+		return store.Online{}, false
+	}
+	return on[0], true
+}

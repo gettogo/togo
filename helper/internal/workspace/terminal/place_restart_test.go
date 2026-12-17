@@ -8,6 +8,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -128,7 +129,8 @@ func TestARestartAskedByApprovalIsOneConversation(t *testing.T) {
 	spy := &oneOnline{Store: r.st}
 	r.term.Attach(spy)
 	r.session("s1", "claude", "/w", 4)
-	ahead(r)
+	r.term.SessionChanged(session.Session{ID: "s1", Name: "s1", Agent: "claude", Cwd: "/w", Status: "running", Managed: true})
+	r.flush()
 	before := conversationsOf(t, r)
 	pub(r, false)
 	pub(r, true, user)
