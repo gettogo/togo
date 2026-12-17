@@ -198,6 +198,9 @@ type ApprovalBody struct {
 // QuestionBody is one or more questions the agent asked, each with
 // labelled options. It is answered with the "answer" action.
 type QuestionBody struct {
+	// Occurrence distinguishes live requests whose transport reuses IDs.
+	// It stays inside the helper and survives updates of this item.
+	Occurrence string `json:"-"`
 	// UnrecordedTime means the mapper supplied a display time that
 	// changes on replay. Only the item id identifies this ask then.
 	UnrecordedTime bool       `json:"-"`

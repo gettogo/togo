@@ -77,6 +77,7 @@ func (e *Engine) AnswerRoute(ctx context.Context, session string) (way string, a
 
 // Question is an open question item as an answer sees it.
 type Question struct {
+	Occurrence string
 	// First is the id of its first question, the one a single answer
 	// answers.
 	First string
@@ -132,7 +133,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	}
 	print := printOf(it)
 	first := it.Question.Questions[0]
-	q := Question{First: first.ID, Open: len(it.Question.Answered) == 0, Print: print,
+	q := Question{First: first.ID, Occurrence: it.Question.Occurrence, Open: len(it.Question.Answered) == 0, Print: print,
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
 		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
 		At: it.At}

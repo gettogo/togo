@@ -52,3 +52,67 @@ func TestAnAnswerSentBeforeTheSameAskAgainIsStale(t *testing.T) {
 	f.read(t, 10, ack(f, "once"))
 	wantReceipt(t, s, "k3", "uncertain", "delivery_unknown")
 }
+
+// A request open before the helper knew about occurrence markers remains
+// open and answerable on upgrade. Only reusing a closed number requires
+// positive evidence of a new call, never the time a reader puts on it.
+func TestOpenRequestWithoutOccurrenceSurvivesUpgradeButClockCannotReopenIt(t *testing.T) {
+	f, ask, in := newForm(t)
+	f.read(t, 1, askedItem(time1))
+	f.s = reopen(t, f.s)
+	recovered(t, f.s)
+	f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
+	row := requestRecord(t, f.s, in.RequestID)
+	if row.State != "open" {
+		t.Fatal("unmarked request lost")
+	}
+	in.RequestRev = row.Rev
+	submitForm(t, f, in, true)
+	f.read(t, 1, closure("answered", "answered", ""))
+	for _, at := range []time.Time{time1.Add(-time.Second), time1, time1.Add(time.Second), time1} {
+		r := askedItem(at)
+		r.Requests = []RequestUpdate{ask}
+		f.read(t, 1, r)
+		if requestRecord(t, f.s, in.RequestID).State != "answered" {
+			t.Fatal("clock change reopened a closed request")
+		}
+	}
+}
+
+func TestNewLiveCallUnderOneIDReplacesOnlyThePriorOccurrence(t *testing.T) {
+	f, ask, in := newForm(t)
+	read := func(token, state string) {
+		u := ask
+		u.Occurrence, u.State = token, state
+		r := askedItem(time1)
+		r.Messages[0].Item.Question.Occurrence = token
+		r.Requests = []RequestUpdate{u}
+		f.read(t, 1, r)
+	}
+	read("a", "open")
+	in.RequestRev = requestRecord(t, f.s, in.RequestID).Rev
+	submitForm(t, f, in, true)
+	read("b", "open")
+	wantReceipt(t, f.s, "submit", "uncertain", "delivery_unknown")
+	b := requestRecord(t, f.s, in.RequestID)
+	if b.State != "open" || b.Rev == in.RequestRev {
+		t.Fatal("reused number stayed claimed")
+	}
+	f.s = reopen(t, f.s)
+	recovered(t, f.s)
+	read("a", "open")
+	read("a", "answered")
+	open := must[[]OpenRequest](t)(f.s.OpenRequests(ctx, "session"))
+	if len(open) != 1 || open[0].Occurrence != "b" {
+		t.Fatal("retired call displaced its successor")
+	}
+	read("b", "answered")
+	read("b", "open")
+	if requestRecord(t, f.s, in.RequestID).State != "answered" {
+		t.Fatal("same call reopened")
+	}
+	read("c", "open")
+	if requestRecord(t, f.s, in.RequestID).State != "open" {
+		t.Fatal("fresh call lost")
+	}
+}

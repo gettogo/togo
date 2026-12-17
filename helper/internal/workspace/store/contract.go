@@ -54,6 +54,9 @@ type SourceMessage struct {
 // RequestUpdate opens or closes a question or approval. Native IDs are
 // only unique within a run, so a request is always named with its run.
 type RequestUpdate struct {
+	// Only a live source can distinguish separate asks with an identical
+	// native ID. A transcript's display timestamp cannot reopen one.
+	Occurrence                                           string
 	RunNative, Native, Question, ResponseMode, ExpiresAt string
 	Action                                               workspace.Action
 	Choices                                              []workspace.Choice

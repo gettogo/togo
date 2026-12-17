@@ -209,6 +209,9 @@ CREATE INDEX last_ended ON run(conversation, ended_at DESC, started_at DESC, id 
 // answer is never dispatched from disk, even after recovery.
 const schemaV7 = `
 ALTER TABLE request ADD COLUMN form TEXT NOT NULL DEFAULT '';
+ALTER TABLE request ADD COLUMN occurrence TEXT NOT NULL DEFAULT '';
+CREATE TABLE past_ask(request TEXT NOT NULL REFERENCES request(id) ON DELETE CASCADE,
+    occurrence TEXT NOT NULL, PRIMARY KEY(request, occurrence)) STRICT;
 UPDATE effect SET payload = json_set(json_remove(payload, '$.text'), '$.typed', json('true'))
  WHERE kind = 'answer' AND json_type(payload, '$.text') IS NOT NULL;
 `

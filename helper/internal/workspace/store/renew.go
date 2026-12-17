@@ -2,7 +2,7 @@ package store
 
 import (
 	"database/sql"
-	"slices"
+
 	"time"
 )
 
@@ -14,12 +14,12 @@ func (tx *wtx) askedAgain(r Reading, generation string, m SourceMessage) error {
 		m.Item.Question != nil && m.Item.Question.UnrecordedTime {
 		return nil
 	}
-	var request, at, state string
-	var ended int64
-	err := tx.row(`SELECT q.id, COALESCE(json_extract(m.item, '$.at'), ''), q.state, u.ended_at
+	var request, at string
+	err := tx.row(`SELECT q.id, COALESCE(json_extract(m.item, '$.at'), '')
 		FROM message m JOIN request q ON q.id=m.request JOIN run u ON u.id=q.run
-		WHERE m.conversation=? AND m.source_key=? AND m.item<>'' AND q.generation=? AND q.native=? AND u.native=?`,
-		r.ConversationID, m.Key, generation, m.RequestNative, m.RunNative).Scan(&request, &at, &state, &ended)
+		WHERE m.conversation=? AND m.source_key=? AND m.item<>'' AND q.generation=? AND q.native=? AND u.native=?
+			AND q.occurrence='' AND q.state IN `+pendingRequest,
+		r.ConversationID, m.Key, generation, m.RequestNative, m.RunNative).Scan(&request, &at)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -30,22 +30,31 @@ func (tx *wtx) askedAgain(r Reading, generation string, m SourceMessage) error {
 	if err != nil || !m.Item.At.After(was) {
 		return nil
 	}
-	if state != "open" && state != "claimed" && state != stateUncertain {
-		// A later transcript item alone cannot reopen a closed request.
-		if ended != 0 || !slices.ContainsFunc(r.Requests, func(u RequestUpdate) bool {
-			return u.RunNative == m.RunNative && u.Native == m.RequestNative && u.State == "open"
-		}) {
-			return nil
-		}
-		if _, err := tx.exec(`UPDATE effect SET stale=1 WHERE kind='answer' AND request=? AND state='settled'`, request); err != nil {
-			return err
-		}
-		if _, err := tx.exec(`UPDATE request SET state='open', command='', decision='', choice='' WHERE id=?`, request); err != nil {
-			return err
-		}
-	}
 	if _, err := tx.exec(`UPDATE request SET rev=rev+1 WHERE id=?`, request); err != nil {
 		return err
 	}
 	return tx.requestRenewed(request)
+}
+
+// Only a distinct live call can reuse a closed request number. Retire the
+// prior occurrence so a delayed open or closure cannot displace this one.
+func (tx *wtx) newOccurrence(id, prior string, u RequestUpdate, action, choices, form string) error {
+	var past bool
+	if err := tx.row(`SELECT EXISTS(SELECT 1 FROM past_ask WHERE request=? AND occurrence=?)`, id, u.Occurrence).Scan(&past); err != nil || past {
+		return err
+	}
+	if prior != "" {
+		if _, err := tx.exec(`INSERT INTO past_ask VALUES(?,?)`, id, prior); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.exec(`UPDATE effect SET stale=1 WHERE kind='answer' AND request=? AND state='settled'`, id); err != nil {
+		return err
+	}
+	if _, err := tx.exec(`UPDATE request SET occurrence=?,decision='',choice='',
+		state=CASE WHEN state IN `+pendingRequest+` THEN state ELSE 'open' END,
+		command=CASE WHEN state IN `+pendingRequest+` THEN command ELSE '' END WHERE id=?`, u.Occurrence, id); err != nil {
+		return err
+	}
+	return tx.changeRequest(id, u, action, choices, form)
 }

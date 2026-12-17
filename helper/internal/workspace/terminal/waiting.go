@@ -330,7 +330,7 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 // sameRequest reports whether a live request asks what the record holds:
 // a renewal may keep the number of choices and change what they are.
 func sameRequest(a, b store.RequestUpdate, run string) bool {
-	return a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
+	return a.Occurrence == b.Occurrence && a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
 		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices) && reflect.DeepEqual(a.Form, b.Form)
 }
 

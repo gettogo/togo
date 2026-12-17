@@ -58,9 +58,9 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 			return err
 		}
 	}
-	var id, state, question, oldAction, oldChoices, oldForm, mode, expires string
-	err = tx.row(`SELECT id, state, question, action, choices, form, mode, expires FROM request WHERE run = ? AND native = ?`, run, u.Native).
-		Scan(&id, &state, &question, &oldAction, &oldChoices, &oldForm, &mode, &expires)
+	var id, state, question, oldAction, oldChoices, oldForm, mode, expires, occurrence string
+	err = tx.row(`SELECT id, state, question, action, choices, form, mode, expires, occurrence FROM request WHERE run = ? AND native = ?`, run, u.Native).
+		Scan(&id, &state, &question, &oldAction, &oldChoices, &oldForm, &mode, &expires, &occurrence)
 	if err == sql.ErrNoRows {
 		if u.State != "open" {
 			return nil
@@ -74,8 +74,8 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 		}
 		id = tx.s.opts.NewID()
 		if _, err := tx.exec(`INSERT INTO request(id, conversation, generation, run, native, question, action, choices,
-			form, state, mode, expires, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID, generation, run,
-			u.Native, u.Question, action, choices, form, state, u.ResponseMode, u.ExpiresAt); err != nil {
+			form, state, mode, expires, occurrence, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID, generation, run,
+			u.Native, u.Question, action, choices, form, state, u.ResponseMode, u.ExpiresAt, u.Occurrence); err != nil {
 			return err
 		}
 		tx.touch(kindRequest, id)
@@ -83,6 +83,12 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	}
 	if err != nil {
 		return err
+	}
+	if u.Occurrence != occurrence {
+		if u.State != "open" || u.Occurrence == "" || runEnded != 0 && !slices.Contains(tx.ending, run) {
+			return nil
+		}
+		return tx.newOccurrence(id, occurrence, u, action, choices, form)
 	}
 	if u.State != "open" {
 		return tx.closeRequest(r, generation, id, u)
@@ -280,8 +286,13 @@ func (tx *wtx) upsertMessage(conversation, generation string, m SourceMessage) e
 			return err
 		}
 		if m.RequestNative != "" && run != "" {
-			if err := tx.row(`SELECT id FROM request WHERE run = ? AND native = ?`, run, m.RequestNative).Scan(&request); err != nil && err != sql.ErrNoRows {
+			var occurrence string
+			if err := tx.row(`SELECT id,occurrence FROM request WHERE run = ? AND native = ?`, run, m.RequestNative).Scan(&request, &occurrence); err != nil && err != sql.ErrNoRows {
 				return err
+			}
+			if occurrence != "" && m.Item != nil && m.Item.Question != nil && occurrence != m.Item.Question.Occurrence {
+				// A late copy must not change the newer ask's timestamp.
+				return nil
 			}
 		}
 	}
@@ -403,6 +414,6 @@ func (tx *wtx) moveRequest(r Reading, generation, run string, u RequestUpdate) (
 		return false, err
 	}
 	// The question itself may have changed in the same update.
-	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Question: u.Question,
+	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Occurrence: u.Occurrence, Question: u.Question,
 		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, Form: u.Form, State: "open"})
 }

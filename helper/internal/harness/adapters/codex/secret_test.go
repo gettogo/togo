@@ -92,3 +92,18 @@ func TestAnswerUserInputRefusesEvenWhenSecretIsSkipped(t *testing.T) {
 		}
 	}
 }
+
+func TestOccurrenceIsPrivateAndChangesOnRequestNumberReuse(t *testing.T) {
+	app := NewAppServer(harness.Env{SessionID: "s_occurrence"})
+	first, _ := mapJSON(t, app, mixedSecretRequest)
+	id := first[0].Question.Occurrence
+	closed, _ := mapJSON(t, app, `{"method":"serverRequest/resolved","params":{"requestId":7}}`)
+	second, _ := mapJSON(t, app, mixedSecretRequest)
+	if id == "" || closed[0].Question.Occurrence != id || second[0].Question.Occurrence == id {
+		t.Fatal("number reuse must get a new private marker")
+	}
+	data, err := json.Marshal(first)
+	if err != nil || bytes.Contains(data, []byte(id)) {
+		t.Fatal("marker escaped the helper")
+	}
+}

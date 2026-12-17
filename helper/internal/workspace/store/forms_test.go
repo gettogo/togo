@@ -190,6 +190,8 @@ func TestFormSettlementNeedsTheCompleteObservedAnswer(t *testing.T) {
 			wantReceipt(t, f.s, "submit", "settled", tc.want)
 			if tc.name == "same" {
 				next := askedItem(time2)
+				ask.Occurrence = "second"
+				next.Messages[0].Item.Question.Occurrence = ask.Occurrence
 				next.Requests = []RequestUpdate{ask}
 				f.read(t, 1, next)
 				record := requestRecord(t, f.s, in.RequestID)

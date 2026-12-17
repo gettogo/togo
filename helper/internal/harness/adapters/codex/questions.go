@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -129,6 +130,7 @@ func (a *AppServer) question(key string, params json.RawMessage, at time.Time) (
 	} else {
 		row.Actions = []harness.ActionRef{{ID: harness.ActionAnswer, Label: "Answer", Role: harness.RolePrimary}}
 	}
+	x.Question.Occurrence = rand.Text()
 	a.tools[key] = x // kept until resolved
 	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}}
 }
@@ -182,6 +184,7 @@ func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool
 		}
 	}
 	x := harness.Item{ID: key, TurnID: turnID, Parent: a.parentOf(threadID), Kind: harness.KindQuestion, At: at, Question: body}
+	x.Question.Occurrence = rand.Text()
 	a.tools[key] = x // kept until resolved
 	return x, true
 }
@@ -243,6 +246,7 @@ func (a *AppServer) permissions(key string, params json.RawMessage, at time.Time
 	}
 	body := &harness.QuestionBody{Questions: []harness.Question{q}, Approve: "accept", Deny: "decline"}
 	x := harness.Item{ID: key, TurnID: p.TurnID, Parent: a.parentOf(p.ThreadID), Kind: harness.KindQuestion, At: at, Question: body}
+	x.Question.Occurrence = rand.Text()
 	a.tools[key] = x // kept until resolved
 	return x, true
 }

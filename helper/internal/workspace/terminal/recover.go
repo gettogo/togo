@@ -53,7 +53,7 @@ func (t *Terminal) recoverOpen(ctx context.Context, rd openReader, s *sessionSta
 		if e := c.reqs[q.Native]; e != nil && !e.closed {
 			continue
 		}
-		c.reqs[q.Native] = &reqEntry{open: store.RequestUpdate{RunNative: q.RunNative, Native: q.Native, Question: q.Question,
+		c.reqs[q.Native] = &reqEntry{open: store.RequestUpdate{RunNative: q.RunNative, Native: q.Native, Occurrence: q.Occurrence, Question: q.Question,
 			Action: q.Action, Choices: q.Choices, Form: q.Form, ResponseMode: q.ResponseMode, ExpiresAt: q.ExpiresAt, State: "open"}}
 		if store.IsMadeUpRun(q.RunNative) && c.runs[q.RunNative] == nil {
 			// The run made up for it ends with it, whoever closes it: the

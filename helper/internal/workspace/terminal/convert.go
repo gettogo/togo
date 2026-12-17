@@ -190,7 +190,7 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 		return request{}, false
 	}
 	first := q.Questions[0]
-	open := store.RequestUpdate{RunNative: it.TurnID, Native: it.ID, ResponseMode: "live", State: "open",
+	open := store.RequestUpdate{RunNative: it.TurnID, Native: it.ID, Occurrence: q.Occurrence, ResponseMode: "live", State: "open",
 		Question: first.Prompt, Action: workspace.Action{Kind: "question", Target: folder(cwd)}}
 	if strings.TrimSpace(open.Question) == "" {
 		open.Question = first.Header

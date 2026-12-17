@@ -361,7 +361,7 @@ func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 // it cannot be told, and nothing is sent.
 func askedThen(q engine.Question, asked store.OpenRequest) bool {
 	at, err := time.Parse(time.RFC3339Nano, asked.AskedAt)
-	return err == nil && !q.At.IsZero() && q.At.Equal(at)
+	return (asked.Occurrence == "" || q.Occurrence == asked.Occurrence) && err == nil && !q.At.IsZero() && q.At.Equal(at)
 }
 
 // shownApproval is shownQuestion for an approval the approval store holds.
@@ -436,7 +436,7 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 // sameRequest compares what a person sees of a request: its question,
 // target, choices and their labels, deadline and how it is answered.
 func sameRequest(a, b store.OpenRequest) bool {
-	return a.Native == b.Native && a.RunNative == b.RunNative && a.Generation == b.Generation && a.Question == b.Question &&
+	return a.Occurrence == b.Occurrence && a.Native == b.Native && a.RunNative == b.RunNative && a.Generation == b.Generation && a.Question == b.Question &&
 		a.ResponseMode == b.ResponseMode && a.ExpiresAt == b.ExpiresAt && a.Linked == b.Linked &&
 		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
 }
