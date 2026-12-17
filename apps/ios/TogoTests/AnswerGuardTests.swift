@@ -28,6 +28,18 @@ import UIKit
         #expect(AnswerGuard.editing)
     }
 
+    @Test func theComposerCanCheckWhichCardIsActuallyOnScreen() throws {
+        let gate = AnswerGuard()
+        let card = Samples.request(id: "r1", bib: "04", title: "Run?")
+        let approval = HarnessItem.Approval(requestId: card.id)
+        let item = HarnessItem(id: "i1", seq: 1, at: HarnessSamples.at, body: .approval(approval))
+        let row = ApprovalRow(item: item, approval: approval, card: card, shortcutGuard: gate) { _ in }
+        let host = try LayoutTestHost(row, width: 390, height: 700)
+        defer { host.close() }
+        #expect(gate.surface?.displayedCard == card)
+        #expect(gate.requestID == card.id)
+    }
+
     @Test func theWholeCardCatchesAnEarlyPressAndAReplacementStartsOver() throws {
         let host = try LayoutTestHost(Color.clear, width: 390, height: 700)
         defer { host.close() }

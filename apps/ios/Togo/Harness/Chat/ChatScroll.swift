@@ -105,6 +105,8 @@ enum ChatScroll {
 /// anchor; and bound to an observed property it froze the app (the write invalidated the
 /// modifier that bound it, which re-applied it, forever). Scrolls here are one-shot asks.
 @MainActor @Observable final class ChatScrollModel {
+    // The native composer and the chat share the visible card's press lifetime.
+    @ObservationIgnored let shortcutGuard = AnswerGuard()
     /// A scroll asked of the chat. `seed` tells two asks for the same place apart.
     struct Request: Equatable {
         var target: ChatScroll.Target

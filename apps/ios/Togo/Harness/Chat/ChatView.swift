@@ -11,7 +11,7 @@ struct ChatView: View {
     /// The chat is on screen, so ⌘↩ and ⌘. answer from it; kept alive under the terminal it
     /// answers nothing the person cannot see.
     var answersKeys = true
-    @State private var shortcutGuard = AnswerGuard()
+    private var shortcutGuard: AnswerGuard { scroll.shortcutGuard }
     @State private var expanded: [String: Disclosure] = [:]
     @State private var detail: HarnessItem?
     @State private var selecting: SelectedText?

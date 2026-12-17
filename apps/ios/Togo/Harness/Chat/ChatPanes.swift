@@ -119,7 +119,7 @@ extension AppStore {
                 guard let model = store.harnessTabs.composer(for: id) else { return }
                 model.draft = model.draft.isEmpty ? text : model.draft + "\n" + text
             },
-            hasDraft: { store.harnessTabs.composer(for: id)?.draft.isEmpty == false },
+            hasDraft: { store.harnessTabs.composer(for: id)?.ownsAnswerKeys == true },
             failure: { requestID in store.answerFailures[requestID] },
             open: { url in store.openChatLink(url, from: id) }
         )

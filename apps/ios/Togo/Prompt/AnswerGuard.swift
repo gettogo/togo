@@ -28,6 +28,9 @@ import UIKit
 /// A finger already on the screen belongs to its original hit view, never this button.
 final class AnswerShield: UIView {
     weak var gate: AnswerGuard?
+    // A native key may arrive after the model changed but before SwiftUI
+    // replaced these controls. Only answer what is already on screen.
+    var displayedCard: RequestCard?
     var requestID: String?
 
     override func didMoveToWindow() {
@@ -84,6 +87,7 @@ private struct AnswerOverlay<Identity: Equatable>: UIViewRepresentable {
     func updateUIView(_ shield: AnswerShield, context: Context) {
         if shield.gate !== gate || shield.requestID != requestID || context.coordinator.identity != identity {
             shield.requestID = requestID
+            shield.displayedCard = identity as? RequestCard
             context.coordinator.identity = identity
             shield.gate = gate
             gate.show(shield)
