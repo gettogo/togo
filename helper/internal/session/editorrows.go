@@ -97,13 +97,14 @@ func anchorRow(line, row string) bool {
 // "│ draft│", omp's clipped rows "│line 3 of a │"), or one that opens
 // with a prompt mark (">", "❯", omp's "╰─") whether it is empty or
 // carries a draft, a placeholder ("What can I do for you?"), a hint
-// line like Goose's "Enter to send", or a fold badge. What stands after
-// the mark may be typed text; whether the line is the pane's live input
-// or the echo of what it sent is read from where the row stands — the
-// live line is the deepest draft line, and what an agent draws after
-// taking a draft stands below it.
+// line like Goose's "Enter to send", or a fold badge. Kimi Code's box
+// stands one space in (" │ > │"); Cursor Agent's line is "  → draft".
+// What stands after the mark may be typed text; whether the line is the
+// pane's live input or the echo of what it sent is read from where the
+// row stands — the live line is the deepest draft line, and what an
+// agent draws after taking a draft stands below it.
 func draftLine(line string) bool {
-	if strings.HasPrefix(line, "│") || strings.HasPrefix(line, "┃") {
+	if boxSide.MatchString(line) || cursorPrompt.MatchString(line) {
 		return true
 	}
 	// omp closes its box with "╰ +14 lines ─╯": a row a corner closes is
@@ -113,6 +114,16 @@ func draftLine(line string) bool {
 	}
 	return promptMark.MatchString(strings.Join(strings.Fields(line), " "))
 }
+
+// boxSide opens a row drawn inside an editor's box: its side at the
+// row's start (Amp, omp), or after the one space Kimi Code leaves
+// before its box (" │ > draft │").
+var boxSide = regexp.MustCompile(`^ ?[│┃]`)
+
+// cursorPrompt is Cursor Agent's input line, "  → draft": two spaces,
+// the arrow and the text, at the row's own start. Cursor writes arrows
+// in its output too; an arrow anywhere else on a row is not its prompt.
+var cursorPrompt = regexp.MustCompile(`^  → \S`)
 
 // promptMark is the mark a draft line opens with, as the check reads the
 // row: a bare mark (">"), or the mark with a draft, a placeholder, or a
@@ -172,12 +183,13 @@ func verifyRows(screen string) []string {
 
 // verifyRow reads one row as the user sees it: an editor's box sides
 // come off only when the row opens with one (Amp's and omp's rows read
-// "│ … │"), runs of spaces fold to one, and trailing space goes. A pipe
-// standing after a prompt line's text ("> draft |") was drawn on the
-// line, not as a box side: it stays, so a line that grew a sign after
-// the typed text does not read as the text alone.
+// "│ … │", Kimi Code's " │ > … │"), runs of spaces fold to one, and
+// trailing space goes. A pipe standing after a prompt line's text
+// ("> draft |") was drawn on the line, not as a box side: it stays, so a
+// line that grew a sign after the typed text does not read as the text
+// alone.
 func verifyRow(line string) string {
-	if strings.HasPrefix(line, "│") || strings.HasPrefix(line, "┃") {
+	if boxSide.MatchString(line) {
 		line = strings.TrimLeft(line, "│┃ ")
 		line = strings.TrimRight(line, "│┃ ")
 	}
