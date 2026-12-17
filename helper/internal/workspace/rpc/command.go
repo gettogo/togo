@@ -19,8 +19,12 @@ type Delivery interface {
 	Command(context.Context, string, string, store.Intent) (workspace.Receipt, error)
 }
 
-func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMessage) (any, *jsonrpc.Error) {
-	if reason := checkCommand(params); reason != "" {
+func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMessage, forms bool) (any, *jsonrpc.Error) {
+	check := checkCommand
+	if forms {
+		check = validateFormCommand
+	}
+	if reason := check(params); reason != "" {
 		return nil, invalid(reason)
 	}
 	var c workspace.Command
@@ -33,6 +37,10 @@ func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMe
 	in, err := store.IntentFrom(c)
 	if err != nil {
 		return nil, s.storeError("command", err)
+	}
+	if a, ok := in.(store.Answer); ok {
+		a.Legacy = !forms
+		in = a
 	}
 	if c.Op == "start" && !s.offers(c.Agent, c.Route) {
 		// A start accepted while the route was offered keeps its receipt.

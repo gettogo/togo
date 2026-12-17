@@ -103,6 +103,12 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 				tx.ending = append(tx.ending, id)
 			}
 		}
+		// Renew before closure or proof in the same observation.
+		for _, m := range r.Messages {
+			if err := tx.askedAgain(r, generation, m); err != nil {
+				return err
+			}
+		}
 		for _, u := range requestsInOrder(r.Requests) {
 			if err := tx.upsertRequest(r, generation, u); err != nil {
 				return err
@@ -159,6 +165,9 @@ func (r Reading) check() error {
 		}
 		if u.MovedFrom != "" && (u.State != "open" || u.MovedFrom == u.RunNative) {
 			return invalid("only an open request moves, and to another run")
+		}
+		if err := u.checkForm(); err != nil {
+			return err
 		}
 		if u.State == "open" && !slices.Contains(responseModes, u.ResponseMode) {
 			return invalid("an open request needs a known response mode")

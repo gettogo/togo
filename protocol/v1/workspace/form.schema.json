@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:togo:protocol:v1:workspace:form",
+  "description": "Additional command shapes on a stream that negotiated forms.v1.",
+  "oneOf": [{"$ref": "#/$defs/Answer"}, {"$ref": "#/$defs/Resolve"}],
+  "$defs": {
+    "Form": {
+      "type": "object",
+      "properties": {
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "urn:togo:protocol:v1:schema#/$defs/HarnessQuestion",
+            "if": {"properties": {"secret": {"const": true}}, "required": ["secret"]},
+            "then": {"properties": {"options": {"maxItems": 0}}},
+            "properties": {
+              "id": {"minLength": 1},
+              "options": {
+                "uniqueItems": true,
+                "items": {"properties": {"id": {"minLength": 1}}}
+              },
+              "when": {
+                "properties": {
+                  "question": {"minLength": 1},
+                  "equals": {"minItems": 1, "uniqueItems": true}
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": ["questions"],
+      "additionalProperties": false
+    },
+    "FieldAnswer": {
+      "type": "object",
+      "properties": {
+        "questionId": {"type": "string", "minLength": 1},
+        "optionIds": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "text": {"type": "string", "minLength": 1, "maxLength": 4096}
+      },
+      "required": ["questionId"],
+      "anyOf": [
+        {"properties": {"optionIds": true}, "required": ["optionIds"]},
+        {"properties": {"text": true}, "required": ["text"]}
+      ],
+      "additionalProperties": false
+    },
+    "Answer": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "answer"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "runId": {"type": "string", "minLength": 1},
+        "requestId": {"type": "string", "minLength": 1},
+        "requestRev": {"type": "string", "minLength": 1},
+        "answers": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {"$ref": "#/$defs/FieldAnswer"}
+        }
+      },
+      "required": ["commandId", "op", "conversationId", "generation", "runId", "requestId", "requestRev", "answers"],
+      "additionalProperties": false
+    },
+    "Resolve": {
+      "type": "object",
+      "properties": {
+        "commandId": {"type": "string", "minLength": 1},
+        "op": {"const": "delivery.resolve"},
+        "conversationId": {"type": "string", "minLength": 1},
+        "generation": {"type": "string", "minLength": 1},
+        "originalCommandId": {"type": "string", "minLength": 1},
+        "receiptRev": {"type": "string", "minLength": 1},
+        "decision": {"enum": ["arrived", "send_again"]},
+        "runId": {"type": "string", "minLength": 1},
+        "requestId": {"type": "string", "minLength": 1},
+        "requestRev": {"type": "string", "minLength": 1},
+        "form": {"const": true}
+      },
+      "required": [
+        "commandId", "op", "conversationId", "generation", "originalCommandId", "receiptRev",
+        "decision", "runId", "requestId", "requestRev", "form"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

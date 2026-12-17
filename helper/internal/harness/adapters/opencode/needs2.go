@@ -189,19 +189,10 @@ func (e *Events2) form(d ev2, loc *location2, at time.Time) ([]harness.Item, []h
 // need2 opens a question item and its needs row. One that cannot be
 // answered from the phone opens the terminal instead of offering Answer.
 func (e *Events2) need2(id, sess string, qs []harness.Question, answerable bool, title, subtitle string, at time.Time) ([]harness.Item, []harness.Op) {
-	body := &harness.QuestionBody{Questions: qs}
-	row := harness.Row{ID: id, Title: truncate(title, harness.MaxTitle), Subtitle: truncate(subtitle, harness.MaxTitle),
-		State: harness.StateWaiting, Started: ptr(at)}
-	if answerable {
-		row.Actions = []harness.ActionRef{{ID: harness.ActionAnswer, Label: "Answer", Role: harness.RolePrimary}}
-	} else {
-		no := false
-		body.Answerable = &no
-		row.Open = &harness.Open{Kind: harness.OpenTerminal, Ref: e.env.SessionID}
-	}
+	body, row := waitingQuestion(e.env.SessionID, id, qs, answerable, title, subtitle, at)
 	x := harness.Item{ID: id, TurnID: e.turnFor(sess), Parent: e.parent(sess), Kind: harness.KindQuestion, At: at, Question: body}
 	e.open[id] = x
-	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}}
+	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: row}}
 }
 
 func (e *Events2) permissionReplied(d ev2) ([]harness.Item, []harness.Op) {

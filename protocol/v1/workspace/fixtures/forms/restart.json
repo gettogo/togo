@@ -1,0 +1,15 @@
+{
+  "description": "Recovery withdrew a queued answer and reopened the request. Identical replay returns its withdrawal. A later attempt crossed the dispatch claim. Its input did not survive the restart and cannot be sent again.",
+  "frames": [
+    {"jsonrpc":"2.0","id":1,"method":"workspace.open","params":{"features":["forms.v1"],"maxFrame":1048576}},
+    {"jsonrpc":"2.0","id":1,"result":{"hostId":"h1","epoch":"e1","features":["forms.v1"],"maxFrame":1048576,"routes":[{"agent":"opencode","route":"terminal"}]}},
+    {"jsonrpc":"2.0","id":2,"method":"workspace.follow","params":{"after":"s0"}},
+    {"jsonrpc":"2.0","id":2,"result":{"after":"s0"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s0","cursor":"s1","put":[{"kind":"request","id":"q1","rev":"3","conversationId":"c1","generation":"g1","runId":"r1","question":"What should the report say?","action":{"kind":"question","target":"shop"},"form":{"questions":[{"id":"note","prompt":"What should the report say?","options":[],"allowText":true,"multi":false}]},"state":"open","responseMode":"live"},{"kind":"receipt","id":"k13","rev":"2","state":"withdrawn","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","reason":"not_sent"}],"remove":[]}},
+    {"jsonrpc":"2.0","id":3,"method":"workspace.command","params":{"commandId":"k13","op":"answer","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","requestRev":"1","answers":[{"questionId":"note","text":"Tests complete"}]}},
+    {"jsonrpc":"2.0","id":3,"result":{"kind":"receipt","id":"k13","rev":"2","state":"withdrawn","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","reason":"not_sent"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s1","cursor":"s2","put":[{"kind":"request","id":"q1","rev":"5","conversationId":"c1","generation":"g1","runId":"r1","question":"What should the report say?","action":{"kind":"question","target":"shop"},"form":{"questions":[{"id":"note","prompt":"What should the report say?","options":[],"allowText":true,"multi":false}]},"state":"uncertain","responseMode":"live","commandId":"k14"},{"kind":"receipt","id":"k14","rev":"2","state":"uncertain","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","reason":"delivery_unknown"}],"remove":[]}},
+    {"jsonrpc":"2.0","id":4,"method":"workspace.command","params":{"commandId":"k15","op":"delivery.resolve","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","requestRev":"5","form":true,"originalCommandId":"k14","receiptRev":"2","decision":"send_again"}},
+    {"jsonrpc":"2.0","id":4,"result":{"kind":"receipt","id":"k15","rev":"1","state":"refused","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","originalCommandId":"k14","reason":"answer_not_retained","currentRev":"2"}}
+  ]
+}

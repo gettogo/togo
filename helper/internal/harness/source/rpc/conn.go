@@ -49,9 +49,15 @@ type Conn struct {
 // NewConn starts reading t. The connection ends when t fails or Close is
 // called.
 func NewConn(t Transport, h Handler) *Conn {
-	c := &Conn{t: t, h: h, pending: map[string]chan *Message{}, then: map[string]func(json.RawMessage){}, done: make(chan struct{})}
+	c := unstartedConn(t, h)
 	go c.readLoop()
 	return c
+}
+
+// unstartedConn lets a feed bind its callbacks to the connection itself
+// before any incoming message can reach them.
+func unstartedConn(t Transport, h Handler) *Conn {
+	return &Conn{t: t, h: h, pending: map[string]chan *Message{}, then: map[string]func(json.RawMessage){}, done: make(chan struct{})}
 }
 
 // Done is closed when the connection ended.
@@ -126,6 +132,10 @@ func (c *Conn) readLoop() {
 }
 
 func (c *Conn) write(ctx context.Context, m Message) error {
+	return c.writeIf(ctx, m, nil)
+}
+
+func (c *Conn) writeIf(ctx context.Context, m Message, current func() bool) error {
 	m.JSONRPC = "2.0"
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -137,6 +147,9 @@ func (c *Conn) write(ctx context.Context, m Message) error {
 	case <-c.done:
 		return ErrClosed
 	default:
+	}
+	if current != nil && !current() {
+		return ErrNoRequest
 	}
 	return c.t.Write(ctx, b)
 }
@@ -231,6 +244,10 @@ func (c *Conn) Notify(ctx context.Context, method string, params any) error {
 
 // Reply answers a server request with a result or an error.
 func (c *Conn) Reply(ctx context.Context, id json.RawMessage, result json.RawMessage, rpcErr *Error) error {
+	return c.replyIf(ctx, id, result, rpcErr, nil)
+}
+
+func (c *Conn) replyIf(ctx context.Context, id, result json.RawMessage, rpcErr *Error, current func() bool) error {
 	m := Message{ID: id}
 	if rpcErr != nil {
 		m.Error = rpcErr
@@ -240,7 +257,7 @@ func (c *Conn) Reply(ctx context.Context, id json.RawMessage, result json.RawMes
 		}
 		m.Result = result
 	}
-	return c.write(ctx, m)
+	return c.writeIf(ctx, m, current)
 }
 
 func marshalParams(params any) (json.RawMessage, error) {

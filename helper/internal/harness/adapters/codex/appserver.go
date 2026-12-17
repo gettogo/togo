@@ -96,15 +96,14 @@ func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	if json.Unmarshal(rec.Data, &m) != nil {
 		return nil, nil
 	}
-	at := rec.At
+	at := rec.At.UTC()
 	if at.IsZero() {
-		at = time.Now()
+		at = time.Now().UTC()
 	}
-	at = at.UTC()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if m.isRequest() {
-		return a.request(m, at)
+		return a.request(m, at, rec.RequestOccurrence)
 	}
 	switch m.Method {
 	case rpc.MethodClosed:

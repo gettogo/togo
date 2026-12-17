@@ -41,7 +41,7 @@ func TestProjectMigrationWithRecordedWork(t *testing.T) {
 			if err := old.Close(); err != nil {
 				t.Fatal(err)
 			}
-			migrations = all[:6]
+			migrations = all
 			next := must[*Store](t)(Open(ctx, opts))
 			defer next.Close()
 			page, _, _ := readAll(t, next, SnapshotRequest{})
@@ -65,10 +65,10 @@ func TestProjectMigrationWithRecordedWork(t *testing.T) {
 			before := must[[]byte](t)(os.ReadFile(path))
 			migrations = all[:v]
 			if _, err := Open(ctx, opts); !errors.Is(err, ErrNewerSchema) {
-				t.Fatalf("v%d opened v6: %v", v, err)
+				t.Fatalf("v%d opened current schema: %v", v, err)
 			}
 			if !bytes.Equal(before, must[[]byte](t)(os.ReadFile(path))) {
-				t.Fatal("older reader changed v6")
+				t.Fatal("older reader changed current file")
 			}
 			migrations = all
 			again := must[*Store](t)(Open(ctx, opts))

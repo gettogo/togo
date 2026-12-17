@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
 // Work is one effect the dispatcher may try. Its input was frozen when the
@@ -16,8 +18,10 @@ type Work struct {
 	RunNative        string
 	// RequestNative is the agent's own ID for the request an answer is for.
 	RequestNative, ChoiceID string
-	Text, ReplyTo           string
-	AttachmentIDs           []string
+	// Answers is handed only to the call that won admission, never to replay.
+	Answers       *[]workspace.FieldAnswer
+	Text, ReplyTo string
+	AttachmentIDs []string
 	// Replaces names the preceding attempt at this message.
 	Replaces string
 }

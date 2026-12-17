@@ -262,6 +262,15 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 		c.reqs[native] = e
 	}
 	open := r.updates[0]
+	// A transcript can close a live form. Losing its hook on closure
+	// is not a new ask and must not invalidate the answer in flight.
+	if closed && !e.closed && r.route != nil && e.open.ResponseMode == "live" {
+		live := open
+		live.ResponseMode = "live"
+		if sameRequest(e.open, live, run) {
+			open, r.updates[0], r.updates[1].ResponseMode = live, live, "live"
+		}
+	}
 	if !e.closed && e.open.RunNative != "" && e.open.RunNative != run && !closed {
 		// It moves to another run and stays the same question to the
 		// person: the store keeps its id.

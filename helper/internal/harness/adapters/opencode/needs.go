@@ -44,11 +44,11 @@ func (e *Events) question(raw json.RawMessage, at time.Time) ([]harness.Item, []
 	if json.Unmarshal(raw, &p) != nil || p.ID == "" || len(p.Questions) == 0 || !e.follows(p.SessionID) {
 		return nil, nil
 	}
-	qs := make([]harness.Question, 0, len(p.Questions))
-	for i, q := range p.Questions {
-		if i == MaxQuestions {
-			break
-		}
+	// The phone can display more fields than this server's positional
+	// reply can carry. A longer ask stays visible but terminal-only.
+	shown := min(len(p.Questions), harness.MaxQuestions)
+	qs := make([]harness.Question, 0, shown)
+	for i, q := range p.Questions[:shown] {
 		hq := harness.Question{ID: strconv.Itoa(i), Header: q.Header, Prompt: q.Question, Multi: q.Multiple,
 			AllowText: q.Custom == nil || *q.Custom}
 		for _, o := range q.Options {
@@ -60,7 +60,7 @@ func (e *Events) question(raw json.RawMessage, at time.Time) ([]harness.Item, []
 	if title == "" {
 		title = qs[0].Prompt
 	}
-	return e.need(p.ID, p.SessionID, p.Tool, qs, title, qs[0].Prompt, at)
+	return e.need(p.ID, p.SessionID, p.Tool, qs, len(p.Questions) <= MaxQuestions, title, qs[0].Prompt, at)
 }
 
 func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, []harness.Op) {
@@ -88,7 +88,7 @@ func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, 
 		{ID: "always", Label: "Always allow"},
 		{ID: "reject", Label: "Deny"},
 	}}
-	items, ops := e.need(p.ID, p.SessionID, p.Tool, []harness.Question{q}, "Allow "+what, q.Prompt, at)
+	items, ops := e.need(p.ID, p.SessionID, p.Tool, []harness.Question{q}, true, "Allow "+what, q.Prompt, at)
 	asPermission(items)
 	// The tool that asked waits for the answer.
 	if p.Tool != nil {
@@ -104,7 +104,7 @@ func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, 
 	return items, ops
 }
 
-func (e *Events) need(id, sess string, tool *toolRef, qs []harness.Question, title, subtitle string, at time.Time) ([]harness.Item, []harness.Op) {
+func (e *Events) need(id, sess string, tool *toolRef, qs []harness.Question, answerable bool, title, subtitle string, at time.Time) ([]harness.Item, []harness.Op) {
 	turnID := ""
 	if tool != nil {
 		turnID = e.messages[tool.MessageID].turn
@@ -112,13 +112,26 @@ func (e *Events) need(id, sess string, tool *toolRef, qs []harness.Question, tit
 	if turnID == "" {
 		turnID = e.state["turn"]
 	}
-	x := harness.Item{ID: id, TurnID: turnID, Parent: e.parentOf(sess), Kind: harness.KindQuestion, At: at,
-		Question: &harness.QuestionBody{Questions: qs}}
+	body, row := waitingQuestion(e.env.SessionID, id, qs, answerable, title, subtitle, at)
+	x := harness.Item{ID: id, TurnID: turnID, Parent: e.parentOf(sess), Kind: harness.KindQuestion, At: at, Question: body}
 	e.open[id] = x
+	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: row}}
+}
+
+// Both server versions must agree on whether the item and its waiting
+// row can be answered. A partial reply is never offered.
+func waitingQuestion(session, id string, qs []harness.Question, answerable bool, title, subtitle string, at time.Time) (*harness.QuestionBody, *harness.Row) {
+	body := &harness.QuestionBody{Questions: qs}
 	row := harness.Row{ID: id, Title: truncate(title, harness.MaxTitle), Subtitle: truncate(subtitle, harness.MaxTitle),
-		State: harness.StateWaiting, Started: ptr(at),
-		Actions: []harness.ActionRef{{ID: harness.ActionAnswer, Label: "Answer", Role: harness.RolePrimary}}}
-	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}}
+		State: harness.StateWaiting, Started: ptr(at)}
+	if answerable {
+		row.Actions = []harness.ActionRef{{ID: harness.ActionAnswer, Label: "Answer", Role: harness.RolePrimary}}
+	} else {
+		no := false
+		body.Answerable = &no
+		row.Open = &harness.Open{Kind: harness.OpenTerminal, Ref: session}
+	}
+	return body, &row
 }
 
 // answered closes a question or permission, answered here or at the desk.
