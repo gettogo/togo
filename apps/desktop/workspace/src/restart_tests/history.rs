@@ -173,3 +173,74 @@ fn a_history_page_racing_a_deletion_cannot_revive_the_deleted_message() {
     drop(ws);
     no_more(&mut peer);
 }
+
+#[test]
+fn trimming_the_copy_never_deletes_a_readers_history_or_run_markers() {
+    use std::collections::BTreeMap;
+    let (_home, listener, ws) = start();
+    let mut peer = accept(&listener, "host", "epoch");
+    receive(&mut peer, 3, "workspace.read");
+    let run = |n: usize| {
+        json!({"kind":"run","id":format!("run{n}"),"rev":"1","conversationId":"c",
+        "generation":"g","phase":"completed","startedAt":"2026-12-16T11:00:00Z",
+        "endedAt":format!("2026-12-16T12:0{n}:00Z")})
+    };
+    let mut rows = vec![chat(), run(1)];
+    rows.extend((2..=101).map(|n| historical(n, "1")));
+    reply(&mut peer, 3, json!({"cursor":"s1","items":rows}));
+    follow(&mut peer, 4, "s1");
+    let mut viewer = Window::subscribe(&ws, "page");
+    let copy = viewer.until("copy");
+    if copy["state"]["phase"] != "following" {
+        viewer.until("connection");
+    }
+    let mut visible = BTreeMap::new();
+    let page = read(&ws, &viewer.stream, older(None));
+    receive(&mut peer, 5, "workspace.read");
+    reply(
+        &mut peer,
+        5,
+        json!({"cursor":"s1","items":[historical(1,"1")]}),
+    );
+    let history = page.join().unwrap();
+    for item in copy["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(history["items"].as_array().unwrap())
+    {
+        visible.insert(item["id"].as_str().unwrap().to_owned(), item.clone());
+    }
+    peer.write_all(&event(json!({"previous":"s1","cursor":"s2",
+        "put":[historical(102,"1"),run(2)],"remove":[]})))
+        .unwrap();
+    let batch = viewer.until("batch");
+    assert_eq!(batch["remove"], json!([]));
+    for item in batch["entries"].as_array().unwrap() {
+        visible.insert(item["id"].as_str().unwrap().to_owned(), item.clone());
+    }
+    for n in 1..=102 {
+        assert_eq!(visible[&format!("m{n}")], historical(n, "1"));
+    }
+    assert_eq!(visible["run1"], run(1));
+    assert_eq!(visible["run2"], run(2));
+    let latest = Window::subscribe(&ws, "second").until("copy");
+    let entries = latest["entries"].as_array().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|row| row["kind"] == "message")
+            .count(),
+        100
+    );
+    assert!(!entries
+        .iter()
+        .any(|row| row["id"] == "run1" || row["id"] == "m2"));
+    peer.write_all(&event(json!({"previous":"s2","cursor":"s3","put":[],
+        "remove":[{"kind":"message","id":"m2","rev":"2"}]})))
+        .unwrap();
+    assert_eq!(
+        viewer.until("batch")["remove"],
+        json!([{"kind":"message","id":"m2"}])
+    );
+}
