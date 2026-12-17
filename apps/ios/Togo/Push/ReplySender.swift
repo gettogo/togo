@@ -72,7 +72,9 @@ enum ReplyText {
 }
 
 enum ReplyCopy {
-    static let title = String(localized: "reply.check", defaultValue: "Check Your Reply")
+    static func title(_ target: String) -> String {
+        String(localized: "reply.check", defaultValue: "Reply to \(target)")
+    }
     static let copy = String(localized: "reply.copy", defaultValue: "Copy Reply")
 
     static func sent(_ name: String) -> String {
@@ -208,35 +210,57 @@ extension AppStore {
 /// Putting it into pendingInput would paste it into a live terminal, possibly a second time.
 struct UnsentReply: Identifiable {
     let id = UUID()
-    var title = ReplyCopy.title
+    let title: String
     let message: String
     let draft: String
 }
 
 @MainActor final class NotificationReplies {
-    private var waiting: [UnsentReply] = []
+    private let isActive: @MainActor () -> Bool
+    private let warn: @MainActor () async -> Void
+    private var waiting: [(reply: Reply, session: String?, message: String)] = []
+
+    init(isActive: @escaping @MainActor () -> Bool, warn: @escaping @MainActor () async -> Void) {
+        self.isActive = isActive
+        self.warn = warn
+    }
 
     /// A notification can start the app before the first window exists. Send once, then
     /// deliver only the result to the active window, even when it opens after the call.
     @discardableResult
-    func deliver(_ reply: Reply, via sender: ReplySender, to activeStore: @MainActor () -> AppStore?) async -> ReplyOutcome {
+    func deliver(
+        _ reply: Reply, session: String? = nil, via sender: ReplySender, to activeStore: @MainActor () -> AppStore?
+    ) async -> ReplyOutcome {
         let outcome = await sender.send(reply)
         let store = activeStore()
         switch outcome {
         case .sent:
             if let store { store.notice = Notice(text: ReplyCopy.sent(store.replyLabel(reply)), isError: false) }
+            return outcome
         case .refused(let message), .failed(let message):
-            waiting.append(UnsentReply(message: message, draft: ReplyText.clean(reply.text)))
+            waiting.append((reply, session, message))
         case .needsPhone:
-            waiting.append(UnsentReply(message: ReplyCopy.notReached, draft: ReplyText.clean(reply.text)))
+            waiting.append((reply, session, ReplyCopy.notReached))
         }
         if let store { showWaiting(in: store) }
+        if store == nil || !isActive() { await warn() }
         return outcome
     }
 
     func showWaiting(in store: AppStore) {
-        guard !waiting.isEmpty else { return }
-        store.unsentReplies.append(contentsOf: waiting)
+        for (reply, session, message) in waiting {
+            let id = switch reply {
+            case .prompt(_, let sessionID, _): sessionID
+            case .answer(_, let requestID, _): session ?? requestID
+            }
+            let row = store.machine(for: reply.host)?.sessions.first { $0.id == id }
+            let name = row.map(SessionActions.label) ?? id
+            let machine = store.machineName(for: reply.host)
+            let target = machine.isEmpty ? name : "\(name) · \(machine)"
+            store.unsentReplies.append(UnsentReply(
+                title: ReplyCopy.title(target), message: message, draft: ReplyText.clean(reply.text)
+            ))
+        }
         waiting.removeAll()
     }
 }

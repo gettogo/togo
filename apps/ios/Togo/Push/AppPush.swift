@@ -14,7 +14,10 @@ import WidgetKit
     let registrar: PushRegistrar
     let pairing: PairingCoordinator
     let router = NotificationRouter()
-    let notificationReplies = NotificationReplies()
+    let notificationReplies = NotificationReplies(
+        isActive: { UIApplication.shared.applicationState == .active },
+        warn: { await SystemNotifications().postReplyFailure() }
+    )
     /// Nil where no Watch can pair, such as iPad.
     let watch = WatchBridge.live()
     let live: LiveActivityController
@@ -115,8 +118,9 @@ import WidgetKit
             runAgain: { host, session in
                 Task { await activeStore()?.runAgain(hostID: host, sessionID: session, tools: tools) }
             },
-            reply: { [notificationReplies] reply, _ in
-                Task { await notificationReplies.deliver(reply, via: replies, to: activeStore) }
+            reply: { [notificationReplies] reply, session in
+                // Keep the notification delegate alive until a failure has somewhere to go.
+                await notificationReplies.deliver(reply, session: session, via: replies, to: activeStore)
             }
         ))
         self.actions = actions

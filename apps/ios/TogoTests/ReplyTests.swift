@@ -42,7 +42,8 @@ struct ReplyTests {
     }
 
     private func deliver(_ reply: Reply) async -> ReplyOutcome {
-        await NotificationReplies().deliver(reply, via: sender(tools)) { store }
+        let replies = NotificationReplies(isActive: { true }, warn: { Issue.record("Unexpected local notification") })
+        return await replies.deliver(reply, via: sender(tools)) { store }
     }
 
     private func sender(_ tools: any MachineTools, quiet: Bool = false) -> ReplySender {
@@ -85,6 +86,7 @@ struct ReplyTests {
         let asking = "Not sent: 01 Claude Code is asking something. Open it to answer."
         #expect(await deliver(reply) == .refused(asking))
         #expect(store.unsentReplies.map(\.message) == [ended, asking])
+        #expect(store.unsentReplies.allSatisfy { $0.title.contains("01 Claude Code") })
         #expect(store.unsentReplies.map(\.draft) == ["keep[0m going", "second"])
         #expect(store.pendingInput.isEmpty)
         #expect(store.attaching == nil)
@@ -95,25 +97,45 @@ struct ReplyTests {
         "The text was typed, but Enter was not pressed. Check the terminal.",
     ])
     func withheldReplyBeforeTheFirstWindowIsRecoveredOnce(_ warning: String) async {
-        let replies = NotificationReplies()
+        var warnings = 0
+        let replies = NotificationReplies(isActive: { true }, warn: { warnings += 1 })
         tools.fail("session.sendText", code: RPCErrorCode.refused,
                    data: #"{"reason":"fallback","detail":"source","message":"\#(warning)"}"#)
         let reply = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "keep going")
         let outcome = await replies.deliver(reply, via: sender(tools)) { nil }
         let message = "Couldn't send to 01 Claude Code: \(warning)"
         #expect(outcome == .failed(message))
+        #expect(warnings == 1, "the first window may never open")
         replies.showWaiting(in: store)
         replies.showWaiting(in: store)
         #expect(store.unsentReplies.map(\.message) == [message])
+        #expect(store.unsentReplies.first?.title.contains("01 Claude Code") == true)
         #expect(store.unsentReplies.map(\.draft) == ["keep going"])
         #expect(store.pendingInput.isEmpty)
         #expect(tools.requests.map(\.method) == ["session.sendText"])
     }
 
+    @Test func aBackgroundReplyWarnsOnlyOnFailure() async {
+        var warnings = 0
+        let replies = NotificationReplies(isActive: { false }, warn: { warnings += 1 })
+        let reply = Reply.prompt(host: Samples.studio, session: "s_abcdefghij", text: "keep going")
+        tools.answer("session.sendText", #"{}"#)
+        let result = await replies.deliver(reply, via: sender(tools)) { store }
+        #expect(result == .sent)
+        #expect(warnings == 0)
+        tools.fail("session.sendText", code: RPCErrorCode.refused, data: #"{"reason":"fallback"}"#)
+        await replies.deliver(reply, via: sender(tools)) { store }
+        #expect(warnings == 1)
+        #expect(store.unsentReplies.count == 1)
+        #expect(store.pendingInput.isEmpty)
+    }
+
     @Test func failedNotificationAnswerNeverBecomesTerminalInput() async {
         tools.fail("approval.answer", code: RPCErrorCode.conflict, data: #"{"reason":"ended"}"#)
         let reply = Reply.answer(host: Samples.studio, requestID: "r_aaaaaaaaaa", text: "the second one")
-        _ = await deliver(reply)
+        let replies = NotificationReplies(isActive: { true }, warn: { Issue.record("Unexpected local notification") })
+        await replies.deliver(reply, session: "s_abcdefghij", via: sender(tools)) { store }
+        #expect(store.unsentReplies.first?.title.contains("01 Claude Code") == true)
         #expect(store.unsentReplies.map(\.draft) == ["the second one"])
         #expect(store.pendingInput.isEmpty)
         #expect(tools.requests.map(\.method) == ["approval.answer"])

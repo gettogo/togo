@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import TogoKit
 import TogoPush
 import UserNotifications
@@ -60,7 +61,7 @@ struct DeliveredRequest: Hashable, Sendable {
         var runAgain: (@MainActor (HostID, String) -> Void)? = nil
         /// Sends a reply over the machine's own connection, by the app's machine id, with the
         /// session it belongs to. Never the relay.
-        var reply: (@MainActor (Reply, String?) -> Void)? = nil
+        var reply: (@MainActor (Reply, String?) async -> Void)? = nil
     }
 
     private let deps: Dependencies
@@ -103,9 +104,9 @@ struct DeliveredRequest: Hashable, Sendable {
                 // A request that takes text gets the words as its answer; otherwise they go to
                 // the agent at its prompt.
                 if let requestId = info["requestId"] as? String {
-                    deps.reply?(.answer(host: host, requestID: requestId, text: text), session)
+                    await deps.reply?(.answer(host: host, requestID: requestId, text: text), session)
                 } else if let session {
-                    deps.reply?(.prompt(host: host, session: session, text: text), session)
+                    await deps.reply?(.prompt(host: host, session: session, text: text), session)
                 }
             }
             return target.flatMap(URL.init(string:)).flatMap(DeepLink.init(url:))
@@ -249,6 +250,13 @@ struct DeliveredRequest: Hashable, Sendable {
         await post(threadID: threadID, message: String(localized: "notif.sendFailed", defaultValue: "Could not send. Open Togo to answer."))
     }
 
+    /// Neither the reply, the session nor the helper's explanation belongs on the lock screen.
+    func postReplyFailure() async {
+        await post(threadID: "reply", message: String(
+            localized: "notif.replyFailed", defaultValue: "Reply not confirmed. Open Togo and check the session before sending again."
+        ))
+    }
+
     func postRequestExpired(threadID: String) async {
         await post(threadID: threadID, message: String(
             localized: "notif.requestExpired", defaultValue: "This request expired. Open Togo to check the session."
@@ -266,6 +274,10 @@ struct DeliveredRequest: Hashable, Sendable {
         content.categoryIdentifier = NotificationCategoryID.info
         content.threadIdentifier = threadID
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        try? await center.add(request)
+        do {
+            try await center.add(request)
+        } catch {
+            Logger(subsystem: "app.togo", category: "push").error("Could not post a local notification about a failed action")
+        }
     }
 }
