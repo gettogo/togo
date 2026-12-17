@@ -47,6 +47,7 @@ export function StepLabel({ w }: { w: Work }) {
       {w.state === "ok" && <Icon name="check" />}
       <span>{w.title}</span>
       <Counts add={w.files.reduce((n, f) => n + f.add, 0)} del={w.files.reduce((n, f) => n + f.del, 0)} />
+      {(w.state === "running" || w.state === "waiting") && <span className="quiet"> · {w.state === "waiting" ? "waiting" : "running"}</span>}
       {failed && <span className="bad"> · {w.state === "denied" ? "not allowed" : w.exitCode != null ? `exit ${w.exitCode}` : "failed"}</span>}
     </>
   );

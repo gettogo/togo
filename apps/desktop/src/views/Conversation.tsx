@@ -51,11 +51,23 @@ export function Conversation(p: ConversationProps) {
     return () => io.disconnect();
   }, [p.head.id, p.items.length]);
 
+  // The page leaves room under the text for the dock as it grows, so the last line is never under it.
+  const page = useRef<HTMLElement>(null);
+  const dockAt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const d = dockAt.current;
+    const pg = page.current;
+    if (!d || !pg || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => pg.style.setProperty("--dock-h", `${d.offsetHeight}px`));
+    ro.observe(d);
+    return () => ro.disconnect();
+  }, []);
+
   const by = [p.head.agent, p.head.projectName && `in ${p.head.projectName}`].filter(Boolean).join(" ");
   const firstIsPrompt = p.items[0]?.kind === "prompt";
 
   return (
-    <main className="apage" aria-labelledby="page-title">
+    <main className="apage" aria-labelledby="page-title" ref={page}>
       <header className="ahd" data-tauri-drag-region>
         <b id="page-title" className={`ttl${titleShown ? " shown" : ""}`}>{p.head.title}</b>
         <span className="sp" />
@@ -85,7 +97,7 @@ export function Conversation(p: ConversationProps) {
           />
         </div>
       </div>
-      <div className="dockat">
+      <div className="dockat" ref={dockAt}>
         {unseen && (
           <button className="newer" onClick={jumpToEnd}>
             New messages
@@ -103,7 +115,7 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
     return <p className="hist cut">Earlier messages are not available{head.historyReason ? `: ${head.historyReason}` : "."}</p>;
   }
   if (head.hasOlder) {
-    return <button className="hist more" onClick={onOlder}>Show earlier messages</button>;
+    return <button className="hist older" onClick={onOlder}>Show earlier messages</button>;
   }
   if (head.history === "partial") return <p className="hist cut">Earlier messages are not available.</p>;
   return null;

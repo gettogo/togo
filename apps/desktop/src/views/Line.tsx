@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Icon } from "./Icon";
 import { QuestionStop } from "./Question";
 import type { LineItem, MessageState, Question, Selection } from "./props";
@@ -54,6 +55,7 @@ function Stop({ it, agent, by, first, questions, selection, facing, onSelect }: 
       );
     }
     case "text":
+      if (!it.pending && lineCount(it.text) > LONG_LINES) return <LongText text={it.text} />;
       return (
         <>
           <p className={`txt${it.state === "streaming" ? " live" : ""}${it.state === "withdrawn" ? " gone" : ""}`}>
@@ -115,4 +117,23 @@ function State({ state }: { state: MessageState }) {
     state === "withdrawn" ? "Withdrawn" :
     state === "uncertain" ? "Not confirmed" : null;
   return word ? <p className={`tag ${state}`}>{word}</p> : null;
+}
+
+// Output pasted into a message reads as output, not prose: monospace,
+// folded to its last lines until the reader opens all of it.
+const LONG_LINES = 30;
+const TAIL = 12;
+const lineCount = (t: string) => t.split("\n").length;
+
+function LongText({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  const lines = text.split("\n");
+  return (
+    <div className="longtext">
+      <pre className="out mono" tabIndex={0}>{all ? text : lines.slice(-TAIL).join("\n")}</pre>
+      <button className="hist older" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+        {all ? "Show the last lines only" : `Show all ${lines.length} lines`}
+      </button>
+    </div>
+  );
 }

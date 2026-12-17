@@ -171,13 +171,15 @@ function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: s
       for (const e of entries) {
         const id = (e.target as HTMLElement).dataset.row!;
         const rootTop = e.rootBounds?.top ?? 0;
-        seen.set(id, e.isIntersecting ? "in" : e.boundingClientRect.top < rootTop ? "above" : "below");
+        // A row only partly in sight counts as out of sight: its words may be cut.
+        seen.set(id, e.intersectionRatio >= 0.98 ? "in" : e.boundingClientRect.top < rootTop ? "above" : "below");
       }
       const above: string[] = [];
       const below: string[] = [];
       seen.forEach((v, k) => (v === "above" ? above.push(k) : v === "below" ? below.push(k) : null));
       setOut({ above, below });
-    }, { root, threshold: 0.6 });
+    // The bottom band is where the pointer itself stands, so a row there is not counted as seen.
+    }, { root, threshold: [0, 0.5, 0.98], rootMargin: "0px 0px -40px 0px" });
     root.querySelectorAll<HTMLElement>(".row.needs").forEach((el) => io.observe(el));
     return () => io.disconnect();
   }, [list, deps]);

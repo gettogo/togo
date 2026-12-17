@@ -277,14 +277,33 @@
 .more.down {
   bottom: 0;
   margin-top: auto;
-  /* Fade above, and cover the list's own padding below. */
-  box-shadow: 0 -1.25rem 1rem -0.25rem var(--side-bg), 0 0.75rem 0 0 var(--side-bg);
+  /* Cover the list's own padding below the pointer. */
+  box-shadow: 0 0.75rem 0 0 var(--side-bg);
 }
 
 .more.up {
   top: 0;
   order: -1;
-  box-shadow: 0 1.25rem 1rem -0.25rem var(--side-bg);
+}
+
+/* A fade on the side facing the list, so rows pass behind it, never under a hard cut. */
+.more::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2.5rem;
+  pointer-events: none;
+}
+
+.more.down::before {
+  bottom: 100%;
+  background: linear-gradient(color-mix(in srgb, var(--side-bg) 0%, transparent), var(--side-bg) 55%);
+}
+
+.more.up::before {
+  top: 100%;
+  background: linear-gradient(var(--side-bg) 45%, color-mix(in srgb, var(--side-bg) 0%, transparent));
 }
 
 @media (hover: hover) and (pointer: fine) {

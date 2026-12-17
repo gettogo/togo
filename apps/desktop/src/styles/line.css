@@ -277,3 +277,14 @@
   gap: 0.25rem;
   font-size: var(--t-s);
 }
+
+.longtext {
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+}
+
+.longtext .out {
+  width: 100%;
+  max-height: none;
+}
