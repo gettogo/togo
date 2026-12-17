@@ -149,7 +149,7 @@ func legacyAdapterStore(t *testing.T, adapter string, it harness.Item) *store.St
 	c.apply(engine.Published{Items: []harness.Item{it}}, nil, 100, t.Logf)
 	term.keepOpen(c, state, engine.WaitingRequest{ID: it.ID, Item: it, FormAdapter: adapter})
 	reading, _ := c.reading(10, store.ConversationUpdate{SessionID: "s", ProjectID: "p", Title: "Shop",
-		Agent: c.agent, Route: "terminal", Generation: c.gen, Availability: "online", Actions: term.offersOf(c)})
+		Agent: c.agent, Route: "terminal", Generation: c.gen, Availability: "online", Actions: term.offersOf(c)}, false)
 	if err := s.RecordReading(t.Context(), reading); err != nil {
 		t.Fatal(err)
 	}

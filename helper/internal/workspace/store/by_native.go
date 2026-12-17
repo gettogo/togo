@@ -60,14 +60,15 @@ func (s *Store) NativeOf(ctx context.Context, id string) (string, error) {
 }
 
 // Online is a conversation recorded as online: its id, its agent, the
-// agent's own name for it, and how far its history was recorded as read.
-type Online struct{ ID, Agent, Native, History, HistoryReason string }
+// agent's own name for it, how far its history was recorded as read,
+// and the generation it is recorded under.
+type Online struct{ ID, Agent, Native, History, HistoryReason, Generation string }
 
 // OnlineOf lists the conversations recorded as online in a session, so a
 // helper that started again can tell the one its terminal shows from one
 // it has left meanwhile. It only reads.
 func (s *Store) OnlineOf(ctx context.Context, session string) ([]Online, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT id, agent, native, history, history_reason FROM conversation WHERE session = ? AND superseded_by = ''
+	rows, err := s.read.QueryContext(ctx, `SELECT id, agent, native, history, history_reason, generation FROM conversation WHERE session = ? AND superseded_by = ''
 		AND availability = 'online' ORDER BY rowid`, session)
 	if err != nil {
 		return nil, unavailable("online conversations", err)
@@ -76,13 +77,37 @@ func (s *Store) OnlineOf(ctx context.Context, session string) ([]Online, error) 
 	var out []Online
 	for rows.Next() {
 		var o Online
-		if err := rows.Scan(&o.ID, &o.Agent, &o.Native, &o.History, &o.HistoryReason); err != nil {
+		if err := rows.Scan(&o.ID, &o.Agent, &o.Native, &o.History, &o.HistoryReason, &o.Generation); err != nil {
 			return nil, unavailable("online conversations", err)
 		}
 		out = append(out, o)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, unavailable("online conversations", err)
+	}
+	return out, nil
+}
+
+// NativesOf lists the agent's own ids of every run and request a
+// conversation holds, of any process: what was run and asked before now,
+// so a turn a feed sends again is told from a new process's.
+func (s *Store) NativesOf(ctx context.Context, conversation string) ([]string, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT native FROM run WHERE conversation = ?
+		UNION SELECT native FROM request WHERE conversation = ?`, conversation, conversation)
+	if err != nil {
+		return nil, unavailable("recorded runs", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, unavailable("recorded runs", err)
+		}
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, unavailable("recorded runs", err)
 	}
 	return out, nil
 }

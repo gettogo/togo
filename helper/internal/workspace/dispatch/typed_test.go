@@ -198,7 +198,7 @@ func (r *typedRig) open(t *testing.T) string {
 
 // bindOpen binds the conversation with natives as what it waits on.
 func (r *typedRig) bindOpen(natives ...string) {
-	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: r.agent,
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: r.agent,
 		Availability: "online", OpenRequests: natives, Unanswerable: map[string]string{}}})
 }
 

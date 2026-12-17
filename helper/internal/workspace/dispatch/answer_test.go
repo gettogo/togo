@@ -165,7 +165,7 @@ func newAnswerRigFor(t *testing.T, mode string, choices []workspace.Choice) *ans
 	}
 	r.recordAsked(t)
 	r.request = r.find(t, "q1")
-	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
 		Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{}}})
 	r.svc = Start(ctx, db, nil, r.roster, r.roster)
 	r.svc.SetAnswers(r.apr, r.agent)
@@ -243,10 +243,10 @@ func TestAnAnswerToAnythingButTheOpenRequestSendsNothing(t *testing.T) {
 	}
 	// One the binding says cannot be answered from here, or one only keys
 	// in the terminal answer.
-	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
 		Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{"q1": "it asks several questions at once"}}})
 	wantState(t, r.answer(t, "unanswerable", "once"), "refused", "it asks several questions at once")
-	r.roster.set(Binding{terminal.Binding{ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "codex",
 		Availability: "online", OpenRequests: []string{"q1"}, Unanswerable: map[string]string{}}})
 	r.agent.way = engine.AnswerByKeys
 	wantState(t, r.answer(t, "typed", "once"), "refused", answerTyped)

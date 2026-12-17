@@ -81,7 +81,7 @@ func (s *Service) readStop(ctx context.Context, id string, prior Binding) (Bindi
 	if b.SessionID == prior.SessionID && b.Generation == prior.Generation && b.ConversationID == prior.ConversationID {
 		if !b.Incarnation.Known() {
 			b.Incarnation = prior.Incarnation
-		} else if b.Incarnation != prior.Incarnation {
+		} else if !b.Incarnation.Same(prior.Incarnation) {
 			return Binding{}, ErrUnavailable
 		}
 		if b.Native == "" {
@@ -114,7 +114,7 @@ func (s *Service) stop(ctx context.Context, principal, id string, in store.Stop)
 	valid := func() bool {
 		next, err := s.readStop(ctx, in.ConversationID, b)
 		return err == nil && next.SessionID == b.SessionID && next.Generation == b.Generation &&
-			next.ConversationID == b.ConversationID && next.Incarnation == b.Incarnation && next.Agent == b.Agent &&
+			next.ConversationID == b.ConversationID && next.Incarnation.Same(b.Incarnation) && next.Agent == b.Agent &&
 			next.Availability != "ended" && next.Availability != "offline" &&
 			(next.Native == b.Native || b.Native == "") &&
 			(store.RunStands(w.RunNative, next.ActiveRun, next.OpenRequests) || next.ActiveRun == "" && !next.Complete)

@@ -40,27 +40,6 @@ func ConversationID(host, session, native string) string {
 // out of the id, which travels further than the folder's name needs to.
 func projectID(host, cwd string) string { return derive("tp-", host, cwd) }
 
-// Incarnation is one run of the agent's process: a pid alone may be given
-// to another process later, its start time with it may not.
-type Incarnation struct {
-	PID     int
-	Started time.Time
-}
-
-// Known reports whether the process was identified.
-func (i Incarnation) Known() bool { return i.PID > 0 && !i.Started.IsZero() }
-
-// generation names the agent process a conversation is served by. A new
-// process is a new generation, so nothing meant for the old one reaches
-// it. An unidentified process is named after the session, and becomes a
-// new generation once it is identified.
-func generation(session string, inc Incarnation) string {
-	if !inc.Known() {
-		return derive("tg-", session, "unidentified")
-	}
-	return derive("tg-", session, strconv.Itoa(inc.PID), inc.Started.UTC().Format(time.RFC3339Nano))
-}
-
 // convID is the conversation a session's chat is recorded in. One the
 // agent has not named yet is recorded at once and keeps its id when it
 // takes its name; a name already taken then merges it in the store. A
@@ -77,6 +56,10 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 	base := ConversationID(host, s.id, "")
 	switch {
 	case native == "" && same && cur.native == "":
+		return cur.id
+	case native == "" && same && cur.ahead:
+		// Placed from what the session waits on, ahead of batches the
+		// engine published before it named the chat: they are this chat.
 		return cur.id
 	case native == "" && s.namedFirst:
 		// The session's first conversation took a name; a later one not
@@ -393,6 +376,7 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 		if c == nil {
 			c = newConv(o.ID, s.id, "", t.feed)
 			c.created = true
+			c.stored = o.Generation
 			t.convs[o.ID] = c
 		}
 		if c.native == "" && c.agent == "" {
@@ -464,6 +448,9 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 	c.agent = t.agentOf(s)
 	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
 	c.gen = generation(s.id, s.inc)
+	if !c.inc.Known() && c.shownAt.IsZero() {
+		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
+	}
 	c.availability = "online"
 	if s.ended {
 		c.availability = "ended"
