@@ -62,8 +62,8 @@ func (tx *wtx) leaveSession(session, keep string) error {
 // leave takes a conversation offline: the session shows another now. What
 // it asked can no longer be answered there, so its open requests are
 // cancelled with it, as when its process ends; otherwise a question the
-// session asks again in the next one would be open twice. Its runs stay
-// as they are: the agent's records end them.
+// session asks again in the next one would be open twice. A run made up
+// for such a request ends with it; the agent's records end the others.
 func (tx *wtx) leave(id string) error {
 	var generation string
 	// A history still loading is read by nobody now: it ends as the writer
@@ -81,6 +81,9 @@ func (tx *wtx) leave(id string) error {
 	}
 	for _, q := range open {
 		if err := tx.closeRequest(Reading{ConversationID: id}, generation, q, RequestUpdate{State: "cancelled"}); err != nil {
+			return err
+		}
+		if err := tx.endMadeUpRun(q); err != nil {
 			return err
 		}
 	}

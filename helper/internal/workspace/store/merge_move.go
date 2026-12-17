@@ -79,6 +79,11 @@ func (tx *wtx) merge(winner, loser, live, native string) error {
 		active_run = '', rev = rev + 1 WHERE id = ?`, winner, loser); err != nil {
 		return err
 	}
+	// A split given to an ended process is never used again once merged
+	// away: its process reports to a new one (splitFor).
+	if _, err := tx.exec(`DELETE FROM split WHERE target = ?`, loser); err != nil {
+		return err
+	}
 	// The winner takes the live one's place; it makes room as any arrival does.
 	if err := tx.makeRoom(winner, ConversationUpdate{Availability: now.availability, SessionID: now.session}); err != nil {
 		return err

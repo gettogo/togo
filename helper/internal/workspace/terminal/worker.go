@@ -437,7 +437,6 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 			c.nameSent = true
 		}
 		t.followMerge(c, used)
-		t.nameTwins(c)
 		return nil
 	case errors.Is(err, store.ErrStaleReading):
 		// The store's position is not ours: a commit whose answer was lost.
