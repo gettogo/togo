@@ -6,18 +6,38 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "omp",
-    "title": "Check the full request in the terminal",
-    "body": "Screen preview · ls -la",
+    "title": "Allow tool: bash",
+    "body": "ls -la",
     "requestId": "r_render0001",
     "ts": 1793871000000,
+    "subject": {
+      "kind": "command",
+      "text": "ls -la"
+    },
     "host": "studio",
     "expires": 1793874600,
-    "options": []
+    "options": [
+      {
+        "n": 1,
+        "label": "Approve",
+        "role": "approve"
+      },
+      {
+        "n": 2,
+        "label": "Approve bash for this session",
+        "role": "approve_always"
+      },
+      {
+        "n": 3,
+        "label": "Deny",
+        "role": "deny"
+      }
+    ]
   },
   "expect": {
     "title": "03 OMP",
-    "subtitle": "Check the full request in the terminal",
-    "body": "Screen preview · ls -la",
-    "category": "togo.info"
+    "subtitle": "Allow tool: bash",
+    "body": "ls -la",
+    "category": "togo.request"
   }
 }

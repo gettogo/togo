@@ -25,7 +25,7 @@ func approvalPlaintext(p *wire.PushPlaintext, a wire.Approval) {
 		p.Subject = inspectionSubject(i)
 		if p.Subject != nil {
 			p.Body = p.Subject.Text
-			// Only a complete one-line hook command can keep its actions.
+			// Only a complete one-line command can keep its actions.
 			// The byte bound is conservative for wide Unicode characters.
 			if i.Kind == wire.SubjectCommand && len(i.Text) <= maxActionCommand && (a.Answerable == nil || *a.Answerable) {
 				p.Title = a.Title
@@ -81,8 +81,8 @@ func inspectionSubject(i *wire.Inspection) *wire.Subject {
 }
 
 func cleanInspection(i *wire.Inspection) bool {
-	return i.Source == wire.SourceHook && !i.Redacted && i.OmittedBytes == 0 &&
+	return i.CompleteSource() && !i.Redacted && i.OmittedBytes == 0 &&
 		i.Text != "" && utf8.RuneCountInString(i.Text) <= wire.MaxBody &&
-		!strings.ContainsFunc(i.Text, func(r rune) bool { return r != '\n' && (!unicode.IsPrint(r) || unicode.IsMark(r)) }) &&
+		!strings.ContainsFunc(i.Text, func(r rune) bool { return r != '\n' && (wire.HiddenInCommand(r) || unicode.IsMark(r)) }) &&
 		detect.CleanLine(i.Text) == i.Text
 }

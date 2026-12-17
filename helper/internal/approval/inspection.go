@@ -3,7 +3,6 @@ package approval
 import (
 	"fmt"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/detect"
@@ -34,7 +33,7 @@ func inspect(a *wire.Approval) {
 	case a.Command != "":
 		source := wire.SourceHook
 		if a.Agent == "omp" {
-			source = wire.SourceScreen
+			source = wire.SourceDialog
 		}
 		a.Inspection = inspection.New(wire.SubjectCommand, a.Command, source)
 	case a.Path != "":
@@ -44,12 +43,14 @@ func inspect(a *wire.Approval) {
 	}
 	if i := a.Inspection; i != nil {
 		// The pane and earlier summaries may repeat a hidden value.
-		// They cannot make a masked target safe to approve remotely.
+		// Do not let an older client prefer them to the marked preview.
 		if i.Redacted {
 			a.Subject = nil
 			a.Title = redact.String(a.Title)
 			a.Snippet = ""
-			a.Answerable = notAnswerable()
+			if inspection.TerminalOnly(i) {
+				a.Answerable = notAnswerable()
+			}
 		}
 		d := legacyDetail(*i)
 		a.Detail = &d
@@ -66,7 +67,7 @@ func legacyDetail(i wire.Inspection) string {
 		switch {
 		case r == '\n':
 			visible.WriteRune(r)
-		case unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) || wire.IsInvisible(r):
+		case wire.HiddenInCommand(r):
 			fmt.Fprintf(&visible, "[U+%04X]", r)
 		default:
 			visible.WriteRune(r)
@@ -79,7 +80,9 @@ func legacyDetail(i wire.Inspection) string {
 		reason = "Hidden text"
 	case i.OmittedBytes > 0:
 		reason = fmt.Sprintf("%d bytes missing", i.OmittedBytes)
-	case i.Source != wire.SourceHook:
+	case i.Source == wire.SourceMissing:
+		return i.Text + "\n" + wire.InspectionWarning
+	case !i.CompleteSource():
 		reason = "Screen preview"
 	case utf8.RuneCountInString(preview) > wire.MaxDetail:
 		reason = "Partial text"
@@ -98,7 +101,9 @@ func legacyDetail(i wire.Inspection) string {
 // on the pane lock. Carry over uncertainty and the original expiry.
 func (s *Store) republishLocked(e *entry, before *wire.Inspection) *entry {
 	inspect(&e.a)
+	var replaced string
 	if !sameInspection(before, e.a.Inspection) {
+		replaced = e.a.RequestID
 		next := *e
 		s.closeLocked(e, wire.ResolutionGone)
 		next.a.RequestID = s.cfg.NewID()
@@ -107,7 +112,9 @@ func (s *Store) republishLocked(e *entry, before *wire.Inspection) *entry {
 		s.entries[e.a.RequestID] = e
 		s.expireAfterLocked(e.a.RequestID, e, s.cfg.TTL)
 	}
-	s.cfg.Pub.Publish(wire.EventApprovalOpen, e.a.SessionID, openEvent(e))
+	event := openEvent(e)
+	event.Replaces = replaced
+	s.cfg.Pub.Publish(wire.EventApprovalOpen, e.a.SessionID, event)
 	return e
 }
 

@@ -58,7 +58,7 @@ Use Protocol 1 timestamps for `conversation.updatedAt`, `message.at`, `run.start
 
 For a command, read the text from `action.command` and the folder from `action.target`. For `file`, `url` and `text`, read the text from `action.target`. Preserve the original spaces and line breaks. Display control characters and invisible formatting marks as visible escapes. Do not parse the short question to recover a command.
 
-- An absent `action.source` means a summary of unknown completeness. A `screen` source is always a preview. A `hook` source identifies input reported by the agent.
+- An absent `action.source` means a summary of unknown completeness. A `screen` source is always a preview. A `hook` source identifies input reported by the agent. A `dialog` command was proven whole in the permission dialog. A `missing` target carries a warning in place of unavailable text.
 - With a source, the helper masks sensitive text first, then retains up to 16 KiB of UTF-8 without splitting a character. `redacted` reports masking. `omittedBytes` counts bytes dropped from the end of the masked text. The defaults are false and zero. Show both warnings when both apply. A zero count does not say how much a screen left out.
 - Treat the text and all three fields as part of the request revision. They grant no authority to answer. Never substitute a preview for the helper’s separate check of the live dialog.
 

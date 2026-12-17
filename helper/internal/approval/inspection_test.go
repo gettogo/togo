@@ -14,7 +14,7 @@ import (
 )
 
 func TestLegacyDetailWarnsBeforeAndAfterAChangedPreview(t *testing.T) {
-	for _, text := range []string{"echo one\n\necho two", "one\ntwo\nthree\nfour", strings.Repeat("界", 256) + "\nsecond", strings.Repeat("界", 6000), ">out", "a  b", "x\ty", "x\u202ey", "x\u200by", "x\u0000y", "x\u2060y", "x\ry"} {
+	for _, text := range []string{"echo one\n\necho two", "one\ntwo\nthree\nfour", strings.Repeat("界", 256) + "\nsecond", strings.Repeat("界", 6000), ">out", "a  b", "x\ty", "x\u202ey", "x\u200by", "x\u0000y", "x\u2060y", "x\ry", "x\u034fy", "x\ufe0fy", "x\u3164y", "x\u00a0y", "🐢\u200dy"} {
 		i := inspection.New(wire.SubjectCommand, text, wire.SourceHook)
 		detail := legacyDetail(*i)
 		if !strings.HasSuffix(detail, wire.InspectionWarning) || !strings.Contains(strings.Split(detail, "\n")[0], " · ") || detect.CleanLine(detail) != detail || utf8.RuneCountInString(detail) > wire.MaxDetail {
@@ -33,7 +33,8 @@ func TestLegacyDetailWarnsBeforeAndAfterAChangedPreview(t *testing.T) {
 func TestChangedInspectionRefusesThePreviousAnswer(t *testing.T) {
 	const sid = "s_aaaaaaaaaa"
 	f := &fakeTmux{screen: bashPrompt}
-	st := New(Config{Tmux: f, Pub: &fakePub{}})
+	pub := &fakePub{}
+	st := New(Config{Tmux: f, Pub: pub})
 	p, _ := detect.Detect(bashPrompt)
 	st.PromptSeen(context.Background(), sid, p)
 	old := st.Pending(sid)[0]
@@ -44,6 +45,12 @@ func TestChangedInspectionRefusesThePreviousAnswer(t *testing.T) {
 		ev := claudeHook(text)
 		ev.Data.Inspection = inspection.New(wire.SubjectCommand, text, wire.SourceHook)
 		a := st.OpenFromHook(context.Background(), sid, ev)
+		pub.mu.Lock()
+		opened := pub.events[len(pub.events)-1].payload.(wire.ApprovalOpenEvent)
+		pub.mu.Unlock()
+		if opened.Replaces != old.RequestID {
+			t.Fatal("sender cannot tell the replacement belongs to the same prompt")
+		}
 		if a.RequestID == old.RequestID || a.Inspection == nil || a.Inspection.Text != text || len(st.Pending(sid)) != 1 {
 			t.Fatal("new evidence did not replace the offer")
 		}
@@ -150,8 +157,9 @@ func TestScreenInspectionDoesNotRepeatHiddenText(t *testing.T) {
 	st.PromptSeen(context.Background(), typedSession, p)
 	a := st.Pending(typedSession)[0]
 	b, err := json.Marshal(a)
-	if err != nil || a.Inspection == nil || !a.Inspection.Redacted || strings.Contains(string(b), value) || a.Answerable == nil || *a.Answerable {
-		t.Fatal("masked target leaked or offered an answer")
+	if err != nil || a.Inspection == nil || !a.Inspection.Redacted || strings.Contains(string(b), value) || a.Answerable != nil && !*a.Answerable ||
+		a.Detail == nil || !strings.HasPrefix(*a.Detail, "Hidden text") {
+		t.Fatal("ordinary masked argument leaked or lost the marked app answer")
 	}
 }
 
@@ -162,5 +170,32 @@ func TestBlockingHookKeepsTargetBesideTitle(t *testing.T) {
 	a, _ := st.OpenAsk(context.Background(), wire.AskParams{Title: "Allow Bash", Inspection: i, Options: []string{"Allow", "Deny"}})
 	if a.Inspection == nil || a.Inspection.Text != cmd || a.Detail == nil || !strings.HasSuffix(*a.Detail, wire.InspectionWarning) {
 		t.Fatal("blocking hook lost the command or preview warning")
+	}
+}
+
+func TestOMPDialogProvesTheShortCommandWhole(t *testing.T) {
+	const cmd = "echo hello"
+	screen := ompScreen(t, cmd)
+	st := New(Config{Tmux: &fakeTmux{}, Pub: &fakePub{}})
+	a := wire.Approval{Agent: "omp", Snippet: screen, SessionID: new("s_aaaaaaaaaa")}
+	st.shownFor(*a.SessionID, &a)
+	inspect(&a)
+	if a.Inspection == nil || a.Inspection.Source != wire.SourceDialog || a.Detail == nil || *a.Detail != cmd {
+		t.Fatal("whole OMP command treated as a preview")
+	}
+}
+
+func TestMaskSwallowingAnotherCommandLeavesItAtTheTerminal(t *testing.T) {
+	for _, text := range []string{"example --token demo;echo next", "example --token demo$(date)", "example --token demo|cat"} {
+		a := wire.Approval{Inspection: inspection.New(wire.SubjectCommand, text, wire.SourceHook)}
+		inspect(&a)
+		if a.Answerable == nil || *a.Answerable {
+			t.Fatal("a shell operation can disappear into a mask")
+		}
+	}
+	a := wire.Approval{Inspection: inspection.Missing()}
+	inspect(&a)
+	if a.Answerable != nil || a.Detail == nil || !strings.HasPrefix(*a.Detail, "No request text") || !strings.HasSuffix(*a.Detail, wire.InspectionWarning) {
+		t.Fatal("title-only tool lost the warning or its answer")
 	}
 }

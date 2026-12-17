@@ -18,6 +18,12 @@ func New(kind, text, source string) *wire.Inspection {
 		return nil
 	}
 	safe := redact.String(strings.ToValidUTF8(text, "�"))
+	if strings.Contains(text, redact.Marker) || !utf8.ValidString(text) ||
+		safe != text && operators(text) != operators(strings.ReplaceAll(safe, redact.Marker, "")) {
+		// A value pattern can swallow a separator and another command.
+		// Keep no misleading fragment in that case.
+		safe = redact.Marker
+	}
 	n := min(len(safe), wire.MaxInspectionBytes)
 	for n < len(safe) && !utf8.RuneStart(safe[n]) {
 		n--
@@ -42,4 +48,24 @@ func Arguments(kind string, argv []string) *wire.Inspection {
 	}
 	b, _ := json.Marshal(argv)
 	return New(kind, string(b), wire.SourceHook)
+}
+
+// Compare everything except the plain characters of a token. In
+// particular a separator, substitution, quote, space or line break
+// disappearing into a mask must leave the decision at the terminal.
+func operators(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-:/+=%", r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+func TerminalOnly(i *wire.Inspection) bool {
+	return i.Redacted && i.Text == redact.Marker
+}
+
+func Missing() *wire.Inspection {
+	return &wire.Inspection{Kind: wire.SubjectText, Text: "No request text supplied", Source: wire.SourceMissing}
 }

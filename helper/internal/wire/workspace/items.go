@@ -210,7 +210,7 @@ func (a Action) readable(raw actionFields) bool {
 		return a.Source == "" && raw.OmittedBytes == nil && raw.Redacted == nil &&
 			(a.Kind != wire.SubjectCommand || strings.TrimSpace(a.Command) != "")
 	}
-	if (a.Source != wire.SourceHook && a.Source != wire.SourceScreen) ||
+	if !wire.InspectionSource(a.Source) ||
 		string(raw.OmittedBytes) == "null" || string(raw.Redacted) == "null" {
 		return false
 	}

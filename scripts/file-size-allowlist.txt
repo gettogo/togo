@@ -29,6 +29,6 @@
 559 helper/internal/session/launch_test.go
 662 helper/internal/session/service_test.go
 596 helper/internal/tmux/client_test.go
-624 helper/internal/wire/wire.go
+626 helper/internal/wire/wire.go
 518 helper/internal/wire/wire_test.go
 537 helper/internal/workspace/dispatch/answer_test.go

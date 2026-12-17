@@ -16,6 +16,8 @@ func TestInspectionSurvivesWorkspaceRecord(t *testing.T) {
 		{Kind: "file", Target: text, Source: "hook", OmittedBytes: 5, Redacted: true},
 		{Kind: "url", Target: text, Source: "screen"},
 		{Kind: "text", Target: text, Source: "hook"},
+		{Kind: "command", Command: text, Target: "shop", Source: "dialog"},
+		{Kind: "text", Target: text, Source: "missing"},
 		{Kind: "command", Command: "legacy", Target: "shop"},
 	} {
 		u := Request{Identity: Identity{"request", "r", "2"}, ConversationID: "c", Generation: "g", RunID: "run",

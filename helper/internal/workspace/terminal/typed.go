@@ -110,7 +110,7 @@ func inspectionMatches(a wire.Approval) bool {
 		return true
 	}
 	if i.Redacted || i.OmittedBytes != 0 || i.Text == "" || len(i.Text) > wire.MaxInspectionBytes ||
-		(i.Source != wire.SourceHook && i.Source != wire.SourceScreen) {
+		!i.CompleteSource() {
 		return false
 	}
 	if a.Change != "" {

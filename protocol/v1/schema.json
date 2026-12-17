@@ -870,12 +870,12 @@
       "additionalProperties": false
     },
     "Inspection": {
-      "description": "The target of a permission request. Preserve raw whitespace and show control, zero-width and direction marks as visible escapes. At most 16384 UTF-8 bytes, ending at a scalar boundary. A screen reading is only a preview. Missing inspection means an older summary, never proof of completeness.",
+      "description": "The target of a permission request. Preserve raw whitespace and show control, zero-width and direction marks as visible escapes. At most 16384 UTF-8 bytes, ending at a scalar boundary. Hook input and a command proven whole in the dialog are distinct from a screen preview or missing target. Missing inspection means an older summary, never proof of completeness.",
       "type": "object",
       "properties": {
         "kind": { "enum": ["command", "file", "url", "text"] },
         "text": { "type": "string", "minLength": 1, "maxLength": 16384 },
-        "source": { "enum": ["hook", "screen"] },
+        "source": { "enum": ["hook", "dialog", "screen", "missing"] },
         "omittedBytes": { "description": "Bytes missing from the end of the masked input.", "type": "integer", "minimum": 0 },
         "redacted": { "description": "Some text was hidden for privacy.", "type": "boolean" }
       },

@@ -161,13 +161,7 @@ func (s *Sender) init() {
 // full the event is dropped.
 func (s *Sender) Run(ctx context.Context) {
 	s.init()
-	s.Hub.OnEvent(func(ev wire.Event) {
-		select {
-		case s.queue <- ev:
-		default:
-			s.logf("push: queue full, dropped %s event", ev.Kind)
-		}
-	})
+	s.Hub.OnEvent(s.enqueue)
 	// Update tokens stored before this process stay: an activity that ended
 	// meanwhile is reported through the mailbox or refused by APNs, and the
 	// app reports its running activities again when it reconnects.
@@ -189,6 +183,9 @@ func (s *Sender) Run(ctx context.Context) {
 // goes out, then any Live Activity change.
 func (s *Sender) process(ctx context.Context, ev wire.Event) {
 	s.init()
+	if !s.requests.accept(ev) {
+		return
+	}
 	sid := ""
 	if ev.SessionID != nil {
 		sid = *ev.SessionID
@@ -247,7 +244,7 @@ func (s *Sender) message(ev wire.Event, sid string, info SessionInfo) (Message, 
 		if pl.Restored {
 			// Rang before the helper restarted: not again, now or on a
 			// later update of the same request.
-			s.requests.mark(a.RequestID, seenPushed)
+			s.requests.mark(a.RequestID, seenPushed|seenAlerted)
 			return Message{}, false
 		}
 		if s.requests.blocks(a.RequestID) {
@@ -447,6 +444,11 @@ func (s *Sender) deliverOne(ctx context.Context, hostID string, d Device, m Mess
 	if !decode32(d.X25519, &pub) {
 		return errors.New("stored device key unreadable")
 	}
+	// Older widgets reconstruct Live buttons from silent updates even
+	// when settings hide the command. Keep the Watch's own options.
+	if m.Kind == relayBackground && m.inspected && d.EffectivePlatform() == wire.PlatformIOS {
+		m.Plaintext.Options, m.Plaintext.AllowText = nil, false
+	}
 	ct, err := sealFitting(pub, m.Plaintext, []byte(hostID+"|"+d.DeviceID))
 	if err != nil {
 		return err
@@ -461,7 +463,11 @@ func (s *Sender) deliverOne(ctx context.Context, hostID string, d Device, m Mess
 			body.Kind = relayBackground
 		}
 	}
-	return s.post(ctx, d, body)
+	err = s.post(ctx, d, body)
+	if err == nil && body.Kind == relayAlert && m.Plaintext.Kind == wire.PushNeedsYou {
+		s.requests.mark(m.Plaintext.RequestID, seenAlerted)
+	}
+	return err
 }
 
 // watchWants reports whether d should get a push of kind. The Watch list and
