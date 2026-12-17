@@ -269,6 +269,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			return harness.ErrBusy
 		}
 		claimed = true
+		p.claimed.Store(true)
 		return nil
 	}
 	text := w.Text
@@ -281,7 +282,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			if !valid() {
 				return out.Result, harness.ErrBusy
 			}
-			if ok, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+			if ok, _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return out.Result, cancelErr
 			} else if ok {
 				l.target.NotSent("The chat record was unavailable. Nothing was sent.", w.Text)
@@ -326,7 +327,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		if w.Mode == "now" {
 			l.forget(p.item.ID)
 		} else if p.stopped.Load() {
-			if _, err := l.withdraw(finish, p); err != nil {
+			if _, _, err := l.withdraw(finish, p); err != nil {
 				return out.Result, err
 			}
 		}

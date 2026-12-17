@@ -135,6 +135,8 @@ type projection struct {
 	// store took it back itself.
 	command string
 	stopped atomic.Bool
+	// claimed: this lane claimed the send, so Enter may have gone.
+	claimed atomic.Bool
 	// seen is the binding the send was admitted on: a "now" send that
 	// waits goes only while the agent's record stays where it was.
 	seen *Binding
@@ -295,7 +297,7 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 		out, err = l.deliver(ctx, p)
 		out, err = l.retryNow(ctx, p, out, err)
 		if err != nil && l.current() {
-			if _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+			if _, _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
 				return r, out, cancelErr
 			}
 		}
@@ -383,26 +385,35 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	return r, nil, ErrUncertain
 }
 
-// withdraw takes the send back, or finds the store already took it back
-// itself (a question came in, the generation changed). Either way nothing
-// was typed, and the lane lets go of it, so it does not stay busy.
-func (l *Lane) withdraw(ctx context.Context, p *projection) (bool, error) {
-	ok, err := l.ledger.WithdrawPrompt(ctx, p.effect)
-	if err == nil && !ok && p.command != "" {
+// withdraw takes the send back. took says this call did: only then is it
+// certain the send was cancelled here, and only then may a caller tell a
+// person so. The lane also lets go of a send whose receipt already says
+// withdrawn, so it does not stay busy: the store took it back for a
+// question or a new generation, or recorded a terminal result. untyped
+// says nothing of it was typed: this call took it, or the store took it
+// back before this lane ever claimed it. After a claim Enter may have
+// gone, and the writer settles its projection itself.
+func (l *Lane) withdraw(ctx context.Context, p *projection) (took, untyped bool, err error) {
+	took, err = l.ledger.WithdrawPrompt(ctx, p.effect)
+	gone := took
+	if err == nil && !took && p.command != "" {
 		var r workspace.Receipt
 		if r, err = l.ledger.ReadReceipt(ctx, p.command); err == nil {
-			ok = r.State == "withdrawn"
+			gone = r.State == "withdrawn"
 		}
 	}
 	if err != nil {
 		l.storageFailure(err)
-		return false, err
+		return false, false, err
 	}
-	if ok {
+	untyped = took || gone && !p.claimed.Load()
+	if untyped {
 		l.target.Withdraw(p.item)
+	}
+	if gone {
 		l.forget(p.item.ID)
 	}
-	return ok, nil
+	return took, untyped, nil
 }
 
 // Stop competes directly with the claim. It never waits for the writer.
@@ -418,7 +429,8 @@ func (l *Lane) Stop(ctx context.Context, id string) (harness.ActionResult, bool,
 		return harness.ActionResult{}, true, ErrUncertain
 	}
 	p.stopped.Store(true)
-	ok, err := l.withdraw(ctx, p)
+	// Only a withdrawal this call made is a cancellation to report.
+	ok, _, err := l.withdraw(ctx, p)
 	if err != nil {
 		return harness.ActionResult{}, true, err
 	}
