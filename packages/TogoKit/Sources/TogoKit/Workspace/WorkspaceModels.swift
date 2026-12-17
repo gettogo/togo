@@ -1,4 +1,5 @@
 import Foundation
+import TogoPush
 
 public struct WorkspaceConversation: Codable, Sendable {
     public let projectId, title, agent, route, generation, availability: String
@@ -67,9 +68,63 @@ public struct WorkspaceRun: Codable, Sendable {
 }
 
 public struct WorkspaceRequest: Codable, Sendable {
+    /// What the request is about. With `source`, the text (the command for a command, else
+    /// the target) is the inspected target, at most 16 KiB; without it, a summary of unknown
+    /// completeness from an older helper.
     public struct Action: Codable, Sendable {
         public let kind, target: String
         public let command: String?
+        public let source: String?
+        public let omittedBytes: Int?
+        public let redacted: Bool?
+        /// The kind of target a question asks about, when its kind is `question`.
+        public let subjectKind: String?
+
+        public init(
+            kind: String, target: String, command: String? = nil, source: String? = nil, omittedBytes: Int? = nil,
+            redacted: Bool? = nil, subjectKind: String? = nil
+        ) {
+            self.kind = kind
+            self.target = target
+            self.command = command
+            self.source = source
+            self.omittedBytes = omittedBytes
+            self.redacted = redacted
+            self.subjectKind = subjectKind
+        }
+
+        private enum CodingKeys: String, CodingKey { case kind, target, command, source, omittedBytes, redacted, subjectKind }
+
+        /// A `subjectKind` that does not read is left out rather than failing the request.
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            target = try c.decode(String.self, forKey: .target)
+            command = try c.decodeIfPresent(String.self, forKey: .command)
+            source = try c.decodeIfPresent(String.self, forKey: .source)
+            omittedBytes = try c.decodeIfPresent(Int.self, forKey: .omittedBytes)
+            redacted = try c.decodeIfPresent(Bool.self, forKey: .redacted)
+            subjectKind = (try? c.decodeIfPresent(String.self, forKey: .subjectKind)) ?? nil
+        }
+
+        /// The inspected text with its source, or nil for an older summary. The text is the
+        /// command for a command and the target otherwise.
+        public var inspection: RequestInspection? {
+            guard let source else { return nil }
+            return RequestInspection(
+                kind: kind == "question" ? subjectKind ?? "text" : kind, text: kind == "command" ? command ?? "" : target,
+                source: .init(rawValue: source), omittedBytes: omittedBytes ?? 0, redacted: redacted ?? false
+            )
+        }
+
+        /// The helper's own check: a known source, counts in bounds, the text within 16 KiB.
+        var readable: Bool {
+            guard source != nil || (omittedBytes == nil && redacted == nil) else { return false }
+            guard let inspection else { return true }
+            if case .other = inspection.source { return false }
+            return inspection.omittedBytes >= 0 && inspection.text.utf8.count <= RequestInspection.maxBytes
+                && (kind == "command" || command == nil)
+        }
     }
     public struct Choice: Codable, Sendable {
         public let id, label: String
@@ -110,6 +165,7 @@ public struct WorkspaceRequest: Codable, Sendable {
         let fields = [conversationId, generation, runId, question, action.kind, action.target]
         return fields.allSatisfy { !$0.isEmpty }
             && (action.kind != "command" || action.command?.isEmpty == false)
+            && action.readable
             && !choices.isEmpty && choices.allSatisfy { !$0.id.isEmpty && !$0.label.isEmpty }
             && Set(choices.map(\.id)).count == choices.count
             && ["live", "message", "terminal"].contains(responseMode)
