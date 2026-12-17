@@ -32,6 +32,8 @@ type fakeServer struct {
 	replies []Message
 	loaded  []string
 	handle  func(method string, params json.RawMessage) (any, *Error)
+	// follow is what the server sends right after its response to method.
+	follow func(method string) []string
 }
 
 func socketDir(t *testing.T) string {
@@ -90,7 +92,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		f.calls = append(f.calls, m.Method)
-		h := f.handle
+		h, follow := f.handle, f.follow
 		f.mu.Unlock()
 		if !m.IsRequest() {
 			continue
@@ -115,6 +117,11 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		b, _ = json.Marshal(out)
 		c.Write(ctx, websocket.MessageText, b)
+		if follow != nil {
+			for _, s := range follow(m.Method) {
+				c.Write(ctx, websocket.MessageText, []byte(s))
+			}
+		}
 	}
 }
 
@@ -377,5 +384,59 @@ func TestConcurrentColdFetchesShareOneConnection(t *testing.T) {
 		if err != nil {
 			t.Fatalf("fetch failed: %v", err)
 		}
+	}
+}
+
+// Codex asks a question of the turn a thread/resume result reports right
+// after that result. The question is fed after the result, however late
+// the caller that asked for the resume runs: fed first, it names a turn
+// nobody has seen yet.
+func TestResumeResultIsFedBeforeWhatTheServerSentAfterIt(t *testing.T) {
+	sock := filepath.Join(socketDir(t), "s.sock")
+	f := startFake(t, sock)
+	const ask = "item/tool/requestUserInput"
+	f.mu.Lock()
+	f.handle = resumeHandler
+	f.follow = func(method string) []string {
+		if method != MethodResume {
+			return nil
+		}
+		return []string{`{"id":73,"method":"` + ask + `","params":{"threadId":"thr-1","turnId":"turn-1","questions":[]}}`}
+	}
+	f.mu.Unlock()
+	rec := &recorder{}
+	// The caller of the resume runs late, as on a busy machine: by the time
+	// it sees the result, the read loop has handled what followed it.
+	afterResponse = func(method string) {
+		for end := time.Now().Add(2 * time.Second); method == MethodResume && !rec.has(ask) && time.Now().Before(end); {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		afterResponse = nil
+	})
+	r := NewRunner()
+	env := harness.Env{SessionID: "s_x", Endpoint: "unix://" + sock}
+	go func() {
+		defer close(done)
+		r.Watch(ctx, feedSpec(t, spec.RPC{Method: MethodResume, Params: map[string]string{"threadId": "thr-1"}}), env, rec.emit)
+	}()
+	waitFor(t, "the resume and the question", func() bool { return rec.has(MethodResume) && rec.has(ask) })
+	got := rec.methods()
+	resume, question := -1, -1
+	for i, m := range got {
+		if m == MethodResume && resume < 0 {
+			resume = i
+		}
+		if m == ask && question < 0 {
+			question = i
+		}
+	}
+	if question < resume {
+		t.Fatalf("the question was fed before the resume result: %v", got)
 	}
 }

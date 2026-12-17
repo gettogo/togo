@@ -34,15 +34,18 @@ type Conn struct {
 
 	mu      sync.Mutex
 	pending map[string]chan *Message
-	err     error
-	done    chan struct{}
-	once    sync.Once
+	// then holds what runs on the read loop with a call's result, before
+	// anything the other side sent after that result is handled.
+	then map[string]func(json.RawMessage)
+	err  error
+	done chan struct{}
+	once sync.Once
 }
 
 // NewConn starts reading t. The connection ends when t fails or Close is
 // called.
 func NewConn(t Transport, h Handler) *Conn {
-	c := &Conn{t: t, h: h, pending: map[string]chan *Message{}, done: make(chan struct{})}
+	c := &Conn{t: t, h: h, pending: map[string]chan *Message{}, then: map[string]func(json.RawMessage){}, done: make(chan struct{})}
 	go c.readLoop()
 	return c
 }
@@ -68,7 +71,7 @@ func (c *Conn) finish(err error) {
 		c.mu.Lock()
 		c.err = err
 		pending := c.pending
-		c.pending = map[string]chan *Message{}
+		c.pending, c.then = map[string]chan *Message{}, map[string]func(json.RawMessage){}
 		c.mu.Unlock()
 		_ = c.t.Close()
 		for _, ch := range pending {
@@ -94,8 +97,13 @@ func (c *Conn) readLoop() {
 		case m.IsResponse():
 			c.mu.Lock()
 			ch, ok := c.pending[idKey(m.ID)]
+			then := c.then[idKey(m.ID)]
 			delete(c.pending, idKey(m.ID))
+			delete(c.then, idKey(m.ID))
 			c.mu.Unlock()
+			if ok && then != nil && m.Error == nil {
+				then(resultOf(&m))
+			}
 			if ok {
 				ch <- &m
 			}
@@ -129,6 +137,19 @@ func (c *Conn) write(ctx context.Context, m Message) error {
 
 // Call sends a request and waits for its response or ctx.
 func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	return c.call(ctx, method, params, nil)
+}
+
+// CallInOrder is Call, and runs then with a successful result on the read
+// loop, before anything the other side sent after its response is handled:
+// a server request or notification that follows the result in the stream
+// is never handled ahead of it. then must not block for long. Once then has
+// run, the call returns its result, even when ctx ended meanwhile.
+func (c *Conn) CallInOrder(ctx context.Context, method string, params any, then func(json.RawMessage)) (json.RawMessage, error) {
+	return c.call(ctx, method, params, then)
+}
+
+func (c *Conn) call(ctx context.Context, method string, params any, then func(json.RawMessage)) (json.RawMessage, error) {
 	raw, err := marshalParams(params)
 	if err != nil {
 		return nil, err
@@ -141,33 +162,60 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		return nil, ErrClosed
 	}
 	c.pending[idKey(id)] = ch
+	if then != nil {
+		c.then[idKey(id)] = then
+	}
 	c.mu.Unlock()
-	drop := func() {
+	// drop forgets the call; false when the read loop has already taken its
+	// response, which then arrives on ch.
+	drop := func() bool {
 		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, waiting := c.pending[idKey(id)]
 		delete(c.pending, idKey(id))
-		c.mu.Unlock()
+		delete(c.then, idKey(id))
+		return waiting
 	}
 	if err := c.write(ctx, Message{ID: id, Method: method, Params: raw}); err != nil {
 		drop()
 		return nil, err
 	}
+	var m *Message
+	var ok bool
 	select {
-	case m, ok := <-ch:
-		if !ok {
-			return nil, ErrClosed
-		}
-		if m.Error != nil {
-			return nil, m.Error
-		}
-		if len(m.Result) == 0 {
-			return json.RawMessage("null"), nil
-		}
-		return m.Result, nil
+	case m, ok = <-ch:
 	case <-ctx.Done():
-		drop()
-		return nil, ctx.Err()
+		if drop() || then == nil {
+			return nil, ctx.Err()
+		}
+		// Its result was taken and is being handled in order: the call
+		// did answer, and what then did with it stands.
+		m, ok = <-ch
 	}
+	if !ok {
+		return nil, ErrClosed
+	}
+	if m.Error != nil {
+		return nil, m.Error
+	}
+	if afterResponse != nil {
+		afterResponse(method)
+	}
+	return resultOf(m), nil
 }
+
+// resultOf is a successful response's result, null when it carries none.
+func resultOf(m *Message) json.RawMessage {
+	if len(m.Result) == 0 {
+		return json.RawMessage("null")
+	}
+	return m.Result
+}
+
+// afterResponse runs, in tests, when a call's response was received and
+// before the caller sees it: what the caller does with the result then
+// comes late, as it may on a busy machine.
+var afterResponse func(method string)
 
 // Notify sends a notification.
 func (c *Conn) Notify(ctx context.Context, method string, params any) error {

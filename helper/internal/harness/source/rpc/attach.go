@@ -144,29 +144,31 @@ func (r *Runner) sleep(ctx context.Context, c *Conn, d time.Duration) bool {
 }
 
 // resume joins thread id and feeds its result, marked late when the
-// thread was loaded after the feed first asked (threads).
+// thread was loaded after the feed first asked (threads). The result is fed
+// in its place in the stream: a request or event the server sent after it,
+// such as a question of the turn it reports, comes after the turn.
 func (r *Runner) resume(ctx context.Context, c *Conn, id string, late bool, tr *threads, push func(Message)) bool {
-	res, err := callResume(ctx, c, id, tr)
-	if err != nil {
-		// A thread the terminal has started but not yet written ("no
-		// rollout found") is retried on the next poll.
-		return false
-	}
-	if tr != nil {
-		tr.joined(res, late)
-	}
-	push(joinRecord(res, late))
-	return true
+	_, err := callResume(ctx, c, id, tr, func(res json.RawMessage) {
+		if tr != nil {
+			tr.joined(res, late)
+		}
+		push(joinRecord(res, late))
+	})
+	// A thread the terminal has started but not yet written ("no rollout
+	// found") is retried on the next poll.
+	return err == nil
 }
 
-func callResume(ctx context.Context, c *Conn, id string, tr *threads) (json.RawMessage, error) {
+// callResume calls thread/resume; joined runs with its result on the read
+// loop, in order with what the server sends after it (Conn.CallInOrder).
+func callResume(ctx context.Context, c *Conn, id string, tr *threads, joined func(json.RawMessage)) (json.RawMessage, error) {
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var finish func(time.Time, bool)
 	if tr != nil {
 		finish = tr.ownResume(id)
 	}
-	res, err := c.Call(cctx, MethodResume, map[string]string{"threadId": id})
+	res, err := c.CallInOrder(cctx, MethodResume, map[string]string{"threadId": id}, joined)
 	if finish != nil {
 		// The server can refuse a new thread while its rollout is not yet
 		// available. That reply is conclusive, unlike a transport error.
