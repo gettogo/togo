@@ -161,18 +161,13 @@ func (t *Terminal) agentOf(s *sessionState) string {
 	return "terminal"
 }
 
-// followMerge follows a conversation the store merged into an older one
-// with the same name when it was named: what this process knows of it
-// goes on under the older id.
-func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
-	cur, ok := st.(interface {
-		Current(ctx context.Context, id string) (string, error)
-	})
-	if !ok {
-		return
-	}
-	id, err := cur.Current(ctx, c.id)
-	if err != nil || id == c.id {
+// followMerge goes on under id, the conversation the store recorded c's
+// last reading under (store.Reading.Routed): an older one of the same name
+// it was merged into, or one split off for a process that had ended.
+// What this process knows of it, its binding and its later writes go
+// there.
+func (t *Terminal) followMerge(c *conv, id string) {
+	if id == "" || id == c.id {
 		return
 	}
 	old := c.id
@@ -391,7 +386,6 @@ func (t *Terminal) leave(ctx context.Context, s *sessionState, shown string) {
 			c.readBack, c.historyOnly = false, false
 			c.closeOpen()
 			c.availability, c.dirty = "offline", true
-			t.owe(s.id, c.id)
 		}
 	}
 }
@@ -416,7 +410,6 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		old.closeOpen()
 		if old.availability == "online" {
 			old.availability, old.dirty = "offline", true
-			t.owe(s.id, old.id)
 		}
 		// The chat moved past it: nothing more of it is read here.
 		old.endLoading()
@@ -432,9 +425,6 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		// The agent's conversation was taken up in another terminal: it
 		// belongs to this session now, and the one it left shows nothing
 		// until its own agent publishes again.
-		if c.created && c.availability == "online" {
-			t.owe(c.session, id) // the record has it online there
-		}
 		if prev := t.sessions[c.session]; prev != nil {
 			if prev.current == id {
 				prev.current = ""
@@ -458,7 +448,6 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
 	}
 	c.availability = "online"
-	t.stay(s.id, id) // shown again before its departure was written
 	if s.ended {
 		c.availability = "ended"
 	}

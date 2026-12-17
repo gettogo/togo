@@ -197,8 +197,6 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		if len(evs) > 0 {
 			t.announce()
 		}
-		// Departures first, each alone: what they concern waits for them.
-		t.depart(ctx, st)
 		c := t.next()
 		if c == nil {
 			return t.wait
@@ -370,17 +368,16 @@ func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 
 // next picks the conversation to write: one with a request first, then
 // each in turn, so a long import never holds up another conversation.
-// A departure not written yet holds back its session and its conversation,
-// under any session, so its leaving is in the record before either goes
-// on and a session never has two online at once. Sessions it does not
-// concern do not wait, and a conversation whose write failed waits only
-// for its own retry.
+// A conversation whose write failed waits only for its own retry: the
+// store keeps a session to one conversation online whatever the order.
+// Nothing of a session is written before what its record had online is
+// known: an arrival takes that offline, and what leaving settles of it
+// (leave) is decided from what the record held.
 func (t *Terminal) next() *conv {
 	var pick *conv
-	sessions, convs := t.awaiting()
 	now := time.Now()
 	for _, c := range t.convs {
-		if t.caughtUp(c) || now.Before(c.retryAt) || sessions[c.session] || convs[c.id] {
+		if t.caughtUp(c) || now.Before(c.retryAt) || !t.recordRead(c.session) {
 			continue
 		}
 		if c.hasRequests() && !t.held(c) {
@@ -424,6 +421,8 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		c.dirty = true
 	}
 	r, commit := c.reading(t.opt.Page, u, t.held(c))
+	var used string
+	r.Routed = &used
 	err := st.RecordReading(ctx, r)
 	switch {
 	case err == nil:
@@ -436,8 +435,9 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		}
 		if r.Conversation != nil && u.Native != "" {
 			c.nameSent = true
-			t.followMerge(ctx, st, c)
 		}
+		t.followMerge(c, used)
+		t.nameTwins(c)
 		return nil
 	case errors.Is(err, store.ErrStaleReading):
 		// The store's position is not ours: a commit whose answer was lost.

@@ -189,3 +189,18 @@ func (c *conv) pruneRuns() {
 		}
 	}
 }
+
+// nameTwins has the conversations online under c's name say it again, once
+// c was written as no longer online: one of them that took the name while
+// c was still live kept it apart, and the store merges the two now
+// (nameConversation). Each then goes on under the id it is given.
+func (t *Terminal) nameTwins(c *conv) {
+	if c.native == "" || c.availability == "online" {
+		return
+	}
+	for _, x := range t.convs {
+		if x != c && x.native == c.native && x.agent == c.agent && x.availability == "online" && x.created {
+			x.nameSent, x.dirty = false, true
+		}
+	}
+}

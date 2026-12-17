@@ -38,11 +38,6 @@ type ConversationUpdate struct {
 	// same process named: its runs and requests move to Generation and go
 	// on, where any other change of generation ends them.
 	Adopts string
-	// Departs makes the update a departure of SessionID: the conversation
-	// goes offline only while it is online under that session, and stays
-	// as it is when another session took it up or it is not recorded.
-	// Its other fields are not read, and the reading carries nothing else.
-	Departs bool
 }
 
 // Offer is one action as a source declares it.

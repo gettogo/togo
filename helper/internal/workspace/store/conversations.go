@@ -267,17 +267,3 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 	}
 	return id, ended != 0, nil
 }
-
-// depart takes a conversation offline for the session that leaves it, as
-// long as the record still has it online there. A conversation another
-// session took up since is that session's, and one never recorded has
-// nothing to leave: both stay as they are.
-func (tx *wtx) depart(id, session string) error {
-	n, err := tx.exec(`UPDATE conversation SET availability = 'offline', rev = rev + 1
-		WHERE id = ? AND session = ? AND availability = 'online'`, id, session)
-	if err != nil || n == 0 {
-		return err
-	}
-	tx.touch(kindConversation, id)
-	return tx.refreshHolds(id)
-}

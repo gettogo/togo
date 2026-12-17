@@ -334,9 +334,6 @@ func answerable(b Binding) Action {
 // allIdle reports whether every conversation is written, but for what is
 // held until its process is known. Worker only.
 func (t *Terminal) allIdle() bool {
-	if len(t.owed) > 0 {
-		return false
-	}
 	for _, c := range t.convs {
 		if !t.caughtUp(c) {
 			return false

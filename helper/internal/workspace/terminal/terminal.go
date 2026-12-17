@@ -111,8 +111,6 @@ type Terminal struct {
 	// Only the worker touches these.
 	sessions map[string]*sessionState
 	convs    map[string]*conv
-	// owed are the departures not written yet (departures.go).
-	owed map[departure]*owing
 	// turns hands out the order conversations are written in; restarts
 	// counts the sources begun again after a lost answer.
 	turns    uint64
@@ -172,7 +170,7 @@ func New(opt Options) *Terminal {
 	rand.Read(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Terminal{opt: opt, feed: "chat." + hex.EncodeToString(b), wake: make(chan struct{}, 1),
-		calls: make(chan func()), changed: make(chan struct{}), waiting: map[string]int{}, opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{}, owed: map[departure]*owing{},
+		calls: make(chan func()), changed: make(chan struct{}), waiting: map[string]int{}, opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
 		cancel: cancel, done: make(chan struct{})}
 	go t.run(ctx)
 	return t

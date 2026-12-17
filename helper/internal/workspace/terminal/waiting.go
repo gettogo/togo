@@ -385,3 +385,10 @@ func (t *Terminal) shows(s *sessionState, native string) bool {
 	c := t.convs[s.current]
 	return c != nil && (c.native == native || native == "" && c.fromRecord)
 }
+
+// recordRead says what the record had online in the session was taken in
+// (knowRecorded), or the session is not one this process knows.
+func (t *Terminal) recordRead(session string) bool {
+	s := t.sessions[session]
+	return s == nil || s.recordKnown
+}
