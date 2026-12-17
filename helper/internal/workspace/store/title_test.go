@@ -176,3 +176,35 @@ func TestFirstSubjectKeptBesideTheTitle(t *testing.T) {
 		t.Fatalf("the first subject from the whole history: %q", got)
 	}
 }
+
+// The live conversation's title is the newer word of its kind, whichever
+// of the two wins the merge by age; the agent taking its title back in the
+// batch that names the live one clears the winner's old agent title.
+func TestMergeTakesTheLiveTitle(t *testing.T) {
+	conv := func(s *Store, id, title, from, native, availability string, dropped bool) {
+		t.Helper()
+		recordOK(t, s, Reading{ConversationID: id, Conversation: &ConversationUpdate{ProjectID: "p", Title: title,
+			TitleFrom: from, TitleDropped: dropped, Agent: "codex", Route: "terminal", Generation: "g-" + id,
+			Availability: availability, Native: native}})
+	}
+	// The live one is older: it wins, and keeps its own given name.
+	s, _ := openTest(t)
+	conv(s, "a", "Current", TitleGiven, "", "online", false)
+	conv(s, "b", "Old", TitleGiven, "thread-1", "ended", false)
+	conv(s, "a", "Current", TitleGiven, "thread-1", "online", false)
+	var superseded string
+	s.db.QueryRow(`SELECT superseded_by FROM conversation WHERE id = 'b'`).Scan(&superseded)
+	if superseded != "a" {
+		t.Fatalf("not merged into the live one: %q", superseded)
+	}
+	if got, _ := storedTitle(t, s, "a"); got != "Current" {
+		t.Fatalf("the older live one: title %q, want Current", got)
+	}
+	// The live one is younger and the agent took its title back.
+	s, _ = openTest(t)
+	conv(s, "old", "Parser fix", TitleAgent, "thread-1", "ended", false)
+	conv(s, "live", "Fix the parser", TitlePrompt, "thread-1", "online", true)
+	if got, from := storedTitle(t, s, "old"); got != "Fix the parser" || from != TitlePrompt {
+		t.Fatalf("title taken back on the live one: %q from %q", got, from)
+	}
+}

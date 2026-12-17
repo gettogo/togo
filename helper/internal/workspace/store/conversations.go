@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"strings"
 	"unicode"
@@ -334,20 +335,32 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 	return id, ended != 0, nil
 }
 
-// carryTitle gives the winner of a merge the loser's title where the order
-// of titles prefers it: the loser is the conversation the reading named,
-// whose title is the newer word on it.
-func (tx *wtx) carryTitle(winner, loser string) error {
-	var title, from, next, nextFrom string
-	if err := tx.row(`SELECT title, title_source FROM conversation WHERE id = ?`, winner).Scan(&title, &from); err != nil {
+// carryTitle leaves the winner of a merge the title of the two. The live
+// conversation's, the one the reading named, is the newer word of its
+// kind whichever wins by age, and the agent taking its title back in that
+// reading (dropped) clears the other's agent title too. Of two prompts'
+// subjects the older conversation's, the winner's, is the first.
+func (tx *wtx) carryTitle(winner, loser, live string, dropped bool) error {
+	var wt, wf, ws, lt, lf, ls string
+	if err := tx.row(`SELECT title, title_source, subject FROM conversation WHERE id = ?`, winner).Scan(&wt, &wf, &ws); err != nil {
 		return err
 	}
-	if err := tx.row(`SELECT title, title_source FROM conversation WHERE id = ?`, loser).Scan(&next, &nextFrom); err != nil {
+	if err := tx.row(`SELECT title, title_source, subject FROM conversation WHERE id = ?`, loser).Scan(&lt, &lf, &ls); err != nil {
 		return err
 	}
-	if title, from = nextTitle(title, from, next, nextFrom, false); title == "" {
-		return nil
+	old, oldFrom, now, nowFrom := wt, wf, lt, lf
+	if live == winner {
+		old, oldFrom, now, nowFrom = lt, lf, wt, wf
 	}
-	_, err := tx.exec(`UPDATE conversation SET title = ?, title_source = ? WHERE id = ?`, title, from, winner)
+	title, from := old, oldFrom
+	if t, f := nextTitle(old, oldFrom, now, nowFrom, dropped); t != "" {
+		title, from = t, f
+	}
+	if oldFrom == TitlePrompt && nowFrom == TitlePrompt {
+		title, from = wt, wf
+	}
+	subject := cmp.Or(ws, ls)
+	title, from = withSubject(title, from, subject)
+	_, err := tx.exec(`UPDATE conversation SET title = ?, title_source = ?, subject = ? WHERE id = ?`, title, from, subject, winner)
 	return err
 }
