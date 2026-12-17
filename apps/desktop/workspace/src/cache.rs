@@ -26,14 +26,19 @@ pub(crate) struct Local {
 #[derive(Debug)]
 pub(crate) enum Fault {
     Conflict(Local),
+    Busy,
     Storage,
     Stale,
     Limit,
 }
 
 impl From<rusqlite::Error> for Fault {
-    fn from(_: rusqlite::Error) -> Self {
-        Self::Storage
+    fn from(error: rusqlite::Error) -> Self {
+        use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+        match error.sqlite_error_code() {
+            Some(DatabaseBusy | DatabaseLocked) => Self::Busy,
+            _ => Self::Storage,
+        }
     }
 }
 
@@ -84,12 +89,18 @@ fn permit_restoration(permit: &Path) -> Result<(), Fault> {
     Ok(())
 }
 
-fn clear(db: &mut Connection) -> Result<(), Fault> {
-    let tx = db.transaction()?;
+fn clear_live(tx: &rusqlite::Transaction<'_>) -> Result<(), Fault> {
     tx.execute_batch(
-        "UPDATE pin SET epoch=''; DELETE FROM entries; DELETE FROM local;
+        "DELETE FROM entries; DELETE FROM local;
         UPDATE version SET cursor='', verified=NULL, records=0;",
     )?;
+    Ok(())
+}
+
+fn clear(db: &mut Connection) -> Result<(), Fault> {
+    let tx = db.transaction()?;
+    clear_live(&tx)?;
+    tx.execute_batch("UPDATE pin SET epoch=''; DELETE FROM archived_local;")?;
     tx.commit()?;
     Ok(())
 }
@@ -150,6 +161,14 @@ impl Cache {
         let (host, mut epoch, machine): (String,String,String) = db.query_row(
             "SELECT host,epoch,machine FROM pin WHERE id=1 AND installation=?1 AND uid=?2 AND principal='owner'",
             params![installation,uid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        // The pin already binds this entire file to one installation, user
+        // and host. Preserve the old local table on upgrade. Only that table
+        // supplies drafts to windows, even if a conversation ID is reused.
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS archived_local (
+                epoch TEXT NOT NULL, id TEXT NOT NULL, rev TEXT NOT NULL, body TEXT NOT NULL,
+                PRIMARY KEY(epoch,id,rev));",
+        )?;
         let permit = dir.join("restore");
         if permit.try_exists()? {
             verify(&permit, false)?;
@@ -218,25 +237,45 @@ impl Cache {
         if host.is_empty() || epoch.is_empty() || !self.host.is_empty() && host != self.host {
             return Err(Fault::Stale);
         }
-        if !self.epoch.is_empty() && self.epoch != epoch {
-            self.purge()?;
+        let switching = !self.epoch.is_empty() && self.epoch != epoch;
+        let tx = self.writer()?.transaction()?;
+        if switching {
+            // Copy the acknowledged text with its original epoch. An error
+            // writing even the new pin leaves the old live copy intact.
+            tx.execute(
+                "INSERT INTO archived_local(epoch,id,rev,body)
+                 SELECT p.epoch,d.id,d.rev,d.body FROM local d CROSS JOIN pin p WHERE p.id=1",
+                [],
+            )?;
+            clear_live(&tx)?;
         }
-        self.writer()?.execute(
-            "UPDATE pin SET host=?1,epoch=?2,machine=?3",
+        if tx.execute(
+            "UPDATE pin SET host=?1,epoch=?2,machine=?3 WHERE id=1",
             params![host, epoch, machine],
-        )?;
+        )? != 1
+        {
+            return Err(Fault::Storage);
+        }
+        tx.commit()?;
+        if switching {
+            self.forget_live();
+        }
         self.host = host.to_owned();
         self.epoch = epoch.to_owned();
         self.machine = machine.to_owned();
         Ok(())
     }
 
-    pub fn purge(&mut self) -> Result<(), Fault> {
+    fn forget_live(&mut self) {
         self.epoch.clear();
         self.rows.clear();
         self.cursor.clear();
         self.drafts.clear();
         self.verified = None;
+    }
+
+    pub fn purge(&mut self) -> Result<(), Fault> {
+        self.forget_live();
         fs::remove_file(&self.permit)?;
         fs::File::open(self.permit.parent().ok_or(Fault::Storage)?)?.sync_all()?;
         clear(self.writer()?)?;
@@ -338,3 +377,6 @@ fn restore(db: &Connection) -> Result<Option<Rows>, Fault> {
     }
     Ok(Some(rows))
 }
+
+#[cfg(test)]
+mod tests;

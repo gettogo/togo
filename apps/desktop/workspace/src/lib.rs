@@ -214,6 +214,7 @@ impl Workspace {
                 reply(id, json!({"error":"conflict","current":current}))
             }
             Err(Fault::Storage) => error(id, "storage"),
+            Err(Fault::Busy) => error(id, "busy"),
             Err(Fault::Limit) => error(id, "limit"),
             Err(Fault::Stale) => error(id, "stale"),
         }
