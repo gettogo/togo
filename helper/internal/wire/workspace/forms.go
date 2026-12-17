@@ -15,6 +15,24 @@ type Form struct {
 	Questions []harness.Question `json:"questions"`
 }
 
+// AllowsLegacyPick reports whether an explicit scalar choice answers
+// this entire ask. Optionality and a default do not change a chosen ID.
+func (f *Form) AllowsLegacyPick() bool {
+	if !f.Valid() || len(f.Questions) != 1 {
+		return false
+	}
+	q := f.Questions[0]
+	if q.Multi || q.Secret || q.When != nil || len(q.Options) == 0 {
+		return false
+	}
+	for _, o := range q.Options {
+		if q.AllowText && o.ID == "text" {
+			return false
+		}
+	}
+	return true
+}
+
 // FieldAnswer keeps custom text distinct even when it spells an option ID.
 type FieldAnswer struct {
 	QuestionID string   `json:"questionId"`

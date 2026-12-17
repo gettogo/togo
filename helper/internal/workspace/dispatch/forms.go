@@ -79,12 +79,18 @@ func (t *target) pinForm(q engine.Question, in store.Answer) string {
 	}
 	t.adapter = q.FormAdapter
 	t.form = terminal.QuestionForm(q.Fields)
+	t.legacyPick = in.Legacy && t.asked.Form != nil && t.form.AllowsLegacyPick()
 	reply := t.values(in.ChoiceID, in.Text, in.Answers)
 	t.hookProofOnly = reply.HookProofOnly
 	return reply.Refuse
 }
 
 func (t target) values(choice, text string, answers *[]workspace.FieldAnswer) terminal.FormReply {
+	if t.legacyPick && answers == nil && choice != "" && text == "" {
+		// Preserve the scalar intent, receipt and resolution. The
+		// agent alone needs the field id as well as the selected option.
+		return terminal.FormValues(t.adapter, t.form, []workspace.FieldAnswer{{QuestionID: t.first, OptionIDs: []string{choice}}})
+	}
 	if t.asked.Form != nil {
 		if answers == nil || choice != "" || text != "" {
 			return terminal.FormReply{Refuse: "invalid_form"}

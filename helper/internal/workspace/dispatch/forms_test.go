@@ -153,3 +153,37 @@ func TestCommaInClaudeReplyNeedsTheHooksAcknowledgment(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyPickOverridesTheDefaultOnce(t *testing.T) {
+	for _, tc := range []string{"explicit", "replaced"} {
+		t.Run(tc, func(t *testing.T) {
+			r, in := formRig(t, "opencode2")
+			q := &r.agent.q
+			q.Count, q.Fields = 1, q.Fields[:1]
+			q.Fields[0].Default = []string{"once"}
+			u := store.RequestUpdate{Native: "q1", RunNative: "u1", Question: q.Prompt,
+				Action: workspace.Action{Kind: "question", Target: "shop"}, Choices: r.request.Choices,
+				Form: terminal.QuestionForm(q.Fields), State: "open", ResponseMode: "live"}
+			if err := r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{u}}); err != nil {
+				t.Fatal(err)
+			}
+			in.RequestRev = r.find(t, "q1").Rev
+			in.Legacy, in.Answers, in.ChoiceID = true, nil, "deny"
+			if tc == "replaced" {
+				r.svc.beforeCall = func() { q.Fields[0].Default = nil }
+			}
+			wantState(t, r.submit(t, "pick", in), "accepted", "")
+			if tc == "replaced" {
+				wantState(t, r.receipt(t, "pick"), "withdrawn", requestChanged)
+				if r.agent.sent() != 0 {
+					t.Fatal("the replacement received a choice for the old question")
+				}
+				return
+			}
+			wantState(t, r.submit(t, "pick", in), "accepted", "")
+			if r.agent.sent() != 1 || string(r.agent.calls[0].Args["answers"]) != `{"0":["deny"]}` {
+				t.Fatal("the explicit pick should reach the agent exactly once")
+			}
+		})
+	}
+}

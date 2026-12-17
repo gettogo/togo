@@ -224,8 +224,15 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		}
 		if row.Form != "" {
 			if forms {
+				if r.Outcome != nil {
+					r.Outcome.ChoiceID = ""
+				}
 				r.Form = &workspace.Form{}
 				return &r, json.Unmarshal([]byte(row.Form), r.Form)
+			}
+			if picks := row.legacyPicks(); len(picks) > 0 {
+				r.Choices = picks
+				return &r, nil
 			}
 			r.ResponseMode = "terminal"
 		}
@@ -280,6 +287,12 @@ func loadProjectedConversation(q querier, ctx context.Context, id string, forms 
 	offers := decodeOffers(offered)
 	c.Actions = []string{}
 	if c.Availability == "online" {
+		if !forms && held && !answerable && offers["answer"].Available {
+			answerable, err = legacyFormOpen(q, ctx, id)
+			if err != nil {
+				return nil, err
+			}
+		}
 		for _, a := range []struct {
 			name string
 			now  bool

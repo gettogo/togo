@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
@@ -304,8 +305,19 @@ func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 		return tx.refuse(c, reasonRequestClosed, rev)
 	case rev != in.RequestRev:
 		return tx.refuse(c, reasonConflict, rev)
-	case r.Mode == "terminal" || r.Form != "" && in.Legacy:
+	case r.Mode == "terminal":
 		return tx.refuse(c, reasonTerminalOnly, rev)
+	case r.Form != "" && in.Legacy:
+		picks := r.legacyPicks()
+		if len(picks) == 0 {
+			return tx.refuse(c, reasonTerminalOnly, rev)
+		}
+		if in.Answers != nil || in.Text != "" {
+			return tx.refuse(c, "invalid_form", rev)
+		}
+		if !slices.ContainsFunc(picks, func(c workspace.Choice) bool { return c.ID == in.ChoiceID }) {
+			return tx.refuse(c, reasonUnknownChoice, "")
+		}
 	case r.Form != "" || in.Answers != nil:
 		if !r.acceptsForm(in.Answers) {
 			return tx.refuse(c, "invalid_form", rev)

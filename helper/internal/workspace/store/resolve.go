@@ -152,7 +152,9 @@ func (tx *wtx) sameAnswer(e effectRow, in Resolve) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if in.Form && (r.Command != e.Command || r.Generation != in.Generation || r.State != stateUncertain) {
+	// The same request ID can reopen as an ordinary scalar when a
+	// default disappears. Its new revision cannot resolve the old claim.
+	if r.Command != e.Command || r.Generation != in.Generation || r.State != stateUncertain {
 		return false, nil
 	}
 	return strconv.FormatInt(r.Rev, 10) == in.RequestRev && in.Form == (p.FormDigest != "") && p.ChoiceID == in.ChoiceID, nil

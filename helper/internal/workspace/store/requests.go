@@ -206,6 +206,9 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 	if !row.acceptsForm(u.Answers) {
 		u.Answers = nil
 	}
+	if row.Form != "" {
+		u.ChoiceID = row.observedPick(u.Answers)
+	}
 	for _, eid := range sent {
 		if err := tx.settleAnswer(eid, u); err != nil {
 			return err
@@ -217,7 +220,7 @@ func (tx *wtx) closeRequest(r Reading, generation, id string, u RequestUpdate) e
 	decision, choice := "", ""
 	if u.State == "answered" && row.Form != "" {
 		if u.Decision == "answered" || u.Answers != nil {
-			decision = "answered"
+			decision, choice = "answered", u.ChoiceID
 		}
 	} else if u.State == "answered" {
 		decision = u.Decision

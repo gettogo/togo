@@ -114,6 +114,7 @@ type target struct {
 	// form also covers the existing single typed reply on a question.
 	form          *workspace.Form
 	hookProofOnly bool
+	legacyPick    bool
 }
 
 func (s *Service) answer(ctx context.Context, principal, id string, in store.Answer) (workspace.Receipt, error) {
