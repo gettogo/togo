@@ -100,3 +100,57 @@ test("a question that arrives while you type takes no focus, and your Return sta
   expect(await field.inputValue()).toBe("Look at the backoff\ntoo");
   expect(await answers(page)).toEqual([]);
 });
+
+test("a second blur before the focus frame leaves the window inactive", { tag: ["@background"] }, async ({ page }) => {
+  await open(page);
+  const { shownAt } = await ask(page);
+  await settle(page, shownAt);
+  await page.evaluate(() => {
+    for (const event of ["blur", "focus", "blur"]) window.dispatchEvent(new FocusEvent(event));
+  });
+  await wait(page, 150);
+  await page.mouse.click(...xy(await center(choice(page, "allow_once"))));
+  expect(await answers(page)).toEqual([]);
+  expect(await reasons(page)).toContain("background");
+});
+
+test("a refused pointer leaves the next assistive click usable", { tag: ["@activation", "@button"] }, async ({ page }) => {
+  await open(page);
+  const { shownAt } = await ask(page);
+  await settle(page, shownAt);
+  const { x, y } = await center(choice(page, "allow_once"));
+  await page.mouse.click(x, y, { button: "right" });
+  await wait(page, 100);
+  expect(await answers(page)).toEqual([]);
+  await click(page);
+  expect(await answers(page)).toEqual(["allow_once"]);
+});
+
+test("a delayed mouse click cannot act as an assistive click", { tag: ["@sequence"] }, async ({ page }) => {
+  await open(page);
+  const { shownAt } = await ask(page);
+  await settle(page, shownAt);
+  await choice(page, "allow_once").evaluate((b) => {
+    b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  expect(await answers(page)).toEqual([]);
+});
+
+test("a cancelled touch does not swallow a later assistive click", { tag: ["@activation"] }, async ({ page }) => {
+  await open(page);
+  const { shownAt } = await ask(page);
+  await settle(page, shownAt);
+  await choice(page, "allow_once").evaluate((b) => {
+    const box = b.getBoundingClientRect();
+    for (const type of ["pointerdown", "pointercancel"]) {
+      b.dispatchEvent(new PointerEvent(type, {
+        pointerId: 3, pointerType: "touch", bubbles: true, cancelable: true,
+        clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+      }));
+    }
+  });
+  await wait(page, 100);
+  expect(await answers(page)).toEqual([]);
+  await click(page);
+  expect(await answers(page)).toEqual(["allow_once"]);
+});

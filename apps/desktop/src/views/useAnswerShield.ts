@@ -36,7 +36,7 @@ const QUIET_PROPS = new Set(["color", "background-color", "backgroundColor", "bo
 // question: after a press a question took (answered or refused), its
 // release and click are swallowed wherever they land, also on the next
 // question or through one that has just gone.
-const seq = { open: false, owner: null as HTMLElement | null, off: false };
+const seq = { open: false, pointer: -1, owner: null as HTMLElement | null, off: false };
 let modality: "key" | "pointer" = "pointer";
 let composing = false;
 let installed = false;
@@ -49,11 +49,26 @@ function swallow(e: Event): void {
 function installWindow(): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
-  window.addEventListener("pointerdown", () => { seq.open = true; seq.owner = null; modality = "pointer"; }, true);
+  let cleanup = 0;
+  const finish = () => { seq.open = false; seq.owner = null; };
+  window.addEventListener("pointerdown", (e) => {
+    clearTimeout(cleanup);
+    seq.open = true;
+    seq.pointer = e.pointerId;
+    seq.owner = null;
+    modality = "pointer";
+  }, true);
   const ends = (e: Event) => {
     if (seq.owner && !seq.off && !(e.target instanceof Node && seq.owner.isConnected && seq.owner.contains(e.target))) swallow(e);
   };
-  window.addEventListener("pointerup", (e) => { ends(e); setTimeout(() => { seq.open = false; seq.owner = null; }, 0); }, true);
+  window.addEventListener("pointerup", (e) => {
+    ends(e);
+    if (seq.pointer === e.pointerId) cleanup = window.setTimeout(finish, 0);
+  }, true);
+  // A cancelled touch has no pointerup to end its sequence.
+  window.addEventListener("pointercancel", (e) => {
+    if (seq.pointer === e.pointerId) finish();
+  }, true);
   // The question acted on the pointer's release; the mouse's copy of it is never needed.
   window.addEventListener("mouseup", (e) => { if (seq.owner && !seq.off) swallow(e); }, true);
   window.addEventListener("click", (e) => { if (seq.open && seq.owner && !seq.off) swallow(e); }, true);
@@ -189,10 +204,18 @@ export function useAnswerShield(el: RefObject<HTMLElement | null>, o: ShieldOpti
     };
     const onMouseUp = (e: MouseEvent) => { if (swallowing !== null) swallow(e); };
     const onClick = (e: MouseEvent) => {
-      if (swallowing !== null) { swallow(e); swallowing = null; return; }
-      if (seq.open) return;
-      // No pointer went down: an assistive technology pressed it.
+      if (seq.open) {
+        if (swallowing !== null) swallow(e);
+        return;
+      }
+      // The window may already have swallowed the previous pointer's
+      // click. Its refusal must not consume a later assistive activation.
       const c = choiceOf(e.target);
+      if (c && e.detail !== 0 && !off("sequence")) {
+        // A delayed mouse click still belongs to its original press.
+        swallow(e);
+        return;
+      }
       const at = e.timeStamp;
       if (c) {
         swallow(e);
@@ -229,14 +252,18 @@ export function useAnswerShield(el: RefObject<HTMLElement | null>, o: ShieldOpti
     const onComposition = () => p.cancel("composing");
     const onWindowKey = (e: KeyboardEvent) => { if (MODIFIERS.has(e.key)) p.cancel("key"); };
     // Only the window's own focus, not that of an element inside it.
-    const onBlur = (e: Event) => { if (e.target === window) p.blur(); };
     let front = 0;
+    const leaveWindow = () => {
+      cancelAnimationFrame(front);
+      p.blur();
+    };
+    const onBlur = (e: Event) => { if (e.target === window) leaveWindow(); };
     const onFocus = (e: Event) => {
       if (e.target !== window) return;
       cancelAnimationFrame(front);
       front = requestAnimationFrame(() => p.front(performance.now()));
     };
-    const onVisibility = () => { if (document.visibilityState === "hidden") p.blur(); };
+    const onVisibility = () => { if (document.visibilityState === "hidden") leaveWindow(); };
     const onMotion = (e: Event) => { if (e.target instanceof Node && (e.target.contains(node) || node.contains(e.target))) start(); };
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(start);
     ro?.observe(node);

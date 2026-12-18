@@ -157,7 +157,10 @@ test.describe("with motion reduced", () => {
     ["a cancel", async (page) => pointer(page, "pointercancel", await page.evaluate(() => (window as unknown as { __pid: number }).__pid), "allow_once")],
   ];
   for (const [what, act] of between) {
-    test(`a pointer press dies on ${what}`, { tag: ["@between"] }, async ({ page }) => {
+    // A synthetic cancel ends the pointer sequence, but the real mouse
+    // still produces a click on release. That click must also be refused.
+    const tag = what === "a cancel" ? ["@between", "@sequence"] : ["@between"];
+    test(`a pointer press dies on ${what}`, { tag }, async ({ page }) => {
       await open(page);
       const { shownAt } = await ask(page);
       await settle(page, shownAt);
