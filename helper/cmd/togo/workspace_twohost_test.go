@@ -43,10 +43,14 @@ func TestTwoHostsSwapClientsAndNothingCrossesOver(t *testing.T) {
 	// turn with a prompt queued behind it before either is stopped.
 	begin := func(w *wsClient, conv *workspace.Conversation) *workspace.Run {
 		draft(t, w, "d1", conv, "1", text)
+		before := endedRun(w, conv.ID)
 		if r := sendPi(w, "s1", conv, "now", text); r.State != "accepted" {
 			t.Fatalf("send: %+v", r)
 		}
 		waitPiReceipt(w, "s1", "applied")
+		// Applied says the prompt reached the agent, not that its turn is
+		// over: a prompt sent now is refused while that turn still runs.
+		waitTurnClosed(t, w, conv.ID, before)
 		run := holdTurn(t, w, conv, "h1")
 		if r := sendPi(w, "s2", conv, "queue", queued); r.State != "accepted" {
 			t.Fatalf("queue: %+v", r)

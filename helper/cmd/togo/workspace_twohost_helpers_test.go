@@ -228,6 +228,40 @@ func holdTurn(t *testing.T, w *wsClient, conv *workspace.Conversation, id string
 	return run
 }
 
+// endedRun is the id of the conversation's last ended run in the host's
+// snapshot, or "" while it has none or a turn is running.
+func endedRun(w *wsClient, conv string) string {
+	w.t.Helper()
+	var page workspace.Page
+	w.must(wire.MethodWorkspaceRead, workspace.Read{View: "snapshot"}, &page)
+	id := ""
+	for _, it := range page.Items {
+		switch v := it.(type) {
+		case *workspace.Conversation:
+			if v.ID == conv && v.ActiveRunID != "" {
+				return ""
+			}
+		case *workspace.Run:
+			if v.ConversationID == conv && v.EndedAt != nil {
+				id = v.ID
+			}
+		}
+	}
+	return id
+}
+
+// waitTurnClosed waits until the host shows a turn of the conversation
+// ended that had not ended before, and none running.
+func waitTurnClosed(t *testing.T, w *wsClient, conv, before string) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if id := endedRun(w, conv); id != "" && id != before {
+			return
+		}
+	}
+	t.Fatalf("no turn of %s ended after %q", conv, before)
+}
+
 // killHost kills the host's daemon and, with tmux, its tmux server too,
 // so the agent process dies as well.
 func killHost(t *testing.T, h *piHost, tmux bool) {
