@@ -1,4 +1,5 @@
 import SwiftUI
+import TogoPush
 
 /// A request in the bar: whose it is, the question, the command and the answers. Replying keeps
 /// the question and swaps the command and answers for a reply line.
@@ -41,7 +42,7 @@ struct PromptRequestView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .guardAnswers(model.guardForAnswers, showing: request, requestID: request.id)
         .presentSheet("prompt.all", isPresented: $showingAll) {
-            PromptCommandSheet(question: request.question, command: request.command ?? "")
+            PromptCommandSheet(question: request.question, command: request.command ?? "", exact: request.exact)
                 .togoSheet(.form)
         }
         // Extra answers in a list with their full words; a menu would clip them.
@@ -51,7 +52,7 @@ struct PromptRequestView: View {
                 options: request.more.map { AnswerOption(id: $0.id, label: $0.label) }
             ) { option in
                 guard model.stage.request?.sameDecision(as: request) == true else { return }
-                model.answer(.option(option.id), to: request.id)
+                model.answer(.option(option.id), to: request.id, revision: request.revision)
             }
         }
         .onChange(of: request.state) { _, new in follow(new) }
@@ -102,7 +103,10 @@ struct PromptRequestView: View {
     }
 
     private var requestSummary: some View {
-        PromptRequestSummary(question: request.question, command: request.command)
+        PromptRequestSummary(
+            question: request.question,
+            command: request.command ?? request.exact.flatMap { RequestText.showsText($0) ? ExactText.shown($0.text) : nil }
+        )
     }
 
     private func answerScroll(includesSummary: Bool) -> some View {
@@ -143,7 +147,20 @@ struct PromptRequestView: View {
                     PromptSignInPanel(offer: offer, hostID: request.hostID, sessionID: request.sessionID)
                         .disabled(!request.answerable)
                 }
-                if let command = request.command, !command.isEmpty {
+                if let exact = request.exact {
+                    ExactRequestWell(
+                        inspection: exact, cap: maxHeight.map(ExactRequestWell.cap(within:)) ?? (model.compact ? 72 : 200),
+                        approvalWithheld: request.approvalWithheld
+                    )
+                    if maxHeight == nil, questionPresentation.lineLimit != nil {
+                        // The question is held to a few lines here; the sheet has it whole.
+                        Button(PromptCopy.showAll) { showingAll = true }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Color.togoSnow)
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                } else if let command = request.command, !command.isEmpty {
                     PromptCommandWell(
                         command: command, types: model.introPending(.command, for: request.id),
                         lineLimit: maxHeight == nil ? (large || model.compact ? 2 : PromptCommandWell.lineLimit) : nil,
@@ -294,10 +311,18 @@ struct PromptRequestView: View {
     /// Each answer names this request, so one that lands after the bar moved on is dropped.
     @ViewBuilder private var answerButtons: some View {
         let hint = request.command.map { PromptCopy.answerHint(question: request.question, command: $0) } ?? request.question
-        if request.requiresTerminal, !request.sessionID.isEmpty {
+        if request.requiresTerminal || request.approvalWithheld, !request.sessionID.isEmpty {
             Button(SurfaceCopy.open, systemImage: "terminal") { model.onOpen(request) }
                 .buttonStyle(.promptCapsule(.beacon))
                 .accessibilityHint(ChatCopy.waitingInTerminal)
+        }
+        if let deny = request.denyOption {
+            // Approving waits in the terminal; the agent's deny is the answer here.
+            Button(denyTitle) { answer(.option(deny.id)) }
+                .answerKeys(model.guardForAnswers) { answer(.option(deny.id)) }
+                .buttonStyle(.promptCapsule(.plain))
+                .accessibilityHint(request.question)
+                .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.option(deny.id)))
         }
         if request.asksYesOrNo {
             Button(approveTitle) { answer(.yes) }
@@ -328,7 +353,7 @@ struct PromptRequestView: View {
     private func answer(_ answer: PromptAnswer) {
         guard model.guardForAnswers.admits(), model.isArmed(request) else { return }
         tapped.record(answer)
-        model.answer(answer, to: request.id)
+        model.answer(answer, to: request.id, revision: request.revision)
     }
 
     /// A sign-in secret goes in a masked field; any other reply in a plain one.

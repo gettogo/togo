@@ -1,5 +1,5 @@
 {
-  "description": "Launch, clear, advance and interrupt have separate preconditions.",
+  "description": "Launch, clear, advance, interrupt and a project's mark have separate preconditions.",
   "frames": [
     {"jsonrpc":"2.0","id":50,"method":"workspace.command","params":{"op":"start","commandId":"x1","projectId":"p","agent":"pi","route":"terminal"}},
     {"jsonrpc":"2.0","id":50,"result":{"kind":"receipt","id":"x1","rev":"1","state":"applied","conversationId":"c2","generation":"g2"}},
@@ -8,6 +8,8 @@
     {"jsonrpc":"2.0","id":52,"method":"workspace.command","params":{"op":"read.advance","commandId":"x3","conversationId":"c2","generation":"g2","messageId":"m10"}},
     {"jsonrpc":"2.0","id":52,"result":{"kind":"receipt","id":"x3","rev":"1","state":"applied","messageId":"m10"}},
     {"jsonrpc":"2.0","id":53,"method":"workspace.command","params":{"op":"stop","commandId":"x4","conversationId":"c2","generation":"g2","runId":"u2","runRev":"2"}},
-    {"jsonrpc":"2.0","id":53,"result":{"kind":"receipt","id":"x4","rev":"1","state":"accepted","runId":"u2"}}
+    {"jsonrpc":"2.0","id":53,"result":{"kind":"receipt","id":"x4","rev":"1","state":"accepted","runId":"u2"}},
+    {"jsonrpc":"2.0","id":54,"method":"workspace.command","params":{"op":"project.mark","commandId":"x5","projectId":"p","mark":"kite","tint":"grove"}},
+    {"jsonrpc":"2.0","id":54,"result":{"kind":"receipt","id":"x5","rev":"1","state":"applied"}}
   ]
 }

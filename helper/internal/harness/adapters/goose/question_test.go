@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // feedAll maps a fixture row by row and keeps every version of each item.
@@ -57,6 +59,11 @@ func TestToolConfirmations(t *testing.T) {
 			t.Fatalf("open %+v", open)
 		}
 		qb := open.Question
+		for _, body := range []*harness.QuestionBody{qb, done.Question} {
+			if i := body.Inspection; i == nil || i.Text != c.cmd || i.Kind != wire.SubjectCommand || i.Source != wire.SourceHook {
+				t.Fatal("missing the original shell command")
+			}
+		}
 		q := qb.Questions[0]
 		if q.Prompt != "Allow shell: "+c.cmd+"?" || q.Header != "" || q.AllowText || qb.Approve != "Allow" || qb.Deny != "Deny" {
 			t.Fatalf("question %+v body %+v", q, qb)
@@ -137,4 +144,29 @@ func TestActionsClose(t *testing.T) {
 		}
 	}
 	t.Fatalf("not closed %+v", items)
+}
+
+func TestConfirmationInspectsOnlyShellCommands(t *testing.T) {
+	ask := func(tool, args string) *harness.QuestionBody {
+		m := newDB(harness.Env{})
+		return m.confirmation(actionData{ID: "cmd", ToolName: tool, Arguments: json.RawMessage(args)}, time.Unix(1, 0)).Question
+	}
+	long := strings.Repeat("x", wire.MaxInspectionBytes) + "end"
+	b, _ := json.Marshal(map[string]string{"command": long})
+	if i := ask("shell", string(b)).Inspection; i == nil || len(i.Text) != wire.MaxInspectionBytes || i.OmittedBytes != 3 {
+		t.Fatal("a long command lost its omission count")
+	}
+	const args = `{"command":"  echo a\n\techo b  "}`
+	if i := ask("shell", args).Inspection; i == nil || i.Text != "  echo a\n\techo b  " {
+		t.Fatal("the title changed the command")
+	}
+	if i := ask("shell", `{"command":"echo [redacted]"}`).Inspection; i == nil || !i.Redacted {
+		t.Fatal("a hidden command looked complete")
+	}
+	if ask("shell", `{"command":"make","working_dir":"/etc"}`).Inspection != nil {
+		t.Fatal("an argument outside the command was left out of a whole request")
+	}
+	if ask("plugin", args).Inspection != nil || ask("shell", `{"command":["echo","a"]}`).Inspection != nil {
+		t.Fatal("an unknown tool or input shape became a command")
+	}
 }

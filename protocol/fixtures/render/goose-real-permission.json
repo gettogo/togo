@@ -7,9 +7,13 @@
     "bib": "03",
     "agent": "goose",
     "title": "Goose would like to call the above tool, do you allow?",
-    "body": "",
+    "body": "make",
     "requestId": "r_render0001",
     "ts": 1793871000000,
+    "subject": {
+      "kind": "command",
+      "text": "make"
+    },
     "host": "studio",
     "expires": 1793874600,
     "options": [
@@ -38,7 +42,7 @@
   "expect": {
     "title": "03 Goose",
     "subtitle": "Goose would like to call the above tool, do you allow?",
-    "body": "",
+    "body": "make",
     "category": "togo.request"
   }
 }

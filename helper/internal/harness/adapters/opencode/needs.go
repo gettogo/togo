@@ -85,13 +85,16 @@ func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, 
 	}
 	q := harness.Question{ID: "0", Header: "Permission", Prompt: truncate(prompt, 1000), Options: []harness.Choice{
 		{ID: "once", Label: "Allow once"},
-		{ID: "always", Label: "Always allow"},
+		{ID: "always", Label: "Always allow", Detail: alwaysDetail},
 		{ID: "reject", Label: "Deny"},
 	}}
 	items, ops := e.need(p.ID, p.SessionID, p.Tool, []harness.Question{q}, true, "Allow "+what, q.Prompt, at)
 	asPermission(items)
 	// The tool that asked waits for the answer.
 	if p.Tool != nil {
+		if p.Permission == "bash" || p.Permission == "shell" {
+			items[0].Question.Inspection = e.commands.inspection(p.Tool.CallID, p.SessionID, p.Tool.MessageID, p.Patterns)
+		}
 		if x, ok := e.tools[p.Tool.CallID]; ok {
 			b := *x.Tool
 			b.State = harness.StateWaiting

@@ -84,6 +84,10 @@ func (e *Events2) tool(kind string, d ev2, at time.Time) ([]harness.Item, []harn
 		st.Time.Start = at.UnixMilli()
 	}
 	switch kind {
+	case "session.tool.input.started":
+		delete(e.commands, d.ID)
+	case "session.tool.called":
+		e.commands.remember(d.ID, d.SessionID, d.MessageID, name, d.Input)
 	case "session.tool.success":
 		st.Status = "completed"
 		st.Output = contentText(d.Content)
@@ -115,6 +119,7 @@ func (e *Events2) tool(kind string, d ev2, at time.Time) ([]harness.Item, []harn
 			e.inputs[d.ID] = st.Input
 		}
 	} else {
+		delete(e.commands, d.ID)
 		delete(e.tools, d.ID)
 		delete(e.inputs, d.ID)
 	}

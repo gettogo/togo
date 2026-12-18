@@ -41,6 +41,10 @@ func TypedOffer(a wire.Approval) (why string, lasting bool) {
 	switch {
 	case a.Answerable != nil && !*a.Answerable:
 		return "the terminal does not take an answer from here yet", false
+	case a.Change != "" && !inspectionMatches(a):
+		return typedEdit, false
+	case a.Command != "" && !inspectionMatches(a):
+		return typedUnknown, false
 	case a.Agent == "omp":
 		return ompOffer(a)
 	case a.Agent != "claude":
@@ -98,6 +102,23 @@ func ompOffer(a wire.Approval) (why string, lasting bool) {
 	return typedScrolled, false
 }
 
+// Inspection is for display. It must agree with the independent proof
+// before a key can be sent, and can never supply missing proof.
+func inspectionMatches(a wire.Approval) bool {
+	i := a.Inspection
+	if i == nil {
+		return true
+	}
+	if i.Redacted || i.OmittedBytes != 0 || i.Text == "" || len(i.Text) > wire.MaxInspectionBytes ||
+		!i.CompleteSource() {
+		return false
+	}
+	if a.Change != "" {
+		return i.Kind == wire.SubjectFile && i.Text == a.Path
+	}
+	return i.Kind == wire.SubjectCommand && i.Text == a.Command
+}
+
 // SameApproval reports whether approval a, as it is now, asks what the
 // request o records: the question, what it is about, the choices and its
 // expiry, which a renewal moves. The folder a command runs in is the
@@ -107,15 +128,11 @@ func SameApproval(o store.OpenRequest, a wire.Approval) bool {
 	if u.Question == "" {
 		u.Question = "Approval"
 	}
-	if o.Question != u.Question || o.ExpiresAt != u.ExpiresAt || !reflect.DeepEqual(o.Choices, u.Choices) ||
-		o.Action.Kind != u.Action.Kind || o.Action.Command != u.Action.Command {
-		return false
+	if u.Action.Kind == "command" || u.Action.Kind == "approval" {
+		u.Action.Target = o.Action.Target
 	}
-	switch u.Action.Kind {
-	case "command", "approval":
-		return true
-	}
-	return o.Action.Target == u.Action.Target
+	return inspectionMatches(a) && o.Question == u.Question && o.ExpiresAt == u.ExpiresAt &&
+		reflect.DeepEqual(o.Choices, u.Choices) && o.Action == u.Action
 }
 
 // ShowsAsked reports whether a capture of the pane shows what the request
@@ -124,6 +141,8 @@ func SameApproval(o store.OpenRequest, a wire.Approval) bool {
 // order.
 func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen string) bool {
 	switch {
+	case o.Action.Redacted || o.Action.OmittedBytes != 0:
+		return false
 	case agent == "omp" && o.Action.Kind == "command":
 		if command, shown := detect.OMPCommand(screen); shown != detect.ShownWhole || command != o.Action.Command {
 			return false

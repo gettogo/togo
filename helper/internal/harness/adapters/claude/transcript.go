@@ -164,12 +164,9 @@ func (t *transcript) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	}
 	switch e.Type {
 	case "permission-mode":
-		var pm struct {
-			PermissionMode string `json:"permissionMode"`
-		}
-		if json.Unmarshal(rec.Data, &pm) == nil && pm.PermissionMode != "" {
-			t.state["mode"] = pm.PermissionMode
-		}
+		t.permissionMode(rec.Data)
+	case "ai-title", "custom-title":
+		t.titled(e, rec)
 	case "user":
 		return t.user(e)
 	case "assistant":

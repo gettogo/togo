@@ -27,6 +27,13 @@ type Published struct {
 	// SessionStart can name it before the transcript exists.
 	Conversation string
 	Named        bool
+	// Title is the agent's own title for the conversation, where its
+	// adapter reads one into the mappers' state: OMP's title records
+	// ("title"), Pi's session name ("session_title"). Empty when it has none.
+	Title string
+	// TitleGone: the agent took back the title it gave the conversation, so
+	// Title is empty because there is none now, not because none is known.
+	TitleGone bool
 	// Generation counts the times the chat started over in this engine,
 	// which it does for a new conversation in the same terminal.
 	Generation uint64
@@ -81,11 +88,7 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 		return
 	}
 	st, _ := s.mapperStateLocked()
-	conv, named := st[StateConversation], true
-	if conv == "" {
-		conv = st["harness_session"]
-		named = s.claudePathLocked(conv) != ""
-	}
+	conv, named := s.conversationLocked(st)
 	var native map[string]string
 	for agentID, phoneID := range s.phoneAlias {
 		if native == nil {
@@ -95,8 +98,13 @@ func (s *sess) observeLocked(items []harness.Item, status *harness.StatusBlock, 
 	}
 	history, why := s.historyLocked()
 	s.histSaid = history + "\x00" + why
+	title := ConversationTitle(st)
+	gone := titleGone(st, conv)
+	if conv != "" && (title != "" || gone) {
+		s.titleSaid = titleKey(conv, title, gone)
+	}
 	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
-		Conversation: conv, Named: named, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
+		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Mapped: mapped, Approvals: approvals, Notice: notice, Restoring: s.restoring,
 		Items: items, Native: native, Status: status, History: history, HistoryReason: why})
 }
 
@@ -203,15 +211,11 @@ func (s *sess) waitingLocked() Waiting {
 		for _, id := range s.needs.relink {
 			linked[id] = true
 		}
-		opening := map[string]bool{}
-		for _, title := range s.needs.opening {
-			opening[title] = true
-		}
 		for _, a := range e.cfg.Approvals.Pending(s.id) {
 			it, ok := s.e.log.Get(s.id, "approval-"+a.RequestID)
 			// An offer of a question still opening has no id yet in the
 			// engine's links, but is the question's all the same.
-			offer := a.Source == wire.SourceAsk && opening[a.Title]
+			offer := a.OfferID != ""
 			if linked[a.RequestID] || offer || (ok && it.Approval != nil && it.Approval.Owner != "") {
 				w.Linked = append(w.Linked, a.RequestID)
 				continue
@@ -245,4 +249,75 @@ func (s *sess) publishNoticeLocked(items []harness.Item) {
 	s.fromNotice = true
 	s.publishLocked(items, nil)
 	s.fromNotice = false
+}
+
+// ConversationTitle is the agent's own title for the conversation in the
+// mappers' state: OMP's title records ("title"), Pi's session name
+// ("session_title"); "" when the agent gave none.
+func ConversationTitle(state map[string]string) string {
+	if t := state["title"]; t != "" {
+		return t
+	}
+	return state["session_title"]
+}
+
+// conversationLocked is the conversation the chat shows, from the mappers'
+// state, and whether a mapper named it itself (Published).
+func (s *sess) conversationLocked(st map[string]string) (string, bool) {
+	if conv := st[StateConversation]; conv != "" {
+		return conv, true
+	}
+	conv := st["harness_session"]
+	return conv, s.claudePathLocked(conv) != ""
+}
+
+// titleChangedLocked tells the observer the agent's own title for the
+// conversation, or that the agent took it back, when that changed since it
+// was last told: a record that names the conversation (OMP's
+// title_change, Pi's session_info) may come with nothing to show, and may
+// be the last one for a while.
+func (s *sess) titleChangedLocked() {
+	box := s.e.observer.Load()
+	if box == nil || s.ad == nil {
+		return
+	}
+	st, _ := s.mapperStateLocked()
+	title := ConversationTitle(st)
+	conv, named := s.conversationLocked(st)
+	gone := titleGone(st, conv)
+	if !s.titleNewsLocked(conv, title, gone) {
+		return
+	}
+	box.o.Published(Published{Session: s.id, Adapter: s.ad.Adapter.Adapter, Version: s.version,
+		Conversation: conv, Named: named, Title: title, TitleGone: gone, Generation: s.convGen, Restoring: s.restoring})
+}
+
+// titleNewsLocked reports whether the observer was not told the title, or
+// its removal (gone), for conv yet, and notes that it is now. The
+// conversation counts: another one with the same title has not been told
+// it. A state that knows no title is no news, and nothing is told before
+// the conversation is named; a title read before then goes with the
+// conversation's first batch.
+func (s *sess) titleNewsLocked(conv, title string, gone bool) bool {
+	if conv == "" || (title == "" && !gone) || titleKey(conv, title, gone) == s.titleSaid {
+		return false
+	}
+	s.titleSaid = titleKey(conv, title, gone)
+	return true
+}
+
+// titleKey is what the observer is told of a conversation's title.
+func titleKey(conv, title string, gone bool) string {
+	if gone {
+		return conv + "\x01"
+	}
+	return conv + "\x00" + title
+}
+
+// titleGone reports whether the agent took back its title for conv
+// (harness.StateTitleGone names it). Only that says so: a state with no
+// title knows none, as a fresh mapper that has not read the title again
+// does, which removes nothing.
+func titleGone(state map[string]string, conv string) bool {
+	return conv != "" && state[harness.StateTitleGone] == conv && ConversationTitle(state) == ""
 }

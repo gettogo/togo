@@ -84,6 +84,7 @@ func (m *db) State() map[string]string {
 	for k, v := range m.state {
 		out[k] = v
 	}
+	out["title"] = m.title()
 	m.b.State(out)
 	return out
 }

@@ -107,6 +107,21 @@ struct NeedsCardTests {
         HarnessQuestion(id: "q1", prompt: "Which?", options: [HarnessChoice(id: "a", label: "A")], multi: false, allowText: true),
     ])
 
+    @Test func aPermissionNeedsItsWholeTargetAndRearmsWhenItChanges() {
+        var body = question
+        body.inspection = .init(kind: "command", text: "echo one", source: .hook, omittedBytes: 4)
+        #expect(!QuestionRow.answerable(body))
+        body.inspection?.omittedBytes = 0
+        #expect(QuestionRow.answerable(body))
+        let model = ConfirmModel(confirm: QuestionRow.confirm(body), arms: false)
+        model.armNow()
+        model.toggle("a", in: body.questions[0])
+        model.update(QuestionRow.confirm(body), targetChanged: true)
+        #expect(!model.armed)
+        #expect(model.changed)
+        #expect(!model.isSelected("a", in: body.questions[0]))
+    }
+
     @Test func aQuestionNeedsReadableChoicesOrATextField() {
         var body = question
         body.questions[0].options = []
@@ -247,5 +262,23 @@ struct NeedsCardTests {
         #expect(!ApprovalRow.yesOrNo(card(options: [red, no])))
         #expect(ApprovalRow.yesOrNo(card(options: [yes, no])))
         #expect(ApprovalRow.yesOrNo(card(options: [yes, no, red])))
+    }
+
+    /// A control drawn for one card never answers what the request has become since.
+    @Test func aControlAnswersOnlyTheCardItWasDrawnFor() {
+        let yes = ApprovalOption(n: 1, label: "Yes", role: .approve)
+        let other = ApprovalOption(n: 1, label: "Yes, and don't ask again", role: .approve)
+        let drawn = card(options: [yes])
+        var current: RequestCard? = drawn
+        var sent: [Decision] = []
+        let actions = ChatActions(card: { _ in current }, answer: { _, decision in sent.append(decision) }, quote: { _ in })
+        actions.answer("r1", .option(1), drawn: drawn)
+        #expect(sent == [.option(1)])
+        current = card(options: [other])
+        actions.answer("r1", .option(1), drawn: drawn)
+        current = nil
+        actions.answer("r1", .option(1), drawn: drawn)
+        actions.answer("r1", .option(1), drawn: nil)
+        #expect(sent == [.option(1)])
     }
 }

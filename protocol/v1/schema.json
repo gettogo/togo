@@ -869,6 +869,19 @@
       ],
       "additionalProperties": false
     },
+    "Inspection": {
+      "description": "The target of a permission request. Preserve raw whitespace and show control, zero-width and direction marks as visible escapes. At most 16384 UTF-8 bytes, ending at a scalar boundary. Hook input and a command proven whole in the dialog are distinct from a screen preview or missing target. Missing inspection means an older summary, never proof of completeness.",
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["command", "file", "url", "text"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 16384 },
+        "source": { "enum": ["hook", "dialog", "screen", "missing"] },
+        "omittedBytes": { "description": "Bytes missing from the end of the masked input.", "type": "integer", "minimum": 0 },
+        "redacted": { "description": "Some text was hidden for privacy.", "type": "boolean" }
+      },
+      "required": ["kind", "text", "source"],
+      "additionalProperties": false
+    },
     "Approval": {
       "description": "A question waiting for the user. Only pending approvals are listed or sent; the end of one is the approval.closed event.",
       "type": "object",
@@ -914,8 +927,9 @@
           ],
           "maxLength": 256
         },
+        "inspection": { "$ref": "#/$defs/Inspection" },
         "subject": {
-          "description": "Absent or null when the helper found no subject; detail then still describes the request. When set, detail is subject.text truncated to 256 characters, for apps that do not read subject.",
+          "description": "Short matching hint only. Detail warns older apps when the target was shortened, reformatted, masked or read from the screen. A change to the target retires the old answer id.",
           "anyOf": [
             {
               "$ref": "#/$defs/Subject"
@@ -2155,6 +2169,7 @@
             "agentSessionId": {
               "type": "string"
             },
+            "inspection": { "$ref": "#/$defs/Inspection" },
             "subject": {
               "$ref": "#/$defs/Subject"
             }
@@ -2186,6 +2201,7 @@
       "description": "local.ask. Opens an approval with source ask and blocks until it is answered or timeoutSec passes.",
       "type": "object",
       "properties": {
+        "inspection": { "$ref": "#/$defs/Inspection" },
         "sessionId": {
           "anyOf": [
             {
@@ -3057,6 +3073,7 @@
     "HarnessItemQuestion": {
       "type": "object",
       "properties": {
+        "inspection": { "$ref": "#/$defs/Inspection" },
         "questions": { "type": "array", "items": { "$ref": "#/$defs/HarnessQuestion" } },
         "answered": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
         "answeredInWords": { "description": "Field IDs whose free text the workspace omitted from answered.", "type": "array", "items": { "type": "string" }, "uniqueItems": true },

@@ -65,7 +65,7 @@ struct RequestExpiryTests {
         store.prune()
         #expect(store.request(r.id) != nil)
         #expect(RequestLifetime.waiting(store.all(), now: now).count == 1)
-        #expect(LiveContext(pending: r, now: now).expires == 1_800_000_060)
+        #expect(LiveContext(pending: r).expires == 1_800_000_060)
     }
 
     @Test func trustedDeadlineUpdatesAreHostScopedAndCannotUndoAClosure() throws {

@@ -79,6 +79,12 @@ type Advance struct {
 	ConversationID, Generation, MessageID string
 }
 
+// SetMark gives a project the mark and colour a person chose. Both are
+// names from markNames.
+type SetMark struct {
+	ProjectID, Mark, Tint string
+}
+
 func (Start) op() string    { return "start" }
 func (DraftPut) op() string { return "draft.put" }
 func (Send) op() string     { return "send" }
@@ -86,6 +92,7 @@ func (Answer) op() string   { return "answer" }
 func (Resolve) op() string  { return "delivery.resolve" }
 func (Stop) op() string     { return "stop" }
 func (Advance) op() string  { return "read.advance" }
+func (SetMark) op() string  { return "project.mark" }
 
 func (i Start) check() error {
 	if i.ProjectID == "" || i.Agent == "" || (i.Route != "terminal" && i.Route != "direct") {
@@ -156,6 +163,13 @@ func (i Stop) check() error {
 func (i Advance) check() error {
 	if i.ConversationID == "" || i.Generation == "" || i.MessageID == "" {
 		return invalid("read.advance needs conversation, generation and message")
+	}
+	return nil
+}
+
+func (i SetMark) check() error {
+	if i.ProjectID == "" || !knownMark(i.Mark) || !knownMark(i.Tint) {
+		return invalid("project.mark needs a project and a known mark and tint")
 	}
 	return nil
 }

@@ -101,7 +101,13 @@ func (e *Events) partUpdated(raw json.RawMessage, at time.Time) ([]harness.Item,
 				x.Tool.State = harness.StateWaiting
 			}
 			e.tools[x.ID] = x
+			if pt.State.Status == "running" {
+				e.commands.remember(pt.CallID, pt.SessionID, pt.MessageID, pt.Tool, pt.State.Input)
+			} else {
+				delete(e.commands, x.ID)
+			}
 		} else {
+			delete(e.commands, x.ID)
 			delete(e.tools, x.ID)
 		}
 		return []harness.Item{x}, nil

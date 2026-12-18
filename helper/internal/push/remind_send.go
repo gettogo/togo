@@ -20,7 +20,9 @@ func (s *Sender) afterDeliver(m Message, res []Result, sid string) {
 		for _, r := range res {
 			if r.Err == nil {
 				s.forgetRetry(m.Plaintext.RequestID)
-				s.Remind.Schedule(m)
+				if !s.requests.has(m.Plaintext.RequestID, seenReminded) {
+					s.Remind.Schedule(m)
+				}
 				return
 			}
 		}
@@ -56,5 +58,6 @@ func (s *Sender) deliverReminder(ctx context.Context, m Message) {
 			return
 		}
 	}
+	s.requests.mark(m.Plaintext.RequestID, seenReminded)
 	s.send(ctx, m)
 }

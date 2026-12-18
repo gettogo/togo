@@ -54,15 +54,17 @@ struct RequestDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     // The question can quote code: hidden while the wrist is down.
                     .privacySensitive()
-                if let command = WatchHome.commandText(request) {
-                    Text(command)
-                        .font(.system(.footnote, design: .monospaced))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        // A command can carry a path or a token: hidden while the wrist is down.
-                        .privacySensitive()
+                if let subject = request.subject, subject.isValid {
+                    // The text exactly, every hidden character a mark, wrapping on the smallest
+                    // Watch; the page scrolls, so nothing is cut.
+                    ExactTextView(
+                        subject.text, monospaced: subject.kind != "text", prefix: subject.kind == "command" ? "$ " : nil,
+                        textStyle: .primary, markStyle: .secondary
+                    )
+                    .padding(8)
+                    .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    // A command can carry a path or a token: hidden while the wrist is down.
+                    .privacySensitive()
                 }
                 AnswerButtons(store: store, request: request, done: dismissSoon)
                     .padding(.top, 2)

@@ -32,6 +32,11 @@ enum LiveAnswer {
         let state = Activity<TogoActivityAttributes>.activities.first {
             $0.attributes.hostId == hostId && $0.content.state.status == "needs_you" && $0.content.state.requestId == requestId
         }?.content.state
+        // Approve goes only from a card that shows the target whole now, as it is drawn.
+        if decision == "approve", state.flatMap({ LiveContextSource.card($0, hostId: hostId, stale: false).card.answer }) != .approveDeny {
+            await refresh(.failed, hostId: hostId, requestId: requestId)
+            throw Failure.unavailable
+        }
         let context = state?.ctx.flatMap { LiveContext.open($0, hostId: hostId, keys: KeychainDeviceKeys(accessGroup: nil)) }
         let deadline = context?.expires.map { Date(timeIntervalSince1970: Double($0)) }
             ?? pending.request(requestId)?.expiry

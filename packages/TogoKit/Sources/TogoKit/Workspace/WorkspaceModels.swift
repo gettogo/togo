@@ -1,4 +1,5 @@
 import Foundation
+import TogoPush
 
 public struct WorkspaceConversation: Codable, Sendable {
     public let projectId, title, agent, route, generation, availability: String
@@ -7,6 +8,9 @@ public struct WorkspaceConversation: Codable, Sendable {
     public let actions: [String]
     public let status: HarnessStatus?
     public let sessionId, activeRunId, readThroughId, supersededBy: String?
+    /// The project's mark as the helper sent it, kept unchanged so it is
+    /// passed on as it came; read it through `mark`.
+    public let projectMark: JSONValue?
 
     public enum History: String, Sendable {
         case loading, complete, partial, unavailable
@@ -17,10 +21,18 @@ public struct WorkspaceConversation: Codable, Sendable {
     private let recordedHistory, recordedReason, recordedLatest: String?
     private enum CodingKeys: String, CodingKey {
         case projectId, projectName, title, agent, route, generation, availability, updatedAt, actions, status
-        case sessionId, activeRunId, readThroughId, supersededBy
+        case sessionId, activeRunId, readThroughId, supersededBy, projectMark
         case recordedHistory = "history"
         case recordedReason = "historyReason"
         case recordedLatest = "latestMessageId"
+    }
+
+    /// The project's mark and colour, or nil when the helper sent none or a
+    /// name this client does not know: then a neutral mark, never a guess.
+    public var mark: WorkspaceProjectMark? {
+        guard case .object(let fields)? = projectMark, case .string(let shape)? = fields["mark"],
+              case .string(let colour)? = fields["tint"] else { return nil }
+        return WorkspaceProjectMark(mark: shape, tint: colour)
     }
 
     /// Missing or unfamiliar history carries no claim about completeness.
@@ -28,6 +40,21 @@ public struct WorkspaceConversation: Codable, Sendable {
     public var historyReason: String? { history == .unavailable ? recordedReason : nil }
     public var latestMessageId: String? {
         supersededBy != nil || history == .loading || history == .unavailable ? nil : recordedLatest
+    }
+}
+
+/// One of the sixteen project marks and the mark whose colour it is drawn in.
+/// Names, not colours: each client draws them for its own theme.
+public struct WorkspaceProjectMark: Equatable, Sendable {
+    public static let names = ["atlas", "harbor", "ledger", "meadow", "portico", "brook", "loom", "relay",
+                               "quarry", "petal", "kite", "grove", "pulse", "tide", "frame", "swiftlet"]
+    public let mark, tint: String
+
+    /// Nil unless both are known names.
+    public init?(mark: String, tint: String) {
+        guard Self.names.contains(mark), Self.names.contains(tint) else { return nil }
+        self.mark = mark
+        self.tint = tint
     }
 }
 
@@ -67,9 +94,76 @@ public struct WorkspaceRun: Codable, Sendable {
 }
 
 public struct WorkspaceRequest: Codable, Sendable {
+    /// What the request is about. With `source`, the text (the command for a command, else
+    /// the target) is the inspected target, at most 16 KiB; without it, a summary of unknown
+    /// completeness from an older helper.
     public struct Action: Codable, Sendable {
         public let kind, target: String
         public let command: String?
+        public let source: String?
+        public let omittedBytes: Int?
+        public let redacted: Bool?
+        /// The kind of target a question asks about, when its kind is `question`.
+        public let subjectKind: String?
+
+        public init(
+            kind: String, target: String, command: String? = nil, source: String? = nil, omittedBytes: Int? = nil,
+            redacted: Bool? = nil, subjectKind: String? = nil
+        ) {
+            self.kind = kind
+            self.target = target
+            self.command = command
+            self.source = source
+            self.omittedBytes = omittedBytes
+            self.redacted = redacted
+            self.subjectKind = subjectKind
+        }
+
+        private enum CodingKeys: String, CodingKey { case kind, target, command, source, omittedBytes, redacted, subjectKind }
+
+        /// A `subjectKind` that does not read is left out rather than failing the request.
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            target = try c.decode(String.self, forKey: .target)
+            command = try c.decodeIfPresent(String.self, forKey: .command)
+            source = try c.decodeIfPresent(String.self, forKey: .source)
+            omittedBytes = try c.decodeIfPresent(Int.self, forKey: .omittedBytes)
+            redacted = try c.decodeIfPresent(Bool.self, forKey: .redacted)
+            subjectKind = (try? c.decodeIfPresent(String.self, forKey: .subjectKind)) ?? nil
+        }
+
+        private var subject: String { kind == "question" ? subjectKind ?? "" : kind }
+
+        /// A native permission is answered as a question. Its subject determines where
+        /// the evidence lives. For commands the target is only the working folder.
+        public var inspection: RequestInspection? {
+            guard let source else { return subjectKind == nil ? nil : .unreadable }
+            guard readable, ["command", "file", "url", "text"].contains(subject) else { return .unreadable }
+            return RequestInspection(
+                kind: subject, text: subject == "command" ? command ?? "" : target,
+                source: .init(rawValue: source), omittedBytes: omittedBytes ?? 0, redacted: redacted ?? false
+            )
+        }
+
+        var readable: Bool {
+            guard !kind.isEmpty, !target.isEmpty, (omittedBytes ?? 0) >= 0 else { return false }
+            guard let source else {
+                return subjectKind == nil && omittedBytes == nil && redacted == nil
+                    && (kind != "command" || command?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            }
+            if case .other = RequestInspection.Source(rawValue: source) { return false }
+            guard subjectKind == nil || kind == "question" else { return false }
+            let limit = RequestInspection.maxBytes
+            switch subject {
+            case "command": return command?.isEmpty == false && (command?.utf8.count ?? 0) <= limit
+            case "file", "url", "text": return command == nil && target.utf8.count <= limit
+            default:
+                // Keep a newer helper's bounded question, without treating its text as proof.
+                return kind == "question" && !subject.isEmpty && target.utf8.count <= limit
+                    && (command?.utf8.count ?? 0) <= limit
+            }
+        }
     }
     public struct Choice: Codable, Sendable {
         public let id, label: String
@@ -110,6 +204,7 @@ public struct WorkspaceRequest: Codable, Sendable {
         let fields = [conversationId, generation, runId, question, action.kind, action.target]
         return fields.allSatisfy { !$0.isEmpty }
             && (action.kind != "command" || action.command?.isEmpty == false)
+            && action.readable
             && !choices.isEmpty && choices.allSatisfy { !$0.id.isEmpty && !$0.label.isEmpty }
             && Set(choices.map(\.id)).count == choices.count
             && ["live", "message", "terminal"].contains(responseMode)

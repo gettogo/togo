@@ -160,7 +160,7 @@ func (c *conv) endLoading() {
 
 // Reasons a history was cut off, in fixed words: they reach clients.
 const (
-	whyCut = "the earlier messages stopped loading before all of them were read"
+	whyCut = store.HistoryCut
 	whyGap = "messages written while Togo was not running may be missing"
 )
 

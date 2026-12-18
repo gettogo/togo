@@ -40,6 +40,7 @@ type AppServer struct {
 	// erred marks turns whose final error is already a notice.
 	erred   map[string]bool
 	tools   map[string]harness.Item
+	targets map[string]permissionTarget
 	started map[string]time.Time
 	status  harness.StatusBlock
 	planned map[string]time.Time // plan item id -> first time, kept on updates
@@ -112,6 +113,8 @@ func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		return a.dropQuestions()
 	case "thread/resume":
 		return a.resumed(m.Params, at)
+	case "thread/name/updated":
+		a.named(m.Params)
 	case "turn/started":
 		return a.turnStarted(m.Params, at)
 	case "turn/completed":
@@ -146,24 +149,6 @@ func (a *AppServer) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		return a.resolved(m.Params, at)
 	}
 	return nil, nil
-}
-
-func (a *AppServer) parentOf(thread string) string {
-	if t := a.threads[thread]; t != nil {
-		return t.parent
-	}
-	return ""
-}
-
-// setMain follows the top-level thread the TUI shows. It names the
-// conversation: another one (a /new or a /resume at the desk, a resume
-// from the phone) makes the engine start the chat over on it with a fresh
-// mapper; the same thread again (a helper restart) changes nothing.
-func (a *AppServer) setMain(thread string) {
-	a.main = thread
-	a.state["harness_session"] = thread
-	a.state[harness.StateConversation] = thread
-	a.remember(thread)
 }
 
 type resumeResult struct {
@@ -223,6 +208,7 @@ func (a *AppServer) resumed(params json.RawMessage, at time.Time) ([]harness.Ite
 		}
 		a.setMain(id)
 		a.mainFresh = freshness(r)
+		a.nameMain(r.Thread.Name)
 		if p.Late {
 			a.resumedAtDesk(at)
 		}
@@ -407,6 +393,7 @@ func (a *AppServer) turnCompleted(params json.RawMessage, at time.Time) ([]harne
 	// They close before the turn's own end, the way a resolved line does:
 	// the run's end then finds no request open on it and lands at once.
 	closed, closeOps := a.dropTurnQuestions(p.Turn.ID)
+	a.clearTargets(p.ThreadID, p.Turn.ID)
 	// A subagent's own state comes from its collab call, not from the end
 	// of one of its turns.
 	items := make([]harness.Item, 0, 2+len(closed))
@@ -455,6 +442,7 @@ func (a *AppServer) itemEvent(params json.RawMessage, at time.Time, final bool) 
 		return nil, nil
 	}
 	id := p.Item.ID
+	a.trackTarget(p, params, final)
 	if p.ThreadID == a.main {
 		a.progress = harness.SourceProgress{Conversation: a.main, Native: p.TurnID, Item: id}
 	}

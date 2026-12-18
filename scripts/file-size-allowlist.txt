@@ -13,7 +13,7 @@
 529 helper/internal/gitx/gitx_test.go
 565 helper/internal/gitx/write.go
 629 helper/internal/gitx/write_test.go
-516 helper/internal/harness/adapters/claude/transcript.go
+513 helper/internal/harness/adapters/claude/transcript.go
 504 helper/internal/harness/adapters/internal/evidence/evidence.go
 504 helper/internal/harness/adapters/omp/omp_test.go
 696 helper/internal/harness/e2e/hookfed/hooks_scenarios_test.go
@@ -25,12 +25,10 @@
 694 helper/internal/harness/termmenu/termmenu.go
 521 helper/internal/harness/termmenu/termmenu_test.go
 564 helper/internal/local/local.go
-521 helper/internal/push/sender.go
 624 helper/internal/push/sender_test.go
 559 helper/internal/session/launch_test.go
-504 helper/internal/session/service.go
 662 helper/internal/session/service_test.go
 596 helper/internal/tmux/client_test.go
-666 helper/internal/wire/wire.go
+613 helper/internal/wire/wire.go
 518 helper/internal/wire/wire_test.go
 537 helper/internal/workspace/dispatch/answer_test.go

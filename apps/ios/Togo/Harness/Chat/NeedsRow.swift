@@ -1,5 +1,6 @@
 import SwiftUI
 import TogoKit
+import TogoPush
 
 /// What the chat needs from the window around it to answer approvals.
 struct ChatActions {
@@ -16,6 +17,13 @@ struct ChatActions {
     var open: @MainActor (_ url: URL) -> OpenURLAction.Result = { _ in .systemAction }
 
     @MainActor static let inert = ChatActions(card: { _ in nil }, answer: { _, _ in }, quote: { _ in })
+
+    /// Answers only while the request still reads as the card the control was drawn for.
+    /// A release can arrive after the request changed and before its card is redrawn.
+    @MainActor func answer(_ requestID: String, _ decision: Decision, drawn: RequestCard?) {
+        guard let drawn, card(requestID) == drawn else { return }
+        answer(requestID, decision)
+    }
 }
 
 /// What an approval row shows: the card still waiting in the terminal, the card with its
@@ -145,7 +153,10 @@ struct ApprovalRow: View {
                         .font(.body)
                         .foregroundStyle(Color.togoSnow)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let detail = card.detail, !detail.isEmpty {
+                    if let inspection = card.inspection {
+                        // The exact target, scrolling past a bound, with what is missing named.
+                        ExactRequestWell(inspection: inspection, cap: 200, approvalWithheld: card.approvalWithheld)
+                    } else if let detail = card.detail, !detail.isEmpty {
                         CodeWell(text: detail)
                     }
                     answers(card)
@@ -164,6 +175,9 @@ struct ApprovalRow: View {
                 // Not answerable from here: the prompt waits in the terminal, and the card
                 // says so with the way there. Never an Approve or Deny that cannot work.
                 VStack(alignment: .leading, spacing: 8) {
+                    if let inspection = shownCard?.inspection {
+                        ExactRequestWell(inspection: inspection, cap: 200)
+                    }
                     Text(openNative == nil ? ChatCopy.waitingInTerminal : SurfaceCopy.openForm)
                         .font(.subheadline)
                         .foregroundStyle(Color.togoMute)

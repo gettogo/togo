@@ -1,5 +1,6 @@
 import Foundation
 import TogoKit
+import TogoPush
 
 /// Something an agent is waiting on, as the bar shows it.
 struct PromptRequest: Identifiable, Equatable, Sendable {
@@ -11,8 +12,16 @@ struct PromptRequest: Identifiable, Equatable, Sendable {
     var machineName: String
     /// The request as a question, such as "Run npm test?".
     var question: String
-    /// The command the agent wants to run, when there is one.
+    /// The command the agent wants to run, when there is one, from a helper that predates
+    /// `exact`.
     var command: String?
+    /// The request's target as the helper inspected it: drawn exactly, with what is missing
+    /// named beside it.
+    var exact: RequestInspection?
+    /// Approving waits in the terminal: the target is cut, hidden or missing here.
+    var approvalWithheld = false
+    /// The one answer left when approving waits in the terminal: the agent's deny.
+    var denyOption: PromptOption?
     /// Whether the agent takes words in answer. When it does not, the bar offers no Reply:
     /// typing into a prompt that is still open would pick one of its options.
     var allowsReply = true
@@ -40,6 +49,23 @@ struct PromptRequest: Identifiable, Equatable, Sendable {
             && approveTitle == other.approveTitle && denyTitle == other.denyTitle
             && allowsReply == other.allowsReply && asksYesOrNo == other.asksYesOrNo
             && options == other.options && signIn == other.signIn && requiresTerminal == other.requiresTerminal
+            && revision == other.revision
+    }
+
+    /// Everything an answer is given against. Answers arm again when it changes.
+    var revision: Int {
+        var h = Hasher()
+        h.combine(question)
+        h.combine(command)
+        h.combine(exact)
+        h.combine(approvalWithheld)
+        h.combine(denyOption)
+        h.combine(asksYesOrNo)
+        h.combine(approveTitle)
+        h.combine(denyTitle)
+        h.combine(more)
+        h.combine(allowsReply)
+        return h.finalize()
     }
 
     /// Whether an answer can be sent now.

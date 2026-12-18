@@ -6,38 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "omp",
-    "title": "Approve this tool call?",
-    "body": "docs/notes/todo.md",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · docs/notes/todo.md",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "file",
-      "text": "docs/notes/todo.md"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Approve",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Approve for this session",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "Deny",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 OMP",
-    "subtitle": "Approve this tool call?",
-    "body": "docs/notes/todo.md",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · docs/notes/todo.md",
+    "category": "togo.info"
   }
 }

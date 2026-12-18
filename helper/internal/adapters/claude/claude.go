@@ -19,6 +19,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness/redact"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/local"
 	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -105,9 +106,12 @@ func Map(event string, stdin []byte, env map[string]string) (wire.HookEvent, Out
 			break
 		}
 		ev.Data.Input, ev.Data.Edit = shellInput(p.ToolName, p.ToolInput), fileEdit(p.ToolName, p.ToolInput)
-		what := target(p.ToolInput)
-		ev.Data.Command = clean(what, maxCommand)
-		ev.Data.Subject = detect.NewSubject(detect.SubjectKindForTool(p.ToolName), what)
+		kind := detect.SubjectKindForTool(p.ToolName)
+		if i := inspection.New(kind, target(p.ToolInput), wire.SourceHook); i != nil {
+			ev.Data.Inspection = i
+			ev.Data.Command = clean(i.Text, maxCommand)
+			ev.Data.Subject = detect.NewSubject(kind, i.Text)
+		}
 	case "Notification":
 		ev.Data.Message = clean(p.Message, maxMessage)
 		switch p.NotificationType {
@@ -215,10 +219,8 @@ func SessionID(env map[string]string) *string {
 // AskFor builds the local.ask a blocking PermissionRequest hook sends.
 func AskFor(ev wire.HookEvent, timeoutSec int) wire.AskParams {
 	title := "Allow " + firstNonEmpty(ev.Data.Tool, "tool")
-	if ev.Data.Command != "" {
-		title += ": " + ev.Data.Command
-	}
 	return wire.AskParams{
+		Inspection: ev.Data.Inspection,
 		SessionID:  ev.SessionID,
 		Title:      clean(title, wire.MaxTitle),
 		Options:    []string{approveText, denyText},
@@ -272,7 +274,7 @@ func target(raw json.RawMessage) string {
 
 // maxInput bounds the exact command a hook passes on; a longer one does
 // not fit a dialog on any screen.
-const maxInput = 16 << 10
+const maxInput = wire.MaxInspectionBytes
 
 // shellInput is the exact command of a Bash tool call, as Claude Code
 // draws it in its permission dialog, or "" for any other tool. A command

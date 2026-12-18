@@ -73,7 +73,7 @@ extension HarnessSessionStore {
     func canOpenNativeQuestion(_ item: HarnessItem) -> Bool {
         guard phase == .live, surfaceAvailable, interaction == nil, terminalInteraction == nil, !nativeInteractions.stopping,
               case .question(let question) = item.body else { return false }
-        return !question.isAnswerable && (question.answered?.isEmpty ?? true)
+        return question.needsNativeForm
     }
 
     func openNativeQuestion(_ id: String) {

@@ -77,8 +77,11 @@ struct NotificationTextTests {
     }
 
     @Test func subjectKinds() throws {
+        // The query is left out, so the address is not shown whole: Deny only, and it says so.
         let url = PushSubject(kind: "url", text: "https://example.com/docs/api?token=abc#frag")
-        #expect(try #require(build(needsYou(subject: url))).body == "example.com/docs/api")
+        let urlText = try #require(build(needsYou(subject: url)))
+        #expect(urlText.body == "example.com/docs/api\n" + RequestText.notWholeHere)
+        #expect(urlText.category == "togo.request.deny")
         let file = PushSubject(kind: "file", text: "~/Проекты/app/main.go")
         #expect(try #require(build(needsYou(subject: file))).body == "~/Проекты/app/main.go")
         #expect(try #require(build(needsYou(subject: nil, body: "│ Edit main.go │"))).body == "Edit main.go")

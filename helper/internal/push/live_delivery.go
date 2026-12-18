@@ -24,6 +24,11 @@ func (s *Sender) send(ctx context.Context, m Message) []Result {
 	if m.Plaintext.SessionID != nil {
 		sid = *m.Plaintext.SessionID
 	}
+	// Refresh the request and Watch list silently. Keep the original
+	// message an alert for its reminder, which now names the new id.
+	if m.Plaintext.Kind == wire.PushNeedsYou && !m.Plaintext.Reminder && s.requests.has(m.Plaintext.RequestID, seenUpgrade) {
+		m.Kind = relayBackground
+	}
 	shows := m.Kind == relayAlert && s.Live.Shows(m.Plaintext.Kind, m.Plaintext.RequestID, sid)
 	alerted, started := s.pumpLiveAlert(ctx, shows)
 	if len(alerted)+len(started) > 0 {
@@ -45,6 +50,7 @@ func (s *Sender) send(ctx context.Context, m Message) []Result {
 		res = append(res, Result{DeviceID: id})
 	}
 	if m.Plaintext.Kind == wire.PushNeedsYou && len(alerted)+len(started) > 0 {
+		s.requests.mark(m.Plaintext.RequestID, seenAlerted)
 		// No notification reaches those phones' service extension, so the request goes to
 		// the app silently too: its widget, Siri count and Watch replies know it is waiting.
 		bg := m

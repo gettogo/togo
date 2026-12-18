@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/local"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -57,7 +58,10 @@ type payload struct {
 // toolIn tolerates tool_input being any JSON value. It keeps the command,
 // a file path, and the text of an apply_patch call, whose file names are
 // all that is shown of it.
-type toolIn struct{ Command, FilePath, Patch string }
+type toolIn struct {
+	Command, FilePath, Patch string
+	Args                     []string
+}
 
 func (t *toolIn) UnmarshalJSON(b []byte) error {
 	var o struct {
@@ -91,23 +95,32 @@ func (t *toolIn) UnmarshalJSON(b []byte) error {
 			return nil
 		}
 		t.Command = strings.Join(argv, " ")
+		t.Args = argv
 	}
 	return nil
 }
 
 var patchFile = regexp.MustCompile(`(?m)^\*\*\* (?:Add|Update|Delete) File: (.+)$`)
 
-// subject is what the call asks about: the files a patch touches, else the
+// permission is what the call asks about: the files a patch touches, else the
 // command or path, of the kind the tool implies.
-func (t toolIn) subject(tool string) *wire.Subject {
+func (t toolIn) permission(tool string) *wire.Inspection {
 	if t.Patch != "" {
 		var files []string
 		for _, g := range patchFile.FindAllStringSubmatch(t.Patch, -1) {
 			files = append(files, g[1])
 		}
-		return detect.NewSubject(wire.SubjectFile, strings.Join(files, "\n"))
+		return inspection.New(wire.SubjectFile, strings.Join(files, "\n"), wire.SourceHook)
 	}
-	return detect.NewSubject(detect.SubjectKindForTool(tool), firstNonEmpty(t.Command, t.FilePath))
+	kind := detect.SubjectKindForTool(tool)
+	if len(t.Args) > 0 {
+		return inspection.Arguments(kind, t.Args)
+	}
+	text := t.Command
+	if text == "" {
+		text = t.FilePath
+	}
+	return inspection.New(kind, text, wire.SourceHook)
 }
 
 func firstNonEmpty(a, b string) string {
@@ -155,8 +168,17 @@ func (a *Adapter) Map(event string, stdin io.Reader, env map[string]string) (wir
 		ev.Data.Tool = truncate(p.ToolName, 64)
 	case "permission":
 		ev.Data.Tool = truncate(p.ToolName, 64)
-		ev.Data.Command = truncate(p.ToolInput.Command, maxCommandRune)
-		ev.Data.Subject = p.ToolInput.subject(p.ToolName)
+		if i := p.ToolInput.permission(p.ToolName); i != nil {
+			ev.Data.Inspection = i
+			text := i.Text
+			if len(p.ToolInput.Args) > 0 && !i.Redacted && i.OmittedBytes == 0 {
+				text = p.ToolInput.Command
+			}
+			if p.ToolInput.Command != "" {
+				ev.Data.Command = truncate(text, maxCommandRune)
+			}
+			ev.Data.Subject = detect.NewSubject(i.Kind, text)
+		}
 	case "stop":
 		msg := p.LastAssistantMessage
 		if msg == nil {

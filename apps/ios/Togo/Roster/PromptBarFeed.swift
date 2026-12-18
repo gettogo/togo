@@ -50,7 +50,7 @@ private struct PromptBarFeed: ViewModifier {
                 || store.dialogOpen || store.reviewing != nil,
             composerTyping: typesElsewhere && KeyboardWatch.shared.keyboardUp && !KeyboardWatch.shared.terminalTyping
                 && !model.barTextFocused,
-            composerHasDraft: focused.flatMap { store.harnessTabs.composer(for: $0) }?.draft.isEmpty == false,
+            composerHasDraft: focused.flatMap { store.harnessTabs.composer(for: $0) }?.ownsAnswerKeys == true,
             terminalLayer: focused.map { store.layer(for: $0) == .terminal } ?? false
         )
     }

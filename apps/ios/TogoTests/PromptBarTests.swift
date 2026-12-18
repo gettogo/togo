@@ -228,6 +228,42 @@ import Testing
         #expect(answered == ["r-b"])
     }
 
+    /// The same request asking something else, under the same id, waits again; a button drawn
+    /// for the old text never answers the new one.
+    @Test func theSameRequestAskingSomethingElseArmsAgain() async {
+        var request = Self.request()
+        let model = await Self.armed(request)
+        var answers: [PromptAnswer] = []
+        model.onAnswer = { _, answer in answers.append(answer) }
+        let drawn = request.revision
+        request.command = "npm test -- --watch=false && rm -rf ./build"
+        model.mode = .request(request, position: 1, count: 1)
+        model.answer(.yes, to: request.id)
+        #expect(answers.isEmpty)
+        await model.arming?.value
+        model.answer(.yes, to: request.id, revision: drawn)
+        #expect(answers.isEmpty)
+        model.answer(.yes, to: request.id, revision: request.revision)
+        #expect(answers == [.yes])
+    }
+
+    /// Where approving waits in the terminal, the agent's deny is the one answer.
+    @Test func aWithheldApprovalTakesOnlyTheDeny() async {
+        var request = Self.request()
+        request.approvalWithheld = true
+        request.asksYesOrNo = false
+        request.allowsReply = false
+        request.denyOption = PromptOption(id: 3, label: "No")
+        let model = await Self.armed(request)
+        var answers: [PromptAnswer] = []
+        model.onAnswer = { _, answer in answers.append(answer) }
+        model.answer(.yes, to: request.id)
+        model.answer(.option(1), to: request.id)
+        model.answer(.reply("y"), to: request.id)
+        model.answer(.option(3), to: request.id)
+        #expect(answers == [.option(3)])
+    }
+
     @Test func noAnswerWhileOneIsOnItsWay() async {
         var request = Self.request()
         let model = await Self.armed(request)

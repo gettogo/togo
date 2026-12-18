@@ -6,33 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "kimi",
-    "title": "Trust this folder?",
-    "body": "/tmp/w/proj",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · /tmp/w/proj",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "file",
-      "text": "…/w/proj"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Trust and continue",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Exit",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Kimi Code",
-    "subtitle": "Trust this folder?",
-    "body": "…/w/proj",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · /tmp/w/proj",
+    "category": "togo.info"
   }
 }

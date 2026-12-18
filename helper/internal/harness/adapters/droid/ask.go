@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Droid 1.5's AskUser tool (read from the 1.5.0 binary, then seen live with
@@ -386,8 +388,15 @@ func droidAsk(tool string, input json.RawMessage) (*harness.QuestionBody, bool) 
 	for _, l := range specOptions {
 		q.Options = append(q.Options, harness.Choice{ID: l, Label: l})
 	}
-	return &harness.QuestionBody{Questions: []harness.Question{q},
-		Approve: specOptions[0], Deny: specOptions[len(specOptions)-1]}, true
+	var raw struct {
+		Plan string `json:"plan"`
+	}
+	body := &harness.QuestionBody{Questions: []harness.Question{q}, Approve: specOptions[0], Deny: specOptions[len(specOptions)-1]}
+	// The title heads the prompt. Any other field is approved unseen.
+	if inspection.OnlyFields(input, "plan", "title") && json.Unmarshal(input, &raw) == nil {
+		body.Inspection = inspection.New(wire.SubjectText, raw.Plan, wire.SourceHook)
+	}
+	return body, true
 }
 
 // droidAnswered reads an AskUser result, or ExitSpecMode's

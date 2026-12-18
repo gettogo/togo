@@ -12,7 +12,9 @@ This optional extension uses the Protocol 1 frame limit and JSON-RPC envelopes. 
 
 ## Project labels and the last run
 
-Group conversations by `projectId` within a host. The optional `projectName` is the final folder name from the host's session directory. Omit it if unknown or unsafe. Never use agent text or send the parent path for a label. Two projects can share a name. Keep both IDs and distinguish the labels locally. A missing name leaves the conversation title available.
+Group conversations by `projectId` within a host. The optional `projectName` is the final folder name from the host's session directory. Omit it if unknown or unsafe. Never use agent text or send the parent path for a label. Two projects can share a name. Keep both IDs and distinguish the labels locally. A missing name leaves the conversation title available. The `title` is the name a person gave the session, else the agent's own title for the conversation, else the subject of its first prompt (one line, cut near 60 characters, nothing shaped like a key), else the agent's name. A later title never replaces one higher in that order, and a subject does not change once set. A conversation whose beginning has not been read shows the subject of the first prompt known until then, and the first prompt's once that is read.
+
+The optional `projectMark` is the project's mark and colour: `mark` names one of the sixteen marks (`atlas`, `harbor`, `ledger`, `meadow`, `portico`, `brook`, `loom`, `relay`, `quarry`, `petal`, `kite`, `grove`, `pulse`, `tide`, `frame`, `swiftlet`) and `tint` names the mark whose colour it is drawn in. They are names, not colours: each client draws them for its own theme. The helper gives a project its pair once, when it first records the project, and keeps it, so every device shows the same, and a restart, a new name or a new order changes nothing. Two projects with the same name have their own pairs. A new project takes a mark nobody uses, in its own colour; once all sixteen are in use, a pair nobody uses (each mark in turn, its colour seven marks further on in each round), and once all pairs are in use, the one used least. The command `project.mark` with `projectId`, `mark` and `tint` sets another pair; every conversation of the project changes with it. Without the field, or with a name the client does not know, show a neutral mark and do not guess one.
 
 A snapshot includes the most recently ended run of each conversation alongside its active run and any runs needed by pending requests. Each run appears once. Compare non-null `endedAt`, then `startedAt`, then the UTF-8 bytes of `id`, greatest first. Use the same rule after applying events. A new generation can have an older result beside it. Only the matching current generation and `activeRunId` identify live work.
 
@@ -53,6 +55,15 @@ For a harness entry, carry the full Protocol 1 `HarnessItem` in `message.item` i
 An approval or question message must include the workspace `requestId`. Retain native linkage inside the harness item. Only the corresponding complete, current request record can enable a choice. Never infer authorization or an answer from the rendered item, its disappearance or a partial update.
 
 Use Protocol 1 timestamps for `conversation.updatedAt`, `message.at`, `run.startedAt` and nullable `run.endedAt`. Use them for the Continue presentation, relative ages and elapsed time. Clock skew must never change message order, replay order, revision checks or command ownership.
+
+## Inspecting a permission
+
+For a command, read the text from `action.command` and the folder from `action.target`. For `file`, `url` and `text`, read the text from `action.target`. Preserve the original spaces and line breaks. Display control characters and invisible formatting marks as visible escapes. Do not parse the short question to recover a command.
+
+- An agent can ask permission through its own question API. In that case `action.kind` stays `question` for delivery and `action.subjectKind` identifies the inspected command, file, URL or text. Use the same fields and display rules as above. A plain question has no subject kind. A reader that does not know a subject kind still shows the request, with its text as a summary of unknown completeness. Keep the scope of each choice visible, especially grants for future requests.
+- An absent `action.source` means a summary of unknown completeness. A `screen` source is always a preview. A `hook` source identifies input reported by the agent. A `dialog` command was proven whole in the permission dialog. A `missing` target carries a warning in place of unavailable text.
+- With a source, the helper masks sensitive text first, then retains up to 16 KiB of UTF-8 without splitting a character. `redacted` reports masking. `omittedBytes` counts bytes dropped from the end of the masked text. The defaults are false and zero. Show both warnings when both apply. A zero count does not say how much a screen left out.
+- Treat the subject kind, text and all inspection fields as part of the request revision. They grant no authority to answer. Never substitute a preview for the helper’s separate check of the live dialog.
 
 ## Streaming and unreadable entries
 

@@ -25,11 +25,7 @@ func useTestHost(t *testing.T) {
 	t.Helper()
 	t.Setenv("TMUX", "")
 	// Short path: unix socket paths are limited to about 100 bytes.
-	tmpdir, err := os.MkdirTemp("/tmp", "togo-cli")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(tmpdir) })
+	tmpdir := fixtureDir(t)
 	t.Setenv("TMUX_TMPDIR", tmpdir)
 	c := tmuxtest.New(t)
 	t.Setenv("TOGO_HOME", t.TempDir())

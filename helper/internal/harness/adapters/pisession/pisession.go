@@ -7,6 +7,7 @@ package pisession
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,6 +89,11 @@ func (s *Session) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 			return nil, nil
 		}
 		items, ops := s.endTurn(harness.StateInterrupted, at)
+		if prev := s.state["harness_session"]; prev != "" && prev != e.ID {
+			// Another session's name, or its removal, is not this one's.
+			delete(s.state, "session_title")
+			delete(s.state, harness.StateTitleGone)
+		}
 		s.state["harness_session"] = e.ID
 		// Another id is a /new or a resume: the engine starts the chat over
 		// on it with a fresh mapper. The same header read again (a replay
@@ -114,7 +120,7 @@ func (s *Session) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		return []harness.Item{{ID: e.ID, TurnID: s.turnID(), Kind: harness.KindNotice, At: at,
 			Notice: &harness.NoticeBody{Level: "info", Code: harness.NoticeCompacted, Text: text}}}, nil
 	case "session_info":
-		s.state["session_title"] = x.Title(e.Name)
+		s.named(e.Name)
 	}
 	return nil, nil
 }
@@ -208,4 +214,18 @@ func (s *Session) endTurn(state string, at time.Time) ([]harness.Item, []harness
 	items = append(items, s.turnItem(state, x.Ptr(at)))
 	s.turn = nil
 	return items, nil
+}
+
+// named takes a session_info record: Pi's name for the session, the
+// conversation's title ("session_title"). An empty name clears it, as Pi's
+// getSessionName reads it: the title is taken back, for the session the
+// header named (harness.StateTitleGone).
+func (s *Session) named(name string) {
+	if strings.TrimSpace(name) == "" {
+		s.state["session_title"] = ""
+		s.state[harness.StateTitleGone] = s.state["harness_session"]
+		return
+	}
+	s.state["session_title"] = x.Title(name)
+	delete(s.state, harness.StateTitleGone)
 }

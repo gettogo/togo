@@ -6,29 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "droid",
-    "title": "Trust this folder?",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · Trust this folder?",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Trust this folder",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Exit without trusting",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Droid",
-    "subtitle": "Trust this folder?",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · Trust this folder?",
+    "category": "togo.info"
   }
 }

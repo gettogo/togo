@@ -125,12 +125,15 @@ func (e *Events2) permission2(d ev2, at time.Time) ([]harness.Item, []harness.Op
 	}
 	q := harness.Question{ID: "0", Header: "Permission", Prompt: truncate(prompt, 1000), Options: []harness.Choice{
 		{ID: "once", Label: "Allow once"},
-		{ID: "always", Label: "Always allow"},
+		{ID: "always", Label: "Always allow", Detail: alwaysDetail},
 		{ID: "reject", Label: "Deny"},
 	}}
 	items, ops := e.need2(needID(d.ID, d.SessionID), d.SessionID, []harness.Question{q}, true, "Allow "+what, q.Prompt, at)
 	asPermission(items)
 	if d.Source != nil && d.Source.Type == "tool" {
+		if d.Action == "shell" {
+			items[0].Question.Inspection = e.commands.inspection(d.Source.ID, d.SessionID, d.Source.MessageID, d.Resources)
+		}
 		if x, ok := e.tools[d.Source.ID]; ok {
 			b := *x.Tool
 			b.State = harness.StateWaiting

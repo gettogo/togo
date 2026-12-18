@@ -79,6 +79,9 @@ func TestExitPlanModeIsAPlanAndAQuestion(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 	q := items[1]
+	if q.Question.Inspection == nil || q.Question.Inspection.Text != items[0].Assistant.Text {
+		t.Fatal("missing plan inspection")
+	}
 	if q.ID != "toolu_9" || q.Kind != harness.KindQuestion || q.Question.Approve != "manual" || q.Question.Deny != "keep" ||
 		q.Question.Questions[0].Prompt != planPrompt || len(q.Question.Questions[0].Options) != 3 || q.Question.Questions[0].AllowText {
 		t.Fatalf("question %+v", q.Question)
@@ -94,6 +97,16 @@ func TestExitPlanModeIsAPlanAndAQuestion(t *testing.T) {
 	items, _ = m2.Map(rec(rej))
 	if len(items) != 1 || !reflect.DeepEqual(items[0].Question.Answered, map[string][]string{"plan": {}}) {
 		t.Fatalf("rejected %+v", items)
+	}
+}
+
+// Approving a plan grants whatever else its input carries. A field the
+// plan text does not show leaves the target marked as missing.
+func TestExitPlanModeWithMoreThanThePlanIsNotInspected(t *testing.T) {
+	const use = `{"type":"assistant","uuid":"a3","timestamp":"2026-11-07T10:00:00Z","message":{"id":"m3","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_9","name":"ExitPlanMode","input":{"plan":"# Plan\n1. Test","allowedPrompts":[{"tool":"Bash","prompt":"run tests"}]}}]}}`
+	items, _ := newTranscript(env()).Map(rec(use))
+	if len(items) != 2 || items[1].Question == nil || items[1].Question.Inspection != nil {
+		t.Fatalf("items %+v", items)
 	}
 }
 

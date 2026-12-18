@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// record builds a well-formed list-sessions record: the 12 fields joined by
+// record builds a well-formed list-sessions record: the 13 fields joined by
 // the field separator, terminated by the record delimiter.
 func record(fields ...string) string {
 	var out string
@@ -23,7 +23,7 @@ func TestParseListOutputRawNewlineInName(t *testing.T) {
 	// A raw newline inside the session name field must stay inside the
 	// field: records are delimited by "RecSep", not by "\n" alone. This is
 	// the input shape the old line-based splitting could not handle.
-	out := record("my\nwork", "1700000000", "0", "0", "/tmp", "b", "a", "t", "c", "0", "", "")
+	out := record("my\nwork", "1700000000", "0", "0", "/tmp", "b", "a", "t", "c", "0", "", "", "")
 	sessions, err := parseListOutput(out)
 	if err != nil {
 		t.Fatalf("parseListOutput: %v", err)
@@ -37,7 +37,7 @@ func TestParseListOutputRawNewlineInName(t *testing.T) {
 }
 
 func TestParseListOutputRawNewlineInOption(t *testing.T) {
-	out := record("s", "1700000000", "0", "0", "/tmp", "b", "a", "a\nb", "c", "0", "", "")
+	out := record("s", "1700000000", "0", "0", "/tmp", "b", "a", "a\nb", "c", "0", "", "", "")
 	sessions, err := parseListOutput(out)
 	if err != nil {
 		t.Fatalf("parseListOutput: %v", err)
@@ -48,9 +48,9 @@ func TestParseListOutputRawNewlineInOption(t *testing.T) {
 }
 
 func TestParseListOutputSkipsMalformedRecord(t *testing.T) {
-	// A record without exactly 12 fields is skipped, not an error; the
+	// A record without exactly 13 fields is skipped, not an error; the
 	// following well-formed record must still be returned.
-	out := "broken" + fieldSep + "record" + recSep + "\n" + record("ok", "1700000000", "1", "0", "/tmp", "b", "a", "t", "c", "0", "", "")
+	out := "broken" + fieldSep + "record" + recSep + "\n" + record("ok", "1700000000", "1", "0", "/tmp", "b", "a", "t", "c", "0", "", "", "")
 	sessions, err := parseListOutput(out)
 	if err != nil {
 		t.Fatalf("parseListOutput: %v", err)
@@ -71,7 +71,7 @@ func TestParseListOutputSkipsMalformedRecord(t *testing.T) {
 }
 
 func TestParseListOutputReadsArgv(t *testing.T) {
-	out := record("s", "1700000000", "0", "0", "/tmp", "01", "claude", "t", "c", "0", `["claude","a\u001fb"]`, "")
+	out := record("s", "1700000000", "0", "0", "/tmp", "01", "claude", "t", "c", "0", `["claude","a\u001fb"]`, "", "")
 	sessions, err := parseListOutput(out)
 	if err != nil {
 		t.Fatalf("parseListOutput: %v", err)
@@ -92,15 +92,15 @@ func TestParseListOutputEmpty(t *testing.T) {
 }
 
 func TestParseListOutputBadCreated(t *testing.T) {
-	out := record("s", "notanumber", "0", "0", "/tmp", "b", "a", "t", "c", "0", "", "")
+	out := record("s", "notanumber", "0", "0", "/tmp", "b", "a", "t", "c", "0", "", "", "")
 	if _, err := parseListOutput(out); err == nil {
 		t.Fatal("parseListOutput with a non-numeric session_created = nil error, want an error")
 	}
 }
 
 func TestParseListOutputReadsMuted(t *testing.T) {
-	out := record("on", "1700000000", "0", "0", "/tmp", "01", "a", "t", "c", "1", "", "") +
-		record("off", "1700000000", "0", "0", "/tmp", "02", "a", "t", "c", "", "", "")
+	out := record("on", "1700000000", "0", "0", "/tmp", "01", "a", "t", "c", "1", "", "", "") +
+		record("off", "1700000000", "0", "0", "/tmp", "02", "a", "t", "c", "", "", "", "")
 	sessions, err := parseListOutput(out)
 	if err != nil {
 		t.Fatalf("parseListOutput: %v", err)
@@ -111,12 +111,25 @@ func TestParseListOutputReadsMuted(t *testing.T) {
 }
 
 func TestParseListOutputReadsExit(t *testing.T) {
-	out := record("s", "1700000000", "0", "0", "/tmp", "01", "claude", "t", "c", "0", "", `{"status":"ended"}`)
+	out := record("s", "1700000000", "0", "0", "/tmp", "01", "claude", "t", "c", "0", "", `{"status":"ended"}`, "")
 	sessions, err := parseListOutput(out)
 	if err != nil {
 		t.Fatalf("parseListOutput: %v", err)
 	}
 	if len(sessions) != 1 || sessions[0].Exit != `{"status":"ended"}` {
 		t.Fatalf("parseListOutput = %+v, want the exit option", sessions)
+	}
+}
+
+func TestParseListOutputReadsNamed(t *testing.T) {
+	out := record("given", "1700000000", "0", "0", "/tmp", "01", "omp", "Parser", "c", "0", "", "", "1") +
+		record("default", "1700000000", "0", "0", "/tmp", "02", "omp", "OMP", "c", "0", "", "", "0") +
+		record("older", "1700000000", "0", "0", "/tmp", "03", "omp", "OMP", "c", "0", "", "", "")
+	sessions, err := parseListOutput(out)
+	if err != nil {
+		t.Fatalf("parseListOutput: %v", err)
+	}
+	if len(sessions) != 3 || sessions[0].Named != "1" || sessions[1].Named != "0" || sessions[2].Named != "" {
+		t.Fatalf("parseListOutput = %+v, want the named option as written", sessions)
 	}
 }

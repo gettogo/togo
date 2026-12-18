@@ -163,7 +163,9 @@ struct ChatView: View {
         .modifier(AnswerShortcuts(
             gate: shortcutGuard, command: keyTarget != nil, hasDraft: actions.hasDraft()
         ) { key in
+            // Only what is already on screen: the request may have changed since it was drawn.
             guard let target = keyTarget, target.requestID == shortcutGuard.requestID,
+                  let displayed = shortcutGuard.surface?.displayedCard, actions.card(target.requestID) == displayed,
                   !actions.hasDraft(), shortcutGuard.admits() else { return }
             actions.answer(target.requestID, key == .return ? target.approve : target.deny)
         })
@@ -328,12 +330,13 @@ struct ChatView: View {
     @ViewBuilder private func needsView(_ item: HarnessItem) -> some View {
         switch item.body {
         case .approval(let approval):
+            let card = actions.card(approval.requestId)
             ApprovalRow(
-                item: item, approval: approval, card: actions.card(approval.requestId),
+                item: item, approval: approval, card: card,
                 failure: actions.failure(approval.requestId), showInTerminal: terminalAction(item), openNative: nativeRequestAction(item),
                 shortcutGuard: keyTarget?.requestID == approval.requestId ? shortcutGuard : nil
             ) { decision in
-                actions.answer(approval.requestId, decision)
+                actions.answer(approval.requestId, decision, drawn: card)
             }
             .contextMenu { terminalButton(item) }
         case .question(let question):

@@ -11,6 +11,8 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // planTools change the plan; they show in mission control, not as steps.
@@ -333,6 +335,10 @@ func (t *transcript) planExit(b block, in map[string]any, at time.Time, turn, pa
 		}}},
 		Approve: "manual", Deny: "keep",
 	}}
+	// Approving grants whatever else the input carries, unseen.
+	if inspection.OnlyFields(b.Input, "plan") {
+		q.Question.Inspection = inspection.New(wire.SubjectText, str(in, "plan"), wire.SourceHook)
+	}
 	t.questions[b.ID] = &q
 	return append(items, q)
 }

@@ -26,6 +26,7 @@ const MapperEvents2 = "opencode2.events"
 // the child sessions it starts.
 type Events2 struct {
 	progress harness.SourceProgress
+	commands shellCalls
 	env      harness.Env
 
 	mu          sync.Mutex
@@ -139,6 +140,7 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	}
 	switch ev.Type {
 	case httpsrc.Reconnected:
+		clear(e.commands)
 		e.lostTrack()
 		// A reload while the stream was down sent its events to nobody.
 		e.state["commands_rev"], e.state["agents_rev"] = lostRev(at), lostRev(at)
@@ -152,6 +154,8 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		e.state["agents_rev"] = ev.ID
 	case "session.created":
 		return e.created(d, at)
+	case "session.renamed":
+		e.renamed(d)
 	case "session.inbox.enqueued":
 		return e.enqueued(d, at)
 	case "session.execution.started":
@@ -268,6 +272,8 @@ func (e *Events2) setMain(id string) {
 			delete(e.state, "turn")
 			e.lost = false
 		}
+		clear(e.commands)
+		delete(e.state, "title")
 		e.pasts = nil
 		e.ctx.reset()
 		e.stepModel = stepModel2{}
@@ -312,6 +318,7 @@ func (e *Events2) created(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 		// Togo started for a setting picked before the first prompt (the
 		// TUI's own first session arrives with its first prompt anyway).
 		e.setMain(d.SessionID)
+		e.renamed(d)
 		return nil, nil
 	}
 	if d.ParentID != "" {

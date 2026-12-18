@@ -6,34 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "copilot",
-    "title": "Do you want to run this command?",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · Do you want to run this command?",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Yes, and don't ask again for `touch` in this directory (/Users/ada/c/ode-api-01/",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "No, and tell Copilot what to do differently (Esc to stop)",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Copilot CLI",
-    "subtitle": "Do you want to run this command?",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · Do you want to run this command?",
+    "category": "togo.info"
   }
 }

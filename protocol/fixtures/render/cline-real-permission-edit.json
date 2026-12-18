@@ -6,33 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "cline",
-    "title": "Approve tool call?",
-    "body": "/Users/jamie/proj/hello.py",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · /Users/jamie/proj/hello.py",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "text",
-      "text": "/Users/jamie/proj/hello.py"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Approve",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Deny",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Cline",
-    "subtitle": "Approve tool call?",
-    "body": "/Users/jamie/proj/hello.py",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · /Users/jamie/proj/hello.py",
+    "category": "togo.info"
   }
 }

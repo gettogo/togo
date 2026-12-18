@@ -1,7 +1,9 @@
 package vibe
 
 import (
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -131,6 +133,9 @@ func TestApprovalCallback(t *testing.T) {
 			if !reflect.DeepEqual(labels, []string{"Allow once", "Allow for remainder of this session", "Always allow", "Deny"}) {
 				t.Fatalf("options %v", labels)
 			}
+			if q.Inspection == nil || !strings.HasSuffix(q.Questions[0].Prompt, "\n"+q.Inspection.Text) || q.Inspection.Kind != "command" {
+				t.Fatal("lost the command in the approval callback")
+			}
 			if q.Approve != "Allow once" || q.Deny != "Deny" {
 				t.Fatalf("approve %q deny %q", q.Approve, q.Deny)
 			}
@@ -187,5 +192,26 @@ func TestApprovalMarksToolWaiting(t *testing.T) {
 	if len(items) != 2 || !reflect.DeepEqual(items[0].Question.Answered, map[string][]string{"0": {}}) ||
 		items[1].Tool.State != harness.StateRunning {
 		t.Fatalf("resolved %+v", items)
+	}
+}
+
+// Only the command and its time limit are known in a shell effect's input.
+// Any other field could change what runs without showing in the command.
+func TestApprovalWithUnknownShellInputIsNotInspected(t *testing.T) {
+	ask := func(input string) *harness.QuestionBody {
+		var c callbackEntry
+		c.ID, c.Detail.Kind = "approval-1", "approval"
+		c.Detail.Effect.ToolName, c.Detail.Effect.Input = "file_system.bash", json.RawMessage(input)
+		items := newTestSession(t, t.TempDir()).callbackOpened(c)
+		if len(items) == 0 || items[len(items)-1].Question == nil {
+			t.Fatal("no approval")
+		}
+		return items[len(items)-1].Question
+	}
+	if i := ask(`{"command":"touch x.txt","timeout_seconds":120}`).Inspection; i == nil || i.Text != "touch x.txt" {
+		t.Fatal("the recorded input shape lost its command")
+	}
+	if ask(`{"command":"touch x.txt","cwd":"/etc"}`).Inspection != nil {
+		t.Fatal("an input field outside the command looked whole")
 	}
 }

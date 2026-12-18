@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRow, recoverKey } from "./records";
+import { isRow, projectMarkOf, recoverKey, type Conversation } from "./records";
 
 type Frame = { params?: unknown, result?: unknown }
 type Fixture = { description: string, frames: Frame[] }
@@ -38,6 +38,31 @@ describe("records", () => {
     expect(refused).toEqual([])
   })
 
+  it("reads inspection metadata on the snapshot request without accepting a damaged target", () => {
+    const request = obj(all.find(([file, row]) => file === "07-snapshot.json" && obj(row).id === "q2")?.[1])
+    const original = obj(request.action)
+    const reads = (action: unknown) => isRow({ ...request, action })
+    expect(reads(original)).toBe(true)
+    const native = { ...original, kind: "question", subjectKind: "command", source: "hook" }
+    expect(reads(native)).toBe(true)
+    expect(reads({ ...native, subjectKind: "file" })).toBe(false)
+    expect(reads({ ...native, subjectKind: "patch" })).toBe(true)
+    expect(reads({ ...native, subjectKind: "" })).toBe(false)
+    expect(reads({ ...native, subjectKind: "patch", target: "x".repeat(16385) })).toBe(false)
+    expect(reads({ ...native, kind: "file" })).toBe(false)
+    expect(reads({ ...original, kind: "question", source: "hook" })).toBe(false)
+    for (const source of ["hook", "dialog", "screen"]) {
+      expect(reads({ ...original, command: ">out\n\nrun\t  next", source, omittedBytes: 12, redacted: true })).toBe(true)
+    }
+    expect(reads({ kind: "text", target: "No request text supplied", source: "missing" })).toBe(true)
+    for (const extra of [{ source: "guess" }, { redacted: false }, { omittedBytes: 0 },
+      { source: "hook", omittedBytes: -1 }, { source: "hook", redacted: null },
+      { source: "hook", command: "界".repeat(5500) }, { source: "screen", kind: "file" },
+      { source: "hook", other: true }]) {
+      expect(reads({ ...original, ...extra })).toBe(false)
+    }
+  })
+
   it("covers every record kind", () => {
     const kinds = new Set(all.map(([, row]) => obj(row).kind))
     for (const k of ["conversation", "draft", "run", "request", "message", "receipt"]) {
@@ -70,5 +95,25 @@ describe("records", () => {
     expect(isRow({ kind: "receipt", id: "k", rev: "1", state: "refused" })).toBe(false)
     expect(isRow({ kind: "receipt", id: "k", rev: "1", state: "settled", reason: "sent_only", messageId: "m" })).toBe(true)
     expect(isRow(null)).toBe(false)
+  })
+
+  const conversation = {
+    kind: "conversation", id: "c", rev: "1", projectId: "p", updatedAt: "2026-12-16T10:00:00Z",
+    title: "Job", agent: "pi", route: "terminal", generation: "g", availability: "online", actions: [],
+  }
+
+  it("reads a project mark by its names and takes anything else as none", () => {
+    const read = (projectMark?: unknown) => {
+      const row = projectMark === undefined ? conversation : { ...conversation, projectMark }
+      expect(isRow(row)).toBe(true)
+      return projectMarkOf(row as Conversation)
+    }
+    expect(read({ mark: "kite", tint: "grove" })).toEqual({ mark: "kite", tint: "grove" })
+    expect(read()).toBeNull()
+    expect(read({ mark: "comet", tint: "grove" })).toBeNull()
+    expect(read({ mark: "kite" })).toBeNull()
+    expect(read({ mark: "Kite", tint: "kite" })).toBeNull()
+    expect(read("kite")).toBeNull()
+    expect(read(null)).toBeNull()
   })
 })

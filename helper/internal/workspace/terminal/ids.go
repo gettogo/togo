@@ -57,9 +57,10 @@ func (t *Terminal) convID(ctx context.Context, host string, s *sessionState, nat
 	switch {
 	case native == "" && same && cur.native == "":
 		return cur.id
-	case native == "" && same && cur.ahead:
+	case native == "" && same && (cur.ahead || cur.fromRecord):
 		// Placed from what the session waits on, ahead of batches the
-		// engine published before it named the chat: they are this chat.
+		// engine published before it named the chat, or shown after a
+		// restart as the one the store had online: they are this chat.
 		return cur.id
 	case native == "" && s.namedFirst:
 		// The session's first conversation took a name; a later one not
@@ -160,18 +161,13 @@ func (t *Terminal) agentOf(s *sessionState) string {
 	return "terminal"
 }
 
-// followMerge follows a conversation the store merged into an older one
-// with the same name when it was named: what this process knows of it
-// goes on under the older id.
-func (t *Terminal) followMerge(ctx context.Context, st Store, c *conv) {
-	cur, ok := st.(interface {
-		Current(ctx context.Context, id string) (string, error)
-	})
-	if !ok {
-		return
-	}
-	id, err := cur.Current(ctx, c.id)
-	if err != nil || id == c.id {
+// followMerge goes on under id, the conversation the store recorded c's
+// last reading under (store.Reading.Routed): an older one of the same name
+// it was merged into, or one split off for a process that had ended.
+// What this process knows of it, its binding and its later writes go
+// there.
+func (t *Terminal) followMerge(c *conv, id string) {
+	if id == "" || id == c.id {
 		return
 	}
 	old := c.id
@@ -289,6 +285,9 @@ func (t *Terminal) hold(ctx context.Context, host string, s *sessionState, h hel
 // merge the two if the chat turns out to be it.
 func (t *Terminal) place(ctx context.Context, host string, s *sessionState, gen uint64) *conv {
 	s.namedFirst = true
+	if cur := t.convs[s.current]; cur != nil {
+		cur.fromRecord = false // the chat is not the provisional one
+	}
 	c := t.moveTo(ctx, host, s, "", false, gen)
 	t.release(s, c)
 	return c
@@ -325,8 +324,13 @@ type heldBatch struct {
 	lost int
 }
 
-// release applies what was held for the chat now placed in c.
+// release applies what was held for the chat now placed in c. One shown
+// from the record is provisional: it may carry the question, but what the
+// chat wrote waits until a batch names the chat.
 func (t *Terminal) release(s *sessionState, c *conv) {
+	if c.fromRecord {
+		return
+	}
 	for _, h := range s.held {
 		c.lose(h.lost)
 		c.apply(h.p, t, t.opt.MaxPending, t.opt.Logf)
@@ -446,7 +450,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		c.native = native
 	}
 	c.agent = t.agentOf(s)
-	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
+	c.cwd, c.title, c.given, c.inc = s.info.Cwd, s.info.Name, s.info.Named, s.inc
 	c.gen = generation(s.id, s.inc)
 	if !c.inc.Known() && c.shownAt.IsZero() {
 		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
@@ -460,5 +464,31 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		// its history is all there yet.
 		c.history = engine.HistoryLoading
 	}
+	return c
+}
+
+// recordedOne is the one conversation of the session's agent the store
+// had online when this process started, as knowRecorded took it in. With
+// none, or more than one, the chat cannot be told and false is returned.
+func (t *Terminal) recordedOne(s *sessionState) (store.Online, bool) {
+	on := t.stillOnline(s)
+	if !s.recordKnown || len(on) != 1 || on[0].Agent != t.agentOf(s) {
+		return store.Online{}, false
+	}
+	return on[0], true
+}
+
+// showRecorded shows, after a restart and before the records name the
+// chat, the one conversation the store had online for the session, under
+// the name it recorded, when there is one: reads and batches that name
+// no chat are then of it, until a batch names one. It returns nil when
+// there is none, or several, and which it is cannot be told.
+func (t *Terminal) showRecorded(ctx context.Context, s *sessionState, gen uint64) *conv {
+	o, ok := t.recordedOne(s)
+	if !ok || s.left {
+		return nil
+	}
+	c := t.show(ctx, s, o.ID, o.Native, false, gen)
+	c.fromRecord = true
 	return c
 }

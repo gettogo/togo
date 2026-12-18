@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // printedQuestion is a question item with every field of its question set,
@@ -17,6 +18,7 @@ func printedQuestion() harness.Item {
 		Questions: []harness.Question{{ID: "a", Header: "H", Prompt: "P?", Multi: false, AllowText: true, Required: &yes,
 			Options: []harness.Choice{{ID: "y", Label: "Yes", Detail: "d"}}, Default: []string{"y"},
 			When: &harness.QuestionWhen{Question: "b", Equals: []string{"x"}}}},
+		Inspection: &wire.Inspection{Kind: "command", Text: "make", Source: "hook", OmittedBytes: 1, Redacted: true},
 		Answerable: &no, RequestID: "r", Approve: "y", Deny: "n"}}
 }
 

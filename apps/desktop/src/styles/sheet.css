@@ -1,0 +1,115 @@
+/* ---------- the sheet: conversation and work side by side, one surface ---------- */
+.sheet { margin: var(--gap) var(--gap) var(--gap) 0; border-radius: var(--r1); min-width: 0; min-height: 0; overflow: hidden;
+  display: grid; grid-template-rows: 52px auto minmax(0, 1fr); background: var(--sheet); position: relative; z-index: 1; }
+.focus .sheet { margin-left: var(--gap); }
+.head { display: flex; align-items: center; gap: 14px; padding: 0 10px 0 20px; min-width: 0; box-shadow: inset 0 -1px 0 var(--hair); }
+/* With the list hidden, the native traffic lights sit over the sheet's corner. */
+.focus .head { padding-left: 84px; }
+.crumb { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; font-size: var(--t-body); white-space: nowrap; }
+.crumb .proj { color: var(--ink-3); } .crumb .sl { color: var(--ink-3); opacity: .6; }
+.crumb h1 { font: inherit; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.who { display: flex; align-items: center; gap: 7px; font-size: var(--t-step); color: var(--ink-3); white-space: nowrap; }
+.who .amark { color: var(--ink-3); }
+
+.body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.body.paned { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr); }
+@media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr); } }
+/* One column for the conversation: text up to 640 wide, centred; the composer and a question at
+   its foot reach 10 px beyond the text on both sides, as rows do. */
+.talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(100% - 2 * var(--pad) + 20px)); }
+
+/* The connection said in words, a quiet row under the head; never a tinted panel. */
+.head { grid-row: 1; } .banner { grid-row: 2; } .body { grid-row: 3; }
+.banner { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 10px 20px; font-size: var(--t-step); color: var(--ink-2); box-shadow: inset 0 -1px 0 var(--hair); }
+.banner b { color: var(--ink); font-weight: 600; }
+.banner code { font-size: .92em; overflow-wrap: anywhere; }
+
+/* ---------- the conversation ---------- */
+.talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px var(--pad) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); }
+.talk-in > * { max-width: 640px; margin-left: auto; margin-right: auto; }
+.hist { display: block; margin-bottom: 18px; font-size: var(--t-step); color: var(--ink-3); }
+button.hist { color: var(--ink-2); padding: 4px 0; }
+@media (hover: hover) { button.hist:hover { color: var(--ink); } }
+/* A message clips what it paints to its own box, so the box itself reaches 11 px beyond the text:
+   a step row's outset and round corners stay inside it. */
+.line > li { content-visibility: auto; contain-intrinsic-size: auto 60px; margin: 0 -11px; padding: 0 11px; }
+.me { margin: 0 0 22px auto; width: fit-content; max-width: 88%; background: var(--fill); border-radius: var(--r2); padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.line > li + li > .me { margin-top: 14px; }
+.tag { font-size: var(--t-small); color: var(--ink-3); text-align: right; margin: -16px 0 18px; }
+.by { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: var(--t-step); }
+.by b { font-weight: 600; } .by small { color: var(--ink-3); font-size: var(--t-small); }
+.say { margin: 10px 0 14px; line-height: 1.58; text-wrap: pretty; overflow-wrap: anywhere; }
+.say > * + * { margin-top: 10px; }
+.say p { white-space: pre-line; }
+.say code { font-size: .88em; }
+.say .who { font-weight: 600; font-size: var(--t-step); }
+.say strong { font-weight: 600; }
+.say .mh { font-weight: 600; }
+.say .link { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+.say blockquote { margin: 0; padding-left: 12px; box-shadow: inset 2px 0 0 var(--hair); color: var(--ink-2); white-space: pre-line; }
+.say .mlist { padding-left: 1.4em; }
+.say ul.mlist { list-style: disc; } .say ol.mlist { list-style: decimal; }
+.say .mlist li { padding-left: .2em; white-space: pre-line; }
+.say .mlist li + li { margin-top: 3px; }
+.say li::marker { color: var(--ink-3); }
+.mcode { font-size: var(--t-code); line-height: 1.6; color: var(--ink-2); background: var(--fill); border-radius: var(--r3); padding: 8px 12px; white-space: pre; overflow-x: auto; }
+.mcode code { font-size: inherit; }
+.say.gone { color: var(--ink-3); text-decoration: line-through; }
+.say.notice { font-size: var(--t-step); color: var(--ink-2); white-space: pre-line; }
+.say.notice.error { color: var(--del); }
+.unread { font-size: var(--t-step); color: var(--ink-3); margin: 8px 0; }
+.longtext pre { font-size: var(--t-code); line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 4px; }
+
+/* Steps and changed files are rows on the sheet, not wells. */
+.step { margin: 6px 0; }
+/* A step row reaches 11 px beyond the text on both sides, so its icon and words stay on the conversation's line. */
+.step-h { display: flex; align-items: center; gap: 9px; padding: 5px 11px; margin: 0 -11px; width: calc(100% + 22px); border-radius: var(--r2); font-size: var(--t-step); color: var(--ink-2); text-align: left; }
+button.step-h:focus-visible { outline-offset: 0; }
+.step-h .ic { width: 15px; height: 15px; color: var(--ink-3); }
+.step-h > span { min-width: 0; overflow-wrap: anywhere; }
+.step-h em { margin-left: auto; padding-left: 10px; font-style: normal; color: var(--ink-3); font: var(--t-small) var(--mono); white-space: nowrap; }
+.step-h em.bad, .step-h .bad { color: var(--del); }
+.step-h .live { color: var(--run); }
+button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
+@media (hover: hover) { button.step-h:hover:not([aria-pressed="true"]):not([aria-current="true"]) { color: var(--ink); background: var(--fill); } }
+.flist { padding: 2px 0 4px 16px; margin-left: 7px; box-shadow: inset 1px 0 0 var(--hair); }
+.flist .step-h { margin-left: 0; width: calc(100% + 11px); }
+.frow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 4px 8px; border-radius: var(--r3);
+  font: var(--t-small)/1.45 var(--mono); color: var(--ink-2); }
+.frow > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.frow small { text-align: right; min-width: 3ch; font-size: inherit; }
+.frow[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
+@media (hover: hover) { button.frow:hover:not([aria-pressed="true"]) { color: var(--ink); } }
+.frow.rest { color: var(--ink-3); font-family: inherit; }
+.inplace { margin: 2px 0 8px 24px; }
+.inplace .proposed { font-size: var(--t-small); color: var(--ink-2); margin: 2px 0 6px; overflow-wrap: anywhere; }
+.inplace > p { margin-top: 4px; font-size: var(--t-step); }
+.inplace pre { font-size: var(--t-code); line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; max-height: 24em; overflow: auto; }
+
+/* ---------- where you write ---------- */
+.foot { flex: none; position: relative; }
+.newer { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--t-small); color: var(--ink); white-space: nowrap; }
+.compose { width: var(--col); margin: 0 auto 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
+.compose:focus-within { box-shadow: inset 0 0 0 1px var(--ink-3); }
+.compose .field { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 12px 0 14px; }
+.compose textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: none; color: var(--ink); font: inherit; line-height: 1.4; padding: 10px 0; height: auto; max-height: 168px; }
+.compose textarea::placeholder { color: var(--ink-3); }
+.compose .st { font-size: var(--t-small); white-space: nowrap; }
+.compose .st.failed { color: var(--del); }
+.compose kbd { font: var(--t-small) var(--mono); color: var(--ink-3); white-space: nowrap; }
+.clash { padding: 12px 14px 4px; font-size: var(--t-step); color: var(--ink-2); box-shadow: inset 0 -1px 0 var(--hair); cursor: default; }
+.clash b { color: var(--ink); font-weight: 600; }
+.clash .lbl { display: block; margin-top: 8px; font-size: var(--t-small); color: var(--ink-3); }
+.clash .ttxt { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+.btn { min-height: 30px; padding: 0 12px; border-radius: var(--r3); background: var(--fill); color: var(--ink); font-size: var(--t-step); font-weight: 500; }
+@media (hover: hover) { .btn:hover { background: var(--fill-2); } }
+.btn:active { transform: scale(.97); }
+
+/* ---------- before a job is open ---------- */
+.blank { align-self: center; justify-self: center; max-width: 30rem; padding: 32px; text-align: center; }
+.blank h2 { font-size: 1.125rem; font-weight: 600; margin-bottom: 6px; }
+.blank p { color: var(--ink-2); text-wrap: pretty; }
+.blank code { font-size: .92em; }
+button.step-h[aria-current="true"] { background: var(--fill); color: var(--ink); }

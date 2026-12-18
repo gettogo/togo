@@ -6,44 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "kimi",
-    "title": "▶ Run this command?",
-    "body": "make",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · make",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "command",
-      "text": "make"
-    },
     "host": "studio",
-    "allowText": true,
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Approve once",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Approve for this session",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "Reject",
-        "role": "deny"
-      },
-      {
-        "n": 4,
-        "label": "Reject with feedback",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Kimi Code",
-    "subtitle": "▶ Run this command?",
-    "body": "make",
-    "category": "togo.request.reply"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · make",
+    "category": "togo.info"
   }
 }

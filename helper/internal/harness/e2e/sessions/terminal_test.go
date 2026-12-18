@@ -73,7 +73,7 @@ func TestTerminalExitAndRelaunch(t *testing.T) {
 			t.Errorf("summary %+v after the agent exited", gone.Mission.Summary)
 		}
 		r.SetEnded(false)
-		r.SetStatus("")
+		r.SetHubStatus("")
 		back := r.Settle(support.FileLimit)
 		if back.Mission.Summary.Working || back.Mission.Summary.NeedsYou != 0 {
 			t.Errorf("summary %+v after the relaunch", back.Mission.Summary)
@@ -82,7 +82,7 @@ func TestTerminalExitAndRelaunch(t *testing.T) {
 		r.SetEnded(true)
 		r.Settle(support.FileLimit)
 		r.SetEnded(false)
-		r.SetStatus("")
+		r.SetHubStatus("")
 		quietState(t, r, "after the second relaunch")
 	})
 }

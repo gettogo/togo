@@ -378,6 +378,30 @@ func TestContractFixturesAgainstTheServer(t *testing.T) {
 		r.differs = map[string]any{"18-mutations.json frame 1.state": "accepted"}
 		r.run("18-mutations.json", 4)
 	})
+	t.Run("18-mutations project mark", func(t *testing.T) {
+		// The start gives its project a mark, which the person then changes.
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "protocol", "v1", "workspace", "fixtures", "18-mutations.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var trace struct{ Frames []json.RawMessage }
+		if err := json.Unmarshal(raw, &trace); err != nil {
+			t.Fatal(err)
+		}
+		trace.Frames = slices.Concat(trace.Frames[:2], trace.Frames[8:10])
+		path := filepath.Join(t.TempDir(), "mark.json")
+		out, err := json.Marshal(trace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, out, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f := routedFixture(t)
+		r := newReplay(t, f, f.open(1<<20), map[string]string{"1": "1"})
+		r.differs = map[string]any{path + " frame 1.state": "accepted"}
+		r.run(path, 0)
+	})
 	t.Run("23-refresh", func(t *testing.T) {
 		f := newFixture(t)
 		f.conversation("c2")

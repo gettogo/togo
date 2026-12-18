@@ -3,8 +3,8 @@
 // about what is open, waiting or gone was made by the selectors.
 
 import type { DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot } from "../data/view";
-import type { HarnessItem, Message, Run } from "../seam/records";
-import type { Attention, ConversationHead, Draft, DraftConflict, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
+import { projectMarkOf, type HarnessItem, type Message, type Run } from "../seam/records";
+import type { Attention, ConversationHead, Draft, DraftConflict, FormField, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
 
 const attention: Record<JobState, Attention> = {
   needsYou: "needs",
@@ -27,6 +27,7 @@ export function toGroups(projects: readonly Project[], unreadable = 0): ProjectG
   const groups: ProjectGroup[] = projects.map((p) => ({
     id: p.projectId,
     name: p.name,
+    mark: p.mark,
     rows: p.jobs.map((j): IndexRow => ({
       id: j.conversation.id,
       title: j.conversation.title,
@@ -38,7 +39,7 @@ export function toGroups(projects: readonly Project[], unreadable = 0): ProjectG
     })),
   }));
   if (unreadable > 0) {
-    groups.push({ id: "unreadable", name: "Not readable", rows: Array.from({ length: unreadable }, (_, i) => ({ id: `unreadable-${i}`, unreadable: true as const })) });
+    groups.push({ id: "unreadable", name: "Not readable", mark: null, rows: Array.from({ length: unreadable }, (_, i) => ({ id: `unreadable-${i}`, unreadable: true as const })) });
   }
   return groups;
 }
@@ -70,6 +71,7 @@ export function toQuestion(v: QuestionView, machine: string): Question {
     id: r.id,
     rev: r.rev,
     conversationId: r.conversationId,
+    runId: r.runId,
     question: r.question,
     agent: "",
     projectName: null,
@@ -95,7 +97,7 @@ function work(m: Message, item: HarnessItem): Work | null {
     const t = item.tool;
     return {
       id: m.id, title: t.title || t.name, category: t.category === "mcp" ? "other" : t.category, state: toolState(t.state),
-      input: t.subject?.text ?? null, output: t.output ?? null, exitCode: t.exitCode ?? null,
+      input: t.subject?.text ?? null, inputKind: t.subject?.kind ?? null, output: t.output ?? null, exitCode: t.exitCode ?? null,
       startedAt: t.startedAt, endedAt: t.endedAt,
       files: (t.files ?? []).map((f) => ({ path: f.path, add: f.added, del: f.removed })),
     };
@@ -104,7 +106,7 @@ function work(m: Message, item: HarnessItem): Work | null {
     const s = item.shell;
     return {
       id: m.id, title: `Ran ${s.command.split(/\s+/)[0] ?? "a command"}`, category: "shell", state: toolState(s.state),
-      input: s.command, output: s.output ?? null, exitCode: s.exitCode, startedAt: s.startedAt, endedAt: s.endedAt, files: [],
+      input: s.command, inputKind: "command", output: s.output ?? null, exitCode: s.exitCode, startedAt: s.startedAt, endedAt: s.endedAt, files: [],
     };
   }
   return null;
@@ -182,7 +184,8 @@ export function toHead(line: Line): ConversationHead | null {
   const c = line.conversation;
   if (!c) return null;
   return {
-    id: c.id, title: c.title, agent: agentName(c.agent), projectName: c.projectName ?? null, availability: c.availability,
+    id: c.id, title: c.title, agent: agentName(c.agent), projectName: c.projectName ?? null,
+    projectMark: projectMarkOf(c), availability: c.availability,
     history: line.history?.loading ? "loading" : c.history ?? null,
     ...(c.historyReason ? { historyReason: c.historyReason } : {}),
     hasOlder: line.canLoadOlder, loadingOlder: line.history?.loading ?? false,
@@ -195,4 +198,24 @@ export function toDraft(v: DraftView): { draft: Draft; conflict: DraftConflict |
     draft: { conversationId: v.conversationId, text: v.text, rev: v.saved?.rev ?? null, status, ...(v.third ? { third: true } : {}) },
     conflict: v.conflict ? { mine: v.text, theirs: { rev: v.conflict.rev, text: v.conflict.text }, kept: v.kept } : null,
   };
+}
+
+/**
+ * The forms the conversation recorded, by request: a question item with
+ * several questions. The request itself may carry only the first one.
+ */
+export function formsOf(entries: readonly LineEntry[]): Map<string, FormField[]> {
+  const out = new Map<string, FormField[]>();
+  for (const e of entries) {
+    if (e.kind !== "message") continue;
+    const item = e.message.item;
+    if (item?.kind !== "question" || item.question.questions.length < 2) continue;
+    const id = e.message.requestId ?? item.question.requestId;
+    if (!id) continue;
+    out.set(id, item.question.questions.map((q) => ({
+      id: q.id, ...(q.header ? { header: q.header } : {}), prompt: q.prompt,
+      options: q.options.map((o) => o.label), allowText: q.allowText, multi: q.multi,
+    })));
+  }
+  return out;
 }

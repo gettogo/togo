@@ -49,7 +49,7 @@ feeds:
         thread/compacted, turn/started, turn/completed, turn/plan/updated, turn/diff/updated,
         item/started, item/completed, item/agentMessage/delta, item/reasoning/summaryTextDelta,
         item/commandExecution/outputDelta, account/rateLimits/updated, serverRequest/resolved,
-        model/rerouted, error]
+        model/rerouted, error, thread/name/updated]
     mapper: codex.appserver
     stability: experimental
   hooks:

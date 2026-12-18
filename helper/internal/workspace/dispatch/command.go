@@ -21,7 +21,7 @@ const (
 func (s *Service) Command(ctx context.Context, principal, id string, in store.Intent) (workspace.Receipt, error) {
 	gate := store.Admission{}
 	switch v := in.(type) {
-	case store.DraftPut, store.Advance:
+	case store.DraftPut, store.Advance, store.SetMark:
 		return s.db.Accept(ctx, principal, id, in)
 	case store.Send:
 		return s.prompt(ctx, principal, id, in, v.ConversationID, v.Generation, v.Mode)
@@ -118,7 +118,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		return r, nil
 	}
 	now := w.Mode == "now"
-	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, seen: admitted}
+	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, seen: admitted, ownPrompt: l.ownPrompt(*admitted)}
 	l.mu.Lock()
 	l.items[r.MessageID] = p
 	l.mu.Unlock()

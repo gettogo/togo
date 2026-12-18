@@ -6,38 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "aider",
-    "title": "Run shell command?",
-    "body": "go test ./...",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · go test ./...",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "command",
-      "text": "go test ./..."
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "No",
-        "role": "deny"
-      },
-      {
-        "n": 3,
-        "label": "Don't ask again",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Aider",
-    "subtitle": "Run shell command?",
-    "body": "go test ./...",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · go test ./...",
+    "category": "togo.info"
   }
 }

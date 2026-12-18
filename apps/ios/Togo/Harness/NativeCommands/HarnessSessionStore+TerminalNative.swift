@@ -77,7 +77,7 @@ extension HarnessSessionStore {
         guard phase == .live, !surfaceAvailable, has(HarnessCapability.terminalNative) else { return false }
         switch item.body {
         case .approval(let approval): return approval.resolved == nil && approval.owner == nil
-        case .question(let question): return !question.isAnswerable && (question.answered?.isEmpty ?? true)
+        case .question(let question): return question.needsNativeForm
         default: return false
         }
     }

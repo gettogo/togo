@@ -28,9 +28,17 @@ type Identity struct {
 }
 
 type Action struct {
-	Kind    string `json:"kind"`
-	Target  string `json:"target"`
-	Command string `json:"command,omitempty"`
+	// SubjectKind describes a native permission. Kind stays question so
+	// its answer takes the agent's route, never the terminal typing route.
+	SubjectKind string `json:"subjectKind,omitempty"`
+	Kind        string `json:"kind"`
+	Target      string `json:"target"`
+	Command     string `json:"command,omitempty"`
+	// Source describes Command for a command and Target for other
+	// inspected actions. Without it the text is a summary of unknown completeness.
+	Source       string `json:"source,omitempty"`
+	OmittedBytes int    `json:"omittedBytes,omitempty"`
+	Redacted     bool   `json:"redacted,omitempty"`
 }
 
 type Choice struct {
@@ -68,6 +76,16 @@ type Conversation struct {
 	// Empty: not said.
 	History       string `json:"history,omitempty"`
 	HistoryReason string `json:"historyReason,omitempty"`
+	// ProjectMark is the project's mark and colour, the same on every
+	// device. Absent from older helpers; a client then shows a neutral mark.
+	ProjectMark *ProjectMark `json:"projectMark,omitempty"`
+}
+
+// ProjectMark names one of the sixteen project marks and the mark whose
+// colour it takes. Names, not colours: each client draws them for its theme.
+type ProjectMark struct {
+	Mark string `json:"mark"`
+	Tint string `json:"tint"`
 }
 
 type Draft struct {

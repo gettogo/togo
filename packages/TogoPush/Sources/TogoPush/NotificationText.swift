@@ -116,8 +116,15 @@ public enum NotificationTextBuilder {
                 let header = title
                 title = String(localized: "notif.onHost", defaultValue: "\(header) on \(host)")
             }
-            let category = category(p.options ?? [], allowText: p.allowText == true, requestId: p.requestId)
+            // Approving, an approving option or a typed answer only where the text shows whole.
+            let approves = RequestText.mayApprove(title: p.title, subject: p.subject, on: .notification)
+            let options = approves ? p.options ?? [] : (p.options ?? []).filter { $0.role == "deny" }
+            let category = category(options, allowText: approves && p.allowText == true, requestId: p.requestId)
             var body = subjectText(p)
+            let withheld = (p.options ?? []).contains { $0.role != "deny" } || p.allowText == true
+            if !approves, withheld, p.title != RequestText.terminalWarning, p.subject != nil {
+                body += "\n" + RequestText.notWholeHere
+            }
             if category == NotificationCategoryID.info, body.isEmpty {
                 // No button can answer it (a question with several tabs, or a prompt not on
                 // screen yet): say where it is answered instead of offering buttons that fail.

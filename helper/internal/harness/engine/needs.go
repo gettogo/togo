@@ -16,11 +16,9 @@ type needsState struct {
 	request map[string]string               // question item id to its request id
 	relink  []string                        // approval items to republish with their owner
 	asked   map[string]string               // permission question id to the approval offering it ("" while it opens)
-	// opening is the title of each offer whose OpenAsk has not returned,
-	// by question id. Its ask can be opened before the offer learns the
-	// request id; once the question's asked entry is gone, the ask is a
-	// copy of a question no longer open, and is not drawn.
-	opening map[string]string
+	// offers identifies a reservation before the ask has a request id.
+	// Titles and choices can be identical for unrelated commands.
+	offers map[string]string
 	// phone holds, by question item, an answer sent to it whose question
 	// the agent has not recorded answered yet (phone_answer.go). Set when
 	// an answer begins; gone when it returns without having gone out, when
@@ -51,6 +49,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 	if n.open == nil {
 		n.open, n.request = map[string]harness.QuestionBody{}, map[string]string{}
 	}
+	s.inspectPermissionLocked(it)
 	if _, ok := s.ad.Actions[harness.ActionAnswer]; !ok {
 		// On a copy: the body is shared with whoever published the item
 		// (a mapper may keep it), which must not see the engine's mark.
@@ -80,7 +79,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		return ops
 	}
 	for _, a := range s.e.cfg.Approvals.Pending(s.id) {
-		if sameQuestion(*it.Question, a) {
+		if s.offersLocked(it.ID, a) || sameQuestion(*it.Question, a) {
 			n.request[it.ID] = a.RequestID
 			it.Question.RequestID = a.RequestID
 			n.relink = append(n.relink, a.RequestID)
@@ -133,7 +132,7 @@ func (s *sess) questionRow(it harness.Item) *harness.Row {
 func (s *sess) ownerLocked(a wire.Approval) string {
 	n := &s.needs
 	for id, q := range n.open {
-		offered := s.offersLocked(id, q, a)
+		offered := s.offersLocked(id, a)
 		if !offered && !sameQuestion(q, a) {
 			continue
 		}
@@ -187,6 +186,9 @@ func (s *sess) relinkLocked() {
 // sameQuestion reports whether request a is one of q's questions at the
 // terminal: it shows the question's prompt, or offers all its options.
 func sameQuestion(q harness.QuestionBody, a wire.Approval) bool {
+	if a.OfferID != "" {
+		return false
+	}
 	for _, qu := range q.Questions {
 		if qu.Prompt != "" && (a.Title == qu.Prompt || strings.Contains(a.Snippet, qu.Prompt)) {
 			return true

@@ -29,7 +29,7 @@ func (f *askingApprovals) OpenAsk(_ context.Context, p wire.AskParams) (wire.App
 	id := "rq_ask" + string(rune('1'+len(f.asked)))
 	ch := make(chan string, 1)
 	f.asked, f.ids, f.chans = append(f.asked, p), append(f.ids, id), append(f.chans, ch)
-	a := wire.Approval{RequestID: id, SessionID: p.SessionID, Source: wire.SourceAsk, Title: p.Title, CreatedAt: time.Unix(5, 0)}
+	a := wire.Approval{OfferID: p.OfferID, Inspection: p.Inspection, RequestID: id, SessionID: p.SessionID, Source: wire.SourceAsk, Title: p.Title, CreatedAt: time.Unix(5, 0)}
 	for i, label := range p.Options {
 		a.Options = append(a.Options, wire.Option{N: i + 1, Label: label})
 	}

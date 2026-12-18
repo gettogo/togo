@@ -31,7 +31,7 @@ public struct HarnessNativeRequests: Sendable {
         for item in items {
             switch item.body {
             case .question(let question):
-                guard !question.isAnswerable, question.answered?.isEmpty ?? true else { continue }
+                guard question.needsNativeForm else { continue }
             case .approval(let approval):
                 guard approval.resolved == nil, approval.owner == nil, unanswerableApprovals.contains(item.id) else { continue }
             default: continue

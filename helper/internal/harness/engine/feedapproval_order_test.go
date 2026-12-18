@@ -68,10 +68,10 @@ func TestOfferAnsweredWhileOpeningIsNotDrawn(t *testing.T) {
 		t.Fatal("the offer was drawn after it closed")
 	}
 	s.mu.Lock()
-	left := len(s.needs.opening)
+	left := len(s.needs.offers)
 	s.mu.Unlock()
 	if left != 0 {
-		t.Fatalf("%d offers still noted as opening", left)
+		t.Fatalf("%d offer reservations left", left)
 	}
 }
 

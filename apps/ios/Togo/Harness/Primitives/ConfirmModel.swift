@@ -55,8 +55,8 @@ import TogoKit
 
     /// A fresh read of the screen. The same question keeps its answers; a different one starts
     /// over, disarmed, and says it changed when the user had begun answering.
-    func update(_ new: HarnessScreen.Confirm) {
-        guard new != confirm else { return }
+    func update(_ new: HarnessScreen.Confirm, targetChanged: Bool = false) {
+        guard targetChanged || new != confirm else { return }
         let begun = edited
         confirm = new
         selections = [:]

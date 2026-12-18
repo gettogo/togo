@@ -43,6 +43,9 @@ type ManifestEntry struct {
 	EndedAt   time.Time `json:"endedAt,omitzero"`
 	// Muted keeps the session's push mute across a restore.
 	Muted bool `json:"muted,omitempty"`
+	// Named keeps whether a person gave the name (optionNamed); nil in a
+	// record written before it was kept.
+	Named *bool `json:"named,omitempty"`
 }
 
 // Manifest is the record of managed sessions at Path, normally
@@ -249,7 +252,8 @@ func (s *Service) rememberName(sess Session) {
 	err := s.Manifest.update(func(list []ManifestEntry) []ManifestEntry {
 		for i := range list {
 			if list[i].ID == sess.ID {
-				list[i].Name, updated = sess.Name, true
+				named := sess.Named
+				list[i].Name, list[i].Named, updated = sess.Name, &named, true
 			}
 		}
 		return list
@@ -273,7 +277,8 @@ func (s *Service) forget(id string) {
 }
 
 func entryFor(sess Session) ManifestEntry {
-	e := ManifestEntry{ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Cwd: sess.Cwd, Command: sess.Command, CreatedAt: sess.CreatedAt, Muted: sess.Muted}
+	named := sess.Named
+	e := ManifestEntry{ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Cwd: sess.Cwd, Command: sess.Command, CreatedAt: sess.CreatedAt, Muted: sess.Muted, Named: &named}
 	if sess.Bib != nil {
 		e.Bib = *sess.Bib
 	}

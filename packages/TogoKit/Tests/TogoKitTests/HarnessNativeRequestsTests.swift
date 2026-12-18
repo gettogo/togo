@@ -18,6 +18,16 @@ struct HarnessNativeRequestsTests {
         HarnessItem(id: id, seq: seq, at: WireDate(t0), body: .assistant(.init(text: "hello", partial: false)))
     }
 
+    @Test func aWithdrawnPermissionIsNotAForm() {
+        var requests = HarnessNativeRequests()
+        var item = Self.question("permission", seq: 1)
+        guard case .question(var q) = item.body else { return }
+        q.inspection = .init(kind: "command", text: "echo first", source: .hook, omittedBytes: 6)
+        item.body = .question(q)
+        #expect(requests.next(in: [item], available: true) == nil)
+        #expect(requests.next(in: [item, Self.question("form", seq: 2)], available: true) == "form")
+    }
+
     @Test func attachesAnOpenUnanswerableQuestionOnce() {
         var requests = HarnessNativeRequests()
         let items = [Self.text("a", seq: 1), Self.question("form", seq: 2)]

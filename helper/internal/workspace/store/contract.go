@@ -21,6 +21,20 @@ type ConversationUpdate struct {
 	ProjectName                                                         string
 	ProjectID, Title, Agent, Route, Generation, Availability, SessionID string
 	Status                                                              *harness.StatusBlock
+	// TitleFrom says where Title comes from: TitleGiven, TitleAgent,
+	// TitlePrompt, or "" for the session's default name. A title never
+	// replaces one from a higher kind, and a prompt's subject is set once.
+	TitleFrom string
+	// TitleDropped: the agent took back its own title, so a stored one of
+	// that kind gives way to Title. A name a person gave still stands.
+	TitleDropped bool
+	// Subject is what the first prompt read of the conversation is about;
+	// SubjectFirst says it was read from the beginning of its history. The
+	// store sets a subject once, replaces one that is not the first only
+	// with the first, and that never. It is the title of its kind
+	// (TitlePrompt) whenever that kind shows.
+	Subject      string
+	SubjectFirst bool
 	// Native is the agent's own name for the conversation. It may come
 	// later than the conversation, which then takes it; if an older
 	// conversation already has it, the two are merged into the older one.
@@ -39,6 +53,17 @@ type ConversationUpdate struct {
 	// on, where any other change of generation ends them.
 	Adopts string
 }
+
+// Where a conversation's title comes from, highest first.
+const (
+	TitleGiven  = "given"  // a name a person gave the session
+	TitleAgent  = "agent"  // the agent's own title for the conversation
+	TitlePrompt = "prompt" // what the conversation's first prompt is about
+)
+
+// HistoryCut is the reason a history is unavailable when it stopped
+// loading before all of it was read: nobody reads it any more.
+const HistoryCut = "the earlier messages stopped loading before all of them were read"
 
 // Offer is one action as a source declares it.
 type Offer struct {
@@ -137,6 +162,8 @@ func IntentFrom(c workspace.Command) (Intent, error) {
 		in = Stop{ConversationID: c.ConversationID, Generation: c.Generation, RunID: c.RunID, RunRev: c.RunRev}
 	case "read.advance":
 		in = Advance{ConversationID: c.ConversationID, Generation: c.Generation, MessageID: c.MessageID}
+	case "project.mark":
+		in = SetMark{ProjectID: c.ProjectID, Mark: c.Mark, Tint: c.Tint}
 	default:
 		return nil, invalid("unknown operation")
 	}
@@ -270,15 +297,16 @@ func loadConversation(q querier, ctx context.Context, id string) (workspace.Item
 func loadProjectedConversation(q querier, ctx context.Context, id string, forms bool) (workspace.Item, error) {
 	var c workspace.Conversation
 	var n, updated int64
-	var status, offered, superseded string
+	var status, offered, superseded, mark, tint string
 	var answerable, held bool
-	err := q.QueryRowContext(ctx, `SELECT project, COALESCE((SELECT name FROM project_name WHERE project = v.project), ''),
+	err := q.QueryRowContext(ctx, `SELECT v.project, COALESCE((SELECT name FROM project_name WHERE project = v.project), ''),
+		COALESCE(m.mark, ''), COALESCE(m.tint, ''),
 		title, agent, route, generation, availability, session, status,
 		active_run, latest_message, read_through, updated_at, rev, offered, superseded_by, history, history_reason,
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state = 'open'
 			AND mode <> 'terminal' AND (form = '' OR (? AND mode = 'live'))),
 		EXISTS(SELECT 1 FROM request WHERE conversation = v.id AND state IN `+pendingRequest+`)
-		FROM conversation v WHERE id = ?`, forms, id).Scan(&c.ProjectID, &c.ProjectName, &c.Title, &c.Agent, &c.Route, &c.Generation,
+		FROM conversation v LEFT JOIN project_mark m ON m.project = v.project WHERE id = ?`, forms, id).Scan(&c.ProjectID, &c.ProjectName, &mark, &tint, &c.Title, &c.Agent, &c.Route, &c.Generation,
 		&c.Availability, &c.SessionID, &status, &c.ActiveRunID, &c.LatestMessageID, &c.ReadThroughID, &updated, &n, &offered, &superseded, &c.History, &c.HistoryReason,
 		&answerable, &held)
 	if err != nil {
@@ -287,6 +315,7 @@ func loadProjectedConversation(q querier, ctx context.Context, id string, forms 
 	c.Identity = workspace.Identity{Kind: kindConversation, ID: id, Rev: rev(n)}
 	c.UpdatedAt = ms(updated)
 	c.SupersededBy = superseded
+	c.ProjectMark = projectMark(mark, tint)
 	// What the conversation offers is what its source declared, only while
 	// the agent is online, and only what its state allows now.
 	offers := decodeOffers(offered)
