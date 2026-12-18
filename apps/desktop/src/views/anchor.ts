@@ -18,15 +18,21 @@ export interface Anchor {
 /** Slack that still counts as "at the bottom", so a pixel of rounding does not stop following. */
 export const BOTTOM_SLACK = 24;
 
+/** Boxes read one at a time, so a long line is measured only where the search looks. */
+export interface Boxes {
+  readonly length: number;
+  at(i: number): Box | undefined;
+}
+
 /** The first message whose lower edge is still below the top of the viewport. */
-export function capture(boxes: readonly Box[], scrollTop: number): Anchor | null {
+export function capture(boxes: Boxes, scrollTop: number): Anchor | null {
   let lo = 0;
   let hi = boxes.length - 1;
   let found = -1;
   // Boxes come in document order, so their lower edges only grow.
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const b = boxes[mid]!;
+    const b = boxes.at(mid)!;
     if (b.top + b.height > scrollTop) {
       found = mid;
       hi = mid - 1;
@@ -35,7 +41,7 @@ export function capture(boxes: readonly Box[], scrollTop: number): Anchor | null
     }
   }
   if (found < 0) return null;
-  const b = boxes[found]!;
+  const b = boxes.at(found)!;
   return { id: b.id, offset: b.top - scrollTop };
 }
 

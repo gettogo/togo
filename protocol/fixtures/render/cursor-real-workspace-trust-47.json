@@ -6,33 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "cursor",
-    "title": "Do you trust the contents of this directory?",
-    "body": "/private/tmp/workdir-01/-Users-ownr",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · /private/tmp/workdir-01/-Users-ownr",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "file",
-      "text": "…/workdir-01/-Users-ownr"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Trust this workspace",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Quit",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Cursor CLI",
-    "subtitle": "Do you trust the contents of this directory?",
-    "body": "…/workdir-01/-Users-ownr",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · /private/tmp/workdir-01/-Users-ownr",
+    "category": "togo.info"
   }
 }

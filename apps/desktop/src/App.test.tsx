@@ -66,6 +66,6 @@ describe("host and epoch", () => {
     publish(snap("e1", [...asking("c1", "First job"), ...asking("c3", "Late job")]));
     publish(snap("e2", [conv("c2", { title: "Second job" })]));
     act(() => { vi.advanceTimersByTime(200); });
-    expect(document.querySelector("[role=status].sr")!.textContent).not.toMatch(/Late job/);
+    expect(document.querySelector("#announcer")!.textContent).not.toMatch(/Late job/);
   });
 });

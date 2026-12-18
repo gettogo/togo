@@ -183,10 +183,10 @@ func (f *Form) Accepts(answers []FieldAnswer) bool {
 func (r Request) answerShape(data []byte) bool {
 	var raw struct {
 		Form, Choices json.RawMessage
-		Action        struct{ Command json.RawMessage }
+		Action        actionFields
 		Outcome       struct{ ChoiceID json.RawMessage }
 	}
-	if json.Unmarshal(data, &raw) != nil {
+	if json.Unmarshal(data, &raw) != nil || !r.Action.readable(raw.Action) {
 		return false
 	}
 	if r.Form == nil {

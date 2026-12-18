@@ -176,8 +176,10 @@ func TestHookApprovalWithoutSubject(t *testing.T) {
 		a := st.OpenFromHook(context.Background(), sid, wire.HookEvent{Agent: agent, Data: wire.HookData{Message: "Permission needed"}})
 		st.PromptSeen(context.Background(), sid, y)
 		got := st.Pending(sid)
-		if len(got) != 1 || (got[0].RequestID == a.RequestID) != adopts {
-			t.Errorf("%s: adopted %v, want %v", agent, len(got) == 1 && got[0].RequestID == a.RequestID, adopts)
+		// Acquiring the subject retires the old answer id even when the
+		// hook adopts the screen. The source tells us who owns it.
+		if len(got) != 1 || (got[0].Source == wire.SourceHook) != adopts || got[0].RequestID == a.RequestID || got[0].Inspection == nil || got[0].Inspection.Text != y.Subject.Text {
+			t.Errorf("%s: expected adoption %v with a fresh id and the screen evidence", agent, adopts)
 		}
 	}
 }

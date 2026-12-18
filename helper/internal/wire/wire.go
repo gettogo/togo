@@ -325,52 +325,6 @@ func (s *Subject) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Approval is a pending question for the user. State is always "pending"
-// on the wire: answered approvals are announced by approval.closed and
-// never listed. When Subject is set, Detail is Subject.Text truncated to
-// MaxDetail runes, for apps that predate Subject.
-type Approval struct {
-	RequestID string   `json:"requestId"`
-	SessionID *string  `json:"sessionId"`
-	Bib       *string  `json:"bib"`
-	Agent     string   `json:"agent"`
-	Source    string   `json:"source"`
-	Title     string   `json:"title"`
-	Detail    *string  `json:"detail"`
-	Subject   *Subject `json:"subject"`
-	Snippet   string   `json:"snippet"`
-	Options   []Option `json:"options"`
-	AllowText bool     `json:"allowText"`
-	// SignIn is set when the prompt is a sign-in step (signin.v1).
-	SignIn *SignIn `json:"signIn,omitempty"`
-	// Answerable is false while no answer from the phone can be delivered
-	// (no options and no fingerprint yet). Nil means true.
-	Answerable *bool      `json:"answerable,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	ExpiresAt  *time.Time `json:"expiresAt"`
-	State      string     `json:"state"`
-	// Command is the exact command a permission dialog asks about, when
-	// the agent's hook named it and the dialog on screen shows it whole.
-	// Path and Change are the file and the change, as drawn, of a file
-	// dialog the agent's hook named the same way. They stay in the
-	// helper: version 1 sends the subject.
-	Command string `json:"-"`
-	Path    string `json:"-"`
-	Change  string `json:"-"`
-}
-
-// MarshalJSON writes nil Options as [], which the schema requires.
-func (a Approval) MarshalJSON() ([]byte, error) {
-	type plain Approval
-	if a.Options == nil {
-		a.Options = []Option{}
-	}
-	return json.Marshal(plain(a))
-}
-
-// StatePending is the only Approval.State on the wire.
-const StatePending = "pending"
-
 // Job statuses.
 const (
 	JobRunning = "running"
@@ -401,17 +355,6 @@ const (
 type (
 	SessionEvent struct {
 		Session any `json:"session"`
-	}
-	ApprovalOpenEvent struct {
-		Approval Approval `json:"approval"`
-		// Restored marks a request the helper opened again after a
-		// restart, already announced before it: the push sender does not
-		// ring for it again. In-process only, never sent.
-		Restored bool `json:"-"`
-	}
-	ApprovalClosedEvent struct {
-		RequestID  string `json:"requestId"`
-		Resolution string `json:"resolution"`
 	}
 	NotifyEvent struct {
 		Title string `json:"title"`
@@ -483,6 +426,8 @@ type HookData struct {
 	ContextPercent *float64 `json:"contextPercent,omitempty"`
 	CostUSD        *float64 `json:"costUsd,omitempty"`
 	AgentSessionID string   `json:"agentSessionId,omitempty"`
+	// Inspection is collected before building the display summary.
+	Inspection *Inspection `json:"inspection,omitempty"`
 	// Subject is what a permission hook asks about, built by the adapter
 	// from the tool and its input.
 	Subject *Subject `json:"subject,omitempty"`
@@ -497,11 +442,13 @@ type HookData struct {
 // AskParams is the local.ask params. The call blocks until an answer or the
 // timeout.
 type AskParams struct {
-	SessionID  *string  `json:"sessionId"`
-	Title      string   `json:"title"`
-	Options    []string `json:"options"`
-	AllowText  bool     `json:"allowText"`
-	TimeoutSec int      `json:"timeoutSec"`
+	// Inspection is present for a blocking permission hook.
+	Inspection *Inspection `json:"inspection,omitempty"`
+	SessionID  *string     `json:"sessionId"`
+	Title      string      `json:"title"`
+	Options    []string    `json:"options"`
+	AllowText  bool        `json:"allowText"`
+	TimeoutSec int         `json:"timeoutSec"`
 	// Approve and Deny name the option that answers approve or deny from
 	// a notification. Empty means the role is inferred from the labels.
 	Approve string `json:"approve,omitempty"`

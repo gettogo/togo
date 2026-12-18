@@ -314,3 +314,31 @@ func TestHookForwardsPayload(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockingHookInspectsTheCommandOrLeavesItInTheTerminal(t *testing.T) {
+	home, sock := tapHome(t)
+	daemon := startFakeDaemon(t, sock, func(string, json.RawMessage) (any, int) {
+		return map[string]any{"decision": nil, "reason": "timeout"}, 0
+	})
+	env := map[string]string{"TOGO_HOME": home, "TOGO_SESSION": "s_aaaaaaaaaa"}
+	exact := ">log\t  first\n\nthird\nfourth"
+	for _, command := range []string{exact, strings.Repeat("界", 6000), "example --token " + strings.Repeat("x", 26), "example --token demo;echo second"} {
+		payload, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": command}})
+		if code, out, _ := runWith(t, env, payload, "hook", "claude", "PermissionRequest", "--block"); code != 0 || out != "" {
+			t.Fatal("fallback should leave the decision to the agent")
+		}
+	}
+	if code, _, _ := runWith(t, env, []byte(`{"tool_name":"mcp__example__list","tool_input":{}}`), "hook", "claude", "PermissionRequest", "--block"); code != 0 {
+		t.Fatal("title-only ask failed")
+	}
+	calls := daemon.recorded()
+	if len(calls) != 3 || calls[0].Method != "local.ask" ||
+		!strings.Contains(string(calls[1].Params), `"redacted":true`) || strings.Contains(string(calls[1].Params), strings.Repeat("x", 26)) ||
+		!strings.Contains(string(calls[2].Params), `"source":"missing"`) {
+		t.Fatal("expected the complete command, simple mask and marked tool-only ask")
+	}
+	var ask struct{ Inspection struct{ Text, Source string } }
+	if json.Unmarshal(calls[0].Params, &ask) != nil || ask.Inspection.Text != exact || ask.Inspection.Source != "hook" {
+		t.Fatal("blocking request lost the original text")
+	}
+}

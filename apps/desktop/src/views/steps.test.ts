@@ -3,7 +3,7 @@ import type { LineItem, Work } from "./props";
 import { currentSteps, groupSteps, summarize } from "./steps";
 
 const work = (id: string, category: Work["category"], rest: Partial<Work> = {}): Work => ({
-  id, title: `${category} ${id}`, category, state: "ok", input: null, output: null, exitCode: null,
+  id, title: `${category} ${id}`, category, state: "ok", input: null, inputKind: null, output: null, exitCode: null,
   startedAt: "2026-12-16T09:00:00Z", endedAt: "2026-12-16T09:00:05Z", files: [], ...rest,
 });
 const item = (w: Work, runId?: string): LineItem => ({ kind: "work", id: w.id, rev: "1", work: w, ...(runId ? { runId } : {}) });
@@ -47,5 +47,13 @@ describe("tool steps on the line", () => {
     expect(summarize([work("c1", "shell"), work("c2", "shell", { state: "interrupted" })]).text).toBe("2 commands, 1 not finished");
     expect(summarize([work("s1", "search"), work("s2", "search", { state: "running" })]).text).toBe("2 searches, 1 running");
     expect(summarize([work("r1", "read", { input: "a" }), work("r2", "read", { input: "b" })]).done).toBe(true);
+  });
+});
+
+describe("changes that count", () => {
+  it("sums only the files of steps recorded as done", () => {
+    const files = [{ path: "a.ts", add: 5, del: 1 }];
+    const sum = summarize([work("a", "edit", { files }), work("b", "edit", { files, state: "denied" }), work("c", "edit", { files, state: "running" })]);
+    expect([sum.add, sum.del]).toEqual([5, 1]);
   });
 });

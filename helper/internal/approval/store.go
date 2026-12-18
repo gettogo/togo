@@ -59,6 +59,8 @@ const (
 )
 
 type entry struct {
+	retired     []string // earlier answer ids whose alerts can still open this prompt
+	replaced    bool
 	a           wire.Approval
 	state       lifecycle
 	resolution  string // wire.Resolution*, set when closed
@@ -178,11 +180,12 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 			// Read again from the screen: the snippet is not kept on disk.
 			cur.a.Snippet = p.Snippet
 			s.takeCommandLocked(cur)
-			s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
+			s.republishLocked(cur, cur.a.Inspection)
 		}
 		s.mu.Unlock()
 		return
 	case cur != nil && cur.fingerprint == "" && cur.a.Source == wire.SourceHook && hookOwns(cur.hookSubject, cur.a.Agent, p.Subject):
+		before := cur.a.Inspection
 		cur.fingerprint, cur.shown, cur.drawn = p.Fingerprint, p.Subject, detect.Drawn(p.Snippet, p)
 		cur.a.Options = p.Options
 		cur.a.Snippet = p.Snippet
@@ -193,8 +196,11 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		if cur.a.Subject == nil {
 			withSubject(&cur.a, p.Subject)
 		}
+		if p.Kind == detect.KindPermission {
+			screenInspection(&cur.a)
+		}
 		s.takeCommandLocked(cur)
-		s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
+		s.republishLocked(cur, before)
 		s.mu.Unlock()
 		return
 	case cur != nil:
@@ -215,6 +221,9 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		a.Answerable = notAnswerable()
 	}
 	withSubject(&a, p.Subject)
+	if p.Kind == detect.KindPermission {
+		screenInspection(&a)
+	}
 	edit := s.shownFor(sessionID, &a)
 	opened := s.open(a, p.Fingerprint, nil, nil)
 	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit, e.drawn = p.Subject, edit, detect.Drawn(p.Snippet, p) })
@@ -270,6 +279,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	defer mu.Unlock()
 	a := s.base(ctx, sessionID, wire.SourceHook)
 	a.Agent = cmp.Or(ev.Agent, a.Agent)
+	a.Inspection = ev.Data.Inspection
 	a.Title = truncate(cmp.Or(ev.Data.Message, ev.Data.Tool, "Permission requested"), wire.MaxTitle)
 	if d := cmp.Or(ev.Data.Command, ev.Data.Tool); d != "" {
 		d = truncate(d, wire.MaxDetail)
@@ -278,11 +288,13 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	var fp, drawn string
 	var shown *wire.Subject
 	subject := ev.Data.Subject
+	permission := false
 	if sessionID != "" {
 		if screen, err := s.cfg.Tmux.CapturePane(ctx, target(sessionID)); err == nil {
 			// The prompt on screen is taken only when it asks about what
 			// the hook asked about; another one opens its own request.
 			if p, ok := detect.Detect(screen); ok && hookOwns(ev.Data.Subject, a.Agent, p.Subject) {
+				permission = p.Kind == detect.KindPermission
 				fp, a.Options, a.Snippet, shown, drawn = p.Fingerprint, p.Options, p.Snippet, p.Subject, detect.Drawn(p.Snippet, p)
 				if subject == nil {
 					subject = p.Subject
@@ -299,6 +311,9 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 		a.Answerable = notAnswerable()
 	}
 	withSubject(&a, subject)
+	if permission || ev.Data.Command != "" {
+		screenInspection(&a)
+	}
 	s.mu.Lock()
 	edit := s.hookAskedLocked(sessionID, ev, fp, &a)
 	if s.questionWaitingLocked(sessionID) {
@@ -318,24 +333,10 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 			}
 			// A hook that saw nothing on screen never replaces a request
 			// the watcher read: that one can be answered, this one not.
-			cur.a.Source, cur.a.Agent, cur.a.Title, cur.a.Detail = a.Source, a.Agent, a.Title, a.Detail
-			if a.Subject != nil {
-				cur.a.Subject = a.Subject
-			}
-			s.takeCommandLocked(cur)
-			s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
-			s.mu.Unlock()
-			return cur.a
+			return s.upgradeLocked(cur, a)
 		}
 		if fp != "" && cur.fingerprint == fp {
-			// The watcher already opened this prompt; the hook only adds
-			// what it knows about the request.
-			cur.a.Source, cur.a.Agent, cur.a.Title, cur.a.Detail = a.Source, a.Agent, a.Title, a.Detail
-			cur.a.Subject = a.Subject
-			s.takeCommandLocked(cur)
-			s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
-			s.mu.Unlock()
-			return cur.a
+			return s.upgradeLocked(cur, a)
 		}
 		s.closeLocked(cur, wire.ResolutionDesk)
 	}
@@ -355,6 +356,7 @@ func (s *Store) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval, <
 	} else {
 		a = s.base(ctx, "", wire.SourceAsk)
 	}
+	a.Inspection = p.Inspection
 	a.Title = truncate(p.Title, wire.MaxTitle)
 	a.AllowText = p.AllowText
 	roles := AskRoles(p.Options, p.Approve, p.Deny)
@@ -423,6 +425,7 @@ func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approva
 }
 
 func (s *Store) open(a wire.Approval, fingerprint string, ask chan string, labels map[int]string) wire.Approval {
+	inspect(&a)
 	e := &entry{a: a, fingerprint: fingerprint, ask: ask, labels: labels}
 	s.mu.Lock()
 	s.entries[a.RequestID] = e
@@ -456,19 +459,8 @@ func (s *Store) pendingForSession(sessionID string) *entry {
 func (s *Store) closeLocked(e *entry, resolution string) {
 	setClosedLocked(e, resolution)
 	s.cfg.Pub.Publish(wire.EventApprovalClosed, e.a.SessionID, wire.ApprovalClosedEvent{
-		RequestID: e.a.RequestID, Resolution: resolution,
+		RequestID: e.a.RequestID, Resolution: resolution, Replaced: e.replaced, Retired: e.retired,
 	})
-}
-
-// withSubject sets a's subject and, for apps that predate subjects, its
-// detail to the subject text. A nil or invalid subject changes nothing.
-func withSubject(a *wire.Approval, s *wire.Subject) {
-	if s == nil || s.Validate() != nil {
-		return
-	}
-	v := *s
-	d := truncate(v.Text, wire.MaxDetail)
-	a.Subject, a.Detail = &v, &d
 }
 
 func target(sessionID string) string { return "=" + sessionID + ":" }

@@ -2,7 +2,10 @@
 // into these shapes; views never see a raw record, a socket or a path they
 // could act on. Every string here is terminal text: shown, never run.
 
+import type { ProjectMark } from "../seam/records";
 import type { State } from "../seam/types";
+
+export type { ProjectMark };
 
 export type Phase = State["phase"];
 
@@ -34,6 +37,8 @@ export interface ProjectGroup {
   readonly id: string;
   /** Null until the helper supplies a trusted name. */
   readonly name: string | null;
+  /** As the helper sent it; null shows the neutral mark. */
+  readonly mark: ProjectMark | null;
   readonly rows: readonly IndexRow[];
 }
 
@@ -53,6 +58,7 @@ export interface ConversationHead {
   readonly title: string;
   readonly agent: string;
   readonly projectName: string | null;
+  readonly projectMark: ProjectMark | null;
   readonly availability: "online" | "offline" | "ended" | "unknown";
   readonly history: History | null;
   readonly historyReason?: string;
@@ -84,6 +90,8 @@ export interface Work {
   readonly state: ToolState;
   /** The recorded input, e.g. the command or the files. */
   readonly input: string | null;
+  /** What the record says the input is; only "command" is shown as one. */
+  readonly inputKind: "command" | "file" | "url" | "text" | null;
   /** Tail of the recorded output; at most a few KiB. */
   readonly output: string | null;
   readonly exitCode: number | null;
@@ -102,6 +110,16 @@ export interface RunSummary {
   readonly reason?: string;
 }
 
+/** One question of a form, read only. */
+export interface FormField {
+  readonly id: string;
+  readonly header?: string;
+  readonly prompt: string;
+  readonly options: readonly string[];
+  readonly allowText: boolean;
+  readonly multi: boolean;
+}
+
 /**
  * The record's request state, plus two the window works out: "gone" left the
  * live set with nothing recorded after, "old" is still pending in a record
@@ -113,24 +131,22 @@ export interface Question {
   readonly id: string;
   readonly rev: string;
   readonly conversationId: string;
+  /** The run that asked; a step answers to the question only within it. */
+  readonly runId: string;
   readonly question: string;
   readonly agent: string;
   readonly projectName: string | null;
   readonly machine: string;
   readonly action: { readonly kind: string; readonly target: string; readonly command?: string };
   readonly choices: readonly { readonly id: string; readonly label: string }[];
+  /** The questions of a form, as the conversation recorded them; present only for a form of several. */
+  readonly form?: readonly FormField[];
   readonly responseMode: "live" | "message" | "terminal";
   readonly state: QuestionState;
   /** Present only when the helper recorded how it ended. */
   readonly outcome?: { readonly decision: "allowed" | "denied" | "answered"; readonly choiceLabel?: string };
   readonly expiresAt?: string;
 }
-
-/** What the facing page shows. */
-export type Selection =
-  | { readonly kind: "question"; readonly id: string }
-  | { readonly kind: "work"; readonly id: string }
-  | { readonly kind: "run"; readonly id: string };
 
 export interface Draft {
   readonly conversationId: string;
@@ -150,4 +166,5 @@ export interface DraftConflict {
   readonly kept: boolean;
 }
 
+/** Split shows the list of jobs beside the conversation; Focus hides it. */
 export type Layout = "split" | "focus";

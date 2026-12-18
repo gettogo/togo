@@ -156,7 +156,6 @@ func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
 	if a.Change != "" {
 		// A file's change, as drawn in the dialog, named by the agent.
 		u.Question = a.Title + "\n\n" + a.Change
-		u.Action = workspace.Action{Kind: wire.SubjectFile, Target: a.Path}
 	}
 	for _, o := range a.Options {
 		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
@@ -172,6 +171,23 @@ func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
 }
 
 func approvalAction(a wire.Approval, cwd string) workspace.Action {
+	if i := a.Inspection; i != nil {
+		action := workspace.Action{Kind: i.Kind, Source: i.Source, OmittedBytes: i.OmittedBytes, Redacted: i.Redacted}
+		switch i.Kind {
+		case wire.SubjectCommand:
+			action.Target, action.Command = folder(cwd), i.Text
+		case wire.SubjectFile, wire.SubjectURL, wire.SubjectText:
+			action.Target = i.Text
+		default:
+			return workspace.Action{Kind: "approval", Target: folder(cwd)}
+		}
+		return action
+	}
+	// Older approvals have no inspection. Keep their previous summary
+	// without claiming where it came from or that it is complete.
+	if a.Change != "" {
+		return workspace.Action{Kind: wire.SubjectFile, Target: a.Path}
+	}
 	if s := a.Subject; s != nil && s.Text != "" {
 		switch s.Kind {
 		case wire.SubjectCommand:

@@ -1,0 +1,51 @@
+/* The window: the list on the desk, the sheet beside it. */
+.win { display: grid; grid-template-columns: clamp(256px, 22vw, 320px) minmax(0, 1fr); height: 100vh; background: var(--desk); }
+.win.focus { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- the list ---------- */
+.list { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* The native window draws its traffic lights at the left of this bar. */
+.bar { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 52px; padding: 0 12px 0 84px; flex: none; }
+.find { display: flex; align-items: center; gap: 8px; margin: 0 12px 6px 18px; height: 32px; padding: 0 10px; border-radius: var(--r3); background: var(--fill); color: var(--ink-3); flex: none; }
+.find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: var(--t-row); }
+.find input::placeholder { color: var(--ink-3); }
+.find:focus-within { box-shadow: inset 0 0 0 1px var(--ink-3); }
+.find .ic { width: 15px; height: 15px; }
+
+.rows { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 0 16px 10px; scrollbar-width: none; overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); }
+.rows::-webkit-scrollbar { display: none; }
+.rows h2 { font-size: var(--t-small); font-weight: 600; color: var(--ink-3); padding: 16px 10px 6px; display: flex; gap: 6px; }
+.rows h2 span { font-weight: 500; font-variant-numeric: tabular-nums; }
+.rows h2:first-child { padding-top: 4px; }
+.rows h2.sec-need { color: var(--ink-2); }
+.row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 10px; align-items: start; width: calc(100% - 10px); text-align: left;
+  padding: 8px 10px 9px; border-radius: var(--r2); position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
+.row .pmark { margin-top: 1px; }
+.row-t { display: flex; flex-direction: column; min-width: 0; }
+.row-t b { font-weight: 500; font-size: var(--t-row); line-height: 1.36; text-wrap: pretty; color: var(--ink); overflow-wrap: anywhere; }
+.row-t small { display: flex; align-items: flex-start; gap: 8px; font-size: var(--t-small); color: var(--ink-3); margin-top: 2px; }
+.row-t small span { min-width: 0; text-wrap: pretty; }
+.row-t small time { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+.row.quiet b { color: var(--ink-2); font-weight: 450; }
+.row.quiet .pmark { opacity: .6; }
+.row .bad { color: var(--del); }
+@media (hover: hover) { .row:hover:not(.open) { background: var(--fill); } }
+.row:focus-visible { outline-offset: -2px; }
+/* The open job is the sheet's own surface, running in under it: no seam, no shadow. */
+.row.open { width: calc(100% + 1px); border-radius: var(--r2) 0 0 var(--r2); background: var(--sheet); z-index: 2; }
+.row.open b { font-weight: 600; }
+.row.open small time { padding-right: 9px; }
+.rows .empty { padding: 12px 10px; font-size: var(--t-row); color: var(--ink-3); }
+.rows .fold { display: block; margin: 2px 10px 0; padding: 4px 0; font-size: var(--t-small); color: var(--ink-3); }
+@media (hover: hover) { .rows .fold:hover { color: var(--ink-2); } }
+.more { margin: 0 12px 0 18px; padding: 6px 0; font-size: var(--t-small); color: var(--ink-2); flex: none; text-align: left; }
+.list footer { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 20px; color: var(--ink-3); font-size: var(--t-small); flex: none; }
+.list footer b { font-weight: 500; color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list footer .state { margin-left: auto; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.conn { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); opacity: .8; flex: none; }
+.conn.following { background: var(--add); }
+
+/* ---------- the window in the background: quiet like a Mac window ---------- */
+[data-active="0"] .list .pmark { color: var(--ink-3); }
+[data-active="0"] .tool, [data-active="0"] .head .pmark { opacity: .6; }

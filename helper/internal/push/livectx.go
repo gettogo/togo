@@ -61,7 +61,10 @@ func (c LiveContext) empty() bool { return c.equal(LiveContext{}) }
 // requestContext reads what the Live Activity shows about an approval.
 func requestContext(a wire.Approval) LiveContext {
 	c := LiveContext{Ask: end(detect.CleanLine(redact.String(a.Title)), maxLiveAsk)}
-	if a.Subject != nil && a.Subject.Validate() == nil {
+	if a.Inspection != nil {
+		c.Ask = wire.InspectionWarning
+		c.Subject = inspectionSubject(a.Inspection)
+	} else if a.Subject != nil && a.Subject.Validate() == nil {
 		red := *a.Subject
 		red.Text = redact.String(red.Text)
 		s := shortSubject(red, maxLiveSubject)
@@ -78,7 +81,7 @@ func requestContext(a wire.Approval) LiveContext {
 // option and can be answered from the phone, deny when it has only deny,
 // and empty otherwise: questions and anything else need the app.
 func liveAnswer(a wire.Approval) string {
-	if a.Answerable != nil && !*a.Answerable {
+	if a.Inspection != nil || a.Answerable != nil && !*a.Answerable {
 		return ""
 	}
 	var approve, deny bool

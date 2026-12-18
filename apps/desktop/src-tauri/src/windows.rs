@@ -24,12 +24,13 @@ const MIN: (f64, f64) = (760.0, 600.0);
 const FIRST: (f64, f64) = (1180.0, 780.0);
 const CASCADE: f64 = 24.0;
 const FRAME_FILE: &str = "window.json";
-// The design leaves this room in the index column's empty header.
+// The lights stand in the list's 52 point bar, centred on its line with
+// the bar's icons; macOS puts their centre about 7 points below y.
 #[cfg(target_os = "macos")]
-const LIGHTS: (f64, f64) = (16.0, 12.0);
-// Matches the page's --bg, so nothing white shows before it paints.
-const LIGHT_BG: Color = Color(0xff, 0xff, 0xff, 0xff);
-const DARK_BG: Color = Color(0x1c, 0x1e, 0x1e, 0xff);
+const LIGHTS: (f64, f64) = (18.0, 19.0);
+// Matches the page's --desk, so nothing else shows before it paints.
+const LIGHT_BG: Color = Color(0xeb, 0xeb, 0xeb, 0xff);
+const DARK_BG: Color = Color(0x14, 0x14, 0x14, 0xff);
 
 static NEXT: AtomicU32 = AtomicU32::new(2);
 

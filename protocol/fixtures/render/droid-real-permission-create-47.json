@@ -6,34 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "droid",
-    "title": "Create hello.txt: (+1 added)",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · Create hello.txt: (+1 added)",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes, allow",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Yes, and always allow low impact commands (file edits and read-only commands)",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "No, cancel",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Droid",
-    "subtitle": "Create hello.txt: (+1 added)",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · Create hello.txt: (+1 added)",
+    "category": "togo.info"
   }
 }
