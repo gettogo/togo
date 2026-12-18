@@ -68,6 +68,16 @@ type Conversation struct {
 	// Empty: not said.
 	History       string `json:"history,omitempty"`
 	HistoryReason string `json:"historyReason,omitempty"`
+	// ProjectMark is the project's mark and colour, the same on every
+	// device. Absent from older helpers; a client then shows a neutral mark.
+	ProjectMark *ProjectMark `json:"projectMark,omitempty"`
+}
+
+// ProjectMark names one of the sixteen project marks and the mark whose
+// colour it takes. Names, not colours: each client draws them for its theme.
+type ProjectMark struct {
+	Mark string `json:"mark"`
+	Tint string `json:"tint"`
 }
 
 type Draft struct {
