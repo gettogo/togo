@@ -2,7 +2,7 @@
 // read-only: a new snapshot replaces the old one whenever anything changes.
 
 import type {
-  Conversation, Message, Outcome, Receipt, Request, Row, Run,
+  Conversation, Message, Outcome, ProjectMark, Receipt, Request, Row, Run,
 } from "../seam/records";
 import type { Key, Local, State } from "../seam/types";
 
@@ -105,6 +105,9 @@ export type Project = {
   projectId: string
   // projectName when sent, else null; two projects can share a name.
   name: string | null
+  // The mark the helper keeps for the project, from its first conversation
+  // that carries one; null until then.
+  mark: ProjectMark | null
   jobs: Job[]
   needsYou: number
 }

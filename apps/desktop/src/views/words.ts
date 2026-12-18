@@ -5,6 +5,8 @@ import type { Attention, JobRow, Machine, Question, QuestionState, RunSummary } 
 
 const clockFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const shortDayFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
 export function clock(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return "";
@@ -51,6 +53,39 @@ export function stateText(row: JobRow): string {
   return attentionWords[row.attention];
 }
 
+/** The short state in a row's second line: the state word alone, the time stands beside it. */
+export function rowState(row: JobRow): string {
+  if (row.attention === "needs") return stateText(row);
+  return attentionWords[row.attention];
+}
+
+/** "now", "4m", "3h", "Tue": how long ago, short enough for a row's time column. */
+export function ago(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const m = Math.floor(Math.max(0, now - t) / 60_000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  return d < 7 ? weekdayFmt.format(t) : shortDayFmt.format(t);
+}
+
+/** "6 min ago", "2 hours ago", "yesterday": for the line that names who speaks. */
+export function agoLong(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const m = Math.floor(Math.max(0, now - t) / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
+  return clock(iso, now);
+}
+
 export function machineText(m: Machine, now = Date.now()): string {
   const at = m.verifiedAt ? clock(m.verifiedAt, now) : null;
   switch (m.phase) {
@@ -68,7 +103,7 @@ export function machineText(m: Machine, now = Date.now()): string {
 }
 
 interface QuestionWords {
-  /** The short state, the same on the index, the line, the facing page and the dock. */
+  /** The short state, the same in the list, on the line and on the question. */
   readonly status: string;
   /** What the reader can do about it, while the request is still pending. */
   readonly how: string | null;

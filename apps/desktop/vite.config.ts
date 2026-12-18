@@ -19,10 +19,14 @@ function devPolicy(): Plugin {
 
 // The native side loads the window from this port in development and
 // from dist in a build, so both are fixed.
-export default defineConfig({
+// The sample mode builds the window with the sample inside, for trying it
+// in a browser from a fixed copy; it goes to its own folder, never to the
+// dist the native side embeds.
+export default defineConfig(({ mode }) => ({
   plugins: [react(), devPolicy()],
   clearScreen: false,
   server: { port: 1420, strictPort: true, host: "127.0.0.1" },
-  build: { outDir: "dist", emptyOutDir: true, target: "es2022" },
+  preview: { port: 1421, strictPort: true, host: "127.0.0.1" },
+  build: { outDir: mode === "sample" ? "dist-sample" : "dist", emptyOutDir: true, target: "es2022" },
   test: { environment: "node", include: ["src/**/*.test.ts", "src/**/*.test.tsx"] },
-});
+}));
