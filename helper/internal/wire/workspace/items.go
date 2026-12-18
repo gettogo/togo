@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 type Item interface{ workspaceItem() }
@@ -154,10 +155,7 @@ func readable(item Item, data []byte) bool {
 
 func (r Request) readable(data []byte) bool {
 	if r.ConversationID == "" || r.Generation == "" || r.RunID == "" || strings.TrimSpace(r.Question) == "" ||
-		r.Action.Kind == "" || r.Action.Target == "" || !r.answerShape(data) {
-		return false
-	}
-	if r.Action.Kind == "command" && strings.TrimSpace(r.Action.Command) == "" {
+		!r.answerShape(data) {
 		return false
 	}
 	switch r.State {
@@ -193,6 +191,36 @@ func (r Request) readable(data []byte) bool {
 		}
 	}
 	return true
+}
+
+type actionFields struct {
+	Command, Source, OmittedBytes, Redacted json.RawMessage
+}
+
+// An inspection names exactly one piece of text. A missing source is a
+// legacy summary, never evidence that a command is shown whole.
+func (a Action) readable(raw actionFields) bool {
+	if a.Kind == "" || a.Target == "" || a.OmittedBytes < 0 {
+		return false
+	}
+	if a.Kind == wire.SubjectCommand && a.Command == "" {
+		return false
+	}
+	if raw.Source == nil {
+		return a.Source == "" && raw.OmittedBytes == nil && raw.Redacted == nil &&
+			(a.Kind != wire.SubjectCommand || strings.TrimSpace(a.Command) != "")
+	}
+	if !wire.InspectionSource(a.Source) ||
+		string(raw.OmittedBytes) == "null" || string(raw.Redacted) == "null" {
+		return false
+	}
+	switch a.Kind {
+	case wire.SubjectCommand:
+		return len(a.Command) <= wire.MaxInspectionBytes
+	case wire.SubjectFile, wire.SubjectURL, wire.SubjectText:
+		return raw.Command == nil && len(a.Target) <= wire.MaxInspectionBytes
+	}
+	return false
 }
 
 func readableHarness(m *Message) bool {

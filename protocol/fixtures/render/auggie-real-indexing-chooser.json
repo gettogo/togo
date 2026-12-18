@@ -6,43 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "auggie",
-    "title": "Choose an option:",
-    "body": "https://docs.augmentcode.com/setup-augment/workspace-indexing",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · https://docs.augmentcode.com/setup-augment/workspace-indexing",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "url",
-      "text": "https://docs.augmentcode.com/setup-augment/workspace-indexing"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Always index this workspace - Unlock full workspace understanding",
-        "role": "approve_always"
-      },
-      {
-        "n": 2,
-        "label": "Never index this workspace - Use basic assistance only",
-        "role": "other"
-      },
-      {
-        "n": 3,
-        "label": "Index this workspace for this session",
-        "role": "approve_always"
-      },
-      {
-        "n": 4,
-        "label": "Skip indexing for this session",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Auggie",
-    "subtitle": "Choose an option:",
-    "body": "docs.augmentcode.com/setup-augment/workspace-indexing",
-    "category": "togo.request.deny"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · https://docs.augmentcode.com/setup-augment/workspace-indexing",
+    "category": "togo.info"
   }
 }

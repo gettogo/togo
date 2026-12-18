@@ -25,11 +25,10 @@
 694 helper/internal/harness/termmenu/termmenu.go
 521 helper/internal/harness/termmenu/termmenu_test.go
 564 helper/internal/local/local.go
-521 helper/internal/push/sender.go
 624 helper/internal/push/sender_test.go
 559 helper/internal/session/launch_test.go
 662 helper/internal/session/service_test.go
 596 helper/internal/tmux/client_test.go
-666 helper/internal/wire/wire.go
+613 helper/internal/wire/wire.go
 518 helper/internal/wire/wire_test.go
 537 helper/internal/workspace/dispatch/answer_test.go

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/agents"
-	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -49,23 +48,6 @@ type SessionInfo struct {
 	// Name is the session's name, shown as the title of its pushes and
 	// Live Activity; empty when unknown.
 	Name string
-}
-
-// Message is one push before it is sealed for each device.
-type Message struct {
-	Plaintext wire.PushPlaintext
-	// Kind is the relay kind: alert, or background for clear.
-	Kind       string
-	CollapseID string
-	// watchAlert sends an alert to Watch devices as an alert rather than
-	// silently: a phone's Live Activity stands in for its own alert, so
-	// nothing is mirrored to the Watch.
-	watchAlert bool
-	// skip names devices the push does not go to: their app is on screen.
-	skip map[string]bool
-	// only, when set, limits the push to these devices: the ones skipped
-	// when it first went out.
-	only map[string]bool
 }
 
 // Sender turns hub events into sealed relay pushes for every live paired
@@ -161,13 +143,7 @@ func (s *Sender) init() {
 // full the event is dropped.
 func (s *Sender) Run(ctx context.Context) {
 	s.init()
-	s.Hub.OnEvent(func(ev wire.Event) {
-		select {
-		case s.queue <- ev:
-		default:
-			s.logf("push: queue full, dropped %s event", ev.Kind)
-		}
-	})
+	s.Hub.OnEvent(s.enqueue)
 	// Update tokens stored before this process stay: an activity that ended
 	// meanwhile is reported through the mailbox or refused by APNs, and the
 	// app reports its running activities again when it reconnects.
@@ -189,6 +165,9 @@ func (s *Sender) Run(ctx context.Context) {
 // goes out, then any Live Activity change.
 func (s *Sender) process(ctx context.Context, ev wire.Event) {
 	s.init()
+	if !s.requests.accept(ev) {
+		return
+	}
 	sid := ""
 	if ev.SessionID != nil {
 		sid = *ev.SessionID
@@ -201,6 +180,7 @@ func (s *Sender) process(ctx context.Context, ev wire.Event) {
 	m, ok := s.message(ev, sid, info)
 	if ok {
 		s.afterDeliver(m, s.send(ctx, m), sid)
+		s.clearRetired(ctx, ev, m)
 	}
 	if s.Remind != nil && sid != "" {
 		s.cancelReminders(ev, sid)
@@ -247,7 +227,7 @@ func (s *Sender) message(ev wire.Event, sid string, info SessionInfo) (Message, 
 		if pl.Restored {
 			// Rang before the helper restarted: not again, now or on a
 			// later update of the same request.
-			s.requests.mark(a.RequestID, seenPushed)
+			s.requests.mark(a.RequestID, seenPushed|seenAlerted|seenRestored)
 			return Message{}, false
 		}
 		if s.requests.blocks(a.RequestID) {
@@ -260,38 +240,11 @@ func (s *Sender) message(ev wire.Event, sid string, info SessionInfo) (Message, 
 		if agent := requestAgent(a.Agent, info); agent != "" {
 			p.Agent = &agent
 		}
-		p.Title = a.Title
-		// With no subject the app shows the body, which may be screen
-		// text: clean it here too, before the length cap below.
-		if a.Detail != nil {
-			p.Body = detect.CleanLine(detect.DropKeyHints(*a.Detail))
-		}
-		p.RequestID = a.RequestID
-		if a.ExpiresAt != nil {
-			p.Expires = a.ExpiresAt.Unix()
-		}
-		p.Options = a.Options
-		p.Subject = a.Subject
-		if s := a.Subject; s != nil && s.Kind == wire.SubjectFile && s.Validate() == nil {
-			// A path reads from its end: home as ~, temporary folders by their last names.
-			v := shortSubject(*s, maxPushPath)
-			p.Subject = &v
-		}
-		// Carried into the reminder too, which copies this plaintext.
-		p.AllowText = a.AllowText
-		if a.Answerable != nil && !*a.Answerable {
-			// Nothing sent from a notification can answer it yet (a
-			// tabbed question, or a prompt not on screen yet): no buttons,
-			// so the phone says to open the app.
-			p.Options, p.AllowText = nil, false
-		}
-		if a.SignIn != nil {
-			// A sign-in step is answered in the app (a masked field or the
-			// sign-in page), never by typing a code into a notification.
-			p.Options, p.AllowText = nil, false
-		}
+		m.inspected = a.Inspection != nil
+		approvalPlaintext(p, a)
 		m.CollapseID = a.RequestID
 	case wire.ApprovalClosedEvent:
+		m.replacing = pl.Replaced
 		s.requests.mark(pl.RequestID, seenClosed)
 		p.Kind = wire.PushClear
 		p.RequestID = pl.RequestID
@@ -471,9 +424,17 @@ func (s *Sender) deliver(ctx context.Context, m Message, want func(Device) bool)
 }
 
 func (s *Sender) deliverOne(ctx context.Context, hostID string, d Device, m Message) error {
+	if s.keepNotification(d, &m) {
+		return nil
+	}
 	var pub [32]byte
 	if !decode32(d.X25519, &pub) {
 		return errors.New("stored device key unreadable")
+	}
+	// Older widgets reconstruct Live buttons from silent updates even
+	// when settings hide the command. Keep the Watch's own options.
+	if m.Kind == relayBackground && m.inspected && d.EffectivePlatform() == wire.PlatformIOS {
+		m.Plaintext.Options, m.Plaintext.AllowText = nil, false
 	}
 	ct, err := sealFitting(pub, m.Plaintext, []byte(hostID+"|"+d.DeviceID))
 	if err != nil {
@@ -489,7 +450,14 @@ func (s *Sender) deliverOne(ctx context.Context, hostID string, d Device, m Mess
 			body.Kind = relayBackground
 		}
 	}
-	return s.post(ctx, d, body)
+	err = s.post(ctx, d, body)
+	if err == nil && body.Kind == relayAlert && m.Plaintext.Kind == wire.PushNeedsYou {
+		s.requests.mark(m.Plaintext.RequestID, seenAlerted)
+		if d.EffectivePlatform() == wire.PlatformIOS {
+			s.requests.phoneAlert(m.Plaintext.RequestID, d.DeviceID, m.CollapseID)
+		}
+	}
+	return err
 }
 
 // watchWants reports whether d should get a push of kind. The Watch list and

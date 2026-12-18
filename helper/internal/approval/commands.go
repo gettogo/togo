@@ -54,8 +54,10 @@ func (s *Store) askedNow(sessionID string, a asked) {
 		cur.alike = true
 		s.saveLocked()
 	}
-	if cur != nil && cur.a.Command == "" && cur.a.Change == "" && s.takeCommandLocked(cur) {
-		s.cfg.Pub.Publish(wire.EventApprovalOpen, cur.a.SessionID, openEvent(cur))
+	// Do not replace the id underneath a key in flight. Its receipt or
+	// uncertainty belongs to this entry, even if better evidence arrives.
+	if cur != nil && !cur.keying && cur.a.Command == "" && cur.a.Change == "" && s.takeCommandLocked(cur) {
+		s.republishLocked(cur, cur.a.Inspection)
 	}
 }
 

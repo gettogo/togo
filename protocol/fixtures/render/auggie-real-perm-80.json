@@ -6,29 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "auggie",
-    "title": "Allow?",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · Allow?",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "No",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Auggie",
-    "subtitle": "Allow?",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · Allow?",
+    "category": "togo.info"
   }
 }

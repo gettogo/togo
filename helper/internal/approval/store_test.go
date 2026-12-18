@@ -163,7 +163,7 @@ func TestHookApprovalTakesOptionsFromScreen(t *testing.T) {
 	f := &fakeTmux{screen: menu}
 	st := New(Config{Tmux: f, Pub: &fakePub{}})
 	a := st.OpenFromHook(context.Background(), "s_aaaaaaaaaa", wire.HookEvent{
-		Agent: "claude", Data: wire.HookData{Tool: "Bash", Command: "make build"},
+		Agent: "claude", Data: wire.HookData{Tool: "Bash", Command: "make build", Inspection: &wire.Inspection{Kind: wire.SubjectCommand, Text: "make build", Source: wire.SourceHook}},
 	})
 	if a.Source != wire.SourceHook || a.Title != "Bash" || *a.Detail != "make build" || len(a.Options) != 2 {
 		t.Fatalf("approval = %+v", a)
@@ -195,10 +195,13 @@ func TestHookApprovalAdoptsLaterPrompt(t *testing.T) {
 	pr, _ := detect.Detect(menu)
 	st.PromptSeen(context.Background(), "s_aaaaaaaaaa", pr)
 	got := st.Pending("")
-	if len(got) != 1 || got[0].RequestID != b.RequestID || len(got[0].Options) != 2 {
+	if len(got) != 1 || got[0].RequestID == b.RequestID || got[0].Source != wire.SourceHook || len(got[0].Options) != 2 {
 		t.Fatalf("pending = %+v, want the hook approval with screen options", got)
 	}
-	if err := st.Answer(context.Background(), b.RequestID, "deny", wire.ByPhone); err != nil {
+	if err := st.Answer(context.Background(), b.RequestID, "deny", wire.ByPhone); err == nil {
+		t.Fatal("a button for the old preview could answer the new question")
+	}
+	if err := st.Answer(context.Background(), got[0].RequestID, "deny", wire.ByPhone); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(f.sent, [][]string{{"2"}}) {
@@ -373,7 +376,8 @@ const bashPrompt = "│ Bash command               │\n│   rm -rf ./build && 
 func TestHookSubjectWinsOverScreen(t *testing.T) {
 	hook := wire.HookEvent{Agent: "claude", Data: wire.HookData{
 		Tool: "Bash", Command: "rm -rf ./build &&\n  make",
-		Subject: &wire.Subject{Kind: wire.SubjectCommand, Text: "rm -rf ./build &&\n  make"},
+		Inspection: &wire.Inspection{Kind: wire.SubjectCommand, Text: "rm -rf ./build &&\n  make", Source: wire.SourceHook},
+		Subject:    &wire.Subject{Kind: wire.SubjectCommand, Text: "rm -rf ./build &&\n  make"},
 	}}
 	screenSubject := wire.Subject{Kind: wire.SubjectCommand, Text: "rm -rf ./build && make"}
 	pr, ok := detect.Detect(bashPrompt)
@@ -385,8 +389,8 @@ func TestHookSubjectWinsOverScreen(t *testing.T) {
 		if a.Subject == nil || *a.Subject != *hook.Data.Subject {
 			t.Fatalf("subject = %+v, want the hook's", a.Subject)
 		}
-		if a.Detail == nil || *a.Detail != hook.Data.Subject.Text {
-			t.Fatalf("detail = %v, want the subject text", a.Detail)
+		if !sameInspection(a.Inspection, hook.Data.Inspection) || a.Detail == nil || !strings.HasSuffix(*a.Detail, wire.InspectionWarning) {
+			t.Fatalf("detail = %v, want the hook text and a whitespace warning", a.Detail)
 		}
 	}
 
@@ -428,7 +432,7 @@ func TestHookSubjectWinsOverScreen(t *testing.T) {
 	t.Run("hook without a subject takes the screen's", func(t *testing.T) {
 		st := New(Config{Tmux: &fakeTmux{screen: bashPrompt}, Pub: &fakePub{}})
 		a := st.OpenFromHook(context.Background(), "s_aaaaaaaaaa", wire.HookEvent{Agent: "claude", Data: wire.HookData{Tool: "Bash"}})
-		if a.Subject == nil || *a.Subject != screenSubject || a.Detail == nil || *a.Detail != screenSubject.Text {
+		if a.Subject == nil || *a.Subject != screenSubject || a.Inspection == nil || a.Inspection.Source != wire.SourceScreen || a.Inspection.Text != screenSubject.Text || a.Detail == nil || !strings.HasSuffix(*a.Detail, wire.InspectionWarning) {
 			t.Fatalf("approval = %+v", a)
 		}
 	})

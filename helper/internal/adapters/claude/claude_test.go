@@ -33,7 +33,7 @@ func TestMapFixtures(t *testing.T) {
 		{"user_prompt_submit.json", "UserPromptSubmit", wire.HookData{}, local.EventPrompt, ""},
 		{"pre_tool_use.json", "PreToolUse", wire.HookData{Tool: "Bash"}, local.EventTool, ""},
 		{"post_tool_use.json", "PostToolUse", wire.HookData{Tool: "Write"}, local.EventToolDone, ""},
-		{"permission_request.json", "PermissionRequest", wire.HookData{Tool: "Bash", Command: "rm -rf node_modules", Subject: &wire.Subject{Kind: wire.SubjectCommand, Text: "rm -rf node_modules"}, Input: "rm -rf node_modules"}, local.EventPermission, ""},
+		{"permission_request.json", "PermissionRequest", wire.HookData{Tool: "Bash", Command: "rm -rf node_modules", Subject: &wire.Subject{Kind: wire.SubjectCommand, Text: "rm -rf node_modules"}, Input: "rm -rf node_modules", Inspection: &wire.Inspection{Kind: wire.SubjectCommand, Text: "rm -rf node_modules", Source: wire.SourceHook}}, local.EventPermission, ""},
 		{"notification_permission.json", "Notification", wire.HookData{Message: "Claude needs your permission to use Bash"}, local.EventPermission, ""},
 		{"notification_idle.json", "Notification", wire.HookData{Message: "Claude is waiting for your input"}, local.EventIdle, ""},
 		{"stop.json", "Stop", wire.HookData{Message: "Done. All tests pass."}, local.EventStop, ""},
@@ -114,7 +114,7 @@ func TestDecision(t *testing.T) {
 func TestAskForTitle(t *testing.T) {
 	ev, _, _ := Map("PermissionRequest", fixture(t, "permission_request.json"), env)
 	a := AskFor(ev, 540)
-	if a.Title != "Allow Bash: rm -rf node_modules" || len(a.Options) != 2 || a.TimeoutSec != 540 {
+	if a.Title != "Allow Bash" || a.Inspection == nil || a.Inspection.Text != "rm -rf node_modules" || len(a.Options) != 2 || a.TimeoutSec != 540 {
 		t.Fatalf("ask %+v", a)
 	}
 }

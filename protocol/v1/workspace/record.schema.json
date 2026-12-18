@@ -118,14 +118,27 @@
           "properties": {
             "kind": {"type": "string", "minLength": 1},
             "target": {"type": "string", "minLength": 1},
-            "command": {"type": "string", "minLength": 1}
+            "command": {"type": "string", "minLength": 1},
+            "source": {"enum": ["hook", "dialog", "screen", "missing"]},
+            "omittedBytes": {"type": "integer", "minimum": 0},
+            "redacted": {"type": "boolean"}
           },
           "required": ["kind", "target"],
+          "dependentRequired": {"omittedBytes": ["source"], "redacted": ["source"]},
           "additionalProperties": false,
           "allOf": [
             {
               "if": {"properties": {"kind": {"const": "command"}}, "required": ["kind"]},
               "then": {"properties": {"command": true}, "required": ["command"]}
+            },
+            {
+              "if": {"properties": {"source": true}, "required": ["source"]},
+              "then": {
+                "oneOf": [
+                  {"properties": {"kind": {"const": "command"}, "command": {"maxLength": 16384}}},
+                  {"properties": {"kind": {"enum": ["file", "url", "text"]}, "target": {"maxLength": 16384}, "command": false}}
+                ]
+              }
             }
           ]
         },

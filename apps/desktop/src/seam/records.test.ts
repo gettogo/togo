@@ -38,6 +38,23 @@ describe("records", () => {
     expect(refused).toEqual([])
   })
 
+  it("reads inspection metadata on the snapshot request without accepting a damaged target", () => {
+    const request = obj(all.find(([file, row]) => file === "07-snapshot.json" && obj(row).id === "q2")?.[1])
+    const original = obj(request.action)
+    const reads = (action: unknown) => isRow({ ...request, action })
+    expect(reads(original)).toBe(true)
+    for (const source of ["hook", "dialog", "screen"]) {
+      expect(reads({ ...original, command: ">out\n\nrun\t  next", source, omittedBytes: 12, redacted: true })).toBe(true)
+    }
+    expect(reads({ kind: "text", target: "No request text supplied", source: "missing" })).toBe(true)
+    for (const extra of [{ source: "guess" }, { redacted: false }, { omittedBytes: 0 },
+      { source: "hook", omittedBytes: -1 }, { source: "hook", redacted: null },
+      { source: "hook", command: "界".repeat(5500) }, { source: "screen", kind: "file" },
+      { source: "hook", other: true }]) {
+      expect(reads({ ...original, ...extra })).toBe(false)
+    }
+  })
+
   it("covers every record kind", () => {
     const kinds = new Set(all.map(([, row]) => obj(row).kind))
     for (const k of ["conversation", "draft", "run", "request", "message", "receipt"]) {
