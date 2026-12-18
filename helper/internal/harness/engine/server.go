@@ -105,7 +105,10 @@ func (e *Engine) startServer(a *adapter, sessionID, dir string, ep endpoint, dat
 }
 
 // stopServer stops the session's server process group, if the helper
-// started one.
+// started one. It lets go of the session's server at once and asks the
+// group to end; the wait for it, and the kill after, happen apart, by its
+// process group and not by the session id, so a later start of the id is
+// never held up or touched by them.
 func (e *Engine) stopServer(sessionID string) {
 	e.srv.mu.Lock()
 	cmd := e.srv.byID[sessionID]
@@ -127,12 +130,14 @@ func (e *Engine) stopServer(sessionID string) {
 		return
 	}
 	_ = syscall.Kill(-owner.PID, syscall.SIGTERM)
-	for deadline := time.Now().Add(serverReady); owner.ownsGroup() && time.Now().Before(deadline); {
-		time.Sleep(100 * time.Millisecond)
-	}
-	if owner.ownsGroup() {
-		_ = syscall.Kill(-owner.PID, syscall.SIGKILL)
-	}
+	go func(deadline time.Time) {
+		for owner.ownsGroup() && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if owner.ownsGroup() {
+			_ = syscall.Kill(-owner.PID, syscall.SIGKILL)
+		}
+	}(time.Now().Add(serverReady))
 }
 
 // waitHealthy polls the endpoint until its health check passes or ctx

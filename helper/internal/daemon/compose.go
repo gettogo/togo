@@ -34,6 +34,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/push"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/surface"
 	"github.com/gettogo/togo/helper/internal/upload"
 	"github.com/gettogo/togo/helper/internal/watch"
@@ -113,6 +114,7 @@ type Components struct {
 	Will      *push.WillKeeper
 	Browser   *browser.Service
 	Harness   *engine.Engine
+	Starts    *starts.Registry
 	Surface   *surface.Service
 
 	logf       func(format string, args ...any)
@@ -139,7 +141,9 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	c := &Components{API: base, logf: logf, followups: make(chan string, 64)}
+	c := &Components{API: base, logf: logf, followups: make(chan string, 64), Starts: starts.New()}
+	// Parts made here let go of a session's state, in turn, as its start ends.
+	svc.Starts = c.Starts
 	c.Hub = hub.New(svc, nil)
 	pub := newDoneDedupe(c.Hub, time.Now)
 	ap := approval.Config{Tmux: svc.Tmux, Pub: c.Hub, Logf: logf, TTL: approvalTTLFromEnv(getenv, logf)}
@@ -196,7 +200,8 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	if svc.Manifest != nil {
 		svc.Manifest.Logf = logf
 	}
-	c.Local = &local.Handlers{Hub: c.Hub, Approvals: c.Approvals, Pub: pub, Reach: c.reach, DoneGrace: 3 * time.Second, TurnStarted: pub.newTurn}
+	c.Local = &local.Handlers{Hub: c.Hub, Approvals: c.Approvals, Pub: pub, Reach: c.reach, DoneGrace: 3 * time.Second, TurnStarted: pub.forget}
+	c.Starts.Own(c.ended)
 	c.Local.Agents = &local.AgentCache{Lookup: func(ctx context.Context, id string) string {
 		sess, err := svc.Resolve(ctx, id)
 		if err != nil {
@@ -265,9 +270,6 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 	// The hub cannot publish from inside its own consumer, so the session
 	// id is handed to Run.
 	c.Hub.OnEvent(func(ev wire.Event) {
-		if ev.SessionID != nil && ev.Kind == wire.EventSessionRemoved {
-			c.Local.Forget(*ev.SessionID)
-		}
 		if ev.SessionID == nil || (ev.Kind != wire.EventApprovalOpen && ev.Kind != wire.EventApprovalClosed) {
 			return
 		}
@@ -400,13 +402,14 @@ func (p *publishingHandler) Handle(ctx context.Context, method string, params js
 				// the agent's first screen is seen.
 				go p.c.Watch.Reconcile(context.WithoutCancel(ctx))
 			}
-			return p.c.Hub.PublishSession(sess), nil
+			return p.c.answer(method, sess)
 		}
 	case "session.kill":
 		// The watcher announces session.removed for a session it was
 		// tapping when it finds it gone; reconciling now makes that
 		// immediate without a second announcement.
 		p.c.Watch.Reconcile(ctx)
+		p.c.killed(params)
 	}
 	return result, nil
 }
@@ -442,17 +445,12 @@ func (d *doneDedupe) Publish(kind string, sessionID *string, payload any) {
 		d.last[*sessionID] = now
 		d.mu.Unlock()
 	}
-	if kind == wire.EventSessionRemoved && sessionID != nil {
-		d.mu.Lock()
-		delete(d.last, *sessionID)
-		d.mu.Unlock()
-	}
 	d.pub.Publish(kind, sessionID, payload)
 }
 
-// newTurn forgets the session's last done: a prompt started another turn,
-// and its end is a new thing to report however soon it comes.
-func (d *doneDedupe) newTurn(sessionID string) {
+// forget drops the session's last done: a prompt started another turn, or
+// the start ended. What ends next is new however soon it comes.
+func (d *doneDedupe) forget(sessionID string) {
 	d.mu.Lock()
 	delete(d.last, sessionID)
 	d.mu.Unlock()

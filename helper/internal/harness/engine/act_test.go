@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/gettogo/togo/helper/internal/session"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,7 +71,7 @@ func (p *seqPane) snapshot() (keys, typed []string) {
 	return append([]string(nil), p.keys...), append([]string(nil), p.typed...)
 }
 
-func newSeq(t *testing.T, id string, pane *seqPane, relaunch func(context.Context, string, []string) error, opts ...func(*Config)) *Engine {
+func newSeq(t *testing.T, id string, pane *seqPane, relaunch func(context.Context, string, int, []string, session.Mark) error, opts ...func(*Config)) *Engine {
 	t.Helper()
 	bin := fakeBin(t, "1.2.3")
 	home := t.TempDir()
@@ -273,7 +274,11 @@ func TestRelaunchKeepsTheProgram(t *testing.T) {
 	t.Parallel()
 	const id = "s_relaunch01"
 	var got []string
-	e := newSeq(t, id, &seqPane{mode: "a"}, func(_ context.Context, _ string, argv []string) error { got = argv; return nil })
+	e := newSeq(t, id, &seqPane{mode: "a"}, func(_ context.Context, _ string, _ int, argv []string, mark session.Mark) error {
+		mark()
+		got = argv
+		return nil
+	})
 	s, _ := e.served(context.Background(), id)
 	run := func(argv ...string) harness.ActionResult {
 		act := spec.Action{Routes: spec.Routes{Relaunch: &spec.Relaunch{Argv: argv}}, Stability: "documented"}
@@ -370,7 +375,7 @@ func (f *flagMapper) Relaunched(argv []string, _ time.Time) []harness.Op {
 func TestRelaunchTellsMappersTheFlags(t *testing.T) {
 	t.Parallel()
 	const id = "s_relaunch02"
-	e := newSeq(t, id, &seqPane{mode: "a"}, func(context.Context, string, []string) error { return nil })
+	e := newSeq(t, id, &seqPane{mode: "a"}, func(_ context.Context, _ string, _ int, _ []string, mark session.Mark) error { mark(); return nil })
 	s, _ := e.served(context.Background(), id)
 	fm := &flagMapper{}
 	s.mu.Lock()

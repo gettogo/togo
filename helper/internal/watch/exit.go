@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/tmux"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -41,7 +42,7 @@ func ExitFor(code int) (string, wire.SessionExit) {
 // ExitRestorer records an exit the daemon did not see happen, which sends
 // no push. The hub implements it.
 type ExitRestorer interface {
-	RestoreExit(id string, status string, exit *wire.SessionExit)
+	RestoreExit(id string, run int, status string, exit *wire.SessionExit)
 }
 
 // startScans is how many reconciles after the daemon starts look for
@@ -62,12 +63,12 @@ const paneGrace = 10 * time.Second
 // taken for work.
 func (w *Watcher) restoreExit(ctx context.Context, s session.Session, e *entry, scan int) {
 	r, ok := w.cfg.Status.(ExitRestorer)
-	if !ok || w.Ended(s.ID) {
+	if !ok || w.Ended(s.ID) || w.starts.Is(s.ID, s.Run) != starts.Current {
 		return
 	}
 	if saved := s.SavedExit; saved != nil && scan == 1 {
 		exit := saved.Exit
-		r.RestoreExit(s.ID, saved.Status, &exit)
+		r.RestoreExit(s.ID, s.Run, saved.Status, &exit)
 		return
 	}
 	if s.Command == nil || w.settledGone == nil {
@@ -81,7 +82,7 @@ func (w *Watcher) restoreExit(ctx context.Context, s session.Session, e *entry, 
 		return
 	}
 	e.working, e.awaitingIdle = false, false
-	r.RestoreExit(s.ID, wire.StatusEnded, &wire.SessionExit{Reason: wire.ExitReasonExit})
+	r.RestoreExit(s.ID, s.Run, wire.StatusEnded, &wire.SessionExit{Reason: wire.ExitReasonExit})
 }
 
 // paneSettledGone is the production settledGone check.

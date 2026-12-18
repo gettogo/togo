@@ -166,7 +166,8 @@ func newGhostEngine(t *testing.T, id string, p *ghostPane) *Engine {
 	e := New(Config{
 		Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakeghost", Managed: true, Cwd: t.TempDir(), Command: []string{"fakeghost"}}},
 		Typist:   p, Marker: &fakeMarker{}, Screen: p.Screen, StyledScreen: p.Styled, Cursor: p.Cursor, Home: t.TempDir(),
-		Relaunch: func(context.Context, string, []string) error {
+		Relaunch: func(_ context.Context, _ string, _ int, _ []string, mark session.Mark) error {
+			mark()
 			p.set(func(p *ghostPane) { p.relaunches++ })
 			return nil
 		},

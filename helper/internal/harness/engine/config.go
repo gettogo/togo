@@ -2,18 +2,23 @@ package engine
 
 import (
 	"context"
+	"github.com/gettogo/togo/helper/internal/session"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/gitx"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/ports"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Config holds the engine's collaborators. Nil fields turn the features
 // that need them off.
 type Config struct {
-	Sessions  Sessions
+	Sessions Sessions
+	// Starts says which start of a session id is current; the engine lets
+	// go of a start when it ends. Nil means one of its own.
+	Starts    *starts.Registry
 	Typist    harness.Typist
 	Marker    harness.Marker
 	Redactor  harness.Redactor
@@ -52,8 +57,12 @@ type Config struct {
 	// Exit returns how the session's agent exited, nil when it runs or it
 	// is not known. It names the exit status in the chat's ended notice.
 	Exit func(id string) *wire.SessionExit
-	// Relaunch restarts the agent with argv in its pane.
-	Relaunch func(ctx context.Context, id string, argv []string) error
+	// Relaunch restarts start run of the agent with argv in its pane, and
+	// fails when the pane holds another start.
+	// mark is called under the pane, once the start and the command were
+	// checked, before the launch is prepared (session.Mark): the endpoint
+	// record reads the argv it notes.
+	Relaunch func(ctx context.Context, id string, run int, argv []string, mark session.Mark) error
 	Git      func(ctx context.Context, dir string) (gitx.Status, error)
 	Ports    func(ctx context.Context, id string) ([]ports.Listener, error)
 	// PanePIDs lists the pane processes of a session's tmux session; with

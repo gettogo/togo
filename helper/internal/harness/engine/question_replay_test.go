@@ -107,7 +107,7 @@ func TestQuestionIdentityOnReplay(t *testing.T) {
 			}
 			if tc.feed == "events" {
 				fresh.Unload(id)
-				h := hookStore{path: hookStorePath(home, id)}
+				h := hookStore{path: hookStorePath(home, id, 1)}
 				saved := h.load(time.Now())
 				if len(saved) < 2 {
 					t.Fatal("missing hook prefix")

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,6 +94,7 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		dir     string
 		launch  Launch
 		created = s.now().UTC().Truncate(time.Second)
+		starts  int
 	)
 	err := withLock(ctx, s.LockFile, func() error {
 		var err error
@@ -122,7 +124,18 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 				return err
 			}
 		}
-		options := map[string]string{optionAgent: e.Agent, optionName: e.Name, optionBib: bib, optionCreated: created.Format(time.RFC3339)}
+		// The count of starts goes up in the record before anything of the
+		// start is prepared, so a restore that fails, or whose tmux call
+		// timed out, leaves its number used, also across a helper restart.
+		// The start before it ends here, before its successor exists.
+		if starts, err = s.raiseRun(e); err != nil {
+			return err
+		}
+		if err := s.begin(id, starts); err != nil {
+			return err
+		}
+		options := map[string]string{optionAgent: e.Agent, optionName: e.Name, optionBib: bib,
+			optionCreated: created.Format(time.RFC3339), optionRun: strconv.Itoa(starts)}
 		if e.Named != nil {
 			options[optionNamed] = namedValue(*e.Named)
 		}
@@ -138,20 +151,27 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 		if fresh {
 			s.moveFollowsAside(id)
 		}
-		err = s.Tmux.NewSession(ctx, tmux.NewSessionOpts{
-			Name: id, Dir: dir, Cols: defaultCols, Rows: defaultRows,
-			Command: launchWrapper(s.shell(), s.TogoPath, run),
-			Options: options,
-			Env:     withEnv(s.sessionEnv(id, bib, e.Agent), run.Env),
+		// Made and recorded under the pane (hold.go): whoever looked at
+		// the start before this one is done with it first.
+		err = s.underPane(ctx, id, func(ctx context.Context) error {
+			if err := s.Tmux.NewSession(ctx, tmux.NewSessionOpts{
+				Name: id, Dir: dir, Cols: defaultCols, Rows: defaultRows,
+				Command: launchWrapper(s.shell(), s.TogoPath, run),
+				Options: options,
+				Env:     withEnv(s.sessionEnv(id, bib, e.Agent), run.Env),
+			}); err != nil {
+				return err
+			}
+			s.remember(ManifestEntry{ID: id, Bib: bib, Name: e.Name, Agent: e.Agent, Cwd: dir, Command: e.Command, CreatedAt: created, Muted: e.Muted, Named: e.Named, Run: starts})
+			return nil
 		})
-		if fresh {
-			s.settleFollows(id, err == nil)
+		// A fresh start's records go once it is made, and back when it
+		// was not; when that is unknown they stay aside, which the next
+		// restore settles first (recoverFollows).
+		if made, known := s.begun(id, starts, err); fresh && known {
+			s.settleFollows(id, made)
 		}
-		if err != nil {
-			return err
-		}
-		s.remember(ManifestEntry{ID: id, Bib: bib, Name: e.Name, Agent: e.Agent, Cwd: dir, Command: e.Command, CreatedAt: created, Muted: e.Muted, Named: e.Named})
-		return nil
+		return err
 	})
 	if err != nil {
 		return Session{}, err
@@ -160,7 +180,7 @@ func (s *Service) Restore(ctx context.Context, id string, resume bool) (Session,
 	if e.Named != nil {
 		named = namedValue(*e.Named)
 	}
-	return s.started(ctx, id, bib, e.Name, e.Agent, dir, created, e.Command, named)
+	return s.started(ctx, id, bib, e.Name, e.Agent, dir, created, e.Command, starts, named)
 }
 
 // Dismiss drops a restorable session from the record without running it.
@@ -180,6 +200,9 @@ func (s *Service) Dismiss(ctx context.Context, id string) error {
 		}
 		if err := s.Manifest.Remove(id); err != nil {
 			return err
+		}
+		if s.Starts != nil {
+			s.Starts.Forget(id)
 		}
 		s.forgetFollows(id)
 		return nil
@@ -356,4 +379,22 @@ func (s *Service) settle(changed map[string]judged) {
 	for _, id := range dropped {
 		s.forgetFollows(id)
 	}
+}
+
+// raiseRun records one more start of e's id and returns its count. It
+// runs under the service lock, so two restores never share a count.
+func (s *Service) raiseRun(e ManifestEntry) (int, error) {
+	run := e.Run + 1
+	err := s.Manifest.update(func(list []ManifestEntry) []ManifestEntry {
+		for i := range list {
+			if list[i].ID == e.ID && list[i].Run < run {
+				list[i].Run = run
+			}
+		}
+		return list
+	})
+	if err != nil {
+		return 0, fmt.Errorf("session record %s: %w", e.ID, err)
+	}
+	return run, nil
 }

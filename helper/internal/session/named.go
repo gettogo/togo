@@ -67,6 +67,7 @@ func managedSession(info tmux.SessionInfo) Session {
 		AttachedClients: info.Attached,
 		Managed:         true,
 		Muted:           info.Muted,
+		Run:             runOf(info.Run),
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -28,6 +29,9 @@ const (
 	optionName    = "@togo_name"
 	optionCreated = "@togo_created"
 	optionMuted   = "@togo_muted"
+	// optionRun counts the starts of a session id: 1 at create, one more
+	// at each restore (Session.Run).
+	optionRun = "@togo_run"
 )
 
 // CreateOpts are the inputs to Create. Zero values select the defaults: the
@@ -84,6 +88,7 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 		optionAgent:   a.ID,
 		optionName:    name,
 		optionCreated: created.Format(time.RFC3339),
+		optionRun:     "1",
 		optionNamed:   namedValue(given),
 	}
 	if o.Muted {
@@ -107,6 +112,9 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 		}
 		id = s.newID()
 		options[optionBib] = bib
+		if err := s.begin(id, 1); err != nil {
+			return err
+		}
 		run := s.prepareRun(ctx, id, a.ID, dir, launch)
 		err = s.Tmux.NewSession(ctx, tmux.NewSessionOpts{
 			Name:    id,
@@ -117,21 +125,23 @@ func (s *Service) Create(ctx context.Context, o CreateOpts) (Session, error) {
 			Options: options,
 			Env:     withEnv(s.sessionEnv(id, bib, a.ID), run.Env),
 		})
+		s.begun(id, 1, err)
 		if err == nil {
-			s.remember(ManifestEntry{ID: id, Bib: bib, Name: name, Agent: a.ID, Cwd: dir, Command: launch.Argv(), CreatedAt: created, Muted: o.Muted, Named: &given})
+			s.remember(ManifestEntry{ID: id, Bib: bib, Name: name, Agent: a.ID, Cwd: dir, Command: launch.Argv(), CreatedAt: created, Muted: o.Muted, Named: &given, Run: 1})
 		}
 		return err
 	})
 	if err != nil {
 		return Session{}, fmt.Errorf("create session: %w", err)
 	}
-	return s.started(ctx, id, bib, name, a.ID, dir, created, launch.Argv(), namedValue(given))
+	return s.started(ctx, id, bib, name, a.ID, dir, created, launch.Argv(), 1, namedValue(given))
 }
 
 // started returns a session just started in tmux as List would. When the
 // pane's process already exited and tmux destroyed the session, the caller
-// still gets the session it started, as exited; named is its optionNamed.
-func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string, created time.Time, argv []string, named string) (Session, error) {
+// still gets the session it started, as exited, at start run; named is
+// its optionNamed.
+func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string, created time.Time, argv []string, run int, named string) (Session, error) {
 	sess, err := s.find(ctx, id)
 	if errors.Is(err, ErrNotFound) {
 		cwd, evalErr := filepath.EvalSymlinks(dir)
@@ -148,6 +158,7 @@ func (s *Service) started(ctx context.Context, id, bib, name, agent, dir string,
 			Status:    statusExited,
 			Managed:   true,
 			Command:   argv,
+			Run:       run,
 		}, named), nil
 	}
 	return sess, err
@@ -190,4 +201,36 @@ func sizeOrDefault(field string, v, def, lo, hi int) (int, error) {
 		return 0, &InvalidParamsError{Msg: fmt.Sprintf("%s must be 0 or %d-%d, got %d", field, lo, hi, v)}
 	}
 	return v, nil
+}
+
+// runOf reads @togo_run, the count of starts of a session id: 1 at
+// create, one more at each restore (Restore). A higher one is a later
+// session under the id, whatever the clock read. A session an earlier
+// helper started has none and counts as 0.
+func runOf(v string) int {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func notFoundOr(err error, id string) error {
+	if errors.Is(err, tmux.ErrNoSession) {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	return fmt.Errorf("session %s: %w", id, err)
+}
+
+// requireManaged rejects ids that are malformed or unmanaged from the id
+// alone, before any tmux call.
+func requireManaged(id string) error {
+	managed, err := ValidateID(id)
+	if err != nil {
+		return err
+	}
+	if !managed {
+		return fmt.Errorf("%w: %s", ErrNotManaged, id)
+	}
+	return nil
 }

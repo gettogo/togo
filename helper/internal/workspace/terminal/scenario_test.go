@@ -112,7 +112,7 @@ func TestRemovedSessionKeepsItsConversation(t *testing.T) {
 	r.session("s1", "pi", "/Users/user/proj", 10)
 	publish(r.term, piBatches(t, "s1"))
 	r.flush()
-	r.term.SessionRemoved("s1")
+	r.term.SessionRemoved("s1", 0)
 	r.flush()
 	st := read(t, r.st)
 	c := st.conversationOf(t, "s1", piHeader)

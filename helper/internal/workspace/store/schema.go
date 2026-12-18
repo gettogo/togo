@@ -12,7 +12,7 @@ import (
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
 var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8,
-	schemaTitles, schemaMarks}
+	schemaTitles, schemaMarks, schemaStarts}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -256,6 +256,20 @@ ALTER TABLE conversation ADD COLUMN subject_first INTEGER NOT NULL DEFAULT 0;
 // in the same step, in the order they were first recorded (markExisting).
 const schemaMarks = `
 CREATE TABLE project_mark(project TEXT PRIMARY KEY, mark TEXT NOT NULL, tint TEXT NOT NULL) STRICT;
+`
+
+// schemaStarts records on each run and request the session it belongs to
+// and the start of that session (session.Session.Run), when it is first
+// recorded: what has the same session and a lower start is of a process
+// that went, however often the helper restarted since. Rows from before
+// have neither and count as start 0 of the session their conversation
+// shows.
+// It is the migration to version 11 (migrations).
+const schemaStarts = `
+ALTER TABLE run ADD COLUMN session TEXT NOT NULL DEFAULT '';
+ALTER TABLE run ADD COLUMN start INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE request ADD COLUMN session TEXT NOT NULL DEFAULT '';
+ALTER TABLE request ADD COLUMN start INTEGER NOT NULL DEFAULT 0;
 `
 
 // schemaVersionOf waits for locks but stays read-only: switching a newer

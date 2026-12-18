@@ -302,8 +302,14 @@ func (tx *wtx) upsertRun(r Reading, generation string, u RunUpdate) (string, boo
 	switch {
 	case err == ErrNotFound:
 		id = tx.s.opts.NewID()
-		_, err = tx.exec(`INSERT INTO run(id, conversation, native, generation, phase, reason, started_at, ended_at, rev)
-			VALUES(?,?,?,?,?,?,?,?,1)`, id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended)
+		var session string
+		var start int
+		if session, start, err = tx.ownerOf("run", conversation, u.Native, "", u.Session, u.Start); err != nil {
+			return "", false, err
+		}
+		_, err = tx.exec(`INSERT INTO run(id, conversation, native, generation, phase, reason, started_at, ended_at, session, start, rev)
+			VALUES(?,?,?,?,?,?,?,?,?,?,1)`, id, conversation, u.Native, generation, u.Phase, u.Reason, u.StartedAt.UnixMilli(), ended,
+			session, start)
 	case err == nil:
 		var was int64
 		var phase, reason string

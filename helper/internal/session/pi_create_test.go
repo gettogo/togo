@@ -36,7 +36,7 @@ func TestPiLaunchFileOnlyReachesTheFirstProcess(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := s.RelaunchWith(t.Context(), c.ID, []string{"pi", "--continue"}); err != nil {
+	if err := s.RelaunchWith(t.Context(), c.ID, c.Run, []string{"pi", "--continue"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if s.PiLaunchFile(c.ID) != "" {

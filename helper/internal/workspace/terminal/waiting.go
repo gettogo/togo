@@ -325,8 +325,8 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 	case q.Approval != nil:
 		r, ok = approvalRequest(it, *q.Approval, true, nil, c.cwd)
 	}
-	if !ok {
-		return
+	if !ok || c.fence.has(r.updates[0]) || c.fence.hasRun(q.Item.TurnID) {
+		return // a fenced one was asked before the session was restored
 	}
 	r.updates = r.updates[:1] // live: open, whatever an old copy of the item says
 	if open := &r.updates[0]; r.route != nil && it.Question != nil &&

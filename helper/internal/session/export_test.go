@@ -24,3 +24,7 @@ var ScrollExitTables = scrollExitTables
 const ScrollExitKey = "User900"
 
 var TmuxAtLeast = tmuxAtLeast
+
+// OnChecked runs f where an operation has looked at the session it acts
+// on and is about to act.
+func OnChecked(s *Service, f func(op string)) { s.checked = f }

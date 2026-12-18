@@ -106,6 +106,10 @@ type RequestUpdate struct {
 	// is still the same question to the person, so it keeps its id. It
 	// must come no later than the reading that ends that run.
 	MovedFrom string
+	// Session and Start name the session and its start the ask belongs
+	// to, as RunUpdate's do; a new occurrence takes them anew.
+	Session string
+	Start   int
 }
 
 // The values sources may report for enumerated fields, as the stream

@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"github.com/gettogo/togo/helper/internal/session"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
-	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // The lifecycle events a session goes through, as rig operations. Each
@@ -39,7 +38,7 @@ func NewID() string {
 // relaunch is the engine's Config.Relaunch: the daemon kills the pane's
 // program and starts argv in its place (session.Service.RelaunchWith).
 // Here the pane's program runs again and the input line is empty.
-func (r *Rig) relaunch(_ context.Context, _ string, argv []string) error {
+func (r *Rig) relaunch(_ context.Context, _ string, _ int, argv []string, mark session.Mark) error {
 	if f := r.Opt.BeforeRelaunch; f != nil {
 		f()
 	}
@@ -51,8 +50,9 @@ func (r *Rig) relaunch(_ context.Context, _ string, argv []string) error {
 	}
 	r.mu.Unlock()
 	if err != nil {
-		return err
+		return err // refused before the service marks anything
 	}
+	mark()
 	r.Term.SetGone(false)
 	r.Term.CloseDialog()
 	r.relaunchAPI()
@@ -89,25 +89,16 @@ func (r *Rig) Relaunch() {
 }
 
 // Remove is the session going away (the user closed it, or its tmux
-// session ended): the session service no longer finds it, the hub
-// publishes session.removed, which the engine
-// takes (engine.go Observe) and the watcher follows by telling the
-// approvals store the session is gone (watch/watch.go SessionGone).
+// session ended): the session service no longer finds it, its start
+// ends, which the engine takes (forget.go ended), and the watcher tells
+// the approvals store the session is gone (watch/watch.go SessionGone).
 func (r *Rig) Remove() {
 	id := r.ID
 	r.mu.Lock()
 	r.removed = true
 	r.mu.Unlock()
 	r.Approvals.SessionGone(context.Background(), id)
-	r.Engine.Observe(wire.Event{Kind: wire.EventSessionRemoved, SessionID: &id})
-	// The engine drops the session on its own goroutine: wait until it has,
-	// so a test reads the state after the removal, not during it.
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if _, ok := r.Engine.Summary(id); !ok {
-			return
-		}
-	}
-	r.T.Fatalf("remove: the engine still serves the session")
+	r.Engine.Forget(id)
 }
 
 // Interrupt is the phone's harness.interrupt.

@@ -43,6 +43,9 @@ type ManifestEntry struct {
 	EndedAt   time.Time `json:"endedAt,omitzero"`
 	// Muted keeps the session's push mute across a restore.
 	Muted bool `json:"muted,omitempty"`
+	// Run is the session's count of starts (Session.Run); a restore raises
+	// it before tmux starts, so it only goes up.
+	Run int `json:"run,omitempty"`
 	// Named keeps whether a person gave the name (optionNamed); nil in a
 	// record written before it was kept.
 	Named *bool `json:"named,omitempty"`
@@ -278,7 +281,7 @@ func (s *Service) forget(id string) {
 
 func entryFor(sess Session) ManifestEntry {
 	named := sess.Named
-	e := ManifestEntry{ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Cwd: sess.Cwd, Command: sess.Command, CreatedAt: sess.CreatedAt, Muted: sess.Muted, Named: &named}
+	e := ManifestEntry{ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Cwd: sess.Cwd, Command: sess.Command, CreatedAt: sess.CreatedAt, Muted: sess.Muted, Named: &named, Run: sess.Run}
 	if sess.Bib != nil {
 		e.Bib = *sess.Bib
 	}

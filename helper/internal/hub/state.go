@@ -3,11 +3,13 @@ package hub
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/activity"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -93,8 +95,9 @@ func (h *Hub) SetExit(id string, status string, exit *wire.SessionExit) {
 // RestoreExit records an exit the daemon did not see happen: one stored
 // before a restart, or an agent found gone when the daemon started. It is
 // kept like SetExit's, but subscribers see it as restored, so it sends no
-// push. A session the hub already holds an exit for is left alone.
-func (h *Hub) RestoreExit(id string, status string, exit *wire.SessionExit) {
+// push. A session the hub already holds an exit for is left alone, and so
+// is an exit of start run once that is not the current one.
+func (h *Hub) RestoreExit(id string, run int, status string, exit *wire.SessionExit) {
 	if exit == nil || exit.Validate() != nil || (status != wire.StatusEnded && status != wire.StatusFailed) {
 		return
 	}
@@ -102,7 +105,7 @@ func (h *Hub) RestoreExit(id string, status string, exit *wire.SessionExit) {
 	h.exitMu.Lock()
 	h.mu.Lock()
 	st := h.stateLocked(id)
-	if st.exitStatus != "" {
+	if st.exitStatus != "" || h.starts.Is(id, run) != starts.Current {
 		h.mu.Unlock()
 		h.exitMu.Unlock()
 		return
@@ -110,7 +113,7 @@ func (h *Hub) RestoreExit(id string, status string, exit *wire.SessionExit) {
 	st.exitStatus, st.exit, st.exitKnown, st.exitRestored = status, &e, true, true
 	st.status, st.activity = "", nil
 	h.mu.Unlock()
-	h.saveExit(id, &session.SavedExit{Status: status, Exit: e})
+	h.saveExit(id, &session.SavedExit{Status: status, Exit: e, Run: run})
 	h.exitMu.Unlock()
 	h.publishSession(id)
 }
@@ -141,8 +144,13 @@ func (h *Hub) ClearExit(id string) {
 // saveExit writes the session's exit to its @togo_exit option, or removes
 // it for nil. Callers hold exitMu, so the option ends up matching the
 // hub's last change. A failed write costs only the restart case: the
-// session's exit is still correct while this daemon runs.
+// session's exit is still correct while this daemon runs. An exit is
+// saved with its start, the current one unless it names one, so a later
+// start does not read it as its own.
 func (h *Hub) saveExit(id string, e *session.SavedExit) {
+	if e != nil && e.Run == 0 {
+		e.Run, _ = h.starts.Current(id)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
 	if err := h.svc.SaveExit(ctx, id, e); err != nil && h.svc.Logf != nil {
@@ -277,7 +285,12 @@ func (h *Hub) decorateLocked(sessions []session.Session) []session.Session {
 			waiting[*a.SessionID] = true
 		}
 	}
-	out := append(make([]session.Session, 0, len(sessions)), sessions...)
+	// A session read before a later start of its id began, or before its
+	// start ended, is left out: its mute, exit and status are not the
+	// current start's, and the hub must not take them as such.
+	out := slices.DeleteFunc(slices.Clone(sessions), func(s session.Session) bool {
+		return s.Managed && h.starts.Is(s.ID, s.Run) != starts.Current
+	})
 	for i := range out {
 		s := &out[i]
 		if !s.Managed {
@@ -346,10 +359,6 @@ func (h *Hub) trackLocked(ev wire.Event) {
 	case *wire.ApprovalClosedEvent:
 		delete(h.approvals, p.RequestID)
 	}
-	if ev.Kind == wire.EventSessionRemoved && ev.SessionID != nil {
-		delete(h.sessions, *ev.SessionID)
-		h.activity.Forget(*ev.SessionID)
-	}
 }
 
 // publishSession looks the session up and publishes it decorated. A session
@@ -366,15 +375,38 @@ func (h *Hub) publishSession(id string) {
 }
 
 // PublishSession decorates sess, publishes it as a session event and
-// returns the decorated session.
+// returns the decorated session. A start that is late or ended publishes
+// nothing and comes back as given: the caller of session.create or
+// session.restore learns the id of what it made, also when that start
+// ended before the answer was built.
 func (h *Hub) PublishSession(sess session.Session) session.Session {
-	var decorated session.Session
+	out, _ := h.publish(sess)
+	return out
+}
+
+// PublishCurrent is PublishSession for the answer to a change of a
+// session that exists now (mute, rename, relaunch): a start that is late
+// or ended publishes nothing and is session.ErrNotFound.
+func (h *Hub) PublishCurrent(sess session.Session) (session.Session, error) {
+	out, ok := h.publish(sess)
+	if !ok {
+		return session.Session{}, fmt.Errorf("%w: %s", session.ErrNotFound, sess.ID)
+	}
+	return out, nil
+}
+
+// publish is PublishSession that reports whether the event went out.
+func (h *Hub) publish(sess session.Session) (session.Session, bool) {
+	decorated, sent := sess, false
 	id := sess.ID
-	h.emit(wire.EventSession, &id, func() any {
-		decorated = h.decorateLocked([]session.Session{sess})[0]
+	h.emit(wire.EventSession, &id, sess.Run, sess.Managed, func() any {
+		if d := h.decorateLocked([]session.Session{sess}); len(d) == 1 {
+			decorated = d[0]
+		}
+		sent = true
 		return wire.SessionEvent{Session: decorated}
 	})
-	return decorated
+	return decorated, sent
 }
 
 // setMuted writes the mute flag to tmux and publishes the result. muteMu
@@ -388,10 +420,12 @@ func (h *Hub) setMuted(ctx context.Context, id string, muted bool) (session.Sess
 		return session.Session{}, err
 	}
 	h.mu.Lock()
-	st := h.stateLocked(id)
-	st.muted, st.known = muted, true
+	if h.starts.Is(id, sess.Run) == starts.Current { // a later start keeps its own
+		st := h.stateLocked(id)
+		st.muted, st.known = muted, true
+	}
 	h.mu.Unlock()
-	return h.PublishSession(sess), nil
+	return h.PublishCurrent(sess)
 }
 
 // SetMission installs the reader for Session.mission. Call it before the

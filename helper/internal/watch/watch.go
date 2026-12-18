@@ -14,6 +14,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/api"
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/state"
 	"github.com/gettogo/togo/helper/internal/tap"
 	"github.com/gettogo/togo/helper/internal/tmux"
@@ -41,12 +42,12 @@ type StatusSink interface {
 	SetStatus(id, status string, activity *string)
 }
 
-// PromptSink is told when a prompt appears on a session's screen, when it
-// is no longer there, and when the session itself is gone.
+// PromptSink is told when a prompt appears on a session's screen and when
+// it is no longer there. When the session goes, its start ends and the
+// sink, an owner of the registry of starts, lets go of it then.
 type PromptSink interface {
 	PromptSeen(ctx context.Context, sessionID string, p detect.Prompt)
 	PromptGone(ctx context.Context, sessionID string)
-	SessionGone(ctx context.Context, sessionID string)
 }
 
 // ActivitySink is told when a session produces output.
@@ -120,6 +121,9 @@ type Watcher struct {
 	// reconciling lets one Reconcile run at a time: an older listing must
 	// not report as vanished a session a newer one has already taken in.
 	reconciling sync.Mutex
+	// starts decides which start of a session id is current and when one
+	// ended (starts.go).
+	starts *starts.Registry
 
 	mu       sync.Mutex
 	sessions map[string]*entry
@@ -162,6 +166,7 @@ func New(cfg Config) (*Watcher, error) {
 	w.settledGone = w.paneSettledGone
 	w.agentBack = w.paneAgentBack
 	w.pruneRecord = cfg.Sessions.Settle
+	w.useStarts(cfg.Sessions.Starts)
 	return w, nil
 }
 

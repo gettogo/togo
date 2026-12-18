@@ -67,7 +67,7 @@ func TestOnlineAndChanged(t *testing.T) {
 	r.term.Published(engine.Published{Session: "s2", Adapter: "pi", Conversation: "c3", Named: true, Mapped: true, Items: user})
 	r.flush()
 	ch = r.term.Changed()
-	r.term.SessionRemoved("s2")
+	r.term.SessionRemoved("s2", 0)
 	woken(t, "a removal", ch)
 	r.flush()
 	if got := r.term.Online(); len(got) != 0 {

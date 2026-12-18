@@ -356,8 +356,7 @@ type (
 	SessionEvent struct {
 		Session any `json:"session"`
 	}
-	SessionRemovedEvent struct{}
-	NotifyEvent         struct {
+	NotifyEvent struct {
 		Title string `json:"title"`
 		Body  string `json:"body"`
 		Level string `json:"level"`

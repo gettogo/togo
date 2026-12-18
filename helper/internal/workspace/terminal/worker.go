@@ -36,8 +36,11 @@ type sessionState struct {
 	current string // the conversation the terminal shows
 	gen     uint64 // the engine's count of start-overs for it
 	ended   bool
-	// removed is final: a session removed from Togo takes nothing more.
+	// removed: the session was removed from Togo and takes nothing more,
+	// unless a later start of its id comes back (revive.go). run is the
+	// start held (session.Session.Run).
 	removed bool
+	run     int
 	// dirty: something may have changed what the session waits on;
 	// unknown: the last read could not tell.
 	dirty, unknown bool
@@ -185,6 +188,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 				// a move away from the record that is still owed.
 				t.knowRecorded(ctx, s)
 				t.leaveOwed(ctx, s)
+				t.settleRevived(ctx, s)
 				if s.dirty {
 					t.reconcile(ctx, host, s)
 				}
@@ -246,9 +250,7 @@ func (t *Terminal) handle(ctx context.Context, host string, ev event) {
 			t.relaunched(ctx, s)
 		}
 	case ev.removed != "":
-		s := t.sessionFor(ev.removed)
-		s.removed = true
-		t.removeConvs(ev.removed)
+		t.remove(t.sessionFor(ev.removed), ev.removedRun)
 	case ev.approvals:
 		if a := ev.opened; a != nil {
 			// Bounded: an approval only needs it until it closes.
@@ -281,8 +283,8 @@ func (t *Terminal) sessionFor(id string) *sessionState {
 }
 
 func (t *Terminal) published(ctx context.Context, host string, p engine.Published, lost int) {
-	s := t.sessionFor(p.Session)
-	if s.removed {
+	s := t.batchStart(ctx, p)
+	if s == nil || s.removed {
 		return
 	}
 	s.agent, s.dirty = p.Adapter, true
@@ -317,6 +319,7 @@ func (t *Terminal) published(ctx context.Context, host string, p engine.Publishe
 	t.release(s, c)
 	c.lose(lost)
 	c.apply(p, t, t.opt.MaxPending, t.opt.Logf)
+	t.settleRevived(ctx, s)
 }
 
 // describe learns the session's folder, name and agent process once.
@@ -324,6 +327,7 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 	if !s.known && t.opt.Resolve != nil {
 		if info, err := t.opt.Resolve(ctx, s.id); err == nil {
 			s.info, s.known = info, true
+			s.run = info.Run
 			s.ended = info.Status == "ended" || info.Status == "failed"
 		}
 	}
@@ -338,9 +342,10 @@ func (t *Terminal) describe(ctx context.Context, s *sessionState) {
 // saying the agent ended.
 func (t *Terminal) sessionChanged(ctx context.Context, info session.Session) {
 	s := t.sessionFor(info.ID)
-	if s.removed {
+	if !t.taken(info) {
 		return
 	}
+	s = t.takeStart(ctx, s, info.Run)
 	s.info, s.known, s.dirty = info, true, true
 	s.ended = info.Status == "ended" || info.Status == "failed"
 	if !s.ended {
@@ -423,7 +428,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		u.Native = c.native
 		c.dirty = true
 	}
-	r, commit := c.reading(t.opt.Page, u, t.held(c))
+	r, commit := t.reading(c, u)
 	var used string
 	r.Routed = &used
 	err := st.RecordReading(ctx, r)
@@ -439,7 +444,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		if r.Conversation != nil && u.Native != "" {
 			c.nameSent = true
 		}
-		t.followMerge(c, used)
+		t.followMerge(ctx, c, used)
 		return nil
 	case errors.Is(err, store.ErrStaleReading):
 		// The store's position is not ours: a commit whose answer was lost.

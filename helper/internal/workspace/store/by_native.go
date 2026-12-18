@@ -116,3 +116,87 @@ func (s *Store) NativesOf(ctx context.Context, conversation string) ([]string, e
 	}
 	return out, nil
 }
+
+// Fenced names a run or request of an earlier start: the agent's id for
+// it, for a request the occurrence it was asked under ("" when its
+// transport gives none) and the agent's id of its run, and the start of
+// the session it belongs to.
+type Fenced struct {
+	Native, Occurrence, Run string
+	Start                   int
+}
+
+// FenceOf lists the runs and requests a conversation holds of session at
+// a start before start: those of processes that went, however often the
+// helper restarted since. Starts compare only within one session; a row
+// recorded before starts were has none and counts as start 0 of the
+// session its conversation shows.
+func (s *Store) FenceOf(ctx context.Context, conversation, session string, start int) (runs, requests []Fenced, err error) {
+	const owner = `CASE WHEN x.session <> '' THEN x.session ELSE (SELECT c.session FROM conversation c WHERE c.id = x.conversation) END = ? AND x.start < ?`
+	runRows, err := s.read.QueryContext(ctx, `SELECT x.native, x.start FROM run x WHERE x.conversation = ? AND `+owner,
+		conversation, session, start)
+	if err != nil {
+		return nil, nil, unavailable("recorded runs", err)
+	}
+	defer runRows.Close()
+	for runRows.Next() {
+		var f Fenced
+		if err := runRows.Scan(&f.Native, &f.Start); err != nil {
+			return nil, nil, unavailable("recorded runs", err)
+		}
+		runs = append(runs, f)
+	}
+	if err := runRows.Err(); err != nil {
+		return nil, nil, unavailable("recorded runs", err)
+	}
+	rows, err := s.read.QueryContext(ctx, `SELECT x.native, x.occurrence, COALESCE(r.native, ''), x.start FROM request x
+		LEFT JOIN run r ON r.id = x.run WHERE x.conversation = ? AND `+owner, conversation, session, start)
+	if err != nil {
+		return nil, nil, unavailable("recorded requests", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f Fenced
+		if err := rows.Scan(&f.Native, &f.Occurrence, &f.Run, &f.Start); err != nil {
+			return nil, nil, unavailable("recorded requests", err)
+		}
+		requests = append(requests, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, unavailable("recorded requests", err)
+	}
+	return runs, requests, nil
+}
+
+// ownerOf is the session and start a run or request recorded now belongs
+// to: the one the update names (an empty session is the conversation's),
+// unless the conversation already holds the same run, or the same ask
+// (id and occurrence), of that session under a lower start. Then it is
+// that start's, read again by a later process: a replay keeps its
+// original owner, also when it arrives in the reading that merges its
+// conversation into the one that held it. table is run or request.
+func (tx *wtx) ownerOf(table, conversation, native, occurrence, session string, start int) (string, int, error) {
+	if session == "" {
+		if err := tx.row(`SELECT session FROM conversation WHERE id = ?`, conversation).Scan(&session); err != nil {
+			return "", 0, err
+		}
+	}
+	same := `x.conversation = ? AND x.native = ? AND x.start < ?
+		AND CASE WHEN x.session <> '' THEN x.session ELSE (SELECT c.session FROM conversation c WHERE c.id = x.conversation) END = ?`
+	args := []any{conversation, native, start, session}
+	if table == "request" {
+		if occurrence == "" {
+			return session, start, nil
+		}
+		same += ` AND x.occurrence = ?`
+		args = append(args, occurrence)
+	}
+	var earlier sql.NullInt64
+	if err := tx.row(`SELECT MIN(x.start) FROM `+table+` x WHERE `+same, args...).Scan(&earlier); err != nil {
+		return "", 0, err
+	}
+	if earlier.Valid {
+		start = int(earlier.Int64)
+	}
+	return session, start, nil
+}

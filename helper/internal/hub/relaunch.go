@@ -33,15 +33,14 @@ func (h *Hub) SessionRelaunch(ctx context.Context, raw json.RawMessage) (any, er
 			return nil, errRunning()
 		}
 	}
-	sess, err := h.svc.Relaunch(ctx, p.ID)
+	sess, err := h.svc.Relaunch(ctx, p.ID, h.relaunchMark(p.ID, false))
 	if errors.Is(err, session.ErrRunning) {
 		return nil, errRunning()
 	}
 	if err != nil {
 		return nil, err
 	}
-	h.markRelaunched(p.ID)
-	return h.PublishSession(sess), nil
+	return h.PublishCurrent(sess)
 }
 
 func errRunning() error {
@@ -83,15 +82,34 @@ const relaunchExitGrace = 2 * time.Second
 // session.relaunch needs no grace: it starts an agent already gone. The
 // caller runs undo when the restart did not happen.
 func (h *Hub) Relaunched(id string) (undo func()) {
-	h.mu.Lock()
-	st := h.stateLocked(id)
-	status, exit, restored := st.exitStatus, st.exit, st.exitRestored
-	h.mu.Unlock()
-	h.markRelaunched(id)
-	h.mu.Lock()
-	h.stateLocked(id).relaunchedAt = h.clock()
-	h.mu.Unlock()
-	return func() { h.relaunchFailed(id, status, exit, restored) }
+	return h.relaunchMark(id, true)()
+}
+
+// relaunchMark is the hub's session.Mark for a restart of id's agent: it
+// clears the exit and status and waits for the new run, and with grace
+// also drops the killed run's exit report; its undo puts them back.
+func (h *Hub) relaunchMark(id string, grace bool) session.Mark {
+	return func() func() {
+		h.mu.Lock()
+		st := h.stateLocked(id)
+		status, exit, restored := st.exitStatus, st.exit, st.exitRestored
+		h.mu.Unlock()
+		h.markRelaunched(id)
+		if grace {
+			h.mu.Lock()
+			h.stateLocked(id).relaunchedAt = h.clock()
+			h.mu.Unlock()
+		}
+		return func() { h.relaunchFailed(id, status, exit, restored) }
+	}
+}
+
+// RelaunchWith restarts start run of session id's agent with argv for a
+// harness adapter (session.Service.RelaunchWith). mark is the adapter's,
+// run before the launch is prepared; the hub's runs just before the
+// respawn: the old run's exit report must not mark the session ended.
+func (h *Hub) RelaunchWith(ctx context.Context, id string, run int, argv []string, mark session.Mark) error {
+	return h.svc.RelaunchWith(ctx, id, run, argv, mark, h.relaunchMark(id, true))
 }
 
 // relaunchFailed puts back what Relaunched cleared. Nothing was started,
@@ -113,6 +131,7 @@ func (h *Hub) relaunchFailed(id, status string, exit *wire.SessionExit, restored
 	}
 	h.exitMu.Unlock()
 	if back {
-		h.publishSession(id)
+		// Runs under the pane (session.Mark): published once it is let go.
+		go h.publishSession(id)
 	}
 }

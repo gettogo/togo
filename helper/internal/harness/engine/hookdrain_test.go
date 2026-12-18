@@ -39,7 +39,7 @@ func TestDrainedHooksAreStored(t *testing.T) {
 	if !source.Hooks.Drain(id, 5*time.Second) {
 		t.Fatal("the queued hooks were not read")
 	}
-	raw, err := os.ReadFile(hookStorePath(togoHome, id))
+	raw, err := os.ReadFile(hookStorePath(togoHome, id, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestDrainDuringHookStartup(t *testing.T) {
 		t.Fatal("reader did not finish the first burst")
 	}
 	e.Unload(id)
-	raw, err := os.ReadFile(hookStorePath(togoHome, id))
+	raw, err := os.ReadFile(hookStorePath(togoHome, id, 1))
 	if err != nil {
 		t.Fatal(err)
 	}

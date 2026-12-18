@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -22,18 +23,35 @@ var ErrRunning = errors.New("session: the agent is still running")
 // limit, is never killed, and is ErrRunning. The command is the session's
 // stored argv, or the registry command for sessions created before argv
 // was stored, and is validated again as session.create would before it
-// runs.
-func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
+// runs. The start found is the one respawned (hold.go): another start in
+// its place is ErrNotFound.
+func (s *Service) Relaunch(ctx context.Context, id string, mark Mark) (Session, error) {
 	if err := requireManaged(id); err != nil {
 		return Session{}, err
 	}
-	sess, err := s.find(ctx, id)
+	first, err := s.find(ctx, id)
 	if err != nil {
 		return Session{}, err
 	}
+	// Waited for without the pane, then looked at again under it.
 	if err := s.waitGone(ctx, id); err != nil {
 		return Session{}, err
 	}
+	ctx, release, err := s.holdPane(ctx, id)
+	if err != nil {
+		return Session{}, err
+	}
+	defer release()
+	sess, err := s.sameStart(ctx, id, first.Run)
+	if err != nil {
+		return Session{}, err
+	}
+	if gone, err := s.AgentGone(ctx, id); err != nil {
+		return Session{}, err
+	} else if !gone {
+		return Session{}, fmt.Errorf("%w: %s", ErrRunning, id)
+	}
+	s.atCheck("relaunch")
 	launch, err := s.relaunchCommand(ctx, sess)
 	if err != nil {
 		return Session{}, err
@@ -43,16 +61,8 @@ func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
 		return Session{}, err
 	}
 	launch = s.prepareRun(ctx, id, sess.Agent, dir, launch)
-	if err := s.setRunEnv(ctx, id, launch.Env); err != nil {
-		return Session{}, notFoundOr(err, id)
-	}
-	// The pane starts a fresh run: an exit it reported earlier is no
-	// longer its own.
-	if err := s.SaveExit(ctx, id, nil); err != nil {
+	if err := s.respawn(ctx, id, dir, launch, mark); err != nil {
 		return Session{}, err
-	}
-	if err := s.Tmux.RespawnPane(ctx, "="+id+":", dir, launchWrapper(s.shell(), s.TogoPath, launch)); err != nil {
-		return Session{}, notFoundOr(err, id)
 	}
 	sess, err = s.find(ctx, id)
 	if err == nil {
@@ -67,18 +77,29 @@ func (s *Service) Relaunch(ctx context.Context, id string) (Session, error) {
 // argv[0] must be the program the session runs, named by its base name or
 // by the stored path; the arguments are checked as session.create checks
 // them. The session's stored argv is kept, so a later Relaunch or restore
-// starts the agent as the user created it.
-func (s *Service) RelaunchWith(ctx context.Context, id string, argv []string) error {
+// starts the agent as the user created it. Only start run is restarted
+// (hold.go): another start in its place is ErrNotFound. Once the start
+// and the command were checked, prepare runs before the launch is
+// prepared (an adapter's argv, which its endpoint record reads) and mark
+// just before the respawn; when it fails, mark's undo runs, then
+// prepare's.
+func (s *Service) RelaunchWith(ctx context.Context, id string, run int, argv []string, prepare, mark Mark) error {
 	if err := requireManaged(id); err != nil {
 		return err
 	}
 	if len(argv) == 0 {
 		return &InvalidParamsError{Reason: wire.ReasonArgs, Msg: "the command is empty"}
 	}
-	sess, err := s.find(ctx, id)
+	ctx, release, err := s.holdPane(ctx, id)
 	if err != nil {
 		return err
 	}
+	defer release()
+	sess, err := s.sameStart(ctx, id, run)
+	if err != nil {
+		return err
+	}
+	s.atCheck("relaunchWith")
 	stored := sess.Command
 	if stored == nil {
 		if a, ok := agents.Lookup(sess.Agent); ok && a.Command != "" {
@@ -88,8 +109,7 @@ func (s *Service) RelaunchWith(ctx context.Context, id string, argv []string) er
 	if len(stored) == 0 || filepath.Base(argv[0]) != filepath.Base(stored[0]) || (filepath.IsAbs(argv[0]) && argv[0] != stored[0]) {
 		return &InvalidParamsError{Reason: wire.ReasonProgram, Msg: "only the session's own program can be restarted"}
 	}
-	run := append([]string{stored[0]}, argv[1:]...)
-	launch, err := s.relaunchCommand(ctx, Session{Agent: sess.Agent, Command: run})
+	launch, err := s.relaunchCommand(ctx, Session{Agent: sess.Agent, Command: append([]string{stored[0]}, argv[1:]...)})
 	if err != nil {
 		return err
 	}
@@ -97,7 +117,25 @@ func (s *Service) RelaunchWith(ctx context.Context, id string, argv []string) er
 	if err != nil {
 		return err
 	}
+	undoPrepare := marked(prepare)
 	launch = s.prepareRun(ctx, id, sess.Agent, dir, launch)
+	err = s.respawn(ctx, id, dir, launch, mark)
+	if err != nil {
+		undoPrepare()
+	}
+	return err
+}
+
+// respawn starts launch in session id's pane in place of what runs there.
+// The caller holds the pane and checked the start. mark runs just before,
+// and its undo when the respawn failed, before the pane is let go.
+func (s *Service) respawn(ctx context.Context, id, dir string, launch Launch, mark Mark) (err error) {
+	undo := marked(mark)
+	defer func() {
+		if err != nil {
+			undo()
+		}
+	}()
 	if err := s.setRunEnv(ctx, id, launch.Env); err != nil {
 		return notFoundOr(err, id)
 	}

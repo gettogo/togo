@@ -38,8 +38,8 @@ type harness struct {
 	gone     int
 	events   []wire.NotifyEvent
 	removed  []string
-	// sessionsGone lists SessionGone calls.
-	sessionsGone []string
+	// removedRuns are the starts the removals named.
+	removedRuns []int
 }
 
 func newHarness(t *testing.T) *harness {
@@ -69,6 +69,7 @@ func newHarness(t *testing.T) *harness {
 		h.captures++
 		return h.screen, h.capErr
 	}
+	w.useStarts(nil)
 	h.w = w
 	return h
 }
@@ -91,12 +92,6 @@ func (h *harness) PromptGone(context.Context, string) {
 	h.gone++
 }
 
-func (h *harness) SessionGone(_ context.Context, id string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.sessionsGone = append(h.sessionsGone, id)
-}
-
 func (h *harness) Publish(kind string, id *string, payload any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -104,7 +99,10 @@ func (h *harness) Publish(kind string, id *string, payload any) {
 	case wire.EventNotify:
 		h.events = append(h.events, payload.(wire.NotifyEvent))
 	case wire.EventSessionRemoved:
+		run := payload.(wire.SessionRemovedEvent).Run
 		h.removed = append(h.removed, *id)
+		h.removedRuns = append(h.removedRuns, run)
+		h.w.starts.Paid(*id, run) // sent, as the hub records it
 	}
 }
 
@@ -250,17 +248,6 @@ func TestReconcileAttachesNewAndRemovesGone(t *testing.T) {
 	h.w.Reconcile(ctx)
 	if len(h.removed) != 1 {
 		t.Fatalf("removal repeated: %v", h.removed)
-	}
-}
-
-func TestVanishedSessionWithoutPromptReportedGone(t *testing.T) {
-	h := newHarness(t)
-	ctx := context.Background()
-	h.w.Reconcile(ctx)
-	h.sessions = nil
-	h.w.Reconcile(ctx)
-	if len(h.sessionsGone) != 1 || h.sessionsGone[0] != sid {
-		t.Fatalf("SessionGone calls %v, want [%s]", h.sessionsGone, sid)
 	}
 }
 

@@ -41,6 +41,11 @@ type Reading struct {
 type RunUpdate struct {
 	Native, Phase, Reason string
 	StartedAt, EndedAt    time.Time
+	// Session and Start name the session and the start of it
+	// (session.Session.Run) the run belongs to, kept as first recorded;
+	// an empty Session is the conversation's.
+	Session string
+	Start   int
 }
 
 // Evidence says the agent took input in: at Position in this reading's

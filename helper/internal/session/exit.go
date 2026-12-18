@@ -21,6 +21,9 @@ const optionExit = "@togo_exit"
 type SavedExit struct {
 	Status string           `json:"status"`
 	Exit   wire.SessionExit `json:"exit"`
+	// Run is the start of the session (Session.Run) the exit is of; 0 when
+	// it was saved without one. An exit of another start is ignored.
+	Run int `json:"run,omitempty"`
 }
 
 // SaveExit stores e in the session's @togo_exit option; nil removes it.
@@ -50,6 +53,9 @@ func (s *Service) withExit(sess Session, raw string) Session {
 	e, err := decodeExit(raw)
 	if err != nil && s.Logf != nil {
 		s.Logf("session %s: ignoring %s: %v", sess.ID, optionExit, err)
+	}
+	if e != nil && e.Run != 0 && e.Run != sess.Run {
+		e = nil // saved late for a start that ended: not this one's
 	}
 	sess.SavedExit = e
 	return sess

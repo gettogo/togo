@@ -14,6 +14,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/redact"
 	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -46,6 +47,7 @@ type Engine struct {
 	eps         endpoints
 	srv         servers
 	endpointOps endpointOperations
+	starts      *starts.Registry
 
 	mu       sync.Mutex
 	sessions map[string]*sess
@@ -122,6 +124,11 @@ func New(cfg Config) *Engine {
 	if e.red == nil {
 		e.red = redact.Redactor{}
 	}
+	e.starts = cfg.Starts
+	if e.starts == nil {
+		e.starts = starts.New()
+	}
+	e.starts.Own(e.ended)
 	e.adapters = loadAdapters(cfg.AdapterDir, cfg.Logf)
 	sweepHookStores(cfg.TogoHome, cfg.Now())
 	go sweepFollows(context.Background(), cfg.Sessions, cfg.TogoHome, cfg.Now)
@@ -158,40 +165,12 @@ func (e *Engine) session(ctx context.Context, id string) (*sess, error) {
 		if err != nil {
 			return nil, err
 		}
-		s = e.track(info)
+		if s = e.track(info); s == nil {
+			return nil, session.ErrNotFound
+		}
 	}
 	s.begin()
 	return s, nil
-}
-
-// track records a session seen in a listing or event. Its adapter starts
-// (version check, feeds) on first use or on its agent's first hook.
-func (e *Engine) track(info session.Session) *sess {
-	e.mu.Lock()
-	s, ok := e.sessions[info.ID]
-	e.mu.Unlock()
-	if ok {
-		return s
-	}
-	// Built outside the lock: the login PATH lookup can take a while.
-	fresh := newSess(e, info)
-	e.mu.Lock()
-	if s, ok := e.sessions[info.ID]; ok {
-		e.mu.Unlock()
-		fresh.cancel()
-		return s
-	}
-	s = fresh
-	e.sessions[info.ID] = s
-	chat := e.carried[info.ID]
-	s.queue, s.queueConv = chat.queue, chat.conv
-	delete(e.carried, info.ID)
-	e.mu.Unlock()
-	s.carry(chat.subs)
-	if len(chat.queue) > 0 {
-		time.AfterFunc(drainWait, s.checkCarriedQueue)
-	}
-	return s
 }
 
 // Observe takes hub events: sessions start and stop being served, and
@@ -208,11 +187,13 @@ func (e *Engine) Observe(ev wire.Event) {
 	case wire.EventSession:
 		if p, ok := ev.Payload.(wire.SessionEvent); ok {
 			if info, ok := p.Session.(session.Session); ok && info.Managed {
-				go e.track(info).statusChanged()
+				// The hub holds the id while it delivers the current
+				// start's event: installed now, in the order of events.
+				if s := e.installed(info, starts.Current); s != nil {
+					go s.statusChanged()
+				}
 			}
 		}
-	case wire.EventSessionRemoved:
-		go e.Forget(id)
 	case wire.EventApprovalOpen:
 		go e.approvalOpened(id, ev)
 	case wire.EventApprovalClosed:

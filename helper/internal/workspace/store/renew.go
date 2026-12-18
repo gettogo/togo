@@ -51,9 +51,11 @@ func (tx *wtx) newOccurrence(id, prior string, u RequestUpdate, action, choices,
 	if _, err := tx.exec(`UPDATE effect SET stale=1 WHERE kind='answer' AND request=? AND state='settled'`, id); err != nil {
 		return err
 	}
-	if _, err := tx.exec(`UPDATE request SET occurrence=?,decision='',choice='',
+	// A new occurrence is a new ask: it belongs to the start that asks it.
+	if _, err := tx.exec(`UPDATE request SET occurrence=?,decision='',choice='',start=?,
+		session=COALESCE(NULLIF(?, ''), (SELECT c.session FROM conversation c WHERE c.id = request.conversation), ''),
 		state=CASE WHEN state IN `+pendingRequest+` THEN state ELSE 'open' END,
-		command=CASE WHEN state IN `+pendingRequest+` THEN command ELSE '' END WHERE id=?`, u.Occurrence, id); err != nil {
+		command=CASE WHEN state IN `+pendingRequest+` THEN command ELSE '' END WHERE id=?`, u.Occurrence, u.Start, u.Session, id); err != nil {
 		return err
 	}
 	return tx.changeRequest(id, u, action, choices, form)

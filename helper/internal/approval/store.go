@@ -245,21 +245,10 @@ func (s *Store) PromptGone(ctx context.Context, sessionID string) {
 // SessionGone closes the pending approvals of a session that no longer
 // exists, including a hook approval whose prompt was never drawn, which
 // PromptGone does not reach. Asks stay open: their caller is not the pane
-// and still waits for an answer or its own timeout.
+// and still waits for an answer or its own timeout. It is EndStart with
+// the closes announced at once.
 func (s *Store) SessionGone(_ context.Context, sessionID string) {
-	mu := s.lockFor(sessionID)
-	// Dropped once given back: the session is gone for good, and its pane
-	// lock would otherwise stay for the life of the daemon.
-	defer panelock.Forget(sessionID)
-	mu.Lock()
-	defer mu.Unlock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for cur := s.pendingForSession(sessionID); cur != nil; cur = s.pendingForSession(sessionID) {
-		s.closeLocked(cur, wire.ResolutionGone)
-	}
-	s.removeMarksLocked(sessionID, "", time.Time{})
-	delete(s.commands, sessionID)
+	s.EndStart(sessionID)()
 }
 
 // AgentExited clears the dead agent's requests and uncertain keys.
@@ -468,12 +457,7 @@ func (s *Store) pendingForSession(sessionID string) *entry {
 // approval.closed after the approval.open it ends; the publisher must not
 // call back into the store. Callers hold s.mu.
 func (s *Store) closeLocked(e *entry, resolution string) {
-	e.state = stateClosed
-	e.resolution = resolution
-	if e.ask != nil {
-		close(e.ask)
-		e.ask = nil
-	}
+	setClosedLocked(e, resolution)
 	s.cfg.Pub.Publish(wire.EventApprovalClosed, e.a.SessionID, wire.ApprovalClosedEvent{
 		RequestID: e.a.RequestID, Resolution: resolution, Replaced: e.replaced, Retired: e.retired,
 	})

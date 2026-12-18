@@ -1,6 +1,46 @@
 package engine
 
-import "testing"
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/gettogo/togo/helper/internal/session"
+)
+
+type batches []Published
+
+func (b *batches) Published(p Published) { *b = append(*b, p) }
+
+// Every batch names the start it was read under, a title's too: without it
+// the worker would take a late one for the start that runs now.
+func TestEveryBatchNamesItsStart(t *testing.T) {
+	var got batches
+	s := &sess{id: "s1", info: session.Session{Run: 3}, version: "1.2", convGen: 4, restoring: true}
+	s.tellLocked(&got, Published{Conversation: "c1", Title: "Fix the parser"})
+	if len(got) != 1 || got[0].Session != "s1" || got[0].Run != 3 || got[0].Version != "1.2" ||
+		got[0].Generation != 4 || !got[0].Restoring || got[0].Title != "Fix the parser" {
+		t.Fatalf("told %+v", got)
+	}
+	files, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tell := regexp.MustCompile(`\.Published\(`)
+	for _, f := range files {
+		if !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(tell.FindAll(src, -1)); n > 0 && (f.Name() != "observe.go" || n != 1) {
+			t.Errorf("%s hands over a batch outside tellLocked", f.Name())
+		}
+	}
+}
 
 func TestConversationTitle(t *testing.T) {
 	for _, c := range []struct {

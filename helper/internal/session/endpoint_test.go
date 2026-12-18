@@ -31,7 +31,7 @@ func TestEndpointArgsOnCreateRelaunchRestore(t *testing.T) {
 	if !slices.Equal(created.Command[1:], []string{"--model", "opus"}) {
 		t.Fatalf("stored argv %q", created.Command)
 	}
-	if err := s.RelaunchWith(context.Background(), created.ID, []string{"claude", "--model", "sonnet"}); err != nil {
+	if err := s.RelaunchWith(context.Background(), created.ID, created.Run, []string{"claude", "--model", "sonnet"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if runs := waitRuns(t, dir, 2); runs[1] != "--model sonnet --port 4242" {
@@ -58,7 +58,7 @@ func TestRelaunchWithRefusesOtherPrograms(t *testing.T) {
 	waitRuns(t, dir, 1)
 	for _, argv := range [][]string{nil, {"sh", "-c", "true"}, {"/tmp/claude"}, {"claude", "bad\x00arg"}} {
 		var ip *session.InvalidParamsError
-		if err := s.RelaunchWith(context.Background(), created.ID, argv); !errors.As(err, &ip) {
+		if err := s.RelaunchWith(context.Background(), created.ID, created.Run, argv, nil, nil); !errors.As(err, &ip) {
 			t.Errorf("RelaunchWith(%q) = %v, want invalid params", argv, err)
 		}
 	}
@@ -96,7 +96,7 @@ func TestEndpointEnvOnCreateAndRelaunch(t *testing.T) {
 		t.Fatalf("create env %q", env)
 	}
 	pw = "second"
-	if err := s.RelaunchWith(context.Background(), created.ID, []string{"claude"}); err != nil {
+	if err := s.RelaunchWith(context.Background(), created.ID, created.Run, []string{"claude"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if env := tmuxOut(t, s.Tmux, "show-environment", "-t", "="+created.ID, "FAKE_SERVER_PASSWORD"); env != "FAKE_SERVER_PASSWORD=second" {

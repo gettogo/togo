@@ -35,6 +35,34 @@ func (s *Service) CanRestore(ctx context.Context, id string) (bool, error) {
 	return err == nil, err
 }
 
+// WhileEnded runs fn under the service lock, which a restore holds from
+// raising the count of starts until tmux made the new one, unless the
+// record counts a start of id after upTo: then what is named by the id
+// belongs to that one and fn does not run. restorable is CanRestore's
+// answer, true when it cannot tell. Without a lock file fn runs as it is.
+func (s *Service) WhileEnded(ctx context.Context, id string, upTo int, fn func(restorable bool)) error {
+	run := func() error {
+		if s.Manifest != nil {
+			entries, err := s.Manifest.All()
+			if err != nil {
+				return err
+			}
+			for _, e := range entries {
+				if e.ID == id && e.Run > upTo {
+					return nil
+				}
+			}
+		}
+		can, err := s.CanRestore(ctx, id)
+		fn(can || err != nil)
+		return nil
+	}
+	if s.LockFile == "" {
+		return run()
+	}
+	return withLock(ctx, s.LockFile, run)
+}
+
 // followRecords lists session id's records, or its aside ones; nil when
 // the id is not a plain name.
 func (s *Service) followRecords(id string, aside bool) []string {

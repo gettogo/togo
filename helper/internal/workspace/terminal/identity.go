@@ -64,9 +64,10 @@ func (t *Terminal) settle(s *sessionState) {
 			c.pidMoved = true
 		}
 	}
-	if !s.inc.Known() {
+	if !s.inc.Known() || c.revived && !c.fenceRead {
 		return
 	}
+	c.revived = false
 	g := generation(s.id, s.inc)
 	if c.inc.Known() && c.inc.Same(s.inc) {
 		// The start the conversation was named with stays.
@@ -102,7 +103,7 @@ func (t *Terminal) settle(s *sessionState) {
 	// Another birth is another process, whatever its start reads. What was
 	// held, begun since the old one was last known, is the new one's.
 	c.gen, c.inc, c.unidentified, c.dirty = g, s.inc, false, true
-	c.newGeneration(time.Now(), func(native string) bool { return held && !all && !before[native] })
+	c.newGeneration(time.Now(), func(native string) bool { return held && !all && !before[native] && !c.fencedNative(native) })
 	s.dirty = true
 }
 

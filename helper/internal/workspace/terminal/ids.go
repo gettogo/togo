@@ -166,7 +166,7 @@ func (t *Terminal) agentOf(s *sessionState) string {
 // it was merged into, or one split off for a process that had ended.
 // What this process knows of it, its binding and its later writes go
 // there.
-func (t *Terminal) followMerge(c *conv, id string) {
+func (t *Terminal) followMerge(ctx context.Context, c *conv, id string) {
 	if id == "" || id == c.id {
 		return
 	}
@@ -195,6 +195,7 @@ func (t *Terminal) followMerge(c *conv, id string) {
 		}
 		c.dirty = true
 	}
+	t.fenceMerged(ctx, c, id)
 	c.id = id
 	t.convs[id] = c
 	delete(t.convs, old)
@@ -445,13 +446,17 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		}
 		c.session = s.id
 	}
+	t.takeUp(ctx, s, c)
 	c.named, c.dirty, c.readBack, c.historyOnly = named, true, false, false
 	if native != "" {
 		c.native = native
 	}
 	c.agent = t.agentOf(s)
 	c.cwd, c.title, c.given, c.inc = s.info.Cwd, s.info.Name, s.info.Named, s.inc
-	c.gen = generation(s.id, s.inc)
+	if c.revived { // its process went with the removed session (settleRevived)
+		c.inc = Incarnation{}
+	}
+	c.gen = generation(s.id, c.inc)
 	if !c.inc.Known() && c.shownAt.IsZero() {
 		c.shownAt = time.Now() // the process it is shown with may be found later (settle)
 	}

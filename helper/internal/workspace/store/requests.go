@@ -73,9 +73,14 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 			state = "cancelled"
 		}
 		id = tx.s.opts.NewID()
+		session, start, err := tx.ownerOf("request", r.ConversationID, u.Native, u.Occurrence, u.Session, u.Start)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.exec(`INSERT INTO request(id, conversation, generation, run, native, question, action, choices,
-			form, state, mode, expires, occurrence, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID, generation, run,
-			u.Native, u.Question, action, choices, form, state, u.ResponseMode, u.ExpiresAt, u.Occurrence); err != nil {
+			form, state, mode, expires, occurrence, session, start, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID,
+			generation, run, u.Native, u.Question, action, choices, form, state, u.ResponseMode, u.ExpiresAt, u.Occurrence,
+			session, start); err != nil {
 			return err
 		}
 		tx.touch(kindRequest, id)

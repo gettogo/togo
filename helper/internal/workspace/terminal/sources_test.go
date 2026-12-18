@@ -85,7 +85,7 @@ func TestTheStoreOffersWhatTheAdapterCanDo(t *testing.T) {
 	if !slices.Equal(got, []string{"queue", "send"}) {
 		t.Fatalf("pi conversation offers %v, want queue and send", got)
 	}
-	r.term.SessionRemoved("s1")
+	r.term.SessionRemoved("s1", 0)
 	r.flush()
 	if got := read(t, r.st).convs[id].Actions; len(got) != 0 {
 		t.Fatalf("an ended conversation offers %v", got)
