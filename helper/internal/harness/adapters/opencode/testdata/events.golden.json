@@ -1197,7 +1197,8 @@
        },
        {
         "id": "always",
-        "label": "Always allow"
+        "label": "Always allow",
+        "detail": "Allows future requests too. The saved rule may cover more than this request."
        },
        {
         "id": "reject",
@@ -1249,7 +1250,8 @@
        },
        {
         "id": "always",
-        "label": "Always allow"
+        "label": "Always allow",
+        "detail": "Allows future requests too. The saved rule may cover more than this request."
        },
        {
         "id": "reject",

@@ -42,7 +42,12 @@ export type HarnessQuestion = {
   multi: boolean, allowText: boolean, required?: boolean, default?: string[],
   when?: { question: string, equals: string[] },
 }
+export type Inspection = {
+  kind: "command" | "file" | "url" | "text", text: string,
+  source: "hook" | "dialog" | "screen" | "missing", omittedBytes?: number, redacted?: boolean,
+}
 export type HarnessItemQuestion = {
+  inspection?: Inspection,
   questions: HarnessQuestion[], answered?: Record<string, string[]>,
   answerable?: boolean, requestId?: string,
 }

@@ -8,6 +8,8 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	x "github.com/gettogo/togo/helper/internal/harness/adapters/internal/itemtext"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Kimi Code (2.5) logs every prompt it raises as interaction.request {id,
@@ -35,6 +37,7 @@ type interaction struct {
 	Action   string `json:"action"`
 	Display  struct {
 		Kind    string `json:"kind"`
+		Command string `json:"command"`
 		Plan    string `json:"plan"`
 		Options []struct {
 			Label       string `json:"label"`
@@ -140,6 +143,11 @@ func (w *Wire) approval(r record, req interaction, at time.Time) []harness.Item 
 		q.Options = []harness.Choice{{ID: approveOnce, Label: approveOnce}, {ID: approveSession, Label: approveSession},
 			{ID: reject, Label: reject}, {ID: rejectFeedback, Label: rejectFeedback, Detail: "Type why"}}
 		body.Approve, body.Deny = approveOnce, reject
+		// action is a human-readable description. The command lives in
+		// the structured approval request, independent of its title.
+		if req.ToolName == "Bash" && req.Display.Kind == "command" {
+			body.Inspection = inspection.New(wire.SubjectCommand, req.Display.Command, wire.SourceHook)
+		}
 	}
 	body.Questions = []harness.Question{q}
 	it := harness.Item{ID: r.ID, TurnID: w.turnID(), Kind: harness.KindQuestion, At: at, Question: body}

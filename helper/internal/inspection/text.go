@@ -4,6 +4,7 @@ package inspection
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -60,6 +61,21 @@ func operators(text string) string {
 		}
 		return r
 	}, text)
+}
+
+// OnlyFields reports whether raw is a JSON object with no field outside
+// known. A field the shown text leaves out can change what is approved.
+func OnlyFields(raw json.RawMessage, known ...string) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return false
+	}
+	for k := range fields {
+		if !slices.Contains(known, k) {
+			return false
+		}
+	}
+	return true
 }
 
 func TerminalOnly(i *wire.Inspection) bool {

@@ -41,6 +41,11 @@ func inspect(a *wire.Approval) {
 	case a.Inspection == nil && a.Subject != nil && a.Subject.Kind != wire.SubjectText:
 		a.Inspection = inspection.New(a.Subject.Kind, a.Subject.Text, wire.SourceScreen)
 	}
+	if a.Inspection == nil || a.Inspection.Source == wire.SourceScreen {
+		if command := detect.VerifiedDialogCommand(a.Agent, a.Snippet); command != "" {
+			a.Inspection = inspection.New(wire.SubjectCommand, command, wire.SourceDialog)
+		}
+	}
 	if i := a.Inspection; i != nil {
 		// The pane and earlier summaries may repeat a hidden value.
 		// Do not let an older client prefer them to the marked preview.

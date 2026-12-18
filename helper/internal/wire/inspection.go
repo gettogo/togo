@@ -30,6 +30,11 @@ func (i Inspection) CompleteSource() bool {
 	return i.Source == SourceHook || i.Source == SourceDialog
 }
 
+// SubjectKind reports whether kind is one this version knows how to show.
+func SubjectKind(kind string) bool {
+	return kind == SubjectCommand || kind == SubjectFile || kind == SubjectURL || kind == SubjectText
+}
+
 func InspectionSource(source string) bool {
 	return source == SourceHook || source == SourceDialog || source == SourceScreen || source == SourceMissing
 }

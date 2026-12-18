@@ -440,9 +440,9 @@ type HookData struct {
 	Edit *FileEdit `json:"edit,omitempty"`
 }
 
-// AskParams is the local.ask params. The call blocks until an answer or the
-// timeout.
+// AskParams is the local.ask params. The call blocks until answered or timed out.
 type AskParams struct {
+	OfferID string `json:"-"` // links a question to its own in-process ask, even while opening
 	// Inspection is present for a blocking permission hook.
 	Inspection *Inspection `json:"inspection,omitempty"`
 	SessionID  *string     `json:"sessionId"`

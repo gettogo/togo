@@ -10,6 +10,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // wire-prompts.jsonl is a real Kimi Code 2.5.3 wire log (Qwen3.8 27B via a
@@ -65,6 +66,19 @@ func TestRecordedPrompts(t *testing.T) {
 
 	// Approvals: Kimi's own wording and options, Approve and Deny set.
 	a := out.items["approval_283e3abf-762f-4224-b348-52c9a1fb2cc8"].Question
+	for id, cmd := range map[string]string{
+		"approval_283e3abf-762f-4224-b348-52c9a1fb2cc8": "make",
+		"approval_fa26bdcd-2c0e-4041-a1a3-3fdf57bfe72d": "make clean",
+	} {
+		for _, it := range []harness.Item{first[id], out.items[id]} {
+			if it.Question == nil {
+				t.Fatal("missing approval")
+			}
+			if i := it.Question.Inspection; i == nil || i.Text != cmd || i.Kind != wire.SubjectCommand || i.Source != wire.SourceHook {
+				t.Fatal("missing the original Bash command")
+			}
+		}
+	}
 	aq := a.Questions[0]
 	var labels []string
 	for _, o := range aq.Options {
@@ -100,7 +114,7 @@ func TestRecordedPrompts(t *testing.T) {
 	for _, o := range p.Questions[0].Options {
 		labels = append(labels, o.Label)
 	}
-	if p.Questions[0].Prompt != "Ready to build with this plan?" || p.Approve != "Approve" || p.Deny != "Reject" || !reflect.DeepEqual(labels, []string{"Approve", "Reject", "Revise"}) {
+	if p.Inspection != nil || p.Questions[0].Prompt != "Ready to build with this plan?" || p.Approve != "Approve" || p.Deny != "Reject" || !reflect.DeepEqual(labels, []string{"Approve", "Reject", "Revise"}) {
 		t.Fatalf("plan question %+v", p)
 	}
 	if got := answered("approval_01195676-50f4-4519-9d9c-b32b26e2f1a7"); !reflect.DeepEqual(got, map[string][]string{"0": {"Also add Buy bread"}}) {
@@ -230,5 +244,25 @@ func TestSkillActivationDrawsItsPrompt(t *testing.T) {
 		if it.Kind == harness.KindUser && (it.User.Text == "" || it.TurnID == "") {
 			t.Fatalf("user item %+v", it)
 		}
+	}
+}
+
+func TestApprovalInspectsBashDisplayOnly(t *testing.T) {
+	ask := func(tool, display string) *harness.QuestionBody {
+		m := NewWire(harness.Env{})
+		r := record{ID: "a", Kind: "approval", Request: json.RawMessage(`{"toolName":"` + tool + `","action":"Running: summary","display":` + display + `}`)}
+		return m.interaction(r, t0)[0].Question
+	}
+	const command = `{"kind":"command","command":"  echo a\n\techo b  "}`
+	q := ask("Bash", command)
+	if q.Inspection == nil || q.Inspection.Text != "  echo a\n\techo b  " || q.Questions[0].Header != "Running: summary" {
+		t.Fatal("inspection and summary were mixed")
+	}
+	if i := ask("Bash", `{"kind":"command","command":"echo [redacted]"}`).Inspection; i == nil || !i.Redacted {
+		t.Fatal("a hidden command looked complete")
+	}
+	if ask("Bash", `{"kind":"command"}`).Inspection != nil || ask("Edit", command).Inspection != nil ||
+		ask("Bash", `{"kind":"diff","command":"summary"}`).Inspection != nil {
+		t.Fatal("an unsupported approval became a command")
 	}
 }

@@ -45,7 +45,7 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 		}
 		var items []harness.Item
 		x, ok := a.tools[p.ItemID]
-		if ok {
+		if ok && x.Tool != nil && x.TurnID == p.TurnID {
 			body := *x.Tool
 			body.State = harness.StateWaiting
 			x.Tool = &body
@@ -54,11 +54,14 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 		}
 		if m.Method == "item/permissions/requestApproval" {
 			if q, ok := a.permissions(key, m.Params, at, occurrence); ok {
+				q.Question.Inspection = profileInspection(m.Params)
 				items = append(items, q)
 			}
 			return items, nil
 		}
-		if q, ok := a.approval(key, m.Method, x, ok, p.ThreadID, p.TurnID, p.Reason, decisions, at, occurrence); ok {
+		target := a.targetFor(p.ThreadID, p.TurnID, p.ItemID, m.Method, m.Params)
+		if q, ok := a.approval(key, m.Method, x, ok && x.Tool != nil && x.TurnID == p.TurnID && target != nil, p.ThreadID, p.TurnID, p.Reason, decisions, at, occurrence); ok {
+			q.Question.Inspection = target
 			items = append(items, q)
 		}
 		return items, nil

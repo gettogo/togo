@@ -246,11 +246,16 @@
    "kind": "question",
    "at": "2026-11-06T12:00:01.7Z",
    "question": {
+    "inspection": {
+     "kind": "text",
+     "text": "[{\"diff\":\"hi\\n\",\"kind\":{\"type\":\"add\"},\"path\":\"/Users/me/proj/notes.txt\"}]",
+     "source": "hook"
+    },
     "questions": [
      {
       "id": "decision",
       "header": "Edits",
-      "prompt": "Would you like to make the following edits?",
+      "prompt": "Check the full request in the terminal\nWould you like to make the following edits?",
       "options": [
        {
         "id": "accept",
@@ -279,11 +284,16 @@
    "kind": "question",
    "at": "2026-11-06T12:00:01.7Z",
    "question": {
+    "inspection": {
+     "kind": "text",
+     "text": "[{\"diff\":\"hi\\n\",\"kind\":{\"type\":\"add\"},\"path\":\"/Users/me/proj/notes.txt\"}]",
+     "source": "hook"
+    },
     "questions": [
      {
       "id": "decision",
       "header": "Edits",
-      "prompt": "Would you like to make the following edits?",
+      "prompt": "Check the full request in the terminal\nWould you like to make the following edits?",
       "options": [
        {
         "id": "accept",

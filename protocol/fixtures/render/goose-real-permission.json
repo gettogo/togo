@@ -6,18 +6,43 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "goose",
-    "title": "Check the full request in the terminal",
-    "body": "Screen preview · Goose would like to call the above tool, do you allow?",
+    "title": "Goose would like to call the above tool, do you allow?",
+    "body": "make",
     "requestId": "r_render0001",
     "ts": 1793871000000,
+    "subject": {
+      "kind": "command",
+      "text": "make"
+    },
     "host": "studio",
     "expires": 1793874600,
-    "options": []
+    "options": [
+      {
+        "n": 1,
+        "label": "Allow",
+        "role": "approve"
+      },
+      {
+        "n": 2,
+        "label": "Always Allow",
+        "role": "approve_always"
+      },
+      {
+        "n": 3,
+        "label": "Deny",
+        "role": "deny"
+      },
+      {
+        "n": 4,
+        "label": "Cancel",
+        "role": "deny"
+      }
+    ]
   },
   "expect": {
     "title": "03 Goose",
-    "subtitle": "Check the full request in the terminal",
-    "body": "Screen preview · Goose would like to call the above tool, do you allow?",
-    "category": "togo.info"
+    "subtitle": "Goose would like to call the above tool, do you allow?",
+    "body": "make",
+    "category": "togo.request"
   }
 }

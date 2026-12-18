@@ -19,6 +19,15 @@ import (
 // shownQuestion reports whether question item q asks what request asked
 // showed the person: its prompt, and its choices with their labels.
 func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
+	if q.Inspection != nil || asked.Action.SubjectKind != "" {
+		action := terminal.QuestionAction(q.Inspection, "")
+		if action.SubjectKind == wire.SubjectCommand {
+			action.Target = asked.Action.Target
+		}
+		if action != asked.Action {
+			return false
+		}
+	}
 	if asked.Form != nil {
 		return q.Answerable && reflect.DeepEqual(terminal.QuestionForm(q.Fields), asked.Form)
 	}

@@ -9,6 +9,8 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	x "github.com/gettogo/togo/helper/internal/harness/adapters/internal/itemtext"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Goose stores what it asks the user as actionRequired parts (1.57, read
@@ -101,7 +103,8 @@ func (m *db) confirmation(d actionData, at time.Time) harness.Item {
 	}
 	// The prompt names the call ("Allow shell: make?"), so a notification
 	// says what it allows; the dialog on screen is linked by its options.
-	q := harness.Question{ID: "0", Prompt: "Allow " + toolSummary(d.ToolName, d.Arguments) + "?"}
+	summary, target := toolSummary(d.ToolName, d.Arguments)
+	q := harness.Question{ID: "0", Prompt: "Allow " + summary + "?"}
 	if d.Prompt != nil && *d.Prompt != "" {
 		q.Header = x.Title(*d.Prompt) // the security finding behind the ask
 		q.Options = []harness.Choice{{ID: "Allow", Label: "Allow", Detail: "Allow the tool call once"},
@@ -109,24 +112,30 @@ func (m *db) confirmation(d actionData, at time.Time) harness.Item {
 			{ID: "Cancel", Label: "Cancel", Detail: "Cancel the AI response and tool call"}}
 	} else {
 		q.Options = []harness.Choice{{ID: "Allow", Label: "Allow", Detail: "Allow the tool call once"},
-			{ID: "Always Allow", Label: "Always Allow", Detail: "Always allow the tool call"},
+			{ID: "Always Allow", Label: "Always Allow", Detail: "Allows future calls to this tool too"},
 			{ID: "Deny", Label: "Deny", Detail: "Deny the tool call"},
 			{ID: "Cancel", Label: "Cancel", Detail: "Cancel the AI response and tool call"}}
 	}
 	it := harness.Item{ID: id, TurnID: m.b.TurnID(), Kind: harness.KindQuestion, At: at,
-		Question: &harness.QuestionBody{Questions: []harness.Question{q}, Approve: "Allow", Deny: "Deny"}}
+		Question: &harness.QuestionBody{Questions: []harness.Question{q}, Approve: "Allow", Deny: "Deny", Inspection: target}}
 	m.asks[id] = it
 	return it
 }
 
 // toolSummary names the tool and, for a command, the command: "shell: make".
-func toolSummary(name string, args json.RawMessage) string {
+// Only Goose's shell tool is known to execute the command argument.
+// Other tools (including MCP servers) may use the same key differently.
+func toolSummary(name string, args json.RawMessage) (string, *wire.Inspection) {
 	var a map[string]any
 	json.Unmarshal(args, &a)
 	if c, ok := a["command"].(string); ok && c != "" {
-		return x.Title(name + ": " + c)
+		var target *wire.Inspection
+		if name == "shell" && inspection.OnlyFields(args, "command") {
+			target = inspection.New(wire.SubjectCommand, c, wire.SourceHook)
+		}
+		return x.Title(name + ": " + c), target
 	}
-	return x.Title(name)
+	return x.Title(name), nil
 }
 
 // elicitation is an MCP server's form: one question per field, in the

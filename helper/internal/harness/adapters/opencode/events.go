@@ -17,6 +17,7 @@ import (
 // go into the subagent's own conversation.
 type Events struct {
 	progress harness.SourceProgress
+	commands shellCalls
 	env      harness.Env
 
 	mu        sync.Mutex
@@ -141,6 +142,7 @@ func (e *Events) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 	case "permission.asked":
 		return e.permission(p, at)
 	case httpsrc.Reconnected:
+		clear(e.commands)
 		e.lostTrack()
 		return e.dropOpen()
 	case "session.compacted":
@@ -166,6 +168,7 @@ func (e *Events) setMain(id string) {
 		e.tools, e.waits, e.lost = map[string]harness.Item{}, map[string]string{}, false
 		e.resetContext()
 		e.past, e.pastOpen = map[string]*pastTurn{}, ""
+		clear(e.commands)
 		delete(e.state, "title")
 	}
 	e.main = id

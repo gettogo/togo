@@ -8,6 +8,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 	"github.com/gettogo/togo/helper/internal/panelock"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // How an adapter's answer action reaches the agent.
@@ -77,6 +78,7 @@ func (e *Engine) AnswerRoute(ctx context.Context, session string) (way string, a
 
 // Question is an open question item as an answer sees it.
 type Question struct {
+	Inspection *wire.Inspection
 	Occurrence string
 	// Fields and the live reply route belong to this same read.
 	Fields      []harness.Question
@@ -141,7 +143,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	}
 	print := printOf(it)
 	first := it.Question.Questions[0]
-	q := Question{Fields: it.Question.Questions, FormAdapter: adapter, First: first.ID, Occurrence: it.Question.Occurrence, Open: len(it.Question.Answered) == 0, Print: print,
+	q := Question{Inspection: it.Question.Inspection, Fields: it.Question.Questions, FormAdapter: adapter, First: first.ID, Occurrence: it.Question.Occurrence, Open: len(it.Question.Answered) == 0, Print: print,
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
 		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
 		At: it.At}

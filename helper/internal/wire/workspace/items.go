@@ -194,7 +194,7 @@ func (r Request) readable(data []byte) bool {
 }
 
 type actionFields struct {
-	Command, Source, OmittedBytes, Redacted json.RawMessage
+	SubjectKind, Command, Source, OmittedBytes, Redacted json.RawMessage
 }
 
 // An inspection names exactly one piece of text. A missing source is a
@@ -202,6 +202,18 @@ type actionFields struct {
 func (a Action) readable(raw actionFields) bool {
 	if a.Kind == "" || a.Target == "" || a.OmittedBytes < 0 {
 		return false
+	}
+	if raw.SubjectKind != nil {
+		if a.Kind != "question" || a.SubjectKind == "" || raw.Source == nil {
+			return false
+		}
+		a.Kind = a.SubjectKind
+		if !wire.SubjectKind(a.Kind) {
+			// A newer helper's subject. Keep the question answerable and
+			// its text bounded, but never read the text as proven whole.
+			return wire.InspectionSource(a.Source) && string(raw.OmittedBytes) != "null" && string(raw.Redacted) != "null" &&
+				len(a.Command) <= wire.MaxInspectionBytes && len(a.Target) <= wire.MaxInspectionBytes
+		}
 	}
 	if a.Kind == wire.SubjectCommand && a.Command == "" {
 		return false
