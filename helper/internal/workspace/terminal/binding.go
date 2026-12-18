@@ -46,8 +46,11 @@ type Binding struct {
 	Read         int64
 	// Events counts the runs and requests that began or ended: unlike
 	// Read, it does not move for a header, a title or a model change.
-	Events  uint64
-	Pending int
+	Events uint64
+	// LastTurn is the newest turn begun: the item id of the prompt that
+	// began it, once known, and the events it alone accounts for.
+	LastTurn TurnCount
+	Pending  int
 	// Actions says, for send, queue, answer and stop, whether the adapter
 	// can do it for this agent and version, and why not. Unanswerable
 	// says the same for a request that cannot be answered from here.
@@ -183,7 +186,7 @@ func (t *Terminal) describeBinding(ctx context.Context, b *Binding) {
 func (t *Terminal) bindingOf(c *conv) Binding {
 	b := Binding{ConversationID: c.id, Generation: c.gen, SessionID: c.session, Agent: c.agent, Version: c.version,
 		Availability: c.availability, Native: c.native, Incarnation: c.inc, Feed: c.feed, Source: c.identity,
-		Read: c.pos, Events: c.events, Pending: len(c.pending), Unanswerable: map[string]string{}}
+		Read: c.pos, Events: c.events, LastTurn: c.last, Pending: len(c.pending), Unanswerable: map[string]string{}}
 	switch {
 	case c.named:
 		b.Identity = "agent"
@@ -343,4 +346,13 @@ func (t *Terminal) allIdle() bool {
 		}
 	}
 	return true
+}
+
+// TurnCount is one turn as Binding.Events counted it: First is the count
+// at which it began, Count how many of the events since are its own (it
+// began, ended, or ran again). Prompt is the item id of the prompt that
+// began it.
+type TurnCount struct {
+	Native, Prompt string
+	First, Count   uint64
 }
