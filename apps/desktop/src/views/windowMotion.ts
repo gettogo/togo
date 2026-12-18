@@ -120,8 +120,10 @@ function crumbX(w: HTMLElement | null): number | null {
 // The last press, by pointer or key, and where it went down: motions start from it.
 const press = { el: null as Element | null, at: 0 };
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", (e) => { press.el = e.target as Element; press.at = performance.now(); }, true);
-  window.addEventListener("keydown", (e) => { press.el = e.target as Element; press.at = performance.now(); }, true);
+  // A key can go down on the document itself, which is no element to start from.
+  const note = (e: Event) => { press.el = e.target instanceof Element ? e.target : null; press.at = performance.now(); };
+  window.addEventListener("pointerdown", note, true);
+  window.addEventListener("keydown", note, true);
 }
 const pressed = (within: number): Element | null => (performance.now() - press.at < within ? press.el : null);
 
