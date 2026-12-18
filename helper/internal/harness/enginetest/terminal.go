@@ -25,8 +25,9 @@ import (
 //
 // It models only what an agent's terminal does with input: typed text
 // lands in the input line (the row the adapter's input pattern finds in
-// the capture, or a row of its own under the capture when the adapter
-// names no input line), C-u and BSpace edit it, Enter submits it. What
+// the capture; when the adapter names no input line, the empty row
+// inside the editor's frame, or a row of its own under a capture that
+// has no frame), C-u and BSpace edit it, Enter submits it. What
 // the agent then does with a submitted line (write a record, fire a hook,
 // start a turn) is the test's script, in OnSubmit. A dialog shown over the screen
 // is another real capture; a key that answers it closes it, unless the
@@ -177,6 +178,21 @@ func (t *Terminal) prefix(line string) string {
 	return ""
 }
 
+// framedRow finds the empty row of an editor drawn between two rules,
+// the lowest on the screen, -1 when the screen has none.
+func framedRow(rows []string) int {
+	rule := func(r string) bool {
+		r = strings.TrimSpace(Plain(r))
+		return len(r) > 0 && strings.Trim(r, "─") == ""
+	}
+	for i := len(rows) - 2; i >= 1; i-- {
+		if strings.TrimSpace(Plain(rows[i])) == "" && rule(rows[i-1]) && rule(rows[i+1]) {
+			return i
+		}
+	}
+	return -1
+}
+
 func dimmed(row string) bool { return strings.Contains(row, "\x1b[2m") }
 
 func spaces(s string) string {
@@ -289,9 +305,14 @@ func (t *Terminal) Styled() string {
 		// as an agent's is. Its mark is what typed text is told by.
 		rows = append(rows, "> "+t.input)
 	case i < 0 && t.re == nil && t.input != "":
-		// Under a capture, which shows the agent's own empty input, the
-		// typed text takes a row with no mark, as Pi's editor draws it.
-		rows = append(rows, t.input)
+		// The capture shows the agent's own empty input. Typed text takes
+		// the row inside its frame, with no mark, as Pi's editor draws
+		// it; a capture with no frame gets a row of its own under it.
+		if k := framedRow(rows); k >= 0 {
+			rows[k] = " " + t.input
+		} else {
+			rows = append(rows, t.input)
+		}
 	case i >= 0 && i < len(rows) && t.edited:
 		rows[i] = t.base.Prefix + t.input
 	}
