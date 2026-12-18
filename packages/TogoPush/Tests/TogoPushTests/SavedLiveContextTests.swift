@@ -2,6 +2,9 @@ import Foundation
 import Testing
 import TogoPush
 
+/// The request a notification stored is what an activity without sealed context shows. It
+/// never brings back buttons: the stored options were made for the notification, not for a
+/// card that may not show the target whole.
 struct SavedLiveContextTests {
     let now = Date(timeIntervalSince1970: 1_794_582_000)
 
@@ -14,38 +17,18 @@ struct SavedLiveContextTests {
         )
     }
 
-    @Test func actionsFollowRolesRatherThanOptionLabels() {
-        #expect(LiveContext(pending: request(), now: now).answer == .approveDeny)
-        #expect(LiveContext(pending: request(roles: ["approve_always", "deny"]), now: now).answer == .deny)
+    @Test(arguments: [["approve", "deny"], ["approve_always", "deny"], ["approve"], ["other"], []])
+    func aStoredRequestOffersNoButtons(_ roles: [String]) {
+        let context = LiveContext(pending: request(roles: roles))
+        #expect(context.ask == "Run this check?")
+        #expect(context.answer == nil)
     }
 
-    @Test(arguments: [["approve"], ["approve_always"], ["other"], []])
-    func unsupportedChoicesOfferNoApprovalActions(_ roles: [String]) {
-        #expect(LiveContext(pending: request(roles: roles), now: now).answer == nil)
-    }
-
-    @Test(arguments: [PendingRequest.Answered.sending, .approved, .denied, .elsewhere])
-    func answeredOrSendingRequestsOfferNothing(_ answered: PendingRequest.Answered) {
+    @Test func aStoredCommandShowsWithoutApprove() {
         var pending = request()
-        pending.answered = answered
-        pending.claimedAt = now
-        #expect(LiveContext(pending: pending, now: now).answer == nil)
-    }
-
-    @Test func abandonedSendCanBeRetried() {
-        var pending = request()
-        pending.answered = .sending
-        pending.claimedAt = now.addingTimeInterval(-PendingRequest.claimTimeout)
-        #expect(LiveContext(pending: pending, now: now).answer == .approveDeny)
-    }
-
-    @Test func expiredRequestAndFutureReplayOfferNothing() {
-        var pending = request()
-        pending.receivedAt = now.addingTimeInterval(-RequestLifetime.seconds)
-        let expired = LiveContext(pending: pending, now: now)
-        #expect(expired.ask == pending.title)
-        #expect(expired.answer == nil)
-        pending.receivedAt = now.addingTimeInterval(NotificationServiceCore.maxSkew + 1)
-        #expect(LiveContext(pending: pending, now: now).answer == nil)
+        pending.subject = PushSubject(kind: "command", text: "npm test")
+        let context = LiveContext(pending: pending)
+        #expect(context.subject == pending.subject)
+        #expect(context.answer == nil)
     }
 }

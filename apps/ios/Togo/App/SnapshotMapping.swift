@@ -1,5 +1,6 @@
 import Foundation
 import TogoKit
+import TogoPush
 
 /// Turns what a machine's monitor reports into what the control center shows.
 ///
@@ -27,12 +28,14 @@ struct SnapshotMapper {
         }
         let bibs = Dictionary(rows.map { ($0.id, $0.bib) }, uniquingKeysWith: { first, _ in first })
         let cards = snapshot.approvals.map { approval in
-            RequestCard(
+            let answers = Self.answers(approval)
+            return RequestCard(
                 id: approval.requestId, hostID: hostID, sessionID: approval.sessionId,
                 bib: approval.bib ?? approval.sessionId.flatMap { bibs[$0] ?? nil },
                 agentName: Self.agentName(approval.agent, names: names), title: approval.title,
-                detail: approval.detail, options: approval.options, allowText: approval.allowText, phase: .open,
-                signIn: approval.signIn, answerable: approval.answerable
+                detail: approval.detail, options: answers.options, allowText: answers.allowText, phase: .open,
+                signIn: approval.signIn, answerable: approval.answerable, inspection: approval.inspection,
+                approvalWithheld: answers.withheld
             )
         }
         return HostViewSnapshot(
@@ -65,6 +68,17 @@ struct SnapshotMapper {
             exit: session.status.isFinished ? session.exit : nil, activityHistory: session.activityHistory,
             mission: session.mission
         )
+    }
+
+    /// The answers a card offers. Where the app may not approve (the target is cut, hidden
+    /// down to the marker, missing or unreadable) only the agent's deny is left, so no path in
+    /// the app, the bar, the chat card, the keys or a keyboard shortcut, can approve it.
+    static func answers(_ approval: Approval) -> (options: [ApprovalOption], allowText: Bool, withheld: Bool) {
+        guard !RequestText.mayApprove(approval.inspection, on: .app) else {
+            return (approval.options, approval.allowText, false)
+        }
+        let deny = approval.options.filter { $0.role == .deny }
+        return (deny, false, deny.count < approval.options.count || approval.allowText)
     }
 
     static func agentName(_ id: String, names: [String: String]) -> String {
@@ -119,5 +133,16 @@ extension LiveServices {
             id: record.id, name: record.profile.name, symbol: HostSymbol(rawValue: record.symbol) ?? .laptop,
             address: record.profile.endpoint.host, etAvailable: record.profile.etAvailable && record.profile.jumps.isEmpty
         )
+    }
+}
+
+extension RequestCard {
+    /// Whether `decision` is the agent's deny, the one answer left where approving waits.
+    func denies(_ decision: Decision) -> Bool {
+        switch decision {
+        case .deny: true
+        case .option(let n): options.first { $0.n == n }?.role == .deny
+        case .approve, .text: false
+        }
     }
 }

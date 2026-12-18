@@ -220,6 +220,10 @@ public struct NotificationServiceCore: Sendable {
         content.threadIdentifier = text.threadID
         content.sound = original.sound
         content.userInfo = [Self.infoKey: ["hostId": host]]
+        // An answer to a request that changed under it: say so, and show what waits now.
+        if event.result == .promptGone, let current = pending.replacement(of: event.requestId, now: clock()) {
+            content.body = RequestText.replaced(by: current)
+        }
         if let request = pending.request(event.requestId), let bib = request.bib,
            var link = URLComponents(string: "togo://session/\(bib)") {
             link.queryItems = [URLQueryItem(name: "host", value: opened.pairing.machineName)]

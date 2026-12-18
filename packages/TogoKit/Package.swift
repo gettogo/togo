@@ -12,6 +12,8 @@ let package = Package(
     dependencies: [
         // Citadel 0.12.1 and its swift-nio-ssh fork, vendored to add keyboard-interactive auth.
         .package(path: "../../vendor/Citadel"),
+        // The request text rule and its words, shared with the Watch and the extensions.
+        .package(path: "../TogoPush"),
         .package(url: "https://github.com/wiedymi/swift-et", exact: "0.1.7"),
     ],
     targets: [
@@ -21,6 +23,7 @@ let package = Package(
                 .product(name: "Citadel", package: "Citadel"),
                 .product(name: "ETSession", package: "swift-et"),
                 .product(name: "ETBootstrap", package: "swift-et"),
+                .product(name: "TogoPush", package: "TogoPush"),
             ],
             resources: [.process("Resources/Localizable.xcstrings")],
             swiftSettings: [.treatAllWarnings(as: .error)]

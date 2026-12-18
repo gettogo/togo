@@ -1,4 +1,5 @@
 import Foundation
+import TogoPush
 
 // Events, approvals and mute. Field names follow protocol/v1/schema.json exactly; keys
 // the schema requires but allows to be null encode as null rather than going missing.
@@ -32,57 +33,6 @@ public struct ApprovalOption: Codable, Hashable, Sendable {
         self.n = n
         self.label = label
         self.role = role
-    }
-}
-
-/// The one thing an approval asks about, structured so it can be shown without screen text.
-public struct Subject: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, Sendable {
-        case command, file, url, text
-    }
-
-    /// The most Unicode scalars `text` may hold. The helper counts the same unit (Go runes),
-    /// not grapheme clusters or UTF-16 units.
-    public static let maxTextScalars = 1024
-
-    public var kind: Kind
-    /// 1-1024 Unicode scalars; newline is the only control character (Unicode Cc) allowed, and
-    /// bidirectional and zero-width characters are refused (see `isInvisible`).
-    public var text: String
-
-    public init(kind: Kind, text: String) {
-        self.kind = kind
-        self.text = text
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case kind, text
-    }
-
-    /// Rejects text the schema does not allow, since subjects are shown on the lock screen,
-    /// the Live Activity and the Watch. The error never quotes the text.
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        kind = try container.decode(Kind.self, forKey: .kind)
-        text = try container.decode(String.self, forKey: .text)
-        let scalars = text.unicodeScalars
-        let control = scalars.contains {
-            ($0 != "\n" && $0.properties.generalCategory == .control) || Self.isInvisible($0)
-        }
-        if scalars.isEmpty || scalars.count > Self.maxTextScalars || control {
-            throw DecodingError.dataCorruptedError(
-                forKey: .text, in: container,
-                debugDescription: "subject text must be 1-1024 scalars with no control or invisible characters")
-        }
-    }
-
-    /// Bidirectional overrides, embeddings, isolates and marks, and zero-width characters,
-    /// which can make a command read differently from the bytes that run.
-    public static func isInvisible(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.value {
-        case 0x202A...0x202E, 0x2066...0x2069, 0x200B...0x200F, 0x061C, 0x2060, 0xFEFF: true
-        default: false
-        }
     }
 }
 
@@ -122,6 +72,9 @@ public struct Approval: Codable, Hashable, Sendable, Identifiable {
     /// False while the helper cannot deliver an answer from the phone (a hook request with no
     /// options and no screen fingerprint yet): show it as waiting in the terminal. Absent means true.
     public var answerable: Bool
+    /// What the request asks to run, open or change, with where it came from and what is left
+    /// out. Nil from helpers that predate it; `.unreadable` when it was sent and did not read.
+    public var inspection: RequestInspection?
     public var createdAt: Date
     public var expiresAt: Date?
 
@@ -129,9 +82,10 @@ public struct Approval: Codable, Hashable, Sendable, Identifiable {
         requestId: String, sessionId: String?, bib: String?, agent: String, source: Source,
         title: String, detail: String?, snippet: String, options: [ApprovalOption],
         allowText: Bool, createdAt: Date, expiresAt: Date?, subject: Subject? = nil, answerable: Bool = true,
-        signIn: SignInStep? = nil
+        signIn: SignInStep? = nil, inspection: RequestInspection? = nil
     ) {
         self.signIn = signIn
+        self.inspection = inspection
         self.requestId = requestId
         self.sessionId = sessionId
         self.bib = bib
@@ -150,7 +104,7 @@ public struct Approval: Codable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case requestId, sessionId, bib, agent, source, title, detail, subject, snippet, options, allowText, signIn
-        case answerable, createdAt, expiresAt, state
+        case answerable, createdAt, expiresAt, state, inspection
     }
 
     public init(from decoder: any Decoder) throws {
@@ -169,6 +123,7 @@ public struct Approval: Codable, Hashable, Sendable, Identifiable {
         allowText = try container.decode(Bool.self, forKey: .allowText)
         signIn = (try? container.decodeIfPresent(SignInStep.self, forKey: .signIn)) ?? nil
         answerable = try container.decodeIfPresent(Bool.self, forKey: .answerable) ?? true
+        inspection = container.decodeInspection(forKey: .inspection)
         createdAt = try container.decodeTimestamp(forKey: .createdAt)
         expiresAt = try container.decodeTimestampIfPresent(forKey: .expiresAt)
     }
@@ -189,6 +144,7 @@ public struct Approval: Codable, Hashable, Sendable, Identifiable {
         try container.encode(allowText, forKey: .allowText)
         try container.encodeIfPresent(signIn, forKey: .signIn)
         if !answerable { try container.encode(false, forKey: .answerable) }
+        try container.encodeIfPresent(inspection, forKey: .inspection)
         try container.encodeTimestamp(createdAt, forKey: .createdAt)
         try container.encodeTimestamp(expiresAt, forKey: .expiresAt)
         try container.encode("pending", forKey: .state)
@@ -223,6 +179,12 @@ public struct ApprovalList: Codable, Hashable, Sendable {
 
     public init(approvals: [Approval]) {
         self.approvals = approvals
+    }
+
+    private enum CodingKeys: String, CodingKey { case approvals }
+
+    public init(from decoder: any Decoder) throws {
+        approvals = try ApprovalItems.decode(decoder.container(keyedBy: CodingKeys.self), forKey: .approvals)
     }
 }
 
@@ -488,5 +450,14 @@ public struct EventSnapshot: Codable, Hashable, Sendable {
         self.seq = seq
         self.sessions = sessions
         self.approvals = approvals
+    }
+
+    private enum CodingKeys: String, CodingKey { case seq, sessions, approvals }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        seq = try c.decode(Int.self, forKey: .seq)
+        sessions = try c.decode([Session].self, forKey: .sessions)
+        approvals = try ApprovalItems.decode(c, forKey: .approvals)
     }
 }

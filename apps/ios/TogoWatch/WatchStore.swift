@@ -184,8 +184,11 @@ import WidgetKit
 
     /// Approve is offered only when the agent's options include one the helper can pick as
     /// approve. Anything else, such as "always allow", needs the app.
+    /// An approve option beside a target this page shows whole (`RequestText`). A target the
+    /// machine marks as not shown whole, or one the Watch would have to cut, is answered on
+    /// the phone or in the terminal.
     static func canApprove(_ request: PendingRequest) -> Bool {
-        request.options.contains { $0.role == "approve" }
+        request.mayApprove(on: .watch)
     }
 
     static func canDeny(_ request: PendingRequest) -> Bool {
@@ -245,8 +248,11 @@ import WidgetKit
     /// Reply is offered on a request the phone named as taking text, or whose own push said so,
     /// while it is still open.
     func canReply(_ requestId: String) -> Bool {
-        let takesText = textRequestIds.contains(requestId) || deps.pending.request(requestId)?.allowText == true
-        return takesText && state(of: requestId).isActionable
+        let request = deps.pending.request(requestId)
+        let takesText = textRequestIds.contains(requestId) || request?.allowText == true
+        // Typed words can approve too: only beside a target this page shows whole.
+        let whole = request.map { RequestText.mayApprove(title: $0.title, subject: $0.subject, on: .watch) } ?? true
+        return takesText && whole && state(of: requestId).isActionable
     }
 
     /// A Reply typed on a notification shown here. Only these words are sent; a draft in the

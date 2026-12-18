@@ -78,8 +78,9 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
     /// key meant for what was there before cannot answer it.
     static let defaultArmDelay: Duration = .milliseconds(500)
     private let armDelay: Duration
-    /// The request whose answers work now.
-    private var armedID: String?
+    /// The request whose answers work now, as it read when they armed. A request whose text,
+    /// source or answers change, under the same id or a new one, arms again from the start.
+    private var armed: (id: String, revision: Int)?
     @ObservationIgnored private(set) var arming: Task<Void, Never>?
     /// Whether a field in the bar holds the keyboard.
     var barTextFocused = false
@@ -102,7 +103,7 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
     init(mode: Mode = .hidden, armDelay: Duration = PromptBarModel.defaultArmDelay) {
         self.armDelay = armDelay
         self.mode = mode
-        armedID = Self.request(in: mode)?.id
+        armed = Self.request(in: mode).map { ($0.id, $0.revision) }
     }
 
     var stage: Stage {
@@ -133,7 +134,8 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
     /// Whether the request's answers work now: it is the one in the bar, it has been there
     /// long enough to be read, and no answer is on its way.
     func isArmed(_ request: PromptRequest) -> Bool {
-        guard let current = stage.request, current.id == request.id, armedID == request.id else { return false }
+        guard let current = stage.request, current.id == request.id, let armed, armed.id == request.id,
+              armed.revision == current.revision, request.revision == current.revision else { return false }
         return current.answerable
     }
 
@@ -182,11 +184,15 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
 
     /// Answers the request with id `id`, the one that was on screen. Dropped when the bar holds
     /// another request by now, or this one has not been there long enough to be read.
-    func answer(_ answer: PromptAnswer, to id: String) {
-        guard let request = stage.request, request.id == id, isArmed(request) else { return }
+    /// `revision` is the request as the tapped button drew it; nil for keys, which answer what
+    /// shows now.
+    func answer(_ answer: PromptAnswer, to id: String, revision: Int? = nil) {
+        guard let request = stage.request, request.id == id, isArmed(request),
+              revision.map({ $0 == request.revision }) ?? true else { return }
         switch answer {
         case .yes, .no: guard request.asksYesOrNo else { return }
-        case .option(let n): guard request.more.contains(where: { $0.id == n }) else { return }
+        case .option(let n):
+            guard request.more.contains(where: { $0.id == n }) || request.denyOption?.id == n else { return }
         case .reply: guard request.allowsReply else { return }
         }
         onAnswer(request, answer)
@@ -266,7 +272,12 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
         }
         let wasShowing = Self.request(in: old)
         let now = Self.request(in: mode)
-        guard let now, now.id != wasShowing?.id else { return }
+        guard let now else { return }
+        guard now.id != wasShowing?.id else {
+            // The same request asking something else: its answers wait again.
+            if now.revision != wasShowing?.revision { rearm(now.id) }
+            return
+        }
         rearm(now.id)
         replyDraft = ""
         if wasShowing == nil {
@@ -282,13 +293,13 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
 
     /// Disarms the answers, then arms them for `id` after the delay if it is still on show.
     private func rearm(_ id: String) {
-        armedID = nil
+        armed = nil
         arming?.cancel()
         let delay = armDelay
         arming = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, !Task.isCancelled, self.stage.request?.id == id else { return }
-            self.armedID = id
+            guard let self, !Task.isCancelled, let shown = self.stage.request, shown.id == id else { return }
+            self.armed = (id, shown.revision)
         }
     }
 

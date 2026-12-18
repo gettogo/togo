@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import TogoKit
+import TogoPush
 
 @MainActor @Observable final class AppStore {
     /// A finished session stays with the live ones this long before it moves to the archive.
@@ -85,6 +86,9 @@ import TogoKit
     /// Why the last answer to a card did not arrive, by card id. It sits on the card the user
     /// will answer again rather than in `notice`, which belongs to the whole screen.
     private(set) var answerFailures: [String: String] = [:]
+    /// Answers the helper refused because the request changed under them, by session: the
+    /// old card's id, until the request now waiting there carries the line.
+    private var changedAnswers: [TabID: String] = [:]
     /// Sessions whose command is being run again, so a second tap waits for the first.
     var relaunching: Set<TabID> = []
     /// Machines whose restorable sessions were fetched on their current connection.
@@ -208,6 +212,7 @@ import TogoKit
         controlCenter.requests = mergedRequests(snapshot)
         let cardIDs = Set(controlCenter.requests.map(\.id))
         answerFailures = answerFailures.filter { cardIDs.contains($0.key) }
+        noteChangedAnswers()
         controlCenter.loaded = true
         resolvePendingLink()
     }
@@ -216,16 +221,42 @@ import TogoKit
         guard let card = controlCenter.requests.first(where: { $0.id == cardID }), card.phase == .open,
               card.answerable, !card.options.isEmpty || card.allowText else { return }
         answerFailures[cardID] = nil
+        // Approving waits in the terminal where the text is cut, hidden or missing.
+        guard !card.approvalWithheld || card.denies(decision) else {
+            answerFailures[cardID] = ExactCopy.approveInTerminal
+            return
+        }
         setPhase(.sending(decision), of: cardID)
         do {
             try await services.answer(hostID: card.hostID, requestID: cardID, decision: decision)
             setPhase(.done(Self.outcome(of: decision, on: card)), of: cardID)
             tipDone(.request)
+        } catch HelperError.conflict("prompt_gone") where card.tabID != nil {
+            // The request changed and kept nothing of this answer: say so beside what waits now.
+            setPhase(.open, of: cardID)
+            answerFailures[cardID] = RequestText.changed
+            if let tab = card.tabID { changedAnswers[tab] = cardID }
+            noteChangedAnswers()
         } catch where ServiceErrors.isAlreadyAnswered(error) {
             setPhase(.done(.answeredElsewhere), of: cardID)
         } catch {
             setPhase(.open, of: cardID)
             answerFailures[cardID] = Self.answerFailure(error, machine: hostName(card.hostID))
+        }
+    }
+
+    /// Moves the line about a refused answer onto the request now open in its session, and
+    /// takes the old card away. Forgotten once the old card is gone with nothing in its place.
+    private func noteChangedAnswers() {
+        for (tab, old) in changedAnswers {
+            if let next = controlCenter.requests.first(where: { $0.tabID == tab && $0.id != old && $0.phase == .open }) {
+                answerFailures[next.id] = RequestText.changed
+                answerFailures[old] = nil
+                controlCenter.requests.removeAll { $0.id == old }
+                changedAnswers[tab] = nil
+            } else if !controlCenter.requests.contains(where: { $0.id == old }) {
+                changedAnswers[tab] = nil
+            }
         }
     }
 

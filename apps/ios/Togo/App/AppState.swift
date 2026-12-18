@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import TogoKit
+import TogoPush
 
 typealias HostID = UUID
 
@@ -102,6 +103,11 @@ struct RequestCard: Identifiable, Equatable, Sendable {
     /// The sign-in step the request is, when it is one.
     var signIn: SignInStep?
     var answerable = true
+    /// What the request asks to run, open or change, from helpers that send it.
+    var inspection: RequestInspection?
+    /// The helper offered approving answers this card leaves out, because its text is cut,
+    /// hidden or missing (`RequestText.mayApprove`). Only the agent's deny remains.
+    var approvalWithheld = false
 
     enum Phase: Equatable, Sendable {
         case open

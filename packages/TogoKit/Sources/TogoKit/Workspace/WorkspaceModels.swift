@@ -1,4 +1,5 @@
 import Foundation
+import TogoPush
 
 public struct WorkspaceConversation: Codable, Sendable {
     public let projectId, title, agent, route, generation, availability: String
@@ -93,9 +94,76 @@ public struct WorkspaceRun: Codable, Sendable {
 }
 
 public struct WorkspaceRequest: Codable, Sendable {
+    /// What the request is about. With `source`, the text (the command for a command, else
+    /// the target) is the inspected target, at most 16 KiB; without it, a summary of unknown
+    /// completeness from an older helper.
     public struct Action: Codable, Sendable {
         public let kind, target: String
         public let command: String?
+        public let source: String?
+        public let omittedBytes: Int?
+        public let redacted: Bool?
+        /// The kind of target a question asks about, when its kind is `question`.
+        public let subjectKind: String?
+
+        public init(
+            kind: String, target: String, command: String? = nil, source: String? = nil, omittedBytes: Int? = nil,
+            redacted: Bool? = nil, subjectKind: String? = nil
+        ) {
+            self.kind = kind
+            self.target = target
+            self.command = command
+            self.source = source
+            self.omittedBytes = omittedBytes
+            self.redacted = redacted
+            self.subjectKind = subjectKind
+        }
+
+        private enum CodingKeys: String, CodingKey { case kind, target, command, source, omittedBytes, redacted, subjectKind }
+
+        /// A `subjectKind` that does not read is left out rather than failing the request.
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            target = try c.decode(String.self, forKey: .target)
+            command = try c.decodeIfPresent(String.self, forKey: .command)
+            source = try c.decodeIfPresent(String.self, forKey: .source)
+            omittedBytes = try c.decodeIfPresent(Int.self, forKey: .omittedBytes)
+            redacted = try c.decodeIfPresent(Bool.self, forKey: .redacted)
+            subjectKind = (try? c.decodeIfPresent(String.self, forKey: .subjectKind)) ?? nil
+        }
+
+        private var subject: String { kind == "question" ? subjectKind ?? "" : kind }
+
+        /// A native permission is answered as a question. Its subject determines where
+        /// the evidence lives. For commands the target is only the working folder.
+        public var inspection: RequestInspection? {
+            guard let source else { return subjectKind == nil ? nil : .unreadable }
+            guard readable, ["command", "file", "url", "text"].contains(subject) else { return .unreadable }
+            return RequestInspection(
+                kind: subject, text: subject == "command" ? command ?? "" : target,
+                source: .init(rawValue: source), omittedBytes: omittedBytes ?? 0, redacted: redacted ?? false
+            )
+        }
+
+        var readable: Bool {
+            guard !kind.isEmpty, !target.isEmpty, (omittedBytes ?? 0) >= 0 else { return false }
+            guard let source else {
+                return subjectKind == nil && omittedBytes == nil && redacted == nil
+                    && (kind != "command" || command?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            }
+            if case .other = RequestInspection.Source(rawValue: source) { return false }
+            guard subjectKind == nil || kind == "question" else { return false }
+            let limit = RequestInspection.maxBytes
+            switch subject {
+            case "command": return command?.isEmpty == false && (command?.utf8.count ?? 0) <= limit
+            case "file", "url", "text": return command == nil && target.utf8.count <= limit
+            default:
+                // Keep a newer helper's bounded question, without treating its text as proof.
+                return kind == "question" && !subject.isEmpty && target.utf8.count <= limit
+                    && (command?.utf8.count ?? 0) <= limit
+            }
+        }
     }
     public struct Choice: Codable, Sendable {
         public let id, label: String
@@ -136,6 +204,7 @@ public struct WorkspaceRequest: Codable, Sendable {
         let fields = [conversationId, generation, runId, question, action.kind, action.target]
         return fields.allSatisfy { !$0.isEmpty }
             && (action.kind != "command" || action.command?.isEmpty == false)
+            && action.readable
             && !choices.isEmpty && choices.allSatisfy { !$0.id.isEmpty && !$0.label.isEmpty }
             && Set(choices.map(\.id)).count == choices.count
             && ["live", "message", "terminal"].contains(responseMode)

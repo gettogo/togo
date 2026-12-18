@@ -22,8 +22,7 @@ extension HarnessSessionStore {
     var terminalQuestionIDs: [String] {
         guard !surfaceAvailable else { return [] }
         return timeline.conversation().compactMap { item in
-            guard case .question(let question) = item.body, !question.isAnswerable,
-                  question.answered?.isEmpty ?? true else { return nil }
+            guard case .question(let question) = item.body, question.needsNativeForm else { return nil }
             return item.id
         }
     }

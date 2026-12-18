@@ -41,18 +41,10 @@ public struct LiveContext: Codable, Sendable, Equatable {
     }
 
     /// The request as the notification service extension stored it: what the activity shows
-    /// when it carries no context, including an activity started by the app. The same roles
-    /// that offer notification actions offer Live Activity actions while the request is open.
-    public init(pending: PendingRequest, now: Date = Date()) {
-        let age = now.timeIntervalSince(pending.receivedAt)
-        var answer: Answer?
-        if pending.isAnswerable(at: now), age >= -NotificationServiceCore.maxSkew {
-            let roles = Set(pending.options.map(\.role))
-            if roles.contains("deny") {
-                answer = roles.contains("approve") ? .approveDeny : .deny
-            }
-        }
-        self.init(ask: pending.title.isEmpty ? nil : pending.title, subject: pending.subject, answer: answer,
+    /// when it carries no context, including an activity started by the app. It never offers
+    /// buttons: only the helper's sealed context, made for this activity, can.
+    public init(pending: PendingRequest) {
+        self.init(ask: pending.title.isEmpty ? nil : pending.title, subject: pending.subject, answer: nil,
                   expires: Int64(pending.expiry.timeIntervalSince1970))
     }
 

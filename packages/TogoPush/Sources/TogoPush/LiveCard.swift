@@ -110,10 +110,27 @@ public struct LiveCard: Equatable, Sendable {
             let deadline = expiresAt ?? context?.expires.map { Date(timeIntervalSince1970: Double($0)) }
             if requestId != nil, self.feedback?.blocksAnswer != true, deadline.map({ now < $0 }) ?? true {
                 answer = context?.answer
+                // Approve only beside a target the card shows whole; Deny stays.
+                if answer == .approveDeny, !Self.showsWhole(
+                    subject: context?.subject, command: command, shown: detail, ask: context?.ask
+                ) {
+                    answer = .deny
+                }
             }
         case .other:
             break
         }
+    }
+
+    /// Whether the card draws the request's target exactly as it is. A target the card hides
+    /// (the machine's command text is off), shortens or cleans is not whole; a request with no
+    /// target at all, such as a folder trust question, has nothing to hide.
+    static func showsWhole(subject: PushSubject?, command: String?, shown: Detail?, ask: String?) -> Bool {
+        if ask == RequestText.terminalWarning { return false }
+        let target = subject?.text ?? command
+        guard let target else { return true }
+        guard let shown, subject?.kind != "url" else { return false }
+        return shown.text == target && RequestText.wholeAtGlance(target, on: .liveActivity)
     }
 
     /// The title of a session with neither a name nor a known agent.

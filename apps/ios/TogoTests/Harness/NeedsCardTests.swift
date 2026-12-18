@@ -92,6 +92,21 @@ struct NeedsCardTests {
         HarnessQuestion(id: "q1", prompt: "Which?", options: [HarnessChoice(id: "a", label: "A")], multi: false, allowText: true),
     ])
 
+    @Test func aPermissionNeedsItsWholeTargetAndRearmsWhenItChanges() {
+        var body = question
+        body.inspection = .init(kind: "command", text: "echo one", source: .hook, omittedBytes: 4)
+        #expect(!QuestionRow.answerable(body))
+        body.inspection?.omittedBytes = 0
+        #expect(QuestionRow.answerable(body))
+        let model = ConfirmModel(confirm: QuestionRow.confirm(body), arms: false)
+        model.armNow()
+        model.toggle("a", in: body.questions[0])
+        model.update(QuestionRow.confirm(body), targetChanged: true)
+        #expect(!model.armed)
+        #expect(model.changed)
+        #expect(!model.isSelected("a", in: body.questions[0]))
+    }
+
     @Test func aQuestionNeedsReadableChoicesOrATextField() {
         var body = question
         body.questions[0].options = []

@@ -4,7 +4,7 @@ import UserNotifications
 import TogoPush
 
 struct LiveCardTests {
-    @Test func savedApprovalKeepsItsLiveActivityButtons() {
+    @Test func savedApprovalShowsWithoutButtons() {
         let request = PendingRequest(
             requestId: "r_aaaaaaaaaa", hostId: "h_mmg42klgyqzwneiskrelxms3j7", sessionId: "s_abcdefghij",
             bib: "03", agent: "shell", host: nil, title: "Approve this check?", subject: nil,
@@ -13,8 +13,7 @@ struct LiveCardTests {
         )
         let context = LiveContext(pending: request)
         #expect(context.ask == request.title)
-        #expect(context.answer == .approveDeny)
-        #expect(card(context: context).answer == .approveDeny)
+        #expect(card(context: context).answer == nil)
     }
 
     func card(
