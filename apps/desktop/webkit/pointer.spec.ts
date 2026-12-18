@@ -185,15 +185,17 @@ test.describe("with motion reduced", () => {
 test("not while it moves: a press after 550 ms on a question still sliding in answers nothing", { tag: ["@moving"] }, async ({ page }) => {
   await open(page, { slow: "4" });
   const { shownAt } = await ask(page);
-  // Slowed four times, it is still sliding, a few pixels at a time, well after 550 ms.
-  await until(page, shownAt + 1400);
-  await page.mouse.move(...xy(await center(choice(page, "allow_once"))));
-  await page.mouse.down();
-  await onTime(page, shownAt + 1400);
-  await until(page, shownAt + 1500);
-  await page.mouse.move(...xy(await center(choice(page, "allow_once"))));
-  await page.mouse.up();
-  await onTime(page, shownAt + 1500);
+  // Slowed four times, it is still sliding well after 550 ms. It rises from
+  // under the window's edge, so the press waits for the button to be in view,
+  // not for a time: a machine that draws few frames brings it up later.
+  await page.waitForFunction(() => {
+    const b = document.querySelector('.plate [data-choice="allow_once"]')!.getBoundingClientRect();
+    return b.bottom < innerHeight - 4;
+  }, undefined, { timeout: 12_000 });
+  const before = (await plate(page).boundingBox())!.y;
+  await page.mouse.click(...xy(await center(choice(page, "allow_once"))));
+  expect((await now(page)) - shownAt).toBeGreaterThan(550);
+  expect(before - (await plate(page).boundingBox())!.y, "the question had already come to rest").toBeGreaterThan(0);
   expect(await answers(page)).toEqual([]);
   expect(await reasons(page)).toContain("moving");
   await page.emulateMedia({ reducedMotion: "reduce" });
