@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
@@ -135,7 +136,27 @@ func TestLongAndMultilinePiInput(t *testing.T) {
 		if err != nil || rec.State != "applied" {
 			t.Fatal(rec.State, rec.Reason, err)
 		}
-		r.Settle(2 * time.Second)
+		// The seeded chat can be quiet before the first send reaches the reader.
+		r.SettleUntil(2*time.Second, func(st enginetest.State) bool {
+			if st.Mission.Summary.Working {
+				return false
+			}
+			asked := false
+			for _, it := range st.Items {
+				if it.Parent != "" {
+					continue
+				}
+				switch it.Kind {
+				case harness.KindUser:
+					asked = it.User != nil && !it.User.Queued && it.User.Text == text
+				case harness.KindAssistant:
+					if asked {
+						return true
+					}
+				}
+			}
+			return false
+		})
 		_, err = r.Engine.Send(t.Context(), harness.SendRequest{Session: r.ID, Mode: "now", Text: text})
 		if err != nil || !slices.Equal(r.Term.Submitted(), []string{text, text}) {
 			t.Fatal(err, r.Term.Log())

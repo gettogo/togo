@@ -172,9 +172,9 @@ var ownSessions atomic.Int64
 // tests that run side by side.
 func ownSession(name string) string { return fmt.Sprintf("%s_%d", name, ownSessions.Add(1)) }
 
-func newFieldRig(t *testing.T, view func(typed, enters int) []string) *fieldRig {
+func newFieldRig(t *testing.T, view func(typed, enters int) []string, opts ...func(*Config)) *fieldRig {
 	id := ownSession("s1")
-	e, pane := newFake(t, id, "1.2.3")
+	e, pane := newFake(t, id, "1.2.3", opts...)
 	r := &fieldRig{e: e, pane: pane, id: id, view: view}
 	e.cfg.StyledScreen = func(context.Context, string) (string, error) {
 		pane.mu.Lock()
@@ -307,6 +307,12 @@ func TestTheFieldMustHoldTheEntryBeforeEnter(t *testing.T) {
 						out[i] = b.draw(d)
 					}
 					return out
+				}, func(cfg *Config) {
+					// The fake advances one draw per read. Give it the full
+					// production deadline to reach the complete entry.
+					if c.enter && len(c.draws) > 1 {
+						cfg.Scale = 1
+					}
 				})
 				res, typed, enters := r.answer(t, c.entry)
 				if typed != 1 {
