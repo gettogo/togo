@@ -1,7 +1,8 @@
 // Holds the sample at a chosen moment, for pictures and checks in a browser.
 // ?at=13000 moves the clock, ?type=text types into the opened job's draft
 // first, ?helper shows a second helper and ?play keeps the clock running.
-// ?shape reshapes the copy (see preview-states.ts). ?open and ?layout are
+// ?shape reshapes the copy (see preview-states.ts). The sample build also
+// gets a driver for the guard's tests (see preview-guard.ts). ?open and ?layout are
 // read by the window itself.
 
 import { ARRIVING, samplePort } from "./data/sample";
@@ -34,5 +35,6 @@ export async function openPreview(): Promise<{ store: Store; sample: true }> {
   if (at) port.step(at);
   if (p.has("helper")) port.helperChange();
   if (p.has("play")) port.autoplay();
+  if (import.meta.env.MODE === "sample") (await import("./preview-guard")).installDriver(port);
   return { store, sample: true };
 }

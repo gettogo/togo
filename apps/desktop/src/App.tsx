@@ -73,6 +73,7 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
   return (
     <Window
       scope={scope}
+      stream={s.stream}
       groups={groups}
       machine={machine}
       openId={openId}
