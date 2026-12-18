@@ -107,23 +107,36 @@ public struct WorkspaceRequest: Codable, Sendable {
             subjectKind = (try? c.decodeIfPresent(String.self, forKey: .subjectKind)) ?? nil
         }
 
-        /// The inspected text with its source, or nil for an older summary. The text is the
-        /// command for a command and the target otherwise.
+        private var subject: String { kind == "question" ? subjectKind ?? "" : kind }
+
+        /// A native permission is answered as a question. Its subject determines where
+        /// the evidence lives. For commands the target is only the working folder.
         public var inspection: RequestInspection? {
-            guard let source else { return nil }
+            guard let source else { return subjectKind == nil ? nil : .unreadable }
+            guard readable, ["command", "file", "url", "text"].contains(subject) else { return .unreadable }
             return RequestInspection(
-                kind: kind == "question" ? subjectKind ?? "text" : kind, text: kind == "command" ? command ?? "" : target,
+                kind: subject, text: subject == "command" ? command ?? "" : target,
                 source: .init(rawValue: source), omittedBytes: omittedBytes ?? 0, redacted: redacted ?? false
             )
         }
 
-        /// The helper's own check: a known source, counts in bounds, the text within 16 KiB.
         var readable: Bool {
-            guard source != nil || (omittedBytes == nil && redacted == nil) else { return false }
-            guard let inspection else { return true }
-            if case .other = inspection.source { return false }
-            return inspection.omittedBytes >= 0 && inspection.text.utf8.count <= RequestInspection.maxBytes
-                && (kind == "command" || command == nil)
+            guard !kind.isEmpty, !target.isEmpty, (omittedBytes ?? 0) >= 0 else { return false }
+            guard let source else {
+                return subjectKind == nil && omittedBytes == nil && redacted == nil
+                    && (kind != "command" || command?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            }
+            if case .other = RequestInspection.Source(rawValue: source) { return false }
+            guard subjectKind == nil || kind == "question" else { return false }
+            let limit = RequestInspection.maxBytes
+            switch subject {
+            case "command": return command?.isEmpty == false && (command?.utf8.count ?? 0) <= limit
+            case "file", "url", "text": return command == nil && target.utf8.count <= limit
+            default:
+                // Keep a newer helper's bounded question, without treating its text as proof.
+                return kind == "question" && !subject.isEmpty && target.utf8.count <= limit
+                    && (command?.utf8.count ?? 0) <= limit
+            }
         }
     }
     public struct Choice: Codable, Sendable {

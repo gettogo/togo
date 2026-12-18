@@ -147,4 +147,42 @@ struct WorkspaceActionInspectionTests {
         #expect(!(try action(#"{"kind":"file","target":"x","command":"y","source":"hook"}"#)).readable)
         #expect(!(try action(#"{"kind":"file","target":"x","source":"hook","omittedBytes":-1}"#)).readable)
     }
+
+    @Test func aNativeCommandKeepsTheExactCommandAndFolderSeparate() throws {
+        let a = try action(#"{"kind":"question","subjectKind":"command","target":"~/shop","command":" echo\tvalue\n\nnext ","source":"hook"}"#)
+        #expect(a.readable)
+        #expect(a.inspection?.text == " echo\tvalue\n\nnext ")
+        #expect(a.inspection?.kind == "command")
+        let absent = try action(#"{"kind":"question","subjectKind":"command","target":"~/shop","source":"hook"}"#)
+        #expect(!absent.readable)
+        #expect(!RequestText.mayApprove(absent.inspection, on: .app))
+    }
+
+    @Test func aFutureSubjectIsReadableButCannotProveTheTarget() throws {
+        let a = try action(#"{"kind":"question","subjectKind":"future","target":"~/shop","source":"hook"}"#)
+        #expect(a.readable)
+        #expect(!RequestText.mayApprove(a.inspection, on: .app))
+    }
+
+    @Test func nativePermissionRoundTripsAndRefusesCutText() throws {
+        let raw = #"{"questions":[{"id":"decision","prompt":"Run?","multi":false,"allowText":false,"options":[{"id":"once","label":"Yes"}]}],"inspection":{"kind":"command","text":"echo first","source":"hook","omittedBytes":12}}"#
+        let q = try JSONDecoder().decode(HarnessItem.Question.self, from: Data(raw.utf8))
+        #expect(q.isAnswerable)
+        #expect(!q.canAnswerInline)
+        let encoded = try JSONEncoder().encode(q)
+        let saved = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect((saved["inspection"] as? [String: Any])?["text"] as? String == "echo first")
+    }
+
+    @Test func inlineAnswersRequireReadablePermissionEvidenceOnlyWhenSent() throws {
+        func decode(_ json: String) throws -> HarnessItem.Question {
+            try JSONDecoder().decode(HarnessItem.Question.self, from: Data(json.utf8))
+        }
+        let whole = try decode(#"{"questions":[],"inspection":{"kind":"command","text":" echo  ","source":"hook"}}"#)
+        #expect(whole.inspection?.text == " echo  ")
+        #expect(whole.canAnswerInline)
+        #expect(try decode(#"{"questions":[]}"#).canAnswerInline)
+        #expect(try !decode(#"{"questions":[],"answerable":false}"#).canAnswerInline)
+        #expect(try !decode(#"{"questions":[],"inspection":{}}"#).canAnswerInline)
+    }
 }

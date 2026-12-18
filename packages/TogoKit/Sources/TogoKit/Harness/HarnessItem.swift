@@ -253,28 +253,6 @@ public struct HarnessItem: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Questions the agent asked; answered with the `answer` action.
-    public struct Question: Codable, Hashable, Sendable {
-        public var questions: [HarnessQuestion]
-        /// Chosen option ids or text per question id, once answered.
-        public var answered: [String: [String]]?
-        /// False when the harness offers no way to answer from the phone. Nil (older helpers) means true.
-        public var answerable: Bool?
-        /// The pending approval that is this question at the terminal, once linked.
-        public var requestId: String?
-
-        /// Whether the phone can answer: `answerable` with its default.
-        public var isAnswerable: Bool { answerable ?? true }
-
-        public init(questions: [HarnessQuestion], answered: [String: [String]]? = nil, answerable: Bool? = nil,
-                    requestId: String? = nil) {
-            self.questions = questions
-            self.answered = answered
-            self.answerable = answerable
-            self.requestId = requestId
-        }
-    }
-
     public struct Plan: Codable, Hashable, Sendable {
         public var done: Int
         public var total: Int

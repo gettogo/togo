@@ -73,7 +73,7 @@ struct QuestionRow: View {
 
     /// Whether the phone can answer it; a harness without an answer route shows it read-only.
     static func answerable(_ question: HarnessItem.Question) -> Bool {
-        question.isAnswerable && !question.questions.isEmpty && question.questions.allSatisfy { q in
+        question.canAnswerInline && !question.questions.isEmpty && question.questions.allSatisfy { q in
             (q.allowText || !q.options.isEmpty) && q.options.allSatisfy { !$0.shownTitle.isEmpty }
         }
     }
@@ -94,7 +94,9 @@ struct QuestionRow: View {
         }
         .onAppear { model.beginArming() }
         .onChange(of: Self.isAnswered(question)) { _, answered in follow(answered) }
-        .onChange(of: question) { _, new in model.update(Self.confirm(new)) }
+        .onChange(of: question) { old, new in
+            model.update(Self.confirm(new), targetChanged: old.inspection != new.inspection)
+        }
         // The helper took the answer but the item changed without closing: it can go again.
         .onChange(of: item.seq) { model.reopen() }
         .onChange(of: typing) { _, now in others.focusMoved(to: now) }
@@ -222,6 +224,9 @@ struct QuestionRow: View {
                 .font(.body)
                 .foregroundStyle(Color.togoSnow)
                 .fixedSize(horizontal: false, vertical: true)
+            if let inspection = question.inspection, q.id == question.questions.first?.id {
+                ExactRequestWell(inspection: inspection, cap: 200)
+            }
             ForEach(q.options.filter { !$0.shownTitle.isEmpty }) { option in
                 optionRow(option, in: q)
             }
@@ -292,6 +297,7 @@ struct QuestionRow: View {
     }
 
     private func submit(from source: String) {
+        guard Self.answerable(question) else { return }
         tapped.record(source)
         let shown = model.confirm
         let send = self.send
