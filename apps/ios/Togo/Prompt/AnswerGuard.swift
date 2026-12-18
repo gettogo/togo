@@ -4,14 +4,25 @@ import UIKit
 /// Per presentation, not per session. The model can receive a request long before its
 /// controls replace the previous ones, or while another pane covers it.
 @MainActor final class AnswerGuard {
-    private(set) weak var surface: AnswerShield?
-    private(set) var requestID: String?
+    // Compact navigation can briefly mount the roster and workspace bars together.
+    // A leaving view must neither keep the shortcuts nor take the survivor's timing.
+    private struct Mount { weak var view: AnswerSurface? }
+    private var mounts: [Mount] = []
+    var surface: AnswerSurface? { mounts.last?.view }
+    var requestID: String? { surface?.requestID }
     private(set) var press = AnswerPress(shownAt: .infinity)
 
-    func show(_ view: AnswerShield) {
-        surface = view
-        requestID = view.requestID
+    func show(_ view: AnswerSurface) {
+        guard view.window != nil else { return }
+        mounts.removeAll { $0.view == nil || $0.view === view }
+        mounts.append(Mount(view: view))
         press = AnswerPress(shownAt: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func hide(_ view: AnswerSurface) {
+        let active = surface === view
+        mounts.removeAll { $0.view == nil || $0.view === view }
+        if active { press = AnswerPress(shownAt: ProcessInfo.processInfo.systemUptime) }
     }
 
     func admits(start: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
@@ -23,10 +34,10 @@ import UIKit
     }
 }
 
-/// A transparent hit target *above* the whole card during entry. UIKit keeps the
-/// hit view for the touch's lifetime, even when the question settles before lift.
-/// A finger already on the screen belongs to its original hit view, never this button.
-final class AnswerShield: UIView {
+/// A passive marker for one presentation. Scrolling, inspecting the target and
+/// opening the terminal must work even while the answers are still disarmed.
+final class AnswerSurface: UIView {
+    var generation: UUID?
     weak var gate: AnswerGuard?
     // A native key may arrive after the model changed but before SwiftUI
     // replaced these controls. Only answer what is already on screen.
@@ -35,9 +46,13 @@ final class AnswerShield: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { gate?.show(self) }
+        if window != nil { gate?.show(self) } else { gate?.hide(self) }
     }
 
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
+}
+
+private extension UIView {
     var settled: Bool {
         guard let window, window.isKeyWindow, window.windowScene?.activationState == .foregroundActive,
               !bounds.isEmpty, convert(bounds, to: window).intersects(window.bounds) else { return false }
@@ -59,10 +74,34 @@ final class AnswerShield: UIView {
         abs(a.minX - b.minX) < 0.5 && abs(a.minY - b.minY) < 0.5
             && abs(a.maxX - b.maxX) < 0.5 && abs(a.maxY - b.maxY) < 0.5
     }
+}
+
+/// Only an answer control catches an early press. Its enclosing scroll view
+/// still sees the pan. UIKit keeps this hit target through lift.
+final class AnswerShield: UIView {
+    weak var gate: AnswerGuard?
+    var generation: UUID?
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        guard super.point(inside: point, with: event), let gate else { return false }
-        return gate.surface !== self || !gate.admits(start: event?.timestamp ?? ProcessInfo.processInfo.systemUptime)
+        guard super.point(inside: point, with: event) else { return false }
+        guard let gate, let generation, generation == gate.surface?.generation else { return true }
+        return !settled || !gate.admits(start: event?.timestamp ?? ProcessInfo.processInfo.systemUptime)
+    }
+}
+
+private struct ButtonShield: UIViewRepresentable {
+    let gate: AnswerGuard
+    let generation: UUID?
+
+    func makeUIView(context: Context) -> AnswerShield {
+        let shield = AnswerShield()
+        shield.accessibilityElementsHidden = true
+        return shield
+    }
+
+    func updateUIView(_ shield: AnswerShield, context: Context) {
+        shield.gate = gate
+        shield.generation = generation
     }
 }
 
@@ -70,6 +109,7 @@ private struct AnswerOverlay<Identity: Equatable>: UIViewRepresentable {
     let gate: AnswerGuard
     let identity: Identity
     let requestID: String?
+    let generation: UUID
 
     final class Coordinator {
         var identity: Identity?
@@ -77,20 +117,23 @@ private struct AnswerOverlay<Identity: Equatable>: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> AnswerShield {
-        let shield = AnswerShield()
-        shield.gate = gate
-        shield.accessibilityElementsHidden = true
-        return shield
+    func makeUIView(context: Context) -> AnswerSurface {
+        let view = AnswerSurface()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        return view
     }
 
-    func updateUIView(_ shield: AnswerShield, context: Context) {
-        if shield.gate !== gate || shield.requestID != requestID || context.coordinator.identity != identity {
-            shield.requestID = requestID
-            shield.displayedCard = identity as? RequestCard
+    func updateUIView(_ view: AnswerSurface, context: Context) {
+        if view.gate !== gate || view.requestID != requestID || view.generation != generation
+            || context.coordinator.identity != identity {
+            if view.gate !== gate { view.gate?.hide(view) }
+            view.requestID = requestID
+            view.displayedCard = identity as? RequestCard
+            view.generation = generation
             context.coordinator.identity = identity
-            shield.gate = gate
-            gate.show(shield)
+            view.gate = gate
+            gate.show(view)
         }
     }
 }
@@ -114,7 +157,10 @@ private struct GuardedAnswers<Identity: Equatable>: ViewModifier {
             .onChange(of: identity) { generation = UUID() }
             // A replacement question may offer the very same list of extra choices.
             .onChange(of: parentGeneration) { generation = UUID() }
-            .overlay { AnswerOverlay(gate: gate, identity: identity, requestID: requestID) }
+            .background {
+                AnswerOverlay(gate: gate, identity: identity, requestID: requestID, generation: generation)
+                    .allowsHitTesting(false)
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
                 gate.press.moved(at: ProcessInfo.processInfo.systemUptime)
             }
@@ -145,6 +191,7 @@ private struct AnswerButtonKeys: ViewModifier {
         content
             .id(generation)
             .focused($focused)
+            .overlay { ButtonShield(gate: gate, generation: generation) }
             // A button may scroll within an otherwise stationary card.
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
                 gate.press.moved(at: ProcessInfo.processInfo.systemUptime)
@@ -156,7 +203,7 @@ private struct AnswerButtonKeys: ViewModifier {
             .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { event in
                 if event.phase == .down { began = gate.press }
                 defer { if event.phase != .down { began = nil } }
-                guard enabled, focused, began === gate.press else { return .handled }
+                guard enabled, focused, began === gate.press, generation == gate.surface?.generation else { return .handled }
                 if gate.press.key(event.phase, event.key, event.modifiers, at: ProcessInfo.processInfo.systemUptime,
                                   still: gate.admits(), typing: AnswerGuard.editing) {
                     action()

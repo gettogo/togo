@@ -19,10 +19,10 @@ import UIKit
         model.mode = .request(request, position: 1, count: 1)
         for _ in 0..<10 {
             host.settle()
-            if host.native(AnswerShield.self) != nil { break }
+            if host.native(AnswerSurface.self) != nil { break }
         }
-        let shield = try #require(host.native(AnswerShield.self))
-        #expect(shield.requestID == request.id)
+        let surface = try #require(host.native(AnswerSurface.self))
+        #expect(surface.requestID == request.id)
         #expect(editor.isFirstResponder)
         #expect(editor.text == "still writing")
         #expect(AnswerGuard.editing)
@@ -40,23 +40,63 @@ import UIKit
         #expect(gate.requestID == card.id)
     }
 
-    @Test func theWholeCardCatchesAnEarlyPressAndAReplacementStartsOver() throws {
+    @Test func onlyTheAnswerCatchesAnEarlyPressInsideAScrollingForm() throws {
+        let gate = AnswerGuard()
+        let form = ScrollView {
+            VStack {
+                Button("More") {}
+                Button("Deny") {}
+                    .frame(width: 120, height: 52)
+                    .answerKeys(gate) {}
+                Color.clear.frame(height: 800)
+            }
+        }
+        .guardAnswers(gate, showing: "request")
+        let host = try LayoutTestHost(form, width: 390, height: 700)
+        defer { host.close() }
+        let surface = try #require(gate.surface)
+        let shield = try #require(host.native(AnswerShield.self))
+        #expect(!surface.point(inside: CGPoint(x: 1, y: 1), with: nil))
+        #expect(shield.bounds.size == CGSize(width: 120, height: 52))
+        #expect(shield.generation == surface.generation)
+        // Start a fresh delay after layout. Even a slow host tests an early press.
+        gate.show(surface)
+        #expect(shield.point(inside: CGPoint(x: 1, y: 1), with: nil))
+        #expect(shield.point(inside: CGPoint(x: 119, y: 51), with: nil))
+        #expect(!shield.point(inside: CGPoint(x: 121, y: 51), with: nil))
+    }
+
+    @Test func aBarLeftOnScreenRearmsWhenTheFrontBarLeaves() throws {
         let host = try LayoutTestHost(Color.clear, width: 390, height: 700)
         defer { host.close() }
         let gate = AnswerGuard()
-        let shield = AnswerShield(frame: CGRect(x: 5, y: 5, width: 350, height: 150))
-        shield.gate = gate
-        host.view.addSubview(shield)
-        let original = gate.press
-        #expect(shield.point(inside: CGPoint(x: 1, y: 1), with: nil))
-        #expect(shield.point(inside: CGPoint(x: 348, y: 148), with: nil))
+        let frame = CGRect(x: 5, y: 5, width: 350, height: 150)
+        let roster = AnswerSurface(frame: frame)
+        let workspace = AnswerSurface(frame: frame)
+        roster.requestID = "same"
+        workspace.requestID = "same"
+        roster.gate = gate
+        workspace.gate = gate
+        host.view.addSubview(roster)
+        let first = gate.press
+        host.view.addSubview(workspace)
+        #expect(gate.surface === workspace)
+        let leaving = gate.press
+        workspace.removeFromSuperview()
         host.settle()
-        #expect(!gate.admits(start: original.shownAt + 0.549))
-        #expect(gate.admits(start: original.shownAt + 0.550))
-        shield.removeFromSuperview()
-        #expect(!gate.admits(start: original.shownAt + 1))
-        host.view.addSubview(shield)
-        #expect(original !== gate.press)
+        #expect(gate.surface === roster)
+        #expect(gate.press !== leaving && gate.press !== first)
+        #expect(!gate.admits(start: gate.press.shownAt + 0.549))
+        #expect(gate.admits(start: gate.press.shownAt + 0.550))
+
+        host.view.addSubview(workspace)
+        let staying = gate.press
+        roster.removeFromSuperview()
+        #expect(gate.surface === workspace && gate.press === staying)
+        workspace.removeFromSuperview()
+        #expect(!gate.admits(start: staying.shownAt + 1))
+        host.view.addSubview(roster)
+        #expect(staying !== gate.press)
         #expect(!gate.admits(start: gate.press.shownAt + 0.549))
     }
 

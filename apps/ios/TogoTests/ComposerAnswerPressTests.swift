@@ -9,7 +9,7 @@ import UIKit
     @MainActor private final class Rig {
         let host: LayoutTestHost
         let editor = ComposerTextView(frame: CGRect(x: 8, y: 180, width: 310, height: 50))
-        let shield = AnswerShield(frame: CGRect(x: 8, y: 8, width: 320, height: 140))
+        let shield = AnswerSurface(frame: CGRect(x: 8, y: 8, width: 320, height: 140))
         let gate = AnswerGuard()
         var offered = true
         var answers: [KeyEquivalent] = []
