@@ -315,8 +315,7 @@ func TestCreateCustomNameDefaultsToProgramBase(t *testing.T) {
 	if named.Name != "mine" {
 		t.Errorf("explicit name = %q", named.Name)
 	}
-	abs := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: program})
-	if abs.Name != "argv-echo.sh" {
+	if abs := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: program}); abs.Name != "argv-echo.sh" {
 		t.Errorf("absolute program name = %q, want argv-echo.sh", abs.Name)
 	}
 }
