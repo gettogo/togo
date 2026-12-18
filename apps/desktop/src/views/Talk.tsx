@@ -104,7 +104,6 @@ export function Talk(p: TalkProps) {
           />
         </div>
       </div>
-      {rememberedAnchor(key) && <span key={key} aria-hidden="true" className="resume" />}
       {p.plate}
       <div className="foot">
         <div className="newer-slot" ref={slot}>

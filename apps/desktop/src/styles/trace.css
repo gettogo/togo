@@ -17,16 +17,6 @@
 [data-shape="harbor"] path:nth-child(2) { --set: translateY(-9px); }
 [data-shape="harbor"] path:last-child { --set: translateY(3px); }
 
-.sheet { --trace: var(--trace-dark, var(--ink-3)); }
-@media (prefers-color-scheme: light) { .sheet { --trace: var(--trace-light, var(--ink-3)); } }
-
-/* The selected operation and the page it opened share one margin mark.
-   A collapsed group can own it too. */
-button:is(.step-h,.frow):is([aria-pressed=true],[aria-current=true])::before {
-  background: color-mix(in srgb, var(--trace) 9%, transparent);
-  box-shadow: inset 2px 0 var(--trace);
-}
-.work-h > .ic:first-child { color: var(--trace); }
 .pager .tool:disabled::before { opacity: 0; }
 
 /* Roll just the current index in its slot. The total is a fixed reference. */
@@ -37,36 +27,21 @@ button:is(.step-h,.frow):is([aria-pressed=true],[aria-current=true])::before {
 .position::before { content: ""; position: absolute; inset: auto 0 -4px; height: 2px; background: var(--hair); }
 .position i { position: absolute; inset: auto 4px -4px 0; height: 2px; pointer-events: none; }
 .position[data-turn] i { transition: transform var(--m-move) var(--ease-move); }
-.position i::before { display: block; content: ""; width: 5px; height: 100%; border-radius: 2px; background: var(--trace); }
+.position i::before { display: block; content: ""; width: 5px; height: 100%; border-radius: 2px; background: var(--ink-2); }
 .files .fr { position: relative; }
 .files .fr::after, .line :where([data-step], .step-h[aria-expanded=false])::after {
   position: absolute; inset: 0; border-radius: inherit; pointer-events: none; content: "";
-  background: var(--trace); transform: scaleX(.1); opacity: 0;
+  background: var(--hover-ink); transform: scaleX(.1); opacity: 0;
   transition: opacity var(--m-hover) var(--ease-out), transform var(--m-move) var(--ease-out);
 }
 .files .fr::after { transform-origin: left; }
 .line :where([data-step], .step-h[aria-expanded=false])::after { transform-origin: right; }
-.files [data-linked] .fr::after, .line [data-linked]::after { transform: none; opacity: .11; }
+.files [data-linked] .fr::after, .line [data-linked]::after { transform: none; opacity: var(--hover-alpha); }
 
 /* Follow the last rendered character as the agent writes. No blink,
    no extra width or line wrap and no simulated progress between chunks. */
 .say[data-writing] > :is(p,blockquote):last-child::after,
 .say[data-writing] > .mlist:last-child > li:last-child::after {
   content: ""; position: absolute; margin: .83em 0 0 .19em; width: .42em; height: .42em;
-  border-radius: 50%; background: var(--trace); pointer-events: none;
-}
-
-/* A short pencil line beside the first restored text, only on returning
-   to history. Following the end of a conversation never gets a bookmark. */
-@media (prefers-reduced-motion: no-preference) {
-  .resume {
-    position: absolute; pointer-events: none; top: 22px; width: 2px; height: 42px;
-    left: max(7px, calc(50% - var(--col) / 2)); border-radius: 2px;
-    background: var(--trace); transform-origin: top; animation: resume-line calc(4 * var(--m-nudge)) both;
-  }
-  @keyframes resume-line {
-    0% { transform: scaleY(0); opacity: 0; }
-    20%, 55% { transform: none; opacity: .8; }
-    100% { transform: scaleY(.2); opacity: 0; }
-  }
+  border-radius: 50%; background: var(--ink-3); pointer-events: none;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { projectInk, useFileTrace, useImprint } from "./trace";
+import { useFileTrace, useImprint } from "./trace";
 import { Composer } from "./Composer";
 import { AMark, Icon, PMark } from "./Icons";
 import { List } from "./List";
@@ -187,7 +187,7 @@ export function Window(p: WindowProps) {
         <List groups={p.groups} machine={p.machine} openId={p.openId} find={find} finding={finding} onFind={setFind} onFinding={setFinding}
           onOpen={p.onOpen} onHide={() => setLayout("focus")} now={now} />
       )}
-      <main className="sheet" style={projectInk(c?.head.projectMark)} aria-labelledby={c ? "page-title" : undefined} aria-label={c ? undefined : "Start"}>
+      <main className="sheet" aria-labelledby={c ? "page-title" : undefined} aria-label={c ? undefined : "Start"}>
         <header className="head" data-tauri-drag-region>
           {layout === "focus" && (
             <button tabIndex={0} className="tool" onClick={() => setLayout("split")} aria-label="Show the list" title="Show the list (⌘\)">

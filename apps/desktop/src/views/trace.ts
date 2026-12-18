@@ -1,12 +1,6 @@
-import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
-import type { ConversationHead, ProjectMark } from "./props";
-import { markLook } from "./marks";
+import { useLayoutEffect, useRef, type RefObject } from "react";
+import type { ConversationHead } from "./props";
 import { ms } from "./motion";
-
-export function projectInk(mark: ProjectMark | null | undefined) {
-  const tint = markLook(mark).colour;
-  return tint ? { "--trace-dark": tint.dark, "--trace-light": tint.light } as CSSProperties : undefined;
-}
 
 // The pieces that separate under a press meet in the title of the new
 // project. Keep the imprint still when another job shares the project.
