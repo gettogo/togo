@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 import TogoKit
 
+@Suite(.timeLimit(.minutes(1)))
 struct HelperClientWriteTests {
     @Test func writesNeverOverlap() async throws {
         let channel = AnsweringChannel()

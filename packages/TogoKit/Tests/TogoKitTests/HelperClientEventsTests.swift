@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import TogoKit
 
+@Suite(.timeLimit(.minutes(1)))
 struct HelperClientEventsTests {
     static let allCapabilities = [
         "session.v1", "agents.v1", "fs.v1", "capture.v1", "events.v1", "approvals.v1", "mute.v1", "upload.v1",

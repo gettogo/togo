@@ -17,6 +17,7 @@ private final class SlowPipe: ExecChannel {
     func close() async { await pipe.close() }
 }
 
+@Suite(.timeLimit(.minutes(1)))
 struct HelperClientQueueTests {
     /// A call waiting behind a slow frame is not timed out for the wait: its timeout counts
     /// from when its own frame is written.
@@ -42,7 +43,7 @@ struct HelperClientQueueTests {
 
     @Test func aFrameThatNeverGoesOutStillTimesOut() async throws {
         let channel = SlowPipe()
-        let client = HelperClient(channel: channel, callTimeout: .milliseconds(30))
+        let client = HelperClient(channel: channel, callTimeout: .milliseconds(250))
         async let accepted: Void = channel.pipe.acceptHello()
         _ = try await client.hello(client: HelperClient.testClient)
         await accepted
