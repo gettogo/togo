@@ -19,29 +19,36 @@ const NOT_WRITTEN = new Set(["offline", "stale", "busy", "inactive", "closed", "
 export class Answers {
   constructor(private port: Port, private host: Host) {}
 
-  /** Sends one answer for the request as the snapshot shows it now. Resolves when its fate is known here. */
-  async send(requestId: string, choiceId: string): Promise<void> {
+  /**
+   * Sends one answer for the request exactly as the press saw it: the stream
+   * and the revision that were on screen. A press that outlived either sends
+   * nothing. Resolves when the answer's fate is known here.
+   */
+  async send(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void> {
+    const { requestId, rev } = shown
     const s = this.host.snapshot()
     const stream = this.host.stream()
     const can = answerable(s, requestId)
-    if (!stream || !can || !can.choices.includes(choiceId)) return
-    const rev = can.rev
-    this.set(requestId, { rev, choiceId, phase: "sending" })
+    if (!stream || stream !== shown.stream || !can || can.rev !== rev || !can.choices.includes(choiceId)) return
+    const mine: AnswerState = { rev, choiceId, phase: "sending" }
+    this.set(requestId, mine)
     let reply: Reply | null = null
     try { reply = await this.port.answer({ stream, requestId, requestRev: rev, choiceId }) } catch { reply = null }
-    // The record moved on, or the scope was lost: its own state tells the truth now.
-    const now = this.host.snapshot().answers.get(requestId)
-    if (!now || now.rev !== rev || now.phase !== "sending") return
+    // Only this very send may be completed: the record may have moved on, or
+    // the scope was lost and another answer for the same revision went out since.
+    if (this.host.snapshot().answers.get(requestId) !== mine) return
     this.set(requestId, { rev, choiceId, ...this.fate(reply) })
     if (reply && "error" in reply && reply.error === "unsupported") this.host.update({ answering: false })
   }
 
-  /** Drops entries whose request changed or left; called with every new set of rows. */
+  /** Drops entries whose request left or shows another revision; called with every new set of rows. */
   prune(rows: Snapshot["rows"], answers: Snapshot["answers"]): Snapshot["answers"] {
     let next: Map<string, AnswerState> | null = null
     for (const [id, a] of answers) {
       const row = rows.get(`request\u0000${id}`)
       if (row?.kind === "request" && row.rev === a.rev) continue
+      // A record that cannot be read just now proves no new revision.
+      if (row?.kind === "unreadable") continue
       next ??= new Map(answers)
       next.delete(id)
     }

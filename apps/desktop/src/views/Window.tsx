@@ -39,7 +39,7 @@ export interface WindowProps {
   /** Drops a third text and shows the saved versions. */
   readonly onShowSaved?: (conversationId: string) => void;
   /** Sends one answer; the window calls it only for a press its guard let through. */
-  readonly onAnswer?: (requestId: string, choiceId: string) => void;
+  readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string) => void;
   /** Finds the message that took the place of one that left the line. */
   readonly refind?: (id: string) => string | null;
   /** Start with the list hidden instead of shown. */

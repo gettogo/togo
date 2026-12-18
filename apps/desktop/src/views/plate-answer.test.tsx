@@ -12,7 +12,7 @@ const base: Question = {
   choices: [{ id: "allow", label: "Allow once" }, { id: "deny", label: "Deny" }], responseMode: "live", state: "open",
 };
 const list: Question = { ...base, question: "Which branch?", action: { kind: "question", target: "" }, choices: [{ id: "a", label: "main" }, { id: "b", label: "next" }, { id: "o", label: "Other" }] };
-const draw = (q: Question, onAnswer: ((r: string, c: string) => void) | null = () => {}) =>
+const draw = (q: Question, onAnswer: ((shown: { stream: string | null; requestId: string; rev: string }, c: string) => void) | null = () => {}) =>
   render(<Plate q={q} run={null} arrive={false} inPane now={0} onShowStep={() => {}} {...(onAnswer ? { onAnswer } : {})} />).container;
 const choices = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-choice]")].map((b) => b.dataset.choice);
 

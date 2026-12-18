@@ -32,7 +32,7 @@ export interface PlateProps {
   /** The stream the window reads; the same question on a new stream is a new question. */
   readonly stream?: string | null;
   /** Sends one answer for a press the guard let through; absent where this window cannot answer. */
-  readonly onAnswer?: (requestId: string, choiceId: string) => void;
+  readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string) => void;
 }
 
 const RESPONSE = 0.5;
@@ -108,7 +108,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
     approving: sample?.approving ?? null,
     ...(sample ? { onAnswer: (choice: string, via: "pointer" | "key" | "activation") => sample.answer(q.id, choice, via), report: sample.report }
       // The guard lets one press through; the choice must still be one this window may send.
-      : onAnswer ? { onAnswer: (choice: string) => { if (q.answerable?.includes(choice)) onAnswer(q.id, choice); } } : {}),
+      : onAnswer ? { onAnswer: (choice: string) => { if (q.answerable?.includes(choice)) onAnswer({ stream, requestId: q.id, rev: q.rev }, choice); } } : {}),
   };
   // The sample answers every choice with its stand-in; the app only what the record allows.
   const pick: readonly string[] | null = q.state !== "open" ? null : sample ? q.choices.map((c) => c.id) : onAnswer && q.answerable ? q.answerable : null;

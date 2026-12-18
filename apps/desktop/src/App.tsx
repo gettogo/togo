@@ -94,7 +94,7 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
       // Keeping mine saves it over the other version; using theirs drops mine.
       onResolve={(id, k) => void (k === "mine" ? store.keepDraft(id) : store.discardDraft(id))}
       onShowSaved={(id) => store.showSavedDrafts(id)}
-      onAnswer={(id, choice) => void store.answer(id, choice)}
+      onAnswer={(shown, choice) => void store.answer(shown, choice)}
       refind={refind}
       initialLayout={(params().get("layout") as Layout | null) ?? "split"}
     />

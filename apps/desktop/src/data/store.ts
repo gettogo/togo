@@ -49,7 +49,8 @@ export interface Store {
   // Closing was called off: editing returns.
   cancelClosing(): void
   // One answer to an open request, as this window shows it now.
-  answer(requestId: string, choiceId: string): Promise<void>
+  // The press names the stream and the revision that were on screen.
+  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void>
 }
 
 export const rowKey = (kind: string, id: string): string => `${kind}\u0000${id}`
@@ -163,7 +164,7 @@ class WindowStore implements Store {
   keepDraft(conversationId: string): Promise<void> { return this.drafts.keep(conversationId) }
   flushDrafts(): Promise<string[]> { return this.drafts.flush() }
   cancelClosing(): void { this.drafts.reopen() }
-  answer(requestId: string, choiceId: string): Promise<void> { return this.answers.send(requestId, choiceId) }
+  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void> { return this.answers.send(shown, choiceId) }
 
   // --- Stream
 
