@@ -91,7 +91,7 @@ export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
         <em className={sum.failed || exits.length ? "bad" : live ? "live" : undefined}>
           {sum.failed > 0 ? `${sum.failed} failed` : exits.length ? `exit ${exits[0]!.exitCode}` : live ? "running" : <Counts add={sum.add} del={sum.del} />}
         </em>
-        <Icon name={open ? "down" : "right"} />
+        <Icon name="right" className="chev" />
       </button>
       {open && (
         <ul className="flist" aria-label="Steps">

@@ -1,7 +1,8 @@
-import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { tailOf } from "./anchor";
 import { groupSteps } from "./steps";
 import { Line } from "./Line";
+import { playAll } from "./motion";
 import type { ConversationHead, LineItem, Question } from "./props";
 import { positionKey, rememberedAnchor, useReadingPosition } from "./useReadingPosition";
 
@@ -60,6 +61,7 @@ export function Talk(p: TalkProps) {
   // Drawing earlier stops changes the line as much as new messages do.
   const drawn = useMemo(() => ({ items: p.items, from }), [p.items, from]);
   const { unseen, jumpToEnd } = useReadingPosition(scroller, content, key, tail, drawn, p.refind);
+  useArrivals(content, key, p.items);
 
   // Near the top: first draw the stops waiting above, then ask for an older
   // page. Either way the anchor keeps the reader in place.
@@ -119,4 +121,21 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
   // The helper has read all it can; the agent's own record holds the rest.
   if (head.history === "partial") return <p className="hist">Earlier messages are in the terminal.</p>;
   return null;
+}
+
+/** Messages and steps that join the end of the open conversation fade up into place. */
+function useArrivals(content: RefObject<HTMLElement | null>, key: string, items: readonly unknown[]) {
+  const known = useRef<{ key: string; ids: Set<string> } | null>(null);
+  useLayoutEffect(() => {
+    const root = content.current;
+    if (!root) return;
+    const els = [...root.querySelectorAll<HTMLElement>(".line > li[data-anchor]")];
+    const was = known.current;
+    known.current = { key, ids: new Set(els.map((e) => e.dataset.anchor!)) };
+    if (!was || was.key !== key) return;
+    // Only what joins at the end arrives; earlier stops drawn above do not.
+    const fresh: HTMLElement[] = [];
+    for (let i = els.length - 1; i >= 0 && !was.ids.has(els[i]!.dataset.anchor!); i--) fresh.unshift(els[i]!);
+    if (fresh.length && fresh.length <= 6) playAll(fresh.map((e) => [e, { opacity: 0, y: 6 }]), { dur: "--m-enter" });
+  }, [content, key, items]);
 }

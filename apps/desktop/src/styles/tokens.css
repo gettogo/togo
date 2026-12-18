@@ -24,6 +24,19 @@
   --t-code: .78125rem;  /* 12.5 */
   --t-ask: 1.3125rem;   /* 21 */
   --t-why: .84375rem;   /* 13.5 */
+  /* Motion: one set of durations and curves for every change. Entries ease
+     out, things that travel ease in and out, exits are the quickest. */
+  --m-press: 120ms;   /* a press going down and coming back */
+  --m-hover: 150ms;   /* a fill under the pointer, the focus ring */
+  --m-exit: 140ms;    /* something leaving */
+  --m-enter: 200ms;   /* something arriving */
+  --m-switch: 180ms;  /* another job or page coming onto the sheet */
+  --m-move: 220ms;    /* something gliding to a new place */
+  --m-side: 280ms;    /* the list folding away and back: a spring's response */
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-move: cubic-bezier(.65, 0, .35, 1);
+  /* A fill laid over --fill that adds up to --fill-2. */
+  --fill-up: rgba(255, 255, 255, .0435);
   color-scheme: dark;
 }
 
@@ -35,6 +48,7 @@
     --raise: #ffffff;
     --fill: rgba(0, 0, 0, .055);
     --fill-2: rgba(0, 0, 0, .085);
+    --fill-up: rgba(0, 0, 0, .0317);
     --hair: rgba(0, 0, 0, .1);
     --ink: #1b1b1b; --ink-2: #4f4f4f; --ink-3: #626262;
     --shadow: 0 14px 44px rgba(0, 0, 0, .14);
@@ -78,9 +92,11 @@ pre { margin: 0; }
 
 /* Small controls in a bar: 30 square, one radius, a step of fill on hover. */
 .tool { width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--r3); color: var(--ink-3); flex: none; }
-.tool[aria-pressed="true"] { color: var(--ink); background: var(--fill); }
-@media (hover: hover) { .tool:hover { background: var(--fill); color: var(--ink-2); } }
+.tool[aria-pressed="true"] { color: var(--ink); }
+.tool[aria-pressed="true"]::before { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .tool:hover { color: var(--ink-2); } .tool:hover::before { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
+  :root { --m-press: 0ms; --m-hover: 0ms; --m-exit: 0ms; --m-enter: 0ms; --m-switch: 0ms; --m-move: 0ms; --m-side: 0ms; }
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
 }

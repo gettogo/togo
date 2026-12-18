@@ -28,7 +28,7 @@
 .fr .p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fr .p b { font-weight: 600; color: var(--ink); }
 .fr small { font: var(--t-small) var(--mono); text-align: right; min-width: 3ch; }
-@media (hover: hover) { button.fr:hover { background: var(--fill); } }
+@media (hover: hover) and (pointer: fine) { button.fr:hover::before { opacity: 1; } }
 .fr-note { padding: 6px 18px 0; font-size: var(--t-small); color: var(--ink-3); }
 
 /* ---------- the command: plain monospace, held by its hanging indent and by space alone ---------- */
@@ -54,7 +54,7 @@
 .cmd .copy { position: absolute; top: -2px; right: -8px; }
 .copy { width: 32px; height: 32px; border-radius: var(--r3); display: grid; place-items: center; color: var(--ink-2); flex: none; }
 .copy .ic { width: 16px; height: 16px; }
-@media (hover: hover) { .copy:hover { color: var(--ink); background: var(--fill); } }
+@media (hover: hover) and (pointer: fine) { .copy:hover { color: var(--ink); } .copy:hover::before { opacity: 1; } }
 
 /* ---------- the question: attached at the pane's foot, edge to edge, one step up ---------- */
 .plate { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; color: var(--ink); background: var(--raise); box-shadow: inset 0 1px 0 var(--hair);
@@ -106,7 +106,7 @@
 .settled .ic.ok { color: var(--add); } .settled .ic.no { color: var(--del); }
 .settled b { color: var(--ink); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settled span { margin-left: auto; padding-left: 10px; color: var(--ink-3); font-size: var(--t-small); white-space: nowrap; }
-@media (hover: hover) { button.settled:hover b { text-decoration: underline; text-underline-offset: 3px; } }
+@media (hover: hover) and (pointer: fine) { button.settled:hover b { text-decoration: underline; text-underline-offset: 3px; } }
 .plate.folded { background: var(--work); display: flex; flex-direction: column; justify-content: flex-end; }
 .plate:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .plate .fade { transition: opacity 160ms ease-out; }

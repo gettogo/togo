@@ -9,6 +9,7 @@ import "./styles/tokens.css";
 import "./styles/list.css";
 import "./styles/sheet.css";
 import "./styles/work.css";
+import "./styles/motion.css";
 
 // In development, and in a build made with the sample mode, a query string
 // holds the sample at a moment for pictures and checks; see preview.ts.

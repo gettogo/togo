@@ -4,7 +4,7 @@
 // reduced motion a spring lands at once.
 
 // In development and the sample build, ?slow=4 runs every spring four times slower, to look at a motion.
-const SLOW = (import.meta.env.DEV || import.meta.env.MODE === "sample") && typeof location !== "undefined" ? Math.max(1, Number(new URLSearchParams(location.search).get("slow")) || 1) : 1;
+export const SLOW = (import.meta.env.DEV || import.meta.env.MODE === "sample") && typeof location !== "undefined" ? Math.max(1, Number(new URLSearchParams(location.search).get("slow")) || 1) : 1;
 
 export const reducedMotion = (): boolean =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;

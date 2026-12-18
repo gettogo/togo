@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
+import { playAll, type Pose } from "./motion";
 import type { LineItem, Work } from "./props";
 import { Counts, commonDir, iconFor, stepState } from "./StepRows";
 import { changed, isLive } from "./steps";
@@ -68,6 +69,7 @@ export function WorkPane({ pages, page, now, onPage, onFile, onClose, plate, pla
   useWholeLines(pane, scroll, plateRef, `${page}\u0000${plateKey}`);
   // A new page starts at its top.
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [page]);
+  usePageMotion(pane, pages, page);
 
   const head = p === null ? null : p.kind === "work" ? workHead(p.work, now) : changesHead(p.works);
   return (
@@ -202,6 +204,26 @@ function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFi
       </ul>
     </div>
   );
+}
+
+// Another page fades in from a few pixels toward the side it came from,
+// so the pager reads as going forward or back.
+function usePageMotion(pane: RefObject<HTMLElement | null>, pages: readonly Page[], page: string) {
+  const last = useRef(page);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = page;
+    const el = pane.current;
+    if (!el || was === page) return;
+    const from = pages.findIndex((p) => pageId(p) === was);
+    const to = pages.findIndex((p) => pageId(p) === page);
+    const dx = from < 0 || to < 0 ? 0 : to > from ? 8 : -8;
+    const moves: [HTMLElement, Pose][] = [];
+    const body = el.querySelector<HTMLElement>(".work-body");
+    if (body) moves.push([body, { x: dx, opacity: 0 }]);
+    el.querySelectorAll<HTMLElement>(".work-h > h2, .work-h > .sub, .work-h > .counts, .work-h > .ic").forEach((h) => moves.push([h, { opacity: 0 }]));
+    playAll(moves, { dur: "--m-switch" });
+  }, [pane, pages, page]);
 }
 
 // Lines end whole: a line the question or the pinned name half covers is
