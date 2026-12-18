@@ -18,6 +18,8 @@ export interface StepSummary {
 const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${many}`);
 
 export const isLive = (w: Work) => w.state === "running" || w.state === "waiting";
+/** Running now, on evidence: the step says so, or it has output and no end yet. Waiting proves nothing ran. */
+export const isRunning = (w: Work) => w.endedAt === null && (w.state === "running" || w.output != null);
 export const isFailed = (w: Work) => w.state === "failed" || w.state === "denied";
 /** Ended without being recorded as done or as failed. */
 export const notFinished = (w: Work) => !isLive(w) && !isFailed(w) && w.state !== "ok";
@@ -68,12 +70,16 @@ function uniquePaths(ws: readonly Work[], paths: (w: Work) => string[]): number 
   return seen.size + loose;
 }
 
+/** A step's files count as changed only when the step is recorded as done; a proposed or refused change is not one. */
+export const changed = (w: Work): boolean => w.state === "ok" && w.files.length > 0;
+
 export function summarize(ws: readonly Work[]): StepSummary {
-  const add = ws.reduce((t, w) => t + w.files.reduce((u, f) => u + f.add, 0), 0);
-  const del = ws.reduce((t, w) => t + w.files.reduce((u, f) => u + f.del, 0), 0);
+  const done = ws.filter(changed);
+  const add = done.reduce((t, w) => t + w.files.reduce((u, f) => u + f.add, 0), 0);
+  const del = done.reduce((t, w) => t + w.files.reduce((u, f) => u + f.del, 0), 0);
   const failed = ws.filter(isFailed).length;
   const live = ws.some(isLive);
-  const done = ws.every((w) => w.state === "ok");
+  const allDone = ws.every((w) => w.state === "ok");
   let text: string;
   if (ws.length === 1) text = ws[0]!.title;
   else {
@@ -88,7 +94,7 @@ export function summarize(ws: readonly Work[]): StepSummary {
     const s = parts.join(parts.some((p) => p.includes(",")) ? "; " : ", ");
     text = s.charAt(0).toUpperCase() + s.slice(1);
   }
-  return { text, add, del, failed, live, done };
+  return { text, add, del, failed, live, done: allDone };
 }
 
 export type Unit =

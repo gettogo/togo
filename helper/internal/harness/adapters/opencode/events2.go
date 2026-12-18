@@ -152,6 +152,8 @@ func (e *Events2) Map(rec harness.Record) ([]harness.Item, []harness.Op) {
 		e.state["agents_rev"] = ev.ID
 	case "session.created":
 		return e.created(d, at)
+	case "session.renamed":
+		e.renamed(d)
 	case "session.inbox.enqueued":
 		return e.enqueued(d, at)
 	case "session.execution.started":
@@ -268,6 +270,7 @@ func (e *Events2) setMain(id string) {
 			delete(e.state, "turn")
 			e.lost = false
 		}
+		delete(e.state, "title")
 		e.pasts = nil
 		e.ctx.reset()
 		e.stepModel = stepModel2{}
@@ -312,6 +315,7 @@ func (e *Events2) created(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 		// Togo started for a setting picked before the first prompt (the
 		// TUI's own first session arrives with its first prompt anyway).
 		e.setMain(d.SessionID)
+		e.renamed(d)
 		return nil, nil
 	}
 	if d.ParentID != "" {

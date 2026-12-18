@@ -56,11 +56,15 @@ func (e *Events2) pastChild(conv string, raw json.RawMessage) ([]harness.Item, [
 	return []harness.Item{x}, []harness.Op{agentRow(x)}
 }
 
-// pastSession maps the conversation's own session object.
+// pastSession maps the conversation's own session object. Its title is the
+// conversation's: a resumed chat not renamed since has it only here.
 func (e *Events2) pastSession(conv string, raw json.RawMessage) ([]harness.Item, []harness.Op) {
 	var c child2
 	if json.Unmarshal(raw, &c) != nil || conv == "" || conv != e.main {
 		return nil, nil
+	}
+	if c.ID == "" || c.ID == conv {
+		e.state["title"] = ownTitle(c.Title)
 	}
 	return e.settle(conv, c)
 }

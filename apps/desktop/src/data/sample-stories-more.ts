@@ -42,13 +42,17 @@ export const STORIES_B: Story[] = [
     id: "c14", project: 2, agent: "claude", title: "Answer the setup questions",
     began: 2, ran: null, phase: "waiting",
     request: {
-      question: "Setup needs three answers: database port, sample data, admin email.",
-      action: { kind: "question", target: "ledger" }, choices: [{ id: "form", label: "Open form" }], responseMode: "terminal",
+      question: "Which port should the database use?",
+      action: { kind: "question", target: "ledger" }, choices: [{ id: "5432", label: "5432" }, { id: "5433", label: "5433" }], responseMode: "terminal",
     },
     stops: [
       { user: "Set up the ledger service on this machine." },
       { say: "The setup script asks three questions in one form: the database port, whether to load sample data, and the admin email. That form can only be filled in the terminal." },
-      { ask: "Setup is waiting for its form." },
+      { form: [
+        { id: "port", header: "Database", prompt: "Which port should the database use?", options: [{ id: "5432", label: "5432" }, { id: "5433", label: "5433" }], multi: false, allowText: true },
+        { id: "sample", header: "Sample data", prompt: "Load the sample data?", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }], multi: false, allowText: false },
+        { id: "email", header: "Admin", prompt: "Which email should the admin account use?", options: [], multi: false, allowText: true },
+      ] },
     ],
   },
   {

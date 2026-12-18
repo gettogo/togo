@@ -215,7 +215,7 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 		if p == nil || p.stopped.Load() {
 			return none, fmt.Errorf("%w: the send was taken back", harness.ErrBusy)
 		}
-		if w.Mode == "now" && moved(p.seen, b) {
+		if w.Mode == "now" && moved(p, b) {
 			return none, errMoved
 		}
 		return l.write(ctx, b, p, w)
@@ -241,7 +241,7 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		// A "now" send holds only while no turn or question came and went
 		// since it was admitted, up to the claim and before every key.
 		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available) &&
-			(w.Mode != "now" || !moved(p.seen, next))
+			(w.Mode != "now" || !moved(p, next))
 	}
 	correlation := store.PromptCorrelation(l.target.RecordedText(w.Text))
 	terminal := len(p.images) > 0 || !engine.PromptText(w.Text)
@@ -277,6 +277,14 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		text = p.item.User.Text
 	}
 	out, err := l.target.Write(ctx, process, p.item.ID, text, p.images, claim, valid)
+	if out.Attempted && !terminal {
+		// b is the look the write began on. valid kept it current up to
+		// Enter for a "now" send; a queued one may have seen more counted
+		// since, and then its entry is let go at the next look.
+		l.mu.Lock()
+		l.own = ownEntry{prompt: p.item.ID, conv: b.ConversationID, gen: b.Generation, events: b.Events}
+		l.mu.Unlock()
+	}
 	if !claimed {
 		if errors.Is(err, source.ErrNoEnd) && l.current() {
 			if !valid() {

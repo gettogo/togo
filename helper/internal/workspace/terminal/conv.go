@@ -17,6 +17,15 @@ type conv struct {
 	// events counts the runs and requests that began or ended here, so a
 	// sender can tell whether anything a person would see happened.
 	events uint64
+	// last is the newest turn begun here: the prompt that began it and
+	// the events it alone accounts for.
+	last TurnCount
+	// prompts holds the first prompt of each recent turn by the turn's
+	// native id, for the generation promptsGen: a prompt and its turn can
+	// be published apart, in either order.
+	prompts     map[string]string
+	promptOrder []string
+	promptsGen  string
 	// named: the agent named the conversation itself, not only its session.
 	named          bool
 	agent, version string
@@ -95,6 +104,18 @@ type conv struct {
 	// with why it cannot be (engine.HistoryLoading and the rest); empty
 	// for one no session shows in this process.
 	history, historyReason string
+
+	// given: a person gave the session its name (session.Session.Named).
+	// agentTitle is the agent's own title for the conversation and
+	// subject what its first prompt is about, as this process read them:
+	// a new conversation is a new conv, and the store keeps what a
+	// restart forgets (store.TitleGiven and the rest).
+	// titleGone: the agent took its title back, and the store gives the
+	// next kind its place.
+	// tail: this process read the history from its end only, so subject
+	// is not the first prompt's and the store is not told it is.
+	given, titleGone, tail bool
+	agentTitle, subject    string
 }
 
 type runEntry struct {
@@ -142,11 +163,19 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 		c.replays++
 		c.replaces, c.identity, c.pos = c.identity, c.native+"#"+strconv.Itoa(c.replays), 0
 	}
+	if p.Restoring && !c.restoring && c.tail {
+		// The history is read again from its start: what a tail gave up
+		// to is given up, so the first prompt is found.
+		c.tail, c.subject = false, ""
+	}
 	c.restoring = p.Restoring
 	c.reread = c.reread || p.Restoring
 	if p.History != "" && (p.History != c.history || p.HistoryReason != c.historyReason) {
 		c.history, c.historyReason, c.dirty = p.History, p.HistoryReason, true
 	}
+	// A history read from its end only: the first prompt seen is not the
+	// first, here or after more is read, until it is read from its start.
+	c.tail = c.tail || c.history == engine.HistoryPartial
 	if p.Status != nil {
 		st := *p.Status
 		c.status, c.dirty = &st, true
@@ -154,7 +183,20 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 	if p.Version != "" && p.Version != c.version {
 		c.version = p.Version
 	}
+	// A title that may hold a secret counts as none: as if taken back.
+	if t := cleanTitle(p.Title); t != "" && t != c.agentTitle {
+		c.agentTitle, c.titleGone, c.dirty = t, false, true
+	} else if (p.TitleGone || (p.Title != "" && t == "")) && !c.titleGone {
+		c.agentTitle, c.titleGone, c.dirty = "", true, true
+	}
+	if c.promptsGen != c.gen {
+		c.prompts, c.promptOrder, c.promptsGen, c.last = nil, nil, c.gen, TurnCount{}
+	}
 	for _, it := range p.Items {
+		c.takeSubject(it)
+		if it.Kind == harness.KindUser && it.Parent == "" && it.TurnID != "" {
+			c.notePrompt(it.TurnID, it.ID)
+		}
 		if u, ok := runOf(it); ok {
 			c.setRun(u)
 			continue
@@ -216,6 +258,12 @@ func (c *conv) setRun(u store.RunUpdate) {
 	}
 	if e.u.Native == "" || e.u.EndedAt.IsZero() != u.EndedAt.IsZero() {
 		c.events++
+		switch {
+		case e.u.Native == "":
+			c.last = TurnCount{Native: u.Native, Prompt: c.prompts[u.Native], First: c.events, Count: 1}
+		case c.last.Native == u.Native:
+			c.last.Count++
+		}
 	}
 	if !u.EndedAt.IsZero() && c.openOn(u.Native, "") {
 		// A request open on the run is still waited on: the run is not

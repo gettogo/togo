@@ -25,3 +25,9 @@ func Moved(state map[string]string) {
 	n, _ := strconv.Atoi(state[StateMoves])
 	state[StateMoves] = strconv.Itoa(n + 1)
 }
+
+// StateTitleGone names the conversation whose own title the agent took
+// back (Codex removing a thread's name, Pi's empty session name). A state
+// with no title and no StateTitleGone knows none: the agent did not say,
+// or its mapper has not read it yet, which clears nothing.
+const StateTitleGone = "title_gone"

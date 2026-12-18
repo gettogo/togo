@@ -43,11 +43,7 @@ type piHost struct {
 // stand-in's .pi-test for each host, empty for none.
 func twoPiHosts(t *testing.T, modeA, modeB string) (*piHost, *piHost) {
 	t.Helper()
-	tmp, err := os.MkdirTemp("/tmp", "tgpi2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(tmp) })
+	tmp := fixtureDir(t)
 	// The test process reaches both private servers, and their cleanup
 	// stops them, through this folder.
 	t.Setenv("TMUX_TMPDIR", tmp)
@@ -100,11 +96,7 @@ func newPiHost(t *testing.T, name, tmuxTmp, mode string) *piHost {
 	if err := os.WriteFile(filepath.Join(root, ".profile"), []byte("export PATH=\"$HOME/bin:$PATH\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	home, err := os.MkdirTemp("", "tg"+name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(home) })
+	home := fixtureDir(t)
 	label := tmuxtest.New(t).Socket[1]
 	t.Cleanup(func() { daemontest.Stop(t, home) })
 	// Every TOGO_ variable of the caller is dropped below, so the test

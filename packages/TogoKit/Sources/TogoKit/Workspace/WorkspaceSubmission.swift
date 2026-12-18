@@ -9,6 +9,12 @@ extension WorkspaceCommand {
         if command.op == .start {
             guard host.routes.contains(where: { $0.agent == command.agent && $0.route == command.route })
             else { throw WorkspaceError.invalidCommand }
+        } else if command.op == .projectMark {
+            // Only a project this copy knows: the helper refuses any other.
+            guard copy.records.values.contains(where: {
+                if case .conversation(let c) = $0.value { return c.projectId == command.projectId }
+                return false
+            }) else { throw WorkspaceError.invalidCommand }
         } else {
             guard let id = command.conversationId, case .conversation(let c) = copy["conversation", id]?.value,
                   c.generation == command.generation else { throw WorkspaceError.invalidCommand }

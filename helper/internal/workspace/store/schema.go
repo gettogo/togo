@@ -11,7 +11,8 @@ import (
 
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8,
+	schemaTitles, schemaMarks}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -236,6 +237,27 @@ CREATE UNIQUE INDEX one_online ON conversation(session)
  WHERE availability = 'online' AND route = 'terminal' AND session <> '' AND superseded_by = '';
 `
 
+// schemaTitles keeps where each conversation's title came from (TitleGiven and
+// the rest), so a later title of a lower kind leaves it as it is, also
+// after a restart, and the subject of the first prompt read, and whether
+// it was read from the beginning of the history: the title of that kind,
+// kept for itself while another kind wins.
+// Conversations from before start with no source, so a name a person gave
+// earlier can be replaced once; no released helper wrote this store.
+// It is the migration to version 9 (migrations).
+const schemaTitles = `
+ALTER TABLE conversation ADD COLUMN title_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversation ADD COLUMN subject_first INTEGER NOT NULL DEFAULT 0;
+`
+
+// schemaMarks keeps each project's mark and colour (marks.go), given once
+// when the project is first recorded. Projects already recorded get theirs
+// in the same step, in the order they were first recorded (markExisting).
+const schemaMarks = `
+CREATE TABLE project_mark(project TEXT PRIMARY KEY, mark TEXT NOT NULL, tint TEXT NOT NULL) STRICT;
+`
+
 // schemaVersionOf waits for locks but stays read-only: switching a newer
 // file to WAL would already be an edit.
 func (opts Options) schemaVersionOf(ctx context.Context, path string) (int, error) {
@@ -283,6 +305,12 @@ func (s *Store) migrateFile(ctx context.Context, from int, copyFirst bool) error
 			if err := migrateQuestionItems(ctx, tx); err != nil {
 				tx.Rollback()
 				return fmt.Errorf("migrate question items: %w", err)
+			}
+		}
+		if migrations[v] == schemaMarks {
+			if err := markExisting(ctx, tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("give existing projects their marks: %w", err)
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `PRAGMA user_version=`+strconv.Itoa(v+1)); err != nil {

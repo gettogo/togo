@@ -6,33 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "cursor",
-    "title": "Do you trust the contents of this directory?",
-    "body": "/Users/jamie/proj",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · /Users/jamie/proj",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "file",
-      "text": "~/proj"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Trust this workspace",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Quit",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Cursor CLI",
-    "subtitle": "Do you trust the contents of this directory?",
-    "body": "~/proj",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · /Users/jamie/proj",
+    "category": "togo.info"
   }
 }

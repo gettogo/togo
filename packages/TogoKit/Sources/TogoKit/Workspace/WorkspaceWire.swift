@@ -32,6 +32,7 @@ public struct WorkspaceCommand: Codable, Sendable, Equatable {
         case draft = "draft.put"
         case resolve = "delivery.resolve"
         case advance = "read.advance"
+        case projectMark = "project.mark"
     }
     public struct Content: Codable, Equatable, Sendable {
         public let text: String
@@ -52,6 +53,8 @@ public struct WorkspaceCommand: Codable, Sendable, Equatable {
     public var content: Content?
     public var runId, runRev, requestId, requestRev, choiceId: String?
     public var originalCommandId, receiptRev, decision, messageId: String?
+    /// A project's new mark and tint, by name (WorkspaceProjectMark.names).
+    public var mark, tint: String?
 
     public init(_ op: Operation, commandId: String = UUID().uuidString,
                 conversationId: String? = nil, generation: String? = nil) {
@@ -74,7 +77,8 @@ public struct WorkspaceCommand: Codable, Sendable, Equatable {
             throw WorkspaceError.invalidCommand
         }
         var required: Set<String> = ["commandId", "op"]
-        if op != .start { required.formUnion(["conversationId", "generation"]) }
+        // Start and a project's mark name a project, not a conversation.
+        if op != .start && op != .projectMark { required.formUnion(["conversationId", "generation"]) }
         var optional = Set<String>()
         switch op {
         case .start:
@@ -99,6 +103,10 @@ public struct WorkspaceCommand: Codable, Sendable, Equatable {
             guard decision == "arrived" || decision == "send_again", originalCommandId != commandId
             else { throw WorkspaceError.invalidCommand }
         case .advance: required.insert("messageId")
+        case .projectMark:
+            required.formUnion(["projectId", "mark", "tint"])
+            guard let mark, let tint, WorkspaceProjectMark(mark: mark, tint: tint) != nil
+            else { throw WorkspaceError.invalidCommand }
         }
         guard required.isSubset(of: object.keys), Set(object.keys).isSubset(of: required.union(optional))
         else { throw WorkspaceError.invalidCommand }
@@ -128,6 +136,10 @@ extension WorkspaceCommand {
     func conflicts(with pending: WorkspaceCommand) -> Bool {
         if commandId == pending.commandId { return true }
         if op == .stop { return false }
+        // Two choices of mark for one project must not cross.
+        if op == .projectMark || pending.op == .projectMark {
+            return op == pending.op && projectId == pending.projectId
+        }
         if op == .start {
             return pending.op == .start && projectId == pending.projectId
                 && agent == pending.agent && route == pending.route

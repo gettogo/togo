@@ -54,6 +54,8 @@ var writable = map[string][]string{
 	"Conversation.availability": availabilities,
 	"Conversation.history":      histories,
 	"Conversation.route":        {"terminal", "direct"},
+	"ProjectMark.mark":          markNames,
+	"ProjectMark.tint":          markNames,
 	"Identity.kind":             {kindConversation, kindDraft, kindMessage, kindRun, kindRequest, kindReceipt},
 }
 

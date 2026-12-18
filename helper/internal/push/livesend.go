@@ -56,7 +56,11 @@ func (s *Sender) observe(ev wire.Event, sid string, info SessionInfo, now time.T
 		}
 		c := requestContext(a)
 		c.Title = sessionTitle(info.Name)
-		s.Live.OpenRequest(a.RequestID, a.CreatedAt, bib, agent, a.Subject, owner, c, now)
+		subject := a.Subject
+		if a.Inspection != nil {
+			subject = c.Subject
+		}
+		s.Live.OpenRequest(a.RequestID, a.CreatedAt, bib, agent, subject, owner, c, now)
 	case wire.ApprovalClosedEvent:
 		s.Live.Close(pl.RequestID, now)
 	case wire.SessionEvent:
@@ -193,6 +197,11 @@ func (s *Sender) pumpLiveAlert(ctx context.Context, alert bool) (alerted map[str
 // failed start (retried once) or after the relay reported the update token
 // gone.
 func (s *Sender) liveEvent(ctx context.Context, d Device, dl *deviceLive, st LiveState, ev string, host func() string, now time.Time) bool {
+	// A start always alerts. A replacement can update a running
+	// activity silently, but must not start a second one.
+	if dl.token == "" && st.RequestID != nil && s.requests.has(*st.RequestID, seenUpgrade) {
+		return false
+	}
 	// A new waiting cycle must not inherit an earlier unconfirmed start.
 	if ev == liveStart && dl.token == "" {
 		dl.started = nil
@@ -288,6 +297,9 @@ func (s *Sender) sendLive(ctx context.Context, d Device, dl *deviceLive, ev stri
 		dl.alert, dl.alerted = false, err == nil
 	}
 	if err == nil {
+		if ev == liveStart && st.RequestID != nil {
+			s.requests.mark(*st.RequestID, seenAlerted)
+		}
 		dl.fails = 0
 		return nil
 	}

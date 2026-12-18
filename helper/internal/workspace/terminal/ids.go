@@ -450,7 +450,7 @@ func (t *Terminal) show(ctx context.Context, s *sessionState, id, native string,
 		c.native = native
 	}
 	c.agent = t.agentOf(s)
-	c.cwd, c.title, c.inc = s.info.Cwd, s.info.Name, s.inc
+	c.cwd, c.title, c.given, c.inc = s.info.Cwd, s.info.Name, s.info.Named, s.inc
 	c.gen = generation(s.id, s.inc)
 	if !c.inc.Known() && c.shownAt.IsZero() {
 		c.shownAt = time.Now() // the process it is shown with may be found later (settle)

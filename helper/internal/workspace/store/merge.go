@@ -41,8 +41,9 @@ func currentOf(q querier, ctx context.Context, id string) (string, error) {
 // the name and the conversation keeps its id. When a conversation of the
 // same agent that no live agent serves has it, the two are one
 // conversation to the person: the older one wins and the other is merged
-// into it. It returns the conversation the rest of the reading belongs to.
-func (tx *wtx) nameConversation(id, native string) (string, error) {
+// into it. dropped: the reading says the agent took its title back. It
+// returns the conversation the rest of the reading belongs to.
+func (tx *wtx) nameConversation(id, native string, dropped bool) (string, error) {
 	var agent, name, route string
 	if err := tx.row(`SELECT agent, native, route FROM conversation WHERE id = ?`, id).Scan(&agent, &name, &route); err != nil {
 		return "", err
@@ -76,5 +77,5 @@ func (tx *wtx) nameConversation(id, native string) (string, error) {
 	if older {
 		winner, loser = id, other
 	}
-	return winner, tx.merge(winner, loser, id, native)
+	return winner, tx.merge(winner, loser, id, native, dropped)
 }

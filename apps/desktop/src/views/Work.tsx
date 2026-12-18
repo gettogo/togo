@@ -1,0 +1,248 @@
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { Command } from "./Command";
+import { Icon } from "./Icons";
+import type { LineItem, Work } from "./props";
+import { Counts, commonDir, iconFor, stepState } from "./StepRows";
+import { changed, isLive } from "./steps";
+import { lasting } from "./words";
+
+// The work pane, one step down from the conversation. Until the helper sends
+// the changes themselves, it shows what the record holds: a step's command
+// and the last part of its output, and the files a run changed with their
+// exact counts. A page is a step with something to show, or the run's
+// changes; the pager walks them in order.
+
+export type Page = { readonly kind: "work"; readonly work: Work } | { readonly kind: "changes"; readonly works: readonly Work[] };
+export const CHANGES = "changes";
+
+const hasContent = (w: Work) => !!(w.input || w.output || w.files.length);
+
+/** Every page this conversation has, oldest first, the run's changes last. */
+export function pagesOf(items: readonly LineItem[], runId: string | null): Page[] {
+  const works = items.flatMap((it) => (it.kind === "work" ? [it] : []));
+  const pages: Page[] = works.filter((it) => hasContent(it.work)).map((it) => ({ kind: "work", work: it.work }));
+  // The run's changes are the files of steps recorded as done; a proposed or refused change is not one.
+  const done = runId ? works.filter((it) => it.runId === runId && changed(it.work)).map((it) => it.work) : [];
+  if (done.length > 1) pages.push({ kind: "changes", works: done });
+  return pages;
+}
+
+/** The page the pane opens on when the reader has not chosen one: what the current run is doing or has changed. */
+export function defaultPage(items: readonly LineItem[], pages: readonly Page[], runId: string | null, shownBelow: string | null = null): string | null {
+  if (!runId) return null;
+  const mine = items.flatMap((it) => (it.kind === "work" && it.runId === runId ? [it.work] : []));
+  const last = mine[mine.length - 1];
+  // A step the question at the foot already shows running is not shown above it again.
+  if (last && isLive(last) && last.input && last.id !== shownBelow) return last.id;
+  if (pages.some((p) => p.kind === "changes")) return CHANGES;
+  const shown = mine.filter(hasContent);
+  return shown[shown.length - 1]?.id ?? null;
+}
+
+export const pageId = (p: Page): string => (p.kind === "work" ? p.work.id : CHANGES);
+
+/** The steps whose changed files a page lists. */
+export const coveredBy = (p: Page | undefined): ReadonlySet<string> =>
+  new Set(!p ? [] : p.kind === "changes" ? p.works.map((w) => w.id) : changed(p.work) ? [p.work.id] : []);
+
+export interface WorkProps {
+  readonly pages: readonly Page[];
+  readonly page: string;
+  readonly now: number;
+  readonly onPage: (id: string) => void;
+  /** Leads from a changed file to the step that recorded it. */
+  readonly onFile: (workId: string) => void;
+  /** Closes the pane; a question at its foot then stands at the conversation's foot. */
+  readonly onClose?: () => void;
+  readonly plate: ReactNode;
+  readonly plateRef: RefObject<HTMLElement | null>;
+  /** Changes when another question takes the foot, so the pane measures it again. */
+  readonly plateKey: string;
+}
+
+export function WorkPane({ pages, page, now, onPage, onFile, onClose, plate, plateRef, plateKey }: WorkProps) {
+  const pane = useRef<HTMLElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const at = pages.findIndex((p) => pageId(p) === page);
+  const p = pages[at] ?? null;
+  useWholeLines(pane, scroll, plateRef, `${page}\u0000${plateKey}`);
+  // A new page starts at its top.
+  useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [page]);
+
+  const head = p === null ? null : p.kind === "work" ? workHead(p.work, now) : changesHead(p.works);
+  return (
+    <section className="work" id="work" ref={pane} aria-label="Work">
+      {p && head && (
+        <div className="work-h">
+          <Icon name={head.icon} />
+          <h2>{head.title}</h2>
+          {head.sub}
+          <span className="pager">
+            {pages.length > 1 && (
+              <>
+                <button tabIndex={0} className="tool" disabled={at <= 0} onClick={() => onPage(pageId(pages[at - 1]!))} aria-label="Previous step" title="Previous step">
+                  <Icon name="left" />
+                </button>
+                <span aria-label={`Step ${at + 1} of ${pages.length}`}>{at + 1} / {pages.length}</span>
+                <button tabIndex={0} className="tool" disabled={at >= pages.length - 1} onClick={() => onPage(pageId(pages[at + 1]!))} aria-label="Next step" title="Next step">
+                  <Icon name="right" />
+                </button>
+              </>
+            )}
+            {onClose && (
+              <button tabIndex={0} className="tool" onClick={onClose} aria-label="Close the work pane" title="Close the work pane">
+                <Icon name="x" />
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+      <div className="work-scroll" ref={scroll} tabIndex={p ? 0 : -1} aria-label={p ? head?.title : undefined}>
+        <div className="work-body">
+          {p?.kind === "work" && <WorkBody w={p.work} onFile={onFile} />}
+          {p?.kind === "changes" && <Files works={p.works} onFile={onFile} />}
+        </div>
+      </div>
+      {plate}
+    </section>
+  );
+}
+
+function workHead(w: Work, now: number) {
+  const st = stepState(w);
+  const took = isLive(w) ? lasting(w.startedAt, null, now) : lasting(w.startedAt, w.endedAt);
+  const sub = st ? `${st.text}${st.tone === "live" && took ? `, ${took}` : ""}` : took;
+  return { icon: iconFor(w), title: w.title, sub: sub ? <span className={`sub${st?.tone ? ` ${st.tone}` : ""}`}>{sub}</span> : null };
+}
+
+function changesHead(works: readonly Work[]) {
+  const files = works.flatMap((w) => w.files);
+  const dir = commonDir(files.map((f) => f.path));
+  const add = files.reduce((n, f) => n + f.add, 0);
+  const del = files.reduce((n, f) => n + f.del, 0);
+  return {
+    icon: "diff" as const,
+    title: "Changes",
+    sub: (
+      <>
+        <span className="sub mono">{dir}</span>
+        <span className="counts mono"><Counts add={add} del={del} /></span>
+      </>
+    ),
+  };
+}
+
+// Only what the record calls a command is set as one; a path, an address or a short subject is said plainly.
+const runsCommand = (w: Work) => w.inputKind === "command";
+
+function WorkBody({ w, onFile }: { w: Work; onFile: (id: string) => void }) {
+  const lines = w.output ? w.output.replace(/\n$/, "").split("\n") : [];
+  return (
+    <>
+      {w.input && (runsCommand(w) ? (
+        <div className="wcmd"><Command text={w.input} label="Command" /></div>
+      ) : (
+        <p className="fr-note mono">{w.input}</p>
+      ))}
+      {lines.length > 0 && (
+        <div className="out" role="log" aria-label="Output, last part">
+          {lines.map((l, i) => <div className="ol" key={i}>{l}</div>)}
+        </div>
+      )}
+      {!lines.length && !w.files.length && (
+        <p className="empty-out">{isLive(w) ? "The output shows when the step ends." : "No output was recorded."}</p>
+      )}
+      {w.files.length > 0 && <Files works={[w]} onFile={onFile} inStep />}
+    </>
+  );
+}
+
+// Under a step: changed only when the step is recorded as done; otherwise what it wanted, or that nothing changed.
+function fileWords(w: Work, n: number): string {
+  const files = n === 1 ? "1 file" : `${n} files`;
+  if (changed(w)) return `${files} changed`;
+  return isLive(w) ? `Wants to change ${files}` : `Not changed: ${files}`;
+}
+
+const LANG: Record<string, string> = {
+  ts: "TS", tsx: "TSX", js: "JS", jsx: "JSX", mjs: "JS", md: "MD", go: "GO", rs: "RS", py: "PY", rb: "RB", swift: "SW",
+  json: "JSON", css: "CSS", html: "HTML", yml: "YML", yaml: "YML", toml: "TOML", sh: "SH", sql: "SQL", kt: "KT", java: "JAVA",
+};
+const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
+
+function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFile: (id: string) => void; inStep?: boolean }) {
+  const files = works.flatMap((w) => w.files.map((f) => ({ ...f, work: w.id })));
+  const dir = commonDir(files.map((f) => f.path));
+  const add = files.reduce((n, f) => n + f.add, 0);
+  const del = files.reduce((n, f) => n + f.del, 0);
+  return (
+    <div className="sect">
+      {/* On the run's changes the pane's head already says it; under a step, a line of its own. */}
+      {inStep && <p className="sect-h"><b>{fileWords(works[0]!, files.length)}</b>{changed(works[0]!) && <small><Counts add={add} del={del} /></small>}</p>}
+      <ul className="files">
+        {files.map((f, i) => {
+          const rel = dir && f.path.startsWith(`${dir}/`) ? f.path.slice(dir.length + 1) : f.path;
+          const cut = rel.lastIndexOf("/");
+          const cells = (
+            <>
+              <span className="lang" aria-hidden="true">{langOf(f.path)}</span>
+              <span className="p">{cut >= 0 ? rel.slice(0, cut + 1) : ""}<b>{rel.slice(cut + 1)}</b></span>
+              <small className="add">{f.add > 0 ? `+${f.add}` : ""}</small>
+              <small className="del">{f.del > 0 ? `−${f.del}` : ""}</small>
+            </>
+          );
+          return (
+            <li key={`${f.work}-${f.path}-${i}`}>
+              {inStep ? <div className="fr" title={f.path}>{cells}</div> : (
+                <button tabIndex={0} className="fr" title={f.path} onClick={() => onFile(f.work)} aria-label={`${f.path}, ${f.add} added, ${f.del} removed. Show the step`}>{cells}</button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+// Lines end whole: a line the question or the pinned name half covers is
+// hidden until it can show whole. The mask follows each scroll and resize.
+function useWholeLines(pane: RefObject<HTMLElement | null>, scroll: RefObject<HTMLDivElement | null>, plate: RefObject<HTMLElement | null>, key: string) {
+  useEffect(() => {
+    const sc = scroll.current;
+    const pn = pane.current;
+    if (!sc || !pn) return;
+    let frame = 0;
+    const edge = () => {
+      frame = 0;
+      const pl = plate.current;
+      const room = pl ? pl.offsetHeight + 16 : 16;
+      pn.style.setProperty("--plate-room", `${room}px`);
+      const cr = sc.getBoundingClientRect();
+      const limit = pl ? Math.min(cr.height, pl.getBoundingClientRect().top - cr.top) : cr.height;
+      const pin = sc.querySelector<HTMLElement>(".sect-h");
+      const H = pin ? Math.max(0, pin.getBoundingClientRect().bottom - cr.top) : 0;
+      const pinned = pin && Math.abs(pin.getBoundingClientRect().top - cr.top) < 1 && sc.scrollTop > 0 ? H : 0;
+      let T = pinned, B = 0;
+      sc.querySelectorAll<HTMLElement>(".ol, .fr, .sect-h, .empty-out, .fr-note, .wcmd").forEach((l) => {
+        const r = l.getBoundingClientRect();
+        const t = r.top - cr.top, b = r.bottom - cr.top;
+        if (pinned && t < pinned - 0.5 && b > pinned + 0.5 && !l.classList.contains("sect-h")) T = Math.max(T, b);
+        if (b <= limit + 0.5) B = Math.max(B, b);
+      });
+      if (B === 0) B = limit;
+      const m = `linear-gradient(to bottom, #000 ${pinned}px, transparent ${pinned}px, transparent ${T}px, #000 ${T}px, #000 ${B}px, transparent ${B}px)`;
+      sc.style.setProperty("-webkit-mask-image", m);
+      sc.style.setProperty("mask-image", m);
+    };
+    const ask = () => { if (!frame) frame = requestAnimationFrame(edge); };
+    edge();
+    sc.addEventListener("scroll", ask, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(ask);
+    ro?.observe(sc);
+    if (plate.current) ro?.observe(plate.current);
+    // Output that grows while the page is open moves the edge as well.
+    const body = sc.querySelector(".work-body");
+    if (body) ro?.observe(body);
+    return () => { sc.removeEventListener("scroll", ask); ro?.disconnect(); if (frame) cancelAnimationFrame(frame); };
+  }, [pane, scroll, plate, key]);
+}

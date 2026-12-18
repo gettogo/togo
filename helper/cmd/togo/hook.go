@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/adapters/claude"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/local"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/sockd"
@@ -158,6 +159,14 @@ func runHook(ctx context.Context, args []string, env map[string]string, stdin io
 // permission decision. Timeout, an unknown answer or a missing daemon print
 // nothing, so the agent shows its own prompt.
 func hookBlock(ctx context.Context, sock, agent string, ev wire.HookEvent, decision func(string) []byte, stdout io.Writer, log func(string, ...any)) {
+	// Fall back to the agent's own dialog when it cannot be inspected
+	// here. Do not hold the terminal for an answer the phone cannot give.
+	if ev.Data.Inspection == nil {
+		ev.Data.Inspection = inspection.Missing()
+	}
+	if i := ev.Data.Inspection; inspection.TerminalOnly(i) || i.OmittedBytes != 0 {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, hookAskSeconds*time.Second+hookAskSlack)
 	defer cancel()
 	var res wire.AskResult

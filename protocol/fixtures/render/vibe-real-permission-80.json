@@ -6,43 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "vibe",
-    "title": "Permission for the file_system.bash tool (touch *)",
-    "body": "touch x.txt",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · touch x.txt",
     "requestId": "r_render0001",
     "ts": 1793871000000,
-    "subject": {
-      "kind": "command",
-      "text": "touch x.txt"
-    },
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Allow once",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Allow for remainder of this session",
-        "role": "approve_always"
-      },
-      {
-        "n": 3,
-        "label": "Always allow",
-        "role": "approve_always"
-      },
-      {
-        "n": 4,
-        "label": "Deny",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Mistral Vibe",
-    "subtitle": "Permission for the file_system.bash tool (touch *)",
-    "body": "touch x.txt",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · touch x.txt",
+    "category": "togo.info"
   }
 }
