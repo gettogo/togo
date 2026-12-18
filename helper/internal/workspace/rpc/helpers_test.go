@@ -54,7 +54,25 @@ func newFixture(t *testing.T) *fixture {
 	}
 	srv := New(Options{Logf: t.Logf})
 	srv.Attach(db)
-	t.Cleanup(func() { srv.Close() })
+	t.Cleanup(func() {
+		// End the server the way the daemon does (the Drain hook in
+		// cmd/togo/daemon.go): bounded Shutdown first, so running commands
+		// answer and every follower delivers its last batch, then Close.
+		// Closing straight away lets a follower keep writing — and logging
+		// through t.Logf — after the test has ended, which the race
+		// detector reports. The bound keeps a stuck follower from hanging
+		// the whole suite: the daemon gives 2s in production
+		// (workspaceDrainWait); tests get more headroom because they run
+		// under -race on loaded runners, and a timeout fails the test
+		// instead of passing silently.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+		if ctx.Err() != nil {
+			t.Errorf("shutdown did not drain within 5s: a command or follower is stuck")
+		}
+		srv.Close()
+	})
 	return &fixture{t: t, srv: srv, db: db, dir: dir}
 }
 
