@@ -12,8 +12,11 @@
 .who .amark { color: var(--ink-3); }
 
 .body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; position: relative; }
-.body.paned { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr); }
-@media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr); } }
+/* The conversation's width comes from the window, not from the room the
+   list leaves: when the list folds away the words keep their lines and the
+   work pane takes the room. */
+.body.paned { --talk-w: calc((100vw - var(--list-w, 0px) - 2 * var(--gap)) * .455); --work-read: calc(100vw - var(--list-w, 0px) - 2 * var(--gap) - var(--talk-w) - 40px);
+  grid-template-columns: minmax(280px, min(var(--talk-w), calc(100% - 360px))) minmax(0, 1fr); }
 /* One column for the conversation: text up to 640 wide, centred; the composer and a question at
    its foot reach 10 px beyond the text on both sides, as rows do. */
 .talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(100% - 2 * var(--pad) + 20px)); }

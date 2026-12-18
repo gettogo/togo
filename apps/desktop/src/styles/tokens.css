@@ -42,7 +42,7 @@
   /* A fill laid over --fill that adds up to --fill-2. */
   --fill-up: rgba(255, 255, 255, .0435);
   /* The pointer's highlight in the list: one surface, quieter than a fill. */
-  --hover-ink: #fff; --hover-alpha: .06;
+  --hover-ink: #fff; --hover-alpha: .04;
   color-scheme: dark;
 }
 
