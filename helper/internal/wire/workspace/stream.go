@@ -102,4 +102,6 @@ type Command struct {
 	ReceiptRev        string `json:"receiptRev,omitempty"`
 	Decision          string `json:"decision,omitempty"`
 	MessageID         string `json:"messageId,omitempty"`
+	Mark              string `json:"mark,omitempty"`
+	Tint              string `json:"tint,omitempty"`
 }

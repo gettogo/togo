@@ -63,6 +63,9 @@ func (tx *wtx) upsertConversation(r Reading, u ConversationUpdate) error {
 			u.TitleFrom = ""
 		}
 		u.Title, u.TitleFrom = withSubject(u.Title, u.TitleFrom, next)
+		if err := tx.giveMark(u.ProjectID); err != nil {
+			return err
+		}
 		if _, err := tx.exec(`INSERT INTO conversation(id, project, title, title_source, subject, subject_first, agent, route, generation, availability, session,
 			status, offered, history, history_reason, updated_at, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, u.ProjectID,
 			u.Title, u.TitleFrom, next, nextFirst, u.Agent, u.Route, u.Generation, u.Availability, u.SessionID, status, offered, u.History, u.HistoryReason,
