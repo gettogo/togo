@@ -2,11 +2,17 @@
 .win { --list-w: clamp(256px, 22vw, 320px); display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); height: 100vh; background: var(--desk); position: relative; }
 /* Focus keeps the list's track at nothing, so the list can fold into it and back out. */
 .win.focus { grid-template-columns: 0 minmax(0, 1fr); }
+/* The sheet's inner width, worked out from the window and not measured: it takes its
+   settled value at the press, so words wrap once and then only move while the list folds. */
+.win { --beside: calc(100vw - var(--list-w) - var(--gap)); }
+.win.focus { --beside: calc(100vw - 2 * var(--gap)); }
 
 /* ---------- the list ---------- */
 .list { grid-column: 1; grid-row: 1; width: var(--list-w); display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-/* The native window draws its traffic lights at the left of this bar. */
-.bar { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 52px; padding: 0 12px 0 84px; flex: none; }
+/* The bar stands on the line of the sheet's head, so the window has one top line. */
+.bar { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: calc(52px + var(--gap)); padding: var(--gap) 12px 0 calc(var(--lights) + 38px); flex: none; }
+/* The list's button keeps one place in the window, after the window's own buttons where it has them. */
+.win > .side { position: absolute; z-index: 3; left: var(--lights); top: calc(var(--gap) + 11px); }
 .find { display: flex; align-items: center; gap: 8px; margin: 0 12px 6px 18px; height: 32px; padding: 0 10px; border-radius: var(--r3); background: var(--fill); color: var(--ink-3); flex: none; }
 .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: var(--t-row); }
 .find input::placeholder { color: var(--ink-3); }

@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const job: JobRow = { id: "a", title: "Test", agent: "Pi", attention: "working", line: "Work", updatedAt: "2026-12-16T01:00:03Z", waiting: 0 };
 const list = (needs: boolean, finding = false, onOpen = () => {}) => (
   <List groups={[{ id: "p", name: "A", mark: null, rows: [needs ? { ...job, attention: "needs", waiting: 1 } : job] }]}
-    machine={{ name: "Mac", phase: "following", verifiedAt: null }} openId="a" onHide={() => {}} onFind={() => {}} onFinding={() => {}}
+    machine={{ name: "Mac", phase: "following", verifiedAt: null }} openId="a" onFind={() => {}} onFinding={() => {}}
     onOpen={onOpen} find="" finding={finding} now={1} />
 );
 

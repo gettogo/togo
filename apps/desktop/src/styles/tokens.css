@@ -16,6 +16,8 @@
   --add: #7fd39a; --del: #f2a0a4; --run: #8cbdea;
   --ring: #8cbdea;
   --r1: 18px; --r2: 10px; --r3: 6px; --gap: 8px;
+  /* Where the first control of the top line stands; a window with its own buttons there says so. */
+  --lights: 14px;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --t-body: .90625rem;  /* 14.5 */
   --t-row: .875rem;     /* 14 */
@@ -45,6 +47,7 @@
   --hover-ink: #fff; --hover-alpha: .04;
   color-scheme: dark;
 }
+:root[data-lights] { --lights: 84px; }
 
 @media (prefers-color-scheme: light) {
   :root {

@@ -3,8 +3,8 @@
   display: grid; grid-template-rows: 52px auto minmax(0, 1fr); background: var(--sheet); position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
 .focus .sheet { margin-left: var(--gap); }
 .head { display: flex; align-items: center; gap: 14px; padding: 0 10px 0 20px; min-width: 0; box-shadow: inset 0 -1px 0 var(--hair); }
-/* With the list hidden, the native traffic lights sit over the sheet's corner. */
-.focus .head { padding-left: 84px; }
+/* With the list hidden, the head starts after the list's button. */
+.focus .head { padding-left: calc(var(--lights) + 42px - var(--gap)); }
 .crumb { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; font-size: var(--t-body); white-space: nowrap; }
 .crumb .proj { color: var(--ink-3); } .crumb .sl { color: var(--ink-3); opacity: .6; }
 .crumb h1 { font: inherit; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -12,17 +12,16 @@
 .who .amark { color: var(--ink-3); }
 
 .body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; position: relative; }
+.body { --talk-w: var(--beside); }
 .body.paned { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr);
-  /* The two tracks' widths beside the list, worked out from the window. The
-     words keep these measures when the list folds away: their column stays
-     as wide and only moves, so no line breaks anywhere else. */
-  --beside: calc(100vw - var(--list-w, 0px) - 2 * var(--gap));
   --talk-w: max(300px, calc(var(--beside) / 2.2)); --work-w: max(360px, calc(var(--beside) * 1.2 / 2.2)); }
-@media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr); } }
+@media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr);
+  --talk-w: max(280px, calc(var(--beside) / 2.15)); --work-w: max(360px, calc(var(--beside) * 1.15 / 2.15)); } }
 /* One column for the conversation: text up to 640 wide, centred; the composer and a question at
    its foot reach 10 px beyond the text on both sides, as rows do. */
-.talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(100% - 2 * var(--pad) + 20px)); }
-.body.paned > .talk { --col: min(660px, calc(100% - 2 * var(--pad) + 20px), calc(var(--talk-w) - 2 * var(--pad) + 20px)); }
+.talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(var(--talk-w, 100%) - 2 * var(--pad) + 20px));
+  /* Centred; while the pane is still narrower than the column, it keeps its left edge and runs under the pane beside it. */
+  --col-m: max(calc(var(--pad) - 10px), calc((100% - var(--col)) / 2)); }
 
 /* The connection said in words, a quiet row under the head; never a tinted panel. */
 .head { grid-row: 1; } .banner { grid-row: 2; } .body { grid-row: 3; }
@@ -33,8 +32,7 @@
 /* ---------- the conversation ---------- */
 .talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px var(--pad) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); }
-.talk-in > * { max-width: 640px; margin-left: auto; margin-right: auto; }
-.body.paned .talk-in > * { max-width: min(640px, calc(var(--talk-w) - 2 * var(--pad))); }
+.talk-in > * { width: min(640px, calc(var(--talk-w, 100%) - 2 * var(--pad))); margin-left: auto; margin-right: auto; }
 .hist { display: block; margin-bottom: 18px; font-size: var(--t-step); color: var(--ink-3); }
 button.hist { color: var(--ink-2); padding: 4px 0; }
 @media (hover: hover) and (pointer: fine) { button.hist:hover { color: var(--ink); } }
@@ -105,7 +103,7 @@ button.step-h[aria-pressed="true"]::before { opacity: 1; }
 .newer-slot { position: absolute; left: 0; right: 0; bottom: 100%; height: 44px; overflow: hidden; pointer-events: none;
   display: flex; justify-content: center; align-items: flex-end; padding-bottom: 8px; }
 .newer { pointer-events: auto; padding: 5px 12px; border-radius: 999px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--t-small); color: var(--ink); white-space: nowrap; }
-.compose { width: var(--col); margin: 0 auto 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
+.compose { width: var(--col); flex: none; margin: 0 var(--col-m) 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
 .compose { position: relative; }
 .compose::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--ink-3); opacity: 0; pointer-events: none; transition: opacity var(--m-hover) var(--ease-out); }
 .compose:focus-within::after { opacity: 1; }

@@ -22,7 +22,7 @@ const groups = (ids: string[], needs: string[] = []): ProjectGroup[] =>
 describe("list", () => {
   it("keeps focus on the same job when a new question arrives above it", () => {
     const onOpen = vi.fn();
-    const props = { machine, openId: "a", find: "", finding: false, onFind: () => {}, onFinding: () => {}, onOpen, onHide: () => {}, now: Date.parse("2026-12-16T09:05:00Z") };
+    const props = { machine, openId: "a", find: "", finding: false, onFind: () => {}, onFinding: () => {}, onOpen, now: Date.parse("2026-12-16T09:05:00Z") };
     const { rerender } = render(<List {...props} groups={groups(["a", "b", "c"])} />);
     const b = screen.getByText("Job b").closest("button")!;
     const a = screen.getByText("Job a").closest("button")!;

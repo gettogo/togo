@@ -17,7 +17,6 @@ export interface ListProps {
   readonly onFind: (text: string) => void;
   readonly onFinding: (on: boolean) => void;
   readonly onOpen: (id: string) => void;
-  readonly onHide: () => void;
   readonly now: number;
 }
 
@@ -134,9 +133,6 @@ export function List(p: ListProps) {
   return (
     <nav className="list" aria-label="Jobs">
       <div className="bar" data-tauri-drag-region>
-        <button tabIndex={0} className="tool" onClick={p.onHide} aria-label="Hide the list" title="Hide the list (⌘\)" aria-keyshortcuts="Meta+Backslash">
-          <Icon name="side" />
-        </button>
         <button tabIndex={0} className="tool" onClick={() => p.onFinding(!showFind)} aria-pressed={showFind} aria-label="Find a job" title="Find a job (⌘F)" aria-keyshortcuts="Meta+F">
           <Icon name="search" />
         </button>

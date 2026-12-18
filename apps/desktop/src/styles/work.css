@@ -61,7 +61,7 @@
   max-height: calc(100% - 42px); overflow: hidden auto; scrollbar-width: none; transition: background-color 360ms ease; }
 .plate::-webkit-scrollbar { display: none; }
 /* At the conversation's foot the question keeps the conversation's column, a step above it, with a gap to the composer. */
-.talk > .plate { position: relative; flex: none; max-height: 60%; width: var(--col); margin: 0 auto 12px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); }
+.talk > .plate { position: relative; flex: none; max-height: 60%; width: var(--col); margin: 0 var(--col-m) 12px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); }
 .talk > .plate .plate-in { padding: 14px 10px 12px; }
 .talk > .plate .settled { padding: 12px 10px; }
 .plate-in { padding: 18px 20px 16px; }

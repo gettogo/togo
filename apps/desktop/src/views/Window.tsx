@@ -185,15 +185,15 @@ export function Window(p: WindowProps) {
     <div className={`win ${layout}`} ref={win}>
       {layout === "split" && (
         <List groups={p.groups} machine={p.machine} openId={p.openId} find={find} finding={finding} onFind={setFind} onFinding={setFinding}
-          onOpen={p.onOpen} onHide={() => setLayout("focus")} now={now} />
+          onOpen={p.onOpen} now={now} />
       )}
+      {/* One button for both layouts, at one place in the window, so it is under the pointer again after a press. */}
+      <button tabIndex={0} className="tool side" onClick={() => setLayout(layout === "split" ? "focus" : "split")} aria-expanded={layout === "split"}
+        aria-label={layout === "split" ? "Hide the list" : "Show the list"} title={layout === "split" ? "Hide the list (⌘\\)" : "Show the list (⌘\\)"} aria-keyshortcuts="Meta+Backslash">
+        <Icon name="side" />
+      </button>
       <main className="sheet" aria-labelledby={c ? "page-title" : undefined} aria-label={c ? undefined : "Start"}>
         <header className="head" data-tauri-drag-region>
-          {layout === "focus" && (
-            <button tabIndex={0} className="tool" onClick={() => setLayout("split")} aria-label="Show the list" title="Show the list (⌘\)">
-              <Icon name="side" />
-            </button>
-          )}
           {c && (
             <>
               <span className="crumb">
