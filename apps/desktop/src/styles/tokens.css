@@ -33,14 +33,16 @@
   --m-switch: 180ms;  /* another job or page coming onto the sheet */
   --m-move: 220ms;    /* something gliding to a new place */
   --m-side: 280ms;    /* the list folding away and back: a spring's response */
-  --m-join: 220ms;    /* a row reaching out to join the sheet */
-  --m-let: 170ms;     /* a row letting go of the sheet */
+  --m-join: 280ms;    /* the open tab travelling to another row: a spring's response */
+  --m-hover-follow: 110ms; /* the pointer's highlight following to the next row: a spring's response */
   --m-nudge: 300ms;   /* a project mark answering an event: a spring's response */
   --m-hover-in: 70ms; /* a fill coming under the pointer; it leaves at --m-hover */
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-move: cubic-bezier(.65, 0, .35, 1);
   /* A fill laid over --fill that adds up to --fill-2. */
   --fill-up: rgba(255, 255, 255, .0435);
+  /* The pointer's highlight in the list: one surface, quieter than a fill. */
+  --hover-ink: #fff; --hover-alpha: .06;
   color-scheme: dark;
 }
 
@@ -53,6 +55,7 @@
     --fill: rgba(0, 0, 0, .055);
     --fill-2: rgba(0, 0, 0, .085);
     --fill-up: rgba(0, 0, 0, .0317);
+    --hover-ink: #000; --hover-alpha: .045;
     --hair: rgba(0, 0, 0, .1);
     --ink: #1b1b1b; --ink-2: #4f4f4f; --ink-3: #626262;
     --shadow: 0 14px 44px rgba(0, 0, 0, .14);
@@ -101,6 +104,6 @@ pre { margin: 0; }
 @media (hover: hover) and (pointer: fine) { .tool:hover { color: var(--ink-2); } .tool:hover::before { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --m-press: 0ms; --m-hover: 0ms; --m-hover-in: 0ms; --m-exit: 0ms; --m-enter: 0ms; --m-switch: 0ms; --m-move: 0ms; --m-side: 0ms; --m-join: 0ms; --m-let: 0ms; --m-nudge: 0ms; }
+  :root { --m-press: 0ms; --m-hover: 0ms; --m-hover-in: 0ms; --m-exit: 0ms; --m-enter: 0ms; --m-switch: 0ms; --m-move: 0ms; --m-side: 0ms; --m-join: 0ms; --m-hover-follow: 0ms; --m-nudge: 0ms; }
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
 }

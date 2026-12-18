@@ -8,7 +8,7 @@ import { Banner, Blank } from "./Status";
 import { Talk } from "./Talk";
 import { keepReadingPositions } from "./useReadingPosition";
 import { useActive, useAnnouncer, useNow, useRoomy, useTextSize, useWindowKeys } from "./windowHooks";
-import { usePaneMotion, useSideMotion, useSwitchMotion } from "./windowMotion";
+import { usePaneMotion, useSideMotion } from "./windowMotion";
 import { questionWords } from "./words";
 import { coveredBy, defaultPage, pageId, pagesOf, WorkPane } from "./Work";
 
@@ -121,7 +121,6 @@ export function Window(p: WindowProps) {
   // takes the width and a question stands at its foot instead.
   const paned = roomy && !!c && !!page && !(id && closed.has(id));
   useSideMotion(win, layout);
-  useSwitchMotion(win, id);
   usePaneMotion(body, paned, id);
 
   // A question that comes while its conversation is open slides in; one there already does not.

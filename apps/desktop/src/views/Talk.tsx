@@ -2,7 +2,7 @@ import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState,
 import { tailOf } from "./anchor";
 import { groupSteps } from "./steps";
 import { Line } from "./Line";
-import { playAll } from "./motion";
+import { letGo, picture, play, type Picture } from "./motion";
 import type { ConversationHead, LineItem, Question } from "./props";
 import { positionKey, rememberedAnchor, useReadingPosition } from "./useReadingPosition";
 
@@ -61,7 +61,8 @@ export function Talk(p: TalkProps) {
   // Drawing earlier stops changes the line as much as new messages do.
   const drawn = useMemo(() => ({ items: p.items, from }), [p.items, from]);
   const { unseen, jumpToEnd } = useReadingPosition(scroller, content, key, tail, drawn, p.refind);
-  useArrivals(content, key, p.items);
+  const slot = useRef<HTMLDivElement>(null);
+  useRise(slot, unseen);
 
   // Near the top: first draw the stops waiting above, then ask for an older
   // page. Either way the anchor keeps the reader in place.
@@ -105,7 +106,9 @@ export function Talk(p: TalkProps) {
       </div>
       {p.plate}
       <div className="foot">
-        {unseen && <button tabIndex={0} className="newer" onClick={jumpToEnd}>New messages</button>}
+        <div className="newer-slot" ref={slot}>
+          {unseen && <button tabIndex={0} className="newer" onClick={jumpToEnd}>New messages</button>}
+        </div>
         {p.composer}
       </div>
     </section>
@@ -123,19 +126,24 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
   return null;
 }
 
-/** Messages and steps that join the end of the open conversation come in as they are written: a fade, in place. */
-function useArrivals(content: RefObject<HTMLElement | null>, key: string, items: readonly unknown[]) {
-  const known = useRef<{ key: string; ids: Set<string> } | null>(null);
+/**
+ * The new-messages pill belongs to the conversation's foot, where the new
+ * messages are: it rises out of the foot when they come in below and sinks
+ * back into it once they are read.
+ */
+function useRise(slot: RefObject<HTMLElement | null>, up: boolean) {
+  const last = useRef(up);
+  const going = useRef<Picture | null>(null);
+  if (last.current && !up && slot.current) going.current = picture(slot.current.querySelector(".newer"), slot.current, { dur: "--m-move" });
   useLayoutEffect(() => {
-    const root = content.current;
-    if (!root) return;
-    const els = [...root.querySelectorAll<HTMLElement>(".line > li[data-anchor]")];
-    const was = known.current;
-    known.current = { key, ids: new Set(els.map((e) => e.dataset.anchor!)) };
-    if (!was || was.key !== key) return;
-    // Only what joins at the end arrives; earlier stops drawn above do not.
-    const fresh: HTMLElement[] = [];
-    for (let i = els.length - 1; i >= 0 && !was.ids.has(els[i]!.dataset.anchor!); i--) fresh.unshift(els[i]!);
-    if (fresh.length && fresh.length <= 6) playAll(fresh.map((e) => [e, { opacity: 0 }]), { dur: "--m-enter" });
-  }, [content, key, items]);
+    const was = last.current;
+    last.current = up;
+    const el = slot.current;
+    const pic = going.current;
+    going.current = null;
+    if (!el || was === up) return;
+    const depth = el.offsetHeight;
+    if (up) play(el.querySelector<HTMLElement>(".newer"), { y: depth }, { dur: "--m-move" });
+    else letGo(pic, el, { y: depth, opacity: 1 }, { dur: "--m-move", ease: "--ease-move" });
+  }, [slot, up]);
 }

@@ -12,6 +12,8 @@ export interface Pose {
   readonly scale?: number;
   /** Vertical scale, from the top edge. */
   readonly sy?: number;
+  /** Horizontal scale; with it the element keeps the origin it was given. */
+  readonly sx?: number;
   readonly opacity?: number;
 }
 
@@ -28,7 +30,7 @@ export interface Timing {
   readonly afterShare?: number;
 }
 
-const TOKENS = ["--m-press", "--m-hover", "--m-hover-in", "--m-exit", "--m-enter", "--m-switch", "--m-move", "--m-side", "--m-join", "--m-let", "--m-nudge"];
+const TOKENS = ["--m-press", "--m-hover", "--m-hover-in", "--m-exit", "--m-enter", "--m-switch", "--m-move", "--m-side", "--m-join", "--m-hover-follow", "--m-nudge"];
 
 /** A duration token as a spring's response in seconds; springs slow themselves. */
 export const response = (name: string): number => ms(name) / SLOW / 1000;
@@ -66,7 +68,8 @@ export function transformOf(p: Pose): string {
   const parts: string[] = [];
   if (p.x || p.y) parts.push(`translate(${p.x ?? 0}px, ${p.y ?? 0}px)`);
   if (p.scale !== undefined && p.scale !== 1) parts.push(`scale(${p.scale})`);
-  if (p.sy !== undefined && p.sy !== 1) parts.push(`scaleY(${p.sy})`);
+  if (p.sx !== undefined) parts.push(`scale(${p.sx}, ${p.sy ?? 1})`);
+  else if (p.sy !== undefined && p.sy !== 1) parts.push(`scaleY(${p.sy})`);
   return parts.join(" ");
 }
 
@@ -85,7 +88,7 @@ export function playAll(list: readonly (readonly [HTMLElement, Pose])[], t: Timi
   for (const [el, from] of list) {
     el.style.transition = "none";
     el.style.transform = transformOf(from);
-    if (from.sy !== undefined) el.style.transformOrigin = "top";
+    if (from.sy !== undefined && from.sx === undefined) el.style.transformOrigin = "top";
     if (from.opacity !== undefined) el.style.opacity = String(from.opacity);
   }
   void list[0]![0].offsetWidth;

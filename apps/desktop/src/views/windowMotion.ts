@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import { letGo, ms, picture, placeIn, play, playAll, response, settle, slowTokens, type Picture } from "./motion";
+import { letGo, ms, picture, placeIn, play, response, settle, slowTokens, type Picture } from "./motion";
 import type { Layout } from "./props";
 import { Spring } from "./spring";
 
-// The window's larger motions: the list folding away and back, another job
-// coming onto the sheet, and the work pane opening and closing.
+// The window's larger motions: the list folding away and back, and the work
+// pane opening out of the row it shows and folding back into it. Another
+// job comes onto the sheet in place, with no motion of its own.
 
 /**
  * The list folds away and comes back with the sheet. One grid track
@@ -117,37 +118,12 @@ function crumbX(w: HTMLElement | null): number | null {
 }
 
 // The last press, by pointer or key, and where it went down: motions start from it.
-const press = { el: null as Element | null, at: 0, key: false };
+const press = { el: null as Element | null, at: 0 };
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", (e) => { press.el = e.target as Element; press.at = performance.now(); press.key = false; }, true);
-  window.addEventListener("keydown", (e) => { press.el = e.target as Element; press.at = performance.now(); press.key = true; }, true);
+  window.addEventListener("pointerdown", (e) => { press.el = e.target as Element; press.at = performance.now(); }, true);
+  window.addEventListener("keydown", (e) => { press.el = e.target as Element; press.at = performance.now(); }, true);
 }
 const pressed = (within: number): Element | null => (performance.now() - press.at < within ? press.el : null);
-
-/**
- * Another job on the sheet. Its row has just reached out to the sheet; the
- * conversation comes in from that row's side, a few pixels from above when
- * the row stands above the one before, from below when below. From the
- * keyboard it swaps at once, so reading never lags the keys.
- */
-export function useSwitchMotion(win: RefObject<HTMLElement | null>, id: string | null): void {
-  const last = useRef(id);
-  useLayoutEffect(() => {
-    const was = last.current;
-    last.current = id;
-    const w = win.current;
-    if (!w || was === null || id === null || was === id) return;
-    const top = (k: string) => w.querySelector(`.rows [data-row="${CSS.escape(k)}"]`)?.getBoundingClientRect().top;
-    const a = top(was);
-    const b = top(id);
-    const dir = a === undefined || b === undefined ? 0 : Math.sign(b - a);
-    const key = press.key && !!pressed(400);
-    const body = w.querySelector<HTMLElement>(".sheet > .body");
-    const head = [w.querySelector<HTMLElement>(".head .crumb"), w.querySelector<HTMLElement>(".head .who")].filter((e): e is HTMLElement => !!e);
-    if (key) { play(body, { y: dir * 3 }, { dur: "--m-press" }); return; }
-    playAll([...(body ? [[body, { y: dir * 14, opacity: 0.2 }] as const] : []), ...head.map((e) => [e, { opacity: 0.2 }] as const)], { dur: "--m-switch" });
-  }, [id, win]);
-}
 
 /** Where a pane opening or closing is rooted: the row in the conversation it came from. */
 function rootIn(pane: HTMLElement, row: Element | null | undefined): string {

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
-import { playAll, type Pose } from "./motion";
+import { letGo, picture, play, type Picture } from "./motion";
 import type { LineItem, Work } from "./props";
 import { Counts, commonDir, iconFor, stepState } from "./StepRows";
 import { changed, isLive } from "./steps";
@@ -206,23 +206,34 @@ function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFi
   );
 }
 
-// Another page fades in from a few pixels toward the side it came from,
-// so the pager reads as going forward or back.
+// The pages are a strip the pane moves along: the next page comes in from
+// the side the pager points to and pushes the page it replaces out the
+// other side, as one piece. A page chosen with no order between (the first
+// one, or none) just takes the place.
 function usePageMotion(pane: RefObject<HTMLElement | null>, pages: readonly Page[], page: string) {
   const last = useRef(page);
+  const old = useRef<Picture | null>(null);
+  if (last.current !== page && pane.current) {
+    const sc = pane.current.querySelector(".work-scroll");
+    old.current = picture(sc?.querySelector(".work-body"), sc, { dur: "--m-move" });
+  }
   useLayoutEffect(() => {
     const was = last.current;
     last.current = page;
-    const el = pane.current;
-    if (!el || was === page) return;
+    const pic = old.current;
+    old.current = null;
+    const sc = pane.current?.querySelector<HTMLElement>(".work-scroll");
+    const body = sc?.querySelector<HTMLElement>(".work-body");
+    if (!sc || !body || was === page) return;
     const from = pages.findIndex((p) => pageId(p) === was);
     const to = pages.findIndex((p) => pageId(p) === page);
-    const dx = from < 0 || to < 0 ? 0 : to > from ? 8 : -8;
-    const moves: [HTMLElement, Pose][] = [];
-    const body = el.querySelector<HTMLElement>(".work-body");
-    if (body) moves.push([body, { x: dx, opacity: 0 }]);
-    el.querySelectorAll<HTMLElement>(".work-h > h2, .work-h > .sub, .work-h > .counts, .work-h > .ic").forEach((h) => moves.push([h, { opacity: 0 }]));
-    playAll(moves, { dur: "--m-switch" });
+    if (from < 0 || to < 0 || !pic) return;
+    const w = sc.clientWidth * (to > from ? 1 : -1);
+    // The new page starts at its top; the old one leaves from where it was read.
+    pic.at.y -= sc.scrollTop;
+    sc.scrollTop = 0;
+    letGo(pic, sc, { x: -w, opacity: 1 }, { dur: "--m-move", ease: "--ease-move" });
+    play(body, { x: w }, { dur: "--m-move", ease: "--ease-move" });
   }, [pane, pages, page]);
 }
 

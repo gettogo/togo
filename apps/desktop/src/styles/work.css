@@ -9,7 +9,7 @@
 .pager .tool { width: 26px; height: 26px; }
 .pager .tool:disabled { opacity: .35; }
 /* Lines end whole at the foot: the mask is set by the pane as it scrolls. */
-.work-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 0 var(--plate-room, 16px); scrollbar-width: thin; min-height: 0; }
+.work-scroll { position: relative; flex: 1; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 0 var(--plate-room, 16px); scrollbar-width: thin; min-height: 0; }
 .sect { padding: 2px 0 14px; }
 .sect-h { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 8px 2px; padding: 5px 10px; border-radius: var(--r3);
   background: linear-gradient(var(--fill), var(--fill)), var(--work); font-size: var(--t-step); color: var(--ink); }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Icon, PMark } from "./Icons";
-import { useRowLife, useRowMotion } from "./listMotion";
-import { letGo, picture, placeIn, play, settle, type Picture } from "./motion";
+import { useCount, useFindMotion, useRowLife, useRowMotion } from "./listMotion";
+import { useHover, useTab } from "./tabMotion";
 import type { IndexRow, JobRow, Machine, ProjectGroup, ProjectMark } from "./props";
 import { activeRow, moveRow } from "./rowCursor";
 import { ago, machineText, plural, rowState } from "./words";
@@ -99,6 +99,8 @@ export function List(p: ListProps) {
   // A row whose words change height moves the rows under it as well.
   const shape = useMemo(() => sections.flatMap((s) => s.rows.map((x) => `${s.id}:${x.row.id}:${isJob(x.row) ? `${x.row.line}\u0000${x.row.title}` : ""}`)).join("\n"), [sections]);
   useRowMotion(list, shape);
+  useTab(list, p.openId);
+  useHover(list);
   useFindMotion(list, showFind);
 
   const focusRow = (id: string | undefined) => {
@@ -159,10 +161,13 @@ export function List(p: ListProps) {
       )}
       {/* Headings and rows are siblings in one run, so a job that moves to another section keeps its element, and the focus with it. */}
       <div className="rows" id="job-list" ref={list} onKeyDown={onListKey}>
+        {/* The pointer's highlight and the open job's tab: one surface each, drawn in tabMotion.ts. */}
+        <i className="hov" aria-hidden="true" />
+        <i className="sel" aria-hidden="true" />
         {sections.flatMap((s) => [
           <h2 key={`h-${s.id}`} className={`sec-${s.id}`} data-flip={`h-${s.id}`}>
             {TITLES[s.id]}
-            {s.id !== "recent" && <span>{s.total}</span>}
+            {s.id !== "recent" && <Count n={s.total} />}
           </h2>,
           ...s.rows.map((x) => (
             <Row key={x.row.id} x={x} need={s.id === "need"} open={x.row.id === p.openId} tab={x.row.id === active} now={p.now} onOpen={p.onOpen} onFocus={setCursor} />
@@ -215,8 +220,6 @@ function Row({ x, need, open, tab, now, onOpen, onFocus }: { x: Placed; need: bo
       onClick={() => onOpen(r.id)}
       onFocus={() => onFocus(r.id)}
     >
-      {/* The sheet's own surface, run in under the open row. */}
-      <span className="join" aria-hidden="true"><span /></span>
       <PMark mark={x.mark} />
       <span className="row-t">
         <b>{lead}</b>
@@ -278,28 +281,10 @@ function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: s
   );
 }
 
-/**
- * The find field: it fades in above the rows, which glide down to make
- * room, and fades where it stood when it goes while the rows glide back.
- */
-function useFindMotion(rows: RefObject<HTMLDivElement | null>, shown: boolean): void {
-  const seen = useRef(shown);
-  const before = useRef<{ top: number; field: Picture | null } | null>(null);
-  if (shown !== seen.current) {
-    const r = rows.current;
-    const nav = r?.parentElement;
-    before.current = r && nav ? { top: placeIn(r, nav).y, field: shown ? null : picture(nav.querySelector(".find"), nav) } : null;
-    seen.current = shown;
-  }
-  useLayoutEffect(() => {
-    const b = before.current;
-    const r = rows.current;
-    const nav = r?.parentElement;
-    before.current = null;
-    if (!b || !r || !nav) return;
-    settle([r]);
-    const dy = b.top - placeIn(r, nav).y;
-    if (Math.abs(dy) > 0.5) play(r, { y: dy }, { dur: "--m-move" });
-    letGo(b.field, nav, { opacity: 0, y: -4 }, {}, 1);
-  }, [shown, rows]);
+
+/** A section's count; a unit that comes or goes turns the number over (see useCount). */
+function Count({ n }: { n: number }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useCount(el, n);
+  return <span className="count" ref={el}><span>{n}</span></span>;
 }

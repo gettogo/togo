@@ -25,7 +25,7 @@
 .row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 10px; align-items: start; width: calc(100% - 10px); text-align: left;
   padding: 8px 10px 9px; border-radius: var(--r2); position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .row .pmark { margin-top: 1px; }
-.row-t { display: flex; flex-direction: column; min-width: 0; }
+.row-t { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .row-t b { font-weight: 500; font-size: var(--t-row); line-height: 1.36; text-wrap: pretty; color: var(--ink); overflow-wrap: anywhere; }
 .row-t small { display: flex; align-items: flex-start; gap: 8px; font-size: var(--t-small); color: var(--ink-3); margin-top: 2px; }
 .row-t small span { min-width: 0; text-wrap: pretty; }
@@ -33,18 +33,19 @@
 .row.quiet b { color: var(--ink-2); font-weight: 450; }
 .row.quiet .pmark { opacity: .6; }
 .row .bad { color: var(--del); }
-@media (hover: hover) and (pointer: fine) { .row:hover:not(.open)::before { opacity: 1; } }
 .row:focus-visible { outline-offset: -2px; }
 /* The open job is the sheet's own surface, running in under it: no seam, no shadow. */
-.row.open { width: calc(100% + 1px); border-radius: var(--r2) 0 0 var(--r2); z-index: 2; }
-/* The open job's ground is the sheet's own surface, run in under its row. Opening another
-   job draws it back into the old row, toward the list, while the new row reaches out
-   with its own until it meets the sheet. */
-.row .join { position: absolute; inset: 0; z-index: -1; border-radius: inherit; overflow: hidden; pointer-events: none; }
-.row .join > span { position: absolute; inset: 0; background: var(--sheet); transform: translateX(-101%);
-  transition: transform var(--m-let) var(--ease-move); }
-.row.open .join > span { transform: none; transition: transform var(--m-join) var(--ease-out); }
+.row.open { width: calc(100% + 1px); border-radius: var(--r2) 0 0 var(--r2); background: var(--sheet); z-index: 2; }
 .row { z-index: 1; }
+/* The open job's tab and the pointer's highlight are each one surface under the rows,
+   drawn from moving pieces; while the tab stands, the open row drops its own ground. */
+.sel, .hov { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; }
+.sel > i, .hov > i { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.sel > i { background: var(--sheet); }
+.rows[data-tab] .row.open { background: none; }
+.hov { opacity: 0; transition: opacity var(--m-hover) var(--ease-out); }
+.hov > i { background: var(--hover-ink); }
+.hov.on { opacity: var(--hover-alpha); transition-duration: var(--m-hover-in); }
 .row.open b { font-weight: 600; }
 .row.open small time { padding-right: 9px; }
 .rows .empty { padding: 12px 10px; font-size: var(--t-row); color: var(--ink-3); }

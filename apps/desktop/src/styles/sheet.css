@@ -94,7 +94,10 @@ button.step-h[aria-pressed="true"]::before { opacity: 1; }
 
 /* ---------- where you write ---------- */
 .foot { flex: none; position: relative; }
-.newer { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--t-small); color: var(--ink); white-space: nowrap; }
+/* The pill rises out of the conversation's foot: its slot clips it at the foot's top edge. */
+.newer-slot { position: absolute; left: 0; right: 0; bottom: 100%; height: 44px; overflow: hidden; pointer-events: none;
+  display: flex; justify-content: center; align-items: flex-end; padding-bottom: 8px; }
+.newer { pointer-events: auto; padding: 5px 12px; border-radius: 999px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--t-small); color: var(--ink); white-space: nowrap; }
 .compose { width: var(--col); margin: 0 auto 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
 .compose { position: relative; }
 .compose::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--ink-3); opacity: 0; pointer-events: none; transition: opacity var(--m-hover) var(--ease-out); }
