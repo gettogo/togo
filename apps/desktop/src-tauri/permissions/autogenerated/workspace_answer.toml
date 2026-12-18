@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-answer"
+description = "Enables the workspace_answer command without any pre-configured scope."
+commands.allow = ["workspace_answer"]
+
+[[permission]]
+identifier = "deny-workspace-answer"
+description = "Denies the workspace_answer command without any pre-configured scope."
+commands.deny = ["workspace_answer"]

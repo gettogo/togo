@@ -18,12 +18,13 @@ const DRAG: [&str; 2] = [
     "plugin:window|internal_toggle_maximize",
 ];
 
-const FIVE: [&str; 5] = [
+const SIX: [&str; 6] = [
     "workspace_subscribe",
     "workspace_ack",
     "workspace_older",
     "workspace_body",
     "workspace_draft",
+    "workspace_answer",
 ];
 
 pub(crate) fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
@@ -62,7 +63,7 @@ fn refused(result: &Result<Value, Value>) -> bool {
 const LOCAL: &str = "tauri://localhost/index.html";
 
 #[test]
-fn capability_lists_five_reads_two_window_moves_and_no_remote() {
+fn capability_lists_six_calls_two_window_moves_and_no_remote() {
     let text = include_str!("../capabilities/window.json");
     let cap: Value = serde_json::from_str(text).unwrap();
     let granted: BTreeSet<_> = cap["permissions"]
@@ -71,7 +72,7 @@ fn capability_lists_five_reads_two_window_moves_and_no_remote() {
         .iter()
         .map(|p| p.as_str().unwrap().to_owned())
         .collect();
-    let mut wanted: BTreeSet<_> = FIVE
+    let mut wanted: BTreeSet<_> = SIX
         .iter()
         .map(|c| format!("allow-{}", c.replace('_', "-")))
         .collect();
@@ -84,13 +85,19 @@ fn capability_lists_five_reads_two_window_moves_and_no_remote() {
 }
 
 #[test]
-fn the_five_pass_the_check_locally() {
+fn the_six_pass_the_check_locally() {
     let (_app, window) = app();
     let ask = json!({"ask": {"stream": "none", "seq": 1}});
     let result = call(&window, "workspace_ack", LOCAL, ask);
     // Past the check, the library itself answers: this stream is unknown.
     assert_eq!(result.unwrap()["error"], "stale");
-    for cmd in FIVE {
+    let mut ask =
+        json!({"ask":{"stream":"none","requestId":"q","requestRev":"r","choiceId":"once"}});
+    let result = call(&window, "workspace_answer", LOCAL, ask.clone()).unwrap();
+    assert_eq!(result, json!({"stream":"none","error":"stale"}));
+    ask["ask"]["commandId"] = json!("from-page");
+    assert!(call(&window, "workspace_answer", LOCAL, ask).is_err());
+    for cmd in SIX {
         assert!(
             !refused(&call(&window, cmd, LOCAL, json!({}))),
             "{cmd} refused"
@@ -149,7 +156,7 @@ fn a_foreign_origin_is_refused() {
         "http://localhost:1421/",
         "tauri://localhost.example/",
     ] {
-        for cmd in FIVE {
+        for cmd in SIX {
             assert!(
                 refused(&call(&window, cmd, url, ask.clone())),
                 "{cmd} from {url}"

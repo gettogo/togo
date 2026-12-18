@@ -143,7 +143,7 @@ impl Workspace {
                 until: Instant::now() + Duration::from_secs(20),
                 answer,
             };
-            if self.jobs.try_send(job).is_err() {
+            if self.jobs.try_send(crate::Job::Read(job)).is_err() {
                 return error(id, "busy");
             }
             stream.reads += 1;
@@ -259,14 +259,7 @@ pub(super) fn serve(
     // Interleaved notifications precede the RPC answer. Apply those events
     // before validating that the requested revision still exists.
 
-    let mut count = 0;
-    while let Some(event) = socket.queued_event() {
-        count += 1;
-        if count > 64 {
-            return Err(Error::Expired);
-        }
-        crate::follow::apply(socket, shared, event)?;
-    }
+    crate::follow::drain(socket, shared)?;
 
     let state = shared.upgrade().ok_or(Error::Offline)?;
     let mut core = state.lock().map_err(|_| Error::Offline)?;

@@ -1,11 +1,12 @@
 //! Only this thread touches the helper. Never hold the cache lock across
 //! socket I/O, including point reads needed to repair an append.
 use crate::{
-    reads::{self, Job, Page},
+    answers,
+    reads::{self, Page},
     records::{self, Rows},
     window::Parts,
     wire::{Connection, Error, Read},
-    Core,
+    Core, Job,
 };
 use serde_json::{json, Value};
 use std::{
@@ -131,7 +132,8 @@ fn connect(
     with(shared, |core| core.phase("following"))?;
     loop {
         match jobs.try_recv() {
-            Ok(job) => reads::serve(&mut socket, shared, job)?,
+            Ok(Job::Read(job)) => reads::serve(&mut socket, shared, job)?,
+            Ok(Job::Answer(job)) => answers::serve(&mut socket, shared, job)?,
             Err(TryRecvError::Disconnected) => return Ok(()),
             Err(TryRecvError::Empty) => (),
         }
@@ -179,6 +181,18 @@ fn snapshot(socket: &mut Connection, shared: &Shared) -> Result<(Rows, String), 
     }
     records::trim(&mut rows);
     Ok((rows, cursor))
+}
+
+pub(super) fn drain(socket: &mut Connection, shared: &Shared) -> Result<(), Error> {
+    let mut count = 0;
+    while let Some(event) = socket.queued_event() {
+        count += 1;
+        if count > 64 {
+            return Err(Error::Expired);
+        }
+        apply(socket, shared, event)?;
+    }
+    Ok(())
 }
 
 pub(super) fn apply(socket: &mut Connection, shared: &Shared, event: Value) -> Result<(), Error> {

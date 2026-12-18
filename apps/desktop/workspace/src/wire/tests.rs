@@ -70,6 +70,7 @@ pub(crate) fn receive(s: &mut UnixStream, id: u64, method: &str) -> Value {
     );
     match method {
         "hello" | "workspace.open" | "workspace.follow" => {}
+        "workspace.command" => assert_eq!(p["op"], "answer"),
         "workspace.read" => assert!(matches!(
             p["view"].as_str(),
             Some("snapshot" | "messages" | "message" | "body")

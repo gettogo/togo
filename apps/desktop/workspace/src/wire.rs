@@ -1,4 +1,4 @@
-//! One private, read-only workspace stream. The writer has no raw RPC entry point.
+//! One private workspace stream. The writer has no raw RPC entry point.
 
 mod socket;
 #[cfg(test)]
@@ -59,6 +59,7 @@ enum Request<'a> {
     Open,
     Read(Read),
     Follow(&'a str),
+    Answer(&'a crate::answers::Command),
 }
 
 fn required(s: &str) -> Result<&str, Error> {
@@ -117,6 +118,7 @@ impl Request<'_> {
                 "workspace.open",
                 json!({"features":[], "maxFrame":MAX_FRAME}),
             ),
+            Self::Answer(command) => ("workspace.command", command.params()),
             Self::Read(query) => ("workspace.read", query.params()?),
             Self::Follow(after) => ("workspace.follow", json!({"after":required(after)?})),
         };
@@ -322,11 +324,23 @@ impl Connection {
         result
     }
 
+    pub(super) fn answer(
+        &mut self,
+        command: &crate::answers::Command,
+        sent: &mut bool,
+    ) -> Result<Value, Error> {
+        self.call_once(Request::Answer(command), sent)
+    }
+
     fn call(&mut self, request: Request<'_>) -> Result<Value, Error> {
+        self.call_once(request, &mut false)
+    }
+
+    fn call_once(&mut self, request: Request<'_>, sent: &mut bool) -> Result<Value, Error> {
         let id = self.next;
         self.next = id.checked_add(1).ok_or(Error::Limit)?;
         let bytes = request.encode(id, self.limit)?;
-        let result = self.exchange(id, &bytes);
+        let result = self.exchange(id, &bytes, sent);
         if let Err(e) = &result {
             if !matches!(e, Error::Busy | Error::Stale) {
                 self.retire();
@@ -335,9 +349,10 @@ impl Connection {
         result
     }
 
-    fn exchange(&mut self, id: u64, bytes: &[u8]) -> Result<Value, Error> {
+    fn exchange(&mut self, id: u64, bytes: &[u8], sent: &mut bool) -> Result<Value, Error> {
         let until = Instant::now() + TIMEOUT;
         self.socket.send(bytes, until)?;
+        *sent = true;
         loop {
             if Instant::now() >= until {
                 return Err(Error::Offline);

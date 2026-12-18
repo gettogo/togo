@@ -1,0 +1,280 @@
+//! The page can select a live, fixed choice. The native copy supplies the
+//! target, and only the current helper connection can write the answer.
+use crate::{
+    error, follow,
+    records::{self, Key},
+    reply,
+    wire::{Connection, Error},
+    Core, Workspace,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, SyncSender},
+        Arc, Mutex, Weak,
+    },
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+const QUEUE_LIMIT: Duration = Duration::from_secs(5);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Ask {
+    pub stream: String,
+    pub request_id: String,
+    pub request_rev: String,
+    pub choice_id: String,
+}
+
+#[derive(PartialEq)]
+struct Target {
+    conversation: String,
+    generation: String,
+    run: String,
+}
+
+pub(super) struct Command {
+    ask: Ask,
+    target: Target,
+    id: String,
+}
+
+impl Command {
+    pub(super) fn params(&self) -> Value {
+        json!({
+            "op":"answer", "commandId":self.id,
+            "conversationId":self.target.conversation, "generation":self.target.generation,
+            "runId":self.target.run, "requestId":self.ask.request_id,
+            "requestRev":self.ask.request_rev, "choiceId":self.ask.choice_id,
+        })
+    }
+
+    fn receipt(&self, raw: Value) -> Result<Value, Error> {
+        let (_, row) = records::decode(raw);
+        if row["kind"] != "receipt" || row["id"] != self.id {
+            return Err(Error::Invalid);
+        }
+        for (field, expected) in [
+            ("requestId", &self.ask.request_id),
+            ("conversationId", &self.target.conversation),
+            ("generation", &self.target.generation),
+            ("runId", &self.target.run),
+        ] {
+            if row
+                .get(field)
+                .is_some_and(|value| value != expected.as_str())
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(row)
+    }
+}
+
+impl Core {
+    fn check_stream(&self, window: &str, ask: &Ask) -> Result<(), &'static str> {
+        if self
+            .windows
+            .get(window)
+            .is_some_and(|s| s.id == ask.stream && s.active() && !s.stopped)
+        {
+            Ok(())
+        } else {
+            Err("stale")
+        }
+    }
+
+    fn answer_target(&self, ask: &Ask) -> Result<Target, &'static str> {
+        if self.phase != "following" {
+            return Err("offline");
+        }
+        let row = |kind: &str, id: &str| {
+            self.cache
+                .rows
+                .get(&Key {
+                    kind: kind.into(),
+                    id: id.into(),
+                })
+                .filter(|v| v["kind"] == kind)
+                .ok_or("closed")
+        };
+        let q = row("request", &ask.request_id)?;
+        if q["state"] != "open"
+            || q["rev"] != ask.request_rev
+            || q["responseMode"] != "live"
+            || q.get("form").is_some()
+            || !q["choices"].as_array().is_some_and(|choices| {
+                choices
+                    .iter()
+                    .any(|choice| choice["id"] == ask.choice_id && choice["acceptsText"] != true)
+            })
+        {
+            return Err("closed");
+        }
+        let conversation = q["conversationId"].as_str().ok_or("closed")?;
+        let c = row("conversation", conversation)?;
+        if c["generation"] != q["generation"]
+            || !c["actions"]
+                .as_array()
+                .is_some_and(|actions| actions.iter().any(|a| a == "answer"))
+        {
+            return Err("closed");
+        }
+        Ok(Target {
+            conversation: conversation.into(),
+            generation: q["generation"].as_str().ok_or("closed")?.into(),
+            run: q["runId"].as_str().ok_or("closed")?.into(),
+        })
+    }
+}
+
+pub(super) struct Job {
+    command: Command,
+    generation: u64,
+    window: String,
+    until: Instant,
+    claimed: Arc<AtomicBool>,
+    result: SyncSender<Value>,
+}
+
+pub(super) struct Pending {
+    work: Workspace,
+    request: String,
+    stream: String,
+    claimed: Arc<AtomicBool>,
+    result: Receiver<Value>,
+}
+
+impl Workspace {
+    pub(super) fn queue_answer(
+        &self,
+        window: &str,
+        ask: Ask,
+        focused: bool,
+    ) -> Result<Pending, Value> {
+        let mut core = self.lock();
+        core.check_stream(window, &ask)
+            .map_err(|why| error(&ask.stream, why))?;
+        if !focused {
+            return Err(error(&ask.stream, "inactive"));
+        }
+        let target = core
+            .answer_target(&ask)
+            .map_err(|why| error(&ask.stream, why))?;
+        if core.answering.contains(&ask.request_id) {
+            return Err(error(&ask.stream, "busy"));
+        }
+        let (result, rx) = mpsc::sync_channel(1);
+        let claimed = Arc::new(AtomicBool::new(false));
+        let request = ask.request_id.clone();
+        let stream = ask.stream.clone();
+        let job = Job {
+            command: Command {
+                ask,
+                target,
+                id: Uuid::new_v4().to_string(),
+            },
+            generation: core.generation,
+            window: window.into(),
+            until: Instant::now() + QUEUE_LIMIT,
+            claimed: claimed.clone(),
+            result,
+        };
+        self.jobs
+            .try_send(crate::Job::Answer(job))
+            .map_err(|e| match e {
+                mpsc::TrySendError::Full(_) => error(&stream, "busy"),
+                mpsc::TrySendError::Disconnected(_) => error(&stream, "offline"),
+            })?;
+        core.answering.insert(request.clone());
+        Ok(Pending {
+            work: self.clone(),
+            request,
+            stream,
+            claimed,
+            result: rx,
+        })
+    }
+}
+
+impl Pending {
+    pub(super) fn wait(self) -> Value {
+        // A queued answer must not be sent after the page was told it
+        // stayed local. Once claimed, the socket's own deadline applies.
+        match self.result.recv_timeout(QUEUE_LIMIT) {
+            Ok(value) => value,
+            Err(_) if self.claimed.swap(true, Ordering::AcqRel) => self
+                .result
+                .recv()
+                .unwrap_or_else(|_| error(&self.stream, "unknown")),
+            Err(_) => error(&self.stream, "offline"),
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.claimed.store(true, Ordering::Release);
+        self.work.lock().answering.remove(&self.request);
+    }
+}
+
+impl Job {
+    fn claim(&self, core: &Core) -> Result<(), &'static str> {
+        if core.generation != self.generation || Instant::now() >= self.until {
+            return Err("offline");
+        }
+        core.check_stream(&self.window, &self.command.ask)?;
+        if core.answer_target(&self.command.ask)? != self.command.target {
+            return Err("closed");
+        }
+        if self.claimed.swap(true, Ordering::AcqRel) {
+            return Err("offline");
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn serve(
+    socket: &mut Connection,
+    shared: &Weak<Mutex<Core>>,
+    job: Job,
+) -> Result<(), Error> {
+    let state = shared.upgrade().ok_or(Error::Offline)?;
+    let id = &job.command.ask.stream;
+    let claim = {
+        let core = state.lock().map_err(|_| Error::Offline)?;
+        job.claim(&core)
+    };
+    if let Err(why) = claim {
+        let _ = job.result.send(error(id, why));
+        return Ok(());
+    }
+    let mut sent = false;
+    let result = socket
+        .answer(&job.command, &mut sent)
+        .and_then(|raw| job.command.receipt(raw));
+    follow::drain(socket, shared)?;
+    match result {
+        Ok(receipt) => {
+            let _ = job.result.send(reply(id, json!({"receipt":receipt})));
+            Ok(())
+        }
+        Err(e) => {
+            let why = match e {
+                Error::Unsupported => "unsupported",
+                _ if sent => "unknown",
+                _ => "offline",
+            };
+            let _ = job.result.send(error(id, why));
+            match e {
+                Error::Busy | Error::Stale => Ok(()),
+                _ => Err(e),
+            }
+        }
+    }
+}
