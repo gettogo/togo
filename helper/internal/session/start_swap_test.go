@@ -150,7 +150,7 @@ func TestARelaunchCheckedForOneStartNeverReplacesTheNext(t *testing.T) {
 func TestAHarnessRelaunchOfOneStartNeverReplacesAnother(t *testing.T) {
 	s := replyService(t)
 	a, out := teeSession(t, s)
-	argv := []string{"/usr/bin/tee", out}
+	argv := []string{a.Command[0], out}
 	swap, done := restoreBetween(t, s, a.ID)
 	session.OnChecked(s, func(op string) {
 		if op == "relaunchWith" {

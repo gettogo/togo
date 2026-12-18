@@ -225,12 +225,15 @@ func notEntered(seen string, err error) error {
 // at settleMax, by the clock, with what the last read that could speak
 // said. The read of the pane's program that follows counts the same way:
 // an answer past the deadline presses nothing, one exactly at it still
-// decides, and the wait never starts again. Text that showed and went
+// decides, and the wait never starts again. When reads in time were
+// judged and only the last one ran over, the caller is told what those
+// showed, not that reading was slow. Text that showed and went
 // again gets no Enter either way: a read that shows it presses Enter at
 // once, so it cannot have gone.
 func settle(ctx context.Context, p replyPane, to typedInto, check *TypedCheck, clock replyClock) error {
 	start := clock.now()
 	lastWhy := error(errTypedNotShown)
+	judged := false // a read in time was judged
 	for {
 		if err := clock.sleep(ctx, settleInterval); err != nil {
 			return err
@@ -245,11 +248,17 @@ func settle(ctx context.Context, p replyPane, to typedInto, check *TypedCheck, c
 			return notEntered("the terminal's screen could not be read after it", err)
 		}
 		if clock.now().After(start.Add(settleMax)) {
+			if judged {
+				// Reads in time already said what the screen shows; a
+				// last one that ran over adds nothing to say.
+				return notEntered(lastWhy.Error(), nil)
+			}
 			return notEntered(errTypedTooLate.Error(), nil)
 		}
 		if seen.Before(start.Add(settleMin)) {
 			continue
 		}
+		judged = true
 		why := check.Verify(cur)
 		if why == nil {
 			if err := sameProgram(ctx, p, to); err != nil {
