@@ -4,11 +4,11 @@ import { answers, ask, below, center, choice, focused, listenBelow, now, onTime,
 // Presses with a real pointer. Each test is tagged with the rules it holds:
 // with exactly one of them switched off, it must fail.
 
-async function press(page: Page, at: { x: number; y: number }, downAt: number, upAt: number): Promise<number> {
+async function press(page: Page, at: { x: number; y: number }, downAt: number, upAt: number, downSlack?: number): Promise<number> {
   await page.mouse.move(at.x, at.y);
   await until(page, downAt);
   await page.mouse.down();
-  await onTime(page, downAt);
+  await onTime(page, downAt, downSlack);
   await until(page, upAt);
   await page.mouse.up();
   await onTime(page, upAt);
@@ -38,7 +38,9 @@ test.describe("with motion reduced", () => {
     await open(page);
     let { shownAt } = await ask(page);
     const allow = await center(choice(page, "allow_once"));
-    const down = await press(page, allow, shownAt + 500, shownAt + 700);
+    // Only 50 ms remain before the guard opens. A late press must
+    // never count as a failure of the rule under test.
+    const down = await press(page, allow, shownAt + 500, shownAt + 700, 49);
     expect(down - shownAt).toBeLessThan(550);
     expect(await answers(page)).toEqual([]);
     await page.evaluate(() => window.__sample!.close("guard-q1"));
