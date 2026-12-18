@@ -37,8 +37,8 @@ var changingRows = map[string][]*regexp.Regexp{
 // The rows taken for the earlier chrome must hold no prompt row, and the
 // row over the text must be the one that stood over the line: then the
 // line is the one that was live, not an echo above it, nor moved.
-// Rows the agent redraws by itself may differ in their recorded shape
-// (changingRows); under a typed command, the agent's own list may stand
+// The recorded editor edges can resize (resizedEdge), and rows the agent
+// redraws by itself may differ in their recorded shape (changingRows); under a typed command, the agent's own list may stand
 // in place of the chrome (listUnder). Anything else added, removed,
 // moved or changed under the text means it is not the live draft.
 func (c *TypedCheck) underSame(lines, rows []string, at, above int) bool {
@@ -121,8 +121,9 @@ func (c *TypedCheck) editorLine(before []string, clipped bool) int {
 // least be no edge (an editor's frame does not hold its line) and stand
 // above the earlier screen's last row, not in the blank rows under it.
 func (c *TypedCheck) lineAt(before []string, k int, under, rows []string, above int) bool {
+	edge := c.resizedEdge(before, k, under, rows, above)
 	for i, row := range under {
-		if was := before[k+1+i]; row != was && !c.changing(row, was) {
+		if was := before[k+1+i]; row != was && !c.changing(row, was) && i != edge {
 			return false
 		}
 		if promptRow(c.lines[k+1+i]) {
@@ -132,7 +133,52 @@ func (c *TypedCheck) lineAt(before []string, k int, under, rows []string, above 
 	if above < 0 {
 		return !edgeRow(verifyRow(c.lines[k])) && k < len(trimEnd(before))
 	}
-	return k >= 1 && rows[above] == before[k-1]
+	// Only the paired rules immediately around Claude's input resize
+	// together. OpenCode's top padding must still match exactly.
+	return k >= 1 && (rows[above] == before[k-1] || edge == 0)
+}
+
+// resizedEdge returns the one row under the input whose width may
+// differ, or -1. A plain rule alone proves nothing about its owner:
+// it can be another line of the draft or a meter in the status area.
+// Require the recorded editor on both screens, including the input
+// mark. A clipped screen cannot prove a resize.
+func (c *TypedCheck) resizedEdge(before []string, k int, under, rows []string, above int) int {
+	if k < 1 || above < 0 || above+1 >= len(rows) {
+		return -1
+	}
+	marked := func(row, mark string) bool {
+		return row == mark || strings.HasPrefix(row, mark+" ")
+	}
+	// Padding, input, padding, model, lower edge. lineAt compares the
+	// padding and the entire model row independently.
+	if c.draws("opencode", "opencode2", "kilo") && len(under) >= 3 &&
+		before[k-1] == "┃" && marked(before[k], "┃") && marked(rows[above+1], "┃") &&
+		under[0] == "┃" && strings.HasPrefix(under[1], "┃ ") &&
+		ruleShape(before[k+3]) == "╹▀" && ruleShape(under[2]) == "╹▀" {
+		return 2
+	}
+	// Claude's top and bottom must have the same width on each
+	// screen. The prompt can wrap between them after the paste.
+	if c.draws("claude") && len(under) >= 1 &&
+		marked(before[k], "❯") && marked(rows[above+1], "❯") &&
+		before[k-1] == before[k+1] && rows[above] == under[0] &&
+		ruleShape(before[k-1]) == "─" && ruleShape(under[0]) == "─" {
+		return 0
+	}
+	return -1
+}
+
+// ruleShape names only the two recorded rules. No other caps or
+// mixed fills are interchangeable, even if the row looks like a box.
+func ruleShape(row string) string {
+	if rest, ok := strings.CutPrefix(row, "╹▀▀▀"); ok && strings.Trim(rest, "▀") == "" {
+		return "╹▀"
+	}
+	if rest, ok := strings.CutPrefix(row, "───"); ok && strings.Trim(rest, "─") == "" {
+		return "─"
+	}
+	return ""
 }
 
 // flatRow reads a row as captured with its runs of spaces folded: box
