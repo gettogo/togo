@@ -35,7 +35,7 @@ func TestARefusedRelaunchLeavesTheNextStartsExit(t *testing.T) {
 	marks := 0
 	refused := make(chan error, 1)
 	go func() {
-		refused <- h.RelaunchWith(ctx, a.ID, a.Run, []string{"/usr/bin/tee", out}, func() func() {
+		refused <- h.RelaunchWith(ctx, a.ID, a.Run, []string{a.Command[0], out}, func() func() {
 			marks++
 			return nil
 		})
@@ -92,7 +92,7 @@ func TestRelaunchMarksRunInOrderAndUndoWhatRan(t *testing.T) {
 		t.Fatal("another program was restarted")
 	}
 	want("refused command")
-	if err := s.RelaunchWith(ctx, a.ID, a.Run, []string{"/usr/bin/tee", out}, mark("prepare", true), mark("respawn", false)); err != nil {
+	if err := s.RelaunchWith(ctx, a.ID, a.Run, []string{a.Command[0], out}, mark("prepare", true), mark("respawn", false)); err != nil {
 		t.Fatal(err)
 	}
 	want("restart", "prepare", "endpoint", "respawn")
@@ -103,7 +103,7 @@ func TestRelaunchMarksRunInOrderAndUndoWhatRan(t *testing.T) {
 		}
 	})
 	defer session.OnChecked(s, nil)
-	if err := s.RelaunchWith(ctx, a.ID, a.Run, []string{"/usr/bin/tee", out}, mark("prepare", true), mark("respawn", true)); err == nil {
+	if err := s.RelaunchWith(ctx, a.ID, a.Run, []string{a.Command[0], out}, mark("prepare", true), mark("respawn", true)); err == nil {
 		t.Fatal("a respawn on a server that is gone succeeded")
 	}
 	want("failed respawn", "prepare", "endpoint", "respawn", "undo respawn", "undo prepare")
@@ -122,7 +122,7 @@ func TestAFailedHarnessRelaunchKeepsTheExitWithANilUndo(t *testing.T) {
 		}
 	})
 	defer session.OnChecked(s, nil)
-	err := h.RelaunchWith(context.Background(), a.ID, a.Run, []string{"/usr/bin/tee", out}, func() func() { return nil })
+	err := h.RelaunchWith(context.Background(), a.ID, a.Run, []string{a.Command[0], out}, func() func() { return nil })
 	if err == nil {
 		t.Fatal("a respawn on a server that is gone succeeded")
 	}

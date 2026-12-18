@@ -139,6 +139,21 @@ func TestSettleIsBoundedByTheClock(t *testing.T) {
 	}
 }
 
+// When reads in time were judged and only the last one ran over the
+// wait, the caller hears what those showed. A slow machine must not turn
+// "the screen does not show the text" into "reading was slow".
+func TestALateLastReadSaysWhatTheTimelyOnesShowed(t *testing.T) {
+	f := &fakePane{screens: []string{"> ", "spinner"}, captureTakes: 700 * time.Millisecond}
+	if msg := noEnter(t, f, f.reply("claude", "hi")); !strings.Contains(msg, "does not show") {
+		t.Fatalf("message %q, want what the reads in time showed", msg)
+	}
+	// With no read in time there is nothing else to say.
+	f = &fakePane{screens: []string{"> ", "spinner"}, captureTakes: settleMax + time.Second}
+	if msg := noEnter(t, f, f.reply("claude", "hi")); !strings.Contains(msg, "took longer than the whole wait") {
+		t.Fatalf("message %q, want that reading took longer than the wait", msg)
+	}
+}
+
 // Every line of a reply must show, in order, not its last line alone.
 func TestEveryLineOfTheReplyMustShow(t *testing.T) {
 	const text = "first\nlast line here"
