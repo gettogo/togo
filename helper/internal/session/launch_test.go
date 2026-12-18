@@ -305,17 +305,17 @@ func TestCreateStoresArgvOption(t *testing.T) {
 
 func TestCreateCustomNameDefaultsToProgramBase(t *testing.T) {
 	s := newService(t)
-	s.Path = fakeBin(t, "aider")
+	s.Path = fakeBin(t, "aider", "argv-echo.sh")
+	program := filepath.Join(s.Path, "argv-echo.sh")
 	got := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: "aider", Args: []string{"--no-auto-commits"}})
 	if got.Name != "aider" || got.Agent != wire.AgentCustom || !reflect.DeepEqual(got.Command, []string{"aider", "--no-auto-commits"}) {
 		t.Errorf("custom aider = %+v", got)
 	}
-	named := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: echoProgram(t), Name: "mine"})
+	named := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: program, Name: "mine"})
 	if named.Name != "mine" {
 		t.Errorf("explicit name = %q", named.Name)
 	}
-	abs := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: echoProgram(t)})
-	if abs.Name != "argv-echo.sh" {
+	if abs := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: program}); abs.Name != "argv-echo.sh" {
 		t.Errorf("absolute program name = %q, want argv-echo.sh", abs.Name)
 	}
 }
