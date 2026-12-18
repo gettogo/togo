@@ -37,8 +37,8 @@ var changingRows = map[string][]*regexp.Regexp{
 // The rows taken for the earlier chrome must hold no prompt row, and the
 // row over the text must be the one that stood over the line: then the
 // line is the one that was live, not an echo above it, nor moved.
-// Rows the agent redraws by itself may differ in their recorded shape
-// (changingRows); under a typed command, the agent's own list may stand
+// The recorded editor edges can resize (resizedEdge), and rows the agent
+// redraws by itself may differ in their recorded shape (changingRows); under a typed command, the agent's own list may stand
 // in place of the chrome (listUnder). Anything else added, removed,
 // moved or changed under the text means it is not the live draft.
 func (c *TypedCheck) underSame(lines, rows []string, at, above int) bool {
@@ -121,8 +121,9 @@ func (c *TypedCheck) editorLine(before []string, clipped bool) int {
 // least be no edge (an editor's frame does not hold its line) and stand
 // above the earlier screen's last row, not in the blank rows under it.
 func (c *TypedCheck) lineAt(before []string, k int, under, rows []string, above int) bool {
+	edge := c.resizedEdge(before, k, under, rows, above)
 	for i, row := range under {
-		if was := before[k+1+i]; row != was && !c.changing(row, was) && !sameRule(row, was) {
+		if was := before[k+1+i]; row != was && !c.changing(row, was) && i != edge {
 			return false
 		}
 		if promptRow(c.lines[k+1+i]) {
@@ -132,49 +133,53 @@ func (c *TypedCheck) lineAt(before []string, k int, under, rows []string, above 
 	if above < 0 {
 		return !edgeRow(verifyRow(c.lines[k])) && k < len(trimEnd(before))
 	}
-	return k >= 1 && (rows[above] == before[k-1] || sameRule(rows[above], before[k-1]))
+	// Only the paired rules immediately around Claude's input resize
+	// together. OpenCode's top padding must still match exactly.
+	return k >= 1 && (rows[above] == before[k-1] || edge == 0)
 }
 
-// ruleFill are the characters an editor draws a plain rule with.
-const ruleFill = "─━═▀▄"
-
-// sameRule reports two rows (spaces folded) that are the same plain rule
-// drawn to two widths: a run of one fill character, at least three long,
-// with the same end caps, if any, and nothing else. An agent draws its
-// rules to the pane's width (OpenCode's "╹▀▀▀" under its input, Claude
-// Code's "────" around it), so a pane resized between the two screens
-// redraws them longer or shorter. Spaces are folded already; a rule is the
-// one row whose width shows. A rule with words on it, other caps or
-// another fill is another row.
-func sameRule(now, was string) bool {
-	a, b := ruleShape(now), ruleShape(was)
-	return a != "" && a == b
+// resizedEdge returns the one row under the input whose width may
+// differ, or -1. A plain rule alone proves nothing about its owner:
+// it can be another line of the draft or a meter in the status area.
+// Require the recorded editor on both screens, including the input
+// mark. A clipped screen cannot prove a resize.
+func (c *TypedCheck) resizedEdge(before []string, k int, under, rows []string, above int) int {
+	if k < 1 || above < 0 || above+1 >= len(rows) {
+		return -1
+	}
+	marked := func(row, mark string) bool {
+		return row == mark || strings.HasPrefix(row, mark+" ")
+	}
+	// Padding, input, padding, model, lower edge. lineAt compares the
+	// padding and the entire model row independently.
+	if c.draws("opencode", "opencode2", "kilo") && len(under) >= 3 &&
+		before[k-1] == "┃" && marked(before[k], "┃") && marked(rows[above+1], "┃") &&
+		under[0] == "┃" && strings.HasPrefix(under[1], "┃ ") &&
+		ruleShape(before[k+3]) == "╹▀" && ruleShape(under[2]) == "╹▀" {
+		return 2
+	}
+	// Claude's top and bottom must have the same width on each
+	// screen. The prompt can wrap between them after the paste.
+	if c.draws("claude") && len(under) >= 1 &&
+		marked(before[k], "❯") && marked(rows[above+1], "❯") &&
+		before[k-1] == before[k+1] && rows[above] == under[0] &&
+		ruleShape(before[k-1]) == "─" && ruleShape(under[0]) == "─" {
+		return 0
+	}
+	return -1
 }
 
-// ruleShape returns row as a plain rule with its run cut to three, or ""
-// for a row that is not one.
+// ruleShape names only the two recorded rules. No other caps or
+// mixed fills are interchangeable, even if the row looks like a box.
 func ruleShape(row string) string {
-	r := []rune(row)
-	lead, tail := "", ""
-	if len(r) > 0 && boxRune(r[0]) && !strings.ContainsRune(ruleFill, r[0]) {
-		lead, r = string(r[0]), r[1:]
+	if rest, ok := strings.CutPrefix(row, "╹▀▀▀"); ok && strings.Trim(rest, "▀") == "" {
+		return "╹▀"
 	}
-	if n := len(r); n > 0 && boxRune(r[n-1]) && !strings.ContainsRune(ruleFill, r[n-1]) {
-		tail, r = string(r[n-1]), r[:n-1]
+	if rest, ok := strings.CutPrefix(row, "───"); ok && strings.Trim(rest, "─") == "" {
+		return "─"
 	}
-	if len(r) < 3 || !strings.ContainsRune(ruleFill, r[0]) {
-		return ""
-	}
-	for _, x := range r {
-		if x != r[0] {
-			return ""
-		}
-	}
-	return lead + strings.Repeat(string(r[0]), 3) + tail
+	return ""
 }
-
-// boxRune reports a box-drawing or block character, which an end cap is.
-func boxRune(r rune) bool { return r >= 0x2500 && r <= 0x259f }
 
 // flatRow reads a row as captured with its runs of spaces folded: box
 // sides stay, so an empty box row is not a blank one.

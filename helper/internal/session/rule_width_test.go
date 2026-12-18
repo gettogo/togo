@@ -105,7 +105,7 @@ func TestRuleShape(t *testing.T) {
 	}{
 		{"╹▀▀▀▀▀▀", "╹▀▀▀", true},
 		{"────────────", "───", true},
-		{"╰──────╯", "╰───╯", true},
+		{"╰──────╯", "╰───╯", false},
 		{"▀▀", "▀▀▀▀", false},
 		{"╹▀▀▀", "▀▀▀▀", false},
 		{"╰───╯", "╰───╮", false},
@@ -114,8 +114,44 @@ func TestRuleShape(t *testing.T) {
 		{"", "", false},
 		{"abc", "abc", false},
 	} {
-		if got := sameRule(tc.now, tc.was); got != tc.same {
-			t.Errorf("sameRule(%q, %q) = %v, want %v", tc.now, tc.was, got, tc.same)
+		if got := ruleShape(tc.now) != "" && ruleShape(tc.now) == ruleShape(tc.was); got != tc.same {
+			t.Errorf("matching frame rules (%q, %q) = %v, want %v", tc.now, tc.was, got, tc.same)
+		}
+	}
+}
+
+// A run of box characters can be part of the draft, another part of
+// the screen, or a meter. None is evidence that the editor resized.
+func TestRefuseChangedRulesOutsideTheEditorFrame(t *testing.T) {
+	before := openCodeScreen(80, true, "")
+	after := openCodeScreen(80, true, replyText)
+	const bar = "───────────────"
+	const model = "┃  Build · stand-in standin"
+	for _, tc := range []struct{ name, agent, before, after string }{
+		{"meter below frame", "opencode", before + "\n━━━", after + "\n━━━━━━"},
+		{"model row", "opencode", strings.Replace(before, model, "┃━━━", 1), strings.Replace(after, model, "┃━━━━━", 1)},
+		{"second draft line", "claude", bar + "\n❯\n  ───\n" + bar, bar + "\n❯ " + replyText + "\n  ─────\n" + bar},
+		{"only top moved", "claude", bar + "\n❯\n" + bar, "───\n❯ " + replyText + "\n" + bar},
+		{"only bottom moved", "claude", bar + "\n❯\n" + bar, bar + "\n❯ " + replyText + "\n───"},
+		{"generic progress bar", "custom", ">\n███\n╞━━━╡", "> " + replyText + "\n███\n╞━━━━━━╡"},
+		{"two unframed rules", "custom", bar + "\n>\n" + bar, "───\n> " + replyText + "\n───"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakePane{screens: []string{tc.before, tc.after}}
+			noEnter(t, f, f.reply(tc.agent, replyText))
+		})
+	}
+}
+
+func TestEnterWhenBothClaudeRulesResizeTogether(t *testing.T) {
+	before, after, at := agentTyped(t, agentInputs[3])
+	for _, width := range []int{44, 112} {
+		rows := strings.Split(after, "\n")
+		rows[at-1] = strings.Repeat("─", width)
+		rows[at+1] = rows[at-1]
+		f := &fakePane{screens: []string{before, strings.Join(rows, "\n")}}
+		if err := f.reply("claude", replyText); err != nil {
+			t.Errorf("width %d: %v", width, err)
 		}
 	}
 }
