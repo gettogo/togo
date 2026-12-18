@@ -23,6 +23,10 @@ import (
 var togoBin string
 
 func TestMain(m *testing.M) {
+	if os.Args[0] == fixtureOwner {
+		os.Exit(m.Run())
+	}
+
 	// A test that reaches the real start path would exec the test binary
 	// as a daemon; tests that want a daemon opt in.
 	startDaemon = func(string) error { return errors.New("daemon start disabled in tests") }
@@ -43,7 +47,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "build togo:", err)
 		os.Exit(1)
 	}
-	code := m.Run()
+	code := runWithFixtures(m)
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -52,12 +56,9 @@ func TestMain(m *testing.M) {
 // path and the tmux label at a private one the daemon would use.
 func shortHome(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "tg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := fixtureDir(t)
 	t.Setenv("TOGO_HOME", dir)
+	t.Setenv("TMUX_TMPDIR", dir)
 	t.Setenv("TOGO_TMUX_LABEL", fmt.Sprintf("togo-test-daemon-%d", os.Getpid()))
 	return dir
 }

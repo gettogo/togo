@@ -191,15 +191,9 @@ func callDaemon(t *testing.T, home, method, params string) json.RawMessage {
 }
 
 func TestRestartKeepsTmuxSessions(t *testing.T) {
-	tmpdir, err := os.MkdirTemp("/tmp", "togo-cli")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(tmpdir) })
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_TMPDIR", tmpdir)
-	tm := tmuxtest.New(t)
 	home := shortHome(t)
+	t.Setenv("TMUX", "")
+	tm := tmuxtest.New(t)
 	t.Setenv("TOGO_TMUX_LABEL", tm.Socket[1])
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SHELL", "/bin/sh")
@@ -215,7 +209,7 @@ func TestRestartKeepsTmuxSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	exited := make(chan error, 1)
-	go func() { exited <- old.Wait() }()
+	go func() { defer close(exited); exited <- old.Wait() }()
 	t.Cleanup(func() {
 		old.Process.Kill()
 		<-exited
@@ -253,7 +247,6 @@ func TestRestartKeepsTmuxSessions(t *testing.T) {
 	case <-time.After(60 * time.Second):
 		t.Fatal("old daemon did not exit")
 	}
-	exited <- nil // for the cleanup
 
 	if err := exec.Command(tm.Bin, append(tm.Socket, "has-session", "-t", "="+sess.ID)...).Run(); err != nil {
 		t.Fatalf("session %s did not survive the restart: %v", sess.ID, err)

@@ -28,13 +28,7 @@ func answerHome(t *testing.T) (home, root string) {
 	// The app server socket also has to fit under this path on Darwin.
 	t.Setenv("TMPDIR", "/tmp")
 	home = shortHome(t)
-	tmp, err := os.MkdirTemp("/tmp", "tgans")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(tmp) })
 	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_TMPDIR", tmp)
 	tm := tmuxtest.New(t)
 	t.Setenv("TOGO_TMUX_LABEL", tm.Socket[1])
 	t.Setenv("HOME", root)

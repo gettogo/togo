@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,10 +54,24 @@ func tmuxBin() string {
 // stop ends the server on label and what ran in its panes.
 func stop(bin, label string) {
 	pids := paneTree(bin, label)
-	_ = exec.Command(bin, "-L", label, "kill-server").Run()
+	err := exec.Command(bin, "-L", label, "kill-server").Run()
 	reap(pids, 5*time.Second)
-	// tmux 3.6 leaves the socket file behind after kill-server.
-	_ = os.Remove(SocketPath(label))
+	// tmux 3.6 leaves the socket file behind after kill-server. A failed
+	// kill must not strand a running server by unlinking its only socket.
+	path := SocketPath(label)
+	if err != nil && !StaleSocket(path) {
+		return
+	}
+	_ = os.Remove(path)
+}
+
+// StaleSocket reports only definite absence or a socket with no listener.
+func StaleSocket(path string) bool {
+	c, err := net.DialTimeout("unix", path, 250*time.Millisecond)
+	if c != nil {
+		c.Close()
+	}
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
 // paneTree lists the panes' processes of the server on label and
