@@ -25,7 +25,7 @@ input:
   line: '^╰─(?: (.*?))?(?:\s{2,}⇧⇥ to change thinking effort)?\s*$'
   clear: [C-u]
   dismiss: [Escape]
-  list: '^❯ \S+ {1,2}([a-z0-9][a-z0-9_-]*) {2,}\S.* [█│]\s*$'
+  list: '^(?:[❯ ] \S+ {1,2}([a-z0-9][a-z0-9_-]*) {2,}\S.*| {20,}\S.*) [█│]$'
 actions:
   login: { type: { text: '/login {{.id}}', submit: true }, stability: documented }
 `))

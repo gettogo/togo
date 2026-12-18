@@ -65,8 +65,8 @@ type Input struct {
 	// Suggestion: the harness may draw a suggestion no key removes (omp 19);
 	// text the Clear keys and backspaces leave, cursor before it, is it.
 	Suggestion bool `yaml:"suggestion"`
-	// List: the recorded selected row of the harness's command list, group 1
-	// the command; only it may stand under a typed command's line.
+	// List: a recorded row of the harness's command list, group 1 the
+	// command; only such rows may stand under a typed command's line.
 	List string `yaml:"list"`
 	// Framed describes a second way the harness may draw its input: rows
 	// between two horizontal rules. When set, both shapes are read, and

@@ -44,6 +44,7 @@ func TestEnterOnlyOnTheTypedDraft(t *testing.T) {
 		{"continuationShownBefore", "apply fix\n" + before, "apply fix\n" + replace("❯ review\n  apply fix")},
 		{"continuationOfKnownWords", "fix the tests then apply changes\n" + before, "fix the tests then apply changes\n" + replace("❯ review\n  then apply")},
 		{"placeholderWordBefore", before, replace("❯ Try review")},
+		{"footerWordsUnder", "> Enter to send\nEsc to cancel   Tab to edit", "> review\n  cancel edit\nEsc to cancel   Tab to edit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakePane{screens: []string{tc.before, tc.after}}

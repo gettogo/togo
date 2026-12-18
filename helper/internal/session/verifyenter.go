@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -65,40 +64,33 @@ var (
 // line at its top with no note). Claude Code's plain frame rule, which
 // never clips without its badge, is not such a sign.
 //
-// The match is the live draft only when nothing stands under it that the
-// editor did not draw ahead of typing: rows the earlier screen drew too
-// (its bottom edge, its status block moved down or with its numbers
-// changed), blank rows, and anything under an edge that closed the
-// editor before (an agent shows its hints under its frame, outside the
-// editor). A fresh input line or new words under the match mean the
-// agent drew below the draft, so the match stands in an echo above the
-// live line. Above all, the last prompt row on the screen is the live
-// line: a prompt row anywhere under the match makes it an echo.
-// ForCommand carries the one case where rows under the line are
-// expected — a command's own completion list, whose keys the caller
-// closes or re-reads first, and whose rows may open with a prompt's mark
-// when they name a completion of the command — and with it a dialog
-// counts against Enter only when it stands at or above the draft, where
-// the modal, not the input, would take the keys.
+// The match is the live draft only when what stands under it is, row
+// for row and in the same place relative to the line, what stood under
+// the live line before typing: the editor's frame, status and hints
+// (underSame). The row over the text must be the one over that line, and
+// the earlier rows taken for the chrome hold no prompt row. Two things
+// may differ: rows an agent redraws by itself, in a shape recorded for
+// that agent (changingRows), and, under a typed command, the agent's own
+// command list in its recorded shape (ListedBy). Anything else added,
+// removed, moved or changed under the text, and a dialog anywhere on the
+// screen, holds Enter.
 type TypedCheck struct {
 	agent  string
 	typed  string
 	forms  [][]string
 	before map[string]bool
 	words  map[string]bool
-	// under are the rows the earlier screen drew under its live line
-	// (its frame, status, hints; underLine), and underWords their words:
-	// the only chrome the editor may show under the typed text.
-	under, underWords map[string]bool
-	had               int
-	// cmd exempts the check from the rows-under-the-draft rule: it is
-	// for text typed into an input that keeps its own list under the
-	// line (a slash command's completions), where the caller closes the
-	// list or reads it again before a repeated Enter. It does not make
-	// any row of the earlier screen a mark.
+	// lines and rows are the earlier screen, as captured (escapes gone)
+	// and as the check reads it: what stood under its live line must
+	// stand under the typed text (underSame).
+	lines, rows []string
+	had         int
+	// cmd marks a check for a command typed into an input that may list
+	// its completions under the line; the list counts only in the shape
+	// list gives. It does not make any row of the earlier screen a mark.
 	cmd bool
-	// list is the shape of the selected row of the agent's own command
-	// list (ListedBy); nil, no row under the line is one.
+	// list is the shape of the rows of the agent's own command list
+	// (ListedBy); nil, no row under the line is one.
 	list *regexp.Regexp
 	// drafts are the earlier screen's draft lines: a prompt line or an
 	// open box side (see inputDrafts). The mark of the typed text's
@@ -106,13 +98,10 @@ type TypedCheck struct {
 	drafts []draftRegion
 }
 
-// ForCommand returns the check for text typed into an input that lists
-// its own commands under the line (a slash command's completions): rows
-// drawn under the draft are that list, which its caller closes or reads
-// again before Enter, and a dialog counts against Enter only when its
-// rows stand at or above the draft's row — a modal over the input takes
-// the keys; a list under the line cannot have taken what the input
-// already holds.
+// ForCommand returns the check for a command typed into an input that
+// may list its completions under the line. Without the list's recorded
+// shape (ListedBy) it holds what stands under the line to the same rule
+// as any text; a dialog anywhere on the screen holds Enter (DialogOver).
 func (c *TypedCheck) ForCommand() *TypedCheck {
 	x := *c
 	x.cmd = true
@@ -140,39 +129,21 @@ func NewTypedCheck(agent, before, typed string) *TypedCheck {
 		c.before[row] = true
 	}
 	c.drafts = inputDrafts(lines, rows)
-	c.under = underLine(lines, rows, c.before)
-	c.had, _ = c.count(rows)
+	c.lines, c.rows = lines, rows
+	c.had, _, _ = c.count(rows)
 	return c
 }
 
 // Verify reports whether screen, captured after typing, lets Enter be
 // pressed: it shows no dialog, and it shows the typed text (Shown). The
-// error says what the screen shows instead. For a command check, only a
-// dialog at or above the draft's row counts: the completion list the
-// command itself opened stands under the line and takes the keys only
-// if the line is not holding the command — its own reader (DialogOver,
-// DrawnUnder) judges that from the same rows.
+// error says what the screen shows instead. A dialog anywhere, over the
+// line or under it, holds Enter; the rows of the agent's own command
+// list, in their recorded shape, are not read as one (dialogShown).
 func (c *TypedCheck) Verify(screen string) error {
-	if _, dialog := detect.Dialog(verifyCSI.ReplaceAllString(screen, "")); dialog {
-		if c.listed() {
-			if at, why := c.Where(screen); why == nil && !c.dialogAtOrAbove(screen, at) {
-				return c.Shown(screen)
-			}
-		}
+	if c.dialogShown(screen) {
 		return errDialogShown
 	}
 	return c.Shown(screen)
-}
-
-// dialogAtOrAbove reports whether the screen's dialog covers the rows
-// down to row at: its title stands at or above there.
-func (c *TypedCheck) dialogAtOrAbove(screen string, at int) bool {
-	lines := strings.Split(verifyCSI.ReplaceAllString(screen, ""), "\n")
-	if at >= len(lines) {
-		at = len(lines) - 1
-	}
-	_, ok := detect.Dialog(strings.Join(lines[:at+1], "\n"))
-	return ok
 }
 
 // Shown reports whether screen shows the typed text where the screen
@@ -186,82 +157,23 @@ func (c *TypedCheck) Shown(screen string) error {
 
 // Where is Shown that also returns the lowest row of screen the typed
 // text ends on: the input line sits below an earlier echo of the same
-// text. A match counts only in the active editor (see TypedCheck); a
-// command check skips the rows-under rule (ForCommand).
+// text. A match counts only in the active editor: what stands under it
+// is what stood under the live line before typing (underSame).
 func (c *TypedCheck) Where(screen string) (int, error) {
+	lines := strings.Split(verifyCSI.ReplaceAllString(screen, ""), "\n")
 	rows := verifyRows(screen)
-	n, at := c.count(rows)
+	n, at, above := c.count(rows)
 	switch {
-	case n > 0 && c.promptUnder(screen, at):
-		return -1, errTypedDrawn
-	case n > 0 && !c.listed() && !c.chromeOk(rows, at):
-		return -1, errTypedDrawn
-	case n > c.had:
-		return at, nil
-	case n > 0:
+	case n > 0 && n <= c.had:
 		return -1, errTypedBefore
+	case n > 0 && !c.underSame(lines, rows, at, above):
+		return -1, errTypedDrawn
+	case n > 0:
+		return at, nil
 	case c.inPart(rows):
 		return -1, errTypedInPart
 	}
 	return -1, errTypedNotShown
-}
-
-// chromeOk reports whether what stands under rows[at] is the editor's
-// own chrome, not what it drew after typing (see TypedCheck). A row the
-// earlier screen drew under its live line (its edge, its status block
-// moved down or with its numbers changed) is chrome; a blank row is room the editor had;
-// a row whose words are all ones the earlier screen said is that block
-// with its numbers moved. An edge the earlier screen drew closes the
-// editor there: what stands under it is outside — the agent's hints,
-// its mode row — and says nothing about the line. A fresh input line
-// under the match is a line the agent started below the echo, new words
-// are its answer; either way the match stands above the live line, in
-// an echo, not in it.
-func (c *TypedCheck) chromeOk(rows []string, at int) bool {
-	for _, row := range rows[at+1:] {
-		if edgeRow(row) {
-			if c.before[row] {
-				return true // the frame that closed the editor before
-			}
-			continue // a new edge above a clipped head
-		}
-		if row == "" || c.under[row] {
-			continue // room the editor had, or chrome it drew there too
-		}
-		if draftLine(row) {
-			return false // a fresh input line stands under the match
-		}
-		if !c.wordsKnown(row) {
-			return false // new words: the agent's answer, not the draft
-		}
-	}
-	return true
-}
-
-// wordsKnown reports that every word of the row (three letters or more,
-// in lower case) is one the earlier screen said under its live line: the
-// row changed only its numbers and marks, so the editor drew it before
-// too. Words said elsewhere (an earlier turn) do not count: a draft's
-// further row can repeat them.
-func (c *TypedCheck) wordsKnown(row string) bool {
-	if c.underWords == nil {
-		c.underWords = map[string]bool{}
-		for r := range c.under {
-			for _, w := range rowWords(r) {
-				c.underWords[w] = true
-			}
-		}
-	}
-	words := rowWords(row)
-	if len(words) == 0 {
-		return false // a row of signs only says something the screen never said
-	}
-	for _, w := range words {
-		if !c.underWords[w] {
-			return false
-		}
-	}
-	return true
 }
 
 // DrawnUnder reports whether screen draws something under the typed text
@@ -271,7 +183,7 @@ func (c *TypedCheck) wordsKnown(row string) bool {
 // has nothing under it.
 func (c *TypedCheck) DrawnUnder(screen string) bool {
 	rows := verifyRows(screen)
-	n, at := c.count(rows)
+	n, at, _ := c.count(rows)
 	if n == 0 {
 		return false
 	}
@@ -299,25 +211,27 @@ func VerifyTypedLine(line, typed string) error {
 	return NewTypedCheck("", "", typed).Shown(line)
 }
 
-// count returns how many rows the typed text ends on, and the lowest.
-func (c *TypedCheck) count(rows []string) (n, lowest int) {
-	lowest = -1
+// count returns how many rows the typed text ends on, the lowest, and
+// the row above the text that ends there (-1 when its start is out of
+// view).
+func (c *TypedCheck) count(rows []string) (n, lowest, above int) {
+	lowest, above = -1, -1
 	for i := range rows {
-		if c.endsAt(rows, i) {
+		if ok, a := c.endsAt(rows, i); ok {
 			n++
-			lowest = i
+			lowest, above = i, a
 		}
 	}
-	return n, lowest
+	return n, lowest, above
 }
 
-func (c *TypedCheck) endsAt(rows []string, i int) bool {
+func (c *TypedCheck) endsAt(rows []string, i int) (bool, int) {
 	for _, lines := range c.forms {
 		if mark, above, ok := c.endsDraft(rows, i, lines); ok && c.marks(mark, rows, above) {
-			return true
+			return true, above
 		}
 	}
-	return len(c.forms) > 0 && c.folded(rows, i)
+	return len(c.forms) > 0 && c.folded(rows, i), i - 1
 }
 
 // tailRows is how many rows of the text's end must be read before its
@@ -407,32 +321,13 @@ func (c *TypedCheck) marks(mark string, rows []string, above int) bool {
 // typed into: the next key, Enter included, goes to the modal.
 var ErrDialogOverInput = errors.New("a dialog stands over the input line, where the keys would go to it")
 
-// DialogOver reports such a dialog for a command check: a modal whose
-// rows stand at or above the row the typed text ends on. A completion
-// list under the line is not one; a check that is not a command check
-// returns nil, because its Verify already reads the whole screen for a
-// dialog.
+// DialogOver reports such a dialog for a command check: a dialog
+// anywhere on the screen, over the line or under it. The rows of the
+// agent's own command list, in their recorded shape, are not one. A
+// check that is not a command check returns nil, because its Verify
+// already reads the whole screen for a dialog.
 func (c *TypedCheck) DialogOver(screen string) error {
-	if !c.cmd {
-		return nil
-	}
-	if !c.listed() {
-		// Text that is not a command opens no list: a dialog anywhere
-		// on the screen is the agent's, and may take the keys.
-		if _, ok := detect.Dialog(verifyCSI.ReplaceAllString(screen, "")); ok {
-			return ErrDialogOverInput
-		}
-		return nil
-	}
-	at, why := c.Where(screen)
-	if why != nil || at < 0 {
-		return nil
-	}
-	lines := strings.Split(verifyCSI.ReplaceAllString(screen, ""), "\n")
-	if at+1 > len(lines) {
-		at = len(lines) - 1
-	}
-	if _, ok := detect.Dialog(strings.Join(lines[:at+1], "\n")); ok {
+	if c.cmd && c.dialogShown(screen) {
 		return ErrDialogOverInput
 	}
 	return nil

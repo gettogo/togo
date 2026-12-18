@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -39,7 +40,8 @@ func TestCommandEnterNeedsTheLastRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check := session.NewTypedCheck("fake", before, "/model").ForCommand()
+			// The fake lists commands as "  /model   Choose the model".
+			check := session.NewTypedCheck("fake", before, "/model").ListedBy(regexp.MustCompile(`^  /([a-z0-9-]+) {2,}\S.*$`))
 			_, why, err := e.enterOn(context.Background(), s, check.Shown)
 			if err != nil {
 				t.Fatal(err)

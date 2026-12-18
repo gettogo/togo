@@ -165,8 +165,8 @@ func TestEveryLineOfTheReplyMustShow(t *testing.T) {
 // A last line that was on the screen before the paste says nothing about
 // the paste having been read: Enter waits for one more row to show it.
 func TestSettleIgnoresALastLineAlreadyShown(t *testing.T) {
-	old := "I can go on.\n> yes\nworking "
-	f := &fakePane{screens: []string{old + "a", old + "b", old + "c", old + "d", old + "e", old + "f\n> first\n  yes"}}
+	old := "I can go on.\n> yes\n> "
+	f := &fakePane{screens: []string{old, old, old, old, old, "I can go on.\n> yes\n> first\n  yes"}}
 	if err := f.reply("claude", "first\nyes"); err != nil {
 		t.Fatal(err)
 	}
