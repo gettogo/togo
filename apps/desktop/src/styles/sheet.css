@@ -12,14 +12,17 @@
 .who .amark { color: var(--ink-3); }
 
 .body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; position: relative; }
-/* The conversation's width comes from the window, not from the room the
-   list leaves: when the list folds away the words keep their lines and the
-   work pane takes the room. */
-.body.paned { --talk-w: calc((100vw - var(--list-w, 0px) - 2 * var(--gap)) * .455); --work-read: calc(100vw - var(--list-w, 0px) - 2 * var(--gap) - var(--talk-w) - 40px);
-  grid-template-columns: minmax(280px, min(var(--talk-w), calc(100% - 360px))) minmax(0, 1fr); }
+.body.paned { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr);
+  /* The two tracks' widths beside the list, worked out from the window. The
+     words keep these measures when the list folds away: their column stays
+     as wide and only moves, so no line breaks anywhere else. */
+  --beside: calc(100vw - var(--list-w, 0px) - 2 * var(--gap));
+  --talk-w: max(300px, calc(var(--beside) / 2.2)); --work-w: max(360px, calc(var(--beside) * 1.2 / 2.2)); }
+@media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr); } }
 /* One column for the conversation: text up to 640 wide, centred; the composer and a question at
    its foot reach 10 px beyond the text on both sides, as rows do. */
 .talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(100% - 2 * var(--pad) + 20px)); }
+.body.paned > .talk { --col: min(660px, calc(100% - 2 * var(--pad) + 20px), calc(var(--talk-w) - 2 * var(--pad) + 20px)); }
 
 /* The connection said in words, a quiet row under the head; never a tinted panel. */
 .head { grid-row: 1; } .banner { grid-row: 2; } .body { grid-row: 3; }
@@ -31,13 +34,14 @@
 .talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px var(--pad) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); }
 .talk-in > * { max-width: 640px; margin-left: auto; margin-right: auto; }
+.body.paned .talk-in > * { max-width: min(640px, calc(var(--talk-w) - 2 * var(--pad))); }
 .hist { display: block; margin-bottom: 18px; font-size: var(--t-step); color: var(--ink-3); }
 button.hist { color: var(--ink-2); padding: 4px 0; }
 @media (hover: hover) and (pointer: fine) { button.hist:hover { color: var(--ink); } }
 /* A message clips what it paints to its own box, so the box itself reaches 11 px beyond the text:
    a step row's outset and round corners stay inside it. */
 .line > li { content-visibility: auto; contain-intrinsic-size: auto 60px; margin: 0 -11px; padding: 0 11px; }
-.me { margin: 0 0 22px auto; width: fit-content; max-width: 88%; background: var(--fill); border-radius: var(--r2); padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.me { margin: 0 -11px 22px auto; width: fit-content; max-width: 88%; background: var(--fill); border-radius: var(--r2); padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .line > li + li > .me { margin-top: 14px; }
 .tag { font-size: var(--t-small); color: var(--ink-3); text-align: right; margin: -16px 0 18px; }
 .by { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: var(--t-step); }

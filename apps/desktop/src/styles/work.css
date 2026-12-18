@@ -68,8 +68,8 @@
 .plate h2 { font-size: var(--t-ask); line-height: 1.24; font-weight: 600; letter-spacing: -.005em; text-wrap: balance; overflow-wrap: anywhere; }
 .slot { margin: 5px 0 0; font-size: var(--t-why); color: var(--ink-2); text-wrap: pretty; transition: opacity 120ms ease-out; }
 .plate .cmd { margin-top: 16px; }
-/* In the work pane the question keeps the measure it has beside the list, so its words keep their lines when the list folds away. */
-.work .plate-in > :is(h2, .slot, .cmd, .choices, .form, .running) { max-width: max(320px, var(--work-read, none)); }
+/* In the work pane the question keeps the measure it has beside the list, so its words keep their lines when the list folds away; its rules and rows still reach the pane's edge. */
+.work .plate-in > :is(h2, .slot, .cmd) { max-width: calc(var(--work-w, 100%) - 40px); }
 /* The choices are read, not pressed, while this window cannot answer: plain lines, a hairline between. */
 .choices { margin-top: 12px; counter-reset: choice; }
 .choices li { display: flex; gap: 10px; padding: 7px 0; font-size: var(--t-why); overflow-wrap: anywhere; counter-increment: choice; }
