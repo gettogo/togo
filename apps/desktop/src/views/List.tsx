@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Icon, PMark } from "./Icons";
+import { useRowMotion, useSelection } from "./listMotion";
+import { letGo, picture, placeIn, play, settle, type Picture } from "./motion";
 import type { IndexRow, JobRow, Machine, ProjectGroup, ProjectMark } from "./props";
 import { activeRow, moveRow } from "./rowCursor";
 import { ago, machineText, plural, rowState } from "./words";
@@ -94,6 +96,10 @@ export function List(p: ListProps) {
 
   useEffect(() => { if (p.finding) findRef.current?.focus(); }, [p.finding]);
 
+  useRowMotion(list, watched);
+  useSelection(list, p.openId);
+  useFindMotion(list, showFind);
+
   const focusRow = (id: string | undefined) => {
     if (!id) return;
     setCursor(id);
@@ -152,8 +158,9 @@ export function List(p: ListProps) {
       )}
       {/* Headings and rows are siblings in one run, so a job that moves to another section keeps its element, and the focus with it. */}
       <div className="rows" id="job-list" ref={list} onKeyDown={onListKey}>
+        <i className="sel" aria-hidden="true" />
         {sections.flatMap((s) => [
-          <h2 key={`h-${s.id}`} className={`sec-${s.id}`}>
+          <h2 key={`h-${s.id}`} className={`sec-${s.id}`} data-flip={`h-${s.id}`}>
             {TITLES[s.id]}
             {s.id !== "recent" && <span>{s.total}</span>}
           </h2>,
@@ -161,7 +168,7 @@ export function List(p: ListProps) {
             <Row key={x.row.id} x={x} need={s.id === "need"} open={x.row.id === p.openId} tab={x.row.id === active} now={p.now} onOpen={p.onOpen} onFocus={setCursor} />
           )),
           ...(s.id === "recent" && (s.folded > 0 || (unfolded && s.total > RECENT_SHOWN)) && !p.find ? [
-            <button key="fold" tabIndex={0} className="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
+            <button key="fold" tabIndex={0} className="fold" data-flip="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
               {unfolded ? "Show fewer" : `Show ${s.folded} more`}
             </button>,
           ] : []),
@@ -185,7 +192,7 @@ function Row({ x, need, open, tab, now, onOpen, onFocus }: { x: Placed; need: bo
   const r = x.row;
   if (!isJob(r)) {
     return (
-      <button className="row quiet" data-row={r.id} tabIndex={tab ? 0 : -1} aria-disabled="true" onFocus={() => onFocus(r.id)}>
+      <button className="row quiet" data-row={r.id} data-flip={r.id} tabIndex={tab ? 0 : -1} aria-disabled="true" onFocus={() => onFocus(r.id)}>
         <PMark mark={null} />
         <span className="row-t"><b>This job could not be read</b><small><span>It will show again after a refresh.</span></small></span>
       </button>
@@ -199,6 +206,7 @@ function Row({ x, need, open, tab, now, onOpen, onFocus }: { x: Placed; need: bo
     <button
       className={`row${need ? " needs" : " quiet"}${open ? " open" : ""}`}
       data-row={r.id}
+      data-flip={r.id}
       tabIndex={tab ? 0 : -1}
       aria-current={open ? "page" : undefined}
       onClick={() => onOpen(r.id)}
@@ -263,4 +271,30 @@ function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: s
       )}
     </>
   );
+}
+
+/**
+ * The find field: it fades in above the rows, which glide down to make
+ * room, and fades where it stood when it goes while the rows glide back.
+ */
+function useFindMotion(rows: RefObject<HTMLDivElement | null>, shown: boolean): void {
+  const seen = useRef(shown);
+  const before = useRef<{ top: number; field: Picture | null } | null>(null);
+  if (shown !== seen.current) {
+    const r = rows.current;
+    const nav = r?.parentElement;
+    before.current = r && nav ? { top: placeIn(r, nav).y, field: shown ? null : picture(nav.querySelector(".find"), nav) } : null;
+    seen.current = shown;
+  }
+  useLayoutEffect(() => {
+    const b = before.current;
+    const r = rows.current;
+    const nav = r?.parentElement;
+    before.current = null;
+    if (!b || !r || !nav) return;
+    settle([r]);
+    const dy = b.top - placeIn(r, nav).y;
+    if (Math.abs(dy) > 0.5) play(r, { y: dy }, { dur: "--m-move" });
+    letGo(b.field, nav, { opacity: 0, y: -4 }, {}, 1);
+  }, [shown, rows]);
 }
