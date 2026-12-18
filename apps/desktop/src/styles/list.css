@@ -46,8 +46,11 @@
 .hov { opacity: 0; transition: opacity var(--m-hover) var(--ease-out); }
 .hov > i { background: var(--hover-ink); }
 .hov.on { opacity: var(--hover-alpha); transition-duration: var(--m-hover-in); }
-.row.open b { font-weight: 600; }
-.row.open small time { padding-right: 9px; }
+/* The extra 11px join the sheet without changing a word's measure. */
+.row.open { padding-right: 21px; }
+.row.open b { color: var(--ink); -webkit-text-stroke: .22px; }
+.row.open .pmark { opacity: 1; }
+.rows .hov.on { opacity: calc(var(--hover-alpha) * .62); }
 .rows .empty { padding: 12px 10px; font-size: var(--t-row); color: var(--ink-3); }
 .rows .fold { display: block; margin: 2px 10px 0; padding: 4px 0; font-size: var(--t-small); color: var(--ink-3); }
 @media (hover: hover) and (pointer: fine) { .rows .fold:hover { color: var(--ink-2); } }

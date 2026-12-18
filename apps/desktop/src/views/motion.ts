@@ -129,7 +129,7 @@ export function settle(els: Iterable<HTMLElement>): void {
 }
 
 // What a copy must not keep: anything found by ID, key, focus or the question's guard.
-const MARKS = ["id", "data-row", "data-flip", "data-anchor", "data-works", "data-step", "data-request", "data-choice", "aria-controls", "aria-labelledby", "aria-describedby"];
+const MARKS = ["id", "data-row", "data-flip", "data-anchor", "data-works", "data-step", "data-file-step", "data-linked", "data-request", "data-choice", "aria-controls", "aria-labelledby", "aria-describedby"];
 
 export interface Picture {
   readonly node: HTMLElement;

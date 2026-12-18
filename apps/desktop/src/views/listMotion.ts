@@ -126,19 +126,25 @@ export function useFindMotion(rows: RefObject<HTMLDivElement | null>, shown: boo
     const tool = nav.querySelector(".bar .tool[aria-keyshortcuts='Meta+F']");
     const field = shown ? nav.querySelector<HTMLElement>(".find") : null;
     if (!tool) return;
-    // The pose that lays the field exactly over the button: its corner on the
-    // button's corner, its size the button's.
-    const into = (f: Picture["at"]) => {
-      const t = placeIn(tool, nav);
-      return { x: t.x - f.x, y: t.y - f.y, sx: t.w / f.w, sy: t.h / f.h };
-    };
+    // Carry the search icon from the tool to its place in the field.
+    // The field unrolls behind it. Clipping keeps the letters at full size.
+    const token = placeIn(tool, nav);
+    const box = field ? placeIn(field, nav) : b.field?.at;
+    const el = field ?? b.field?.node;
+    const duration = ms("--m-move");
+    if (!box || !el || !duration) return;
+    const offset = { x: token.x - box.x, y: token.y - box.y };
     if (field) {
-      field.style.transformOrigin = "0 0";
-      play(field, into(placeIn(field, nav)), { dur: "--m-move" });
+      nav.querySelectorAll(":scope > .find.ghost").forEach((g) => g.remove());
+      play(field, offset, { dur: "--m-move" });
     } else if (b.field) {
-      b.field.node.style.transformOrigin = "0 0";
-      letGo(b.field, nav, { ...into(b.field.at), opacity: 0 }, { dur: "--m-move" }, 1);
+      letGo(b.field, nav, { ...offset, opacity: 0 }, { dur: "--m-move" }, 1);
     }
+    const closed = `inset(0 ${Math.max(0, box.w - token.w)}px 0 0 round var(--r3))`;
+    const open = "inset(0 0px 0 0 round var(--r3))";
+    el.animate?.({ clipPath: field ? [closed, open] : [open, closed] }, {
+      duration, easing: getComputedStyle(el).getPropertyValue("--ease-out").trim(), fill: "backwards",
+    });
   }, [shown, rows]);
 }
 
@@ -147,20 +153,20 @@ export function useFindMotion(rows: RefObject<HTMLDivElement | null>, shown: boo
  * old number moves out of its slot as the new one moves in, upward when
  * the count grows and downward when it shrinks, in step with the rows.
  */
-export function useCount(slot: RefObject<HTMLElement | null>, n: number): void {
+export function useCount(slot: RefObject<HTMLElement | null>, n: number, turn = true): void {
   const last = useRef(n);
   const old = useRef<Picture | null>(null);
-  if (n !== last.current && slot.current) old.current = picture(slot.current.firstElementChild, slot.current, { dur: "--m-move" });
+  if (turn && n !== last.current && slot.current) old.current = picture(slot.current.firstElementChild, slot.current, { dur: "--m-move" });
   useLayoutEffect(() => {
     const was = last.current;
     last.current = n;
     const el = slot.current;
     const pic = old.current;
     old.current = null;
-    if (!el || was === n || !pic) return;
+    if (!turn || !el || was === n || !pic) return;
     const h = el.offsetHeight;
     const dir = n > was ? 1 : -1;
     letGo(pic, el, { y: -dir * h, opacity: 1 }, { dur: "--m-move", ease: "--ease-move" });
     play(el.firstElementChild as HTMLElement, { y: dir * h }, { dur: "--m-move", ease: "--ease-move" });
-  }, [slot, n]);
+  }, [slot, n, turn]);
 }

@@ -165,7 +165,7 @@ function FileRows({ files, dir, shown, paned, onPick }: { files: { path: string;
         return (
           <li key={`${f.work}-${f.path}-${i}`}>
             {paned
-              ? <button tabIndex={0} className="frow" title={f.path} aria-pressed={shown === f.work} aria-controls="work" onClick={() => onPick(f.work)}>{cells}</button>
+              ? <button tabIndex={0} className="frow" data-step={f.work} title={f.path} aria-pressed={shown === f.work} aria-controls="work" onClick={() => onPick(f.work)}>{cells}</button>
               : <div className="frow" title={f.path}>{cells}</div>}
           </li>
         );

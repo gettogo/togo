@@ -9,8 +9,12 @@ import { Spring } from "./spring";
 
 /** How far the tab stands out of the sheet while it travels along the seam. */
 const SHOULDER = 6;
-/** Travel along the seam counts at most this much, so far rows take hardly longer than near ones. */
-const SEAM_CAP = 160;
+// The shoulder passes the seam at the spring's fastest point. Give
+// even adjacent rows a visible bend there, then allow more of the
+// path for longer trips. The spring still runs as one continuous move.
+function seamLength(dy: number, width: number): number {
+  return Math.min(width * 1.5, width * .65 + Math.abs(dy));
+}
 
 interface Shape { y: number; h: number; w: number }
 type Seg = { kind: "w"; y: number; h: number; from: number; to: number; len: number } | { kind: "v"; y0: number; h0: number; y1: number; h1: number; len: number };
@@ -23,7 +27,7 @@ function pathOf(a: Shape, b: { y: number; h: number }, W: number): Seg[] {
   const s = Math.min(SHOULDER, W);
   return [
     { kind: "w", y: a.y, h: a.h, from: a.w, to: s, len: Math.max(0, a.w - s) },
-    { kind: "v", y0: a.y, h0: a.h, y1: b.y, h1: b.h, len: Math.max(1, Math.min(SEAM_CAP, Math.abs(b.y - a.y))) },
+    { kind: "v", y0: a.y, h0: a.h, y1: b.y, h1: b.h, len: seamLength(b.y - a.y, W) },
     { kind: "w", y: b.y, h: b.h, from: s, to: W, len: W - s },
   ];
 }

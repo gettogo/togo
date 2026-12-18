@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
+import { useCount } from "./listMotion";
 import { letGo, picture, play, type Picture } from "./motion";
 import type { LineItem, Work } from "./props";
 import { Counts, commonDir, iconFor, stepState } from "./StepRows";
@@ -47,6 +48,8 @@ export const coveredBy = (p: Page | undefined): ReadonlySet<string> =>
   new Set(!p ? [] : p.kind === "changes" ? p.works.map((w) => w.id) : changed(p.work) ? [p.work.id] : []);
 
 export interface WorkProps {
+  readonly job: string;
+  readonly picked: boolean;
   readonly pages: readonly Page[];
   readonly page: string;
   readonly now: number;
@@ -61,7 +64,7 @@ export interface WorkProps {
   readonly plateKey: string;
 }
 
-export function WorkPane({ pages, page, now, onPage, onFile, onClose, plate, plateRef, plateKey }: WorkProps) {
+export function WorkPane({ job, picked, pages, page, now, onPage, onFile, onClose, plate, plateRef, plateKey }: WorkProps) {
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const at = pages.findIndex((p) => pageId(p) === page);
@@ -69,7 +72,14 @@ export function WorkPane({ pages, page, now, onPage, onFile, onClose, plate, pla
   useWholeLines(pane, scroll, plateRef, `${page}\u0000${plateKey}`);
   // A new page starts at its top.
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [page]);
-  usePageMotion(pane, pages, page);
+  // Two unrelated jobs can both have a page named "changes". Only
+  // an explicit choice within one job moves the strip and its counter.
+  const lastJob = useRef(job);
+  const turn = picked && lastJob.current === job;
+  useLayoutEffect(() => { lastJob.current = job; }, [job]);
+  usePageMotion(pane, pages, page, turn);
+  const slot = useRef<HTMLSpanElement>(null);
+  useCount(slot, at + 1, turn);
 
   const head = p === null ? null : p.kind === "work" ? workHead(p.work, now) : changesHead(p.works);
   return (
@@ -85,7 +95,10 @@ export function WorkPane({ pages, page, now, onPage, onFile, onClose, plate, pla
                 <button tabIndex={0} className="tool" disabled={at <= 0} onClick={() => onPage(pageId(pages[at - 1]!))} aria-label="Previous step" title="Previous step">
                   <Icon name="left" />
                 </button>
-                <span aria-label={`Step ${at + 1} of ${pages.length}`}>{at + 1} / {pages.length}</span>
+                <span key={job} className="position" data-turn={turn || undefined} aria-label={`Step ${at + 1} of ${pages.length}`}>
+                  <span className="digit" ref={slot}><span>{at + 1}</span></span> / {pages.length}
+                  <i aria-hidden="true" style={{ transform: `translateX(${100 * at / (pages.length - 1)}%)` }} />
+                </span>
                 <button tabIndex={0} className="tool" disabled={at >= pages.length - 1} onClick={() => onPage(pageId(pages[at + 1]!))} aria-label="Next step" title="Next step">
                   <Icon name="right" />
                 </button>
@@ -194,7 +207,7 @@ function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFi
             </>
           );
           return (
-            <li key={`${f.work}-${f.path}-${i}`}>
+            <li data-file-step={f.work} key={`${f.work}-${f.path}-${i}`}>
               {inStep ? <div className="fr" title={f.path}>{cells}</div> : (
                 <button tabIndex={0} className="fr" title={f.path} onClick={() => onFile(f.work)} aria-label={`${f.path}, ${f.add} added, ${f.del} removed. Show the step`}>{cells}</button>
               )}
@@ -210,10 +223,10 @@ function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFi
 // the side the pager points to and pushes the page it replaces out the
 // other side, as one piece. A page chosen with no order between (the first
 // one, or none) just takes the place.
-function usePageMotion(pane: RefObject<HTMLElement | null>, pages: readonly Page[], page: string) {
+function usePageMotion(pane: RefObject<HTMLElement | null>, pages: readonly Page[], page: string, turn: boolean) {
   const last = useRef(page);
   const old = useRef<Picture | null>(null);
-  if (last.current !== page && pane.current) {
+  if (turn && last.current !== page && pane.current) {
     const sc = pane.current.querySelector(".work-scroll");
     old.current = picture(sc?.querySelector(".work-body"), sc, { dur: "--m-move" });
   }
@@ -224,7 +237,13 @@ function usePageMotion(pane: RefObject<HTMLElement | null>, pages: readonly Page
     old.current = null;
     const sc = pane.current?.querySelector<HTMLElement>(".work-scroll");
     const body = sc?.querySelector<HTMLElement>(".work-body");
-    if (!sc || !body || was === page) return;
+    if (!sc || !body) return;
+    if (!turn) {
+      sc.querySelectorAll(":scope > .ghost").forEach((el) => el.remove());
+      body.getAnimations?.().forEach((a) => a.cancel());
+      return;
+    }
+    if (was === page) return;
     const from = pages.findIndex((p) => pageId(p) === was);
     const to = pages.findIndex((p) => pageId(p) === page);
     if (from < 0 || to < 0 || !pic) return;
@@ -234,7 +253,7 @@ function usePageMotion(pane: RefObject<HTMLElement | null>, pages: readonly Page
     sc.scrollTop = 0;
     letGo(pic, sc, { x: -w, opacity: 1 }, { dur: "--m-move", ease: "--ease-move" });
     play(body, { x: w }, { dur: "--m-move", ease: "--ease-move" });
-  }, [pane, pages, page]);
+  }, [pane, pages, page, turn]);
 }
 
 // Lines end whole: a line the question or the pinned name half covers is

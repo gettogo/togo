@@ -43,8 +43,10 @@ export function PMark({ mark, className }: { mark: ProjectMark | null | undefine
   const style = look.colour ? ({ "--pd": look.colour.dark, "--pl": look.colour.light } as CSSProperties) : undefined;
   const cls = ["pmark", look.colour ? "" : "neutral", className ?? ""].filter(Boolean).join(" ");
   return (
-    <svg className={cls} style={style} viewBox="0 0 29 25" fill="currentColor" aria-hidden="true" focusable="false">
-      <path d={look.d} fillRule="evenodd" />
+    <svg className={cls} style={style} data-shape={look.colour ? mark?.mark : undefined} viewBox="0 0 29 25" fill="currentColor" aria-hidden="true" focusable="false">
+      {/* Only the independent pieces of a mark separate. Relative moves
+          and cutouts stay in their original even-odd path. */}
+      {look.d.split(/(?=M)/).map((d, i) => <path key={i} d={d} fillRule="evenodd" />)}
     </svg>
   );
 }

@@ -15,9 +15,9 @@ export interface MarkShape {
 }
 
 export const MARKS: readonly MarkShape[] = [
-  { name: "atlas", dark: "#90b7ff", light: "#285aa6", d: "M2 21 12 2h5L7 21zm8 0 8.5-16L27 21h-6l-2.5-5-2.5 5z" },
-  { name: "harbor", dark: "#84d5bf", light: "#127669", d: "M3 3h6v11H3zm9 4h6v7h-6zm9-4h5v11h-5zM1 16h27l-6 6H7z" },
-  { name: "ledger", dark: "#e1b0fd", light: "#803e9e", d: "M3 8 15 2l12 6-12 6zm0 5 4-2 8 4 8-4 4 2-12 6zm0 5 4-2 8 4 8-4 4 2-12 6z" },
+  { name: "atlas", dark: "#90b7ff", light: "#285aa6", d: "M2 21 12 2h5L7 21zM10 21l8.5-16L27 21h-6l-2.5-5-2.5 5z" },
+  { name: "harbor", dark: "#84d5bf", light: "#127669", d: "M3 3h6v11H3zM12 7h6v7h-6zM21 3h5v11h-5zM1 16h27l-6 6H7z" },
+  { name: "ledger", dark: "#e1b0fd", light: "#803e9e", d: "M3 8 15 2l12 6-12 6zM3 13l4-2 8 4 8-4 4 2-12 6zM3 18l4-2 8 4 8-4 4 2-12 6z" },
   { name: "meadow", dark: "#b1d987", light: "#477524", d: "M13 22C6 22 2 15 2 8c10 0 13 5 11 14M15 22C13 11 16 5 27 2c0 12-5 19-12 20" },
   { name: "portico", dark: "#f7a8bf", light: "#aa345a", d: "M3 22V11a11.5 10 0 0 1 23 0v11h-5V11a6.5 5.5 0 0 0-13 0v11zM11 22V11a3.5 3 0 0 1 7 0v11z" },
   { name: "brook", dark: "#85cffd", light: "#1467a1", d: "M2 8C9-2 19 11 27 3v5c-8 9-17-4-25 5zM2 17c8-10 17 3 25-5v5c-8 9-17-4-25 5z" },
