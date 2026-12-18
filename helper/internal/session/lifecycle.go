@@ -78,8 +78,12 @@ func (s *Service) Relaunch(ctx context.Context, id string, mark Mark) (Session, 
 // by the stored path; the arguments are checked as session.create checks
 // them. The session's stored argv is kept, so a later Relaunch or restore
 // starts the agent as the user created it. Only start run is restarted
-// (hold.go): another start in its place is ErrNotFound.
-func (s *Service) RelaunchWith(ctx context.Context, id string, run int, argv []string, mark Mark) error {
+// (hold.go): another start in its place is ErrNotFound. Once the start
+// and the command were checked, prepare runs before the launch is
+// prepared (an adapter's argv, which its endpoint record reads) and mark
+// just before the respawn; when it fails, mark's undo runs, then
+// prepare's.
+func (s *Service) RelaunchWith(ctx context.Context, id string, run int, argv []string, prepare, mark Mark) error {
 	if err := requireManaged(id); err != nil {
 		return err
 	}
@@ -113,8 +117,13 @@ func (s *Service) RelaunchWith(ctx context.Context, id string, run int, argv []s
 	if err != nil {
 		return err
 	}
+	undoPrepare := marked(prepare)
 	launch = s.prepareRun(ctx, id, sess.Agent, dir, launch)
-	return s.respawn(ctx, id, dir, launch, mark)
+	err = s.respawn(ctx, id, dir, launch, mark)
+	if err != nil {
+		undoPrepare()
+	}
+	return err
 }
 
 // respawn starts launch in session id's pane in place of what runs there.

@@ -105,21 +105,11 @@ func (h *Hub) relaunchMark(id string, grace bool) session.Mark {
 }
 
 // RelaunchWith restarts start run of session id's agent with argv for a
-// harness adapter (session.Service.RelaunchWith). mark is the adapter's
-// own; the hub's goes with it: the old run's exit report must not mark
-// the session ended.
+// harness adapter (session.Service.RelaunchWith). mark is the adapter's,
+// run before the launch is prepared; the hub's runs just before the
+// respawn: the old run's exit report must not mark the session ended.
 func (h *Hub) RelaunchWith(ctx context.Context, id string, run int, argv []string, mark session.Mark) error {
-	return h.svc.RelaunchWith(ctx, id, run, argv, func() func() {
-		undoAdapter := func() {}
-		if mark != nil {
-			undoAdapter = mark()
-		}
-		undoHub := h.relaunchMark(id, true)()
-		return func() {
-			undoHub()
-			undoAdapter()
-		}
-	})
+	return h.svc.RelaunchWith(ctx, id, run, argv, mark, h.relaunchMark(id, true))
 }
 
 // relaunchFailed puts back what Relaunched cleared. Nothing was started,

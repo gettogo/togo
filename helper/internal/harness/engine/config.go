@@ -59,8 +59,9 @@ type Config struct {
 	Exit func(id string) *wire.SessionExit
 	// Relaunch restarts start run of the agent with argv in its pane, and
 	// fails when the pane holds another start.
-	// mark is called under the pane, once the start was checked, just
-	// before the restart (session.Mark).
+	// mark is called under the pane, once the start and the command were
+	// checked, before the launch is prepared (session.Mark): the endpoint
+	// record reads the argv it notes.
 	Relaunch func(ctx context.Context, id string, run int, argv []string, mark session.Mark) error
 	Git      func(ctx context.Context, dir string) (gitx.Status, error)
 	Ports    func(ctx context.Context, id string) ([]ports.Listener, error)

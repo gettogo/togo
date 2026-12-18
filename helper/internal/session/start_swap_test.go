@@ -146,14 +146,14 @@ func TestAHarnessRelaunchOfOneStartNeverReplacesAnother(t *testing.T) {
 			swap()
 		}
 	})
-	err := s.RelaunchWith(context.Background(), a.ID, a.Run, argv, nil)
+	err := s.RelaunchWith(context.Background(), a.ID, a.Run, argv, nil, nil)
 	session.OnChecked(s, nil)
 	b := done()
 	if err == nil {
 		t.Fatal("the relaunch asked for the first start replaced the next")
 	}
 	waitPane(t, s, b.ID, "tee")
-	if err := s.RelaunchWith(context.Background(), a.ID, a.Run, argv, nil); err == nil {
+	if err := s.RelaunchWith(context.Background(), a.ID, a.Run, argv, nil, nil); err == nil {
 		t.Fatalf("a relaunch of start %d restarted start %d", a.Run, b.Run)
 	}
 }
