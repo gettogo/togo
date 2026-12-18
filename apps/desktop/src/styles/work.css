@@ -75,12 +75,13 @@
 .choices li { display: flex; gap: 10px; padding: 7px 0; font-size: var(--t-why); overflow-wrap: anywhere; counter-increment: choice; }
 .choices li + li { box-shadow: inset 0 1px 0 var(--hair); }
 .choices li::before { content: counter(choice); min-width: 1.2em; font: var(--t-small)/1.9 var(--mono); color: var(--ink-3); }
-/* A line that answers: the whole line is the control, its number included. */
+/* The whole line answers, including its number. Keep the fill instant:
+   an opacity transition would make the shield refuse the first press. */
 .choices li:has(> .pick) { position: relative; isolation: isolate; }
 .choices li:has(> .pick)::before { pointer-events: none; }
 .choices .pick { flex: 1; min-width: 0; text-align: left; font: inherit; color: inherit; overflow-wrap: anywhere; }
-.choices .pick::before { content: ""; position: absolute; inset: 1px -10px 0; z-index: -1; border-radius: var(--r3); background: var(--fill); opacity: 0; transition: opacity var(--m-hover) var(--ease-out); }
-@media (hover: hover) and (pointer: fine) { .choices .pick:hover::before { opacity: 1; transition-duration: var(--m-hover-in); } }
+.choices .pick::before { content: ""; position: absolute; inset: 1px -10px 0; z-index: -1; border-radius: var(--r3); background: var(--fill); opacity: 0; }
+@media (hover: hover) and (pointer: fine) { .choices .pick:hover::before { opacity: 1; } }
 .choices .pick:focus-visible { outline: none; }
 .choices .pick:focus-visible::before { opacity: 1; box-shadow: 0 0 0 2px var(--ring); }
 .keys { display: flex; align-items: center; gap: 8px 14px; margin-top: 18px; flex-wrap: wrap; font-size: var(--t-small); color: var(--ink-2); }
