@@ -122,7 +122,7 @@ func (c *TypedCheck) editorLine(before []string, clipped bool) int {
 // above the earlier screen's last row, not in the blank rows under it.
 func (c *TypedCheck) lineAt(before []string, k int, under, rows []string, above int) bool {
 	for i, row := range under {
-		if was := before[k+1+i]; row != was && !c.changing(row, was) {
+		if was := before[k+1+i]; row != was && !c.changing(row, was) && !sameRule(row, was) {
 			return false
 		}
 		if promptRow(c.lines[k+1+i]) {
@@ -132,8 +132,49 @@ func (c *TypedCheck) lineAt(before []string, k int, under, rows []string, above 
 	if above < 0 {
 		return !edgeRow(verifyRow(c.lines[k])) && k < len(trimEnd(before))
 	}
-	return k >= 1 && rows[above] == before[k-1]
+	return k >= 1 && (rows[above] == before[k-1] || sameRule(rows[above], before[k-1]))
 }
+
+// ruleFill are the characters an editor draws a plain rule with.
+const ruleFill = "─━═▀▄"
+
+// sameRule reports two rows (spaces folded) that are the same plain rule
+// drawn to two widths: a run of one fill character, at least three long,
+// with the same end caps, if any, and nothing else. An agent draws its
+// rules to the pane's width (OpenCode's "╹▀▀▀" under its input, Claude
+// Code's "────" around it), so a pane resized between the two screens
+// redraws them longer or shorter. Spaces are folded already; a rule is the
+// one row whose width shows. A rule with words on it, other caps or
+// another fill is another row.
+func sameRule(now, was string) bool {
+	a, b := ruleShape(now), ruleShape(was)
+	return a != "" && a == b
+}
+
+// ruleShape returns row as a plain rule with its run cut to three, or ""
+// for a row that is not one.
+func ruleShape(row string) string {
+	r := []rune(row)
+	lead, tail := "", ""
+	if len(r) > 0 && boxRune(r[0]) && !strings.ContainsRune(ruleFill, r[0]) {
+		lead, r = string(r[0]), r[1:]
+	}
+	if n := len(r); n > 0 && boxRune(r[n-1]) && !strings.ContainsRune(ruleFill, r[n-1]) {
+		tail, r = string(r[n-1]), r[:n-1]
+	}
+	if len(r) < 3 || !strings.ContainsRune(ruleFill, r[0]) {
+		return ""
+	}
+	for _, x := range r {
+		if x != r[0] {
+			return ""
+		}
+	}
+	return lead + strings.Repeat(string(r[0]), 3) + tail
+}
+
+// boxRune reports a box-drawing or block character, which an end cap is.
+func boxRune(r rune) bool { return r >= 0x2500 && r <= 0x259f }
 
 // flatRow reads a row as captured with its runs of spaces folded: box
 // sides stay, so an empty box row is not a blank one.
