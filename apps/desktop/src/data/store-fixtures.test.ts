@@ -52,7 +52,7 @@ function play(frame: Frame): void {
 
 async function open(entries: unknown[] = []) {
   store.start()
-  native.answer("subscribe", { ok: true })
+  native.reply("subscribe", { ok: true })
   await flush()
   native.emit({ type: "copy", hostId: "h", epoch: "e", cursor: "k0", state: { phase: "following", machine: "m", verifiedAt: null }, part: 0, last: true, entries, drafts: [] } as never)
 }
@@ -89,7 +89,7 @@ describe("fixture streams", () => {
     expect(line(store.getSnapshot(), "c2").entries[0]).toMatchObject({ text: { state: "loading" } })
     // The read returns a newer revision than asked for; it is not used.
     const full = frames("23-refresh")[2]!.result!.items as Message[]
-    native.answer("body", { body: "Δabc", rev: full[0]!.rev })
+    native.reply("body", { body: "Δabc", rev: full[0]!.rev })
     await flush()
     expect(row("rich13").item).toMatchObject({ assistant: { text: "Δ" } })
     native.emit({ type: "batch", cursor: "p84", part: 0, last: true, entries: full, drafts: [], remove: [], grow: [] })

@@ -69,6 +69,7 @@ export class FakeNative implements Port {
   older(ask: Omit<Extract<Ask, { op: "older" }>, "op">) { return this.hold({ op: "older", ...ask }) }
   body(ask: Omit<Extract<Ask, { op: "body" }>, "op">) { return this.hold({ op: "body", ...ask }) }
   draft(ask: Omit<Extract<Ask, { op: "draft" }>, "op">) { return this.hold({ op: "draft", ...ask }) }
+  answer(ask: Omit<Extract<Ask, { op: "answer" }>, "op">) { return this.hold({ op: "answer", ...ask }) }
 
   private hold(ask: Ask): Promise<Reply> {
     return new Promise((resolve, reject) => this.asks.push({ ask, resolve, reject }))
@@ -86,7 +87,7 @@ export class FakeNative implements Port {
   }
 
   // Answers the oldest unanswered ask of this kind.
-  answer(op: Ask["op"], reply: Omit<Reply, "stream"> | ((ask: Ask) => Reply), stream = this.stream): Ask {
+  reply(op: Ask["op"], reply: Omit<Reply, "stream"> | ((ask: Ask) => Reply), stream = this.stream): Ask {
     const d = this.asks.find((a) => a.ask.op === op && !a.done)
     if (!d) throw new Error(`no pending ${op}`)
     d.done = true

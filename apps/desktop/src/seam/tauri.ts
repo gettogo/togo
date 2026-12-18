@@ -17,5 +17,6 @@ export function tauriPort(): Port {
     older: (ask) => invoke<Reply>(COMMANDS.older, { ask }),
     body: (ask) => invoke<Reply>(COMMANDS.body, { ask }),
     draft: (ask) => invoke<Reply>(COMMANDS.draft, { ask }),
+    answer: (ask) => invoke<Reply>(COMMANDS.answer, { ask }),
   }
 }

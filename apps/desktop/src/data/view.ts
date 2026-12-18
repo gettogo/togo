@@ -82,7 +82,16 @@ export type Snapshot = {
   helperChange: HelperChange | null
   // The window is closing: drafts are being saved and cannot be edited.
   closing: boolean
+  // Answers sent from this window, by request, until the request's record changes.
+  answers: ReadonlyMap<string, AnswerState>
+  // False once the helper said it takes no answers from here.
+  answering: boolean
 }
+
+// sending: on its way. sent: the helper took it. refused: nothing was sent or
+// the helper turned it down, with its reason. unknown: it may have arrived;
+// it is not sent again for this revision.
+export type AnswerState = { rev: string, choiceId: string, phase: "sending" | "sent" | "refused" | "unknown", reason?: string }
 
 // --- Selector results
 

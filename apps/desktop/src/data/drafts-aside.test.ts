@@ -22,7 +22,7 @@ function world(initial: Local[] = []) {
     const w = { native, store, timers }
     wins.push(w)
     store.start()
-    native.answer("subscribe", { ok: true })
+    native.reply("subscribe", { ok: true })
     await flush()
     native.emit({ type: "copy", hostId: "h", epoch: "e", cursor: "k", state: state(), part: 0, last: true, entries: [conv("c1")], drafts: [...drafts.values()] } as never)
     await flush()
@@ -206,7 +206,7 @@ describe("a conflict kept beside the other text", () => {
     const held = b.store.getSnapshot().drafts.get("c1")!
     expect(held).toMatchObject({ unsaved: "typed in b", third: true })
     b.native.emit({ type: "reset", reason: "lag" })
-    b.native.answer("subscribe", { ok: true })
+    b.native.reply("subscribe", { ok: true })
     await flush()
     b.native.emit({ type: "copy", hostId: "h", epoch: "e", cursor: "k", state: state(), part: 0, last: true, entries: [conv("c1")], drafts: [...x.drafts.values()] } as never)
     await flush()

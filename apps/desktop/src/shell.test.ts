@@ -13,7 +13,7 @@ const closing = (attempt?: unknown) =>
 const cancelled = (attempt: number) =>
   target.dispatchEvent(new CustomEvent("togo:closing-cancelled", { detail: { attempt } }))
 const saved = (text: string) =>
-  native.answer("draft", { saved: { conversationId: "c1", text, rev: "r1" } }, "w1")
+  native.reply("draft", { saved: { conversationId: "c1", text, rev: "r1" } }, "w1")
 
 beforeEach(async () => {
   native = new FakeNative()
@@ -21,7 +21,7 @@ beforeEach(async () => {
   target = new EventTarget()
   globalThis.togoClosing = undefined
   store.start()
-  native.answer("subscribe", { ok: true })
+  native.reply("subscribe", { ok: true })
   await flush()
   native.emit({ type: "copy", cursor: "p", hostId: "h", epoch: "a", state: state(), part: 0, last: true, entries: [conv("c1")], drafts: [] } as never)
   await flush()

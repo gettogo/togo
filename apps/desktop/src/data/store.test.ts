@@ -18,7 +18,7 @@ const ids = () => [...store.getSnapshot().rows.keys()].sort()
 
 async function open(entries: unknown[] = [conv("c1"), msg("m1", "1")]) {
   store.start()
-  native.answer("subscribe", { ok: true })
+  native.reply("subscribe", { ok: true })
   await flush()
   native.emit(copy(entries))
   await flush()
@@ -36,7 +36,7 @@ describe("subscribe", () => {
     store.start()
     expect(store.getSnapshot().connection).toBeNull()
     expect(store.getSnapshot().rows.size).toBe(0)
-    native.answer("subscribe", { ok: true })
+    native.reply("subscribe", { ok: true })
     await flush()
     expect(store.getSnapshot().stream).toBe("w1")
     expect(store.getSnapshot().sync).toBe("live")
@@ -65,7 +65,7 @@ describe("subscribe", () => {
 describe("parts", () => {
   it("publishes a copy once, on its last part", async () => {
     store.start()
-    native.answer("subscribe", { ok: true })
+    native.reply("subscribe", { ok: true })
     await flush()
     let published = 0
     store.subscribe(() => published++)
@@ -127,7 +127,7 @@ describe("recovery", () => {
     expect(native.streams).toBe(2)
     expect(store.getSnapshot().sync).toBe("resyncing")
     expect(ids()).toHaveLength(2)
-    native.answer("subscribe", { ok: true })
+    native.reply("subscribe", { ok: true })
     await flush()
     native.emit(copy([conv("c3")], { part: 0, last: false }))
     expect(ids()).toHaveLength(2)
@@ -162,7 +162,7 @@ describe("recovery", () => {
   it("isolates history and bodies on an epoch reset", async () => {
     await open()
     store.loadOlder("c1")
-    native.answer("older", { items: [msg("m0", "0001")] })
+    native.reply("older", { items: [msg("m0", "0001")] })
     await flush()
     expect(store.getSnapshot().history.get("c1")?.entries.size).toBe(1)
     native.emit({ type: "reset", reason: "epoch" })
@@ -173,7 +173,7 @@ describe("recovery", () => {
     await open()
     native.emit(batch({ part: 0, last: false, entries: [conv("c7")] }))
     native.emit({ type: "reset", reason: "lag" })
-    native.answer("subscribe", { ok: true })
+    native.reply("subscribe", { ok: true })
     await flush()
     native.emit(batch({ part: 1, last: true }), { seq: 1 })
     await flush()
