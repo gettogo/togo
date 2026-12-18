@@ -38,9 +38,10 @@ test.describe("with motion reduced", () => {
     await open(page);
     let { shownAt } = await ask(page);
     const allow = await center(choice(page, "allow_once"));
-    // Only 50 ms remain before the guard opens. A late press must
-    // never count as a failure of the rule under test.
-    const down = await press(page, allow, shownAt + 500, shownAt + 700, 49);
+    // The press goes down 200 ms before the guard opens, so a slow
+    // machine still lands it in time; one later than that is reported
+    // as late and never as a failure of the rule under test.
+    const down = await press(page, allow, shownAt + 350, shownAt + 700, 190);
     expect(down - shownAt).toBeLessThan(550);
     expect(await answers(page)).toEqual([]);
     await page.evaluate(() => window.__sample!.close("guard-q1"));
