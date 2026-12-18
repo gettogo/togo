@@ -129,6 +129,32 @@ func TestDelayedFirstRecord(t *testing.T) {
 	}
 }
 
+func (r *rig) waitForPiReply(prompts ...string) {
+	// The seeded chat can be quiet before the first send reaches the reader.
+	r.SettleUntil(2*time.Second, func(st enginetest.State) bool {
+		if st.Mission.Summary.Working {
+			return false
+		}
+		asked := false
+		for _, it := range st.Items {
+			if it.Parent != "" {
+				continue
+			}
+			switch it.Kind {
+			case harness.KindUser:
+				if it.User != nil && !it.User.Queued && !it.User.Withdrawn {
+					asked = slices.Contains(prompts, it.User.Text)
+				}
+			case harness.KindAssistant:
+				if asked {
+					return true
+				}
+			}
+		}
+		return false
+	})
+}
+
 func TestLongAndMultilinePiInput(t *testing.T) {
 	for _, text := range []string{strings.Repeat("long ", 65) + "line", "first line\nsecond line"} {
 		r := newRig(t, false, nil)
@@ -136,27 +162,7 @@ func TestLongAndMultilinePiInput(t *testing.T) {
 		if err != nil || rec.State != "applied" {
 			t.Fatal(rec.State, rec.Reason, err)
 		}
-		// The seeded chat can be quiet before the first send reaches the reader.
-		r.SettleUntil(2*time.Second, func(st enginetest.State) bool {
-			if st.Mission.Summary.Working {
-				return false
-			}
-			asked := false
-			for _, it := range st.Items {
-				if it.Parent != "" {
-					continue
-				}
-				switch it.Kind {
-				case harness.KindUser:
-					asked = it.User != nil && !it.User.Queued && it.User.Text == text
-				case harness.KindAssistant:
-					if asked {
-						return true
-					}
-				}
-			}
-			return false
-		})
+		r.waitForPiReply(text)
 		_, err = r.Engine.Send(t.Context(), harness.SendRequest{Session: r.ID, Mode: "now", Text: text})
 		if err != nil || !slices.Equal(r.Term.Submitted(), []string{text, text}) {
 			t.Fatal(err, r.Term.Log())
@@ -192,15 +198,21 @@ func TestTerminalHeadReturnsToPiProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.bind.b.ActiveRun = ""
-	for range 5 {
+	image := harness.Together("look", []string{path})
+	want := []string{"ordinary", "/model", "!echo example", image, "back to chat"}
+	for _, prompt := range want {
 		if err := r.lane.Step(ctx); err != nil {
 			t.Fatal(err)
 		}
-		// The fixture writes a complete turn on each Enter. Let the
-		// mapper consume it before declaring the terminal idle again.
-		r.Settle(2 * time.Second)
+		// The mapped phone echo carries the path separately in Images.
+		// A replay of the raw Pi record includes it in the text.
+		if prompt == image {
+			r.waitForPiReply(image, "look")
+		} else {
+			r.waitForPiReply(prompt)
+		}
 	}
-	if !slices.Equal(r.Term.Submitted(), []string{"ordinary", "/model", "!echo example", harness.Together("look", []string{path}), "back to chat"}) {
+	if !slices.Equal(r.Term.Submitted(), want) {
 		t.Fatal(r.Term.Submitted())
 	}
 	for _, id := range []string{"first", "slash", "shell", "last"} {
