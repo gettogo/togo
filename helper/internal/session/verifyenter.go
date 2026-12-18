@@ -79,7 +79,6 @@ type TypedCheck struct {
 	typed  string
 	forms  [][]string
 	before map[string]bool
-	words  map[string]bool
 	// lines and rows are the earlier screen, as captured (escapes gone)
 	// and as the check reads it: what stood under its live line must
 	// stand under the typed text (underSame).
@@ -176,33 +175,11 @@ func (c *TypedCheck) Where(screen string) (int, error) {
 	return -1, errTypedNotShown
 }
 
-// DrawnUnder reports whether screen draws something under the typed text
-// that the screen ahead of typing did not have: a list of completions, or
-// a dialog over the input. A row counts as new by its words, so a status
-// line whose numbers moved does not. A screen that does not show the text
-// has nothing under it.
-func (c *TypedCheck) DrawnUnder(screen string) bool {
-	rows := verifyRows(screen)
-	n, at, _ := c.count(rows)
-	if n == 0 {
-		return false
-	}
-	if c.words == nil {
-		c.words = map[string]bool{}
-		for row := range c.before {
-			for _, w := range rowWords(row) {
-				c.words[w] = true
-			}
-		}
-	}
-	for _, row := range rows[at+1:] {
-		for _, w := range rowWords(row) {
-			if !c.words[w] {
-				return true
-			}
-		}
-	}
-	return false
+// AfterDismiss checks the complete screen without the command list
+// exception. A popup that stayed open would take Enter itself.
+func (c TypedCheck) AfterDismiss(screen string) error {
+	c.list = nil
+	return c.Verify(screen)
 }
 
 // VerifyTypedLine reports whether line, an agent's input line read off

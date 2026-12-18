@@ -53,6 +53,13 @@ func (c *TypedCheck) underSame(lines, rows []string, at, above int) bool {
 		// No earlier screen: the text stands alone, at the top.
 		return len(under) == 0 && above < 0
 	}
+	// Equal neighbours alone would also identify a status row replaced
+	// by the text, even if the real draft inside the editor changed.
+	now := flatRows(lines)
+	if k := c.editorLine(before, above < 0); k >= 0 {
+		return k+1+len(under) <= len(before) && len(trimEnd(before[k+1:])) == len(under) &&
+			c.lineAt(before, k, under, now, above)
+	}
 	// k is the earlier screen's line: the chrome under it, then only
 	// blank rows. Where blank rows end that screen, the line may be one
 	// of them (a pane that shows its input on the row after its output).
@@ -60,11 +67,50 @@ func (c *TypedCheck) underSame(lines, rows []string, at, above int) bool {
 		if end := k + 1 + len(under); end < len(before) && before[end] != "" {
 			return false // a row under the chrome that the text's screen lacks
 		}
-		if c.lineAt(before, k, under, flatRows(lines), above) {
+		if c.lineAt(before, k, under, now, above) {
 			return true
 		}
 	}
 	return false
+}
+
+// editorLine locates the earlier input independently of the text
+// sought. Return -1 for an unmarked pane with no known frame.
+func (c *TypedCheck) editorLine(before []string, clipped bool) int {
+	for _, d := range c.drafts {
+		if promptRow(c.lines[d.row]) {
+			return d.row
+		}
+	}
+	// OpenCode and Kilo centre a heavy bar in an idle pane: padding,
+	// input, padding, model, bottom edge. The model row also has a bar.
+	if c.draws("opencode", "opencode2", "kilo") {
+		for end := len(before) - 1; end >= 4; end-- {
+			if strings.HasPrefix(before[end], "╹▀") && strings.HasPrefix(before[end-1], "┃") &&
+				before[end-2] == "┃" && strings.HasPrefix(before[end-3], "┃") && before[end-4] == "┃" {
+				return end - 3
+			}
+		}
+	}
+	// Pi and Amp draw empty space between rules or box edges. Typing
+	// starts in the first empty row. When the top scrolled away, only
+	// the end against the closing edge is still visible (amp-fold).
+	if c.draws("pi", "amp") && len(c.drafts) > 0 {
+		end := c.drafts[0].row
+		if edgeRow(c.rows[end]) {
+			start := end
+			for start > 0 && c.rows[start-1] == "" {
+				start--
+			}
+			if start > 0 && start < end && edgeRow(c.rows[start-1]) {
+				if clipped {
+					return end - 1
+				}
+				return start
+			}
+		}
+	}
+	return -1
 }
 
 // lineAt reports whether row k of the earlier screen (before, its rows

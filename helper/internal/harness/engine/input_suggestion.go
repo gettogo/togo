@@ -135,20 +135,39 @@ func (e *Engine) typeOverSuggestion(ctx context.Context, s *sess, text string, c
 // draft someone else finished, and Enter there would send words no one
 // typed.
 func (e *Engine) promptShown(ctx context.Context, s *sess, check *session.TypedCheck) error {
-	_, why := e.typedAt(ctx, s, check)
-	if why == nil {
-		return nil
+	screen, err := e.cfg.Screen(ctx, s.id)
+	if err != nil {
+		return errUnread
 	}
 	s.mu.Lock()
 	known := s.suggestion
 	s.mu.Unlock()
-	if known == "" {
+	return e.verifyWithHint(ctx, s, check, screen, known, true)
+}
+
+// Only the remembered suggestion or command hint may be trimmed. Keep
+// the rest of the same capture so a dialog, extra row or moved input
+// still holds Enter. Never accept the cursor row as a screen by itself.
+func (e *Engine) verifyWithHint(ctx context.Context, s *sess, check *session.TypedCheck, screen, hint string, suggestion bool) error {
+	why := check.Verify(screen)
+	if why == nil || hint == "" || e.cfg.Cursor == nil {
 		return why
 	}
-	if x, line, visible, ok := e.cursorAt(ctx, s); ok && visible && check.Shown(beforeCursor(plainSpaces(line), x)) == nil {
-		return nil
+	x, y, visible, err := e.cursor(ctx, s)
+	lines := strings.Split(screen, "\n")
+	if err != nil || y < 0 || y >= len(lines) || x < 0 || suggestion && !visible {
+		return why
 	}
-	return why
+	line := plainSpaces(lines[y])
+	if suggestion {
+		if shown, ok := s.ad.readInput(line); !ok || shown != hint {
+			return why
+		}
+	} else if afterCursor(line, x) != hint {
+		return why
+	}
+	lines[y] = beforeCursor(line, x)
+	return check.Verify(strings.Join(lines, "\n"))
 }
 
 // cursorBefore reports whether the cursor is shown in the line that holds

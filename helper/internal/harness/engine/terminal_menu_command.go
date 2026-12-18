@@ -79,19 +79,19 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 	// ghost: the harness wrote a hint after the typed text (Copilot shows a
 	// command's arguments there). It is told from a draft by having
 	// appeared with the typing: a draft was there before.
-	ghost := false
+	ghost := ""
 	if !located && mark.ok {
 		if x, line, visible, ok := e.cursorAt(ctx, s); ok && visible && strings.HasSuffix(beforeCursor(line, x), text) {
 			if hint := afterCursor(line, x); hint != "" && hint != mark.suffix && !strings.Contains(before, hint) {
 				typedLine = strings.TrimRight(trimEdge(beforeCursor(line, x)), " ")
 				was = strings.TrimRight(strings.TrimSuffix(typedLine, text), " ")
-				located, ghost = true, true
+				located, ghost = true, hint
 			}
 		}
 	}
 	// reads reports whether the input line reads want now.
 	reads := func(want string) bool {
-		if ghost {
+		if ghost != "" {
 			x, line, _, ok := e.cursorAt(ctx, s)
 			return ok && strings.TrimRight(trimEdge(beforeCursor(line, x)), " ") == want
 		}
@@ -292,13 +292,7 @@ func (e *Engine) typeMenuCommand(ctx context.Context, s *sess, full string) (str
 	// typed. Where the harness writes a hint after the text, the text ends
 	// at the cursor, and its line is read up to there.
 	typedOn := func(screen string) error {
-		why := check.Shown(screen)
-		if why != nil && ghost {
-			if x, line, _, ok := e.cursorAt(ctx, s); ok && check.Shown(beforeCursor(line, x)) == nil {
-				return nil
-			}
-		}
-		return why
+		return e.verifyWithHint(ctx, s, check, screen, ghost, false)
 	}
 	atEnter, why, err := e.enterOn(ctx, s, typedOn)
 	if err != nil {

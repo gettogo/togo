@@ -53,6 +53,7 @@ func TestGhostPaneDrawsTheRecordedLine(t *testing.T) {
 // does nothing on an empty line. With cursorAtEnd the cursor is drawn
 // after a prediction instead of before it.
 type ghostPane struct {
+	under       string
 	mu          sync.Mutex
 	ghost       string // what the line suggests while empty
 	text        string // what was typed
@@ -137,7 +138,7 @@ func (p *ghostPane) line(styled bool) string {
 func (p *ghostPane) screen(styled bool) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return " done\n π > ◒ DeepSeek V4 Flash 0423 > proj\n" + p.line(styled) + "\n"
+	return " done\n π > ◒ DeepSeek V4 Flash 0423 > proj\n" + p.line(styled) + "\n" + p.under
 }
 
 func (p *ghostPane) Screen(context.Context, string) (string, error) { return p.screen(false), nil }
@@ -380,5 +381,25 @@ func TestPromptThatBeginsThePredictionIsSentAsTyped(t *testing.T) {
 	}
 	if got := p.submitted; len(got) != 1 || got[0] != "now" {
 		t.Fatalf("submitted %q, want what was typed", got)
+	}
+}
+
+// Trimming a remembered hint at the cursor must not remove a further
+// draft row or dialog from the screen on which Enter is decided.
+func TestPredictionStillChecksTheWholeScreen(t *testing.T) {
+	const id = "s_fakeghost9"
+	p := &ghostPane{ghost: "now let me show you"}
+	e := newGhostEngine(t, id, p)
+	s, err := e.session(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := e.typedCheck(t.Context(), s, "now")
+	s.mu.Lock()
+	s.suggestion = p.ghost
+	s.mu.Unlock()
+	p.set(func(p *ghostPane) { p.text, p.cur, p.under = "now", 3, "  42" })
+	if e.promptShown(t.Context(), s, check) == nil {
+		t.Error("a prediction hid the row after the input")
 	}
 }

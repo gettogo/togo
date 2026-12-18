@@ -52,3 +52,16 @@ func TestEnterOnlyOnTheTypedDraft(t *testing.T) {
 		})
 	}
 }
+
+// A footer that changes into the requested text is not the input, even
+// with the right prompt mark and unchanged neighbours around that footer.
+func TestEnterNeverTakesTheFooterForTheInput(t *testing.T) {
+	before, _ := typedScreens(t, "claude-long")
+	for _, footer := range []string{"review", "❯ review"} {
+		rows := strings.Split(before, "\n")
+		rows[len(trimEnd(flatRows(rows)))-1] = footer
+		after := strings.Replace(strings.Join(rows, "\n"), "❯\u00a0Try \"fix lint errors\"", "❯ different", 1)
+		f := &fakePane{screens: []string{before, after}}
+		noEnter(t, f, f.reply("claude", "review"))
+	}
+}

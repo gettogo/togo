@@ -3,7 +3,6 @@ package session
 import (
 	"regexp"
 	"strings"
-	"unicode"
 )
 
 // The shapes that say which rows an editor's input holds, and the signs
@@ -207,18 +206,4 @@ func verifyRow(line string) string {
 		line = strings.TrimRight(line, "│┃ ")
 	}
 	return strings.Join(strings.Fields(line), " ")
-}
-
-// rowWords returns a row's words of three letters or more, in lower case:
-// what a row says, whatever its numbers and marks are.
-func rowWords(row string) []string {
-	words := strings.FieldsFunc(strings.ToLower(row), func(r rune) bool { return !unicode.IsLetter(r) })
-	n := 0
-	for _, w := range words {
-		if len([]rune(w)) >= 3 {
-			words[n] = w
-			n++
-		}
-	}
-	return words[:n]
 }

@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -177,20 +178,19 @@ func TestSubstringIsNotMatch(t *testing.T) {
 	}
 }
 
-// Rows the agent drew under the typed text after it was typed are a list
-// or a dialog over the input, by what they say: a status line whose
-// numbers moved is not.
-func TestDrawnUnderTheTypedText(t *testing.T) {
+// Once dismissed, even a command's recorded list must be gone. A
+// changed number is a changed row, even if all the words stayed put.
+func TestAfterDismissNeedsTheOriginalRows(t *testing.T) {
 	before := "────\n❯ \n────\n π · Model · main · 3.1%/262K"
-	check := NewTypedCheck("omp", before, "/mo")
+	check := NewTypedCheck("omp", before, "/mo").ListedBy(regexp.MustCompile(`^❯ (model) .*$`))
 	for after, want := range map[string]bool{
-		"────\n❯ /mo\n────\n π · Model · main · 3.1%/262K":                    false,
-		"────\n❯ /mo\n────\n π · Model · main · 4.7%/262K":                    false,
-		"────\n❯ /mo\n────\n❯ model    Model: a\n  move     Move the session": true,
-		"────\n❯ hi\n────\n❯ model    Model: a":                               false, // the text is not there: nothing is under it
+		"────\n❯ /mo\n────\n π · Model · main · 3.1%/262K": true,
+		"────\n❯ /mo\n────\n π · Model · main · 4.7%/262K": false,
+		"────\n❯ /mo\n────\n❯ model    Model: a":           false,
+		"────\n❯ hi\n────\n❯ model    Model: a":            false,
 	} {
-		if got := check.DrawnUnder(after); got != want {
-			t.Errorf("DrawnUnder(%q) = %v, want %v", after, got, want)
+		if err := check.AfterDismiss(after); (err == nil) != want {
+			t.Errorf("AfterDismiss(%q) = %v, want Enter %v", after, err, want)
 		}
 	}
 }

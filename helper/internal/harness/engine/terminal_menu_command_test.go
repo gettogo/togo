@@ -28,7 +28,8 @@ func TestCommandEnterNeedsTheLastRead(t *testing.T) {
 	}{
 		{name: "the command as typed", screen: typed, enter: true},
 		{name: "a read that fails", err: errors.New("capture failed"), why: "could not be read"},
-		{name: "a dialog over the input", screen: "Run which command?\n  1. /help\n❯ 2. /model\n", why: "joined to other text"},
+		{name: "a dialog over the input", screen: "Run which command?\n  1. /help\n❯ 2. /model\n", why: "dialog"},
+		{name: "dialog above an unchanged command", screen: "Update available\n[Confirm] [Cancel]\n\n> /model\n", why: "dialog"},
 		{name: "a line changed at the desk", screen: "fake 1.2.3\n\n> /model x\n", why: "joined to other text"},
 		{name: "a line emptied at the desk", screen: before, why: "does not show"},
 	} {
@@ -42,7 +43,9 @@ func TestCommandEnterNeedsTheLastRead(t *testing.T) {
 			}
 			// The fake lists commands as "  /model   Choose the model".
 			check := session.NewTypedCheck("fake", before, "/model").ListedBy(regexp.MustCompile(`^  /([a-z0-9-]+) {2,}\S.*$`))
-			_, why, err := e.enterOn(context.Background(), s, check.Shown)
+			_, why, err := e.enterOn(context.Background(), s, func(screen string) error {
+				return e.verifyWithHint(t.Context(), s, check, screen, "", false)
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

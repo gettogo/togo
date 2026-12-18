@@ -101,3 +101,25 @@ func TestOrdinaryReplyEntersForEveryAgent(t *testing.T) {
 		})
 	}
 }
+
+// The text itself can reappear in a footer or a blank row below the
+// editor. Even if every other row around it stayed put, it is not the
+// draft that Enter would submit. Include the agents with no prompt mark.
+func TestNoReplyOnAnotherRowBelowTheEditor(t *testing.T) {
+	for _, a := range agentInputs {
+		t.Run(a.agent, func(t *testing.T) {
+			before, after, at := agentTyped(t, a)
+			lines := strings.Split(after, "\n")
+			lines[at] = strings.Replace(lines[at], replyText, "different", 1)
+			check := NewTypedCheck(a.agent, before, replyText)
+			for i := at + 1; i < len(lines); i++ {
+				was := lines[i]
+				lines[i] = replyText
+				if check.Verify(strings.Join(lines, "\n")) == nil {
+					t.Errorf("Enter on row %d for text on row %d", at, i)
+				}
+				lines[i] = was
+			}
+		})
+	}
+}

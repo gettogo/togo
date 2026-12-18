@@ -96,3 +96,29 @@ func TestEnterOnlyOnTheTypedPrompt(t *testing.T) {
 		})
 	}
 }
+
+// A row of digits has no words to compare with the earlier screen.
+// Both the initial command and a repeated Enter must still check it.
+func TestDismissDoesNotAuthorizeAnExtraRow(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		const id = "s_faketest13"
+		p := &inputPane{}
+		e := newInputEngine(t, id, p)
+		s, err := e.session(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.idle, p.holding = "╰─", "╰─ /login anthropic\n  42"
+		const text = "/login anthropic"
+		check := e.typedCheck(t.Context(), s, text)
+		if retry {
+			p.state, p.text = "text", text
+			err = e.confirmSubmit(t.Context(), s, text, check)
+		} else {
+			err = e.typeChecked(t.Context(), s, text, true)
+		}
+		if fb, ok := errors.AsType[*harness.FallbackError](err); !ok || !fb.Typed || p.enters != 0 {
+			t.Errorf("retry=%t: keys=%v err=%v, want typed without Enter", retry, p.keys, err)
+		}
+	}
+}
