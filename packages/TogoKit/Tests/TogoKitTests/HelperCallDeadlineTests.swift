@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import TogoKit
 
+@Suite(.timeLimit(.minutes(1)))
 struct HelperCallDeadlineTests {
     @Test func sourceCallMayOutlastTheOldTenSecondDeadline() async throws {
         let channel = PipeChannel()
@@ -28,7 +29,7 @@ struct HelperCallDeadlineTests {
 
     @Test func explicitTimeoutStillOverridesLongOperationBudget() async throws {
         let channel = PipeChannel()
-        let client = HelperClient(channel: channel, callTimeout: .milliseconds(40))
+        let client = HelperClient(channel: channel, callTimeout: .milliseconds(250))
         async let accepted: Void = channel.acceptHello(capabilities: [Capability.harness])
         _ = try await client.hello(client: HelperClient.testClient)
         await accepted

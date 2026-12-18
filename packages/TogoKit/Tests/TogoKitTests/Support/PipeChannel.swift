@@ -46,17 +46,30 @@ final class PipeChannel: ExecChannel {
         waiter?.resume(returning: nil)
     }
 
-    /// The next request the client sent, or nil once the client closed the channel.
-    /// Single consumer: the test body.
+    /// The next request the client sent, or nil once the client closed the channel
+    /// or the waiting task was cancelled. Single consumer: the test body.
+    ///
+    /// A wait that ignored cancellation would hold a test open for ever when the
+    /// request it waits for is never written, for example after a call timed out
+    /// before its frame went out.
     func nextRequest() async -> Request? {
-        await withCheckedContinuation { continuation in
-            let ready: Request?? = queue.withLock { queue in
-                if !queue.buffer.isEmpty { return .some(queue.buffer.removeFirst()) }
-                if queue.finished { return .some(nil) }
-                queue.waiter = continuation
-                return .none
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let ready: Request?? = queue.withLock { queue in
+                    if !queue.buffer.isEmpty { return .some(queue.buffer.removeFirst()) }
+                    if queue.finished || queue.cancelled { return .some(nil) }
+                    queue.waiter = continuation
+                    return .none
+                }
+                if case .some(let request) = ready { continuation.resume(returning: request) }
             }
-            if case .some(let request) = ready { continuation.resume(returning: request) }
+        } onCancel: {
+            let waiter = queue.withLock { queue in
+                queue.cancelled = true
+                defer { queue.waiter = nil }
+                return queue.waiter
+            }
+            waiter?.resume(returning: nil)
         }
     }
 
@@ -91,6 +104,7 @@ private struct RequestQueue {
     var buffer: [PipeChannel.Request] = []
     var waiter: CheckedContinuation<PipeChannel.Request?, Never>?
     var finished = false
+    var cancelled = false
 }
 
 private struct WireRequest: Decodable {

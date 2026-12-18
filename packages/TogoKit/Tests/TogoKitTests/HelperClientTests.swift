@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 import TogoKit
 
+@Suite(.timeLimit(.minutes(1)))
 struct HelperClientTests {
     @Test func callsBeforeHelloThrowNotReady() async {
         let client = HelperClient(channel: PipeChannel())
@@ -29,7 +30,7 @@ struct HelperClientTests {
     }
 
     @Test func timeoutThenLateResponseIgnored() async throws {
-        let (channel, client) = try await readyClient(callTimeout: .milliseconds(50))
+        let (channel, client) = try await readyClient(callTimeout: .milliseconds(250))
         await #expect(throws: HelperError.timeout(method: "session.list")) { try await client.listSessions() }
         let late = try #require(await channel.nextRequest())
         await channel.reply(to: late.id, result: #"{"sessions":[\#(sessionJSON(id: "s_late", name: "late"))]}"#)
