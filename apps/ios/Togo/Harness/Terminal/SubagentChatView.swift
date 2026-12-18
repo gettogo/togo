@@ -152,11 +152,12 @@ struct SubagentChatView: View {
     @ViewBuilder private func needsView(_ item: HarnessItem) -> some View {
         switch item.body {
         case .approval(let approval):
+            let card = actions.card(approval.requestId)
             ApprovalRow(
-                item: item, approval: approval, card: actions.card(approval.requestId),
+                item: item, approval: approval, card: card,
                 failure: actions.failure(approval.requestId), showInTerminal: terminalAction(item)
             ) { decision in
-                actions.answer(approval.requestId, decision)
+                actions.answer(approval.requestId, decision, drawn: card)
             }
             .contextMenu { menu(item) }
         case .question(let question):

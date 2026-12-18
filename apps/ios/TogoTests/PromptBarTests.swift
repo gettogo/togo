@@ -107,7 +107,7 @@ import Testing
 
     // MARK: Answers
 
-    /// A model with its request already armed, as it is half a second after it shows.
+    /// A model with its request already armed, after the initial delay.
     private static func armed(_ request: PromptRequest = request()) async -> PromptBarModel {
         let model = PromptBarModel(armDelay: .zero)
         model.mode = .request(request, position: 1, count: 1)
@@ -145,7 +145,7 @@ import Testing
         #expect(!called)
     }
 
-    /// A new request's answers wait about half a second, so a tap meant for the one before
+    /// A new request's answers wait 550 ms, so a tap meant for the one before
     /// cannot land on it.
     @Test func answersWaitUntilTheRequestIsArmed() async {
         let request = Self.request()
@@ -160,7 +160,55 @@ import Testing
         #expect(model.acceptsKeyAnswers)
         model.answer(.yes, to: request.id)
         #expect(answers == [.yes])
-        #expect(PromptBarModel.defaultArmDelay == .milliseconds(500))
+        #expect(PromptBarModel.defaultArmDelay == .milliseconds(550))
+    }
+
+    @Test func aRequestAlreadyWaitingWhenTheBarAppearsStillNeedsTimeToRead() {
+        let request = Self.request()
+        let model = PromptBarModel(mode: .request(request, position: 1, count: 1))
+        var answers: [PromptAnswer] = []
+        model.onAnswer = { _, answer in answers.append(answer) }
+        model.answer(.yes, to: request.id)
+        #expect(answers.isEmpty)
+        #expect(!model.acceptsKeyAnswers)
+        #expect(!model.acceptsCommandAnswers)
+    }
+
+    @Test func changingTheCommandUnderTheSameIDRestartsTheDelay() async {
+        var request = Self.request()
+        let model = await Self.armed(request)
+        model.mode = .request(request, position: 1, count: 2)
+        #expect(model.acceptsCommandAnswers)
+        request.command = "npm run deploy"
+        model.mode = .request(request, position: 1, count: 2)
+        #expect(!model.acceptsCommandAnswers)
+        #expect(!model.isArmed(request))
+        await model.arming?.value
+        #expect(model.isArmed(request))
+    }
+
+    @Test func anEarlyReturnCannotSendOrEraseAReply() {
+        let request = Self.request()
+        let model = PromptBarModel(armDelay: .seconds(60))
+        model.mode = .request(request, position: 1, count: 1)
+        model.beginReply()
+        model.replyDraft = "my draft"
+        var answers: [PromptAnswer] = []
+        model.onAnswer = { _, answer in answers.append(answer) }
+        model.sendReply()
+        #expect(answers.isEmpty)
+        #expect(model.replyDraft == "my draft")
+    }
+
+    @Test func commandReturnCannotApproveOverADraft() async {
+        let model = await Self.armed()
+        model.replyDraft = "still editing"
+        #expect(!model.acceptsCommandAnswers)
+        model.replyDraft = ""
+        model.composerHasDraft = true
+        #expect(!model.acceptsCommandAnswers)
+        model.composerHasDraft = false
+        #expect(model.acceptsCommandAnswers)
     }
 
     /// An answer names the request that was on screen; one meant for another request is dropped.

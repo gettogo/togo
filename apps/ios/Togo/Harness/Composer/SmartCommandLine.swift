@@ -33,7 +33,11 @@ struct SmartCommandLine: View {
     /// Pictures and files pasted into the field go to the attachments, not into the text.
     @State private var paste = ComposerPasteDelegate()
 
-    init(model: CommandLineModel, onOpen: @escaping (HarnessOpen) -> Void = { _ in }) {
+    let answerTarget: @MainActor () -> ComposerAnswerTarget?
+
+    init(model: CommandLineModel, answerTarget: @escaping @MainActor () -> ComposerAnswerTarget? = { nil },
+         onOpen: @escaping (HarnessOpen) -> Void = { _ in }) {
+        self.answerTarget = answerTarget
         self.model = model
         self.onOpen = onOpen
         _shown = State(initialValue: ComposerParts(model))
@@ -224,7 +228,8 @@ struct SmartCommandLine: View {
             ComposerTextInput(
                 text: $model.draft, focused: $focused, placeholder: placeholder, assists: assists,
                 typed: { model.typed($0) }, dictated: { model.dictated($0) },
-                dictationStarted: { model.dictationStarted() }, dictationFailed: { model.dictationFailed() }, key: key
+                dictationStarted: { model.dictationStarted() }, dictationFailed: { model.dictationFailed() },
+                key: key, answerTarget: answerTarget
             )
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {

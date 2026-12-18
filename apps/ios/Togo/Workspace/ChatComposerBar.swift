@@ -6,6 +6,7 @@ import TogoKit
 struct ChatComposerBar: View {
     let model: CommandLineModel
     var agentsReconciled = false
+    var answerTarget: @MainActor () -> ComposerAnswerTarget? = { nil }
 
     private var agentCount: Int {
         guard model.store.phase == .live, model.store.has(HarnessCapability.agents) else { return 0 }
@@ -20,7 +21,7 @@ struct ChatComposerBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.togoInk)
             }
-            SmartCommandLine(model: model)
+            SmartCommandLine(model: model, answerTarget: answerTarget)
         }
         // motion: preventing a jump — count changes resize the inset at once, never animate the chat.
         .animation(nil, value: agentCount)

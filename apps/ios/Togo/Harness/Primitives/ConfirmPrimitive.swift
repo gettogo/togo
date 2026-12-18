@@ -20,6 +20,7 @@ struct ConfirmPrimitive: View {
     /// Drawn inside another scroll view: no scroll of its own.
     var embedded = false
     @State private var model: ConfirmModel
+    @State private var gate = AnswerGuard()
     @State private var answered = Mirrored(false)
     /// Mirrors of the status lines, so they arrive and leave in a transaction.
     @State private var failure: String?
@@ -55,6 +56,7 @@ struct ConfirmPrimitive: View {
                     .scrollDismissesKeyboard(.interactively)
             }
         }
+        .guardAnswers(gate, showing: confirm)
         .onChange(of: confirm) { _, new in model.update(new) }
         // A still (loops held) arms at once and without animating, so it is drawn as it settles.
         .onAppear {
@@ -104,7 +106,7 @@ struct ConfirmPrimitive: View {
                 }
                 ForEach(Array(model.visibleQuestions.enumerated()), id: \.element.id) { index, question in
                     ConfirmQuestionView(
-                        question: question, index: index, count: model.visibleQuestions.count, model: model
+                        question: question, index: index, count: model.visibleQuestions.count, model: model, gate: gate
                     )
                 }
                 status
@@ -133,13 +135,16 @@ struct ConfirmPrimitive: View {
         let shown = confirm
         let action = confirm.submit
         let run = context.run
-        let send: () -> Void = { _ = Task { await model.submit(for: shown) { await run(action, nil, $0) } } }
+        let send: @MainActor () -> Void = {
+            guard gate.admits(), model.canSubmit else { return }
+            Task { await model.submit(for: shown) { await run(action, nil, $0) } }
+        }
         HStack(spacing: 10) {
             if confirm.destructive {
                 Button(title, role: .destructive) { send() }
                     .buttonStyle(PrimitiveCapsuleStyle(role: .destructive, large: true))
                     .disabled(!model.canSubmit)
-                    .keyboardShortcut(.defaultAction)
+                    .answerKeys(gate, action: send)
             } else if needsYou {
                 // Under a navigation title the row once offered the hugging button a sliver and
                 // Confirm drew one letter per line. The button claims the row's width before the
@@ -148,12 +153,12 @@ struct ConfirmPrimitive: View {
                 ApproveButton(title) { send() }
                     .layoutPriority(1)
                     .disabled(!model.canSubmit)
-                    .keyboardShortcut(.defaultAction)
+                    .answerKeys(gate, action: send)
             } else {
                 Button(title) { send() }
                     .buttonStyle(PrimitiveCapsuleStyle(role: .primary, large: true))
                     .disabled(!model.canSubmit)
-                    .keyboardShortcut(.defaultAction)
+                    .answerKeys(gate, action: send)
             }
             // A slot after the button, so the spinner never pushes it.
             ZStack {
@@ -192,6 +197,7 @@ private struct ConfirmQuestionView: View {
     let index: Int
     let count: Int
     let model: ConfirmModel
+    let gate: AnswerGuard
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -242,7 +248,10 @@ private struct ConfirmQuestionView: View {
 
     private func optionRow(_ option: HarnessChoice) -> some View {
         let on = model.isSelected(option.id, in: question)
-        return Button { model.toggle(option.id, in: question) } label: {
+        let toggle: @MainActor () -> Void = {
+            if gate.admits() { model.toggle(option.id, in: question) }
+        }
+        return Button(action: toggle) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: question.multi ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"))
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
@@ -265,6 +274,7 @@ private struct ConfirmQuestionView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .answerKeys(gate, action: toggle)
         // motion: cause → effect — the tapped option fills in place.
         .motion(.respond, value: on)
         .accessibilityLabel(option.shownTitle)

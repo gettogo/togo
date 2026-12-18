@@ -40,6 +40,7 @@ struct PromptRequestView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, verticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .guardAnswers(model.guardForAnswers, showing: request, requestID: request.id)
         .presentSheet("prompt.all", isPresented: $showingAll) {
             PromptCommandSheet(question: request.question, command: request.command ?? "", exact: request.exact)
                 .togoSheet(.form)
@@ -49,7 +50,10 @@ struct PromptRequestView: View {
             AnswerOptionsSheet(
                 question: request.question,
                 options: request.more.map { AnswerOption(id: $0.id, label: $0.label) }
-            ) { model.answer(.option($0.id), to: request.id, revision: request.revision) }
+            ) { option in
+                guard model.stage.request?.sameDecision(as: request) == true else { return }
+                model.answer(.option(option.id), to: request.id, revision: request.revision)
+            }
         }
         .onChange(of: request.state) { _, new in follow(new) }
         .haptic(.approve, trigger: request.state) { _, new in new == .done(.approved) }
@@ -315,16 +319,19 @@ struct PromptRequestView: View {
         if let deny = request.denyOption {
             // Approving waits in the terminal; the agent's deny is the answer here.
             Button(denyTitle) { answer(.option(deny.id)) }
+                .answerKeys(model.guardForAnswers) { answer(.option(deny.id)) }
                 .buttonStyle(.promptCapsule(.plain))
                 .accessibilityHint(request.question)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.option(deny.id)))
         }
         if request.asksYesOrNo {
             Button(approveTitle) { answer(.yes) }
+                .answerKeys(model.guardForAnswers) { answer(.yes) }
                 .buttonStyle(.promptCapsule(.beacon, wraps: hasCustomAnswers))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.yes))
             Button(denyTitle) { answer(.no) }
+                .answerKeys(model.guardForAnswers) { answer(.no) }
                 .buttonStyle(.promptCapsule(.plain, wraps: hasCustomAnswers))
                 .accessibilityHint(hint)
                 .answerSource(AnswerMatch.id(request.id), in: answerSpace, active: tapped.isSource(.no))
@@ -344,6 +351,7 @@ struct PromptRequestView: View {
     }
 
     private func answer(_ answer: PromptAnswer) {
+        guard model.guardForAnswers.admits(), model.isArmed(request) else { return }
         tapped.record(answer)
         model.answer(answer, to: request.id, revision: request.revision)
     }
@@ -362,6 +370,11 @@ struct PromptRequestView: View {
         }
     }
 
+    private func sendReply() {
+        guard model.guardForAnswers.admits(), model.isArmed(request) else { return }
+        model.sendReply()
+    }
+
     private var replyLine: some View {
         let empty = model.replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let placeholder = PromptCopy.replyTo(request.sessionName)
@@ -374,7 +387,7 @@ struct PromptRequestView: View {
             // field unfocused, so no caret blinks in it).
             .focusOnReveal($replyFocused, revealed: !loopsPaused)
             .submitLabel(.send)
-            .onSubmit { model.sendReply() }
+            .onSubmit { sendReply() }
             .disabled(request.state == .withdrawn && empty)
             .onKeyPress(.escape) {
                 model.cancelReply()
@@ -384,7 +397,8 @@ struct PromptRequestView: View {
                 Button(PromptCopy.dismiss) { model.cancelReply() }
                     .buttonStyle(.promptCapsule(.plain))
             } else {
-                Button(PromptCopy.send) { model.sendReply() }
+                Button(PromptCopy.send) { sendReply() }
+                    .answerKeys(model.guardForAnswers) { sendReply() }
                     .buttonStyle(.promptCapsule(.snow))
                     .disabled(empty)
             }

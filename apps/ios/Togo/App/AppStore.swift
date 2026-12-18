@@ -217,6 +217,16 @@ import TogoPush
         resolvePendingLink()
     }
 
+    /// A control acted on a specific question. Do not carry that action over to
+    /// different choices published under the same ID before the task resumes.
+    func answerFromView(_ cardID: String, _ decision: Decision) {
+        guard let shown = controlCenter.requests.first(where: { $0.id == cardID }), shown.phase == .open else { return }
+        Task {
+            guard controlCenter.requests.first(where: { $0.id == cardID }) == shown else { return }
+            await answer(cardID, decision)
+        }
+    }
+
     func answer(_ cardID: String, _ decision: Decision) async {
         guard let card = controlCenter.requests.first(where: { $0.id == cardID }), card.phase == .open,
               card.answerable, !card.options.isEmpty || card.allowText else { return }

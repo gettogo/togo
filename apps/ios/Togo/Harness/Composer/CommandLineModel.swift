@@ -62,7 +62,7 @@ import TogoKit
     private var historyIndex: Int?
     /// The last Send's words, so a late dictation result does not put them back (`SentEcho`).
     @ObservationIgnored private var sentEcho: SentEcho?
-    @ObservationIgnored private var keyboardDictating = false
+    @ObservationIgnored private(set) var keyboardDictating = false
     private var cache: (kind: HarnessCompleteParams.Kind, query: String, items: [HarnessCompletion])?
 
     @ObservationIgnored let store: HarnessSessionStore

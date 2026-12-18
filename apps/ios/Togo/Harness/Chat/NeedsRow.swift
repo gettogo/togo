@@ -10,12 +10,20 @@ struct ChatActions {
     var answer: @MainActor (_ requestID: String, _ decision: Decision) -> Void
     /// Puts quoted text in the composer.
     var quote: @MainActor (_ text: String) -> Void
+    var hasDraft: @MainActor () -> Bool = { false }
     /// Why the last answer to a request did not arrive, while it is still open.
     var failure: @MainActor (_ requestID: String) -> String? = { _ in nil }
     /// Opens a link tapped in the chat: web pages, files, anything else (`ChatLinks`).
     var open: @MainActor (_ url: URL) -> OpenURLAction.Result = { _ in .systemAction }
 
     @MainActor static let inert = ChatActions(card: { _ in nil }, answer: { _, _ in }, quote: { _ in })
+
+    /// Answers only while the request still reads as the card the control was drawn for.
+    /// A release can arrive after the request changed and before its card is redrawn.
+    @MainActor func answer(_ requestID: String, _ decision: Decision, drawn: RequestCard?) {
+        guard let drawn, card(requestID) == drawn else { return }
+        answer(requestID, decision)
+    }
 }
 
 /// What an approval row shows: the card still waiting in the terminal, the card with its
@@ -46,6 +54,9 @@ struct ApprovalRow: View {
     var showInTerminal: (() -> Void)?
     var openNative: (() -> Void)?
     let answer: (Decision) -> Void
+    private let shortcutGuard: AnswerGuard?
+    @State private var localGuard = AnswerGuard()
+    private var gate: AnswerGuard { shortcutGuard ?? localGuard }
 
     @Namespace private var answerSpace
     @State private var approvals = 0
@@ -61,7 +72,8 @@ struct ApprovalRow: View {
 
     init(
         item: HarnessItem, approval: HarnessItem.Approval, card: RequestCard?, failure: String? = nil,
-        showInTerminal: (() -> Void)? = nil, openNative: (() -> Void)? = nil, answer: @escaping (Decision) -> Void
+        showInTerminal: (() -> Void)? = nil, openNative: (() -> Void)? = nil,
+        shortcutGuard: AnswerGuard? = nil, answer: @escaping (Decision) -> Void
     ) {
         self.item = item
         self.approval = approval
@@ -70,6 +82,7 @@ struct ApprovalRow: View {
         self.showInTerminal = showInTerminal
         self.openNative = openNative
         self.answer = answer
+        self.shortcutGuard = shortcutGuard
         _shown = State(initialValue: Mirrored(Self.shape(approval: approval, card: card)))
         _lastCard = State(initialValue: card)
     }
@@ -83,6 +96,7 @@ struct ApprovalRow: View {
                     .settling(shown)
             case .waiting, .card:
                 cardView
+                    .guardAnswers(gate, showing: card, requestID: shown.value == .card ? card?.id : nil)
                     .settling(shown)
             }
         }
@@ -261,6 +275,7 @@ struct ApprovalRow: View {
         let sending = sendingDecision(card)
         let choices = RequestChoices(card.options)
         ApproveButton(choices.approveTitle, busy: sending == approveDecision(card)) { approve(card) }
+            .answerKeys(gate) { approve(card) }
             .accessibilityIdentifier("chat.needs.approval.allow")
             .opacity(Self.dims(sending, keeping: approveDecision(card)) ? 0.4 : 1)
             .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(approveDecision(card)))
@@ -268,6 +283,7 @@ struct ApprovalRow: View {
             BusyLabel(title: choices.denyTitle, busy: sending == denyDecision(card))
         }
         .buttonStyle(PlainAnswerStyle())
+        .answerKeys(gate) { deny(card) }
         .accessibilityIdentifier("chat.needs.approval.deny")
         .opacity(Self.dims(sending, keeping: denyDecision(card)) ? 0.4 : 1)
         .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(denyDecision(card)))
@@ -311,18 +327,21 @@ struct ApprovalRow: View {
     }
 
     private func approve(_ card: RequestCard) {
+        guard gate.requestID == card.id, gate.admits(), card.phase == .open, self.card == card else { return }
         approvals += 1
         tapped.record(approveDecision(card))
         answer(approveDecision(card))
     }
 
     private func deny(_ card: RequestCard) {
+        guard gate.requestID == card.id, gate.admits(), card.phase == .open, self.card == card else { return }
         denials += 1
         tapped.record(denyDecision(card))
         answer(denyDecision(card))
     }
 
     private func pick(_ option: AnswerOption) {
+        guard let card, gate.requestID == card.id, gate.admits(), card.phase == .open, extraOptions(card).contains(option) else { return }
         tapped.record(.option(option.id))
         answer(.option(option.id))
     }
@@ -345,12 +364,24 @@ struct ApprovalRow: View {
 }
 
 /// ⌘↩ approves and ⌘. denies the topmost open request in a chat, from a hardware keyboard,
-/// even while the composer holds the keyboard.
+/// when the composer has no draft and the question has settled.
 enum ChatKeyAnswers {
     struct Target: Equatable {
         var requestID: String
         var approve: Decision
         var deny: Decision
+    }
+
+    /// Never retarget a shortcut to another card when the first one scrolls away.
+    @MainActor static func visibleTarget(
+        rows: [ChatRow], visible: Set<String>, card: (String) -> RequestCard?
+    ) -> Target? {
+        for case .needs(let item) in rows {
+            guard case .approval(let approval) = item.body, approval.resolved == nil,
+                  let first = target(requestIDs: [approval.requestId], card: card) else { continue }
+            return visible.contains(item.id) ? first : nil
+        }
+        return nil
     }
 
     /// The first request, top to bottom, that is open and answers yes or no here.

@@ -53,7 +53,8 @@ enum PromptFeed {
             more: card.answerable && deny == nil ? choices.more.map { PromptOption(id: $0.n, label: $0.label) } : [],
             state: state(of: card, failure: failure),
             signIn: card.signIn, hostID: card.hostID,
-            requiresTerminal: !card.answerable || (card.options.isEmpty && !card.allowText && card.signIn == nil)
+            requiresTerminal: !card.answerable || (card.options.isEmpty && !card.allowText && card.signIn == nil),
+            options: card.options
         )
     }
 

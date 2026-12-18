@@ -88,6 +88,25 @@ import UIKit
         return .init(preview: UIImage(), encoded: .init(data: data, fileExtension: "jpg"))
     }
 
+    @Test func aDraftOrDictationKeepsCommandReturnInTheComposer() async {
+        let pictures = ComposerAttachments(upload: { name, _ in "/u/\(name)" }, prepare: prepared)
+        let model = CommandLineModel(store: .preview(), attachments: pictures)
+        #expect(!model.ownsAnswerKeys)
+        model.draft = " "
+        #expect(model.ownsAnswerKeys)
+        model.draft = ""
+        model.dictationStarted()
+        #expect(model.ownsAnswerKeys)
+        model.dictationFailed()
+        #expect(!model.ownsAnswerKeys)
+        let upload = pictures.enqueue([{ Data("a".utf8) }])
+        #expect(model.ownsAnswerKeys)
+        await upload.value
+        #expect(pictures.isReady && model.ownsAnswerKeys)
+        pictures.clear()
+        #expect(!model.ownsAnswerKeys)
+    }
+
     @Test func preparationBlocksTheActualComposerSend() async throws {
         var waiting: CheckedContinuation<Void, Never>?
         let attachments = ComposerAttachments(upload: { name, _ in "/u/\(name)" }, prepare: { data in

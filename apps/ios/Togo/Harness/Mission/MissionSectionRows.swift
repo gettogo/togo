@@ -311,11 +311,12 @@ struct MissionNeedsRow: View {
         switch item.body {
         case .approval(let approval):
             // The helper's own words when an answer did not arrive, as in the chat.
+            let card = actions.card(approval.requestId)
             ApprovalRow(
-                item: item, approval: approval, card: actions.card(approval.requestId),
+                item: item, approval: approval, card: card,
                 failure: actions.failure(approval.requestId), showInTerminal: terminalAction(item)
             ) { decision in
-                actions.answer(approval.requestId, decision)
+                actions.answer(approval.requestId, decision, drawn: card)
             }
             .padding(14)
         case .question(let question):

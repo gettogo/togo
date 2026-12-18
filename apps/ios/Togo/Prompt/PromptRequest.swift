@@ -38,6 +38,19 @@ struct PromptRequest: Identifiable, Equatable, Sendable {
     /// The machine the request came from, for opening its sign-in page.
     var hostID: HostID?
     var requiresTerminal = false
+    /// The same visible Yes and Deny can stand for new option numbers.
+    var options: [ApprovalOption] = []
+
+    /// Queue position, session names and delivery progress can change without changing
+    /// what an answer means. A changed command or a renewed set of choices cannot.
+    func sameDecision(as other: Self) -> Bool {
+        id == other.id && hostID == other.hostID && sessionID == other.sessionID
+            && question == other.question && command == other.command && more == other.more
+            && approveTitle == other.approveTitle && denyTitle == other.denyTitle
+            && allowsReply == other.allowsReply && asksYesOrNo == other.asksYesOrNo
+            && options == other.options && signIn == other.signIn && requiresTerminal == other.requiresTerminal
+            && revision == other.revision
+    }
 
     /// Everything an answer is given against. Answers arm again when it changes.
     var revision: Int {

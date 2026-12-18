@@ -224,7 +224,7 @@ struct RosterView: View {
                 if let cursor = keys.cursor { scroller.scrollTo(SessionRotors.Target.row(cursor)) }
                 return .handled
             }
-            .onKeyPress(.return) { openCursor(roster) }
+            .onKeyPress(.return, phases: .down) { $0.modifiers.isEmpty ? openCursor(roster) : .ignored }
             .onKeyPress(.delete, phases: .down) { press in
                 press.modifiers.contains(.command) ? askToEndCursor(roster) : .ignored
             }

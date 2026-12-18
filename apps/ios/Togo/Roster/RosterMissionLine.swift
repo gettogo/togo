@@ -160,7 +160,7 @@ struct RosterMissionSheet: View {
         let app = self.app
         return ChatActions(
             card: { requestID in app.controlCenter.requests.first { $0.id == requestID } },
-            answer: { requestID, decision in Task { await app.answer(requestID, decision) } },
+            answer: { requestID, decision in app.answerFromView(requestID, decision) },
             quote: { _ in },
             failure: { requestID in app.answerFailures[requestID] },
             open: { [tab] url in app.openChatLink(url, from: tab) }

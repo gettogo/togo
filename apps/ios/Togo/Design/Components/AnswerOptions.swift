@@ -32,6 +32,7 @@ enum AnswerOptionText {
 /// Inline, the card's growing edge uncovers them (`unfolds`); nothing steps in on its own.
 struct AnswerOptionList: View {
     let options: [AnswerOption]
+    @State private var gate = AnswerGuard()
     /// The option on its way: it shows a spinner in place, the others dim.
     var sending: Int?
     /// The option the person tapped, as the matched-geometry id and namespace its answered line
@@ -43,8 +44,9 @@ struct AnswerOptionList: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                 if index > 0 { Rectangle().fill(Color.togoLine).frame(height: 1) }
-                Button { pick(option) } label: { AnswerOptionRow(option: option, busy: sending == option.id) }
+                Button { if gate.admits() { pick(option) } } label: { AnswerOptionRow(option: option, busy: sending == option.id) }
                     .buttonStyle(AnswerOptionStyle())
+                    .answerKeys(gate) { pick(option) }
                     .opacity(sending != nil && sending != option.id ? 0.4 : 1)
                     .modifier(OptionSource(source: source(option.id)))
                     .accessibilityLabel(option.title)
@@ -54,6 +56,7 @@ struct AnswerOptionList: View {
         }
         // motion: cause → effect — the tapped option shows its spinner while the others dim.
         .motion(.respond, value: sending)
+        .guardAnswers(gate, showing: options)
         .background(Color.togoDeepest, in: .rect(cornerRadius: 12, style: .continuous))
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
     }

@@ -155,7 +155,8 @@ struct WorkspaceComposeBar: View {
             if let tab = store.composeTab, let model = chatComposer(for: tab.id) {
                 let shown = SessionInput(store.layer(for: tab.id)) == .composer
                 ChatComposerBar(model: model,
-                    agentsReconciled: store.machine(for: tab.hostID)?.capabilities.contains(Capability.liveAgents) == true)
+                    agentsReconciled: store.machine(for: tab.hostID)?.capabilities.contains(Capability.liveAgents) == true,
+                    answerTarget: { [store] in store.composerAnswer(for: tab.id, model: model) })
                     // The terminal under the chat, for the composer's terminal peek.
                     .onAppear { model.peekTerminal = .live { [terminals] in terminals.handle(for: tab.id) } }
                     // The palette and the screens it opens follow links as the chat does.
@@ -347,5 +348,33 @@ struct ComposerMargins: ViewModifier {
 
     func body(content: Content) -> some View {
         content.padding(.horizontal, Self.margin)
+    }
+}
+
+extension CommandLineModel {
+    /// A return that sends or edits the draft must never answer a card.
+    /// An attachment counts even while it is loading or waiting for a retry.
+    var ownsAnswerKeys: Bool {
+        !draft.isEmpty || !attachments.isEmpty || keyboardDictating || peekActive ||
+            menu != .none || paletteOpen || presentedScreen != nil || handedOverScreen != nil
+    }
+}
+
+extension AppStore {
+    /// The chat and native text view are siblings. Ask the focused tab for
+    /// its current visible card on both key edges, including after Send.
+    func composerAnswer(for id: TabID, model: CommandLineModel) -> ComposerAnswerTarget? {
+        guard composeTab?.id == id, layer(for: id) == .chat, sheet == nil,
+              harnessTabs.composer(for: id) === model, !model.ownsAnswerKeys,
+              let chat = harness(for: id), chat === model.store, chat.phase == .live else { return nil }
+        let actions = chatActions(for: id)
+        let gate = chat.chatScroll.shortcutGuard
+        guard let target = ChatKeyAnswers.visibleTarget(
+            rows: chat.rows, visible: chat.chatScroll.visibleNeeds, card: actions.card
+        ), target.requestID == gate.requestID, let displayed = gate.surface?.displayedCard,
+              actions.card(target.requestID) == displayed else { return nil }
+        return ComposerAnswerTarget(gate: gate) { key in
+            actions.answer(target.requestID, key == .return ? target.approve : target.deny)
+        }
     }
 }

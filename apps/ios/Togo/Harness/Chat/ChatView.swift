@@ -11,6 +11,7 @@ struct ChatView: View {
     /// The chat is on screen, so ⌘↩ and ⌘. answer from it; kept alive under the terminal it
     /// answers nothing the person cannot see.
     var answersKeys = true
+    private var shortcutGuard: AnswerGuard { scroll.shortcutGuard }
     @State private var expanded: [String: Disclosure] = [:]
     @State private var detail: HarnessItem?
     @State private var selecting: SelectedText?
@@ -158,7 +159,16 @@ struct ChatView: View {
             withTransaction(Transaction(animation: nil)) { showsEarlierButton = shows }
         }
         .modifier(WorkingAnnouncements(active: store.liveWork != nil))
-        .background { keyAnswers }
+        .focusable(answersKeys, interactions: .edit)
+        .modifier(AnswerShortcuts(
+            gate: shortcutGuard, command: keyTarget != nil, hasDraft: actions.hasDraft()
+        ) { key in
+            // Only what is already on screen: the request may have changed since it was drawn.
+            guard let target = keyTarget, target.requestID == shortcutGuard.requestID,
+                  let displayed = shortcutGuard.surface?.displayedCard, actions.card(target.requestID) == displayed,
+                  !actions.hasDraft(), shortcutGuard.admits() else { return }
+            actions.answer(target.requestID, key == .return ? target.approve : target.deny)
+        })
         // A step's details: a small panel, sized by the window's room (`AdaptivePresentation`).
         .harnessPresent(item: $detail, as: .smallForm, name: "chat.stepDetail") { step in
             StepDetail(step: step, canShowInTerminal: canShow(step)) {
@@ -187,22 +197,9 @@ struct ChatView: View {
     }
 
     /// ⌘↩ and ⌘. answer the topmost open request from a hardware keyboard (`ChatKeyAnswers`).
-    @ViewBuilder private var keyAnswers: some View {
-        let ids = rows.compactMap { row -> String? in
-            guard case .needs(let item) = row, case .approval(let approval) = item.body else { return nil }
-            return approval.requestId
-        }
-        if answersKeys, store.phase == .live, let target = ChatKeyAnswers.target(requestIDs: ids, card: actions.card) {
-            ZStack {
-                Button(ChatCopy.approve) { actions.answer(target.requestID, target.approve) }
-                    .keyboardShortcut(.return, modifiers: .command)
-                Button(ChatCopy.deny) { actions.answer(target.requestID, target.deny) }
-                    .keyboardShortcut(".", modifiers: .command)
-            }
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .accessibilityHidden(true)
-        }
+    private var keyTarget: ChatKeyAnswers.Target? {
+        guard answersKeys, store.phase == .live else { return nil }
+        return ChatKeyAnswers.visibleTarget(rows: rows, visible: scroll.visibleNeeds, card: actions.card)
     }
 
     /// The open needs cards, for scrolling to them and for the capsule.
@@ -333,11 +330,13 @@ struct ChatView: View {
     @ViewBuilder private func needsView(_ item: HarnessItem) -> some View {
         switch item.body {
         case .approval(let approval):
+            let card = actions.card(approval.requestId)
             ApprovalRow(
-                item: item, approval: approval, card: actions.card(approval.requestId),
-                failure: actions.failure(approval.requestId), showInTerminal: terminalAction(item), openNative: nativeRequestAction(item)
+                item: item, approval: approval, card: card,
+                failure: actions.failure(approval.requestId), showInTerminal: terminalAction(item), openNative: nativeRequestAction(item),
+                shortcutGuard: keyTarget?.requestID == approval.requestId ? shortcutGuard : nil
             ) { decision in
-                actions.answer(approval.requestId, decision)
+                actions.answer(approval.requestId, decision, drawn: card)
             }
             .contextMenu { terminalButton(item) }
         case .question(let question):

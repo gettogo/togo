@@ -13,6 +13,7 @@ struct ComposerTextInput: UIViewRepresentable {
     var dictationStarted: () -> Void
     var dictationFailed: () -> Void
     var key: (KeyEquivalent, EventModifiers, String) -> KeyPress.Result
+    var answerTarget: @MainActor () -> ComposerAnswerTarget? = { nil }
 
     func makeUIView(context: Context) -> ComposerTextView {
         let view = ComposerTextView()
@@ -38,6 +39,7 @@ struct ComposerTextInput: UIViewRepresentable {
             }
         }
         view.onKey = { context.coordinator.parent.key($0, $1, $2) }
+        view.answerTarget = { context.coordinator.parent.answerTarget() }
         return view
     }
 
@@ -138,6 +140,8 @@ struct ComposerTextInput: UIViewRepresentable {
     var onDictationFailed: () -> Void = {}
     var onDictationResult: () -> Void = {}
     var onKey: (KeyEquivalent, EventModifiers, String) -> KeyPress.Result = { _, _, _ in .ignored }
+    var answerTarget: @MainActor () -> ComposerAnswerTarget? = { nil }
+    private let answerPress = ComposerAnswerPress()
     private(set) var insertingDictation = false
 
     override var insertDictationResultPlaceholder: Any {
@@ -168,17 +172,56 @@ struct ComposerTextInput: UIViewRepresentable {
         onDictationFailed()
     }
 
+    @discardableResult override func resignFirstResponder() -> Bool {
+        answerPress.reset()
+        return super.resignFirstResponder()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        answerPress.watch(window)
+    }
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let unhandled = presses.filter { press in
-            guard markedTextRange == nil, let input = press.key, let equivalent = Self.equivalent(input) else { return true }
-            var modifiers: EventModifiers = []
-            if input.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
-            if input.modifierFlags.contains(.control) { modifiers.insert(.control) }
-            if input.modifierFlags.contains(.alternate) { modifiers.insert(.option) }
-            if input.modifierFlags.contains(.command) { modifiers.insert(.command) }
-            return onKey(equivalent, modifiers, input.characters) != .handled
-        }
+        let unhandled = remaining(presses)
         if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
+    }
+
+    override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = remaining(presses)
+        if !unhandled.isEmpty { super.pressesChanged(unhandled, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = remaining(presses)
+        if !unhandled.isEmpty { super.pressesEnded(unhandled, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        answerPress.reset()
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private func remaining(_ presses: Set<UIPress>) -> Set<UIPress> {
+        presses.filter { press in
+            guard let input = press.key else { return true }
+            return !handlePress(input.keyCode, key: Self.equivalent(input), phase: press.phase,
+                                flags: input.modifierFlags, at: press.timestamp, characters: input.characters)
+        }
+    }
+
+    func handlePress(
+        _ code: UIKeyboardHIDUsage, key: KeyEquivalent?, phase: UIPress.Phase, flags: UIKeyModifierFlags,
+        at time: TimeInterval, characters: String
+    ) -> Bool {
+        if answerPress.handle(code, key: key, phase: phase, flags: flags, at: time, in: self) { return true }
+        guard phase == .began, markedTextRange == nil, let key else { return false }
+        var modifiers: EventModifiers = []
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.alternate) { modifiers.insert(.option) }
+        if flags.contains(.command) { modifiers.insert(.command) }
+        return onKey(key, modifiers, characters) == .handled
     }
 
     private static func equivalent(_ key: UIKey) -> KeyEquivalent? {
