@@ -46,6 +46,20 @@ export async function until(page: Page, t: number): Promise<void> {
 
 export const now = (page: Page): Promise<number> => page.evaluate(() => performance.now());
 
+/** What a test says when the machine did not let it act at the moment it meant to. */
+export const LATE = "too slow to act on time";
+
+/**
+ * Fails the test as late when the page's clock is well past t. A press or
+ * click meant for a moment before one of the guard's limits proves nothing
+ * once it lands after it, so the test stops here and does not report what the
+ * guard then did. The matrix runs such a test again.
+ */
+export async function onTime(page: Page, t: number, slack = 75): Promise<void> {
+  const over = (await now(page)) - t;
+  if (over > slack) throw new Error(`${LATE}: ${Math.round(over)} ms after the moment the test meant`);
+}
+
 export const plate = (page: Page): Locator => page.locator(".plate").first();
 export const choice = (page: Page, id: string): Locator => page.locator(`.plate [data-choice="${id}"]`);
 

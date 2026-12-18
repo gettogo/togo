@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { answers, ask, below, center, choice, focused, listenBelow, now, open, plate, reasons, settle, shown, stamps, until } from "./guard";
+import { answers, ask, below, center, choice, focused, listenBelow, now, onTime, open, plate, reasons, settle, shown, stamps, until } from "./guard";
 
 // Presses with a real pointer. Each test is tagged with the rules it holds:
 // with exactly one of them switched off, it must fail.
@@ -8,8 +8,10 @@ async function press(page: Page, at: { x: number; y: number }, downAt: number, u
   await page.mouse.move(at.x, at.y);
   await until(page, downAt);
   await page.mouse.down();
+  await onTime(page, downAt);
   await until(page, upAt);
   await page.mouse.up();
+  await onTime(page, upAt);
   return (await stamps(page, "pointer", "down")).at(-1)!;
 }
 
@@ -25,6 +27,7 @@ test.describe("with motion reduced", () => {
     // An assistive technology's click obeys the same 550 ms.
     await until(page, shownAt + 470);
     await choice(page, "allow_once").evaluate((b) => (b as HTMLElement).click());
+    await onTime(page, shownAt + 470);
     expect(await answers(page)).toEqual([]);
     expect(await reasons(page)).toContain("early");
     await press(page, allow, shownAt + 800, shownAt + 850);
@@ -184,9 +187,11 @@ test("not while it moves: a press after 550 ms on a question still sliding in an
   await until(page, shownAt + 1400);
   await page.mouse.move(...xy(await center(choice(page, "allow_once"))));
   await page.mouse.down();
+  await onTime(page, shownAt + 1400);
   await until(page, shownAt + 1500);
   await page.mouse.move(...xy(await center(choice(page, "allow_once"))));
   await page.mouse.up();
+  await onTime(page, shownAt + 1500);
   expect(await answers(page)).toEqual([]);
   expect(await reasons(page)).toContain("moving");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -203,6 +208,7 @@ test("a press on the ground of a question still moving takes no focus and arms n
   const { shownAt } = await ask(page);
   await until(page, shownAt + 1400);
   await page.mouse.click(...xy(await center(plate(page).locator("h2"))));
+  await onTime(page, shownAt + 1400);
   expect(await reasons(page)).toContain("moving");
   expect(await focused(page)).toBe(before);
   await page.keyboard.press("Enter");
