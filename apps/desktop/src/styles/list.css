@@ -36,12 +36,14 @@
 @media (hover: hover) and (pointer: fine) { .row:hover:not(.open)::before { opacity: 1; } }
 .row:focus-visible { outline-offset: -2px; }
 /* The open job is the sheet's own surface, running in under it: no seam, no shadow. */
-.row.open { width: calc(100% + 1px); border-radius: var(--r2) 0 0 var(--r2); background: var(--sheet); z-index: 2; }
-/* The open job's ground, drawn once under the rows so it can glide from one to the next;
-   while it stands, the open row drops its own. */
-.sel { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: var(--r2) 0 0 var(--r2); background: var(--sheet); pointer-events: none; opacity: 0; }
-.rows[data-glide] > .sel { opacity: 1; }
-.rows[data-glide] .row.open { background: none; }
+.row.open { width: calc(100% + 1px); border-radius: var(--r2) 0 0 var(--r2); z-index: 2; }
+/* The open job's ground is the sheet's own surface, run in under its row. Opening another
+   job draws it back into the old row, toward the list, while the new row reaches out
+   with its own until it meets the sheet. */
+.row .join { position: absolute; inset: 0; z-index: -1; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.row .join > span { position: absolute; inset: 0; background: var(--sheet); transform: translateX(-101%);
+  transition: transform var(--m-let) var(--ease-move); }
+.row.open .join > span { transform: none; transition: transform var(--m-join) var(--ease-out); }
 .row { z-index: 1; }
 .row.open b { font-weight: 600; }
 .row.open small time { padding-right: 9px; }

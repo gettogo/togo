@@ -28,7 +28,7 @@ export interface Timing {
   readonly afterShare?: number;
 }
 
-const TOKENS = ["--m-press", "--m-hover", "--m-exit", "--m-enter", "--m-switch", "--m-move", "--m-side"];
+const TOKENS = ["--m-press", "--m-hover", "--m-hover-in", "--m-exit", "--m-enter", "--m-switch", "--m-move", "--m-side", "--m-join", "--m-let", "--m-nudge"];
 
 /** A duration token as a spring's response in seconds; springs slow themselves. */
 export const response = (name: string): number => ms(name) / SLOW / 1000;
@@ -185,8 +185,9 @@ export function letGo(p: Picture | null, box: Element | null | undefined, to: Po
   const all = [n, ...n.querySelectorAll<HTMLElement>("*")];
   for (const [i, top] of p.scrolls) { const el = all[i]; if (el) el.scrollTop = top; }
   void n.offsetWidth;
-  s.transition = `transform ${d}ms ${curve(t.ease ?? "--ease-out")}, opacity ${d}ms var(--ease-out)`;
+  const wait = t.after ? Math.round(ms(t.after) * (t.afterShare ?? 1)) : 0;
+  s.transition = `transform ${d}ms ${curve(t.ease ?? "--ease-out")} ${wait}ms, opacity ${d}ms var(--ease-out) ${wait}ms`;
   s.transform = transformOf(to);
   s.opacity = String(to.opacity ?? 0);
-  setTimeout(() => n.remove(), d + 40);
+  setTimeout(() => n.remove(), wait + d + 40);
 }

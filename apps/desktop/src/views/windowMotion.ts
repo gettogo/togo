@@ -7,9 +7,10 @@ import { Spring } from "./spring";
 // coming onto the sheet, and the work pane opening and closing.
 
 /**
- * The list folds away under the sheet and comes back from under it. One
- * grid track follows a spring: the list keeps its own width, so its words
- * never wrap again, and the sheet glides over it. A list on its way out is
+ * The list folds away and comes back with the sheet. One grid track
+ * follows a spring; the list keeps its own width, so its words never wrap
+ * again, and rides on the sheet's left edge with the open row still
+ * joined to it. A list on its way out is
  * a still copy, so the page underneath is already the one without it.
  */
 export function useSideMotion(win: RefObject<HTMLElement | null>, layout: Layout): void {
@@ -67,12 +68,16 @@ export function useSideMotion(win: RefObject<HTMLElement | null>, layout: Layout
     const W = width.current;
     if (!W) return;
 
+    const gap = parseFloat(getComputedStyle(w).getPropertyValue("--gap")) || 0;
     const apply = (x: number) => {
       const f = Math.max(0, Math.min(1, x / W));
+      const m = gap * (1 - f);
       w.style.gridTemplateColumns = `${x.toFixed(2)}px minmax(0, 1fr)`;
-      if (sheet) sheet.style.marginLeft = `calc(var(--gap) * ${(1 - f).toFixed(4)})`;
+      if (sheet) sheet.style.marginLeft = `${m.toFixed(2)}px`;
+      // The list's right edge stays on the sheet's left edge, so the open
+      // row stays joined to the sheet while both slide.
       const l = list();
-      if (l) { l.style.transform = `translateX(${(-(1 - f) * 24).toFixed(2)}px)`; l.style.opacity = f.toFixed(3); }
+      if (l) l.style.transform = `translateX(${(x + m - W).toFixed(2)}px)`;
       const k = crumb.current;
       if (k) {
         const left = k.from === k.to ? 0 : Math.max(0, Math.min(1, (x - k.to) / (k.from - k.to)));
@@ -83,7 +88,7 @@ export function useSideMotion(win: RefObject<HTMLElement | null>, layout: Layout
       w.style.gridTemplateColumns = "";
       if (sheet) sheet.style.marginLeft = "";
       const l = w.querySelector<HTMLElement>(":scope > .list:not(.ghost)");
-      if (l) { l.style.transform = ""; l.style.opacity = ""; }
+      if (l) l.style.transform = "";
       ghost.current?.remove();
       ghost.current = null;
       if (crumb.current) crumb.current.el.style.transform = "";
@@ -111,9 +116,19 @@ function crumbX(w: HTMLElement | null): number | null {
   return c && sheet ? c.getBoundingClientRect().left - sheet.getBoundingClientRect().left : null;
 }
 
+// The last press, by pointer or key, and where it went down: motions start from it.
+const press = { el: null as Element | null, at: 0, key: false };
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", (e) => { press.el = e.target as Element; press.at = performance.now(); press.key = false; }, true);
+  window.addEventListener("keydown", (e) => { press.el = e.target as Element; press.at = performance.now(); press.key = true; }, true);
+}
+const pressed = (within: number): Element | null => (performance.now() - press.at < within ? press.el : null);
+
 /**
- * Another job on the sheet: the new one fades up a few pixels while the
- * old one is already gone, so the two never stand over each other.
+ * Another job on the sheet. Its row has just reached out to the sheet; the
+ * conversation comes in from that row's side, a few pixels from above when
+ * the row stands above the one before, from below when below. From the
+ * keyboard it swaps at once, so reading never lags the keys.
  */
 export function useSwitchMotion(win: RefObject<HTMLElement | null>, id: string | null): void {
   const last = useRef(id);
@@ -122,25 +137,41 @@ export function useSwitchMotion(win: RefObject<HTMLElement | null>, id: string |
     last.current = id;
     const w = win.current;
     if (!w || was === null || id === null || was === id) return;
-    const els = [w.querySelector<HTMLElement>(".sheet > .body"), w.querySelector<HTMLElement>(".head .crumb"), w.querySelector<HTMLElement>(".head .who")];
-    playAll(els.filter((e): e is HTMLElement => !!e).map((e, i) => [e, i ? { opacity: 0 } : { opacity: 0, y: 4 }]), { dur: "--m-switch" });
+    const top = (k: string) => w.querySelector(`.rows [data-row="${CSS.escape(k)}"]`)?.getBoundingClientRect().top;
+    const a = top(was);
+    const b = top(id);
+    const dir = a === undefined || b === undefined ? 0 : Math.sign(b - a);
+    const key = press.key && !!pressed(400);
+    const body = w.querySelector<HTMLElement>(".sheet > .body");
+    const head = [w.querySelector<HTMLElement>(".head .crumb"), w.querySelector<HTMLElement>(".head .who")].filter((e): e is HTMLElement => !!e);
+    if (key) { play(body, { y: dir * 3 }, { dur: "--m-press" }); return; }
+    playAll([...(body ? [[body, { y: dir * 14, opacity: 0.2 }] as const] : []), ...head.map((e) => [e, { opacity: 0.2 }] as const)], { dur: "--m-switch" });
   }, [id, win]);
 }
 
+/** Where a pane opening or closing is rooted: the row in the conversation it came from. */
+function rootIn(pane: HTMLElement, row: Element | null | undefined): string {
+  if (!row) return "0 50%";
+  const r = row.getBoundingClientRect();
+  const p = pane.getBoundingClientRect();
+  return `0 ${Math.round(r.top + r.height / 2 - p.top)}px`;
+}
+
 /**
- * The work pane opening and closing on the same job: the conversation
- * glides to its new middle while the pane fades in from a few pixels to
- * the right, or a copy of it fades out there.
+ * The work pane opening and closing on the same job. Opened from a step or
+ * a file, it opens out of that row toward the side; closed, it folds back
+ * into the row that shows it, while the conversation glides to its place.
  */
 export function usePaneMotion(body: RefObject<HTMLElement | null>, paned: boolean, id: string | null): void {
   const seen = useRef({ paned, id });
-  const before = useRef<{ left: number; pane: Picture | null } | null>(null);
+  const before = useRef<{ left: number; pane: Picture | null; row: DOMRect | null } | null>(null);
   if (paned !== seen.current.paned || id !== seen.current.id) {
     const b = body.current;
     const col = b?.querySelector<HTMLElement>(":scope > .talk .talk-in > div");
+    const shown = b?.querySelector(".talk [aria-pressed='true'], .talk [aria-current='true']");
     // Another job is a switch, which has a motion of its own.
     before.current = b && col && id === seen.current.id && ms("--m-move")
-      ? { left: placeIn(col, b).x, pane: paned ? null : picture(b.querySelector(":scope > .work"), b) }
+      ? { left: placeIn(col, b).x, pane: paned ? null : picture(b.querySelector(":scope > .work"), b), row: shown?.getBoundingClientRect() ?? null }
       : null;
     seen.current = { paned, id };
   }
@@ -158,7 +189,16 @@ export function usePaneMotion(body: RefObject<HTMLElement | null>, paned: boolea
       const dx = was.left - placeIn(col, b).x;
       if (Math.abs(dx) > 0.5) play(talk, { x: dx }, { dur: "--m-move", ease: "--ease-move" });
     }
-    if (paned) play(b.querySelector<HTMLElement>(":scope > .work"), { x: 16, opacity: 0 }, { dur: "--m-move", ease: "--ease-move", fade: "--m-exit" });
-    else letGo(was.pane, b, { x: 16, opacity: 0 }, {}, 2);
+    const pane = b.querySelector<HTMLElement>(":scope > .work");
+    if (paned && pane) {
+      const from = pressed(1000)?.closest(".talk .step-h, .talk .frow");
+      pane.style.transformOrigin = rootIn(pane, from);
+      play(pane, { x: -12, scale: 0.94, opacity: 0 }, { dur: "--m-move", fade: "--m-exit" });
+    } else if (!paned && was.pane) {
+      const r = was.row;
+      const at = was.pane.at;
+      was.pane.node.style.transformOrigin = r ? `0 ${Math.round(r.top + r.height / 2 - b.getBoundingClientRect().top - at.y)}px` : "0 50%";
+      letGo(was.pane, b, { x: -12, scale: 0.94, opacity: 0 }, {}, 2);
+    }
   }, [paned, id, body]);
 }

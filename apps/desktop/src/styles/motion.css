@@ -9,6 +9,15 @@
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--fill);
   opacity: 0; pointer-events: none; transition: opacity var(--m-hover) var(--ease-out);
 }
+/* Under the pointer a fill comes almost at once and leaves softly, so crossing rows never dips. */
+@media (hover: hover) and (pointer: fine) {
+  .tool:hover::before, .row:hover::before, .fr:hover::before, .copy:hover::before, .step-h:hover::before, .frow:hover::before, .btn:hover::before {
+    transition-duration: var(--m-hover-in);
+  }
+}
+/* In a row the hover fill lies under the sheet's surface, a pixel in from the row's top and
+   foot, so it never touches the open row next to it. */
+.row::before { z-index: -2; inset: 1px 0; }
 /* A button already has a fill; its hover adds the step up to the next one. */
 .btn::before { background: var(--fill-up); }
 
@@ -26,12 +35,12 @@
 .step-h[aria-expanded="true"] .chev { transform: rotate(90deg); }
 
 /* ---------- things that come: a fade and a few pixels, never from nothing ---------- */
-.find, .head > .tool, .newer, .more, .banner, .compose .st, .compose kbd, .clash, .step > .flist, .inplace, .blank, .tag {
+.find, .head > .tool, .newer, .more, .banner, .compose .st, .compose kbd, .clash, .step > .flist, .inplace, .tag {
   transition: opacity var(--m-enter) var(--ease-out), transform var(--m-enter) var(--ease-out);
 }
 @starting-style {
   .find, .step > .flist, .inplace { opacity: 0; transform: translateY(-4px); }
-  .clash, .blank { opacity: 0; transform: translateY(4px); }
+  .clash { opacity: 0; }
   .head > .tool, .more, .banner, .compose .st, .compose kbd, .tag { opacity: 0; }
   .newer { opacity: 0; transform: translate(-50%, 4px); }
 }

@@ -1,18 +1,25 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import { letGo, ms, picture, placeIn, play, playAll, settle, type Picture, type Pose } from "./motion";
+import { letGo, ms, picture, placeIn, play, playAll, response, settle, type Picture, type Pose } from "./motion";
+import { Spring } from "./spring";
 
 // The list's motion: rows pushed along glide to their new place, rows that
-// come or change places fade in, rows that go fade out where they stood, and the open job's
-// ground glides from row to row instead of jumping.
+// come or change places fade in, rows that go fade out where they stood.
 
-type Seen = Map<string, { at: Picture["at"]; node: HTMLElement }>;
+type Seen = Map<string, { at: Picture["at"]; node: HTMLElement; was: Picture | null }>;
 
 /** At most this many leaving rows are drawn fading; more would only cost frames. */
 const GONE_DRAWN = 12;
 
+// Rows in or near sight are also copied as they look now, so one that
+// changes places can fade out where it was with its old words.
 function snap(root: HTMLElement): Seen {
   const out: Seen = new Map();
-  for (const el of root.querySelectorAll<HTMLElement>("[data-flip]")) out.set(el.dataset.flip!, { at: placeIn(el, root), node: el });
+  const top = root.scrollTop - 80;
+  const bottom = root.scrollTop + root.clientHeight + 80;
+  for (const el of root.querySelectorAll<HTMLElement>("[data-flip]")) {
+    const at = placeIn(el, root);
+    out.set(el.dataset.flip!, { at, node: el, was: at.y + at.h > top && at.y < bottom ? picture(el, root, {}, at) : null });
+  }
   return out;
 }
 
@@ -47,73 +54,62 @@ export function useRowMotion(box: RefObject<HTMLElement | null>, key: string): v
       here.add(k);
       const now = placeIn(el, root);
       const old = b.get(k);
-      if (!old) { if (near(now)) comes.push([el, { opacity: 0, y: -4 }]); continue; }
+      if (!old) { if (near(now)) comes.push([el, { opacity: 0 }]); continue; }
       const dy = old.at.y - now.y;
       if (Math.abs(dy) <= 0.5 || !(near(now) || near(old.at))) continue;
       // A row that changes places with others would slide through their words:
       // it fades where it was and comes in where it goes instead.
       if (Math.abs(dy) > old.at.h * 1.5) {
-        if (near(old.at)) jumps.push(picture(el, root, {}, old.at));
-        if (near(now)) comes.push([el, { opacity: 0, y: dy > 0 ? 4 : -4 }]);
+        if (near(old.at)) jumps.push(old.was);
+        if (near(now)) comes.push([el, { opacity: 0 }]);
       } else moves.push([el, { y: dy }]);
     }
     playAll(moves, { dur: "--m-move", ease: "--ease-move" });
     // What comes waits until the rows around it have mostly made room.
     playAll(comes, moves.length ? { dur: "--m-enter", after: "--m-move", afterShare: 0.5 } : { dur: "--m-enter" });
     const gone = [...b].filter(([k, v]) => !here.has(k) && near(v.at)).slice(0, GONE_DRAWN);
-    for (const [, v] of gone) letGo(picture(v.node, root, {}, v.at), root, { opacity: 0, scale: 0.98 });
+    for (const [, v] of gone) letGo(v.was, root, { opacity: 0, scale: 0.98 });
     for (const j of jumps) letGo(j, root, { opacity: 0 });
   });
 }
 
 /**
- * The open job's ground: one surface under the rows that glides to the
- * open row, so choosing another job moves it rather than blinking. The row
- * itself drops its own ground while this one stands under it.
+ * A row's own life: when what it leads with changes (a job that starts to
+ * need you leads with its question), the old line rolls up out of the row
+ * as the new one rolls in under it; the project mark answers once when a
+ * question comes, and gives a smaller nod when a working job records a
+ * new step. Each is one event, never a loop.
  */
-export function useSelection(box: RefObject<HTMLElement | null>, openId: string | null): void {
-  const last = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
-  const place = useRef<(glide: boolean) => void>(() => {});
-  place.current = (glide) => {
-    const root = box.current;
-    const sel = root?.querySelector<HTMLElement>(":scope > .sel");
-    if (!root || !sel) return;
-    const row = openId ? root.querySelector<HTMLElement>(`.row.open[data-row="${CSS.escape(openId)}"]`) : null;
-    if (!row) {
-      if (last.current) { last.current = null; sel.style.opacity = "0"; root.removeAttribute("data-glide"); }
-      return;
-    }
-    const to = { x: row.offsetLeft, y: row.offsetTop, w: row.offsetWidth, h: row.offsetHeight };
-    const was = last.current;
-    if (was && was.x === to.x && was.y === to.y && was.w === to.w && was.h === to.h) return;
-    // Where the ground is drawn now, mid-glide included.
-    const from = was && glide && sel.style.opacity !== "0" ? placeIn(sel, root) : null;
-    last.current = to;
-    const s = sel.style;
-    s.left = `${to.x}px`;
-    s.top = `${to.y}px`;
-    s.width = `${to.w}px`;
-    s.height = `${to.h}px`;
-    root.setAttribute("data-glide", "");
-    if (from && to.h > 0) {
-      play(sel, { x: from.x - to.x, y: from.y - to.y, sy: from.h / to.h }, { dur: "--m-move", ease: "--ease-move" });
-    } else if (glide && s.opacity === "0") {
-      play(sel, { opacity: 0 }, { dur: "--m-enter" });
-    } else {
-      settle([sel]);
-    }
-  };
+export function useRowLife(row: RefObject<HTMLElement | null>, lead: string, needs: boolean, worked: string | null): void {
+  const last = useRef<{ lead: string; needs: boolean; worked: string | null } | null>(null);
+  const line = useRef<Picture | null>(null);
+  const was = last.current;
+  if (was && was.lead !== lead && row.current) line.current = picture(row.current.querySelector(".row-t b"), row.current);
+  const mark = useRef<Spring | null>(null);
 
-  useLayoutEffect(() => { place.current(true); });
-
-  // A change of width or text size moves the rows with no new render: follow at once.
   useLayoutEffect(() => {
-    const root = box.current;
-    if (!root || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => place.current(false));
-    ro.observe(root);
-    const content = root.querySelector(".row");
-    if (content) ro.observe(content);
-    return () => ro.disconnect();
-  }, [box]);
+    const prev = last.current;
+    last.current = { lead, needs, worked };
+    const el = row.current;
+    const pic = line.current;
+    line.current = null;
+    if (!prev || !el || !ms("--m-move")) return;
+    // A job that starts to need you also moves up among the rows: it comes
+    // into its place with its old words, then hands them over.
+    const late = needs && !prev.needs ? ({ after: "--m-move", afterShare: 1 } as const) : {};
+    if (pic && prev.lead !== lead) {
+      letGo(pic, el, { y: -8, opacity: 0 }, { dur: "--m-enter", ...late });
+      play(el.querySelector<HTMLElement>(".row-t b"), { y: 10, opacity: 0 }, { dur: "--m-enter", ...late });
+    }
+    // Percent above its size, as a kick the spring brings back.
+    const kick = needs && (!prev.needs || prev.lead !== lead) ? 520 : worked !== prev.worked && worked !== null && prev.worked !== null ? 260 : 0;
+    const svg = el.querySelector<SVGElement>(".pmark");
+    if (!kick || !svg) return;
+    if (!mark.current) mark.current = new Spring(0, (x) => { svg.style.transform = Math.abs(x) > 0.05 ? `scale(${(1 + x / 100).toFixed(4)})` : ""; }, response("--m-nudge"));
+    const s = mark.current;
+    const go = () => { s.v += kick; s.to(0, response("--m-nudge")); };
+    if ("after" in late) setTimeout(go, ms("--m-move"));
+    else go();
+  });
+  useLayoutEffect(() => () => mark.current?.stop(), []);
 }

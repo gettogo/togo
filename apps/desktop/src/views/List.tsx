@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Icon, PMark } from "./Icons";
-import { useRowMotion, useSelection } from "./listMotion";
+import { useRowLife, useRowMotion } from "./listMotion";
 import { letGo, picture, placeIn, play, settle, type Picture } from "./motion";
 import type { IndexRow, JobRow, Machine, ProjectGroup, ProjectMark } from "./props";
 import { activeRow, moveRow } from "./rowCursor";
@@ -96,8 +96,9 @@ export function List(p: ListProps) {
 
   useEffect(() => { if (p.finding) findRef.current?.focus(); }, [p.finding]);
 
-  useRowMotion(list, watched);
-  useSelection(list, p.openId);
+  // A row whose words change height moves the rows under it as well.
+  const shape = useMemo(() => sections.flatMap((s) => s.rows.map((x) => `${s.id}:${x.row.id}:${isJob(x.row) ? `${x.row.line}\u0000${x.row.title}` : ""}`)).join("\n"), [sections]);
+  useRowMotion(list, shape);
   useFindMotion(list, showFind);
 
   const focusRow = (id: string | undefined) => {
@@ -158,7 +159,6 @@ export function List(p: ListProps) {
       )}
       {/* Headings and rows are siblings in one run, so a job that moves to another section keeps its element, and the focus with it. */}
       <div className="rows" id="job-list" ref={list} onKeyDown={onListKey}>
-        <i className="sel" aria-hidden="true" />
         {sections.flatMap((s) => [
           <h2 key={`h-${s.id}`} className={`sec-${s.id}`} data-flip={`h-${s.id}`}>
             {TITLES[s.id]}
@@ -200,10 +200,13 @@ function Row({ x, need, open, tab, now, onOpen, onFocus }: { x: Placed; need: bo
   }
   // A waiting row leads with what is asked; the rest lead with the job.
   const lead = need && r.line ? r.line : r.title;
+  const el = useRef<HTMLButtonElement>(null);
+  useRowLife(el, lead, need, r.attention === "working" ? r.updatedAt : null);
   const sub = need ? [r.waiting > 1 ? plural(r.waiting, "question", "questions") : null, x.project, r.agent] : [rowState(r), r.agent];
   const failed = r.attention === "failed";
   return (
     <button
+      ref={el}
       className={`row${need ? " needs" : " quiet"}${open ? " open" : ""}`}
       data-row={r.id}
       data-flip={r.id}
@@ -212,6 +215,8 @@ function Row({ x, need, open, tab, now, onOpen, onFocus }: { x: Placed; need: bo
       onClick={() => onOpen(r.id)}
       onFocus={() => onFocus(r.id)}
     >
+      {/* The sheet's own surface, run in under the open row. */}
+      <span className="join" aria-hidden="true"><span /></span>
       <PMark mark={x.mark} />
       <span className="row-t">
         <b>{lead}</b>

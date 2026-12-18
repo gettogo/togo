@@ -123,7 +123,7 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
   return null;
 }
 
-/** Messages and steps that join the end of the open conversation fade up into place. */
+/** Messages and steps that join the end of the open conversation come in as they are written: a fade, in place. */
 function useArrivals(content: RefObject<HTMLElement | null>, key: string, items: readonly unknown[]) {
   const known = useRef<{ key: string; ids: Set<string> } | null>(null);
   useLayoutEffect(() => {
@@ -136,6 +136,6 @@ function useArrivals(content: RefObject<HTMLElement | null>, key: string, items:
     // Only what joins at the end arrives; earlier stops drawn above do not.
     const fresh: HTMLElement[] = [];
     for (let i = els.length - 1; i >= 0 && !was.ids.has(els[i]!.dataset.anchor!); i--) fresh.unshift(els[i]!);
-    if (fresh.length && fresh.length <= 6) playAll(fresh.map((e) => [e, { opacity: 0, y: 6 }]), { dur: "--m-enter" });
+    if (fresh.length && fresh.length <= 6) playAll(fresh.map((e) => [e, { opacity: 0 }]), { dur: "--m-enter" });
   }, [content, key, items]);
 }
