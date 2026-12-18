@@ -76,9 +76,12 @@ export function useSideMotion(win: RefObject<HTMLElement | null>, layout: Layout
       w.style.gridTemplateColumns = `${x.toFixed(2)}px minmax(0, 1fr)`;
       if (sheet) sheet.style.marginLeft = `${m.toFixed(2)}px`;
       // The list's right edge stays on the sheet's left edge, so the open
-      // row stays joined to the sheet while both slide.
+      // row stays joined to the sheet while both slide. Over the last of the
+      // way the list runs on ahead of the sheet's margin and is gone as the
+      // track closes, so no sliver of it waits beside the sheet for the end.
       const l = list();
-      if (l) l.style.transform = `translateX(${(x + m - W).toFixed(2)}px)`;
+      const join = gap ? Math.min(1, x / (3 * gap)) : 1;
+      if (l) l.style.transform = `translateX(${(x + m * join - W).toFixed(2)}px)`;
       const k = crumb.current;
       if (k) {
         const left = k.from === k.to ? 0 : Math.max(0, Math.min(1, (x - k.to) / (k.from - k.to)));
