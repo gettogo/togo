@@ -131,8 +131,8 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
         {q.state !== "open" && (
           <p className="slot">{allowed ? "Allowed" : questionStatus(q)}{words.how && q.state === "uncertain" ? `. ${words.how}` : ""}</p>
         )}
-        <Details q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} />
-        {sample && <StandInChoices q={q} />}
+        <Details q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} pick={!!sample} />
+        {sample && !listed(q) && <StandInChoices q={q} />}
         {others.length > 0 && <Others qs={others} />}
       </div>
     </section>
@@ -147,9 +147,12 @@ export function whereOf(q: Question): { icon: "folder" | "file" | "globe"; text:
   return { icon: k === "web" || /^https?:/.test(q.action.target) ? "globe" : "file", text: q.action.target };
 }
 
+/** A question whose choices stand as a list of their own, not beside a command or a form. */
+const listed = (q: Question): boolean => !q.action.command && !q.form && q.choices.length > 0;
+
 // What a question holds, the same for the one that stands open and for the others:
 // the exact command or every choice, where it points and where to answer.
-function Details({ q, runningFor, atId }: { q: Question; runningFor: string | null; atId?: string }) {
+function Details({ q, runningFor, atId, pick = false }: { q: Question; runningFor: string | null; atId?: string; pick?: boolean }) {
   const where = whereOf(q);
   return (
     <>
@@ -160,7 +163,10 @@ function Details({ q, runningFor, atId }: { q: Question; runningFor: string | nu
       ) : (
         q.choices.length > 0 && (
           <ol className="choices" aria-label="Choices">
-            {q.choices.map((c) => <li key={c.id}>{c.label}</li>)}
+            {q.choices.map((c) => (
+              // Where the window can answer, the line itself is the control; no second row of buttons repeats it.
+              <li key={c.id}>{pick && q.state === "open" ? <button type="button" tabIndex={0} className="pick" data-choice={c.id}>{c.label}</button> : c.label}</li>
+            ))}
           </ol>
         )
       )}
