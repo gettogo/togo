@@ -25,6 +25,7 @@ input:
   line: '^╰─(?: (.*?))?(?:\s{2,}⇧⇥ to change thinking effort)?\s*$'
   clear: [C-u]
   dismiss: [Escape]
+  list: '^(?:[❯ ] \S+ {1,2}([a-z0-9][a-z0-9_-]*) {2,}\S.*| {20,}\S.*) [█│]$'
 actions:
   login: { type: { text: '/login {{.id}}', submit: true }, stability: documented }
 `))
@@ -56,13 +57,25 @@ type inputPane struct {
 	// omp 18.16 does; escapeStuck keeps the popup open on Escape.
 	completion  string
 	escapeStuck bool
-	submitted   []string
+	// inline is what the first Enter on a line with no popup puts there
+	// in place of submitting it.
+	inline string
+	// blindAfterEnter makes reads of the screen fail once Enter was
+	// pressed, after goodReads of them.
+	blindAfterEnter bool
+	goodReads       int
+	readsAfterEnter int
+	submitted       []string
 }
 
 func (p *inputPane) enter() {
 	p.enters++
 	if p.state == "popup" && p.completion != "" {
 		p.text, p.state = p.completion, "text"
+		return
+	}
+	if p.state == "text" && p.inline != "" {
+		p.text, p.inline = p.inline, ""
 		return
 	}
 	if p.state == "text" && p.enterSubmits {
@@ -117,6 +130,11 @@ func (p *inputPane) Keys(_ context.Context, _ string, keys ...string) error {
 func (p *inputPane) Screen(context.Context, string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.blindAfterEnter && p.enters > 0 {
+		if p.readsAfterEnter++; p.readsAfterEnter > p.goodReads {
+			return "", errors.New("capture failed")
+		}
+	}
 	switch p.state {
 	case "text":
 		return strings.Replace(p.holding, "╰─ /login anthropic", "╰─ "+p.text, 1), nil
@@ -198,20 +216,54 @@ func TestTypedCommandNeverEntersOnPopup(t *testing.T) {
 	}
 }
 
-// When Enter still lands on the popup and leaves another command in the
-// line, the send fails and the line is cleared: never "sent", and never a
-// second Enter that would run the completion.
-func TestCompletionInLineIsNotCalledSent(t *testing.T) {
+// A popup that Escape did not close gets no Enter: Enter there would
+// apply its completion. The line reads the command as typed all the
+// while, so only the list still drawn under it tells.
+func TestPopupThatStaysOpenGetsNoEnter(t *testing.T) {
 	t.Parallel()
 	const id = "s_fakeinput6"
 	p := &inputPane{popupOnType: true, enterSubmits: true, cuClears: true, escapeStuck: true, completion: "/login amazon-bedrock"}
 	e := newInputEngine(t, id, p)
 	res, err := login(e, id)
+	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "kept a list open") {
+		t.Fatalf("login = %+v, %v; want a failure naming the list that stayed open", res, err)
+	}
+	if p.enters != 0 || len(p.submitted) != 0 || p.text != "/login anthropic" {
+		t.Fatalf("enters %d, submitted %q, line %q; want no Enter and the command left as typed", p.enters, p.submitted, p.text)
+	}
+}
+
+// When Enter leaves another command in the line, the send fails and the
+// line is cleared: never "sent", and never a second Enter that would run
+// the completion.
+func TestCompletionInLineIsNotCalledSent(t *testing.T) {
+	t.Parallel()
+	const id = "s_fakeinput8"
+	p := &inputPane{enterSubmits: true, cuClears: true, inline: "/login amazon-bedrock"}
+	e := newInputEngine(t, id, p)
+	res, err := login(e, id)
 	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "changed the command") {
 		t.Fatalf("login = %+v, %v; want a failure naming the changed command", res, err)
 	}
-	if len(p.submitted) != 0 || p.text != "" {
-		t.Fatalf("submitted %q, line %q; want nothing run and the line cleared", p.submitted, p.text)
+	if p.enters != 1 || len(p.submitted) != 0 || p.text != "" {
+		t.Fatalf("enters %d, submitted %q, line %q; want one Enter, nothing run and the line cleared", p.enters, p.submitted, p.text)
+	}
+}
+
+// A screen that cannot be read after Enter says neither that the command
+// went nor that it is still there: it is not called sent, and Enter is not
+// pressed again.
+func TestUnreadScreenAfterEnterIsNotCalledSent(t *testing.T) {
+	t.Parallel()
+	const id = "s_fakeinput9"
+	p := &inputPane{enterSubmits: true, blindAfterEnter: true}
+	e := newInputEngine(t, id, p)
+	res, err := login(e, id)
+	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "could not be read after Enter") {
+		t.Fatalf("login = %+v, %v; want a failure naming the unread screen", res, err)
+	}
+	if p.enters != 1 {
+		t.Fatalf("enters %d, want the one Enter and no more", p.enters)
 	}
 }
 
@@ -247,6 +299,25 @@ func TestLeftoverInputIsCleared(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(p.keys, " "), "C-u BSpace") {
 		t.Fatalf("keys %v; want C-u then backspaces", p.keys)
+	}
+}
+
+// A popup took the Enter of a prompt of two lines and stays under the
+// line. A prompt is no command, so no list may stand under it: the rows
+// there cannot be told from another input line, and Enter is not pressed
+// again. The send fails; nothing is called sent.
+func TestPromptOfSeveralLinesUnderAListIsNotEnteredAgain(t *testing.T) {
+	t.Parallel()
+	const id = "s_fakeinput7"
+	p := &inputPane{popupOnType: true, enterSubmits: true}
+	e := newInputEngine(t, id, p)
+	_, err := e.Send(context.Background(), harness.SendRequest{Session: id, Text: "one\ntwo"})
+	var fb *harness.FallbackError
+	if !errors.As(err, &fb) {
+		t.Fatalf("send = %v; want a fallback", err)
+	}
+	if p.enters != 1 || len(p.submitted) != 0 {
+		t.Fatalf("enters %d, submitted %q, keys %v; want the one Enter the paste carried and nothing sent", p.enters, p.submitted, p.keys)
 	}
 }
 

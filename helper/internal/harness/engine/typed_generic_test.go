@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -56,19 +58,94 @@ func TestGenericTypedCommandNotTakenFails(t *testing.T) {
 	}
 }
 
-// A completion popup that took the Enter and put another command in the
-// row is never called sent, and the row is emptied.
+// A completion list under a typed command, on an agent whose list was
+// never recorded, cannot be told from another input line: no Enter at
+// all, and the command is never called sent.
 func TestGenericCompletionIsNotCalledSent(t *testing.T) {
 	t.Parallel()
 	const id = "s_fakegen002"
 	p := &inputPane{popupOnType: true, enterSubmits: true, completion: "/login amazon-bedrock"}
 	e := newGenericEngine(t, id, p)
 	res, err := login(e, id)
-	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "changed the command") {
+	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "not given Enter") {
 		t.Fatalf("login = %+v, %v", res, err)
 	}
-	if len(p.submitted) != 0 || p.text != "" {
-		t.Fatalf("submitted %q, line %q", p.submitted, p.text)
+	if p.enters != 0 || len(p.submitted) != 0 {
+		t.Fatalf("enters %d, submitted %q", p.enters, p.submitted)
+	}
+}
+
+// The second Enter rests on a read of its own. A read right after the
+// first Enter that showed the command still held, followed by reads that
+// fail, is no ground for it.
+func TestGenericSecondEnterNeedsItsOwnRead(t *testing.T) {
+	t.Parallel()
+	const id = "s_fakegen004"
+	p := &inputPane{blindAfterEnter: true, goodReads: 1}
+	e := newGenericEngine(t, id, p)
+	res, err := login(e, id)
+	if err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "could not be read after Enter") {
+		t.Fatalf("login = %+v, %v; want a failure naming the unread screen", res, err)
+	}
+	if p.enters != 1 {
+		t.Fatalf("enters %d, want no second Enter", p.enters)
+	}
+}
+
+// stillPane is a TUI that draws the same screen whatever is typed: a
+// dialog took the keys, or the typing went nowhere.
+type stillPane struct {
+	mu     sync.Mutex
+	screen string
+	typed  []string
+	keys   []string
+}
+
+func (p *stillPane) Type(_ context.Context, _, text string, _, _ bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.typed = append(p.typed, text)
+	return nil
+}
+
+func (p *stillPane) Keys(_ context.Context, _ string, keys ...string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.keys = append(p.keys, keys...)
+	return nil
+}
+
+func (p *stillPane) Screen(context.Context, string) (string, error) { return p.screen, nil }
+
+// A row that showed the command before it was typed is not the typed
+// command: an earlier echo of the same command, or a list's row that ends
+// with it, gets no Enter.
+func TestGenericRowFromBeforeTypingGetsNoEnter(t *testing.T) {
+	t.Parallel()
+	for i, screen := range []string{
+		"> /login anthropic\nLogged in.\n\nworking",
+		"Commands\n  /logout\n* /login anthropic\n",
+	} {
+		id := "s_fakegen01" + string(rune('0'+i))
+		p := &stillPane{screen: screen}
+		e := New(Config{
+			Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakenoinput", Managed: true, Cwd: t.TempDir(), Command: []string{"fakenoinput"}}},
+			Typist:   p, Marker: &fakeMarker{}, Screen: p.Screen, Home: t.TempDir(),
+			LoginPath: func(context.Context) string { return "/bin:/usr/bin" },
+			Log:       &Log{NewEpoch: func() string { return "e1" }},
+			Scale:     0.05,
+		})
+		t.Cleanup(func() { e.Forget(id) })
+		if _, err := e.Describe(context.Background(), id); err != nil {
+			t.Fatal(err)
+		}
+		res, err := login(e, id)
+		if slices.Contains(p.keys, "Enter") {
+			t.Errorf("screen %q: Enter was pressed (%+v, %v)", screen, res, err)
+		}
+		if len(p.typed) == 1 && (err != nil || res.Result != harness.ResultFailed || !strings.Contains(res.Message, "was not given Enter")) {
+			t.Errorf("screen %q: login = %+v, %v; want a failure saying Enter was withheld", screen, res, err)
+		}
 	}
 }
 

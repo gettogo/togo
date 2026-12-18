@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ type dispatchPane struct {
 	seqPane
 	t           *testing.T
 	refuseFirst atomic.Bool
+	// withholdFirst types the first prompt and presses no Enter, as the
+	// typist does when the screen does not show what it typed.
+	withholdFirst atomic.Bool
 }
 
 func (p *dispatchPane) Type(ctx context.Context, id, text string, submit, paste bool) error {
@@ -33,6 +37,10 @@ func (p *dispatchPane) Type(ctx context.Context, id, text string, submit, paste 
 	}
 	if p.refuseFirst.Swap(false) {
 		return errors.New("refused before typing")
+	}
+	if p.withholdFirst.Swap(false) {
+		_ = p.seqPane.Type(ctx, id, text, false, paste)
+		return &harness.FallbackError{Reason: "source", Typed: true, Detail: "The text was typed, but the screen shows a dialog, so Enter was not pressed. Check the terminal."}
 	}
 	return p.seqPane.Type(ctx, id, text, submit, paste)
 }
@@ -107,6 +115,39 @@ func TestRefusalBeforeTypingKeepsTheQueueHeadCancellable(t *testing.T) {
 	}
 	if _, got := pane.snapshot(); len(got) != 1 || got[0] != "second" {
 		t.Fatalf("typed %q", got)
+	}
+}
+
+// A queued prompt that was typed and got no Enter is in the agent's input
+// line. It is not typed again on the next attempt, where it would stand
+// twice: it leaves the queue, and the chat says why Enter was not pressed.
+func TestQueuedPromptLeftTypedIsNotTypedAgain(t *testing.T) {
+	t.Parallel()
+	const id = "s_dispatch08"
+	pane := &dispatchPane{t: t}
+	pane.withholdFirst.Store(true)
+	e := statusEngine(t, id, pane, &atomic.Value{})
+	s, err := e.served(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := stagePrompt(s, "first")
+	stagePrompt(s, "second")
+	if e.typeNext(s) {
+		t.Fatal("a prompt that got no Enter counted as sent")
+	}
+	if it, ok := e.log.Get(id, first); !ok || it.User == nil || !it.User.Withdrawn {
+		t.Fatalf("the prompt is still queued: %+v", it)
+	}
+	notice, ok := e.log.Get(id, "unsent-"+first)
+	if !ok || notice.Notice == nil || !strings.Contains(notice.Notice.Text, "so Enter was not pressed") || !strings.HasSuffix(notice.Notice.Text, "first") {
+		t.Fatalf("notice = %+v, want one that says why and carries the prompt", notice)
+	}
+	if !e.typeNext(s) {
+		t.Fatal("the next prompt was not sent")
+	}
+	if _, got := pane.snapshot(); len(got) != 2 || got[0] != "first" || got[1] != "second" {
+		t.Fatalf("typed %q, want the first prompt once and then the second", got)
 	}
 }
 

@@ -219,29 +219,56 @@ func (e *Engine) waitInputLine(ctx context.Context, s *sess) {
 	}
 }
 
-// inputNow reads the session's input line.
-func (e *Engine) inputNow(ctx context.Context, s *sess) (string, bool) {
-	// With its colours when they can be had: a dim suggestion in an empty
-	// line is told from typed text only by how it is drawn.
-	text, ok := e.inputRaw(ctx, s)
-	if ok && e.shownSuggestion(ctx, s, text) {
-		return "", true
-	}
-	return text, ok
+// lineRead is one reading of the session's input line.
+type lineRead struct {
+	// screen is the capture the line was read from.
+	screen string
+	// text is what the line holds, found whether the line is on the
+	// screen. A line that is not there is not a screen that could not be
+	// read: that is err.
+	text  string
+	found bool
+	err   error
 }
 
-// inputRaw reads the session's input line as drawn.
-func (e *Engine) inputRaw(ctx context.Context, s *sess) (string, bool) {
+// readLine reads the session's input line as drawn, on a capture with
+// its colours when one can be had: a dim suggestion in an empty line is
+// told from typed text only by how it is drawn.
+func (e *Engine) readLine(ctx context.Context, s *sess) lineRead {
 	if e.cfg.StyledScreen != nil {
 		if screen, err := e.cfg.StyledScreen(ctx, s.id); err == nil {
-			return s.ad.readInput(screen)
+			text, found := s.ad.readInput(screen)
+			return lineRead{screen: screen, text: text, found: found}
 		}
 	}
 	screen, err := e.cfg.Screen(ctx, s.id)
 	if err != nil {
-		return "", false
+		return lineRead{err: err}
 	}
-	return s.ad.readInput(screen)
+	text, found := s.ad.readInput(screen)
+	return lineRead{screen: screen, text: text, found: found}
+}
+
+// lineNow is readLine with the agent's own suggestion read as an empty
+// line.
+func (e *Engine) lineNow(ctx context.Context, s *sess) lineRead {
+	r := e.readLine(ctx, s)
+	if r.found && e.shownSuggestion(ctx, s, r.text) {
+		r.text = ""
+	}
+	return r
+}
+
+// inputNow reads the session's input line.
+func (e *Engine) inputNow(ctx context.Context, s *sess) (string, bool) {
+	r := e.lineNow(ctx, s)
+	return r.text, r.found
+}
+
+// inputRaw reads the session's input line as drawn.
+func (e *Engine) inputRaw(ctx context.Context, s *sess) (string, bool) {
+	r := e.readLine(ctx, s)
+	return r.text, r.found
 }
 
 // clearInput empties an input line that holds leftover text. It returns a
@@ -293,65 +320,6 @@ func (e *Engine) clearInput(ctx context.Context, s *sess) error {
 		Detail: s.ad.Name + "'s input line already holds text (" + clipText(cur) + ") that could not be cleared. Nothing was typed."}
 }
 
-// confirmSubmit checks that Enter took text out of the input line, and
-// presses it again after the dismiss keys when it did not.
-func (e *Engine) confirmSubmit(ctx context.Context, s *sess, text string) error {
-	in := s.ad.Input
-	if in == nil || e.cfg.Screen == nil {
-		return nil
-	}
-	for try := 0; ; try++ {
-		if e.waitSubmitted(ctx, s, text) {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if cur, ok := e.inputNow(ctx, s); ok && cur != "" && !holds(cur, text) {
-			// Something else is in the line now (a completion the popup
-			// applied): pressing Enter again would run that instead.
-			_ = e.clearInput(ctx, s)
-			return &harness.FallbackError{Reason: "source",
-				Detail: s.ad.Name + " changed the command in its input line to “" + clipText(cur) + "”. Nothing was run."}
-		}
-		if try >= submitRetries {
-			return &harness.FallbackError{Reason: "source",
-				Detail: s.ad.Name + " did not take Enter: “" + clipText(text) + "” is still in its input line. Check the terminal."}
-		}
-		if len(in.Dismiss) > 0 {
-			if err := e.cfg.Typist.Keys(ctx, s.id, in.Dismiss...); err != nil {
-				return err
-			}
-			if !e.pause(ctx) {
-				return ctx.Err()
-			}
-		}
-		if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
-			return err
-		}
-	}
-}
-
-// waitSubmitted polls until the input line no longer holds text, or
-// submitWait passes. A line that is gone (the harness opened a picker or a
-// login box) counts as submitted; for a command, a line holding anything
-// does not.
-func (e *Engine) waitSubmitted(ctx context.Context, s *sess, text string) bool {
-	deadline := time.Now().Add(e.confirmWait(submitWait))
-	command := isCommand(text)
-	for {
-		cur, ok := e.inputNow(ctx, s)
-		// A command was submitted only when the line is empty (or gone):
-		// a line holding other text is a completion that took the Enter.
-		if !ok || cur == "" || !command && !holds(cur, text) {
-			return true
-		}
-		if time.Now().After(deadline) || !e.pause(ctx) {
-			return false
-		}
-	}
-}
-
 // holds reports whether the input line's text is (part of) the typed
 // text: a line that wraps shows only a piece of it.
 func holds(line, text string) bool {
@@ -390,85 +358,4 @@ func (e *Engine) pause(ctx context.Context) bool {
 	case <-time.After(e.scaled(verifyPoll)):
 		return true
 	}
-}
-
-// typeChecked types text into an empty input line and, with submit,
-// confirms Enter took it. A slash command goes in without Enter first when
-// the adapter names keys that close a completion popup: seen live on omp
-// 18.16, Enter on the popup applies the highlighted completion and keeps
-// it in the line, so "/switch anthropic/claude-opus-5-5" could become
-// another model's id, sit unsent, and be wiped by the next prompt. The
-// popup is closed, the line must still read exactly what was typed, and
-// only then is Enter pressed.
-func (e *Engine) typeChecked(ctx context.Context, s *sess, text string, submit bool) error {
-	e.waitInputLine(ctx, s)
-	if err := e.clearInput(ctx, s); err != nil {
-		return err
-	}
-	if submit && e.dismissFirst(s, text) {
-		if err := e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
-			return err
-		}
-		if err := e.closePopup(ctx, s, text); err != nil {
-			return err
-		}
-		if err := e.cfg.Typist.Keys(ctx, s.id, "Enter"); err != nil {
-			return err
-		}
-		return e.confirmSubmit(ctx, s, text)
-	}
-	if submit && s.ad.Input == nil && e.cfg.Screen != nil && isCommand(text) {
-		return e.genericSubmit(ctx, s, text)
-	}
-	if err := e.cfg.Typist.Type(ctx, s.id, text, submit, false); err != nil {
-		return err
-	}
-	if !submit {
-		return nil
-	}
-	return e.confirmSubmit(ctx, s, text)
-}
-
-// isCommand reports a typed slash command.
-func isCommand(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), "/") }
-
-// dismissFirst reports whether text is a command typed into a line whose
-// completion popup the adapter can close.
-func (e *Engine) dismissFirst(s *sess, text string) bool {
-	in := s.ad.Input
-	return in != nil && len(in.Dismiss) > 0 && e.cfg.Screen != nil && isCommand(text)
-}
-
-// closePopup waits for the typed command to show in the input line, sends
-// the dismiss keys, and checks the line still reads the command. A line
-// that reads something else is cleared and nothing is submitted.
-func (e *Engine) closePopup(ctx context.Context, s *sess, text string) error {
-	deadline := time.Now().Add(e.scaled(submitWait))
-	for {
-		cur, ok := e.inputNow(ctx, s)
-		if ok && holds(cur, text) {
-			break
-		}
-		if time.Now().After(deadline) {
-			// A line that wraps or is not drawn yet: go on, the read after
-			// the dismiss keys decides.
-			break
-		}
-		if !e.pause(ctx) {
-			return ctx.Err()
-		}
-	}
-	if err := e.cfg.Typist.Keys(ctx, s.id, s.ad.Input.Dismiss...); err != nil {
-		return err
-	}
-	if !e.pause(ctx) {
-		return ctx.Err()
-	}
-	cur, ok := e.inputNow(ctx, s)
-	if !ok || holds(cur, text) {
-		return nil
-	}
-	_ = e.clearInput(ctx, s)
-	return &harness.FallbackError{Reason: "source",
-		Detail: s.ad.Name + " changed the command in its input line to “" + clipText(cur) + "”. Nothing was run."}
 }

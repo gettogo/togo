@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/session"
 )
 
 // typePrompt pastes a prompt and its image paths in the order the
@@ -57,9 +58,15 @@ func (e *Engine) typePrompt(ctx context.Context, s *sess, text string, images []
 		if !currentTarget(ctx, s.id) {
 			return errNotSent
 		}
+		// The screen as it is before the step that ends with Enter: what
+		// that Enter, and one repeated after it, is checked against.
+		var check *session.TypedCheck
+		if step.Submit {
+			check = e.typedCheck(ctx, s, step.Text)
+		}
 		if step.Submit && s.ad.Input != nil && s.ad.Input.Suggestion && e.cfg.Screen != nil {
 			// Enter only once the line shows the prompt, not the suggestion.
-			if err := e.typeOverSuggestion(ctx, s, step.Text); err != nil {
+			if err := e.typeOverSuggestion(ctx, s, step.Text, check); err != nil {
 				return err
 			}
 		} else if err := e.cfg.Typist.Type(ctx, s.id, step.Text, step.Submit, false); err != nil {
@@ -67,7 +74,7 @@ func (e *Engine) typePrompt(ctx context.Context, s *sess, text string, images []
 		}
 		pasted = true
 		if step.Submit {
-			if err := e.confirmSubmit(ctx, s, step.Text); err != nil {
+			if err := e.confirmSubmit(ctx, s, step.Text, check); err != nil {
 				return err
 			}
 		}

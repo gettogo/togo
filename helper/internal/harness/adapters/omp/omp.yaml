@@ -40,6 +40,11 @@ input:
   clear: [End, C-u]
   dismiss: [Escape]
   suggestion: true
+  # The rows of omp's command list, in both themes (engine/testdata/input
+  # omp-popup.txt, omp-claude-menu.txt): "❯ ⤵  login   Login: choose
+  # provider   █", the others two spaces in, and a description's wrapped
+  # row, each ending in the list's scroll bar.
+  list: '^(?:[❯ ] \S+ {1,2}([a-z0-9][a-z0-9_-]*) {2,}\S.*| {20,}\S.*) [█│]$'
 feeds:
   # omp_agent is omp's agent folder: ~/.omp/agent unless PI_CONFIG_DIR, PI_CODING_AGENT_DIR
   # or a profile moved it; omp_sessions is <agent>/sessions unless omp's XDG layout moved

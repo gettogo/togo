@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,7 @@ func TestGhostPaneDrawsTheRecordedLine(t *testing.T) {
 // does nothing on an empty line. With cursorAtEnd the cursor is drawn
 // after a prediction instead of before it.
 type ghostPane struct {
+	under       string
 	mu          sync.Mutex
 	ghost       string // what the line suggests while empty
 	text        string // what was typed
@@ -60,15 +62,19 @@ type ghostPane struct {
 	// ghostAfterEnter is shown again once a typed command is submitted, as
 	// the prediction comes back when the line empties.
 	ghostAfterEnter bool
-	keys            []string
-	submitted       []string
-	relaunches      int
+	// desk is typed at the desk in the moment before the next text
+	// arrives: that text lands after it.
+	desk       string
+	keys       []string
+	submitted  []string
+	relaunches int
 }
 
 func (p *ghostPane) Type(_ context.Context, _, text string, submit, _ bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r := []rune(p.text)
+	text, p.desk = p.desk+text, ""
 	p.text = string(r[:p.cur]) + text + string(r[p.cur:])
 	p.cur += len([]rune(text))
 	if submit {
@@ -132,7 +138,7 @@ func (p *ghostPane) line(styled bool) string {
 func (p *ghostPane) screen(styled bool) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return " done\n π > ◒ DeepSeek V4 Flash 0423 > proj\n" + p.line(styled) + "\n"
+	return " done\n π > ◒ DeepSeek V4 Flash 0423 > proj\n" + p.line(styled) + "\n" + p.under
 }
 
 func (p *ghostPane) Screen(context.Context, string) (string, error) { return p.screen(false), nil }
@@ -198,6 +204,23 @@ func TestPromptGoesInOverOmpsPrediction(t *testing.T) {
 	}
 	if len(p.submitted) != 1 || p.submitted[0] != "Reply with the single word: pear" {
 		t.Fatalf("submitted %q, want the prompt alone", p.submitted)
+	}
+}
+
+// A line that holds the prompt is not a line that shows the prompt: with
+// other text before it, typed at the desk after the line was read empty,
+// Enter would send both. Nothing is sent.
+func TestPromptJoinedToOtherTextIsNotSent(t *testing.T) {
+	t.Parallel()
+	const id = "s_fakeghost9"
+	p := &ghostPane{desk: "rm -rf "}
+	e := newGhostEngine(t, id, p)
+	err := say(e, id, "build")
+	if err == nil || !strings.Contains(err.Error(), "did not show the prompt as typed") {
+		t.Fatalf("err = %v, want the send refused", err)
+	}
+	if len(p.submitted) != 0 || slices.Contains(p.keys, "Enter") {
+		t.Fatalf("submitted %q, keys %v; want no Enter", p.submitted, p.keys)
 	}
 }
 
@@ -358,5 +381,25 @@ func TestPromptThatBeginsThePredictionIsSentAsTyped(t *testing.T) {
 	}
 	if got := p.submitted; len(got) != 1 || got[0] != "now" {
 		t.Fatalf("submitted %q, want what was typed", got)
+	}
+}
+
+// Trimming a remembered hint at the cursor must not remove a further
+// draft row or dialog from the screen on which Enter is decided.
+func TestPredictionStillChecksTheWholeScreen(t *testing.T) {
+	const id = "s_fakeghost9"
+	p := &ghostPane{ghost: "now let me show you"}
+	e := newGhostEngine(t, id, p)
+	s, err := e.session(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := e.typedCheck(t.Context(), s, "now")
+	s.mu.Lock()
+	s.suggestion = p.ghost
+	s.mu.Unlock()
+	p.set(func(p *ghostPane) { p.text, p.cur, p.under = "now", 3, "  42" })
+	if e.promptShown(t.Context(), s, check) == nil {
+		t.Error("a prediction hid the row after the input")
 	}
 }

@@ -11,7 +11,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
+	"github.com/gettogo/togo/helper/internal/session"
 	"github.com/gettogo/togo/helper/internal/tmux"
 )
 
@@ -23,9 +25,11 @@ import (
 //
 // It models only what an agent's terminal does with input: typed text
 // lands in the input line (the row the adapter's input pattern finds in
-// the capture), C-u and BSpace edit it, Enter submits it. What the agent
-// then does with a submitted line (write a record, fire a hook, start a
-// turn) is the test's script, in OnSubmit. A dialog shown over the screen
+// the capture; when the adapter names no input line, the empty row
+// inside the editor's frame, or a row of its own under a capture that
+// has no frame), C-u and BSpace edit it, Enter submits it. What
+// the agent then does with a submitted line (write a record, fire a hook,
+// start a turn) is the test's script, in OnSubmit. A dialog shown over the screen
 // is another real capture; a key that answers it closes it, unless the
 // test's OnKey says otherwise.
 type Terminal struct {
@@ -174,6 +178,21 @@ func (t *Terminal) prefix(line string) string {
 	return ""
 }
 
+// framedRow finds the empty row of an editor drawn between two rules,
+// the lowest on the screen, -1 when the screen has none.
+func framedRow(rows []string) int {
+	rule := func(r string) bool {
+		r = strings.TrimSpace(Plain(r))
+		return len(r) > 0 && strings.Trim(r, "─") == ""
+	}
+	for i := len(rows) - 2; i >= 1; i-- {
+		if strings.TrimSpace(Plain(rows[i])) == "" && rule(rows[i-1]) && rule(rows[i+1]) {
+			return i
+		}
+	}
+	return -1
+}
+
 func dimmed(row string) bool { return strings.Contains(row, "\x1b[2m") }
 
 func spaces(s string) string {
@@ -280,7 +299,21 @@ func (t *Terminal) Styled() string {
 		return strings.Join(t.dialog.Screen.Rows, "\n")
 	}
 	rows := append([]string(nil), t.base.Rows...)
-	if i := t.base.Input; i >= 0 && i < len(rows) && t.edited {
+	switch i := t.base.Input; {
+	case i < 0 && t.re == nil && len(rows) == 0:
+		// No capture: an input line of its own, there while empty too,
+		// as an agent's is. Its mark is what typed text is told by.
+		rows = append(rows, "> "+t.input)
+	case i < 0 && t.re == nil && t.input != "":
+		// The capture shows the agent's own empty input. Typed text takes
+		// the row inside its frame, with no mark, as Pi's editor draws
+		// it; a capture with no frame gets a row of its own under it.
+		if k := framedRow(rows); k >= 0 {
+			rows[k] = " " + t.input
+		} else {
+			rows = append(rows, t.input)
+		}
+	case i >= 0 && i < len(rows) && t.edited:
 		rows[i] = t.base.Prefix + t.input
 	}
 	return strings.Join(rows, "\n")
@@ -291,7 +324,11 @@ func (t *Terminal) Text() string { return Plain(t.Styled()) }
 
 // The engine's Typist.
 
-// Type pastes text into the input line; submit presses Enter.
+// Type pastes text into the input line; submit presses Enter, by the rule
+// the helper's own typist presses it by (session.TypedCheck): only when
+// the screen after the paste shows the text where the screen before it
+// did not, and no dialog. Otherwise the text stays typed and the error is
+// the fallback the typist gives.
 func (t *Terminal) Type(_ context.Context, _ string, text string, submit, _ bool) error {
 	t.mu.Lock()
 	if t.gone {
@@ -300,13 +337,19 @@ func (t *Terminal) Type(_ context.Context, _ string, text string, submit, _ bool
 	}
 	t.log = append(t.log, Input{At: time.Now(), Paste: text, Submit: submit})
 	t.mu.Unlock()
+	check := session.NewTypedCheck(t.agent, t.Text(), text)
 	t.typeText(text)
 	if t.OnPaste != nil {
 		t.OnPaste(text)
 	}
-	if submit {
-		t.press("Enter", false)
+	if !submit {
+		return nil
 	}
+	if err := check.Verify(t.Text()); err != nil {
+		return &harness.FallbackError{Reason: "source", Typed: true,
+			Detail: "The text was typed, but " + err.Error() + ", so Enter was not pressed. Check the terminal."}
+	}
+	t.press("Enter", false)
 	return nil
 }
 

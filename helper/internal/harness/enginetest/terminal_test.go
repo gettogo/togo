@@ -1,8 +1,10 @@
 package enginetest
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +44,34 @@ func TestTerminalReadsCapturedInputLines(t *testing.T) {
 	_ = cc.Type(t.Context(), "", "hello there", false, false)
 	if got := cc.Line(); got != "hello there" {
 		t.Fatalf("line %q", got)
+	}
+}
+
+// The stand-in presses Enter by the helper's own rule. With a dialog over
+// the screen the pasted text shows nowhere, and "1. Yes" only on the
+// dialog's own row: the dialog gets no key, and the call says why. With
+// the input line on screen the same call submits.
+func TestTerminalEntersOnlyWhatTheScreenShows(t *testing.T) {
+	cc := newTerminal("claude")
+	idle := cc.MustCapture("harness/engine/testdata/input/claude-suggested-prompt.ansi")
+	cc.Show(idle)
+	d := &Dialog{Screen: cc.MustCapture("detect/testdata/claude/bash-permission.txt")}
+	cc.Open(d)
+	for _, text := range []string{"1. Yes", "carry on"} {
+		err := cc.Type(t.Context(), "", text, true, false)
+		if fb, ok := errors.AsType[*harness.FallbackError](err); !ok || !strings.Contains(fb.Detail, "Enter was not pressed") {
+			t.Fatalf("%q into a dialog: err = %v, want a fallback saying Enter was withheld", text, err)
+		}
+	}
+	if len(d.Keys) != 0 || len(cc.Submitted()) != 0 {
+		t.Fatalf("the dialog took %v, the agent %q; want nothing", d.Keys, cc.Submitted())
+	}
+	cc.Show(idle)
+	if err := cc.Type(t.Context(), "", "carry on", true, false); err != nil {
+		t.Fatalf("into the input line: %v", err)
+	}
+	if got := cc.Submitted(); !slices.Equal(got, []string{"carry on"}) {
+		t.Fatalf("the agent was given %q", got)
 	}
 }
 

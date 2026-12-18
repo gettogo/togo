@@ -1,0 +1,7 @@
+
+    __( O)>  ● new session · provider model
+   \____)    20261217_3 · /Users/dev/proj
+     L L     goose is ready
+  ⏳ loading extensions in background...
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ 0% 0/66k
+> Enter to send · Ctrl+J newline

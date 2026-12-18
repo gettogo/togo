@@ -1,0 +1,13 @@
+Screens of real agents before and after one bracketed paste into their
+input, with no Enter: tmux 3.6a, pane 100x30, `capture-pane -p -J`,
+captured 2026-12-17. Paths, model names and account lines scrubbed.
+
+claude-*: Claude Code 2.1.347. long is one line of 270 characters, which
+  the input wraps; fold is 14 lines, drawn as "[Pasted text #1 +13 lines]".
+omp-*: omp 19.7.1. long as above; two is two lines; fold is 14 lines,
+  drawn as "📄 #1" in the line under a box that ends "+14 lines".
+amp-fold: Amp. 14 lines; its editor shows the last ten and no mark.
+vibe-fold: Mistral Vibe 3.1.0. 14 lines of 424 characters in all, drawn
+  as "[Pasted 424 characters]".
+goose-two: Goose. Two lines.
+cline-long: Cline. One line of 270 characters, wrapped.

@@ -15,19 +15,26 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 )
 
-// seqPane is a pane whose mode moves along next on every BTab.
+// seqPane is a pane whose mode moves along next on every BTab. Text typed
+// without Enter stays in its input line, under the mode, until Enter
+// takes it.
 type seqPane struct {
 	mu    sync.Mutex
 	mode  string
 	next  map[string]string
 	keys  []string
 	typed []string
+	line  string
 }
 
-func (p *seqPane) Type(_ context.Context, _, text string, _, _ bool) error {
+func (p *seqPane) Type(_ context.Context, _, text string, submit, _ bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.typed = append(p.typed, text)
+	p.line += text
+	if submit {
+		p.line = ""
+	}
 	return nil
 }
 
@@ -35,8 +42,11 @@ func (p *seqPane) Keys(_ context.Context, _ string, keys ...string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.keys = append(p.keys, keys...)
-	if keys[0] == "BTab" {
+	switch keys[0] {
+	case "BTab":
 		p.mode = p.next[p.mode]
+	case "Enter":
+		p.line = ""
 	}
 	return nil
 }
@@ -44,7 +54,14 @@ func (p *seqPane) Keys(_ context.Context, _ string, keys ...string) error {
 func (p *seqPane) Screen(context.Context, string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return "mode: " + p.mode, nil
+	return paneScreen(p.mode, p.line), nil
+}
+
+// paneScreen is what the fake panes draw: the mode on the first row and
+// under it the input line at its prompt, empty or holding what was typed
+// and not yet entered.
+func paneScreen(mode, line string) string {
+	return "mode: " + mode + "\n> " + line
 }
 
 func (p *seqPane) snapshot() (keys, typed []string) {

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/session"
 )
 
 // A harness can draw a suggestion in its empty input line that no key
@@ -97,32 +98,76 @@ func (e *Engine) repainted(ctx context.Context, s *sess, before string) (string,
 }
 
 // typeOverSuggestion types a prompt for an adapter that draws suggestions
-// and presses Enter only once the line shows the prompt. Typed text that
-// does not match the suggestion replaces it; typed text that begins it
-// leaves the rest drawn after the cursor, and Enter still sends only what
-// was typed (checked live on omp 19.0.1: "now" typed over "now let me show
-// you ..." was sent as "now"). A line that never shows the prompt is
-// reported, and nothing is sent.
-func (e *Engine) typeOverSuggestion(ctx context.Context, s *sess, text string) error {
+// and presses Enter only once the screen shows the whole prompt, by the
+// rule every sender shares. Typed text that does not match the suggestion
+// replaces it; typed text that begins it leaves the rest drawn after the
+// cursor, and Enter still sends only what was typed (checked live on omp
+// 19.0.1: "now" typed over "now let me show you ..." was sent as "now"). A
+// screen that never shows the prompt is reported, and nothing is sent.
+func (e *Engine) typeOverSuggestion(ctx context.Context, s *sess, text string, check *session.TypedCheck) error {
 	if err := e.cfg.Typist.Type(ctx, s.id, text, false, false); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(e.confirmWait(submitWait))
 	for {
-		cur, ok := e.inputRaw(ctx, s)
-		if ok && holds(cur, text) {
+		why := e.promptShown(ctx, s, check)
+		if why == nil {
 			break
 		}
 		if time.Now().After(deadline) {
 			_ = e.clearInput(ctx, s)
 			return &harness.FallbackError{Reason: "source",
-				Detail: s.ad.Name + "'s input line did not show the prompt as typed. Nothing was sent."}
+				Detail: s.ad.Name + " did not show the prompt as typed (" + why.Error() + "). Nothing was sent."}
 		}
 		if !e.pause(ctx) {
 			return ctx.Err()
 		}
 	}
 	return e.cfg.Typist.Keys(ctx, s.id, "Enter")
+}
+
+// promptShown reads the screen once and reports whether it shows the
+// typed prompt. Where the prompt begins the suggestion, the suggestion's
+// rest stays on the row after the cursor: the typed text then ends at the
+// cursor, not at the end of its row, and the row is read up to there.
+// Only a suggestion the clear actually found counts for that reading: a
+// row whose text ends at the cursor with nothing remembered holds a
+// draft someone else finished, and Enter there would send words no one
+// typed.
+func (e *Engine) promptShown(ctx context.Context, s *sess, check *session.TypedCheck) error {
+	screen, err := e.cfg.Screen(ctx, s.id)
+	if err != nil {
+		return errUnread
+	}
+	s.mu.Lock()
+	known := s.suggestion
+	s.mu.Unlock()
+	return e.verifyWithHint(ctx, s, check, screen, known, true)
+}
+
+// Only the remembered suggestion or command hint may be trimmed. Keep
+// the rest of the same capture so a dialog, extra row or moved input
+// still holds Enter. Never accept the cursor row as a screen by itself.
+func (e *Engine) verifyWithHint(ctx context.Context, s *sess, check *session.TypedCheck, screen, hint string, suggestion bool) error {
+	why := check.Verify(screen)
+	if why == nil || hint == "" || e.cfg.Cursor == nil {
+		return why
+	}
+	x, y, visible, err := e.cursor(ctx, s)
+	lines := strings.Split(screen, "\n")
+	if err != nil || y < 0 || y >= len(lines) || x < 0 || suggestion && !visible {
+		return why
+	}
+	line := plainSpaces(lines[y])
+	if suggestion {
+		if shown, ok := s.ad.readInput(line); !ok || shown != hint {
+			return why
+		}
+	} else if afterCursor(line, x) != hint {
+		return why
+	}
+	lines[y] = beforeCursor(line, x)
+	return check.Verify(strings.Join(lines, "\n"))
 }
 
 // cursorBefore reports whether the cursor is shown in the line that holds

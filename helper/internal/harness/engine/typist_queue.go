@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -135,7 +136,16 @@ func (e *Engine) typeNext(s *sess) bool {
 			// A request that failed may still have reached the harness, so
 			// it is not sent again: the prompt leaves the queue and the
 			// chat says so.
-			s.dropUnsentLocked(next.item)
+			s.dropUnsentLocked(next.item, s.ad.Name+" returned an error for a queued prompt. It may not have arrived and was not sent again: ")
+			return false
+		}
+		if fb, ok := errors.AsType[*harness.FallbackError](err); ok && (fb.Typed || fb.Uncertain) {
+			// The prompt is in the agent's input line without Enter, or
+			// its fate after Enter cannot be read. Typed again it would
+			// stand there twice, or a second send would duplicate one
+			// that already went, so it leaves the queue too, and the
+			// chat says why.
+			s.dropUnsentLocked(next.item, fb.Detail+" The queued prompt was not typed again: ")
 			return false
 		}
 		delete(s.sent, next.item.ID)
@@ -151,16 +161,17 @@ func (e *Engine) typeNext(s *sess) bool {
 	return true
 }
 
-// dropUnsentLocked withdraws a queued prompt whose API request failed and leaves
-// a notice with its text, so the user can send it again.
-func (s *sess) dropUnsentLocked(it harness.Item) {
+// dropUnsentLocked withdraws a queued prompt that must not be sent again
+// (its API request failed, or it was typed and got no Enter) and leaves a
+// notice that says why, then the prompt's text, so the user can send it
+// again.
+func (s *sess) dropUnsentLocked(it harness.Item, why string) {
 	e := s.e
 	u := *it.User
 	u.Queued, u.Withdrawn = false, true
 	it.User = &u
-	text := s.ad.Name + " returned an error for a queued prompt. It may not have arrived and was not sent again: " + clipNotice(u.Text)
 	s.publishLocked([]harness.Item{it, {ID: "unsent-" + it.ID, Kind: harness.KindNotice, At: e.cfg.Now(),
-		Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: text}}}, nil)
+		Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: why + clipNotice(u.Text)}}}, nil)
 }
 
 // clipNotice shortens a prompt quoted inside a notice.
