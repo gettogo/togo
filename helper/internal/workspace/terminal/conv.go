@@ -20,6 +20,12 @@ type conv struct {
 	// last is the newest turn begun here: the prompt that began it and
 	// the events it alone accounts for.
 	last TurnCount
+	// prompts holds the first prompt of each recent turn by the turn's
+	// native id, for the generation promptsGen: a prompt and its turn can
+	// be published apart, in either order.
+	prompts     map[string]string
+	promptOrder []string
+	promptsGen  string
 	// named: the agent named the conversation itself, not only its session.
 	named          bool
 	agent, version string
@@ -183,8 +189,14 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 	} else if (p.TitleGone || (p.Title != "" && t == "")) && !c.titleGone {
 		c.agentTitle, c.titleGone, c.dirty = "", true, true
 	}
+	if c.promptsGen != c.gen {
+		c.prompts, c.promptOrder, c.promptsGen, c.last = nil, nil, c.gen, TurnCount{}
+	}
 	for _, it := range p.Items {
 		c.takeSubject(it)
+		if it.Kind == harness.KindUser && it.Parent == "" && it.TurnID != "" {
+			c.notePrompt(it.TurnID, it.ID)
+		}
 		if u, ok := runOf(it); ok {
 			c.setRun(u)
 			continue
@@ -236,12 +248,6 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 			c.putMessage(messageOf(it, key, ""), max, logf)
 		}
 	}
-	// The prompt of a turn may come before or after the turn's own item.
-	for _, it := range p.Items {
-		if it.Kind == harness.KindUser && it.Parent == "" && it.TurnID != "" && it.TurnID == c.last.Native && c.last.Prompt == "" {
-			c.last.Prompt = it.ID
-		}
-	}
 }
 
 func (c *conv) setRun(u store.RunUpdate) {
@@ -254,7 +260,7 @@ func (c *conv) setRun(u store.RunUpdate) {
 		c.events++
 		switch {
 		case e.u.Native == "":
-			c.last = TurnCount{Native: u.Native, First: c.events, Count: 1}
+			c.last = TurnCount{Native: u.Native, Prompt: c.prompts[u.Native], First: c.events, Count: 1}
 		case c.last.Native == u.Native:
 			c.last.Count++
 		}
