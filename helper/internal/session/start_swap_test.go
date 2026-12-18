@@ -30,9 +30,10 @@ type restoreResult struct {
 // the pane, and done, which waits for the restore and returns its session.
 func restoreBetween(t *testing.T, s *session.Service, id string) (swap func(), done func() session.Session) {
 	t.Helper()
-	res := make(chan restoreResult, 1)
+	var res chan restoreResult
 	var finished *restoreResult
 	swap = func() {
+		res = make(chan restoreResult, 1)
 		killServer(t, s)
 		if len(mustRestorable(t, s)) != 1 {
 			t.Fatal("the session is not restorable")
@@ -59,10 +60,17 @@ func restoreBetween(t *testing.T, s *session.Service, id string) (swap func(), d
 	}
 	done = func() session.Session {
 		t.Helper()
+		if res == nil {
+			t.Fatal("the operation returned before checking the start to replace")
+		}
 		r := finished
 		if r == nil {
-			got := <-res
-			r = &got
+			select {
+			case got := <-res:
+				r = &got
+			case <-time.After(10 * time.Second):
+				t.Fatal("the restore never finished after the operation returned")
+			}
 		}
 		if r.err != nil {
 			t.Fatalf("Restore: %v", r.err)
@@ -105,7 +113,7 @@ func TestAReplyCheckedForOneStartNeverReachesTheNext(t *testing.T) {
 func onceThenTee(t *testing.T, dir string) string {
 	t.Helper()
 	p := filepath.Join(dir, "agent")
-	script := "#!/bin/sh\nd=$(dirname \"$0\")\nif [ -f \"$d/ran\" ]; then exec /usr/bin/tee -a \"$d/in\"; fi\n: > \"$d/ran\"\n"
+	script := "#!/bin/sh\nd=$(dirname \"$0\")\nif [ -f \"$d/runs\" ]; then exec /usr/bin/tee -a \"$d/in\"; fi\necho first > \"$d/runs\"\n"
 	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +127,9 @@ func TestARelaunchCheckedForOneStartNeverReplacesTheNext(t *testing.T) {
 	s := newService(t)
 	dir := realpath(t, t.TempDir())
 	a := mustCreate(t, s, session.CreateOpts{Agent: wire.AgentCustom, Program: onceThenTee(t, dir), Cwd: dir})
+	// Before the agent starts, the wrapper alone also looks like an
+	// agent that has exited. Wait for the first invocation to run.
+	waitRuns(t, dir, 1)
 	waitAgent(t, s, a.ID, true)
 	swap, done := restoreBetween(t, s, a.ID)
 	session.OnChecked(s, func(op string) {
