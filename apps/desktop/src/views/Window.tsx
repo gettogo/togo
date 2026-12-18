@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFileTrace, useImprint } from "./trace";
 import { Composer } from "./Composer";
 import { AMark, Icon, PMark } from "./Icons";
 import { List } from "./List";
@@ -8,6 +9,7 @@ import { Banner, Blank } from "./Status";
 import { Talk } from "./Talk";
 import { keepReadingPositions } from "./useReadingPosition";
 import { useActive, useAnnouncer, useNow, useRoomy, useTextSize, useWindowKeys } from "./windowHooks";
+import { usePaneMotion, useSideMotion } from "./windowMotion";
 import { questionWords } from "./words";
 import { coveredBy, defaultPage, pageId, pagesOf, WorkPane } from "./Work";
 
@@ -101,6 +103,7 @@ export function Window(p: WindowProps) {
   const body = useRef<HTMLDivElement>(null);
   const roomy = useRoomy(body);
   const plateRef = useRef<HTMLElement | null>(null);
+  const win = useRef<HTMLDivElement>(null);
   useTextSize();
   useActive();
 
@@ -118,6 +121,10 @@ export function Window(p: WindowProps) {
   // The pane stands only with something to show; with nothing, the conversation
   // takes the width and a question stands at its foot instead.
   const paned = roomy && !!c && !!page && !(id && closed.has(id));
+  useSideMotion(win, layout);
+  usePaneMotion(body, paned, id);
+  useImprint(body, c?.head);
+  useFileTrace(body, id, paned ? page : null);
 
   // A question that comes while its conversation is open slides in; one there already does not.
   const known = useRef(new Map<string, Set<string>>());
@@ -175,18 +182,18 @@ export function Window(p: WindowProps) {
   const asking = !!q && questionWords(q.state).pending;
 
   return (
-    <div className={`win ${layout}`}>
+    <div className={`win ${layout}`} ref={win}>
       {layout === "split" && (
         <List groups={p.groups} machine={p.machine} openId={p.openId} find={find} finding={finding} onFind={setFind} onFinding={setFinding}
-          onOpen={p.onOpen} onHide={() => setLayout("focus")} now={now} />
+          onOpen={p.onOpen} now={now} />
       )}
+      {/* One button for both layouts, at one place in the window, so it is under the pointer again after a press. */}
+      <button tabIndex={0} className="tool side" onClick={() => setLayout(layout === "split" ? "focus" : "split")} aria-expanded={layout === "split"}
+        aria-label={layout === "split" ? "Hide the list" : "Show the list"} title={layout === "split" ? "Hide the list (⌘\\)" : "Show the list (⌘\\)"} aria-keyshortcuts="Meta+Backslash">
+        <Icon name="side" />
+      </button>
       <main className="sheet" aria-labelledby={c ? "page-title" : undefined} aria-label={c ? undefined : "Start"}>
         <header className="head" data-tauri-drag-region>
-          {layout === "focus" && (
-            <button tabIndex={0} className="tool" onClick={() => setLayout("split")} aria-label="Show the list" title="Show the list (⌘\)">
-              <Icon name="side" />
-            </button>
-          )}
           {c && (
             <>
               <span className="crumb">
@@ -231,6 +238,9 @@ export function Window(p: WindowProps) {
               />
               {paned && (
                 <WorkPane
+                  key={id ?? ""}
+                  job={c.head.id}
+                  picked={page === chosen}
                   pages={pages}
                   page={page ?? ""}
                   now={now}

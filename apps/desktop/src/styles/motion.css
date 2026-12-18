@@ -1,0 +1,45 @@
+/* How things change. Every duration and curve comes from tokens.css; only
+   transform and opacity move, besides the list's one track and the height
+   of what unfolds. Each motion shows where a thing comes from or what it
+   belongs to; a change with nothing to show is immediate. The larger
+   motions are driven from the views. */
+
+/* ---------- fills: drawn under the content, faded in and out ---------- */
+.tool, .row, .fr, .copy, .step-h, .frow, .btn { isolation: isolate; }
+/* Rows have no fill of their own: the list draws one highlight that follows the pointer (tabMotion.ts). */
+.tool, .fr, .step-h, .frow, .btn { position: relative; }
+.tool::before, .fr::before, .copy::before, .step-h::before, .frow::before, .btn::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--fill);
+  opacity: 0; pointer-events: none; transition: opacity var(--m-hover) var(--ease-out);
+}
+/* Under the pointer a fill comes almost at once and leaves softly, so crossing rows never dips. */
+@media (hover: hover) and (pointer: fine) {
+  .tool:hover::before, .fr:hover::before, .copy:hover::before, .step-h:hover::before, .frow:hover::before, .btn:hover::before {
+    transition-duration: var(--m-hover-in);
+  }
+}
+/* A button already has a fill; its hover adds the step up to the next one. */
+.btn::before { background: var(--fill-up); }
+
+/* ---------- presses: real buttons give a little under the pointer ---------- */
+.tool, .copy, .btn, .newer { transition: transform var(--m-press) var(--ease-out); }
+.tool:active:not(:disabled), .copy:active, .btn:active { transform: scale(.97); }
+.newer:active { transform: scale(.97); }
+
+/* The question is still while it can be answered: nothing in it moves or fades by itself. */
+.plate .btn, .plate .copy, .plate .btn::before, .plate .copy::before { transition: none; }
+.plate .copy:active { transform: none; }
+
+/* ---------- things that open: the chevron turns with them ---------- */
+.step-h .chev { transition: transform var(--m-move) var(--ease-move); }
+.step-h[aria-expanded="true"] .chev { transform: rotate(90deg); }
+
+/* ---------- a job travelling past others rides on its own ground ---------- */
+.row.travel { background: var(--desk); z-index: 3; }
+
+/* ---------- a section's count turns over inside its own slot ---------- */
+.rows h2 .count { position: relative; display: inline-block; overflow: hidden; }
+.rows h2 .count > span { display: inline-block; }
+
+/* A still copy of something on its way out takes nothing from the page. */
+.ghost { pointer-events: none; }

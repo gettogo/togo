@@ -9,7 +9,7 @@
 .pager .tool { width: 26px; height: 26px; }
 .pager .tool:disabled { opacity: .35; }
 /* Lines end whole at the foot: the mask is set by the pane as it scrolls. */
-.work-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 0 var(--plate-room, 16px); scrollbar-width: thin; min-height: 0; }
+.work-scroll { position: relative; flex: 1; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 0 var(--plate-room, 16px); scrollbar-width: thin; min-height: 0; }
 .sect { padding: 2px 0 14px; }
 .sect-h { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 8px 2px; padding: 5px 10px; border-radius: var(--r3);
   background: linear-gradient(var(--fill), var(--fill)), var(--work); font-size: var(--t-step); color: var(--ink); }
@@ -28,7 +28,7 @@
 .fr .p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fr .p b { font-weight: 600; color: var(--ink); }
 .fr small { font: var(--t-small) var(--mono); text-align: right; min-width: 3ch; }
-@media (hover: hover) { button.fr:hover { background: var(--fill); } }
+@media (hover: hover) and (pointer: fine) { button.fr:hover::before { opacity: 1; } }
 .fr-note { padding: 6px 18px 0; font-size: var(--t-small); color: var(--ink-3); }
 
 /* ---------- the command: plain monospace, held by its hanging indent and by space alone ---------- */
@@ -54,25 +54,36 @@
 .cmd .copy { position: absolute; top: -2px; right: -8px; }
 .copy { width: 32px; height: 32px; border-radius: var(--r3); display: grid; place-items: center; color: var(--ink-2); flex: none; }
 .copy .ic { width: 16px; height: 16px; }
-@media (hover: hover) { .copy:hover { color: var(--ink); background: var(--fill); } }
+@media (hover: hover) and (pointer: fine) { .copy:hover { color: var(--ink); } .copy:hover::before { opacity: 1; } }
 
 /* ---------- the question: attached at the pane's foot, edge to edge, one step up ---------- */
 .plate { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; color: var(--ink); background: var(--raise); box-shadow: inset 0 1px 0 var(--hair);
   max-height: calc(100% - 42px); overflow: hidden auto; scrollbar-width: none; transition: background-color 360ms ease; }
 .plate::-webkit-scrollbar { display: none; }
 /* At the conversation's foot the question keeps the conversation's column, a step above it, with a gap to the composer. */
-.talk > .plate { position: relative; flex: none; max-height: 60%; width: var(--col); margin: 0 auto 12px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); }
+.talk > .plate { position: relative; flex: none; max-height: 60%; width: var(--col); margin: 0 var(--col-m) 12px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); }
 .talk > .plate .plate-in { padding: 14px 10px 12px; }
 .talk > .plate .settled { padding: 12px 10px; }
 .plate-in { padding: 18px 20px 16px; }
 .plate h2 { font-size: var(--t-ask); line-height: 1.24; font-weight: 600; letter-spacing: -.005em; text-wrap: balance; overflow-wrap: anywhere; }
 .slot { margin: 5px 0 0; font-size: var(--t-why); color: var(--ink-2); text-wrap: pretty; transition: opacity 120ms ease-out; }
 .plate .cmd { margin-top: 16px; }
+/* In the work pane the question keeps the measure it has beside the list, so its words keep their lines when the list folds away; its rules and rows still reach the pane's edge. */
+.work .plate-in > :is(h2, .slot, .cmd) { max-width: calc(var(--work-w, 100%) - 40px); }
 /* The choices are read, not pressed, while this window cannot answer: plain lines, a hairline between. */
 .choices { margin-top: 12px; counter-reset: choice; }
 .choices li { display: flex; gap: 10px; padding: 7px 0; font-size: var(--t-why); overflow-wrap: anywhere; counter-increment: choice; }
 .choices li + li { box-shadow: inset 0 1px 0 var(--hair); }
 .choices li::before { content: counter(choice); min-width: 1.2em; font: var(--t-small)/1.9 var(--mono); color: var(--ink-3); }
+/* The whole line answers, including its number. Keep the fill instant:
+   an opacity transition would make the shield refuse the first press. */
+.choices li:has(> .pick) { position: relative; isolation: isolate; }
+.choices li:has(> .pick)::before { pointer-events: none; }
+.choices .pick { flex: 1; min-width: 0; text-align: left; font: inherit; color: inherit; overflow-wrap: anywhere; }
+.choices .pick::before { content: ""; position: absolute; inset: 1px -10px 0; z-index: -1; border-radius: var(--r3); background: var(--fill); opacity: 0; }
+@media (hover: hover) and (pointer: fine) { .choices .pick:hover::before { opacity: 1; } }
+.choices .pick:focus-visible { outline: none; }
+.choices .pick:focus-visible::before { opacity: 1; box-shadow: 0 0 0 2px var(--ring); }
 .keys { display: flex; align-items: center; gap: 8px 14px; margin-top: 18px; flex-wrap: wrap; font-size: var(--t-small); color: var(--ink-2); }
 .where { display: flex; align-items: center; gap: 6px; font-family: var(--mono); color: var(--ink-3); margin-right: auto; min-width: 0; }
 .where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -106,7 +117,7 @@
 .settled .ic.ok { color: var(--add); } .settled .ic.no { color: var(--del); }
 .settled b { color: var(--ink); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settled span { margin-left: auto; padding-left: 10px; color: var(--ink-3); font-size: var(--t-small); white-space: nowrap; }
-@media (hover: hover) { button.settled:hover b { text-decoration: underline; text-underline-offset: 3px; } }
+@media (hover: hover) and (pointer: fine) { button.settled:hover b { text-decoration: underline; text-underline-offset: 3px; } }
 .plate.folded { background: var(--work); display: flex; flex-direction: column; justify-content: flex-end; }
 .plate:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .plate .fade { transition: opacity 160ms ease-out; }

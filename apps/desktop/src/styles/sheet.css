@@ -1,22 +1,27 @@
 /* ---------- the sheet: conversation and work side by side, one surface ---------- */
 .sheet { margin: var(--gap) var(--gap) var(--gap) 0; border-radius: var(--r1); min-width: 0; min-height: 0; overflow: hidden;
-  display: grid; grid-template-rows: 52px auto minmax(0, 1fr); background: var(--sheet); position: relative; z-index: 1; }
+  display: grid; grid-template-rows: 52px auto minmax(0, 1fr); background: var(--sheet); position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
 .focus .sheet { margin-left: var(--gap); }
 .head { display: flex; align-items: center; gap: 14px; padding: 0 10px 0 20px; min-width: 0; box-shadow: inset 0 -1px 0 var(--hair); }
-/* With the list hidden, the native traffic lights sit over the sheet's corner. */
-.focus .head { padding-left: 84px; }
+/* With the list hidden, the head starts after the list's button. */
+.focus .head { padding-left: calc(var(--lights) + 42px - var(--gap)); }
 .crumb { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; font-size: var(--t-body); white-space: nowrap; }
 .crumb .proj { color: var(--ink-3); } .crumb .sl { color: var(--ink-3); opacity: .6; }
 .crumb h1 { font: inherit; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .who { display: flex; align-items: center; gap: 7px; font-size: var(--t-step); color: var(--ink-3); white-space: nowrap; }
 .who .amark { color: var(--ink-3); }
 
-.body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
-.body.paned { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr); }
-@media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr); } }
+.body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; position: relative; }
+.body { --talk-w: var(--beside); }
+.body.paned { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr);
+  --talk-w: max(300px, calc(var(--beside) / 2.2)); --work-w: max(360px, calc(var(--beside) * 1.2 / 2.2)); }
+@media (max-width: 1100px) { .body.paned { grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr);
+  --talk-w: max(280px, calc(var(--beside) / 2.15)); --work-w: max(360px, calc(var(--beside) * 1.15 / 2.15)); } }
 /* One column for the conversation: text up to 640 wide, centred; the composer and a question at
    its foot reach 10 px beyond the text on both sides, as rows do. */
-.talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(100% - 2 * var(--pad) + 20px)); }
+.talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; --pad: clamp(18px, 2.4vw, 36px); --col: min(660px, calc(var(--talk-w, 100%) - 2 * var(--pad) + 20px));
+  /* Centred; while the pane is still narrower than the column, it keeps its left edge and runs under the pane beside it. */
+  --col-m: max(calc(var(--pad) - 10px), calc((100% - var(--col)) / 2)); }
 
 /* The connection said in words, a quiet row under the head; never a tinted panel. */
 .head { grid-row: 1; } .banner { grid-row: 2; } .body { grid-row: 3; }
@@ -27,14 +32,14 @@
 /* ---------- the conversation ---------- */
 .talk-in { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px var(--pad) 16px; scrollbar-width: thin; position: relative; overscroll-behavior: contain;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 20px), transparent); }
-.talk-in > * { max-width: 640px; margin-left: auto; margin-right: auto; }
+.talk-in > * { width: min(640px, calc(var(--talk-w, 100%) - 2 * var(--pad))); margin-left: auto; margin-right: auto; }
 .hist { display: block; margin-bottom: 18px; font-size: var(--t-step); color: var(--ink-3); }
 button.hist { color: var(--ink-2); padding: 4px 0; }
-@media (hover: hover) { button.hist:hover { color: var(--ink); } }
+@media (hover: hover) and (pointer: fine) { button.hist:hover { color: var(--ink); } }
 /* A message clips what it paints to its own box, so the box itself reaches 11 px beyond the text:
    a step row's outset and round corners stay inside it. */
 .line > li { content-visibility: auto; contain-intrinsic-size: auto 60px; margin: 0 -11px; padding: 0 11px; }
-.me { margin: 0 0 22px auto; width: fit-content; max-width: 88%; background: var(--fill); border-radius: var(--r2); padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.me { margin: 0 -11px 22px auto; width: fit-content; max-width: 88%; background: var(--fill); border-radius: var(--r2); padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .line > li + li > .me { margin-top: 14px; }
 .tag { font-size: var(--t-small); color: var(--ink-3); text-align: right; margin: -16px 0 18px; }
 .by { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: var(--t-step); }
@@ -71,16 +76,21 @@ button.step-h:focus-visible { outline-offset: 0; }
 .step-h em { margin-left: auto; padding-left: 10px; font-style: normal; color: var(--ink-3); font: var(--t-small) var(--mono); white-space: nowrap; }
 .step-h em.bad, .step-h .bad { color: var(--del); }
 .step-h .live { color: var(--run); }
-button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
-@media (hover: hover) { button.step-h:hover:not([aria-pressed="true"]):not([aria-current="true"]) { color: var(--ink); background: var(--fill); } }
+button.step-h[aria-pressed="true"] { color: var(--ink); }
+button.step-h[aria-pressed="true"]::before { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  button.step-h:hover:not([aria-pressed="true"]):not([aria-current="true"]) { color: var(--ink); }
+  button.step-h:hover::before { opacity: 1; }
+}
 .flist { padding: 2px 0 4px 16px; margin-left: 7px; box-shadow: inset 1px 0 0 var(--hair); }
 .flist .step-h { margin-left: 0; width: calc(100% + 11px); }
 .frow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 4px 8px; border-radius: var(--r3);
   font: var(--t-small)/1.45 var(--mono); color: var(--ink-2); }
 .frow > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .frow small { text-align: right; min-width: 3ch; font-size: inherit; }
-.frow[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
-@media (hover: hover) { button.frow:hover:not([aria-pressed="true"]) { color: var(--ink); } }
+.frow[aria-pressed="true"] { color: var(--ink); }
+.frow[aria-pressed="true"]::before { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { button.frow:hover:not([aria-pressed="true"]) { color: var(--ink); } }
 .frow.rest { color: var(--ink-3); font-family: inherit; }
 .inplace { margin: 2px 0 8px 24px; }
 .inplace .proposed { font-size: var(--t-small); color: var(--ink-2); margin: 2px 0 6px; overflow-wrap: anywhere; }
@@ -89,9 +99,14 @@ button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink);
 
 /* ---------- where you write ---------- */
 .foot { flex: none; position: relative; }
-.newer { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--t-small); color: var(--ink); white-space: nowrap; }
-.compose { width: var(--col); margin: 0 auto 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
-.compose:focus-within { box-shadow: inset 0 0 0 1px var(--ink-3); }
+/* The pill rises out of the conversation's foot: its slot clips it at the foot's top edge. */
+.newer-slot { position: absolute; left: 0; right: 0; bottom: 100%; height: 44px; overflow: hidden; pointer-events: none;
+  display: flex; justify-content: center; align-items: flex-end; padding-bottom: 8px; }
+.newer { pointer-events: auto; padding: 5px 12px; border-radius: 999px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--t-small); color: var(--ink); white-space: nowrap; }
+.compose { width: var(--col); flex: none; margin: 0 var(--col-m) 14px; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-3); cursor: text; }
+.compose { position: relative; }
+.compose::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--ink-3); opacity: 0; pointer-events: none; transition: opacity var(--m-hover) var(--ease-out); }
+.compose:focus-within::after { opacity: 1; }
 .compose .field { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 12px 0 14px; }
 .compose textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: none; color: var(--ink); font: inherit; line-height: 1.4; padding: 10px 0; height: auto; max-height: 168px; }
 .compose textarea::placeholder { color: var(--ink-3); }
@@ -104,12 +119,12 @@ button.step-h[aria-pressed="true"] { background: var(--fill); color: var(--ink);
 .clash .ttxt { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
 .btn { min-height: 30px; padding: 0 12px; border-radius: var(--r3); background: var(--fill); color: var(--ink); font-size: var(--t-step); font-weight: 500; }
-@media (hover: hover) { .btn:hover { background: var(--fill-2); } }
-.btn:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .btn:hover::before { opacity: 1; } }
 
 /* ---------- before a job is open ---------- */
 .blank { align-self: center; justify-self: center; max-width: 30rem; padding: 32px; text-align: center; }
 .blank h2 { font-size: 1.125rem; font-weight: 600; margin-bottom: 6px; }
 .blank p { color: var(--ink-2); text-wrap: pretty; }
 .blank code { font-size: .92em; }
-button.step-h[aria-current="true"] { background: var(--fill); color: var(--ink); }
+button.step-h[aria-current="true"] { color: var(--ink); }
+button.step-h[aria-current="true"]::before { opacity: 1; }

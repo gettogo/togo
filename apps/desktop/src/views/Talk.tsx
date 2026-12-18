@@ -1,7 +1,8 @@
-import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { tailOf } from "./anchor";
 import { groupSteps } from "./steps";
 import { Line } from "./Line";
+import { letGo, picture, play, type Picture } from "./motion";
 import type { ConversationHead, LineItem, Question } from "./props";
 import { positionKey, rememberedAnchor, useReadingPosition } from "./useReadingPosition";
 
@@ -60,6 +61,8 @@ export function Talk(p: TalkProps) {
   // Drawing earlier stops changes the line as much as new messages do.
   const drawn = useMemo(() => ({ items: p.items, from }), [p.items, from]);
   const { unseen, jumpToEnd } = useReadingPosition(scroller, content, key, tail, drawn, p.refind);
+  const slot = useRef<HTMLDivElement>(null);
+  useRise(slot, unseen);
 
   // Near the top: first draw the stops waiting above, then ask for an older
   // page. Either way the anchor keeps the reader in place.
@@ -103,7 +106,9 @@ export function Talk(p: TalkProps) {
       </div>
       {p.plate}
       <div className="foot">
-        {unseen && <button tabIndex={0} className="newer" onClick={jumpToEnd}>New messages</button>}
+        <div className="newer-slot" ref={slot}>
+          {unseen && <button tabIndex={0} className="newer" onClick={jumpToEnd}>New messages</button>}
+        </div>
         {p.composer}
       </div>
     </section>
@@ -119,4 +124,26 @@ function HistoryState({ head, onOlder }: { head: ConversationHead; onOlder: () =
   // The helper has read all it can; the agent's own record holds the rest.
   if (head.history === "partial") return <p className="hist">Earlier messages are in the terminal.</p>;
   return null;
+}
+
+/**
+ * The new-messages pill belongs to the conversation's foot, where the new
+ * messages are: it rises out of the foot when they come in below and sinks
+ * back into it once they are read.
+ */
+function useRise(slot: RefObject<HTMLElement | null>, up: boolean) {
+  const last = useRef(up);
+  const going = useRef<Picture | null>(null);
+  if (last.current && !up && slot.current) going.current = picture(slot.current.querySelector(".newer"), slot.current, { dur: "--m-move" });
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = up;
+    const el = slot.current;
+    const pic = going.current;
+    going.current = null;
+    if (!el || was === up) return;
+    const depth = el.offsetHeight;
+    if (up) play(el.querySelector<HTMLElement>(".newer"), { y: depth }, { dur: "--m-move" });
+    else letGo(pic, el, { y: depth, opacity: 1 }, { dur: "--m-move", ease: "--ease-move" });
+  }, [slot, up]);
 }

@@ -83,7 +83,7 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
       if (!it.pending && lineCount(it.text) > LONG_LINES && !it.text.includes("```")) return <LongText text={it.text} />;
       return (
         <>
-          <div className={`say${it.state === "withdrawn" ? " gone" : ""}`}>
+          <div data-writing={it.state === "streaming" && !it.pending || undefined} className={`say${it.state === "withdrawn" ? " gone" : ""}`}>
             {it.by && it.by !== agent && <p className="who">{it.by}</p>}
             {it.pending ? <p className="quiet">Reading this message…</p> : <Markdown text={it.text} />}
           </div>

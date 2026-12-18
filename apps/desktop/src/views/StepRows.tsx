@@ -3,6 +3,7 @@ import { Command } from "./Command";
 import { Icon, type IconName } from "./Icons";
 import type { Work } from "./props";
 import { changed, isFailed, isLive, notFinished, summarize } from "./steps";
+import { useUnfold } from "./unfold";
 
 // Tool steps on the conversation: one quiet row each, as the page shows
 // work. Steps that follow each other share one row, with the files they
@@ -57,6 +58,7 @@ export function commonDir(paths: readonly string[]): string {
 
 export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
   const [open, setOpen] = useState(false);
+  const fold = useUnfold<HTMLUListElement>(open);
   const holds = shown !== null && works.some((w) => w.id === shown);
   // A step chosen from the work pane shows where it sits.
   useEffect(() => { if (holds && works.length > 1) setOpen(true); }, [holds, works.length]);
@@ -91,10 +93,10 @@ export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
         <em className={sum.failed || exits.length ? "bad" : live ? "live" : undefined}>
           {sum.failed > 0 ? `${sum.failed} failed` : exits.length ? `exit ${exits[0]!.exitCode}` : live ? "running" : <Counts add={sum.add} del={sum.del} />}
         </em>
-        <Icon name={open ? "down" : "right"} />
+        <Icon name="right" className="chev" />
       </button>
-      {open && (
-        <ul className="flist" aria-label="Steps">
+      {fold.shown && (
+        <ul className="flist" aria-label="Steps" ref={fold.ref}>
           {works.map((w) => <li key={w.id}><StepRow w={w} shown={shown} paned={paned} onPick={onPick} /></li>)}
         </ul>
       )}
@@ -105,6 +107,7 @@ export function Steps({ works, shown, covered, paned, onPick }: StepsProps) {
 
 function StepRow({ w, shown, paned, onPick }: { w: Work; shown: string | null; paned: boolean; onPick: (id: string) => void }) {
   const [inPlace, setInPlace] = useState(false);
+  const fold = useUnfold<HTMLDivElement>(inPlace);
   const st = stepState(w);
   const add = changed(w) ? w.files.reduce((n, f) => n + f.add, 0) : 0;
   const del = changed(w) ? w.files.reduce((n, f) => n + f.del, 0) : 0;
@@ -125,8 +128,8 @@ function StepRow({ w, shown, paned, onPick }: { w: Work; shown: string | null; p
   return (
     <>
       <button tabIndex={0} className="step-h" data-step={w.id} aria-expanded={inPlace} onClick={() => setInPlace((o) => !o)}>{label}</button>
-      {inPlace && (
-        <div className="inplace">
+      {fold.shown && (
+        <div className="inplace" ref={fold.ref}>
           {w.input && (w.inputKind === "command" ? <Command text={w.input} label="Command" /> : <p className="mono quiet">{w.input}</p>)}
           {w.output && <pre tabIndex={0} aria-label="Output, last part">{w.output}</pre>}
           {/* Files of a change not made are named as what they are, never counted as changed. */}
@@ -162,7 +165,7 @@ function FileRows({ files, dir, shown, paned, onPick }: { files: { path: string;
         return (
           <li key={`${f.work}-${f.path}-${i}`}>
             {paned
-              ? <button tabIndex={0} className="frow" title={f.path} aria-pressed={shown === f.work} aria-controls="work" onClick={() => onPick(f.work)}>{cells}</button>
+              ? <button tabIndex={0} className="frow" data-step={f.work} title={f.path} aria-pressed={shown === f.work} aria-controls="work" onClick={() => onPick(f.work)}>{cells}</button>
               : <div className="frow" title={f.path}>{cells}</div>}
           </li>
         );

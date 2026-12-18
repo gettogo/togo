@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Icon, PMark } from "./Icons";
+import { useCount, useFindMotion, useRowLife, useRowMotion } from "./listMotion";
+import { useHover, useTab } from "./tabMotion";
 import type { IndexRow, JobRow, Machine, ProjectGroup, ProjectMark } from "./props";
 import { activeRow, moveRow } from "./rowCursor";
 import { ago, machineText, plural, rowState } from "./words";
@@ -15,7 +17,6 @@ export interface ListProps {
   readonly onFind: (text: string) => void;
   readonly onFinding: (on: boolean) => void;
   readonly onOpen: (id: string) => void;
-  readonly onHide: () => void;
   readonly now: number;
 }
 
@@ -94,6 +95,13 @@ export function List(p: ListProps) {
 
   useEffect(() => { if (p.finding) findRef.current?.focus(); }, [p.finding]);
 
+  // A row whose words change height moves the rows under it as well.
+  const shape = useMemo(() => sections.flatMap((s) => s.rows.map((x) => `${s.id}:${x.row.id}:${isJob(x.row) ? `${x.row.line}\u0000${x.row.title}` : ""}`)).join("\n"), [sections]);
+  useRowMotion(list, shape);
+  useTab(list, p.openId);
+  useHover(list);
+  useFindMotion(list, showFind);
+
   const focusRow = (id: string | undefined) => {
     if (!id) return;
     setCursor(id);
@@ -125,9 +133,6 @@ export function List(p: ListProps) {
   return (
     <nav className="list" aria-label="Jobs">
       <div className="bar" data-tauri-drag-region>
-        <button tabIndex={0} className="tool" onClick={p.onHide} aria-label="Hide the list" title="Hide the list (⌘\)" aria-keyshortcuts="Meta+Backslash">
-          <Icon name="side" />
-        </button>
         <button tabIndex={0} className="tool" onClick={() => p.onFinding(!showFind)} aria-pressed={showFind} aria-label="Find a job" title="Find a job (⌘F)" aria-keyshortcuts="Meta+F">
           <Icon name="search" />
         </button>
@@ -152,16 +157,19 @@ export function List(p: ListProps) {
       )}
       {/* Headings and rows are siblings in one run, so a job that moves to another section keeps its element, and the focus with it. */}
       <div className="rows" id="job-list" ref={list} onKeyDown={onListKey}>
+        {/* The pointer's highlight and the open job's tab: one surface each, drawn in tabMotion.ts. */}
+        <i className="hov" aria-hidden="true" />
+        <i className="sel" aria-hidden="true" />
         {sections.flatMap((s) => [
-          <h2 key={`h-${s.id}`} className={`sec-${s.id}`}>
+          <h2 key={`h-${s.id}`} className={`sec-${s.id}`} data-flip={`h-${s.id}`}>
             {TITLES[s.id]}
-            {s.id !== "recent" && <span>{s.total}</span>}
+            {s.id !== "recent" && <Count n={s.total} />}
           </h2>,
           ...s.rows.map((x) => (
             <Row key={x.row.id} x={x} need={s.id === "need"} open={x.row.id === p.openId} tab={x.row.id === active} now={p.now} onOpen={p.onOpen} onFocus={setCursor} />
           )),
           ...(s.id === "recent" && (s.folded > 0 || (unfolded && s.total > RECENT_SHOWN)) && !p.find ? [
-            <button key="fold" tabIndex={0} className="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
+            <button key="fold" tabIndex={0} className="fold" data-flip="fold" aria-expanded={unfolded} onClick={() => setUnfolded((u) => !u)}>
               {unfolded ? "Show fewer" : `Show ${s.folded} more`}
             </button>,
           ] : []),
@@ -185,7 +193,7 @@ function Row({ x, need, open, tab, now, onOpen, onFocus }: { x: Placed; need: bo
   const r = x.row;
   if (!isJob(r)) {
     return (
-      <button className="row quiet" data-row={r.id} tabIndex={tab ? 0 : -1} aria-disabled="true" onFocus={() => onFocus(r.id)}>
+      <button className="row quiet" data-row={r.id} data-flip={r.id} tabIndex={tab ? 0 : -1} aria-disabled="true" onFocus={() => onFocus(r.id)}>
         <PMark mark={null} />
         <span className="row-t"><b>This job could not be read</b><small><span>It will show again after a refresh.</span></small></span>
       </button>
@@ -193,12 +201,16 @@ function Row({ x, need, open, tab, now, onOpen, onFocus }: { x: Placed; need: bo
   }
   // A waiting row leads with what is asked; the rest lead with the job.
   const lead = need && r.line ? r.line : r.title;
+  const el = useRef<HTMLButtonElement>(null);
+  useRowLife(el, lead, need, r.attention === "working" ? r.updatedAt : null);
   const sub = need ? [r.waiting > 1 ? plural(r.waiting, "question", "questions") : null, x.project, r.agent] : [rowState(r), r.agent];
   const failed = r.attention === "failed";
   return (
     <button
+      ref={el}
       className={`row${need ? " needs" : " quiet"}${open ? " open" : ""}`}
       data-row={r.id}
+      data-flip={r.id}
       tabIndex={tab ? 0 : -1}
       aria-current={open ? "page" : undefined}
       onClick={() => onOpen(r.id)}
@@ -263,4 +275,12 @@ function Below({ list, deps }: { list: RefObject<HTMLDivElement | null>; deps: s
       )}
     </>
   );
+}
+
+
+/** A section's count; a unit that comes or goes turns the number over (see useCount). */
+function Count({ n }: { n: number }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useCount(el, n);
+  return <span className="count" ref={el}><span>{n}</span></span>;
 }
