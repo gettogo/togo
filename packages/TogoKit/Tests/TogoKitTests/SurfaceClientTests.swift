@@ -3,8 +3,6 @@ import Testing
 @testable import TogoKit
 
 struct SurfaceClientTests {
-    private static let retryRoom: Duration = .milliseconds(750)
-
     @Test func olderHelperIsRejectedBeforeOpening() async throws {
         let channel = PipeChannel()
         let client = HelperClient(channel: channel)
@@ -46,21 +44,15 @@ struct SurfaceClientTests {
         }
         let first = try #require(await channel.nextRequest())
         await channel.fail(first.id, code: RPCErrorCode.refused, message: "pending", data: #"{"reason":"pending"}"#)
-        // The client asks again 50 ms after a pending refusal, for up to two
-        // seconds. The wait leaves a slow machine room to send that retry
-        // before the barrier, which makes a missing retry fail instead of hang.
-        try await Task.sleep(for: Self.retryRoom)
-        let barrier = Task { try await client.keepalive() }
-        let second = try #require(await channel.nextRequest())
-        #expect(second.method == "surface.input")
-        if second.method == "surface.input" {
+        let second = await retry(on: channel)
+        #expect(second?.method == "surface.input")
+        if let second, second.method == "surface.input" {
             #expect(second.params == first.params)
             await channel.reply(to: second.id, result: #"{"dispatched":true}"#)
             #expect(try await operation.value.dispatched)
         }
         await client.close()
         _ = try? await operation.value
-        _ = try? await barrier.value
     }
 
     @Test func uncertainDispatchFailureIsNeverRetried() async throws {
@@ -87,18 +79,32 @@ struct SurfaceClientTests {
         let operation = Task { try await client.surfaceAck(lease, view: view) }
         let first = try #require(await channel.nextRequest())
         await channel.fail(first.id, code: RPCErrorCode.refused, message: "pending", data: #"{"reason":"pending"}"#)
-        try await Task.sleep(for: Self.retryRoom)
-        let barrier = Task { try await client.keepalive() }
-        let second = try #require(await channel.nextRequest())
-        #expect(second.method == "surface.ack")
-        if second.method == "surface.ack" {
+        let second = await retry(on: channel)
+        #expect(second?.method == "surface.ack")
+        if let second, second.method == "surface.ack" {
             #expect(second.params == first.params)
             await channel.reply(to: second.id, result: "{}")
             try await operation.value
         }
         await client.close()
         _ = try? await operation.value
-        _ = try? await barrier.value
+    }
+
+    /// The request that follows a pending refusal, or nil when none came.
+    /// The client asks again within two seconds; the wait is longer than
+    /// that, so a missing retry fails the test instead of holding it open,
+    /// and no second request has to be timed against the retry.
+    private func retry(on channel: PipeChannel) async -> PipeChannel.Request? {
+        await withTaskGroup(of: PipeChannel.Request?.self) { group in
+            group.addTask { await channel.nextRequest() }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(5))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 
     private func openedClient() async throws -> (PipeChannel, HelperClient, SurfaceLease) {
