@@ -285,6 +285,7 @@ class WindowStore implements Store {
 
   private commitCopy(st: Staging, e: Extract<Event, { type: "copy" }>): void {
     const same = this.snap.hostId === e.hostId && this.snap.epoch === e.epoch
+    if (!same) this.patches.clear()
     const rows = new Map<string, Stored>()
     let incomplete = false
     for (const entry of st.entries) incomplete = put(rows, entry) || incomplete
@@ -311,6 +312,8 @@ class WindowStore implements Store {
     this.publish({
       sync: "live", hostId: e.hostId, epoch: e.epoch, cursor: e.cursor, connection: e.state, helperChange: null,
       rows, incomplete, gone, drafts, bodies, history: same ? this.snap.history : new Map(),
+      // The same id and revision on another host or epoch is another change.
+      ...(same ? {} : { patches: new Map() }),
     })
     this.cleared = false
     this.reads.resume()

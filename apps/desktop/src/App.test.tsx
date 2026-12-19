@@ -78,12 +78,13 @@ describe("a changed file", () => {
   const edit = itemMsg("m1", "1", { id: "i1", seq: 1, at: T, kind: "tool", tool: {
     callId: "t1", name: "edit", title: "Edit two files", category: "edit", state: "ok", startedAt: T, endedAt: T, files } }, { runId: "u1" });
   const rows = [conv("c1", { title: "Job" }), run("u1", { phase: "completed", endedAt: T }), edit, change("d1", "src/a.ts")];
-  const copy = (entries: unknown[]) => ({ type: "copy", hostId: "h1", epoch: "e1", cursor: "k1", state: state(), part: 0, last: true, entries, drafts: [] }) as never;
+  const copy = (entries: unknown[], epoch = "e1") => ({ type: "copy", hostId: "h1", epoch, cursor: "k1", state: state(), part: 0, last: true, entries, drafts: [] }) as never;
   const settle = () => act(async () => { await flush(); });
 
+  let store: Store;
   async function open() {
     const native = new FakeNative();
-    const store = createStore(native);
+    store = createStore(native);
     render(<App store={store} />);
     store.start();
     native.reply("subscribe", { ok: true });
@@ -92,6 +93,15 @@ describe("a changed file", () => {
     await settle();
     return native;
   }
+  // The next stream brings these records.
+  async function again(native: FakeNative, entries: unknown[], epoch = "e1") {
+    native.reply("subscribe", { ok: true });
+    await settle();
+    native.emit(copy(entries, epoch));
+    await settle();
+  }
+  const added = () => document.querySelector("#work .dl.add .t")?.textContent ?? null;
+  const reading = () => screen.queryByText("Reading the changed lines.");
   const asked = (native: FakeNative) => native.asks.filter((a) => a.ask.op === "patch").map((a) => a.ask);
   const row = () => screen.getByRole("button", { name: /src\/a\.ts, 1 added, 1 removed/ });
 
@@ -137,5 +147,63 @@ describe("a changed file", () => {
     expect(document.querySelector("#work button.fr")).toBeNull();
     expect(document.querySelector("#work .hunks")).toBeNull();
     expect(asked(native)).toHaveLength(1);
+  });
+
+  it("reads a change of another epoch anew, also under the same id and revision", async () => {
+    const native = await open();
+    fireEvent.click(row());
+    await settle();
+    native.reply("patch", { body: PATCH, rev: "1" });
+    await settle();
+    expect(added()).toBe("three");
+    await act(async () => { store.retry(); await flush(); });
+    await again(native, rows, "e2");
+    expect(asked(native)).toHaveLength(1);
+    fireEvent.click(row());
+    await settle();
+    expect(added()).toBeNull();
+    expect(reading()).toBeTruthy();
+    expect(asked(native)).toEqual([
+      { op: "patch", stream: "w1", changeId: "d1", rev: "1" }, { op: "patch", stream: "w2", changeId: "d1", rev: "1" }]);
+    native.reply("patch", { body: PATCH.replace("+three", "+four"), rev: "1" });
+    await settle();
+    expect(added()).toBe("four");
+  });
+
+  it("asks for the change that took the place of the one being read behind an open row", async () => {
+    const native = await open();
+    fireEvent.click(row());
+    await settle();
+    const old = asked(native)[0]!;
+    await act(async () => { native.emit({ type: "reset", reason: "lag" }); await flush(); });
+    await again(native, [...rows.slice(0, 3), change("d2", "src/a.ts")]);
+    expect(asked(native)).toEqual([old, { op: "patch", stream: "w2", changeId: "d2", rev: "1" }]);
+    native.answerAsk(old, { stream: "w1", body: PATCH, rev: "1" });
+    await settle();
+    expect(asked(native)).toHaveLength(2);
+    expect(added()).toBeNull();
+    expect(reading()).toBeTruthy();
+    native.reply("patch", { body: PATCH.replace("+three", "+four"), rev: "1" });
+    await settle();
+    expect(reading()).toBeNull();
+    expect(added()).toBe("four");
+  });
+
+  it("asks a busy native side again three times for an open row, and then no more", async () => {
+    const native = await open();
+    fireEvent.click(row());
+    await settle();
+    for (const [n, pause] of [[1, 1_000], [2, 2_000], [3, 3_000]] as const) {
+      native.reply("patch", { error: "busy" });
+      await settle();
+      expect(asked(native)).toHaveLength(n);
+      await act(async () => { vi.advanceTimersByTime(pause); await flush(); });
+      expect(asked(native)).toHaveLength(n + 1);
+    }
+    native.reply("patch", { error: "busy" });
+    await settle();
+    await act(async () => { vi.advanceTimersByTime(30_000); await flush(); });
+    expect(asked(native)).toHaveLength(4);
+    expect(native.open("patch")).toEqual([]);
   });
 });

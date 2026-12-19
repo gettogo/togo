@@ -149,3 +149,4 @@ li.open > .fr .tw { transform: rotate(90deg); }
 .dl.hk { color: var(--ink-3); } .dl.hk .t { position: sticky; left: var(--gutter); flex: none; padding-left: 2ch; font: var(--t-small)/21px var(--sans, system-ui); }
 .dl.hk.gap { box-shadow: inset 0 1px var(--hair); }
 .dl .eof { font-style: normal; color: var(--ink-3); }
+.fr-note.whose { padding-top: 2px; }

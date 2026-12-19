@@ -11,7 +11,7 @@ import { keepReadingPositions } from "./useReadingPosition";
 import { useActive, useAnnouncer, useNow, useRoomy, useTextSize, useWindowKeys } from "./windowHooks";
 import { usePaneMotion, useSideMotion } from "./windowMotion";
 import { questionWords } from "./words";
-import { coveredBy, defaultPage, pageId, pagesOf, WorkPane, type NeedPatch, type PatchOf } from "./Work";
+import { coveredBy, defaultPage, pageId, pagesOf, WorkPane, type NeedPatch, type PatchKey, type PatchOf } from "./Work";
 
 export interface OpenConversation {
   readonly head: ConversationHead;
@@ -42,6 +42,7 @@ export interface WindowProps {
   readonly patchOf?: PatchOf | undefined;
   /** Asks for the lines of a file whose row shows them. */
   readonly onNeedPatch?: NeedPatch | undefined;
+  readonly patchKey?: PatchKey | undefined;
   /** Sends one answer; the window calls it only for a press its guard let through. */
   readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string) => void;
   /** Finds the message that took the place of one that left the line. */
@@ -254,6 +255,7 @@ export function Window(p: WindowProps) {
                   onFile={pickAndShow}
                   patchOf={p.patchOf}
                   onNeedPatch={p.onNeedPatch}
+                  patchKey={p.patchKey}
                   onClose={() => id && setClosed((s) => new Set(s).add(id))}
                   plate={plate}
                   plateRef={plateRef}

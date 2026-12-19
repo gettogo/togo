@@ -33,6 +33,12 @@ export class Patches {
 
   /** The view shows this change: reads its lines unless they are here or on their way. */
   load(changeId: string): void {
+    // A read already out for this revision is the answer; asking again
+    // would also forget how often it was refused as busy.
+    const s = this.host.snapshot()
+    const c = s.rows.get(key(changeId))
+    const now = s.patches.get(changeId)
+    if (c?.kind === "change" && now?.state === "reading" && now.rev === c.rev) return
     this.waiting.delete(changeId)
     this.tries.delete(changeId)
     this.read(changeId)
@@ -50,6 +56,12 @@ export class Patches {
       const c = s.rows.get(key(id))
       if (c?.kind === "change" && (fresh || refused !== c.rev)) this.read(id)
     }
+  }
+
+  /** Another host or epoch: nothing read or refused before says anything about its changes. */
+  clear(): void {
+    this.waiting.clear()
+    this.tries.clear()
   }
 
   /** Drops entries whose change left or shows another revision; called with every new set of rows. */

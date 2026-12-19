@@ -20,6 +20,8 @@ import { lasting } from "./words";
 export type PatchOf = (workId: string, path: string) => FilePatch | "reading" | undefined;
 
 export type NeedPatch = (workId: string, path: string) => void;
+/** Names the change and revision behind a file's lines, so another one in its place is asked for anew. */
+export type PatchKey = (workId: string, path: string) => string | undefined;
 
 export type Page = { readonly kind: "work"; readonly work: Work } | { readonly kind: "changes"; readonly works: readonly Work[] };
 export const CHANGES = "changes";
@@ -66,6 +68,7 @@ export interface WorkProps {
   readonly patchOf?: PatchOf | undefined;
   /** Says a row shows, or is about to show, lines that are still being read. */
   readonly onNeedPatch?: NeedPatch | undefined;
+  readonly patchKey?: PatchKey | undefined;
   /** Closes the pane; a question at its foot then stands at the conversation's foot. */
   readonly onClose?: () => void;
   readonly plate: ReactNode;
@@ -74,7 +77,7 @@ export interface WorkProps {
   readonly plateKey: string;
 }
 
-export function WorkPane({ job, picked, pages, page, now, onPage, onFile, patchOf, onNeedPatch, onClose, plate, plateRef, plateKey }: WorkProps) {
+export function WorkPane({ job, picked, pages, page, now, onPage, onFile, patchOf, onNeedPatch, patchKey, onClose, plate, plateRef, plateKey }: WorkProps) {
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const at = pages.findIndex((p) => pageId(p) === page);
@@ -124,8 +127,8 @@ export function WorkPane({ job, picked, pages, page, now, onPage, onFile, patchO
       )}
       <div className="work-scroll" ref={scroll} tabIndex={p ? 0 : -1} aria-label={p ? head?.title : undefined}>
         <div className="work-body">
-          {p?.kind === "work" && <WorkBody w={p.work} onFile={onFile} patchOf={patchOf} onNeedPatch={onNeedPatch} />}
-          {p?.kind === "changes" && <Files key={page} works={p.works} onFile={onFile} patchOf={patchOf} onNeedPatch={onNeedPatch} />}
+          {p?.kind === "work" && <WorkBody w={p.work} onFile={onFile} patchOf={patchOf} onNeedPatch={onNeedPatch} patchKey={patchKey} />}
+          {p?.kind === "changes" && <Files key={page} works={p.works} onFile={onFile} patchOf={patchOf} onNeedPatch={onNeedPatch} patchKey={patchKey} />}
         </div>
       </div>
       {plate}
@@ -160,7 +163,7 @@ function changesHead(works: readonly Work[]) {
 // Only what the record calls a command is set as one; a path, an address or a short subject is said plainly.
 const runsCommand = (w: Work) => w.inputKind === "command";
 
-function WorkBody({ w, onFile, patchOf, onNeedPatch }: { w: Work; onFile: (id: string) => void; patchOf?: PatchOf | undefined; onNeedPatch?: NeedPatch | undefined }) {
+function WorkBody({ w, onFile, patchOf, onNeedPatch, patchKey }: { w: Work; onFile: (id: string) => void; patchOf?: PatchOf | undefined; onNeedPatch?: NeedPatch | undefined; patchKey?: PatchKey | undefined }) {
   const lines = w.output ? w.output.replace(/\n$/, "").split("\n") : [];
   return (
     <>
@@ -177,7 +180,7 @@ function WorkBody({ w, onFile, patchOf, onNeedPatch }: { w: Work; onFile: (id: s
       {!lines.length && !w.files.length && (
         <p className="empty-out">{isLive(w) ? "The output shows when the step ends." : "No output was recorded."}</p>
       )}
-      {w.files.length > 0 && <Files key={w.id} works={[w]} onFile={onFile} patchOf={patchOf} onNeedPatch={onNeedPatch} inStep />}
+      {w.files.length > 0 && <Files key={w.id} works={[w]} onFile={onFile} patchOf={patchOf} onNeedPatch={onNeedPatch} patchKey={patchKey} inStep />}
     </>
   );
 }
@@ -193,9 +196,12 @@ const LANG: Record<string, string> = {
   ts: "TS", tsx: "TSX", js: "JS", jsx: "JSX", mjs: "JS", md: "MD", go: "GO", rs: "RS", py: "PY", rb: "RB", swift: "SW",
   json: "JSON", css: "CSS", html: "HTML", yml: "YML", yaml: "YML", toml: "TOML", sh: "SH", sql: "SQL", kt: "KT", java: "JAVA",
 };
+/** Said above a file's lines: they are not one step's work alone. */
+export const FOLDER_WIDE = "Every uncommitted change to this file in the folder.";
+
 const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
 
-function Files({ works, onFile, patchOf, onNeedPatch, inStep = false }: { works: readonly Work[]; onFile: (id: string) => void; patchOf?: PatchOf | undefined; onNeedPatch?: NeedPatch | undefined; inStep?: boolean }) {
+function Files({ works, onFile, patchOf, onNeedPatch, patchKey, inStep = false }: { works: readonly Work[]; onFile: (id: string) => void; patchOf?: PatchOf | undefined; onNeedPatch?: NeedPatch | undefined; patchKey?: PatchKey | undefined; inStep?: boolean }) {
   const files = works.flatMap((w) => w.files.map((f) => ({ ...f, work: w.id, key: `${w.id}\u0000${f.path}`, patch: changed(w) ? patchOf?.(w.id, f.path) : undefined })));
   const dir = commonDir(files.map((f) => f.path));
   const add = files.reduce((n, f) => n + f.add, 0);
@@ -203,9 +209,10 @@ function Files({ works, onFile, patchOf, onNeedPatch, inStep = false }: { works:
   // A lone file with its lines read shows them at once; among several the reader opens the one wanted.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(files.length === 1 && files[0]!.patch ? [files[0]!.key] : []));
   const turn = (key: string) => setOpen((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
-  // Lines are read for the rows that show them: an open one, and a lone file. Asked once each time such a row comes up.
+  // Lines are read for the rows that show them: an open one, and a lone file. Asked once each time such a row
+  // comes up, and again when another change or revision stands behind it.
   const wanted = files.filter((f) => f.patch === "reading" && (files.length === 1 || open.has(f.key)));
-  const need = wanted.map((f) => f.key).join("\u0001");
+  const need = wanted.map((f) => `${f.key}\u0000${patchKey?.(f.work, f.path) ?? ""}`).join("\u0001");
   useEffect(() => { for (const f of wanted) onNeedPatch?.(f.work, f.path); }, [need, onNeedPatch]);
   return (
     <div className="sect">
@@ -233,7 +240,13 @@ function Files({ works, onFile, patchOf, onNeedPatch, inStep = false }: { works:
               ) : inStep ? <div className="fr" title={f.path}>{cells}</div> : (
                 <button tabIndex={0} className="fr" title={f.path} onClick={() => onFile(f.work)} aria-label={`${said}. Show the step`}>{cells}</button>
               )}
-              {shown && (f.patch === "reading" ? <p className="fr-note">Reading the changed lines.</p> : <Hunks file={f.patch as FilePatch} />)}
+              {shown && (f.patch === "reading" ? <p className="fr-note">Reading the changed lines.</p> : (
+                <>
+                  {/* The lines are the folder's, read after the run; the counts on the row are the step's own. */}
+                  <p className="fr-note whose">{FOLDER_WIDE}</p>
+                  <Hunks file={f.patch as FilePatch} />
+                </>
+              ))}
             </li>
           );
         })}

@@ -1,4 +1,4 @@
-import type { NeedPatch, PatchOf } from "./views/Work";
+import type { NeedPatch, PatchKey, PatchOf } from "./views/Work";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSnapshot } from "./data/react";
 import { answerable, anchorFor, changeFor, draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
@@ -87,6 +87,10 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
     if (!p || p.rev !== c.rev || p.state === "reading") return "reading";
     return p.state === "ready" ? p.file ?? undefined : undefined;
   }, [s, changeOf]);
+  const patchKey = useCallback<PatchKey>((workId, path) => {
+    const c = changeOf(workId, path);
+    return c && `${c.id}\u0000${c.rev}`;
+  }, [changeOf]);
   // Asking must not follow every new copy of the records, only a row that comes up.
   const latest = useRef(changeOf);
   latest.current = changeOf;
@@ -120,6 +124,7 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
       onAnswer={(shown, choice) => void store.answer(shown, choice)}
       patchOf={patchOf}
       onNeedPatch={needPatch}
+      patchKey={patchKey}
       refind={refind}
       initialLayout={(params().get("layout") as Layout | null) ?? "split"}
     />
