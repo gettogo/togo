@@ -49,6 +49,7 @@ var snapshotSections = []struct {
 	) WHERE id > ? AND id IN (SELECT id FROM run) ORDER BY id LIMIT 64`},
 	{kindRequest, `SELECT id FROM request WHERE id > ? AND state IN ` + pendingRequest + ` ORDER BY id LIMIT 64`},
 	{kindReceipt, `SELECT id FROM command WHERE id > ? AND state IN ('accepted', 'uncertain') ORDER BY id LIMIT 64`},
+	{kindChange, `SELECT id FROM file_change WHERE id > ? ORDER BY id LIMIT 64`},
 	{kindMessage, ""},
 }
 

@@ -90,8 +90,9 @@ type Options struct {
 
 // Terminal feeds the store from the engine.
 type Terminal struct {
-	opt  Options
-	feed string
+	changes changeQueue
+	opt     Options
+	feed    string
 
 	mu     sync.Mutex
 	inbox  []event
@@ -181,6 +182,7 @@ func New(opt Options) *Terminal {
 		calls: make(chan func()), changed: make(chan struct{}), waiting: map[string]int{}, opened: map[string]wire.Approval{}, sessions: map[string]*sessionState{}, convs: map[string]*conv{},
 		cancel: cancel, done: make(chan struct{})}
 	opt.Starts.Own(t.startEnded)
+	t.changes.start(ctx)
 	go t.run(ctx)
 	return t
 }
@@ -366,6 +368,7 @@ func (t *Terminal) Close() {
 	t.mu.Unlock()
 	t.cancel()
 	<-t.done
+	<-t.changes.done
 }
 
 // Flush waits until everything taken in so far is written, or ctx ends.

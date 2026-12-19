@@ -254,6 +254,9 @@ func (tx *wtx) adoptGeneration(conversation, old, generation string) error {
 // cannot take the conversation back later, and settles what was asked of
 // it: queued effects are withdrawn, claimed ones may have been typed.
 func (tx *wtx) retireGeneration(conversation, old string) error {
+	if err := tx.clearChanges(conversation); err != nil {
+		return err
+	}
 	if _, err := tx.exec(`INSERT OR IGNORE INTO generation_end(conversation, generation) VALUES(?, ?)`, conversation, old); err != nil {
 		return err
 	}

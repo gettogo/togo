@@ -300,14 +300,7 @@ func (s *Store) Body(ctx context.Context, req BodyRequest) (workspace.Page, erro
 	if offset > len(body) || (offset < len(body) && !utf8.RuneStart(body[offset])) {
 		return workspace.Page{}, ErrPageExpired
 	}
-	end := min(offset+req.ChunkBytes, len(body))
-	for end < len(body) && end > offset && !utf8.RuneStart(body[end]) {
-		end--
-	}
-	if end == offset && offset < len(body) {
-		_, size := utf8.DecodeRuneInString(body[offset:])
-		end = offset + size
-	}
+	end := offset + chunkEnd(body[offset:], req.ChunkBytes)
 	h, err := head(ctx, tx)
 	if err != nil {
 		return workspace.Page{}, err
@@ -317,6 +310,19 @@ func (s *Store) Body(ctx context.Context, req BodyRequest) (workspace.Page, erro
 		page.Next = strconv.Itoa(end)
 	}
 	return page, nil
+}
+
+// chunkEnd stops before a split character. Even a one-byte budget
+// makes progress over a multi-byte rune.
+func chunkEnd(body string, size int) int {
+	end := min(size, len(body))
+	for end < len(body) && end > 0 && !utf8.RuneStart(body[end]) {
+		end--
+	}
+	if end == 0 && len(body) > 0 {
+		_, end = utf8.DecodeRuneInString(body)
+	}
+	return end
 }
 
 func encodeToken(v any) string {
