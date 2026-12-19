@@ -111,7 +111,7 @@ export function useFindMotion(rows: RefObject<HTMLDivElement | null>, shown: boo
   if (shown !== seen.current) {
     const r = rows.current;
     const nav = r?.parentElement;
-    before.current = r && nav ? { top: placeIn(r, nav).y, field: shown ? null : picture(nav.querySelector(".find"), nav, { dur: "--m-move" }) } : null;
+    before.current = r && nav ? { top: placeIn(r, nav).y, field: shown ? null : picture(nav.querySelector(".find:not(.ghost)"), nav, { dur: "--m-move" }) } : null;
     seen.current = shown;
   }
   useLayoutEffect(() => {
@@ -124,7 +124,9 @@ export function useFindMotion(rows: RefObject<HTMLDivElement | null>, shown: boo
     const dy = b.top - placeIn(r, nav).y;
     if (Math.abs(dy) > 0.5) play(r, { y: dy }, { dur: "--m-move" });
     const tool = nav.querySelector(".bar .tool[aria-keyshortcuts='Meta+F']");
-    const field = shown ? nav.querySelector<HTMLElement>(".find") : null;
+    // A closing copy sits before the live field. It is removed below,
+    // so it would have no easing token by the time animate reads it.
+    const field = shown ? nav.querySelector<HTMLElement>(".find:not(.ghost)") : null;
     if (!tool) return;
     // Carry the search icon from the tool to its place in the field.
     // The field unrolls behind it. Clipping keeps the letters at full size.
