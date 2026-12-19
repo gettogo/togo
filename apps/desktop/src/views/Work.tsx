@@ -1,18 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { FilePatch } from "../data/patch";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
 import { useCount } from "./listMotion";
 import { letGo, picture, play, type Picture } from "./motion";
 import type { LineItem, Work } from "./props";
+import { Hunks } from "./Hunks";
 import { Counts, commonDir, iconFor, stepState } from "./StepRows";
 import { changed, isLive } from "./steps";
 import { lasting } from "./words";
 
-// The work pane, one step down from the conversation. Until the helper sends
-// the changes themselves, it shows what the record holds: a step's command
-// and the last part of its output, and the files a run changed with their
-// exact counts. A page is a step with something to show, or the run's
-// changes; the pager walks them in order.
+// The work pane, one step down from the conversation. It shows what the
+// record holds: a step's command and the last part of its output, and the
+// files a run changed with their exact counts. A file whose changed lines
+// the helper has read opens to them. A page is a step with something to
+// show, or the run's changes; the pager walks them in order.
+
+/** The changed lines of a file as the helper read them: there, still being read, or not offered. */
+export type PatchOf = (workId: string, path: string) => FilePatch | "reading" | undefined;
 
 export type Page = { readonly kind: "work"; readonly work: Work } | { readonly kind: "changes"; readonly works: readonly Work[] };
 export const CHANGES = "changes";
@@ -56,6 +61,7 @@ export interface WorkProps {
   readonly onPage: (id: string) => void;
   /** Leads from a changed file to the step that recorded it. */
   readonly onFile: (workId: string) => void;
+  readonly patchOf?: PatchOf | undefined;
   /** Closes the pane; a question at its foot then stands at the conversation's foot. */
   readonly onClose?: () => void;
   readonly plate: ReactNode;
@@ -64,7 +70,7 @@ export interface WorkProps {
   readonly plateKey: string;
 }
 
-export function WorkPane({ job, picked, pages, page, now, onPage, onFile, onClose, plate, plateRef, plateKey }: WorkProps) {
+export function WorkPane({ job, picked, pages, page, now, onPage, onFile, patchOf, onClose, plate, plateRef, plateKey }: WorkProps) {
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const at = pages.findIndex((p) => pageId(p) === page);
@@ -114,8 +120,8 @@ export function WorkPane({ job, picked, pages, page, now, onPage, onFile, onClos
       )}
       <div className="work-scroll" ref={scroll} tabIndex={p ? 0 : -1} aria-label={p ? head?.title : undefined}>
         <div className="work-body">
-          {p?.kind === "work" && <WorkBody w={p.work} onFile={onFile} />}
-          {p?.kind === "changes" && <Files works={p.works} onFile={onFile} />}
+          {p?.kind === "work" && <WorkBody w={p.work} onFile={onFile} patchOf={patchOf} />}
+          {p?.kind === "changes" && <Files key={page} works={p.works} onFile={onFile} patchOf={patchOf} />}
         </div>
       </div>
       {plate}
@@ -150,7 +156,7 @@ function changesHead(works: readonly Work[]) {
 // Only what the record calls a command is set as one; a path, an address or a short subject is said plainly.
 const runsCommand = (w: Work) => w.inputKind === "command";
 
-function WorkBody({ w, onFile }: { w: Work; onFile: (id: string) => void }) {
+function WorkBody({ w, onFile, patchOf }: { w: Work; onFile: (id: string) => void; patchOf?: PatchOf | undefined }) {
   const lines = w.output ? w.output.replace(/\n$/, "").split("\n") : [];
   return (
     <>
@@ -167,7 +173,7 @@ function WorkBody({ w, onFile }: { w: Work; onFile: (id: string) => void }) {
       {!lines.length && !w.files.length && (
         <p className="empty-out">{isLive(w) ? "The output shows when the step ends." : "No output was recorded."}</p>
       )}
-      {w.files.length > 0 && <Files works={[w]} onFile={onFile} inStep />}
+      {w.files.length > 0 && <Files key={w.id} works={[w]} onFile={onFile} patchOf={patchOf} inStep />}
     </>
   );
 }
@@ -185,32 +191,41 @@ const LANG: Record<string, string> = {
 };
 const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
 
-function Files({ works, onFile, inStep = false }: { works: readonly Work[]; onFile: (id: string) => void; inStep?: boolean }) {
-  const files = works.flatMap((w) => w.files.map((f) => ({ ...f, work: w.id })));
+function Files({ works, onFile, patchOf, inStep = false }: { works: readonly Work[]; onFile: (id: string) => void; patchOf?: PatchOf | undefined; inStep?: boolean }) {
+  const files = works.flatMap((w) => w.files.map((f) => ({ ...f, work: w.id, key: `${w.id}\u0000${f.path}`, patch: changed(w) ? patchOf?.(w.id, f.path) : undefined })));
   const dir = commonDir(files.map((f) => f.path));
   const add = files.reduce((n, f) => n + f.add, 0);
   const del = files.reduce((n, f) => n + f.del, 0);
+  // A lone file with its lines read shows them at once; among several the reader opens the one wanted.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(files.length === 1 && files[0]!.patch ? [files[0]!.key] : []));
+  const turn = (key: string) => setOpen((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
   return (
     <div className="sect">
       {/* On the run's changes the pane's head already says it; under a step, a line of its own. */}
       {inStep && <p className="sect-h"><b>{fileWords(works[0]!, files.length)}</b>{changed(works[0]!) && <small><Counts add={add} del={del} /></small>}</p>}
       <ul className="files">
-        {files.map((f, i) => {
+        {files.map((f) => {
           const rel = dir && f.path.startsWith(`${dir}/`) ? f.path.slice(dir.length + 1) : f.path;
           const cut = rel.lastIndexOf("/");
+          const shown = !!f.patch && open.has(f.key);
           const cells = (
             <>
-              <span className="lang" aria-hidden="true">{langOf(f.path)}</span>
+              {f.patch ? <svg className="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                : <span className="lang" aria-hidden="true">{langOf(f.path)}</span>}
               <span className="p">{cut >= 0 ? rel.slice(0, cut + 1) : ""}<b>{rel.slice(cut + 1)}</b></span>
               <small className="add">{f.add > 0 ? `+${f.add}` : ""}</small>
               <small className="del">{f.del > 0 ? `−${f.del}` : ""}</small>
             </>
           );
+          const said = `${f.path}, ${f.add} added, ${f.del} removed`;
           return (
-            <li data-file-step={f.work} key={`${f.work}-${f.path}-${i}`}>
-              {inStep ? <div className="fr" title={f.path}>{cells}</div> : (
-                <button tabIndex={0} className="fr" title={f.path} onClick={() => onFile(f.work)} aria-label={`${f.path}, ${f.add} added, ${f.del} removed. Show the step`}>{cells}</button>
+            <li data-file-step={f.work} className={f.patch ? (shown ? "has open" : "has") : undefined} key={f.key}>
+              {f.patch ? (
+                <button tabIndex={0} className="fr" title={f.path} aria-expanded={shown} onClick={() => turn(f.key)} aria-label={`${said}. ${shown ? "Hide" : "Show"} the changed lines`}>{cells}</button>
+              ) : inStep ? <div className="fr" title={f.path}>{cells}</div> : (
+                <button tabIndex={0} className="fr" title={f.path} onClick={() => onFile(f.work)} aria-label={`${said}. Show the step`}>{cells}</button>
               )}
+              {shown && (f.patch === "reading" ? <p className="fr-note">Reading the changed lines.</p> : <Hunks file={f.patch as FilePatch} />)}
             </li>
           );
         })}
@@ -271,14 +286,14 @@ function useWholeLines(pane: RefObject<HTMLElement | null>, scroll: RefObject<HT
       pn.style.setProperty("--plate-room", `${room}px`);
       const cr = sc.getBoundingClientRect();
       const limit = pl ? Math.min(cr.height, pl.getBoundingClientRect().top - cr.top) : cr.height;
-      const pin = sc.querySelector<HTMLElement>(".sect-h");
-      const H = pin ? Math.max(0, pin.getBoundingClientRect().bottom - cr.top) : 0;
-      const pinned = pin && Math.abs(pin.getBoundingClientRect().top - cr.top) < 1 && sc.scrollTop > 0 ? H : 0;
+      // What is held at the top: a step's heading, or the row of the open file being read.
+      const pin = sc.scrollTop > 0 ? [...sc.querySelectorAll<HTMLElement>(".sect-h, li.open > .fr")].find((el) => Math.abs(el.getBoundingClientRect().top - cr.top) < 1) : undefined;
+      const pinned = pin ? Math.max(0, pin.getBoundingClientRect().bottom - cr.top) : 0;
       let T = pinned, B = 0;
-      sc.querySelectorAll<HTMLElement>(".ol, .fr, .sect-h, .empty-out, .fr-note, .wcmd").forEach((l) => {
+      sc.querySelectorAll<HTMLElement>(".ol, .dl, .fr, .sect-h, .empty-out, .fr-note, .wcmd").forEach((l) => {
         const r = l.getBoundingClientRect();
         const t = r.top - cr.top, b = r.bottom - cr.top;
-        if (pinned && t < pinned - 0.5 && b > pinned + 0.5 && !l.classList.contains("sect-h")) T = Math.max(T, b);
+        if (pinned && t < pinned - 0.5 && b > pinned + 0.5 && l !== pin) T = Math.max(T, b);
         if (b <= limit + 0.5) B = Math.max(B, b);
       });
       if (B === 0) B = limit;
