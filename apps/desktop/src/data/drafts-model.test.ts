@@ -80,6 +80,7 @@ async function trial(seed: number, stats: Stats): Promise<void> {
       ack: (a) => native.ack(a),
       older: (a) => native.older(a),
       body: (a) => native.body(a),
+      answer: (a) => native.answer(a),
       draft: (a) => {
         check(!w.closed, `${w.name} wrote after closing`)
         look(w)
@@ -107,7 +108,7 @@ async function trial(seed: number, stats: Stats): Promise<void> {
 
   async function serveSubscribe(w: Win): Promise<void> {
     while (!w.closed && w.native.open("subscribe").length > 0) {
-      w.native.answer("subscribe", { ok: true })
+      w.native.reply("subscribe", { ok: true })
       await flush()
       w.native.emit({
         type: "copy", hostId: "h", epoch: "e", cursor: `k${revs}`, part: 0, last: true, state: state(),

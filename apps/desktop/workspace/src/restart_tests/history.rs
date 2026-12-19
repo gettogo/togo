@@ -23,7 +23,7 @@ fn historical(index: usize, rev: &str) -> Value {
     row
 }
 
-fn wait_until_live(viewer: &mut Window<'_>) {
+pub(super) fn wait_until_live(viewer: &mut Window<'_>) {
     let copy = viewer.until("copy");
     if copy["state"]["phase"] != "following" {
         assert_eq!(viewer.until("connection")["state"]["phase"], "following");

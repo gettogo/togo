@@ -146,6 +146,10 @@ export interface Question {
   /** Present only when the helper recorded how it ended. */
   readonly outcome?: { readonly decision: "allowed" | "denied" | "answered"; readonly choiceLabel?: string };
   readonly expiresAt?: string;
+  /** The choices this window may send now, by id; absent while it cannot answer. */
+  readonly answerable?: readonly string[];
+  /** An answer given from this window, until the record changes. */
+  readonly given?: { readonly choiceId: string; readonly phase: "sending" | "sent" | "refused" | "unknown"; readonly reason?: string };
 }
 
 export interface Draft {

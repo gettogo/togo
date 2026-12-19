@@ -74,7 +74,7 @@ impl Calls {
             (Some("hello" | "workspace.open" | "workspace.follow"), _) => return,
             _ => panic!("unknown call in trace"),
         }
-        // These calls have no production writer variant. They must also
+        // These calls cannot be encoded as reads. They must also
         // fail as incoming frames, even with a matching pending id.
         assert!(read_for(call).is_none());
         assert!(wire::decode(&serde_json::to_vec(call).unwrap(), Some(id), true).is_err());

@@ -1,7 +1,7 @@
 [package]
 name = "togo-preview"
 version = "0.1.0"
-description = "Read-only desktop preview of Togo"
+description = "Desktop preview of Togo"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false

@@ -7,6 +7,7 @@ import { isRow, type Request } from "../seam/records";
 import type { Entry, Event, Grow, Key, Local, Reply } from "../seam/types";
 import { put, removeFromHistory, savedDraft } from "./apply";
 import { Drafts } from "./drafts";
+import { Answers } from "./answers";
 import { Reads } from "./reads";
 import { baseText, growable, isMessage, withText } from "./text";
 import type { Body, DraftState, Snapshot, Stored } from "./view";
@@ -47,6 +48,9 @@ export interface Store {
   flushDrafts(): Promise<string[]>
   // Closing was called off: editing returns.
   cancelClosing(): void
+  // One answer to an open request, as this window shows it now.
+  // The press names the stream and the revision that were on screen.
+  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void>
 }
 
 export const rowKey = (kind: string, id: string): string => `${kind}\u0000${id}`
@@ -59,7 +63,7 @@ type Staging = {
 const EMPTY: Snapshot = Object.freeze({
   sync: "starting", connection: null, stream: null, hostId: null, epoch: null, cursor: null,
   rows: new Map(), incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
-  gone: new Map(), helperChange: null, closing: false,
+  gone: new Map(), helperChange: null, closing: false, answers: new Map(), answering: true,
 })
 
 
@@ -85,6 +89,7 @@ class WindowStore implements Store {
   private scope = 0
   private reads: Reads
   private drafts: Drafts
+  private answers: Answers
   // Set when the scope was cleared: drafts typed since belong to the next copy.
   private cleared = false
   // Messages the live set removed since the last copy; history never brings
@@ -114,6 +119,11 @@ class WindowStore implements Store {
       setTimeout: (fn, ms) => this.timers.setTimeout(fn, ms),
       clearTimeout: (id) => this.timers.clearTimeout(id),
     }, options.saveAfterMs ?? 600)
+    this.answers = new Answers(port, {
+      snapshot: () => this.snap,
+      update: (patch) => this.publish(patch),
+      stream: () => this.readable() ? this.bound : null,
+    })
   }
 
   getSnapshot = (): Snapshot => this.snap
@@ -154,6 +164,7 @@ class WindowStore implements Store {
   keepDraft(conversationId: string): Promise<void> { return this.drafts.keep(conversationId) }
   flushDrafts(): Promise<string[]> { return this.drafts.flush() }
   cancelClosing(): void { this.drafts.reopen() }
+  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void> { return this.answers.send(shown, choiceId) }
 
   // --- Stream
 
@@ -365,6 +376,8 @@ class WindowStore implements Store {
   }
 
   private publish(patch: Partial<Snapshot>): void {
+    // An answer's entry ends with the record it was given to.
+    if (patch.rows && !patch.answers) patch = { ...patch, answers: this.answers.prune(patch.rows, this.snap.answers) }
     this.snap = Object.freeze({ ...this.snap, ...patch })
     for (const l of [...this.listeners]) l()
   }

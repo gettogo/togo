@@ -70,11 +70,11 @@ async function trial(seed: number): Promise<Stats> {
       }))
       if (r(2) === 0) {
         native.emit(parts[0]!)
-        native.answer("subscribe", { ok: true })
+        native.reply("subscribe", { ok: true })
         await flush()
         native.emit(parts[1]!)
       } else {
-        native.answer("subscribe", { ok: true })
+        native.reply("subscribe", { ok: true })
         await flush()
         for (const p of parts) native.emit(p)
       }

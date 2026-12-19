@@ -45,11 +45,12 @@ export function standIn(): StandIn {
   return made;
 }
 
-export function StandInChoices({ q }: { q: Question }) {
-  if (q.state !== "open" || q.choices.length === 0) return null;
+export function StandInChoices({ q, pick }: { q: Question; pick: readonly string[] }) {
+  const choices = q.choices.filter((c) => pick.includes(c.id));
+  if (q.state !== "open" || choices.length === 0) return null;
   return (
     <div className="keys" data-stand-in="">
-      {q.choices.map((c) => (
+      {choices.map((c) => (
         // No transform on press: the guard would read a pressed button as one that moves.
         <button key={c.id} type="button" tabIndex={0} className="btn" style={{ transform: "none" }} data-choice={c.id}>{c.label}</button>
       ))}

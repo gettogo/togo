@@ -22,7 +22,7 @@ const ids = () => line(store.getSnapshot(), "c1").entries.flatMap((e) => e.kind 
 
 async function open(entries: unknown[] = live, drafts: unknown[] = []) {
   store.start()
-  native.answer("subscribe", { ok: true })
+  native.reply("subscribe", { ok: true })
   await flush()
   native.emit(copy(entries, drafts))
   await flush()
@@ -30,7 +30,7 @@ async function open(entries: unknown[] = live, drafts: unknown[] = []) {
 
 async function resync(entries: unknown[] = live) {
   native.emit({ type: "reset", reason: "lag" })
-  native.answer("subscribe", { ok: true })
+  native.reply("subscribe", { ok: true })
   await flush()
   native.emit(copy(entries))
   await flush()
@@ -39,10 +39,10 @@ async function resync(entries: unknown[] = live) {
 // Two pages of history: m6..m9.
 async function page() {
   store.loadOlder("c1")
-  native.answer("older", { items: [msg("m8", "8"), msg("m9", "9")], next: "p2" })
+  native.reply("older", { items: [msg("m8", "8"), msg("m9", "9")], next: "p2" })
   await flush()
   store.loadOlder("c1")
-  native.answer("older", { items: [msg("m6", "6"), msg("m7", "7")], next: "p3" })
+  native.reply("older", { items: [msg("m6", "6"), msg("m7", "7")], next: "p3" })
   await flush()
 }
 
@@ -63,11 +63,11 @@ describe("history after a fresh copy", () => {
     store.loadOlder("c1")
     expect(native.open("older")).toHaveLength(1)
     // m8 was removed while the window was away; the first new page lacks it.
-    native.answer("older", { items: [msg("m7", "7"), msg("m9", "9")], next: "q2" })
+    native.reply("older", { items: [msg("m7", "7"), msg("m9", "9")], next: "q2" })
     await flush()
     expect(ids()).toEqual(["m6", "m7", "m8", "m9", "m10", "m11"])
     expect(native.open("older")).toEqual([{ op: "older", stream: "w2", conversationId: "c1", before: "m10", page: "q2" }])
-    native.answer("older", { items: [msg("m5", "5"), msg("m6", "6")], next: "q3" })
+    native.reply("older", { items: [msg("m5", "5"), msg("m6", "6")], next: "q3" })
     await flush()
     expect(ids()).toEqual(["m5", "m6", "m7", "m9", "m10", "m11"])
     expect(store.getSnapshot().history.get("c1")).toMatchObject({ refreshing: false, next: "q3", anchor: "m10" })
@@ -78,11 +78,11 @@ describe("history after a fresh copy", () => {
   it("stops reading again at the bound", async () => {
     await open()
     store.loadOlder("c1")
-    native.answer("older", { items: [msg("m9", "9")], next: "p2" })
+    native.reply("older", { items: [msg("m9", "9")], next: "p2" })
     await flush()
     await resync()
     for (let i = 0; i < 40; i++) {
-      native.answer("older", { items: [], next: `q${i}` })
+      native.reply("older", { items: [], next: `q${i}` })
       await flush()
     }
     expect(native.open("older")).toEqual([])
@@ -100,7 +100,7 @@ describe("history after a fresh copy", () => {
     await open()
     native.emit(batch({ remove: [{ kind: "message", id: "m9" }] }))
     store.loadOlder("c1")
-    native.answer("older", { items: [msg("m8", "8"), msg("m9", "9")] })
+    native.reply("older", { items: [msg("m8", "8"), msg("m9", "9")] })
     await flush()
     expect(ids()).toEqual(["m8", "m10", "m11"])
   })
@@ -133,7 +133,7 @@ describe("draft conflict", () => {
     store.editDraft("c1", "mine")
     const p = store.saveDraft("c1")
     expect(native.open("draft")[0]).toMatchObject({ base: null })
-    native.answer("draft", { error: "conflict", current: { conversationId: "c1", rev: "d7", text: "" } })
+    native.reply("draft", { error: "conflict", current: { conversationId: "c1", rev: "d7", text: "" } })
     await p
     expect(draft(store.getSnapshot(), "c1")).toMatchObject({ text: "mine", dirty: true, conflict: { rev: "d7", text: "" } })
     void store.keepDraft("c1")

@@ -33,6 +33,7 @@ fn offline(cache: Cache) -> Workspace {
         jobs,
         core: Arc::new(Mutex::new(Core {
             cache,
+            answering: Default::default(),
             phase: "offline",
             windows: HashMap::new(),
             generation: 0,

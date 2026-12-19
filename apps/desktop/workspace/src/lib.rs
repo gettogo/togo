@@ -1,5 +1,6 @@
-//! Native read-only desktop workspace. Only the five window commands in
+//! Native desktop workspace. Only the six window commands in
 //! bridge are registered. Neither the transport nor the cache is scriptable.
+mod answers;
 #[cfg(feature = "tauri")]
 mod bridge;
 mod cache;
@@ -20,7 +21,6 @@ mod restart_tests;
 mod tests;
 
 use cache::{Cache, Fault};
-use reads::Job;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -35,7 +35,13 @@ use std::{
 };
 use window::{Changes, Parts, Signal, Stream};
 
+enum Job {
+    Read(reads::Job),
+    Answer(answers::Job),
+}
+
 struct Core {
+    answering: std::collections::HashSet<String>,
     cache: Cache,
     phase: &'static str,
     change: Option<Value>,
@@ -144,6 +150,7 @@ impl Workspace {
         let (jobs, rx) = mpsc::sync_channel(16);
         let core = Arc::new(Mutex::new(Core {
             cache,
+            answering: Default::default(),
             phase: "connecting",
             change: None,
             windows: HashMap::new(),

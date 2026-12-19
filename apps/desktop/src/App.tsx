@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSnapshot } from "./data/react";
-import { anchorFor, draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
+import { answerable, anchorFor, draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
 import type { Store } from "./data/store";
 import { formsOf, toDraft, toGroups, toHead, toItems, toMachine, toQuestion, toRun } from "./views/adapt";
 import type { Layout, Question } from "./views/props";
@@ -46,7 +46,14 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
     for (const id of ids) {
       const v = question(s, id);
       const form = forms.get(id);
-      if (v) questions.set(id, { ...toQuestion(v, machine.name), agent: head.agent, projectName: head.projectName, ...(form ? { form } : {}) });
+      // A form is filled out in the terminal; only single questions are answered from here.
+      const can = form ? null : answerable(s, id);
+      const given = s.answers.get(id);
+      if (v) questions.set(id, {
+        ...toQuestion(v, machine.name), agent: head.agent, projectName: head.projectName, ...(form ? { form } : {}),
+        ...(can ? { answerable: can.choices } : {}),
+        ...(given && given.rev === v.request.rev ? { given: { choiceId: given.choiceId, phase: given.phase, ...(given.reason ? { reason: given.reason } : {}) } } : {}),
+      });
     }
     const run = job.activeRun ?? job.lastRun;
     return { head, items, questions, running: !!job.activeRun && !job.needsYou, lastRun: run ? toRun(run) : null };
@@ -87,6 +94,7 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
       // Keeping mine saves it over the other version; using theirs drops mine.
       onResolve={(id, k) => void (k === "mine" ? store.keepDraft(id) : store.discardDraft(id))}
       onShowSaved={(id) => store.showSavedDrafts(id)}
+      onAnswer={(shown, choice) => void store.answer(shown, choice)}
       refind={refind}
       initialLayout={(params().get("layout") as Layout | null) ?? "split"}
     />

@@ -1,4 +1,4 @@
-use super::{error, reads::Query, reply, window::Signal, Workspace};
+use super::{answers::Ask, error, reads::Query, reply, window::Signal, Workspace};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{env, path::PathBuf, sync::mpsc::RecvTimeoutError, thread, time::Duration};
@@ -230,6 +230,23 @@ async fn workspace_draft<R: Runtime>(window: WebviewWindow<R>, ask: Draft) -> Va
     .await
 }
 
+#[tauri::command]
+async fn workspace_answer<R: Runtime>(window: WebviewWindow<R>, ask: Ask) -> Value {
+    let Some(work) = workspace(&window) else {
+        return error(&ask.stream, "stale");
+    };
+    let stream = ask.stream.clone();
+    // Consult the native window at invocation, before handing off the wait.
+    let focused = window.is_focused().unwrap_or(false);
+    let pending = match work.queue_answer(window.label(), ask, focused) {
+        Err(refusal) => return refusal,
+        Ok(pending) => pending,
+    };
+    tauri::async_runtime::spawn_blocking(move || pending.wait())
+        .await
+        .unwrap_or_else(|_| error(&stream, "unknown"))
+}
+
 /// Register the preview boundary on the app's own builder. The app supplies
 /// its capabilities, CSP, navigation policy, local assets and window labels.
 pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
@@ -248,7 +265,8 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             workspace_ack,
             workspace_older,
             workspace_body,
-            workspace_draft
+            workspace_draft,
+            workspace_answer
         ])
 }
 

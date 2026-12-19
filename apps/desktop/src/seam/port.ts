@@ -9,6 +9,7 @@ export type AckAsk = Without<"ack">
 export type OlderAsk = Without<"older">
 export type BodyAsk = Without<"body">
 export type DraftAsk = Without<"draft">
+export type AnswerAsk = Without<"answer">
 
 export interface Port {
   // Opens a fresh stream. Events can arrive before the reply names it.
@@ -17,6 +18,7 @@ export interface Port {
   older(ask: OlderAsk): Promise<Reply>
   body(ask: BodyAsk): Promise<Reply>
   draft(ask: DraftAsk): Promise<Reply>
+  answer(ask: AnswerAsk): Promise<Reply>
 }
 
 // Command names agreed with the native side. Subscribe takes the channel as
@@ -27,6 +29,7 @@ export const COMMANDS = {
   older: "workspace_older",
   body: "workspace_body",
   draft: "workspace_draft",
+  answer: "workspace_answer",
 } as const
 
 // Same test as the Tauri API's isTauri, without loading it.

@@ -38,6 +38,8 @@ export interface WindowProps {
   readonly onResolve: (conversationId: string, keep: "mine" | "theirs") => void;
   /** Drops a third text and shows the saved versions. */
   readonly onShowSaved?: (conversationId: string) => void;
+  /** Sends one answer; the window calls it only for a press its guard let through. */
+  readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string) => void;
   /** Finds the message that took the place of one that left the line. */
   readonly refind?: (id: string) => string | null;
   /** Start with the list hidden instead of shown. */
@@ -176,7 +178,7 @@ export function Window(p: WindowProps) {
   });
 
   const plate = c && q ? (
-    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} inPane={paned} now={now} onShowStep={pick} others={others} stream={p.stream ?? null} />
+    <Plate ref={plateRef} q={q} run={run} arrive={arrived.current.has(q.id)} inPane={paned} now={now} onShowStep={pick} others={others} stream={p.stream ?? null} {...(p.onAnswer ? { onAnswer: p.onAnswer } : {})} />
   ) : null;
   // The shortcut is shown only while something is still asked.
   const asking = !!q && questionWords(q.state).pending;

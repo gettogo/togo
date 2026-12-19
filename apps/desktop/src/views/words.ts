@@ -139,6 +139,26 @@ export function questionStatus(q: Question): string {
   return QUESTION[q.state].status;
 }
 
+const NOT_SENT: Record<string, string> = {
+  offline: "Not sent. The helper is not reachable.",
+  inactive: "Not sent. The window was not in front.",
+  busy: "Not sent. Another answer is being sent.",
+  not_sent: "Not sent. Try again, or answer in the terminal.",
+  already_claimed: "Already answered elsewhere.",
+  answered_elsewhere: "Already answered elsewhere.",
+  unsupported: "This helper takes answers in the terminal only.",
+};
+
+/** What became of an answer given from this window. */
+export function givenWords(q: Question): string {
+  const g = q.given;
+  if (!g) return "";
+  if (g.phase === "sending") return "Sending your answer";
+  if (g.phase === "sent") return QUESTION.claimed.status;
+  if (g.phase === "unknown") return `Your answer may have reached the agent. The terminal on ${q.machine} shows whether it did.`;
+  return NOT_SENT[g.reason ?? ""] ?? "Not sent. The question changed.";
+}
+
 /** The words under a question on the line. */
 export function questionLine(q: Question): string {
   return q.state === "open" ? "Needs you · answer in the terminal" : questionStatus(q);

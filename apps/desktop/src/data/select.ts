@@ -224,6 +224,20 @@ export function openQuestion(s: Snapshot, conversationId: string): QuestionView 
   return open[0] ? question(s, open[0].id) : null
 }
 
+// The request as this window may answer it now, or null: its revision and
+// the choices that need no typed text. Anything in doubt keeps it off.
+export function answerable(s: Snapshot, requestId: string): { rev: string, choices: string[] } | null {
+  if (!s.answering || s.connection?.phase !== "following" || decisionsBlocked(s, requestId)) return null
+  const r = s.rows.get(`request\u0000${requestId}`)
+  if (r?.kind !== "request" || r.state !== "open" || r.responseMode !== "live") return null
+  const c = s.rows.get(`conversation\u0000${r.conversationId}`)
+  if (c?.kind !== "conversation" || !current(c, r) || !c.actions.includes("answer")) return null
+  const a = s.answers.get(requestId)
+  if (a && a.rev === r.rev && (a.phase === "sending" || a.phase === "sent" || a.phase === "unknown")) return null
+  const choices = r.choices.filter((x) => !x.acceptsText).map((x) => x.id)
+  return choices.length ? { rev: r.rev, choices } : null
+}
+
 // Whether answers in this scope must stay off: a request could not be read.
 export function decisionsBlocked(s: Snapshot, requestId?: string): boolean {
   if (s.incomplete || s.sync !== "live") return true

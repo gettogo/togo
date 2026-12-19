@@ -3,7 +3,7 @@
 // and local files; a window gets copies, batches and replies, and asks.
 // Every text in here is data from a terminal: it is shown, never run.
 
-import type { Row } from "./records";
+import type { Receipt, Row } from "./records";
 
 export type Key = { kind: string, id: string }
 // aside: the text that lost a conflict, kept beside the saved one until a
@@ -29,7 +29,14 @@ export type Ask =
   | (Bound & { op: "older", conversationId: string, before: string, page?: string })
   | (Bound & { op: "body", messageId: string, rev: string })
   | (Bound & { op: "draft", conversationId: string, base: string | null, text: string, aside?: string })
+  // The page names the request, the revision it showed and the choice. The
+  // native side takes everything else from its own copy and makes the command.
+  | (Bound & { op: "answer", requestId: string, requestRev: string, choiceId: string })
 export type Reply = { stream: string } & ( { ok: true }
   | { items: Entry[], next?: string } | { body: string, rev: string } | { saved: Local }
   | { error: "offline" | "stale" | "limit" | "storage" | "busy" }
+  // An answer: the helper's receipt, or why nothing was written (offline,
+  // stale, busy, inactive, closed, unsupported). "unknown" alone means the
+  // answer was written and no reply came; it is never sent again.
+  | { receipt: Receipt } | { error: "inactive" | "closed" | "unsupported" | "unknown" }
   | { error: "conflict", current: Local } )

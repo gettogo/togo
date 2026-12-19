@@ -310,6 +310,19 @@ export function samplePort(options: SampleOptions = {}): SamplePort {
       if ("saved" in answer) s.change({ drafts: [answer.saved] })
       return { stream, ...answer }
     },
+    // The helper's rules as the sample needs them: one answer for an open
+    // request at the revision shown, then the record says how it ended.
+    async answer({ stream, requestId, requestRev, choiceId }) {
+      if (!bound(stream)) return { stream, error: "stale" }
+      if (!s.online) return { stream, error: "offline" }
+      const r = s.row<Request>("request", requestId)
+      const choice = r?.choices.find((c) => c.id === choiceId)
+      if (!r || r.state !== "open" || r.rev !== requestRev || !choice || choice.acceptsText) return { stream, error: "closed" }
+      const decision = r.action.command === undefined ? "answered" : choiceId === "deny" ? "denied" : "allowed"
+      const commandId = `sample-${requestId}-${requestRev}`
+      s.change({ put: [{ ...r, rev: `${requestRev}a`, state: "answered", commandId, outcome: { decision, choiceId } }] })
+      return { stream, receipt: { kind: "receipt", id: commandId, rev: "1", state: "applied", conversationId: r.conversationId, requestId } }
+    },
     now: () => s.clock,
     step: (ms) => s.play(s.clock + ms),
     autoplay(intervalMs = 100) {

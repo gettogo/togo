@@ -395,4 +395,5 @@ fn a_replacement_before_a_body_reply_makes_the_old_read_stale() {
     no_more(&mut peer);
 }
 
+mod answers;
 mod history;

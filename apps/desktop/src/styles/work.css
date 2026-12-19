@@ -89,6 +89,8 @@
 .where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .where .ic, .answer-at .ic { width: 14px; height: 14px; }
 .answer-at { display: flex; align-items: center; gap: 7px; text-wrap: pretty; }
+/* What became of an answer given here: words, in the row where the terminal line stood. */
+.given { text-wrap: pretty; }
 /* A form, read only: its questions under one another, what each offers in quiet type; nothing to press. */
 .form { margin-top: 12px; }
 .form-note { font-size: var(--t-why); color: var(--ink-2); }
