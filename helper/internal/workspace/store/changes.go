@@ -50,11 +50,16 @@ type ChangeFiles struct {
 
 func (f ChangeFiles) Paths() []string { return slices.Clone(f.paths) }
 
+// A replay carries old ends and tool messages too. Only the latest
+// completed turn can sample the folder, and only while no later turn
+// is working in it. Check again after Git so an older read cannot win.
 func (r ChangeRun) lookup(ctx context.Context, q querier) (string, error) {
 	var id string
-	err := q.QueryRowContext(ctx, `SELECT r.id FROM run r JOIN conversation c ON c.id=r.conversation
- WHERE c.id=? AND c.project=? AND c.generation=? AND c.superseded_by=''
- AND r.generation=c.generation AND r.native=? AND r.ended_at<>0`, r.Conversation, r.Project, r.Generation, r.Native).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT latest.id FROM conversation c JOIN run latest ON latest.id=(
+ SELECT r.id FROM run r WHERE r.conversation=c.id AND r.generation=c.generation AND r.ended_at<>0 AND `+ownRun+`
+ ORDER BY r.ended_at DESC, r.started_at DESC, r.id DESC LIMIT 1)
+ WHERE c.id=? AND c.project=? AND c.generation=? AND c.superseded_by='' AND c.active_run='' AND latest.native=?`,
+		r.Conversation, r.Project, r.Generation, r.Native).Scan(&id)
 	return id, notFound(err)
 }
 

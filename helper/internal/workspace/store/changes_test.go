@@ -114,6 +114,50 @@ func TestPatchPagesBelongToOneRevisionAndGeneration(t *testing.T) {
 	}
 }
 
+func TestReplayingEarlierTurnsKeepsTheirSavedChanges(t *testing.T) {
+	s, _ := openTest(t)
+	first := changeSource(t, s, "file")
+	base := strings.Repeat("a", 40)
+	if err := s.RecordChanges(ctx, first, base, map[string]string{"file": "before"}); err != nil {
+		t.Fatal(err)
+	}
+	original := snapshotChanges(t, s)[0]
+	next := RunUpdate{Native: "next", Phase: "running", StartedAt: time.Now().Add(time.Minute)}
+	feed := newFeed(s, "c")
+	feed.name = "later"
+	feed.read(t, 1, Reading{Runs: []RunUpdate{next}})
+	// Git started before the next turn, but the folder has moved on.
+	if err := s.RecordChanges(ctx, first, base, map[string]string{"file": "during"}); !errors.Is(err, ErrNotFound) {
+		t.Fatal("published during another turn", err)
+	}
+	next.Phase, next.EndedAt = "completed", next.StartedAt.Add(time.Second)
+	tool := &harness.ToolBody{State: harness.StateOK, Files: []harness.FileChange{{Path: "file"}}}
+	feed.read(t, 1, Reading{
+		Runs:     []RunUpdate{next},
+		Messages: []SourceMessage{{Key: "later", Author: "agent", State: "complete", RunNative: next.Native, Item: &harness.Item{ID: "later", Kind: harness.KindTool, Tool: tool}}},
+	})
+	s = reopen(t, s)
+	if _, err := s.ChangeFiles(ctx, first.source); !errors.Is(err, ErrNotFound) {
+		t.Fatal("replay queued an old turn", err)
+	}
+	if err := s.RecordChanges(ctx, first, "", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatal("clean folder removed an old capture", err)
+	}
+	source := first.source
+	source.Native = next.Native
+	second := must[ChangeFiles](t)(s.ChangeFiles(ctx, source))
+	if err := s.RecordChanges(ctx, second, base, map[string]string{"file": "after"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshotChanges(t, s); len(got) != 2 {
+		t.Fatalf("got %d changes for two turns", len(got))
+	}
+	page := must[workspace.Page](t)(s.Patch(ctx, PatchRequest{ChangeID: original.ID, ChangeRev: original.Rev}))
+	if text := page.Items[0].(*workspace.Chunk).Text; text != "before" {
+		t.Fatal(text)
+	}
+}
+
 func TestOverBudgetChangesNeverYieldPartialPatches(t *testing.T) {
 	s, _ := openTest(t)
 	f := changeSource(t, s, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
