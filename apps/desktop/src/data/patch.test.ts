@@ -111,7 +111,7 @@ describe("parsePatch", () => {
       "-a",
       "+b",
     ))
-    expect(only).toEqual({ path: "run.sh", state: "mode", add: 0, del: 0, hunks: [] })
+    expect(only).toEqual({ path: "run.sh", state: "mode", mode: true, add: 0, del: 0, hunks: [] })
     expect(both).toMatchObject({ path: "build.sh", state: "modified", add: 1, del: 1 })
   })
 
@@ -394,5 +394,12 @@ describe("a large change", () => {
     expect(brief(lines[total - 2]!)).toEqual(["add", `new ${groups - 1}`, null, groups * 3 - 1])
     expect(flat[total]).toEqual({ hunk: 0, kind: "context", text: `tail ${groups - 1}`, old: groups * 3, new: groups * 3 })
     expect(took).toBeLessThan(250)
+  })
+})
+
+describe("a rename that also changes the permissions", () => {
+  it("keeps both", () => {
+    const [f] = parsePatch("diff --git a/old.sh b/new.sh\nold mode 100644\nnew mode 100755\nsimilarity index 100%\nrename from old.sh\nrename to new.sh\n")
+    expect(f).toMatchObject({ path: "new.sh", from: "old.sh", state: "renamed", mode: true })
   })
 })

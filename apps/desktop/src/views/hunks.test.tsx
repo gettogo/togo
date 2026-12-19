@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parsePatch } from "../data/patch";
 import { samplePatch } from "../data/sample-patches";
 import { Hunks, withoutLines } from "./Hunks";
@@ -34,6 +34,31 @@ describe("changed lines", () => {
     expect(container.querySelector<HTMLElement>(".hunks-in")!.style.height).toBe(`${5000 * 21}px`);
   });
 
+  it("draws its rows again when something above it closes without a scroll", async () => {
+    let fire: () => void = () => {};
+    const seen: Element[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { fire = cb; } observe(el: Element) { seen.push(el); } disconnect() {} });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    const next = () => act(() => { fire(); frames.splice(0).forEach((cb) => cb(0)); });
+    const [file] = parsePatch(big(5000));
+    const { container } = render(<div className="work-scroll"><div className="work-body"><Hunks file={file!} /></div></div>);
+    const sc = container.querySelector<HTMLElement>(".work-scroll")!;
+    const box = container.querySelector<HTMLElement>(".hunks")!;
+    Object.defineProperty(sc, "clientHeight", { value: 420 });
+    let top = 60;
+    sc.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    box.getBoundingClientRect = () => ({ top }) as DOMRect;
+    expect(seen).toContain(container.querySelector(".work-body"));
+    top = 2200;
+    next();
+    expect(container.querySelectorAll(".dl")).toHaveLength(0);
+    top = 60;
+    next();
+    expect(container.querySelectorAll(".dl").length).toBeGreaterThan(20);
+    vi.unstubAllGlobals();
+  });
+
   it("shows the sign, the number and the text of a line as read", () => {
     const { container } = render(<Hunks file={samplePatch("src/billing/pdf/format.ts")!} />);
     const del = container.querySelector(".dl.del")!;
@@ -50,6 +75,9 @@ describe("changed lines", () => {
     expect(withoutLines(bin!)).toBe("A binary file. Its contents are not shown.");
     const [ren] = parsePatch("diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n");
     expect(withoutLines(ren!)).toBe("Renamed from old.ts. Nothing else changed.");
+    const [both] = parsePatch("diff --git a/old.sh b/new.sh\nold mode 100644\nnew mode 100755\nsimilarity index 100%\nrename from old.sh\nrename to new.sh\n");
+    expect(both!.state).toBe("renamed");
+    expect(withoutLines(both!)).toBe("Renamed from old.sh. Its permissions changed; its lines did not.");
     const [mode] = parsePatch("diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n");
     expect(withoutLines(mode!)).toBe("Only the file's permissions changed.");
   });

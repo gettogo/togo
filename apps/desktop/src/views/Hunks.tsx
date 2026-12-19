@@ -14,7 +14,7 @@ const SPARE = 30;
 export function withoutLines(f: FilePatch): string | null {
   if (f.state === "binary") return "A binary file. Its contents are not shown.";
   if (f.hunks.length) return null;
-  if (f.state === "renamed") return f.from ? `Renamed from ${f.from}. Nothing else changed.` : "Renamed. Nothing else changed.";
+  if (f.state === "renamed") return `${f.from ? `Renamed from ${f.from}` : "Renamed"}. ${f.mode ? "Its permissions changed; its lines did not." : "Nothing else changed."}`;
   if (f.state === "mode") return "Only the file's permissions changed.";
   if (f.state === "added") return "An empty file was added.";
   if (f.state === "deleted") return "An empty file was removed.";
@@ -64,6 +64,9 @@ export function Hunks({ file }: { file: FilePatch }) {
     sc?.addEventListener("scroll", ask, { passive: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(ask);
     if (sc) ro?.observe(sc);
+    // A file opening or closing above moves this one without a scroll.
+    const body = sc?.querySelector(".work-body");
+    if (body) ro?.observe(body);
     return () => { sc?.removeEventListener("scroll", ask); ro?.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, [all]);
 

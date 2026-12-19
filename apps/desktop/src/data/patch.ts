@@ -8,7 +8,8 @@ export type Hunk = {
   section?: string; lines: PatchLine[]
 }
 export type FileState = "modified" | "added" | "deleted" | "renamed" | "binary" | "mode"
-export type FilePatch = { path: string; from?: string; state: FileState; add: number; del: number; hunks: Hunk[] }
+// `mode` is set when the permissions changed, whatever else did.
+export type FilePatch = { path: string; from?: string; state: FileState; mode?: boolean; add: number; del: number; hunks: Hunk[] }
 
 // One row per hunk header and per line, for a list that draws only what shows.
 export type Row = { kind: "hunk"; hunk: number; header: string; section?: string } | ({ hunk: number } & PatchLine)
@@ -143,6 +144,7 @@ function settle(d: Draft): boolean {
   const path = d.to ?? real(d.plus) ?? real(d.minus) ?? d.b ?? d.a
   if (!path) return false
   f.path = path
+  if (d.mode) f.mode = true
   if (d.from !== undefined && d.from !== path) f.from = d.from
   f.state = d.binary ? "binary" : d.added ? "added" : d.deleted ? "deleted" : d.renamed ? "renamed"
     : d.mode && f.hunks.length === 0 ? "mode" : "modified"
