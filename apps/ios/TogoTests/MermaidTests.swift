@@ -20,11 +20,22 @@ import UIKit
         }
     }
 
+    /// A renderer of the test's own with limits a loaded simulator can meet. The app's
+    /// limits are for a person waiting, and a slow machine is not what these tests are
+    /// about. Its own cache and web view keep one test's diagrams out of the next, and
+    /// leave the app's renderer as it was.
+    private func patientRenderer() -> MermaidRenderer {
+        let renderer = MermaidRenderer()
+        renderer.bootstrapLimit = .seconds(90)
+        renderer.renderLimit = .seconds(60)
+        return renderer
+    }
+
     @Test func realAgentDiagramAndOtherCommonShapesRenderOffline() async throws {
         let url = try #require(Bundle(for: ResourceProbe.self).url(forResource: "mermaid-real-agent", withExtension: "md") ?? Bundle(for: ResourceProbe.self).url(forResource: "mermaid-real-agent", withExtension: "md", subdirectory: "Fixtures"))
         let markdown = try String(contentsOf: url, encoding: .utf8)
         guard case .richCode(let real) = MarkdownBlocks.parse(markdown).blocks.first else { Issue.record("Fixture fence lost"); return }
-        let renderer = MermaidRenderer.shared
+        let renderer = patientRenderer()
         let actual = try #require(await renderer.image(real, dark: true, width: 340), "Renderer stage: \(renderer.lastFailure ?? "none")")
         #expect(actual.size.width > 0 && actual.size.height > 0)
         #expect(await renderer.hasUnbrokenLabel(".cursor/hooks.json"), "File labels must occupy one SVG line, not split off their final character")
@@ -46,8 +57,9 @@ import UIKit
     }
 
     @Test func invalidDiagramFailsQuietlyAndTheWorkerCanRenderAgain() async throws {
-        let renderer = MermaidRenderer.shared
+        let renderer = patientRenderer()
         #expect(await renderer.image(try fence("not a diagram %% { deliberately invalid"), dark: true, width: 340) == nil)
+        #expect(renderer.lastFailure == "javascript-or-size", "The diagram itself must be what failed, not the wait")
         #expect(await renderer.image(try fence("flowchart LR\nA --> B"), dark: true, width: 340) != nil, "Renderer stage: \(renderer.lastFailure ?? "none")")
     }
 

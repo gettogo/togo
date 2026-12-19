@@ -30,6 +30,10 @@ import WebKit
     private var deadline: Task<Void, Never>?
     private var generation = UUID()
     private let maxBytes = 24 * 1024 * 1024
+    /// How long the web view may take to load, and then to draw one diagram, before the
+    /// render is given up and tried again next time. A loaded test machine sets more.
+    var bootstrapLimit: Duration = .seconds(8)
+    var renderLimit: Duration = .seconds(4)
 
     func cached(_ key: Key) -> UIImage? { cache[key]?.image }
 
@@ -110,9 +114,9 @@ import WebKit
 
     private func render(_ source: String, key: Key) async -> UIImage? {
         let token = UUID(); generation = token; lastFailure = nil
-        armDeadline(token, duration: .seconds(8), phase: "bootstrap")
+        armDeadline(token, duration: bootstrapLimit, phase: "bootstrap")
         guard await prepare(token: token), generation == token, let web else { deadline?.cancel(); return nil }
-        armDeadline(token, duration: .seconds(4), phase: "render")
+        armDeadline(token, duration: renderLimit, phase: "render")
         let traits = UITraitCollection(userInterfaceStyle: key.dark ? .dark : .light)
         func hex(_ color: UIColor) -> String {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
