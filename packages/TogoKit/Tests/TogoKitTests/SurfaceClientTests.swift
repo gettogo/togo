@@ -3,6 +3,8 @@ import Testing
 @testable import TogoKit
 
 struct SurfaceClientTests {
+    private static let retryRoom: Duration = .milliseconds(750)
+
     @Test func olderHelperIsRejectedBeforeOpening() async throws {
         let channel = PipeChannel()
         let client = HelperClient(channel: channel)
@@ -44,8 +46,10 @@ struct SurfaceClientTests {
         }
         let first = try #require(await channel.nextRequest())
         await channel.fail(first.id, code: RPCErrorCode.refused, message: "pending", data: #"{"reason":"pending"}"#)
-        try await Task.sleep(for: .milliseconds(120))
-        // A barrier makes the missing retry fail explicitly instead of hanging.
+        // The client asks again 50 ms after a pending refusal, for up to two
+        // seconds. The wait leaves a slow machine room to send that retry
+        // before the barrier, which makes a missing retry fail instead of hang.
+        try await Task.sleep(for: Self.retryRoom)
         let barrier = Task { try await client.keepalive() }
         let second = try #require(await channel.nextRequest())
         #expect(second.method == "surface.input")
@@ -83,7 +87,7 @@ struct SurfaceClientTests {
         let operation = Task { try await client.surfaceAck(lease, view: view) }
         let first = try #require(await channel.nextRequest())
         await channel.fail(first.id, code: RPCErrorCode.refused, message: "pending", data: #"{"reason":"pending"}"#)
-        try await Task.sleep(for: .milliseconds(120))
+        try await Task.sleep(for: Self.retryRoom)
         let barrier = Task { try await client.keepalive() }
         let second = try #require(await channel.nextRequest())
         #expect(second.method == "surface.ack")
