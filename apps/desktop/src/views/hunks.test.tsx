@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { parsePatch } from "../data/patch";
+import { samplePatch } from "../data/sample-patches";
+import { Hunks, withoutLines } from "./Hunks";
+import type { Work } from "./props";
+import { WorkPane, type Page } from "./Work";
+
+afterEach(cleanup);
+
+const work = (id: string, files: Work["files"], state: Work["state"] = "ok"): Work => ({
+  id, title: "Edit", category: "edit", state, input: null, inputKind: null, output: null, exitCode: null,
+  startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:00:01Z", files,
+});
+
+const pane = (pages: Page[], page: string, patchOf?: (w: string, p: string) => ReturnType<typeof samplePatch> | "reading") =>
+  render(<WorkPane job="j" picked={false} pages={pages} page={page} now={0} onPage={() => {}} onFile={() => {}} patchOf={patchOf}
+    plate={null} plateRef={{ current: null }} plateKey="" />);
+
+function big(n: number): string {
+  const out = ["diff --git a/big.txt b/big.txt", "index 1..2 100644", "--- a/big.txt", "+++ b/big.txt", `@@ -1,0 +1,${n} @@`];
+  for (let i = 1; i <= n; i++) out.push(`+line ${i}`);
+  return `${out.join("\n")}\n`;
+}
+
+describe("changed lines", () => {
+  it("draws only the rows near the window of a 5,000 line change", () => {
+    const [file] = parsePatch(big(5000));
+    const { container } = render(<Hunks file={file!} />);
+    const drawn = container.querySelectorAll(".dl").length;
+    expect(drawn).toBeGreaterThan(20);
+    expect(drawn).toBeLessThan(200);
+    expect(container.querySelector<HTMLElement>(".hunks-in")!.style.height).toBe(`${5000 * 21}px`);
+  });
+
+  it("shows the sign, the number and the text of a line as read", () => {
+    const { container } = render(<Hunks file={samplePatch("src/billing/pdf/format.ts")!} />);
+    const del = container.querySelector(".dl.del")!;
+    expect(del.querySelector(".n")!.textContent).toBe("42");
+    expect(del.querySelector(".s")!.textContent).toBe("−");
+    expect(del.querySelector(".t")!.textContent).toBe("  const shown = amount.toFixed(2)");
+    const add = container.querySelector(".dl.add ~ .dl.add, .dl.del + .dl.add")!;
+    expect(add.querySelector(".n")!.textContent).toBe("43");
+    expect(container.querySelectorAll(".dl.hk")[0]!.textContent).toBe("export function formatDate(at: Date, locale: string) {");
+  });
+
+  it("says in words what has no lines", () => {
+    const [bin] = parsePatch("diff --git a/a.png b/a.png\nindex 1..2 100644\nBinary files a/a.png and b/a.png differ\n");
+    expect(withoutLines(bin!)).toBe("A binary file. Its contents are not shown.");
+    const [ren] = parsePatch("diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n");
+    expect(withoutLines(ren!)).toBe("Renamed from old.ts. Nothing else changed.");
+    const [mode] = parsePatch("diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n");
+    expect(withoutLines(mode!)).toBe("Only the file's permissions changed.");
+  });
+});
+
+describe("a file in the work pane", () => {
+  const f = [{ path: "src/billing/pdf/format.ts", add: 2, del: 1 }, { path: "src/billing/tax/lines.ts", add: 2, del: 2 }];
+
+  it("stays a plain row when the helper offers no lines", () => {
+    const { container } = pane([{ kind: "work", work: work("w1", f) }], "w1");
+    expect(container.querySelector(".hunks")).toBeNull();
+    expect(container.querySelector("button.fr")).toBeNull();
+  });
+
+  it("opens to its lines and closes again", () => {
+    const { container } = pane([{ kind: "work", work: work("w1", f) }], "w1", (_w, p) => samplePatch(p));
+    expect(container.querySelector(".hunks")).toBeNull();
+    const row = screen.getByRole("button", { name: /format\.ts, 2 added, 1 removed\. Show the changed lines/ });
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelectorAll(".hunks")).toHaveLength(1);
+    expect(container.querySelector(".dl.del .t")!.textContent).toContain("toFixed(2)");
+    fireEvent.click(row);
+    expect(container.querySelector(".hunks")).toBeNull();
+  });
+
+  it("shows a lone file's lines at once", () => {
+    const { container } = pane([{ kind: "work", work: work("w1", [f[0]!]) }], "w1", (_w, p) => samplePatch(p));
+    expect(container.querySelectorAll(".hunks")).toHaveLength(1);
+  });
+
+  it("offers no lines for a change that was not made", () => {
+    const { container } = pane([{ kind: "work", work: work("w1", f, "denied") }], "w1", (_w, p) => samplePatch(p));
+    expect(container.querySelector("button.fr")).toBeNull();
+  });
+
+  it("says so while the lines are being read", () => {
+    pane([{ kind: "work", work: work("w1", [f[0]!]) }], "w1", () => "reading");
+    expect(screen.getByText("Reading the changed lines.")).toBeTruthy();
+  });
+
+  it("matches the sample's counts line for line", () => {
+    for (const [path, add, del] of [["src/billing/money.ts", 31, 0], ["src/billing/invoices/total.ts", 3, 2], ["src/billing/pdf/format.ts", 2, 1],
+      ["src/billing/tax/lines.ts", 2, 2], ["src/billing/invoices/rounding.test.ts", 58, 0]] as const) {
+      const p = samplePatch(path)!;
+      expect([path, p.add, p.del]).toEqual([path, add, del]);
+    }
+  });
+});

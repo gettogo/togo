@@ -11,7 +11,7 @@ import { keepReadingPositions } from "./useReadingPosition";
 import { useActive, useAnnouncer, useNow, useRoomy, useTextSize, useWindowKeys } from "./windowHooks";
 import { usePaneMotion, useSideMotion } from "./windowMotion";
 import { questionWords } from "./words";
-import { coveredBy, defaultPage, pageId, pagesOf, WorkPane } from "./Work";
+import { coveredBy, defaultPage, pageId, pagesOf, WorkPane, type PatchOf } from "./Work";
 
 export interface OpenConversation {
   readonly head: ConversationHead;
@@ -38,6 +38,8 @@ export interface WindowProps {
   readonly onResolve: (conversationId: string, keep: "mine" | "theirs") => void;
   /** Drops a third text and shows the saved versions. */
   readonly onShowSaved?: (conversationId: string) => void;
+  /** The changed lines of a file of the open conversation, where the helper has read them. */
+  readonly patchOf?: PatchOf | undefined;
   /** Sends one answer; the window calls it only for a press its guard let through. */
   readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string) => void;
   /** Finds the message that took the place of one that left the line. */
@@ -248,6 +250,7 @@ export function Window(p: WindowProps) {
                   now={now}
                   onPage={pick}
                   onFile={pickAndShow}
+                  patchOf={p.patchOf}
                   onClose={() => id && setClosed((s) => new Set(s).add(id))}
                   plate={plate}
                   plateRef={plateRef}
