@@ -31,8 +31,9 @@ func TestEveryMarkFinishesWhileThePaneAndTmuxAreHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	recent := &state.Recent{File: filepath.Join(home, "recent.json")}
-	svc := &session.Service{Tmux: &tmux.Client{Bin: hang, Socket: []string{"-L", "togo-marks-test"}}, Recent: recent,
-		LockFile: filepath.Join(home, "run", "bib.lock"), Manifest: manifest}
+	// No lock file: the clean that follows the mark runs on after the test
+	// and would make the file again in a folder already being removed.
+	svc := &session.Service{Tmux: &tmux.Client{Bin: hang, Socket: []string{"-L", "togo-marks-test"}}, Recent: recent, Manifest: manifest}
 	c, err := Compose(&api.API{Sessions: svc, Recent: recent, Home: home}, ComposeOptions{Home: home})
 	if err != nil {
 		t.Fatal(err)
