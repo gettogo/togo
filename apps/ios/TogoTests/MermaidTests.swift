@@ -20,10 +20,12 @@ import UIKit
         }
     }
 
-    /// The shared renderer with limits a loaded simulator can meet. The app's own limits
-    /// are for a person waiting, and a slow machine is not what these tests are about.
+    /// A renderer of the test's own with limits a loaded simulator can meet. The app's
+    /// limits are for a person waiting, and a slow machine is not what these tests are
+    /// about. Its own cache and web view keep one test's diagrams out of the next, and
+    /// leave the app's renderer as it was.
     private func patientRenderer() -> MermaidRenderer {
-        let renderer = MermaidRenderer.shared
+        let renderer = MermaidRenderer()
         renderer.bootstrapLimit = .seconds(90)
         renderer.renderLimit = .seconds(60)
         return renderer
