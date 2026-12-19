@@ -39,6 +39,11 @@ func (tx *wtx) merge(winner, loser, live, native string, dropped bool) error {
 			}
 		}
 	}
+	// The folder that supplied the old capture may no longer be the
+	// folder of the surviving conversation.
+	if err := tx.clearChanges(loser); err != nil {
+		return err
+	}
 	if err := tx.moveRuns(winner, loser); err != nil {
 		return err
 	}

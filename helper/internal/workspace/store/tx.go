@@ -13,6 +13,7 @@ const (
 	kindDraft        = "draft"
 	kindMessage      = "message"
 	kindRun          = "run"
+	kindChange       = "change"
 	kindRequest      = "request"
 	kindReceipt      = "receipt"
 )

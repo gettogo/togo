@@ -444,6 +444,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		if r.Conversation != nil && u.Native != "" {
 			c.nameSent = true
 		}
+		t.changedFiles(st, used, c.cwd, u, r)
 		t.followMerge(ctx, c, used)
 		return nil
 	case errors.Is(err, store.ErrStaleReading):

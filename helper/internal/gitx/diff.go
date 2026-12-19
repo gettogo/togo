@@ -28,6 +28,11 @@ type DiffOptions struct {
 	Commit string
 }
 
+func diffFlags() []string {
+	return []string{"--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
+		"--src-prefix=a/", "--dst-prefix=b/", ignoreSubmodules, "--submodule=short"}
+}
+
 // Diff returns the unified diff of the repository holding dir, run at its
 // root. Outside a repository it is empty.
 func (g *Git) Diff(ctx context.Context, dir string, o DiffOptions) (Diff, error) {
@@ -45,8 +50,7 @@ func (g *Git) Diff(ctx context.Context, dir string, o DiffOptions) (Diff, error)
 		return res, err
 	}
 	dir = root
-	args := []string{"--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
-		"--src-prefix=a/", "--dst-prefix=b/", ignoreSubmodules, "--submodule=short"}
+	args := diffFlags()
 	if o.Staged {
 		args = append(args, "--cached")
 	}

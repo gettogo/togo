@@ -217,6 +217,8 @@ func loadItem(q querier, ctx context.Context, kind, id string, inline int) (work
 // Snapshots and replay read the same projection before measuring records.
 func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline int, forms bool) (workspace.Item, error) {
 	switch kind {
+	case kindChange:
+		return loadChange(q, ctx, id)
 	case kindReceipt:
 		r, err := loadReceipt(q, ctx, id)
 		return &r, err

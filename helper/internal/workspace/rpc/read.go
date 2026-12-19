@@ -52,16 +52,13 @@ func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params j
 		out, err = history(ctx, db, p, limit, &slim)
 	case "message":
 		out, err = message(ctx, db, p, limit, &slim)
-	case "body":
+	case "body", "patch":
 		out, err = body(ctx, db, p, limit)
 	case "receipt":
 		var r workspace.Receipt
 		if r, err = db.ReadReceipt(ctx, p.CommandID); err == nil {
 			out, err = fitting(&r, limit)
 		}
-	case "patch":
-		// The store keeps no changes yet, so no change can be named.
-		err = store.ErrNotFound
 	}
 	if errors.Is(err, errTooLarge) {
 		s.logf("workspace: read %s: one record is larger than the frame", p.View)
@@ -272,7 +269,7 @@ func message(ctx context.Context, db *store.Store, p workspace.Read, limit int, 
 	return b, err
 }
 
-// body reads one chunk of a long body. JSON escaping can make a chunk up
+// body reads one chunk of a long body or patch. JSON escaping can make a chunk up
 // to six times its size, so a chunk that does not fit is read again at
 // the size that would have, and finally at the size that always does.
 func body(ctx context.Context, db *store.Store, p workspace.Read, limit int) (json.RawMessage, error) {
@@ -284,7 +281,13 @@ func body(ctx context.Context, db *store.Store, p workspace.Read, limit int) (js
 		if chunk < 4 {
 			break
 		}
-		got, err := db.Body(ctx, store.BodyRequest{MessageID: p.MessageID, MessageRev: p.MessageRev, Page: p.Page, ChunkBytes: chunk})
+		var got workspace.Page
+		var err error
+		if p.View == "patch" {
+			got, err = db.Patch(ctx, store.PatchRequest{ChangeID: p.ChangeID, ChangeRev: p.ChangeRev, Page: p.Page, ChunkBytes: chunk})
+		} else {
+			got, err = db.Body(ctx, store.BodyRequest{MessageID: p.MessageID, MessageRev: p.MessageRev, Page: p.Page, ChunkBytes: chunk})
+		}
 		if err != nil {
 			return nil, err
 		}
