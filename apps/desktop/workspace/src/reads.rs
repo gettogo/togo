@@ -49,6 +49,10 @@ pub(super) enum Query {
         id: String,
         rev: String,
     },
+    Patch {
+        id: String,
+        rev: String,
+    },
 }
 
 pub(super) struct Job {
@@ -109,6 +113,20 @@ impl Core {
                     if !row["bodyRef"].is_string() {
                         return Err("stale");
                     }
+                }
+            }
+            Query::Patch { id, rev } => {
+                if stream.changes.get(id) != Some(rev) {
+                    return Err("stale");
+                }
+                // Unlike a message, a change is never outside the copy.
+                let key = Key {
+                    kind: "change".into(),
+                    id: id.clone(),
+                };
+                let row = self.cache.rows.get(&key).ok_or("stale")?;
+                if row["kind"] != "change" || row["rev"] != *rev {
+                    return Err("stale");
                 }
             }
         }
@@ -216,36 +234,53 @@ impl Job {
                 Ok(out)
             }
             Query::Body { id, rev } => {
-                // Each chunk is requested at the exact same revision. The
-                // helper cursor may change while unrelated rows advance.
-                let mut tokens = HashSet::new();
-                let mut page = None;
-                let mut body = String::new();
-                loop {
-                    check()?;
-                    let raw = socket.read(Read::Body {
-                        id: id.clone(),
-                        rev: rev.clone(),
-                        page,
-                    })?;
-                    let result = Page::parse(raw)?;
-                    if result.items.len() != 1 || result.items[0]["kind"] != "body" {
-                        return Err(Error::Invalid);
-                    }
-                    let text = result.items[0]["text"].as_str().ok_or(Error::Invalid)?;
-                    if body.len() + text.len() > 16 << 20 {
-                        return Ok(json!({"error":"limit"}));
-                    }
-                    body.push_str(text);
-                    match result.next {
-                        None => return Ok(json!({"body":body,"rev":rev})),
-                        Some(next) if tokens.len() < 4096 && tokens.insert(next.clone()) => {
-                            page = Some(next)
-                        }
-                        _ => return Err(Error::Invalid),
-                    }
-                }
+                let read = |page| Read::Body {
+                    id: id.clone(),
+                    rev: rev.clone(),
+                    page,
+                };
+                chunks(socket, check, "body", rev, read)
             }
+            Query::Patch { id, rev } => {
+                let read = |page| Read::Patch {
+                    id: id.clone(),
+                    rev: rev.clone(),
+                    page,
+                };
+                chunks(socket, check, "patch", rev, read)
+            }
+        }
+    }
+}
+
+// Each chunk is requested at the exact same revision. The helper cursor
+// may change while unrelated rows advance.
+fn chunks(
+    socket: &mut Connection,
+    check: impl Fn() -> Result<(), Error>,
+    kind: &str,
+    rev: &str,
+    read: impl Fn(Option<String>) -> Read,
+) -> Result<Value, Error> {
+    let mut tokens = HashSet::new();
+    let mut page = None;
+    let mut body = String::new();
+    loop {
+        check()?;
+        let raw = socket.read(read(page))?;
+        let result = Page::parse(raw)?;
+        if result.items.len() != 1 || result.items[0]["kind"] != kind {
+            return Err(Error::Invalid);
+        }
+        let text = result.items[0]["text"].as_str().ok_or(Error::Invalid)?;
+        if body.len() + text.len() > 16 << 20 {
+            return Ok(json!({"error":"limit"}));
+        }
+        body.push_str(text);
+        match result.next {
+            None => return Ok(json!({"body":body,"rev":rev})),
+            Some(next) if tokens.len() < 4096 && tokens.insert(next.clone()) => page = Some(next),
+            _ => return Err(Error::Invalid),
         }
     }
 }

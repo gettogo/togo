@@ -80,6 +80,7 @@ async function trial(seed: number, stats: Stats): Promise<void> {
       ack: (a) => native.ack(a),
       older: (a) => native.older(a),
       body: (a) => native.body(a),
+      patch: (a) => native.patch(a),
       answer: (a) => native.answer(a),
       draft: (a) => {
         check(!w.closed, `${w.name} wrote after closing`)

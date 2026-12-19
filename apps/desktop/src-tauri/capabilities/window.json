@@ -11,6 +11,7 @@
     "allow-workspace-ack",
     "allow-workspace-older",
     "allow-workspace-body",
+    "allow-workspace-patch",
     "allow-workspace-draft",
     "allow-workspace-answer",
     "core:window:allow-start-dragging",

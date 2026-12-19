@@ -1,7 +1,7 @@
 // Selectors over a snapshot for the views. Pure functions; the same snapshot
 // always gives equal results.
 
-import type { Conversation, Message, Receipt, Request, Run } from "../seam/records";
+import type { Change, Conversation, Message, Receipt, Request, Run } from "../seam/records";
 import { projectMarkOf } from "../seam/records";
 import { byPosition, isMessage } from "./text";
 import type {
@@ -242,6 +242,14 @@ export function answerable(s: Snapshot, requestId: string): { rev: string, choic
 export function decisionsBlocked(s: Snapshot, requestId?: string): boolean {
   if (s.incomplete || s.sync !== "live") return true
   return requestId !== undefined && s.rows.get(`request\u0000${requestId}`)?.kind === "unreadable"
+}
+
+// The change a run recorded for a file, under the path the run named it by.
+export function changeFor(s: Snapshot, conversationId: string, runId: string, path: string): Change | undefined {
+  for (const r of s.rows.values()) {
+    if (r.kind === "change" && r.conversationId === conversationId && r.runId === runId && r.path === path) return r
+  }
+  return undefined
 }
 
 export function draft(s: Snapshot, conversationId: string): DraftView {

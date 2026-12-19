@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-patch"
+description = "Enables the workspace_patch command without any pre-configured scope."
+commands.allow = ["workspace_patch"]
+
+[[permission]]
+identifier = "deny-workspace-patch"
+description = "Denies the workspace_patch command without any pre-configured scope."
+commands.deny = ["workspace_patch"]

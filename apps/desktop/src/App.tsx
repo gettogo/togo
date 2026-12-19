@@ -1,16 +1,12 @@
-import { samplePatch } from "./data/sample-patches";
-import type { PatchOf } from "./views/Work";
+import type { NeedPatch, PatchKey, PatchOf } from "./views/Work";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSnapshot } from "./data/react";
-import { answerable, anchorFor, draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
+import { answerable, anchorFor, changeFor, draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
 import type { Store } from "./data/store";
 import { formsOf, toDraft, toGroups, toHead, toItems, toMachine, toQuestion, toRun } from "./views/adapt";
 import type { Layout, Question } from "./views/props";
 import { useFirstJob, useScope } from "./views/firstJob";
 import { Window, type OpenConversation } from "./views/Window";
-
-// Changed lines are not read from the helper yet; the sample shows its own.
-const SAMPLE_PATCHES: PatchOf | undefined = import.meta.env.MODE === "sample" ? (_work, path) => samplePatch(path) : undefined;
 
 // Read when the window mounts, so the preview can name a job to open first.
 const params = () => new URLSearchParams(location.search);
@@ -77,6 +73,32 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
     for (const e of line?.entries ?? []) if (e.kind === "message" && e.text?.state === "loading") store.loadBody(e.message.id);
   }, [line, store]);
 
+  // A file's changed lines come from the change its run recorded under the
+  // same path. They are read when a row shows them, never while drawing.
+  const items = conversation?.items;
+  const changeOf = useCallback((workId: string, path: string) => {
+    const it = items?.find((x) => x.kind === "work" && x.work.id === workId);
+    return openId && it?.kind === "work" && it.runId ? changeFor(s, openId, it.runId, path) : undefined;
+  }, [s, items, openId]);
+  const patchOf = useCallback<PatchOf>((workId, path) => {
+    const c = changeOf(workId, path);
+    if (!c) return undefined;
+    const p = s.patches.get(c.id);
+    if (!p || p.rev !== c.rev || p.state === "reading") return "reading";
+    return p.state === "ready" ? p.file ?? undefined : undefined;
+  }, [s, changeOf]);
+  const patchKey = useCallback<PatchKey>((workId, path) => {
+    const c = changeOf(workId, path);
+    return c && `${c.id}\u0000${c.rev}`;
+  }, [changeOf]);
+  // Asking must not follow every new copy of the records, only a row that comes up.
+  const latest = useRef(changeOf);
+  latest.current = changeOf;
+  const needPatch = useCallback<NeedPatch>((workId, path) => {
+    const c = latest.current(workId, path);
+    if (c) store.loadPatch(c.id);
+  }, [store]);
+
   // The store saves each draft on its own clock, so switching jobs or
   // closing the window never drops typing.
   const view = openId ? draftOf(s, openId) : null;
@@ -100,7 +122,9 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
       onResolve={(id, k) => void (k === "mine" ? store.keepDraft(id) : store.discardDraft(id))}
       onShowSaved={(id) => store.showSavedDrafts(id)}
       onAnswer={(shown, choice) => void store.answer(shown, choice)}
-      patchOf={SAMPLE_PATCHES}
+      patchOf={patchOf}
+      onNeedPatch={needPatch}
+      patchKey={patchKey}
       refind={refind}
       initialLayout={(params().get("layout") as Layout | null) ?? "split"}
     />

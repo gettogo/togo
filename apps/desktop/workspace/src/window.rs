@@ -153,6 +153,8 @@ pub(crate) struct Stream {
     change: Option<Value>,
     // A body read needs a revision that this stream actually saw.
     pub seen: BTreeMap<String, (String, String)>,
+    // A patch read likewise: the change's revision as this stream saw it.
+    pub changes: BTreeMap<String, String>,
     pub history: BTreeMap<String, (String, String)>,
 }
 
@@ -177,6 +179,7 @@ impl Stream {
                 state: None,
                 change: None,
                 seen: BTreeMap::new(),
+                changes: BTreeMap::new(),
                 history: BTreeMap::new(),
             },
             rx,
@@ -240,6 +243,7 @@ impl Stream {
         self.copy = None;
         self.queue.clear();
         self.seen.clear();
+        self.changes.clear();
         self.history.clear();
         self.bytes = 0;
         self.part = 0;
@@ -272,15 +276,21 @@ impl Stream {
                 self.seen
                     .insert(id.into(), (rev.into(), conversation.into()));
             }
+        } else if entry["kind"] == "change" {
+            if let (Some(id), Some(rev)) = (entry["id"].as_str(), entry["rev"].as_str()) {
+                self.changes.insert(id.into(), rev.into());
+            }
         } else if entry["kind"] == "unreadable" {
             self.forget(&entry["key"]);
         }
     }
 
     fn forget(&mut self, key: &Value) {
-        if key["kind"] == "message" {
-            if let Some(id) = key["id"].as_str() {
+        if let Some(id) = key["id"].as_str() {
+            if key["kind"] == "message" {
                 self.seen.remove(id);
+            } else if key["kind"] == "change" {
+                self.changes.remove(id);
             }
         }
     }
@@ -339,6 +349,7 @@ impl Stream {
             self.queue.clear();
             self.history.clear();
             self.seen.clear();
+            self.changes.clear();
             self.bytes = 0;
         }
         self.seq += 1;

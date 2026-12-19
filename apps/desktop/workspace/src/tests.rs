@@ -149,6 +149,36 @@ fn stream_identity_binds_all_reads_writes_and_acknowledgements() {
 }
 
 #[test]
+fn a_patch_read_needs_the_change_at_the_revision_this_stream_saw() {
+    let home = Home::new();
+    let mut cache = Cache::open(&home.0, "installation").unwrap();
+    cache.identify("host", "epoch", "desk").unwrap();
+    let change = json!({
+        "kind":"change", "id":"d", "rev":"2", "conversationId":"c2", "runId":"u2",
+        "base":"b", "head":"worktree", "path":"a.go", "patchRef":"digest"
+    });
+    let (key, entry) = records::decode(change.clone());
+    assert_eq!(entry, change);
+    let rows = Rows::from([(key.unwrap(), entry)]);
+    cache.publish(rows, "s7".into(), true).unwrap();
+    let work = offline(cache);
+    let (id, _rx) = work.subscribe("page");
+    let ask = |change: &str, rev: &str| Query::Patch {
+        id: change.into(),
+        rev: rev.into(),
+    };
+    assert_eq!(work.read("page", &id, ask("d", "2"))["error"], "stale");
+    work.next("page", &id).unwrap();
+    // Allowed now, and there is no helper to read it from.
+    assert_eq!(work.read("page", &id, ask("d", "2"))["error"], "offline");
+    assert_eq!(work.read("page", &id, ask("d", "1"))["error"], "stale");
+    assert_eq!(work.read("page", &id, ask("x", "2"))["error"], "stale");
+    assert_eq!(work.read("foreign", &id, ask("d", "2"))["error"], "stale");
+    work.disconnect("page", &id);
+    assert_eq!(work.read("page", &id, ask("d", "2"))["error"], "stale");
+}
+
+#[test]
 fn a_slow_reader_resets_only_after_ack_and_gets_the_same_copy() {
     let home = Home::new();
     let work = offline(seeded(&home.0));

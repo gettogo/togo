@@ -5,6 +5,7 @@ import type {
   Conversation, Message, Outcome, ProjectMark, Receipt, Request, Row, Run,
 } from "../seam/records";
 import type { Key, Local, State } from "../seam/types";
+import type { FilePatch } from "./patch";
 
 export type Unreadable = { kind: "unreadable", key: Key | null }
 export type Stored = Row | Unreadable
@@ -86,7 +87,16 @@ export type Snapshot = {
   answers: ReadonlyMap<string, AnswerState>
   // False once the helper said it takes no answers from here.
   answering: boolean
+  // Changed lines read for the view, by change, until the change's record moves.
+  patches: ReadonlyMap<string, PatchState>
 }
+
+// reading: asked for. ready: read; file is null when the text held no file
+// that can be shown. failed: not read just now; it is asked for again.
+export type PatchState =
+  | { rev: string, state: "reading" }
+  | { rev: string, state: "ready", file: FilePatch | null }
+  | { rev: string, state: "failed" }
 
 // sending: on its way. sent: the helper took it. refused: nothing was sent or
 // the helper turned it down, with its reason. unknown: it may have arrived;

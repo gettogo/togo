@@ -73,7 +73,7 @@ pub(crate) fn receive(s: &mut UnixStream, id: u64, method: &str) -> Value {
         "workspace.command" => assert_eq!(p["op"], "answer"),
         "workspace.read" => assert!(matches!(
             p["view"].as_str(),
-            Some("snapshot" | "messages" | "message" | "body")
+            Some("snapshot" | "messages" | "message" | "body" | "patch")
         )),
         _ => panic!("forbidden request"),
     }
@@ -225,14 +225,15 @@ fn only_read_views_and_follow_are_sent_even_with_method_names_as_input() {
                    "messageId":"m","page":"patch"}),
             json!({"view":"message","conversationId":"c","messageId":"receipt"}),
             json!({"view":"body","messageId":"m","messageRev":"1","page":"mark"}),
+            json!({"view":"patch","changeId":"d","changeRev":"2","page":"follow"}),
         ];
         for (i, p) in queries.into_iter().enumerate() {
             let id = 3 + i as u64;
             assert_eq!(receive(s, id, "workspace.read"), p);
             reply(s, id, json!({"cursor":"p0","items":[]}));
         }
-        assert_eq!(receive(s, 7, "workspace.follow"), json!({"after":"p0"}));
-        reply(s, 7, json!({"after":"p0"}));
+        assert_eq!(receive(s, 8, "workspace.follow"), json!({"after":"p0"}));
+        reply(s, 8, json!({"after":"p0"}));
         no_more(s);
     });
     let (mut c, _) = Connection::connect(&home.0).unwrap();
@@ -253,6 +254,11 @@ fn only_read_views_and_follow_are_sent_even_with_method_names_as_input() {
             id: "m".into(),
             rev: "1".into(),
             page: Some("mark".into()),
+        },
+        Read::Patch {
+            id: "d".into(),
+            rev: "2".into(),
+            page: Some("follow".into()),
         },
     ] {
         assert_eq!(c.read(query).unwrap()["cursor"], "p0");

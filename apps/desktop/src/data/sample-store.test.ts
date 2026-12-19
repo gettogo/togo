@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { samplePort } from "./sample";
-import { draft, jobs, line, openQuestion, question } from "./select";
+import { changeFor, draft, jobs, line, openQuestion, question } from "./select";
 import { createStore } from "./store";
 
 const settle = async () => { for (let i = 0; i < 200; i++) await Promise.resolve() }
@@ -85,5 +85,19 @@ describe("store over the sample port", () => {
     await play(5_000)
     await store.saveDraft("c09")
     expect(draft(s(), "c09")).toMatchObject({ text: "Mine, typed here.", conflict: { rev: "d2" }, dirty: true })
+  })
+
+  it("reads the lines of each file the billing job changed", async () => {
+    const { store, s } = await setup()
+    const counts: [string, number, number][] = [["src/billing/money.ts", 31, 0], ["src/billing/invoices/total.ts", 3, 2],
+      ["src/billing/pdf/format.ts", 2, 1], ["src/billing/tax/lines.ts", 2, 2], ["src/billing/invoices/rounding.test.ts", 58, 0]]
+    for (const [path, add, del] of counts) {
+      const c = changeFor(s(), "c01", "c01-u1", path)!
+      store.loadPatch(c.id)
+      await settle()
+      const p = s().patches.get(c.id)
+      expect(p?.state === "ready" && p.file).toMatchObject({ path, add, del })
+    }
+    expect(changeFor(s(), "c02", "c02-u1", "src/billing/money.ts")).toBeUndefined()
   })
 })

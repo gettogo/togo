@@ -5,7 +5,7 @@ import { parsePatch } from "../data/patch";
 import { samplePatch } from "../data/sample-patches";
 import { Hunks, withoutLines } from "./Hunks";
 import type { Work } from "./props";
-import { WorkPane, type Page } from "./Work";
+import { FOLDER_WIDE, WorkPane, type Page } from "./Work";
 
 afterEach(cleanup);
 
@@ -118,6 +118,37 @@ describe("a file in the work pane", () => {
   it("says so while the lines are being read", () => {
     pane([{ kind: "work", work: work("w1", [f[0]!]) }], "w1", () => "reading");
     expect(screen.getByText("Reading the changed lines.")).toBeTruthy();
+  });
+
+  describe("says whose lines they are", () => {
+    const only = (_w: string, p: string) => (p === f[0]!.path ? samplePatch(p) : undefined);
+    const said = (c: HTMLElement) => [...c.querySelectorAll(".fr-note")].filter((el) => el.textContent === FOLDER_WIDE);
+    const before = (c: HTMLElement) => c.querySelector(".hunks")!.previousElementSibling!.textContent;
+    const show = () => fireEvent.click(screen.getByRole("button", { name: /format\.ts, 2 added, 1 removed\. Show the changed lines/ }));
+
+    it("above an open file's lines under a step, and not for a file without a change", () => {
+      const { container } = pane([{ kind: "work", work: work("w1", f) }], "w1", only);
+      expect(said(container)).toHaveLength(0);
+      show();
+      expect(said(container)).toHaveLength(1);
+      expect(before(container)).toBe(FOLDER_WIDE);
+      expect(said(container)[0]!.closest("li")!.textContent).toContain("format.ts");
+    });
+
+    it("above an open file's lines among the run's changes", () => {
+      const works = [work("w1", [f[0]!]), work("w2", [f[1]!])];
+      const { container } = pane([{ kind: "changes", works }], "changes", only);
+      expect(said(container)).toHaveLength(0);
+      show();
+      expect(said(container)).toHaveLength(1);
+      expect(before(container)).toBe(FOLDER_WIDE);
+    });
+
+    it("not while the lines are being read", () => {
+      const { container } = pane([{ kind: "work", work: work("w1", [f[0]!]) }], "w1", () => "reading");
+      expect(screen.getByText("Reading the changed lines.")).toBeTruthy();
+      expect(said(container)).toHaveLength(0);
+    });
   });
 
   it("matches the sample's counts line for line", () => {

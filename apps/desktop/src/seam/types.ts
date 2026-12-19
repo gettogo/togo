@@ -28,6 +28,8 @@ export type Ask =
   | (Bound & { op: "ack", seq: number })
   | (Bound & { op: "older", conversationId: string, before: string, page?: string })
   | (Bound & { op: "body", messageId: string, rev: string })
+  // A change's lines as git prints them, at the revision shown; the reply is a body.
+  | (Bound & { op: "patch", changeId: string, rev: string })
   | (Bound & { op: "draft", conversationId: string, base: string | null, text: string, aside?: string })
   // The page names the request, the revision it showed and the choice. The
   // native side takes everything else from its own copy and makes the command.
