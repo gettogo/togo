@@ -1,6 +1,6 @@
 // Small record builders shared by tests and the selectors' examples.
 
-import type { Conversation, Message, Request, Run } from "../seam/records";
+import type { Change, Conversation, Message, Request, Run } from "../seam/records";
 import type { State } from "../seam/types";
 
 export const T = "2026-12-16T10:00:00Z"
@@ -37,4 +37,9 @@ export const req = (id: string, rest: Partial<Request> = {}): Request => ({
 export const run = (id: string, rest: Partial<Run> = {}): Run => ({
   kind: "run", id, rev: "1", conversationId: "c1", generation: "g1", startedAt: T,
   endedAt: null, phase: "running", ...rest,
+})
+
+export const change = (id: string, path: string, rest: Partial<Change> = {}): Change => ({
+  kind: "change", id, rev: "1", conversationId: "c1", runId: "u1", base: "b1", head: "worktree",
+  path, patchRef: `${id}-patch`, ...rest,
 })

@@ -8,6 +8,7 @@ type Without<O extends Ask["op"]> = Omit<Extract<Ask, { op: O }>, "op">
 export type AckAsk = Without<"ack">
 export type OlderAsk = Without<"older">
 export type BodyAsk = Without<"body">
+export type PatchAsk = Without<"patch">
 export type DraftAsk = Without<"draft">
 export type AnswerAsk = Without<"answer">
 
@@ -17,6 +18,7 @@ export interface Port {
   ack(ask: AckAsk): Promise<Reply>
   older(ask: OlderAsk): Promise<Reply>
   body(ask: BodyAsk): Promise<Reply>
+  patch(ask: PatchAsk): Promise<Reply>
   draft(ask: DraftAsk): Promise<Reply>
   answer(ask: AnswerAsk): Promise<Reply>
 }
@@ -28,6 +30,7 @@ export const COMMANDS = {
   ack: "workspace_ack",
   older: "workspace_older",
   body: "workspace_body",
+  patch: "workspace_patch",
   draft: "workspace_draft",
   answer: "workspace_answer",
 } as const

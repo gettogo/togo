@@ -2,8 +2,10 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { conv, req } from "./data/rows";
-import { rowKey } from "./data/store";
+import { fireEvent, screen } from "@testing-library/react";
+import { FakeNative, flush } from "./data/fake-native";
+import { change, conv, itemMsg, req, run, state, T } from "./data/rows";
+import { createStore, rowKey } from "./data/store";
 import type { Store } from "./data/store";
 import type { Snapshot, Stored } from "./data/view";
 import type { Row } from "./seam/records";
@@ -24,7 +26,7 @@ function snap(epoch: string, rows: Stored[], rest: Partial<Snapshot> = {}): Snap
   return {
     sync: "live", connection: null, stream: "w1", hostId: "h", epoch, cursor: "k",
     rows: map, incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
-    gone: new Map(), helperChange: null, closing: false, answers: new Map(), answering: true, ...rest,
+    gone: new Map(), helperChange: null, closing: false, answers: new Map(), answering: true, patches: new Map(), ...rest,
   };
 }
 
@@ -67,5 +69,73 @@ describe("host and epoch", () => {
     publish(snap("e2", [conv("c2", { title: "Second job" })]));
     act(() => { vi.advanceTimersByTime(200); });
     expect(document.querySelector("#announcer")!.textContent).not.toMatch(/Late job/);
+  });
+});
+
+describe("a changed file", () => {
+  const PATCH = "diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n";
+  const files = [{ path: "src/a.ts", added: 1, removed: 1 }, { path: "src/b.ts", added: 4, removed: 0 }];
+  const edit = itemMsg("m1", "1", { id: "i1", seq: 1, at: T, kind: "tool", tool: {
+    callId: "t1", name: "edit", title: "Edit two files", category: "edit", state: "ok", startedAt: T, endedAt: T, files } }, { runId: "u1" });
+  const rows = [conv("c1", { title: "Job" }), run("u1", { phase: "completed", endedAt: T }), edit, change("d1", "src/a.ts")];
+  const copy = (entries: unknown[]) => ({ type: "copy", hostId: "h1", epoch: "e1", cursor: "k1", state: state(), part: 0, last: true, entries, drafts: [] }) as never;
+  const settle = () => act(async () => { await flush(); });
+
+  async function open() {
+    const native = new FakeNative();
+    const store = createStore(native);
+    render(<App store={store} />);
+    store.start();
+    native.reply("subscribe", { ok: true });
+    await settle();
+    native.emit(copy(rows));
+    await settle();
+    return native;
+  }
+  const asked = (native: FakeNative) => native.asks.filter((a) => a.ask.op === "patch").map((a) => a.ask);
+  const row = () => screen.getByRole("button", { name: /src\/a\.ts, 1 added, 1 removed/ });
+
+  it("opens to the lines the native side read for its change, asked for when the row opens", async () => {
+    const native = await open();
+    expect(asked(native)).toEqual([]);
+    // Only the file with a change record can be opened.
+    expect(document.querySelectorAll("#work button.fr")).toHaveLength(1);
+    fireEvent.click(row());
+    await settle();
+    expect(asked(native)).toEqual([{ op: "patch", stream: "w1", changeId: "d1", rev: "1" }]);
+    expect(screen.getByText("Reading the changed lines.")).toBeTruthy();
+    native.reply("patch", { body: PATCH, rev: "1" });
+    await settle();
+    expect(document.querySelector("#work .dl.del .t")!.textContent).toBe("two");
+    expect(document.querySelector("#work .dl.add .t")!.textContent).toBe("three");
+    expect(asked(native)).toHaveLength(1);
+  });
+
+  it("shows the new lines by itself when the change is recorded again", async () => {
+    const native = await open();
+    fireEvent.click(row());
+    await settle();
+    native.reply("patch", { body: PATCH, rev: "1" });
+    await settle();
+    await act(async () => {
+      native.emit({ type: "batch", cursor: "k2", part: 0, last: true, entries: [change("d1", "src/a.ts", { rev: "2" })], drafts: [], remove: [], grow: [] } as never);
+      await flush();
+    });
+    expect(screen.getByText("Reading the changed lines.")).toBeTruthy();
+    expect(asked(native).at(-1)).toEqual({ op: "patch", stream: "w1", changeId: "d1", rev: "2" });
+    native.reply("patch", { body: PATCH.replace("+three", "+four"), rev: "2" });
+    await settle();
+    expect(document.querySelector("#work .dl.add .t")!.textContent).toBe("four");
+  });
+
+  it("is a plain row again while its lines cannot be read", async () => {
+    const native = await open();
+    fireEvent.click(row());
+    await settle();
+    native.reply("patch", { error: "busy" });
+    await settle();
+    expect(document.querySelector("#work button.fr")).toBeNull();
+    expect(document.querySelector("#work .hunks")).toBeNull();
+    expect(asked(native)).toHaveLength(1);
   });
 });

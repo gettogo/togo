@@ -23,6 +23,13 @@ fn historical(index: usize, rev: &str) -> Value {
     row
 }
 
+fn change(rev: &str) -> Value {
+    json!({
+        "kind":"change", "id":"d", "rev":rev, "conversationId":"c", "runId":"u",
+        "base":"b", "head":"worktree", "path":"src/a.rs", "patchRef":"digest"
+    })
+}
+
 pub(super) fn wait_until_live(viewer: &mut Window<'_>) {
     let copy = viewer.until("copy");
     if copy["state"]["phase"] != "following" {
@@ -141,6 +148,81 @@ fn large_body_is_pinned_and_does_not_reset_a_second_reader_on_overflow() {
         json!({"cursor":"s2","items":[{"kind":"body","text":"👋"}]}),
     );
     assert_eq!(body.join().unwrap()["body"], "Δ👋");
+    drop(ws);
+    no_more(&mut peer);
+}
+
+#[test]
+fn a_patch_is_read_in_pages_at_one_revision_and_never_from_an_older_capture() {
+    let (_home, listener, ws) = start();
+    let mut peer = accept(&listener, "host", "epoch");
+    receive(&mut peer, 3, "workspace.read");
+    let rows = json!([chat(), message("1", START), change("1")]);
+    reply(&mut peer, 3, json!({"cursor":"s1","items":rows}));
+    follow(&mut peer, 4, "s1");
+    let mut viewer = Window::subscribe(&ws, "page");
+    wait_until_live(&mut viewer);
+    let query = |rev: &str| Query::Patch {
+        id: "d".into(),
+        rev: rev.into(),
+    };
+    let unseen = ws.read("page", &viewer.stream, query("2"));
+    assert_eq!(unseen["error"], "stale");
+    let patch = read(&ws, &viewer.stream, query("1"));
+    assert_eq!(
+        receive(&mut peer, 5, "workspace.read"),
+        json!({"view":"patch","changeId":"d","changeRev":"1"})
+    );
+    let first = json!({"cursor":"s1","items":[{"kind":"patch","text":"+Δ\n"}],"next":"b"});
+    reply(&mut peer, 5, first);
+    assert_eq!(
+        receive(&mut peer, 6, "workspace.read"),
+        json!({"view":"patch","changeId":"d","changeRev":"1","page":"b"})
+    );
+    let last = json!({"cursor":"s1","items":[{"kind":"patch","text":"+👋\n"}]});
+    reply(&mut peer, 6, last);
+    let lines = patch.join().unwrap();
+    assert_eq!(lines["body"], "+Δ\n+👋\n");
+    assert_eq!(lines["rev"], "1");
+
+    // A newer capture lands before the reply: the old lines are not shown.
+    let patch = read(&ws, &viewer.stream, query("1"));
+    receive(&mut peer, 7, "workspace.read");
+    let newer = json!({"previous":"s1","cursor":"s2","put":[change("2")],"remove":[]});
+    let mut both = event(newer);
+    both.extend(frame(json!({
+        "jsonrpc":"2.0","id":7,"result":{"cursor":"s1","items":[{"kind":"patch","text":"old"}]}
+    })));
+    peer.write_all(&both).unwrap();
+    assert_eq!(patch.join().unwrap()["error"], "stale");
+    assert_eq!(viewer.until("batch")["entries"], json!([change("2")]));
+    drop(ws);
+    no_more(&mut peer);
+}
+
+#[test]
+fn a_withdrawn_change_has_no_patch_to_read() {
+    let (_home, listener, ws) = start();
+    let mut peer = accept(&listener, "host", "epoch");
+    receive(&mut peer, 3, "workspace.read");
+    let rows = json!([chat(), message("1", START), change("1")]);
+    reply(&mut peer, 3, json!({"cursor":"s1","items":rows}));
+    follow(&mut peer, 4, "s1");
+    let mut viewer = Window::subscribe(&ws, "page");
+    wait_until_live(&mut viewer);
+    let gone = json!({
+        "previous":"s1","cursor":"s2","put":[],"remove":[{"kind":"change","id":"d","rev":"1"}]
+    });
+    peer.write_all(&event(gone)).unwrap();
+    assert_eq!(
+        viewer.until("batch")["remove"],
+        json!([{"kind":"change","id":"d"}])
+    );
+    let query = Query::Patch {
+        id: "d".into(),
+        rev: "1".into(),
+    };
+    assert_eq!(ws.read("page", &viewer.stream, query)["error"], "stale");
     drop(ws);
     no_more(&mut peer);
 }

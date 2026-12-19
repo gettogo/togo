@@ -46,6 +46,11 @@ fn read_for(call: &Value) -> Option<Read> {
             rev: p["messageRev"].as_str()?.into(),
             page,
         }),
+        "patch" => Some(Read::Patch {
+            id: p["changeId"].as_str()?.into(),
+            rev: p["changeRev"].as_str()?.into(),
+            page,
+        }),
         _ => None,
     }
 }
@@ -55,7 +60,6 @@ struct Calls {
     reads: usize,
     commands: usize,
     receipts: usize,
-    patches: usize,
 }
 
 impl Calls {
@@ -64,7 +68,6 @@ impl Calls {
         match (call["method"].as_str(), view) {
             (Some("workspace.command"), _) => self.commands += 1,
             (Some("workspace.read"), Some("receipt")) => self.receipts += 1,
-            (Some("workspace.read"), Some("patch")) => self.patches += 1,
             (Some("workspace.read"), _) => {
                 let encoded = wire::encode_read(read_for(call).expect("desktop read"), id).unwrap();
                 assert_eq!(&encoded, call);
@@ -277,10 +280,9 @@ fn receive_every_workspace_trace_in_wire_order() {
         let trace = replay(number, data["frames"].as_array().unwrap(), &mut counts);
         outcomes::check(number, &trace);
     }
-    assert_eq!(counts.reads, 13);
+    assert_eq!(counts.reads, 14);
     assert_eq!(counts.commands, 24);
     assert_eq!(counts.receipts, 6);
-    assert_eq!(counts.patches, 1);
 }
 
 #[test]

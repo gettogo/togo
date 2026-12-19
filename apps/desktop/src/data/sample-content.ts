@@ -5,6 +5,7 @@
 import type { HarnessItem } from "../seam/harness";
 import type { Conversation, Message, Request, Row, Run } from "../seam/records";
 import type { Local } from "../seam/types";
+import { SAMPLE_PATCHES } from "./sample-patches";
 import { PASSAGES, STORIES_B, uploadLog } from "./sample-stories-more";
 import { STORIES_A, type Stop, type Story } from "./sample-stories";
 
@@ -33,6 +34,8 @@ export type World = {
   // Older messages per conversation, ascending by position.
   archive: Map<string, Message[]>
   bodies: Map<string, string>
+  // Patch text per change.
+  patches: Map<string, string>
 }
 
 export const keyOf = (r: { kind: string, id: string }) => `${r.kind}\u0000${r.id}`
@@ -86,7 +89,7 @@ function stopMessage(at: Clock, s: Story, stop: Stop, id: string, pos: number, m
 }
 
 export function buildWorld(at: Clock): World {
-  const world: World = { rows: new Map(), drafts: new Map(), archive: new Map(), bodies: new Map() }
+  const world: World = { rows: new Map(), drafts: new Map(), archive: new Map(), bodies: new Map(), patches: new Map() }
   const put = (r: Row) => world.rows.set(keyOf(r), r)
 
   for (const s of STORIES) {
@@ -128,6 +131,13 @@ export function buildWorld(at: Clock): World {
     }
     put(conv)
   }
+
+  // The billing job's changes, one per file, as a helper records them for a run.
+  SAMPLE_PATCHES.forEach((p, i) => {
+    const id = `c01-d${i + 1}`
+    world.patches.set(id, p.text)
+    put({ kind: "change", id, rev: "1", conversationId: "c01", runId: "c01-u1", base: "sample", head: "worktree", path: p.path, patchRef: `${id}-patch` })
+  })
 
   // A long history for the queue job, read back in pages.
   const older: Message[] = []

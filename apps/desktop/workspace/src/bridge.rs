@@ -153,6 +153,14 @@ struct Body {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Patch {
+    stream: String,
+    change_id: String,
+    rev: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Draft {
     stream: String,
     conversation_id: String,
@@ -223,6 +231,21 @@ async fn workspace_body<R: Runtime>(window: WebviewWindow<R>, ask: Body) -> Valu
 }
 
 #[tauri::command]
+async fn workspace_patch<R: Runtime>(window: WebviewWindow<R>, ask: Patch) -> Value {
+    blocking(window, ask.stream, move |work, name, id| {
+        work.read(
+            name,
+            id,
+            Query::Patch {
+                id: ask.change_id,
+                rev: ask.rev,
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
 async fn workspace_draft<R: Runtime>(window: WebviewWindow<R>, ask: Draft) -> Value {
     blocking(window, ask.stream, move |work, name, id| {
         work.draft(name, id, ask.conversation_id, ask.base, ask.text, ask.aside)
@@ -265,6 +288,7 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             workspace_ack,
             workspace_older,
             workspace_body,
+            workspace_patch,
             workspace_draft,
             workspace_answer
         ])

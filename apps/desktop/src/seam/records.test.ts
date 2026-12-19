@@ -97,6 +97,26 @@ describe("records", () => {
     expect(isRow(null)).toBe(false)
   })
 
+  it("takes a change only whole: every field set, none empty, none added", () => {
+    const change = {
+      kind: "change", id: "d", rev: "1", conversationId: "c", runId: "u", base: "b", head: "worktree",
+      path: "src/a.ts", patchRef: "digest",
+    }
+    expect(isRow(change)).toBe(true)
+    // The path is the run's own name for the file and is not judged here.
+    expect(isRow({ ...change, path: "/tmp/a b/../é.ts" })).toBe(true)
+    for (const field of ["id", "rev", "conversationId", "runId", "base", "head", "path", "patchRef"] as const) {
+      const { [field]: _, ...short } = change
+      expect(isRow(short)).toBe(false)
+      expect(isRow({ ...change, [field]: "" })).toBe(false)
+      expect(isRow({ ...change, [field]: 1 })).toBe(false)
+    }
+    expect(isRow({ ...change, text: "+line\n" })).toBe(false)
+    expect(recoverKey({ ...change, path: "" })).toEqual({ kind: "change", id: "d" })
+    const fixture = all.find(([, row]) => obj(row).kind === "change")?.[1]
+    expect(isRow(fixture)).toBe(true)
+  })
+
   const conversation = {
     kind: "conversation", id: "c", rev: "1", projectId: "p", updatedAt: "2026-12-16T10:00:00Z",
     title: "Job", agent: "pi", route: "terminal", generation: "g", availability: "online", actions: [],

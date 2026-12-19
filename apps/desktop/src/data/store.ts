@@ -8,6 +8,7 @@ import type { Entry, Event, Grow, Key, Local, Reply } from "../seam/types";
 import { put, removeFromHistory, savedDraft } from "./apply";
 import { Drafts } from "./drafts";
 import { Answers } from "./answers";
+import { Patches } from "./patches";
 import { Reads } from "./reads";
 import { baseText, growable, isMessage, withText } from "./text";
 import type { Body, DraftState, Snapshot, Stored } from "./view";
@@ -33,6 +34,8 @@ export interface Store {
   retry(): void
   loadOlder(conversationId: string): void
   loadBody(messageId: string): void
+  // The changed lines of a change the view shows; read once per revision.
+  loadPatch(changeId: string): void
   editDraft(conversationId: string, text: string): void
   saveDraft(conversationId: string): Promise<void>
   // Keep mine: writes mine over the pair a conflict shows, without aside.
@@ -63,7 +66,7 @@ type Staging = {
 const EMPTY: Snapshot = Object.freeze({
   sync: "starting", connection: null, stream: null, hostId: null, epoch: null, cursor: null,
   rows: new Map(), incomplete: false, bodies: new Map(), history: new Map(), drafts: new Map(),
-  gone: new Map(), helperChange: null, closing: false, answers: new Map(), answering: true,
+  gone: new Map(), helperChange: null, closing: false, answers: new Map(), answering: true, patches: new Map(),
 })
 
 
@@ -90,6 +93,7 @@ class WindowStore implements Store {
   private reads: Reads
   private drafts: Drafts
   private answers: Answers
+  private patches: Patches
   // Set when the scope was cleared: drafts typed since belong to the next copy.
   private cleared = false
   // Messages the live set removed since the last copy; history never brings
@@ -124,6 +128,12 @@ class WindowStore implements Store {
       update: (patch) => this.publish(patch),
       stream: () => this.readable() ? this.bound : null,
     })
+    this.patches = new Patches(port, {
+      snapshot: () => this.snap,
+      update: (patch) => this.publish(patch),
+      stream: () => this.readable() ? this.bound : null,
+      setTimeout: (fn, ms) => this.timers.setTimeout(fn, ms),
+    })
   }
 
   getSnapshot = (): Snapshot => this.snap
@@ -156,6 +166,7 @@ class WindowStore implements Store {
 
   loadOlder(conversationId: string): void { this.reads.older(conversationId) }
   loadBody(messageId: string): void { this.reads.body(messageId) }
+  loadPatch(changeId: string): void { this.patches.load(changeId) }
 
   editDraft(conversationId: string, text: string): void { this.drafts.edit(conversationId, text) }
   discardDraft(conversationId: string): Promise<void> { return this.drafts.discard(conversationId) }
@@ -222,7 +233,7 @@ class WindowStore implements Store {
       case "connection":
         this.publish({ connection: e.state })
         // Following again without a copy: reads lost meanwhile go out again.
-        if (e.state.phase === "following" && this.snap.sync === "live") this.reads.resume()
+        if (e.state.phase === "following" && this.snap.sync === "live") { this.reads.resume(); this.patches.resume(true) }
         return this.ack(e)
       case "helperChange":
         this.reads.invalidate()
@@ -303,6 +314,7 @@ class WindowStore implements Store {
     })
     this.cleared = false
     this.reads.resume()
+    this.patches.resume(true)
     if (same) this.reads.refresh()
     this.drafts.onCopy()
   }
@@ -351,6 +363,7 @@ class WindowStore implements Store {
     const history = removeFromHistory(this.snap.history, st.remove)
     this.publish({ rows, bodies, gone, incomplete, drafts, history, cursor })
     for (const r of repairs) this.reads.repair(r.id, r.rev)
+    this.patches.resume(false)
     this.drafts.onVersions(st.drafts.map((l) => l.conversationId))
   }
 
@@ -376,8 +389,9 @@ class WindowStore implements Store {
   }
 
   private publish(patch: Partial<Snapshot>): void {
-    // An answer's entry ends with the record it was given to.
+    // An answer's entry ends with the record it was given to, and so do a change's lines.
     if (patch.rows && !patch.answers) patch = { ...patch, answers: this.answers.prune(patch.rows, this.snap.answers) }
+    if (patch.rows && !patch.patches) patch = { ...patch, patches: this.patches.prune(patch.rows, this.snap.patches) }
     this.snap = Object.freeze({ ...this.snap, ...patch })
     for (const l of [...this.listeners]) l()
   }

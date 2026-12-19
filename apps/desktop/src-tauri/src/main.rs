@@ -1,5 +1,5 @@
 //! Togo Preview: a desktop window onto a private preview helper.
-//! The window gets six workspace calls, including answers to live choices.
+//! The window gets seven workspace calls, including answers to live choices.
 
 mod closing;
 mod ending;

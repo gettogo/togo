@@ -52,6 +52,11 @@ pub(crate) enum Read {
         rev: String,
         page: Option<String>,
     },
+    Patch {
+        id: String,
+        rev: String,
+        page: Option<String>,
+    },
 }
 
 enum Request<'a> {
@@ -90,6 +95,10 @@ impl Read {
             ),
             Self::Body { id, rev, page } => (
                 json!({"view":"body", "messageId":required(&id)?, "messageRev":required(&rev)?}),
+                page,
+            ),
+            Self::Patch { id, rev, page } => (
+                json!({"view":"patch", "changeId":required(&id)?, "changeRev":required(&rev)?}),
                 page,
             ),
         };

@@ -4,7 +4,7 @@
 // per stream, events before the subscribe reply, parts, growth and replies.
 
 import type { Port } from "../seam/port";
-import type { Message, Request, Row } from "../seam/records";
+import type { Change as FileChange, Message, Request, Row } from "../seam/records";
 import type { Entry, Event, Grow, Key, Local, State } from "../seam/types";
 import { nativeDraft } from "./fake-native";
 import { assistant, buildWorld, clock, type Clock, message, type World } from "./sample-content";
@@ -299,6 +299,13 @@ export function samplePort(options: SampleOptions = {}): SamplePort {
       if (!m || m.rev !== rev) return { stream, error: "stale" }
       const text = m.body ?? (m.item?.kind === "assistant" ? m.item.assistant.text : s.world.bodies.get(messageId))
       return text === undefined ? { stream, error: "stale" } : { stream, body: text, rev }
+    },
+    async patch({ stream, changeId, rev }) {
+      if (!bound(stream)) return { stream, error: "stale" }
+      if (!s.online) return { stream, error: "offline" }
+      const c = s.row<FileChange>("change", changeId)
+      const text = s.world.patches.get(changeId)
+      return !c || c.rev !== rev || text === undefined ? { stream, error: "stale" } : { stream, body: text, rev }
     },
     async draft(ask) {
       const { stream } = ask

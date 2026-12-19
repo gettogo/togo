@@ -68,6 +68,7 @@ export class FakeNative implements Port {
   }
   older(ask: Omit<Extract<Ask, { op: "older" }>, "op">) { return this.hold({ op: "older", ...ask }) }
   body(ask: Omit<Extract<Ask, { op: "body" }>, "op">) { return this.hold({ op: "body", ...ask }) }
+  patch(ask: Omit<Extract<Ask, { op: "patch" }>, "op">) { return this.hold({ op: "patch", ...ask }) }
   draft(ask: Omit<Extract<Ask, { op: "draft" }>, "op">) { return this.hold({ op: "draft", ...ask }) }
   answer(ask: Omit<Extract<Ask, { op: "answer" }>, "op">) { return this.hold({ op: "answer", ...ask }) }
 
