@@ -21,7 +21,7 @@ import (
 // hanging, Begin of the next start still returns at once.
 func TestEveryMarkFinishesWhileThePaneAndTmuxAreHeld(t *testing.T) {
 	const id = "s_markshelda"
-	home := heldFolder(t)
+	home := t.TempDir()
 	hang := filepath.Join(home, "tmux")
 	if err := os.WriteFile(hang, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -31,8 +31,9 @@ func TestEveryMarkFinishesWhileThePaneAndTmuxAreHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	recent := &state.Recent{File: filepath.Join(home, "recent.json")}
-	svc := &session.Service{Tmux: &tmux.Client{Bin: hang, Socket: []string{"-L", "togo-marks-test"}}, Recent: recent,
-		LockFile: filepath.Join(home, "run", "bib.lock"), Manifest: manifest}
+	// No lock file: the clean that follows the mark runs on after the test
+	// and would make the file again in a folder already being removed.
+	svc := &session.Service{Tmux: &tmux.Client{Bin: hang, Socket: []string{"-L", "togo-marks-test"}}, Recent: recent, Manifest: manifest}
 	c, err := Compose(&api.API{Sessions: svc, Recent: recent, Home: home}, ComposeOptions{Home: home})
 	if err != nil {
 		t.Fatal(err)
@@ -54,31 +55,4 @@ func TestEveryMarkFinishesWhileThePaneAndTmuxAreHeld(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("ending start 1 waited for the pane or tmux")
 	}
-}
-
-// The end functions are still at work when Begin returns, which is the
-// point of the test, so the folder can be written to after the test is
-// over. It is removed once they have let go of it, and a folder that is
-// still in use by then is left to the system instead of failing the test.
-func heldFolder(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "togo-marks-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			err := os.RemoveAll(dir)
-			if err == nil {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Logf("left %s behind: %v", dir, err)
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	})
-	return dir
 }
