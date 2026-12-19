@@ -24,13 +24,10 @@ const MIN: (f64, f64) = (760.0, 600.0);
 const FIRST: (f64, f64) = (1180.0, 780.0);
 const CASCADE: f64 = 24.0;
 const FRAME_FILE: &str = "window.json";
-// The lights stand on the window's top line, with the list's button and
-// the head of the sheet: 8 points of desk, then a 52 point row, so their
-// centre belongs 34 points down. y adds to the height of the strip the
-// lights are centred in. Seen in the window: y 27 put the centre near 22
-// and y 51 near 48, so 38 is the estimate; it has not been seen yet.
+// Centre the lights on the sidebar button, 34 pt from the top of the
+// window (8 pt of desk and half of the 52 pt header).
 #[cfg(target_os = "macos")]
-const LIGHTS: (f64, f64) = (18.0, 38.0);
+const LIGHTS: (f64, f64) = (18.0, 36.0);
 // Matches the page's --desk, so nothing else shows before it paints.
 const LIGHT_BG: Color = Color(0xeb, 0xeb, 0xeb, 0xff);
 const DARK_BG: Color = Color(0x14, 0x14, 0x14, 0xff);

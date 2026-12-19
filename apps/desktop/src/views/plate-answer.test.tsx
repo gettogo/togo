@@ -21,10 +21,31 @@ describe("answers in the question", () => {
     const c = draw(base);
     expect(choices(c)).toEqual([]);
     expect(c.textContent).toContain("Answer in the terminal on Sample machine");
+    expect(c.textContent).toContain("Togo can’t send this answer to Pi.");
+    expect(c.querySelector(".cmd")).not.toBeNull();
+    expect(c.textContent).not.toContain("Allow once");
   });
 
   it("has no control without a way to send, whatever the record says", () => {
     expect(choices(draw({ ...base, answerable: ["allow", "deny"] }, null))).toEqual([]);
+  });
+
+  it("explains where Pi takes the answer, without rows that look like buttons", () => {
+    // The request can be live even when the conversation offers no answer action.
+    const c = draw({ ...list, question: "Overwrite existing release v2.3.1?", machine: "Mac",
+      choices: [{ id: "1", label: "Yes" }, { id: "2", label: "No" }] });
+    expect(c.querySelector("button, .choices, [data-choice]")).toBeNull();
+    const described = c.querySelector(".plate")!.getAttribute("aria-describedby")!;
+    expect(document.getElementById(described)?.textContent).toContain("Choose Yes or No in the terminal on Mac.");
+    expect(c.textContent).toContain("Togo can’t send this answer to Pi.");
+    expect(c.textContent).toContain("atlas");
+  });
+
+  it("keeps longer terminal options readable without numbering them as controls", () => {
+    const c = draw(list);
+    expect([...c.querySelectorAll("ul li")].map((el) => el.textContent)).toEqual(["main", "next", "Other"]);
+    expect(c.querySelector("button, .choices, [data-choice]")).toBeNull();
+    expect(c.textContent).toContain("Answer in the terminal on Sample machine.");
   });
 
   it("gives a command one button for each choice it may send, and no terminal line", () => {
