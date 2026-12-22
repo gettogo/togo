@@ -80,6 +80,14 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		return ops
 	}
 	for _, a := range s.e.cfg.Approvals.Pending(s.id) {
+		if s.formAsks(a) {
+			// Its dialog was read before the server named it. Offered
+			// anew, each time it is asked has a request of its own.
+			if drawsForm(s.e.red, *it.Question, a.Form) {
+				go s.e.closeGone(a.RequestID, "")
+			}
+			continue
+		}
 		if s.offersLocked(it.ID, a) || sameQuestion(*it.Question, a) {
 			n.request[it.ID] = a.RequestID
 			it.Question.RequestID = a.RequestID

@@ -76,7 +76,7 @@ type Prompt struct {
 	Ask bool
 	// Form is set for OpenCode's question dialog (opencodeask.go). The
 	// question item its server reports stands for the dialog.
-	Form *FormDialog
+	Form *wire.FormDialog
 	// drawn is what a Claude Code file dialog draws of its change, which
 	// the fingerprint covers (drawn.go).
 	drawn string
@@ -178,6 +178,9 @@ func Detect(screen string) (Prompt, bool) {
 	p.drawn = claudeDrawn(p, screen)
 	if p.Subject == nil {
 		p.region = promptRegion(screen, p)
+	}
+	if p.Form != nil {
+		p.region = formDrawn(p.Form)
 	}
 	p.Fingerprint = fingerprint(p)
 	p.Ask = isAsk
@@ -312,6 +315,12 @@ func fingerprint(p Prompt) string {
 	if s := p.Subject; s != nil {
 		h.Write([]byte{2})
 		h.Write([]byte(s.Kind + "\x00" + squash(s.Text)))
+	}
+	if p.Form != nil {
+		h.Write([]byte{4})
+		for _, l := range strings.Split(formDrawn(p.Form), "\n") {
+			h.Write([]byte(squash(l) + "\x00"))
+		}
 	}
 	switch {
 	case strings.HasPrefix(p.drawn, exactDrawn):

@@ -41,6 +41,27 @@ type Approval struct {
 	Command string `json:"-"`
 	Path    string `json:"-"`
 	Change  string `json:"-"`
+	// Form is the question dialog a request found on screen is, to tell
+	// which question of the agent's own it stands for.
+	Form *FormDialog `json:"-"`
+}
+
+// FormDialog is what OpenCode's question dialog draws. A pane too short
+// for it cuts it off at the top; everything in view is read in full.
+type FormDialog struct {
+	Question string // as drawn, on one line; "" when not in view
+	Whole    bool   // the dialog's top is in view
+	Review   bool   // the page after the last question
+	Own      bool   // the row that takes typed words is in view
+	Rows     []FormRow
+}
+
+// FormRow is one numbered choice: its label with the description under it,
+// which the terminal draws alike. Picked is its check mark.
+type FormRow struct {
+	N      int
+	Text   string
+	Picked bool
 }
 
 // MarshalJSON writes nil Options as [], which the schema requires.

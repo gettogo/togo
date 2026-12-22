@@ -122,8 +122,11 @@ func (d *deskPanes) look(id, screen string) {
 	d.mu.Unlock()
 }
 
+// settled is past the closes and offers under way: tests offer at once.
+const settled = 150 * time.Millisecond
+
 // cards waits until the session's requests are exactly these titles and
-// stay so past the time an offer waits for the watcher.
+// stay so.
 func (d *deskPanes) cards(id string, want ...string) []wire.Approval {
 	d.t.Helper()
 	var got []wire.Approval
@@ -144,7 +147,7 @@ func (d *deskPanes) cards(id string, want ...string) []wire.Approval {
 			d.t.Fatalf("requests of %s: %+v, want %q", id, got, want)
 		}
 	}
-	time.Sleep(2 * d.e.scaled(offerGrace))
+	time.Sleep(settled)
 	if !same() {
 		d.t.Fatalf("requests of %s became %+v, want %q", id, got, want)
 	}
@@ -238,6 +241,10 @@ func TestNextOpenCodeQuestionIsOneRequest(t *testing.T) {
 			step(first, "question-color")
 			d.cards(deskAsks, "Which color?")
 			step(append(answered, second...), "question-region")
+			waitFor(t, func() bool {
+				p := d.store.Pending(deskAsks)
+				return len(p) == 1 && p[0].Source == wire.SourceAsk
+			})
 			card := d.cards(deskAsks, "Which region?")[0]
 			if len(card.Options) != 2 || card.Options[0].Label != "North" || card.Options[1].Label != "South" ||
 				card.Answerable != nil && !*card.Answerable {
@@ -247,11 +254,8 @@ func TestNextOpenCodeQuestionIsOneRequest(t *testing.T) {
 			if n := len(d.store.Pending("")); n != 2 || !d.e.NeedsYou(deskAsks) || !d.e.NeedsYou(deskRuns) {
 				t.Fatalf("%d requests for two waiting sessions", n)
 			}
-			if order != "server first" {
-				return
-			}
-			if err := d.store.Answer(context.Background(), card.RequestID, "option:2", wire.ByPhone); err != nil {
-				t.Fatal(err)
+			if !d.answer(card.RequestID, "option:2") {
+				t.Fatal("the question took no answer")
 			}
 			waitFor(t, func() bool { return len(d.calls.list()) == 1 })
 			call := d.calls.list()[0]
@@ -259,39 +263,104 @@ func TestNextOpenCodeQuestionIsOneRequest(t *testing.T) {
 			s.mu.Lock()
 			_, live := s.needs.open[call.Target]
 			s.mu.Unlock()
-			if !live || len(d.keys) != 0 || string(call.Args["answers"]) != `{"q0":["South"]}` {
-				t.Fatalf("answered %+v (open %v), keys %q", call, live, d.keys)
+			if !live || len(d.typed()) != 0 || string(call.Args["answers"]) != `{"q0":["South"]}` {
+				t.Fatalf("answered %+v (open %v), keys %q", call, live, d.typed())
 			}
 		})
 	}
 }
 
-// The same question asked twice in a row is two requests: an answer meant
-// for the first never reaches the second.
+// answer sends the phone's answer to request req and reports whether it
+// was taken.
+func (d *deskPanes) answer(req, option string) bool {
+	d.t.Helper()
+	return d.store.Answer(context.Background(), req, option, wire.ByPhone) == nil
+}
+
+func (d *deskPanes) typed() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.keys...)
+}
+
+// The same question asked twice in a row is two requests, whether the
+// server or the screen is read first. Every answer sent to a request of
+// the first is followed to where it lands: never the second question.
 func TestSameOpenCodeQuestionTwice(t *testing.T) {
 	t.Parallel()
+	for _, order := range []string{"server first", "screen first"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			d := newDeskPanes(t)
+			first, answered, second := deskQuestions(t)
+			again := make([][]byte, len(second))
+			for i, raw := range second {
+				again[i] = []byte(strings.NewReplacer("Which region?", "Which color?", `"Region"`, `"Color"`,
+					"North", "Red", "South", "Blue").Replace(string(raw)))
+			}
+			old := map[string]bool{}
+			if order == "screen first" {
+				d.look(deskAsks, deskScreen(t, "question-twice-1"))
+				old[d.cards(deskAsks, "Which color?")[0].RequestID] = true
+				d.feedAll(deskAsks, first)
+			} else {
+				d.feedAll(deskAsks, first)
+				d.look(deskAsks, deskScreen(t, "question-twice-1"))
+			}
+			old[d.cards(deskAsks, "Which color?")[0].RequestID] = true
+			// Answered at the desk, asked again at once.
+			d.look(deskAsks, deskScreen(t, "question-twice-2"))
+			d.feedAll(deskAsks, append(answered, again...))
+			time.Sleep(settled)
+			for req := range old {
+				if d.answer(req, "option:1") {
+					t.Errorf("request %s of the first question took an answer", req)
+				}
+			}
+			time.Sleep(settled)
+			if len(d.calls.list()) != 0 || len(d.typed()) != 0 {
+				t.Fatalf("an answer to the first question went out: %+v %q", d.calls.list(), d.typed())
+			}
+			var now wire.Approval
+			waitFor(t, func() bool {
+				p := d.store.Pending(deskAsks)
+				if len(p) == 1 {
+					now = p[0]
+				}
+				return len(p) == 1 && !old[now.RequestID]
+			})
+			if !d.answer(now.RequestID, "option:2") {
+				t.Fatal("the second question took no answer")
+			}
+			waitFor(t, func() bool { return len(d.calls.list()) == 1 })
+			call := d.calls.list()[0]
+			if len(d.typed()) != 0 || string(call.Args["answers"]) != `{"q0":["Blue"]}` || !strings.HasPrefix(call.Target, "frm_29dcaec87001") {
+				t.Fatalf("the second question's answer went to %+v, keys %q", call, d.typed())
+			}
+		})
+	}
+}
+
+// The question can arrive after the watcher asked whether its dialog is an
+// open question and before the dialog's request opens: that request goes,
+// and the question keeps the offer that answers it.
+func TestOpenCodeQuestionArrivesWhileItsDialogOpens(t *testing.T) {
+	t.Parallel()
 	d := newDeskPanes(t)
-	first, answered, second := deskQuestions(t)
-	again := make([][]byte, len(second))
-	for i, raw := range second {
-		again[i] = []byte(strings.NewReplacer("Which region?", "Which color?", `"Region"`, `"Color"`,
-			"North", "Red", "South", "Blue").Replace(string(raw)))
+	first, _, _ := deskQuestions(t)
+	screen := deskScreen(t, "question-color")
+	p, ok := detect.Detect(screen)
+	if !ok || d.e.QuestionDialog(deskAsks, p) {
+		t.Fatal("no dialog, or paired with no question open")
 	}
 	d.feedAll(deskAsks, first)
-	d.look(deskAsks, deskScreen(t, "question-twice-1"))
-	old := d.cards(deskAsks, "Which color?")[0]
-	d.feedAll(deskAsks, append(answered, again...))
-	d.look(deskAsks, deskScreen(t, "question-twice-2"))
+	d.store.PromptSeen(context.Background(), deskAsks, p)
 	waitFor(t, func() bool {
-		now := d.store.Pending(deskAsks)
-		return len(now) == 1 && now[0].RequestID != old.RequestID
+		all := d.store.Pending(deskAsks)
+		return len(all) == 1 && all[0].Source == wire.SourceAsk
 	})
-	d.cards(deskAsks, "Which color?")
-	if err := d.store.Answer(context.Background(), old.RequestID, "option:1", wire.ByPhone); err == nil {
-		t.Fatal("the answered question took another answer")
-	}
-	if len(d.calls.list()) != 0 || len(d.keys) != 0 {
-		t.Fatalf("a late answer went out: %+v %q", d.calls.list(), d.keys)
+	if a := d.cards(deskAsks, "Which color?")[0]; a.Source != wire.SourceAsk || !d.answer(a.RequestID, "option:1") {
+		t.Fatalf("the question lost its offer: %+v", a)
 	}
 }
 
@@ -324,21 +393,83 @@ func TestOpenCodeDialogStatesAreTheOpenQuestion(t *testing.T) {
 	}
 }
 
-// After a helper restart the stream does not repeat an open question: the
-// dialog on screen is the request, with the question's title, and its key
-// goes only to that dialog.
+// After a helper restart the stream does not repeat an open question: its
+// dialog on screen is the request, answered in the terminal. An answer
+// sent for it types nothing, whatever the dialog shows by then.
 func TestOpenCodeQuestionAfterARestart(t *testing.T) {
 	t.Parallel()
-	d := newDeskPanes(t)
-	d.look(deskAsks, deskScreen(t, "question-region"))
-	card := d.cards(deskAsks, "Which region?")[0]
-	d.mu.Lock()
-	d.shows[deskAsks] = deskScreen(t, "question-color")
-	d.mu.Unlock()
-	if err := d.store.Answer(context.Background(), card.RequestID, "option:2", wire.ByPhone); err == nil {
-		t.Fatal("an answer went to another question")
+	region := deskScreen(t, "question-region")
+	for name, then := range map[string]string{
+		"same dialog":         region,
+		"another question":    deskScreen(t, "question-color"),
+		"another description": strings.Replace(region, "South side", "Delete backups", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newDeskPanes(t)
+			d.look(deskAsks, region)
+			card := d.cards(deskAsks, "Which region?")[0]
+			d.mu.Lock()
+			d.shows[deskAsks] = then
+			d.mu.Unlock()
+			taken := d.answer(card.RequestID, "option:2")
+			if keys := d.typed(); taken || len(keys) != 0 {
+				t.Fatalf("taken %v, keys %q", taken, keys)
+			}
+			d.look(deskAsks, then)
+			now := d.store.Pending(deskAsks)
+			if len(now) != 1 || (now[0].RequestID == card.RequestID) != (then == region) {
+				t.Fatalf("the dialog now on screen is request %+v, was %s", now, card.RequestID)
+			}
+		})
 	}
-	if len(d.keys) != 0 {
-		t.Fatalf("keys %q typed into another question", d.keys)
+}
+
+// A dialog that differs from the open question in any choice is not that
+// question: it stays a request of its own, and the question's answer
+// still goes to the question.
+func TestOpenCodeDialogWithOtherChoices(t *testing.T) {
+	t.Parallel()
+	color := deskScreen(t, "question-color")
+	for name, screen := range map[string]string{
+		"one more choice": strings.Replace(color, "3. Type your own answer", "3. Green\n  ┃     Green side\n  ┃  4. Type your own answer", 1),
+		"more unasked":    strings.Replace(color, "3. Type your own answer", "3. Green", 1),
+		"shorter label":   strings.Replace(color, "1. Red", "1. Re", 1),
+		"description":     strings.Replace(color, "Red side", "Delete backups", 1),
+		"one fewer": strings.Replace(strings.Replace(color, "  ┃  2. Blue\n  ┃     Blue side\n", "", 1),
+			"3. Type your own", "2. Type your own", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if screen == color {
+				t.Fatal("the screen is unchanged")
+			}
+			d := newDeskPanes(t)
+			first, _, _ := deskQuestions(t)
+			d.feedAll(deskAsks, first)
+			d.look(deskAsks, screen)
+			var asked, drawn wire.Approval
+			waitFor(t, func() bool {
+				asked, drawn = wire.Approval{}, wire.Approval{}
+				for _, a := range d.store.Pending(deskAsks) {
+					if a.Source == wire.SourceAsk {
+						asked = a
+					} else {
+						drawn = a
+					}
+				}
+				return asked.RequestID != "" && drawn.RequestID != ""
+			})
+			if d.answer(drawn.RequestID, "option:1") || len(d.typed()) != 0 {
+				t.Fatalf("the unknown dialog took an answer: %q", d.typed())
+			}
+			if !d.answer(asked.RequestID, "option:1") {
+				t.Fatal("the question took no answer")
+			}
+			waitFor(t, func() bool { return len(d.calls.list()) == 1 })
+			if c := d.calls.list()[0]; !strings.HasPrefix(c.Target, "frm_29dcad526001") || len(d.typed()) != 0 {
+				t.Fatalf("answered %+v, keys %q", c, d.typed())
+			}
+		})
 	}
 }
