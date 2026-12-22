@@ -66,7 +66,7 @@ struct SnapshotMapper {
             agentName: agentName, status: session.status, activity: session.activity, cwd: session.cwd,
             muted: session.muted, managed: session.managed, meta: session.meta, statusSince: since,
             exit: session.status.isFinished ? session.exit : nil, activityHistory: session.activityHistory,
-            mission: session.mission
+            mission: session.mission, projectName: session.projectName, projectMark: session.projectMark
         )
     }
 

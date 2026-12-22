@@ -67,6 +67,8 @@ struct SessionRow: Identifiable, Equatable, Sendable {
     var activityHistory: [Double] = []
     /// The session's mission summary as the helper reports it, for every session, open or not.
     var mission: MissionSummary? = nil
+    var projectName: String? = nil
+    var projectMark: WorkspaceProjectMark? = nil
 }
 
 extension SessionStatus {
