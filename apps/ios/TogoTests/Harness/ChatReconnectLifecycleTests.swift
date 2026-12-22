@@ -4,6 +4,76 @@ import TogoKit
 @testable import Togo
 
 @MainActor struct ChatReconnectLifecycleTests {
+    @Test func repeatedRefusalsDoNotExtendTheMinuteToRecover() {
+        let start = ContinuousClock.now
+        var refusals = HarnessSessionStore.FeedRefusals()
+        func retry(after seconds: Int) -> Bool {
+            refusals.retry(hasLoaded: true, now: start + .seconds(seconds))
+        }
+        #expect(retry(after: 0))
+        #expect(retry(after: 59))
+        #expect(!retry(after: 60))
+        #expect(!retry(after: 61))
+        refusals.opened()
+        #expect(retry(after: 62))
+    }
+
+    @Test(arguments: [HelperError.unsupported(capability: Capability.harness), .refused("fallback"), .refused("no_adapter")])
+    func aRefusalDuringRestartKeepsTheChatAndRetriesOnlyTheFeed(_ refusal: HelperError) async throws {
+        let services = FakeHarnessServices(descriptor: ChatTests.claude)
+        let initial = try HarnessFixtures.open()
+        services.sentSequenceBase = initial.cursor
+        let first = AsyncThrowingStream<HarnessFeed, any Error>.makeStream()
+        services.feeds = [.init(stream: first.stream)]
+        first.continuation.yield(.opened(initial))
+        let chat = HarnessSessionStore(subject: ChatTests.subject, services: services,
+                                       retry: (.milliseconds(5), .milliseconds(20)))
+        chat.launch()
+        defer { chat.stop(); first.continuation.finish() }
+        try await until { chat.phase == .live }
+        try await chat.send("Follow up", mode: .now)
+        let rows = chat.rows.map(\.id)
+
+        var restored = initial
+        restored.epoch = "restarted"
+        restored.items = chat.timeline.items
+        restored.cursor = initial.cursor + 1
+        let reopening = AsyncThrowingStream<HarnessFeed, any Error>.makeStream()
+        defer { reopening.continuation.finish() }
+        services.feeds = [
+            .init(stream: AsyncThrowingStream { $0.finish(throwing: refusal) }),
+            .init(stream: reopening.stream),
+            .init(elements: [.opened(restored)], end: .hold),
+        ]
+        first.continuation.finish(throwing: HelperError.closed)
+        try await until { services.opens.count == 3 || chat.phase == .terminalOnly }
+        try #require(chat.shownLayer == .chat)
+        #expect(chat.rows.map(\.id) == rows)
+        reopening.continuation.yield(.opened(restored))
+        try await until { chat.phase == .live }
+        #expect(services.opens == [0, initial.cursor, initial.cursor, 0])
+        #expect(chat.timeline.epoch == restored.epoch)
+        #expect(chat.rows.map(\.id) == rows)
+        #expect(chat.shownLayer == .chat)
+        #expect(chat.fallback == nil)
+        #expect(services.sent.map(\.text) == ["Follow up"])
+    }
+
+    @Test func unsupportedOnTheFirstOpenStillShowsTheTerminal() async throws {
+        let services = FakeHarnessServices(descriptor: ChatTests.claude)
+        services.feeds = [.init(stream: AsyncThrowingStream {
+            $0.finish(throwing: HelperError.unsupported(capability: Capability.harness))
+        })]
+        let chat = HarnessSessionStore(subject: ChatTests.subject, services: services,
+                                       retry: (.milliseconds(5), .milliseconds(20)))
+        chat.launch()
+        defer { chat.stop() }
+        try await until { chat.phase == .terminalOnly || services.opens.count > 1 }
+        #expect(chat.shownLayer == .terminal)
+        #expect(chat.fallback == ChatCopy.fallback)
+        #expect(services.opens == [0])
+    }
+
     @Test(arguments: [false, true])
     func anotherEpochReopensFromZeroBeforeShowingItsTail(_ emptyTail: Bool) async throws {
         let services = FakeHarnessServices(descriptor: ChatTests.claude)
