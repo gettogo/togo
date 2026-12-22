@@ -29,8 +29,8 @@ func TestParseFormReadsTheFocusedField(t *testing.T) {
 		{"submit", Form{Stop: FormSubmit, Cursor: -1}},
 		{"checkbox", Form{Stop: FormOption, Prompt: "Which platforms?", Options: opts("iOS,macOS,Linux", "iOS"), Multi: true, Cursor: 0}},
 		{"checkbox-toggled", Form{Stop: FormOption, Prompt: "Which platforms?", Options: opts("iOS,macOS,Linux", "iOS", "macOS"), Multi: true, Cursor: 1}},
-		{"select", Form{Stop: FormSelect, Prompt: "Region", Value: "Europe", Cursor: -1}},
-		{"select-changed", Form{Stop: FormSelect, Prompt: "Region", Value: "United States", Cursor: -1}},
+		{"select", Form{Stop: FormSelect, Prompt: "Region", Value: "Europe", At: 1, Of: 2, Cursor: -1}},
+		{"select-changed", Form{Stop: FormSelect, Prompt: "Region", Value: "United States", At: 2, Of: 2, Cursor: -1}},
 		{"textarea-typed", Form{Stop: FormText, Prompt: "Notes", Value: "two words", Cursor: -1, Rows: 4}},
 		// Other typed at the desk, then Red picked: Other no longer counts.
 		{"desk-other-kept", Form{Stop: FormOption, Prompt: "Which color?", Cursor: 0, Options: []ChoiceOption{
@@ -80,6 +80,26 @@ func TestParseFormReadsTheFocusedField(t *testing.T) {
 	raw, _ = os.ReadFile("testdata/omp/real-form-open.ansi")
 	if f, ok := ParseForm(string(raw)); !ok || f.Stop != FormOption || f.Cursor != 0 || f.Prompt != "Which color should the button be?" {
 		t.Errorf("coloured capture: %+v, %v", f, ok)
+	}
+}
+
+// Leaving a required question out marks it: 19.0.1 wrote "1 to fix" beside
+// Submit, 19.8.4 writes "1 flagged" and keeps the focus there. The mark
+// goes once the question is open again.
+func TestParseFormReadsBothWordsForAFieldToFix(t *testing.T) {
+	for _, c := range []struct {
+		file string
+		stop FormStop
+		fix  int
+	}{
+		{"real-form-validation", FormText, 1},
+		{"v19/ask-flagged", FormSubmit, 1},
+		{"v19/flag-back", FormOption, 0},
+		{"v19/flag-submit", FormSubmit, 0},
+	} {
+		if f, ok := ParseForm(ompScreen(t, c.file)); !ok || f.Stop != c.stop || f.Fix != c.fix {
+			t.Errorf("%s: %v, stop %v, %d to fix", c.file, ok, f.Stop, f.Fix)
+		}
 	}
 }
 

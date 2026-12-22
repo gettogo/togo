@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,58 @@ import (
 // the agent's own record (the question item closes) before the answer is
 // reported as not confirmed. It runs after askWait.
 var askRecordWait = 5 * time.Second
+
+// Why a form's answer is not typed, or not submitted.
+const (
+	formCut   = "The form does not fit on the screen whole; answer it in the terminal"
+	formAlike = "On the screen this choice reads like another, or cannot be read for certain; answer it in the terminal"
+	notProved = "The terminal does not show this answer, and only this one, on Submit; nothing was submitted. Finish in the terminal"
+)
+
+// formFields is what the form must hold for answers, one for each of its
+// questions in order: the choices as the person saw them, and each pick's
+// place among them.
+func formFields(answers []AskAnswer) detect.OMPFields {
+	fields := make(detect.OMPFields, len(answers))
+	for i, a := range answers {
+		q := detect.OMPField{Above: a.Above, Prompt: a.Prompt, Labels: a.Choices, Dropdown: a.Dropdown, Other: a.Other, Multi: a.Multi, Kept: a.Keep}
+		for k, l := range a.Labels {
+			p := -1 // a label no choice carries: never told
+			if k < len(a.Picks) && a.Picks[k] > 0 {
+				p = a.Picks[k] - 1
+			} else {
+				for j, c := range a.Choices {
+					if p < 0 && normalise(c) == normalise(l) {
+						p = j
+					}
+				}
+			}
+			q.Picks = append(q.Picks, p)
+		}
+		fields[i] = q
+	}
+	return fields
+}
+
+// provable says before the first key why the answer could not be proved on
+// Submit, or why this is not the form it is for.
+func (d formDriver) provable(cur detect.Form, answers []AskAnswer) error {
+	switch {
+	case cur.Scrolled:
+		return &AskError{formCut}
+	case !d.fields.Shown(cur):
+		return &AskError{otherDialog}
+	}
+	for i, q := range d.fields {
+		if k := slices.Index(q.Picks, -1); k >= 0 {
+			return &AskError{"The terminal does not offer " + answers[i].Labels[k]}
+		}
+		if !q.Told(cur.Width) {
+			return &AskError{formAlike}
+		}
+	}
+	return nil
+}
 
 func otherIndex(f detect.Form) int {
 	for i, o := range f.Options {
@@ -80,7 +133,7 @@ func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
 		}
 	}
 	if a.Text == "" {
-		return d.leave(cur, "Tab")
+		return d.leaveAnswered(cur, "Tab", a)
 	}
 	if cur, err = d.moveTo(cur, other); err != nil {
 		return cur, err
@@ -155,6 +208,7 @@ func (d formDriver) checkForm(cur detect.Form, answers []AskAnswer) (detect.Form
 		if n >= maxFormMoves {
 			return cur, &AskError{"The form could not be read back; finish in the terminal"}
 		}
+		expect := at(cur)
 		for i, a := range answers {
 			if a.Keep || !samePromptExact(cur.Prompt, a.Prompt) {
 				continue
@@ -163,9 +217,11 @@ func (d formDriver) checkForm(cur detect.Form, answers []AskAnswer) (detect.Form
 				return cur, &AskError{"The terminal shows a different answer to " + a.Prompt + "; nothing was submitted. Finish in the terminal"}
 			}
 			seen[i] = true
+			was := cur
+			expect = func(f detect.Form) bool { return same(f, was) && fieldShows(f, a) }
 		}
 		var err error
-		if cur, err = d.leave(cur, "Tab"); err != nil {
+		if cur, err = d.leaveWith(cur, "Tab", expect); err != nil {
 			return cur, err
 		}
 	}

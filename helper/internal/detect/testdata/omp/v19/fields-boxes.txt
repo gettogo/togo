@@ -1,0 +1,24 @@
+╭─ Ask · 3 of 3 answered ──────────────────────────────────────────────────────────────────────────╮
+│ The build folder holds 3 GB.                                                                     │
+│                                                                                                  │
+│ ✓ Delete the build folder?                                                                       │
+│    ✓ Yes   No                                                                                    │
+│                                                                                                  │
+│ Pick every platform the release is for. The ones left out are built next week, after the signing │
+│ keys are renewed.                                                                                │
+│                                                                                                  │
+│ Which platforms?                                                                                 │
+│   ☑ iOS                                                                                          │
+│   ☐ macOS                                                                                        │
+│ ❯ ☑ Linux                                                                                        │
+│   ☐ Other: type your own                                                                         │
+│                                                                                                  │
+│ ✓ Region                                                                                         │
+│    ✓ Europe   Asia                                                                               │
+│                                                                                                  │
+│   Submit                                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Asking
+ ❓ 10s > ⬢ Stand-in > 🗑 …-000/s/000000000000/scratchpad/rec/proj ▶──5%─────────────────╎──┃───200K─
+╰─

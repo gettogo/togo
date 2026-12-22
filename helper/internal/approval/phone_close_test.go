@@ -53,7 +53,7 @@ func TestFormAnswerDoesNotCloseAnApprovalThatOpensWhileConfirming(t *testing.T) 
 	fastAsk(t)
 	sim := colorFormKept()
 	st, pub := newStore(t, sim)
-	answers := []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Keep: true}}
+	answers := []AskAnswer{colorPick("Red"), {Prompt: "Button text", Keep: true}}
 	opened, checks := false, 0
 	err := st.AnswerChoiceOpen(context.Background(), sess, answers, func() bool {
 		checks++
