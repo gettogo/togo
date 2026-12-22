@@ -33,6 +33,8 @@ type wtx struct {
 	bumped  map[string]bool
 	serial  int64
 	flush   bool
+	// A changed label or mark also wakes the session roster after commit.
+	projectsChanged bool
 	// movedTo sends what a reading says about a request in the run it has
 	// just moved from to the run it moved to, keyed by run and native id.
 	movedTo map[string]string
@@ -125,6 +127,12 @@ func (s *Store) write(ctx context.Context, fn func(tx *wtx) error) error {
 		return unavailable("commit", err)
 	}
 	step("committed")
+	if tx.projectsChanged {
+		select {
+		case s.projects <- struct{}{}:
+		default:
+		}
+	}
 	if len(tx.changed) > 0 {
 		s.wake()
 	}

@@ -54,19 +54,28 @@ struct SessionRow: Identifiable, Equatable, Sendable {
     var name: String
     var agent: String
     var agentName: String
-    var status: SessionStatus
+    var status: SessionStatus {
+        didSet {
+            if oldValue != status { observedStatusChange = nil }
+        }
+    }
     var activity: String?
     var cwd: String
     var muted: Bool
     var managed: Bool
     var meta: SessionMeta
+    /// Sort and archive baseline, which can be an estimate on first sight.
     var statusSince: Date
+    /// Only transitions observed while online have a time suitable for display.
+    var observedStatusChange: Date?
     /// How the agent stopped while `status` is `ended` or `failed`.
     var exit: SessionExit? = nil
     /// Recent output volume, 0...1 oldest first, up to 16 values; empty when unknown.
     var activityHistory: [Double] = []
     /// The session's mission summary as the helper reports it, for every session, open or not.
     var mission: MissionSummary? = nil
+    var projectName: String? = nil
+    var projectMark: WorkspaceProjectMark? = nil
 }
 
 extension SessionStatus {
@@ -108,10 +117,16 @@ struct RequestCard: Identifiable, Equatable, Sendable {
     /// The helper offered approving answers this card leaves out, because its text is cut,
     /// hidden or missing (`RequestText.mayApprove`). Only the agent's deny remains.
     var approvalWithheld = false
+    /// The first request in this chain. Only the bar and a refusal notice follow it.
+    /// An answer or draft always belongs to the request's own id.
+    var originalRequestID: String?
+    var presentationID: String { originalRequestID ?? id }
 
     enum Phase: Equatable, Sendable {
         case open
         case sending(Decision)
+        /// The old request has closed. Keep its place, with answers disabled, until the dialog arrives.
+        case replacing(String)
         case done(Outcome)
     }
 
@@ -252,6 +267,8 @@ struct HostViewSnapshot: Equatable, Sendable {
     var wake: WakeTarget?
     /// Requests the machine closed, with what their cards should say as they go.
     var closed: [String: RequestCard.Outcome] = [:]
+    /// A gone request may name its successor. Older helpers send no such links.
+    var replacements: [String: String] = [:]
 }
 
 /// Inline banner text. There are no toasts: a notice stays until the next action replaces it.

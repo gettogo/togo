@@ -72,4 +72,16 @@ type ApprovalClosedEvent struct {
 	Retired    []string `json:"-"`
 	RequestID  string   `json:"requestId"`
 	Resolution string   `json:"resolution"`
+	// ReplacedBy names the next request for the same prompt on a gone close.
+	// It never transfers an answer or changes which notification to clear.
+	ReplacedBy string `json:"replacedBy,omitempty"`
+}
+
+// A desk answer, phone answer or expiry always stands on its own.
+func (e ApprovalClosedEvent) MarshalJSON() ([]byte, error) {
+	type plain ApprovalClosedEvent
+	if e.Resolution != ResolutionGone || e.ReplacedBy == e.RequestID {
+		e.ReplacedBy = ""
+	}
+	return json.Marshal(plain(e))
 }

@@ -34,9 +34,9 @@ func (f *sourceApprovals) end(id, how string) {
 	f.pending = slices.DeleteFunc(f.pending, func(a wire.Approval) bool { return a.RequestID == id })
 }
 
-func (f *sourceApprovals) CloseDesk(id string)  { f.end(id, wire.ResolutionDesk) }
-func (f *sourceApprovals) ClosePhone(id string) { f.end(id, wire.ResolutionPhone) }
-func (f *sourceApprovals) CloseGone(id string)  { f.end(id, wire.ResolutionGone) }
+func (f *sourceApprovals) CloseDesk(id string)    { f.end(id, wire.ResolutionDesk) }
+func (f *sourceApprovals) ClosePhone(id string)   { f.end(id, wire.ResolutionPhone) }
+func (f *sourceApprovals) CloseGone(id, _ string) { f.end(id, wire.ResolutionGone) }
 
 func (f *sourceApprovals) ended(id string) string {
 	f.mu.Lock()

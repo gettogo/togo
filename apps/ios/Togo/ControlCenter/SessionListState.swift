@@ -38,9 +38,7 @@ extension AppStore {
     }
 
     var answeredCardIDs: Set<String> {
-        Set(controlCenter.requests.filter { card in
-            if case .done = card.phase { true } else { false }
-        }.map(\.id))
+        Set(controlCenter.requests.filter(\.collapses).map(\.id))
     }
 
     /// Answered cards show their outcome for `hold`, then leave.

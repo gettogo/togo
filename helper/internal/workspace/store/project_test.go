@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,5 +183,30 @@ func TestSnapshotKeepsOtherRecordsWhenAnActiveRunIsMissing(t *testing.T) {
 	}
 	if items["run/gone"] != nil {
 		t.Fatal("snapshot invented a missing run")
+	}
+}
+
+func TestSessionProjectNameLimit(t *testing.T) {
+	s, _ := openTest(t)
+	prefix := strings.Repeat("界", 84) + "ab"
+	for _, tc := range []struct{ id, input, want string }{
+		{"whole", prefix + "x", prefix + "x"},
+		{"split", prefix + "界", prefix},
+		{"unsafe", prefix + "界/hidden", ""},
+	} {
+		err := s.RecordReading(ctx, Reading{ConversationID: tc.id, Conversation: &ConversationUpdate{
+			ProjectID: tc.id, ProjectName: tc.input, Agent: "pi", Route: "terminal", SessionID: tc.id, Generation: "g", Availability: "online",
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := s.SessionProject(ctx, tc.id, tc.id)
+		if err != nil || p.ProjectName != tc.want || p.ProjectMark == nil {
+			t.Fatalf("name %q, mark %v, error %v", p.ProjectName, p.ProjectMark, err)
+		}
+		other, err := s.SessionProject(ctx, tc.id, "other")
+		if err != nil || other.ProjectName != "" || other.ProjectMark != nil {
+			t.Fatal("a session acquired another session's project")
+		}
 	}
 }

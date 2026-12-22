@@ -1,5 +1,5 @@
 {
-  "description": "Muting a managed session returns it with muted true.",
+  "description": "Muting a managed session keeps its workspace project. The helper recorded the project after creating the session.",
   "setup": [
     {
       "jsonrpc": "2.0",
@@ -42,6 +42,11 @@
       "name": "Shell",
       "agent": "shell",
       "cwd": "<home>/proj",
+      "projectName": "proj",
+      "projectMark": {
+        "mark": "kite",
+        "tint": "grove"
+      },
       "createdAt": "2026-11-03T12:00:00Z",
       "status": "idle",
       "activity": null,

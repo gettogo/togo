@@ -167,8 +167,8 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
 
     static func change(from old: Stage, to new: Stage) -> Change {
         if old == new { return .none }
-        let oldID = old.request?.id
-        let newID = new.request?.id
+        let oldID = old.request?.presentationID
+        let newID = new.request?.presentationID
         if oldID != newID {
             // A new request rises in; an answered one settles and the quiet line comes back.
             return .rise(newID == nil ? .collapse : .dropIn)

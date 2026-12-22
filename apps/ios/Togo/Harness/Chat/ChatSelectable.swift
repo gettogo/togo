@@ -19,9 +19,12 @@ import UIKit
         var bold = false
         var alignment: NSTextAlignment = .natural
 
-        static let prose = Style(lineSpacing: 3)
+        /// Inline code in a reply follows the text size with a smaller fixed-width face.
+        var inlineCodeScale: CGFloat = 1
+
+        static let prose = Style(lineSpacing: 5, inlineCodeScale: 0.88)
         static let heading = Style(textStyle: .headline)
-        static let prompt = Style()
+        static let prompt = Style(lineSpacing: 3)
         static let code = Style(textStyle: .footnote, monospaced: true, wraps: false)
 
         /// A table cell: the subheadline size, a header semibold, aligned as its column.
@@ -84,7 +87,9 @@ import UIKit
         let out = NSMutableAttributedString()
         for run in text.runs {
             let intent = run.inlinePresentationIntent ?? []
-            var shaped = intent.contains(.code) ? UIFont.monospacedSystemFont(ofSize: base.pointSize, weight: .regular) : base
+            var shaped = intent.contains(.code)
+                ? UIFont.monospacedSystemFont(ofSize: base.pointSize * style.inlineCodeScale, weight: .regular)
+                : base
             var symbolic: UIFontDescriptor.SymbolicTraits = []
             if intent.contains(.stronglyEmphasized) { symbolic.insert(.traitBold) }
             if intent.contains(.emphasized) { symbolic.insert(.traitItalic) }
