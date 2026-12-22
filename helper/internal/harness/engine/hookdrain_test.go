@@ -15,8 +15,8 @@ import (
 
 // Hooks accepted while the session's feed is busy wait in its queue. The
 // daemon's exit drains the bus before it stops anything (daemon/exit.go),
-// and a session's feed runs on the session's own context, which no stop
-// signal reaches (newSess): every queued hook is in the store once Drain
+// and a session's feed runs on the session's own context, which only the
+// engine's Stop ends, after the drain: every queued hook is in the store once Drain
 // returns.
 func TestDrainedHooksAreStored(t *testing.T) {
 	t.Parallel()

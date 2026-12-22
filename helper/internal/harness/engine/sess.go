@@ -239,10 +239,10 @@ type feedRun struct {
 	cutGen uint64
 }
 
-// newSess builds a session. Its look-ups run on the session's own context:
-// they end when the helper stops, never with the request that found it.
-func newSess(e *Engine, info session.Session) *sess {
-	ctx, cancel := context.WithCancel(e.ctx)
+// newSess builds a session on ctx, its own context, which cancel ends: its
+// look-ups end with the session or the helper, never with the request that
+// found it.
+func newSess(ctx context.Context, cancel context.CancelFunc, e *Engine, info session.Session) *sess {
 	s := &sess{
 		e: e, id: info.ID, info: info, ctx: ctx, cancel: cancel, ready: make(chan struct{}),
 		degraded: map[string]bool{}, mappers: map[string]harness.Mapper{}, feeds: map[string]*feedRun{},
@@ -251,7 +251,11 @@ func newSess(e *Engine, info session.Session) *sess {
 	}
 	if info.Managed {
 		env := e.envFor(ctx, info)
-		if ep, ok := e.endpointFor(ctx, info.ID); ok {
+		ep, ok := e.endpointFor(ctx, info.ID)
+		if ok {
+			// The environment may be from before the endpoint could be
+			// restored: it goes with the endpoint the adapter is taken from.
+			e.setEndpoint(&env, info.ID, ep)
 			if a := e.adapters[ep.adapter]; a != nil && a.matches(info.Agent, env.Argv) {
 				s.ad = a
 			}

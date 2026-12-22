@@ -125,11 +125,11 @@ func (e *Engine) EndpointArgs(agentID, sessionID, dir string) []string {
 	if _, err := session.ValidateID(sessionID); err != nil {
 		return nil
 	}
-	a := e.adapterFor(e.ctx, agentID, nil, e.gateEnv())
+	a := e.adapterFor(e.launching, agentID, nil, e.gateEnv())
 	if a == nil || a.Endpoint == nil {
 		return nil
 	}
-	gate := e.gate.check(e.ctx, a, e.gateEnv())
+	gate := e.gate.check(e.launching, a, e.gateEnv())
 	if !gate.ok && strings.HasPrefix(gate.reason, "version ") {
 		// Launch flags belong to the versions the adapter knows: OpenCode
 		// 2.x refuses 1.x's --port and exits (seen live after it updated
@@ -137,7 +137,7 @@ func (e *Engine) EndpointArgs(agentID, sessionID, dir string) []string {
 		e.cfg.Logf("harness: %s starts without its endpoint: version outside the adapter's range", a.Adapter.Adapter)
 		return nil
 	}
-	unlock, err := e.endpointOps.lockUntil(e.ctx, sessionID)
+	unlock, err := e.endpointOps.lockUntil(e.launching, sessionID)
 	if err != nil {
 		// The helper stops: which adapter fits was not settled, so the
 		// harness starts plain.
@@ -298,7 +298,7 @@ func (e *Engine) replaceEndpoint(s *sess) {
 	// Calls during respawn already notified the old session.
 	if keep || pending {
 		go func() {
-			if next, err := e.session(e.ctx, id); err == nil {
+			if next, err := e.sessionLater(id); err == nil {
 				next.waitReady(next.ctx)
 			}
 		}()
@@ -336,7 +336,7 @@ func freePort() (int, error) {
 // EndpointArgs last picked for the session: its server password. It suits
 // session.EndpointEnv.
 func (e *Engine) EndpointEnv(sessionID string) map[string]string {
-	ep, ok := e.endpointFor(e.ctx, sessionID)
+	ep, ok := e.endpointFor(e.launching, sessionID)
 	if !ok || ep.envName == "" {
 		return nil
 	}
@@ -347,12 +347,12 @@ func (e *Engine) EndpointEnv(sessionID string) map[string]string {
 func (e *Engine) gateEnv() harness.Env {
 	env := harness.Env{Vars: map[string]string{}}
 	if e.cfg.LoginPath != nil {
-		ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
+		ctx, cancel := context.WithTimeout(e.launching, 5*time.Second)
 		env.Vars[source.VarPath] = e.cfg.LoginPath(ctx)
 		cancel()
 	}
 	if e.cfg.LoginEnv != nil {
-		ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
+		ctx, cancel := context.WithTimeout(e.launching, 5*time.Second)
 		env.Environ = e.cfg.LoginEnv(ctx)
 		cancel()
 	}

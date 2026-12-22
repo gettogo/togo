@@ -23,11 +23,8 @@ func (e *Engine) envFor(ctx context.Context, info session.Session) harness.Env {
 		source.VarTogoHome: e.cfg.TogoHome,
 	}}
 	if ep, ok := e.endpointFor(ctx, info.ID); ok {
-		env.Endpoint = ep.url()
-		env.Auth = ep.auth()
-		env.Vars["port"], env.Vars["socket"] = strconv.Itoa(ep.port), ep.socket
-	}
-	if argv, ok := e.relaunchedArgv(info.ID); ok {
+		e.setEndpoint(&env, info.ID, ep)
+	} else if argv, ok := e.relaunchedArgv(info.ID); ok {
 		env.Argv = argv
 	}
 	if e.cfg.PanePIDs != nil {
@@ -64,6 +61,16 @@ func (e *Engine) envFor(ctx context.Context, info session.Session) harness.Env {
 		cancel()
 	}
 	return env
+}
+
+// setEndpoint puts the session's endpoint, and the arguments its agent was
+// relaunched with, into env.
+func (e *Engine) setEndpoint(env *harness.Env, id string, ep endpoint) {
+	env.Endpoint, env.Auth = ep.url(), ep.auth()
+	env.Vars["port"], env.Vars["socket"] = strconv.Itoa(ep.port), ep.socket
+	if argv, ok := e.relaunchedArgv(id); ok {
+		env.Argv = argv
+	}
 }
 
 var nonKey = regexp.MustCompile(`[^A-Za-z0-9]`)

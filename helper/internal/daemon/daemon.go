@@ -38,6 +38,10 @@ type Config struct {
 	// (a commit's reply, the events up to it) reaches them. It must be
 	// bounded: the connections wait for it.
 	Drain func()
+	// Interrupt, when set, runs once the connections are closed, before Run
+	// waits for the requests they made: it ends the work a request waits for
+	// without a context of its own. It must not wait.
+	Interrupt func()
 	// Finish, when set, runs once Run has stopped serving (the socket is
 	// closed and every connection has ended) and before it lets go of the
 	// lock and the pid file: what the daemon still writes on its way out
@@ -123,6 +127,10 @@ func Run(ctx context.Context, cfg Config) error {
 	// closed is set before the listener closes, so the accept loop never
 	// mistakes a shutdown for an accept failure.
 	var drainOnce sync.Once
+	// serving ends for every request at a shutdown, before Interrupt lets
+	// go of what a request waited for: it then goes no further.
+	serving, endServing := context.WithCancel(ctx)
+	defer endServing()
 	shutdown := func() {
 		mu.Lock()
 		closed = true
@@ -136,6 +144,10 @@ func Run(ctx context.Context, cfg Config) error {
 			c.Close()
 		}
 		mu.Unlock()
+		endServing()
+		if cfg.Interrupt != nil {
+			cfg.Interrupt()
+		}
 	}
 	stop := context.AfterFunc(ctx, shutdown)
 	defer stop()
@@ -191,7 +203,7 @@ func Run(ctx context.Context, cfg Config) error {
 				mu.Unlock()
 				c.Close()
 			}()
-			if err := rpc.Serve(ctx, c, c, handler, cfg.Info); err != nil && ctx.Err() == nil {
+			if err := rpc.Serve(serving, c, c, handler, cfg.Info); err != nil && serving.Err() == nil {
 				logf("daemon: connection: %v", err)
 			}
 		})

@@ -129,8 +129,9 @@ func TestAnEndpointOperationsWaitEndsWithItsContext(t *testing.T) {
 	}
 }
 
-// A session removed while its look-ups still run is not served once they
-// end.
+// The hub's word of a session does not wait for its look-ups, nor does the
+// session's removal, and a session removed meanwhile is not served once
+// they end.
 func TestASessionRemovedWhileItIsBuiltStaysRemoved(t *testing.T) {
 	path := newSlowPath()
 	e := New(Config{TogoHome: t.TempDir(), LoginPath: path.look})
@@ -143,11 +144,10 @@ func TestASessionRemovedWhileItIsBuiltStaysRemoved(t *testing.T) {
 		e.starts.Under(info.ID, info.Run, func(starts.Verdict) { e.Observe(sessionEvent(info)) })
 	}()
 	within(t, "reaching the look-up", path.entered)
-	go func() { defer close(removed); e.starts.Forget(info.ID) }()
-	time.Sleep(50 * time.Millisecond)
-	close(path.release)
 	within(t, "the session event", observed)
+	go func() { defer close(removed); e.starts.Forget(info.ID) }()
 	within(t, "the removal", removed)
+	close(path.release)
 	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if e.has(info.ID) {
 			t.Fatal("the removed session is served")
@@ -158,9 +158,32 @@ func TestASessionRemovedWhileItIsBuiltStaysRemoved(t *testing.T) {
 	}
 }
 
-// A caller that gives up does not undo the build: the session is served
-// once its look-ups end.
-func TestASessionIsServedAfterItsFirstCallerLeft(t *testing.T) {
+// A start that follows one still being built is built and served itself.
+func TestALaterStartReplacesTheBuildOfTheEarlier(t *testing.T) {
+	path := newSlowPath()
+	e := New(Config{TogoHome: t.TempDir(), LoginPath: path.look})
+	t.Cleanup(e.Stop)
+	first := session.Session{ID: "s_abcdefghij", Agent: "claude", Managed: true, Run: 1}
+	second := first
+	second.Run = 2
+	early := make(chan *sess, 1)
+	go func() { early <- e.track(first) }()
+	within(t, "reaching the look-up", path.entered)
+	if !e.starts.Begin(first.ID, 2) {
+		t.Fatal("begin 2 refused")
+	}
+	close(path.release)
+	if s := e.track(second); s == nil || s.info.Run != 2 || s.ctx.Err() != nil {
+		t.Fatalf("start 2 is served by %+v", s)
+	}
+	if s := <-early; s != nil {
+		t.Fatal("the ended start was installed")
+	}
+}
+
+// A caller that gives up leaves the session built and not started; the next
+// one starts it.
+func TestASessionIsBuiltButNotStartedForACallerThatLeft(t *testing.T) {
 	path := newSlowPath()
 	const id = "s_abcdefghij"
 	info := session.Session{ID: id, Agent: "claude", Managed: true}
@@ -173,20 +196,29 @@ func TestASessionIsServedAfterItsFirstCallerLeft(t *testing.T) {
 	cancel()
 	within(t, "leaving", left)
 	close(path.release)
-	waitFor(t, func() bool { return e.Serving(id) })
+	waitFor(t, func() bool { return e.has(id) })
+	time.Sleep(50 * time.Millisecond)
+	if e.Serving(id) {
+		t.Fatal("the session was started for a caller that had left")
+	}
+	if _, err := e.session(t.Context(), id); err != nil || !e.Serving(id) {
+		t.Fatalf("the next caller: %v, serving %v", err, e.Serving(id))
+	}
 }
 
-// A stop ends the look-ups of a session event, which hold up the hub, and
-// serves nothing built from them.
+// A stop ends the look-ups of a session event and serves nothing built from
+// them.
 func TestStopEndsTheLookUpsOfASessionEvent(t *testing.T) {
 	path := newSlowPath()
 	e := New(Config{TogoHome: t.TempDir(), LoginPath: path.look})
 	info := session.Session{ID: "s_abcdefghij", Agent: "claude", Managed: true}
-	observed := make(chan struct{})
-	go func() { defer close(observed); e.Observe(sessionEvent(info)) }()
+	e.Observe(sessionEvent(info))
 	within(t, "reaching the look-up", path.entered)
+	e.mu.Lock()
+	b := e.builds[info.ID]
+	e.mu.Unlock()
 	e.Stop()
-	within(t, "the session event", observed)
+	within(t, "ending the build", b.done)
 	if e.has(info.ID) {
 		t.Fatal("a session built from interrupted look-ups is served")
 	}
