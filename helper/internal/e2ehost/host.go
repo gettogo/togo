@@ -329,4 +329,7 @@ func teardown(r *Runner, st *Stage, logf func(string, ...any)) {
 		return
 	}
 	_ = cmd.Run() // "no server running" is the normal outcome when nothing started
+	// The helper's taps end when the panes do, just after the server, and
+	// write their counters until then: the folder is removed after them.
+	stopProcesses(st.Root)
 }

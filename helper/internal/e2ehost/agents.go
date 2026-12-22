@@ -13,9 +13,13 @@ import (
 // process group of its own, to outlive the helper as the real ones do, so
 // neither the daemon's exit nor the tmux server's takes it down. Only
 // processes whose executable lies under this sandbox's bin folder are
-// touched. SIGTERM first, SIGKILL after three seconds.
-func stopAgentProcesses(st *Stage) {
-	pids := processesStartedFrom(st.BinDir)
+// touched.
+func stopAgentProcesses(st *Stage) { stopProcesses(st.BinDir) }
+
+// stopProcesses ends the processes started from a path under dir and waits
+// for them. SIGTERM first, SIGKILL after three seconds.
+func stopProcesses(dir string) {
+	pids := processesStartedFrom(dir)
 	if len(pids) == 0 {
 		return
 	}
@@ -29,11 +33,16 @@ func stopAgentProcesses(st *Stage) {
 	}
 	signal(syscall.SIGTERM)
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if len(processesStartedFrom(st.BinDir)) == 0 {
+		if len(processesStartedFrom(dir)) == 0 {
 			return
 		}
 	}
 	signal(syscall.SIGKILL)
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if len(processesStartedFrom(dir)) == 0 {
+			return
+		}
+	}
 }
 
 // processesStartedFrom lists the pids of running processes whose command
