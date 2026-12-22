@@ -41,8 +41,7 @@ enum ChatScroll {
     /// the scroll view (`chatColumn()`), every scroll lands at horizontal offset 0.
     static let foot = UnitPoint(x: 0, y: 1)
 
-    /// The chat's content as a whole, so a scroll to the foot has a view to aim at: its bottom
-    /// edge at `foot` is the foot, above the bottom margin.
+    /// Fallback for a scroll without a concrete last row.
     static let contentID = "chat.content"
 
     /// The one decision: given what happened and whether a finger is on the chat, where the
@@ -83,7 +82,7 @@ enum ChatScroll {
         geometry.visibleRect.maxY >= geometry.contentSize.height - 8
     }
 
-    /// Where a rebuilt chat returns to: nothing at the foot (the default anchor gives it), the
+    /// Where a rebuilt chat returns to: no saved row at the foot, the
     /// reader's row while it is still in the chat, the foot once it is gone.
     static func restore(row: String?, pinned: Bool, has: (String) -> Bool) -> Target? {
         guard !pinned, let row else { return nil }
@@ -293,13 +292,8 @@ enum ChatScroll {
 
 /// The one owner of a conversation's scrolling. The main chat and a subagent's chat both use it.
 ///
-/// The scroll view's anchor keeps the foot: the chat opens there, and a reader at the foot
-/// stays there as the composer grows or shrinks, as the keyboard comes or goes, as a reply
-/// streams in (`defaultScrollAnchor`, for the first layout and for size changes). Nothing
-/// else moves the offset for a size change. Events scroll once, through the reader's proxy:
-/// a needs card arriving or its answers landing, a field a card revealed, and the model's
-/// requests (a send, "Go to request", a rebuilt chat returning to its row). The scroll view
-/// only reports back: the finger, the foot, the row at the bottom edge.
+/// Open on a concrete row. After that, the bottom anchor keeps up with size changes
+/// while the reader follows the end. Explicit scrolls are one-shot proxy requests.
 struct NeedsScrolling: ViewModifier {
     @Environment(\.chatReduceMotion) private var reduceMotion
     let marks: [NeedsMark]
@@ -308,8 +302,10 @@ struct NeedsScrolling: ViewModifier {
     let scroll: ChatScrollModel
     /// Whether a row is in the chat, for returning to the reader's place once. Nil: nothing to return to.
     var has: ((String) -> Bool)?
+    var tail: (() -> String?)? = nil
 
     @State private var restored = false
+    @State private var opening: ChatScrollModel.Request?
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
@@ -322,6 +318,7 @@ struct NeedsScrolling: ViewModifier {
                     let geometry = context.geometry
                     let atEnd = ChatScroll.isPinned(geometry)
                     scroll.observePhase(phase, atEnd: atEnd)
+                    if scroll.dragging { opening = nil }
                     // A manual return can settle just short of the foot. Finish that scroll
                     // once so the tolerance for following never hides part of a line.
                     if phase == .idle, previous == .interacting || previous == .decelerating,
@@ -333,33 +330,59 @@ struct NeedsScrolling: ViewModifier {
                     ChatScroll.isPinned(geometry)
                 } action: { _, pinned in
                     // Only reported, never acted on: a size change is the anchor's to keep.
-                    scroll.observePin(pinned)
+                    if restored || has == nil { scroll.observePin(pinned) }
                 }
                 // The row at the bottom edge, so a rebuilt chat can return to it; an
                 // unobserved write, only on a change.
                 .onScrollTargetVisibilityChange(idType: String.self, threshold: 0) { visible in
                     scroll.settle(at: visible.last)
+                    // The lazy stack now has the actual last row. A swipe or a newer
+                    // request takes precedence, even if it targets that same row.
+                    guard let opening, case .row(let id) = opening.target, visible.contains(id) else { return }
+                    self.opening = nil
+                    if !scroll.dragging, scroll.request == opening {
+                        scroll.go(.bottom, reduce: true)
+                    }
+                }
+                // A held prompt can be confirmed before it appears. Follow the
+                // replacement once instead of waiting for a row that no longer exists.
+                .onChange(of: opening == nil ? nil : tail?()) { _, last in
+                    guard let opening, opening == scroll.request, !scroll.dragging else { return }
+                    if let last, opening.target == .row(last) { return }
+                    if let last, last != scroll.settledRow {
+                        scroll.go(.row(last), reduce: true, anchor: .topLeading)
+                        self.opening = scroll.request
+                    } else {
+                        self.opening = nil
+                        scroll.go(.bottom, reduce: true)
+                    }
                 }
                 .onChange(of: scroll.request) { _, request in
+                    if opening != request { opening = nil }
                     guard let request else { return }
                     move(request.target, reduce: request.reduce, proxy: proxy, anchor: request.anchor)
                 }
                 // A chat made again returns to the reader's row once, after its first layout; a
                 // row that has gone sends it to the foot.
-                .task {
-                    guard !restored else { return }
+                .task(id: loaded) {
+                    guard loaded, !restored else { return }
                     restored = true
                     guard let has else { return }
                     let returning = scroll.restoreTarget(has: has)
                     let request = scroll.request
                     await Task.yield()
-                    guard !scroll.dragging, request == scroll.request else { return }
+                    guard !Task.isCancelled, !scroll.dragging, request == scroll.request else { return }
                     if let returning {
                         move(returning, reduce: true, proxy: proxy)
-                    } else if loaded, let first = marks.first(where: { $0.ready }) {
+                    } else if let first = marks.first(where: { $0.ready }) {
                         // The request may predate the view. Start with its question,
                         // even when only the buttons fit at the foot at large type.
-                        move(.row(first.id), reduce: true, proxy: proxy, anchor: .topLeading)
+                        scroll.go(.row(first.id), reduce: true, anchor: .topLeading)
+                    } else if request == nil || scroll.followsEnd, let tail = tail?(), scroll.settledRow != tail {
+                        // The estimated foot can be inside an earlier reply. Bring the
+                        // last row into view before aligning its measured bottom edge.
+                        scroll.go(.row(tail), reduce: true, anchor: .topLeading)
+                        opening = scroll.request
                     }
                 }
                 .onChange(of: marks) { old, new in
