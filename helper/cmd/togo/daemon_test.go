@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/daemon/daemontest"
@@ -168,9 +167,7 @@ func TestServeUsesDaemonDespiteSlowLoginShell(t *testing.T) {
 	}
 }
 
-// A daemon is there and does not answer: serve fails, which a client
-// retries, rather than answer without the chat.
-func TestServeFailsWhenDaemonDoesNotAnswer(t *testing.T) {
+func TestServeFallsBackWhenDaemonDoesNotAnswer(t *testing.T) {
 	home := shortHome(t)
 	ln, err := sockd.Listen(daemon.SocketPath(home))
 	if err != nil {
@@ -186,11 +183,13 @@ func TestServeFailsWhenDaemonDoesNotAnswer(t *testing.T) {
 			defer c.Close()
 		}
 	}()
-	setServeWait(t, time.Second)
 	var out, errOut bytes.Buffer
 	code := runContext(context.Background(), []string{"serve", "--stdio", "--log"}, nil, frames(t, helloRequest), &out, &errOut)
-	if code != exitError || out.Len() != 0 || !strings.Contains(errOut.String(), "togo doctor") {
-		t.Fatalf("code=%d stdout=%q stderr=%q, want %d, no reply and what to do", code, out.String(), errOut.String(), exitError)
+	if code != 0 || errOut.Len() != 0 {
+		t.Fatalf("code=%d stderr=%q", code, errOut.String())
+	}
+	if caps := helloCapabilities(t, &out); !slices.Equal(caps, capabilities) {
+		t.Errorf("capabilities = %q, want the in-process %q", caps, capabilities)
 	}
 	logged, _ := os.ReadFile(filepath.Join(home, "log", "serve.log"))
 	if !strings.Contains(string(logged), "did not answer hello") {

@@ -67,9 +67,32 @@ func TestServeWaitsForARestartingDaemon(t *testing.T) {
 	}
 }
 
-// The lock stays held and no daemon answers: serve ends in failure, which
-// a client retries, and never answers without the chat.
-func TestServeFailsWhenARestartNeverEnds(t *testing.T) {
+// fallsBackWithNotice runs serve and checks that it served the terminal in
+// process, with one plain line on stderr that says chat is unavailable.
+func fallsBackWithNotice(t *testing.T, home string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code := runContext(context.Background(), []string{"serve", "--stdio"}, nil, frames(t, helloRequest), &out, &errOut)
+	if code != exitOK {
+		t.Fatalf("code=%d stderr=%q", code, errOut.String())
+	}
+	if caps := helloCapabilities(t, &out); !slices.Equal(caps, capabilities) {
+		t.Errorf("capabilities = %q, want %q", caps, capabilities)
+	}
+	msg := errOut.String()
+	if !strings.Contains(msg, "chat is unavailable") || strings.Count(msg, "\n") != 1 {
+		t.Errorf("stderr = %q, want one line saying chat is unavailable", msg)
+	}
+	for _, raw := range []string{"dial", "unix", ".sock", home} {
+		if strings.Contains(msg, raw) {
+			t.Errorf("stderr = %q contains %q", msg, raw)
+		}
+	}
+}
+
+// The lock stays held and no daemon answers: once the wait is over the
+// terminal is served without one.
+func TestServeFallsBackWhenARestartNeverEnds(t *testing.T) {
 	home := shortHome(t)
 	release, err := sockd.Lock(daemon.LockPath(home))
 	if err != nil {
@@ -80,24 +103,20 @@ func TestServeFailsWhenARestartNeverEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	setServeWait(t, 3*time.Second)
-	var out, errOut bytes.Buffer
 	begin := time.Now()
-	code := runContext(context.Background(), []string{"serve", "--stdio"}, nil, frames(t, helloRequest), &out, &errOut)
-	if code != exitError || out.Len() != 0 {
-		t.Fatalf("code=%d stdout=%q, want %d and no reply", code, out.String(), exitError)
-	}
+	fallsBackWithNotice(t, home)
 	if waited := time.Since(begin); waited < 3*time.Second {
 		t.Errorf("gave up after %v, before the bound", waited)
 	}
-	msg := errOut.String()
-	if !strings.Contains(msg, "togo doctor") || strings.Count(msg, "\n") != 1 {
-		t.Errorf("stderr = %q, want one line saying what to do", msg)
-	}
-	for _, raw := range []string{"dial", "unix", ".sock", home} {
-		if strings.Contains(msg, raw) {
-			t.Errorf("stderr = %q contains %q", msg, raw)
-		}
-	}
+}
+
+// A service whose daemon keeps crashing: the same.
+func TestServeFallsBackWhenAServiceKeepsCrashing(t *testing.T) {
+	home := shortHome(t)
+	startDaemon = func(context.Context, string) (daemon.Started, error) { return daemon.Started{Service: true}, nil }
+	t.Cleanup(func() { startDaemon = noDaemonStart })
+	setServeWait(t, 3*time.Second)
+	fallsBackWithNotice(t, home)
 }
 
 // Nothing here can run a daemon (the program ends before it takes the

@@ -108,11 +108,12 @@ func logDaemonLine(home, format string, args ...any) {
 
 // runServe answers protocol requests on stdin and stdout until stdin ends.
 // It proxies to the daemon, starting one when none answers and waiting for
-// one that is restarting. It serves in process, without the chat, only where
-// no daemon can run; when one is due and does not come it fails, so the
-// client connects again rather than settle for less. stdout carries frames
-// only, so diagnostics go to the log file when --log is given and are
-// dropped otherwise; stderr is for failures that stop the helper.
+// one that is restarting. When none can run, one hangs, or one that is due
+// does not come back in time, it serves in process without the chat, so the
+// terminal can always be reached. stdout carries frames only, so diagnostics
+// go to the log file when --log is given and are dropped otherwise; stderr
+// is for failures that stop the helper and for a daemon that did not come
+// back.
 func runServe(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlagSet("serve")
 	stdio := fs.Bool("stdio", false, "serve over stdin and stdout")
@@ -173,9 +174,8 @@ func runServe(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	if ctx.Err() != nil {
 		return exitOK
 	}
-	if !errors.Is(err, daemon.ErrNoDaemon) {
-		logf("serve: %v", err)
-		return fail(stderr, daemon.ErrNotBack)
+	if errors.Is(err, daemon.ErrNotBack) {
+		fmt.Fprintf(stderr, "togo: %v\n", daemon.ErrNotBack)
 	}
 	logf("serve: daemon unavailable, serving in process without events: %v", err)
 	return serveInProcess(ctx, home, logf, stdin, stdout, stderr)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -94,12 +93,57 @@ func TestAwaitIgnoresALeftoverPIDFile(t *testing.T) {
 	}
 }
 
-// The wait covers a daemon's way out with room to start the next one.
-func TestServeWaitCoversTheExitSteps(t *testing.T) {
-	if exit := exitHookWait + exitServiceWait + exitFlushWait; ServeWait < exit+10*time.Second {
-		t.Errorf("ServeWait %v leaves too little after %v of exit steps", ServeWait, exit)
+// The app gives up on a connection that does not answer its hello in 10 s
+// and opens another. The wait is one for all of them, so the later one is
+// answered in time.
+func TestAwaitContinuesTheWaitOfAnEarlierServe(t *testing.T) {
+	home := shortHome(t)
+	service := func(context.Context) (Started, error) { return Started{Service: true}, nil }
+	const wait = 8 * time.Second
+	first, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := Await(first, home, service, wait); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first Await = %v, want its context's end", err)
 	}
-	if strings.Contains(ErrNotBack.Error(), "\n") {
-		t.Error("the message for stderr is more than one line")
+	begin := time.Now()
+	if _, _, err := Await(context.Background(), home, service, wait); !errors.Is(err, ErrNotBack) {
+		t.Fatalf("second Await = %v, want ErrNotBack", err)
+	}
+	if waited := time.Since(begin); waited > 5*time.Second {
+		t.Errorf("the second serve waited %v, want what was left of the first's wait", waited)
+	}
+
+	// A daemon that comes up ends that wait: the next restart has its own.
+	ctx, stop := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() { ran <- Run(ctx, Config{Home: home, Build: buildPing, Info: testInfo}) }()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if c, err := sockd.Dial(context.Background(), SocketPath(home)); err == nil {
+			c.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("daemon did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
+	<-ran
+	begin = time.Now()
+	if _, _, err := Await(context.Background(), home, service, 4*time.Second); !errors.Is(err, ErrNotBack) {
+		t.Fatalf("Await after a daemon ran = %v, want ErrNotBack", err)
+	}
+	if waited := time.Since(begin); waited < 4*time.Second {
+		t.Errorf("waited %v after a daemon ran, want the full wait", waited)
+	}
+}
+
+// The wait covers a daemon's way out (2 s for the workspace streams, then
+// the exit steps) and the start of the next one.
+func TestServeWaitCoversTheExitSteps(t *testing.T) {
+	exit := 2*time.Second + exitHookWait + exitServiceWait + exitFlushWait
+	if ServeWait < exit+StartWait {
+		t.Errorf("ServeWait %v leaves too little after %v on the way out", ServeWait, exit)
 	}
 }

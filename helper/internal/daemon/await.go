@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,10 +17,9 @@ import (
 
 // ServeWait bounds how long serve waits for a daemon that is restarting.
 // It covers a daemon's way out after its socket closes (2 s for the
-// workspace streams, then the exit steps' 9 s, exit.go) and leaves 14 s
-// for the next one to start, more than the 10 s launchd can put between
-// two starts of a job.
-const ServeWait = 25 * time.Second
+// workspace streams, then the exit steps' 9 s, exit.go) and leaves 4 s for
+// the next one to start.
+const ServeWait = 15 * time.Second
 
 // startAgain is the pause before a second request to start a daemon; it
 // doubles with each one, so a daemon that keeps crashing is not hurried.
@@ -30,9 +30,9 @@ var (
 	// one, and one started here ended before it took the lock: waiting
 	// longer brings none.
 	ErrNoDaemon = errors.New("no daemon can run")
-	// ErrNotBack means a daemon was there, or is due, and did not answer
+	// ErrNotBack means a daemon was there, or is due, and did not come up
 	// within the wait.
-	ErrNotBack = errors.New("the Togo daemon is restarting or not answering; try again, or run: togo doctor")
+	ErrNotBack = errors.New("the Togo helper did not come back; chat is unavailable for this connection")
 )
 
 // Started is what a request to start a daemon led to.
@@ -51,9 +51,13 @@ type Started struct {
 // daemon holds the lock (it is starting, or on its way out with its socket
 // closed) Await waits for it; once none does it calls start, again and more
 // slowly if that daemon goes away too. It returns ErrNoDaemon as soon as it
-// is certain that none will come, and ErrNotBack after wait.
+// is certain that none will come, ErrUnresponsive as soon as one accepts a
+// connection and does not answer hello in time, and ErrNotBack after wait.
+//
+// The wait is shared (waitLeft): a client that gave up on one serve and
+// started another gets the rest of the first one's wait, not a new one.
 func Await(ctx context.Context, home string, start func(context.Context) (Started, error), wait time.Duration) (net.Conn, string, error) {
-	bounded, cancel := context.WithTimeout(ctx, wait)
+	bounded, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
 		// known: a daemon ran here during the wait, or a service owns one.
@@ -65,17 +69,28 @@ func Await(ctx context.Context, home string, start func(context.Context) (Starte
 		pause   = startAgain
 		next    time.Time
 		last    error
+		limited bool
 	)
 	for {
 		c, err := sockd.Dial(bounded, SocketPath(home))
 		if err == nil {
 			var version string
 			if c, version, err = checked(bounded, SocketPath(home), c); err == nil {
+				os.Remove(waitPath(home))
 				return c, version, nil
 			}
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				return nil, "", err
+			}
+			// Closed on us: it is on its way out.
 			known = true
 		}
 		last = err
+		if !limited {
+			limited = true
+			timer := time.AfterFunc(waitLeft(home, wait), cancel)
+			defer timer.Stop()
+		}
 		if pending {
 			select {
 			case err := <-own.Exited:
@@ -92,7 +107,7 @@ func Await(ctx context.Context, home string, start func(context.Context) (Starte
 		}
 		if pid := holder(home); pid != 0 {
 			known = known || !pending || pid != own.PID
-		} else if !pending && !errors.Is(last, ErrUnresponsive) && !time.Now().Before(next) && bounded.Err() == nil {
+		} else if !pending && !time.Now().Before(next) && bounded.Err() == nil {
 			s, err := start(bounded)
 			switch {
 			case err == nil:
@@ -120,6 +135,34 @@ func Await(ctx context.Context, home string, start func(context.Context) (Starte
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
+}
+
+// waitPath is the file whose time says since when the daemon for home has
+// been waited for. A daemon that listens removes it.
+func waitPath(home string) string {
+	return filepath.Join(home, "run", "serve-wait")
+}
+
+// waitLeft returns what is left of wait since the first serve began to wait
+// for the daemon, and at least StartWait, the time a daemon started now
+// gets. Clients give up on a silent serve before the longest restart ends;
+// with a wait of its own each new serve would be given up on too, and none
+// would ever get to serve the terminal without a daemon.
+func waitLeft(home string, wait time.Duration) time.Duration {
+	path := waitPath(home)
+	now := time.Now()
+	if info, err := os.Stat(path); err == nil {
+		if waited := now.Sub(info.ModTime()); waited >= 0 {
+			return max(wait-waited, min(wait, StartWait))
+		}
+		// From the future: the clock was set back.
+		os.Remove(path)
+	}
+	// Without the file (a home that cannot be written) the wait is its own.
+	if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
+		_ = os.WriteFile(path, nil, 0o600)
+	}
+	return wait
 }
 
 // holder returns the pid of the daemon that holds the lock, or 0: the

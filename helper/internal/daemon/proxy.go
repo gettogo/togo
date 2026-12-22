@@ -85,19 +85,15 @@ func probe(ctx context.Context, socket string) (string, error) {
 		return "", err
 	}
 	defer c.Close()
-	deadline := time.Now().Add(probeTimeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
-	if err := c.SetDeadline(deadline); err != nil {
+	if err := c.SetDeadline(time.Now().Add(probeTimeout)); err != nil {
 		return "", err
 	}
 	if err := rpc.WriteFrame(c, []byte(probeHello)); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrUnresponsive, err)
+		return "", fmt.Errorf("%w: %w", ErrUnresponsive, err)
 	}
 	payload, err := rpc.ReadFrame(c)
 	if err != nil {
-		return "", fmt.Errorf("%w within %v: %v", ErrUnresponsive, probeTimeout, err)
+		return "", fmt.Errorf("%w within %v: %w", ErrUnresponsive, probeTimeout, err)
 	}
 	var reply struct {
 		Result *struct {
