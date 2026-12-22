@@ -31,7 +31,7 @@ struct PromptBar: View {
     static let settleDistance: CGFloat = 14
     static let riseDistance: CGFloat = 26
 
-    init(model: PromptBarModel, maxHeight: CGFloat? = nil, compactWidth: Bool = false) {
+    init(model: PromptBarModel, maxHeight: CGFloat?, compactWidth: Bool = false) {
         self.model = model
         self.maxHeight = maxHeight
         self.compactWidth = compactWidth
@@ -76,7 +76,11 @@ struct PromptBar: View {
     @ViewBuilder private func fitted(_ stage: PromptBarModel.Stage) -> some View {
         // Keep the bar in place, but retire the previous decision's controls and menus.
         let controls = content(stage).id(stage.request?.id)
-        if let request = stage.request, requestHeight(request) != nil {
+        if stage.request?.hasTarget == true, maxHeight == nil {
+            // The first window measurement is pending. Only the full sheet may
+            // present a target and its answers without a bar height.
+            EmptyView()
+        } else if let request = stage.request, requestHeight(request) != nil {
             controls
         } else {
             capped(controls)

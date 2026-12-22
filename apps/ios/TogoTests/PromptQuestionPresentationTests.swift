@@ -139,6 +139,48 @@ import UIKit
         try checkTarget(request(long), type: .accessibility5, width: 378, limit: 253, fits: false)
     }
 
+    @MainActor @Test func anUnmeasuredBarCannotOfferAnswersToATarget() throws {
+        let request = approval(title: "Yes", command: "pwd")
+        let model = PromptBarModel(mode: .request(request, position: 1, count: 1))
+        let host = try LayoutTestHost(PromptBar(model: model, maxHeight: nil), width: 358, height: 234)
+        defer { host.close() }
+        #expect(model.guardForAnswers.requestID == nil)
+        #expect(host.native(AnswerSurface.self) == nil)
+
+        host.controller.rootView = AnyView(PromptBar(model: model, maxHeight: 234))
+        host.settle()
+        #expect(model.guardForAnswers.requestID == request.id)
+    }
+
+    @MainActor @Test func aShortcutCannotFinishInTheLayoutPassThatHidesTheAnswers() throws {
+        let request = approval(title: "Yes", command: "pwd")
+        let model = PromptBarModel(mode: .request(request, position: 1, count: 1))
+        let view = GeometryReader { geometry in
+            card(request, limit: geometry.size.height, type: .large, model: model)
+        }
+        let host = try LayoutTestHost(view, width: 358, height: 234)
+        defer { host.close() }
+        let gate = model.guardForAnswers
+        let began = gate.press
+        let down = ProcessInfo.processInfo.systemUptime + 1
+        try #require(gate.requestID == request.id && gate.admits(start: down))
+        _ = began.key(.down, .return, .command, at: down, still: gate.admits(start: down), shortcut: true)
+
+        host.view.bounds.size.height = 94
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        // Check both the pending release and a fresh key before pumping the run loop.
+        let up = down + 0.01
+        let answered = began === gate.press && gate.press.key(
+            .up, .return, .command, at: up, still: gate.admits(start: up), shortcut: true
+        )
+        #expect(!answered)
+        #expect(!gate.admits(start: up))
+        #expect(gate.requestID == nil)
+        #expect(gate.press !== began)
+        #expect(try host.elements().contains { $0.label == PromptCopy.openFull })
+    }
+
     @MainActor @Test func aShortCommandCannotLeaveItsWrappingAnswersOutsideTheBar() throws {
         let title = "Run the tests from the current working directory once"
         var request = approval(title: title, command: "pwd")

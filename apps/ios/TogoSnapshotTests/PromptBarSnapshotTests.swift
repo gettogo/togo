@@ -29,14 +29,13 @@ struct PromptBarSnapshotTests {
 
     /// The bar where its owner puts it: at the foot of the screen, over the ink.
     private func screen(_ model: PromptBarModel, keyboard: Bool = false) -> some View {
-        VStack {
-            Spacer()
-            PromptBar(model: model)
+        GeometryReader { viewport in
+            PromptBar(model: model, maxHeight: viewport.size.height / 2)
                 .frame(maxWidth: 500)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.hardwareKeyboard, KeyboardPresence(isConnected: { keyboard }))
     }
 
