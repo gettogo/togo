@@ -29,8 +29,8 @@ func TestParseFormReadsTheFocusedField(t *testing.T) {
 		{"submit", Form{Stop: FormSubmit, Cursor: -1}},
 		{"checkbox", Form{Stop: FormOption, Prompt: "Which platforms?", Options: opts("iOS,macOS,Linux", "iOS"), Multi: true, Cursor: 0}},
 		{"checkbox-toggled", Form{Stop: FormOption, Prompt: "Which platforms?", Options: opts("iOS,macOS,Linux", "iOS", "macOS"), Multi: true, Cursor: 1}},
-		{"select", Form{Stop: FormSelect, Prompt: "Region", Value: "Europe", Cursor: -1}},
-		{"select-changed", Form{Stop: FormSelect, Prompt: "Region", Value: "United States", Cursor: -1}},
+		{"select", Form{Stop: FormSelect, Prompt: "Region", Value: "Europe", At: 1, Of: 2, Cursor: -1}},
+		{"select-changed", Form{Stop: FormSelect, Prompt: "Region", Value: "United States", At: 2, Of: 2, Cursor: -1}},
 		{"textarea-typed", Form{Stop: FormText, Prompt: "Notes", Value: "two words", Cursor: -1, Rows: 4}},
 		// Other typed at the desk, then Red picked: Other no longer counts.
 		{"desk-other-kept", Form{Stop: FormOption, Prompt: "Which color?", Cursor: 0, Options: []ChoiceOption{

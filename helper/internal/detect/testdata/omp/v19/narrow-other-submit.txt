@@ -1,0 +1,12 @@
+╭─ Ask · 2 of 2 answered ──────────────────────────────────╮
+│ ✓ Which parts?                                           │
+│    ✓ Build folder one!   Build folder two!   Build fold… │
+│                                                          │
+│ ✓ Really?                                                │
+│    Yes   No   ✓ Other: x                                 │
+│                                                          │
+│ ❯ Submit                                                 │
+│                                                          │
+│                                                          │
+│                                                          │
+╰──────────────────────────────────────────────────────────╯

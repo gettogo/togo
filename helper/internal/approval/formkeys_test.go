@@ -42,7 +42,7 @@ func TestAnswerFormDrivesEveryFieldReadsItBackAndSubmits(t *testing.T) {
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		colorPick("Green"),
-		{Prompt: "Button text", Text: "Ship it"},
+		{Form: true, Prompt: "Button text", Text: "Ship it"},
 	})
 	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
@@ -71,12 +71,12 @@ func TestAnswerFormRefusesBeforeAnyKey(t *testing.T) {
 		name    string
 		answers []AskAnswer
 	}{
-		{"line break", []AskAnswer{{Prompt: "Button text", Text: "two\nlines"}}},
-		{"tab", []AskAnswer{{Prompt: "Button text", Text: "a\tb"}}},
-		{"edge space", []AskAnswer{{Prompt: "Button text", Text: "trailing "}}},
+		{"line break", []AskAnswer{{Form: true, Prompt: "Button text", Text: "two\nlines"}}},
+		{"tab", []AskAnswer{{Form: true, Prompt: "Button text", Text: "a\tb"}}},
+		{"edge space", []AskAnswer{{Form: true, Prompt: "Button text", Text: "trailing "}}},
 		// Longer than its row: the input would show only its end.
-		{"too long to read back", []AskAnswer{{Prompt: "Button text", Text: strings.Repeat("x", 80)}}},
-		{"another question", []AskAnswer{{Prompt: "Which size?", Labels: []string{"L"}}}},
+		{"too long to read back", []AskAnswer{{Form: true, Prompt: "Button text", Text: strings.Repeat("x", 80)}}},
+		{"another question", []AskAnswer{{Form: true, Prompt: "Which size?", Labels: []string{"L"}}}},
 	} {
 		sim := colorForm()
 		st := New(Config{Tmux: sim, Pub: &fakePub{}})
@@ -115,7 +115,7 @@ func TestAnswerFormClearsOtherAndReadsBackTheRadio(t *testing.T) {
 		{prompt: "Which platforms?", kind: "checkbox", opts: []string{"iOS", "macOS"}, checked: map[int]bool{}, other: "desk words"},
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	if err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Prompt: "Which platforms?", Multi: true, Labels: []string{"iOS"}, Choices: []string{"iOS", "macOS"}}}); err != nil {
+	if err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Form: true, Other: true, Prompt: "Which platforms?", Multi: true, Labels: []string{"iOS"}, Choices: []string{"iOS", "macOS"}}}); err != nil {
 		t.Fatalf("%v (keys %v)", err, sim.sent)
 	}
 	if sim.fields[0].other != "" || !sim.fields[0].checked[0] || !sim.closed {
@@ -130,7 +130,7 @@ func TestAnswerFormRemovesTypingThatDidNotShow(t *testing.T) {
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		colorPick("Red"),
-		{Prompt: "Button text", Text: "Go"},
+		{Form: true, Prompt: "Button text", Text: "Go"},
 	})
 	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
 		t.Fatalf("err %v, keys %v", err, sim.sent)

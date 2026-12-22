@@ -218,6 +218,23 @@ func TestThePhoneStopsAtAnotherOMPParagraph(t *testing.T) {
 	r.wantStopped(t, r.phone(t, "ok", "Yes, delete it"), "Up", "Space", "Tab", "BTab", "BTab", "Tab")
 }
 
+// The question loses its last row right after Space: the answer stops
+// there, and the helper with it does not.
+func TestThePhoneStopsWhenAnOMPQuestionLosesItsLastRow(t *testing.T) {
+	r := oneOMP(t, "one", "v19/ask-open")
+	r.request(t, true)
+	r.react = func(key string) bool {
+		if key != "Space" {
+			return false
+		}
+		s := r.Term.MustCapture("detect/testdata/omp/v19/ask-picked.txt")
+		s.Rows = slices.DeleteFunc(s.Rows, func(l string) bool { return strings.Contains(l, "○ Other: type your own") })
+		r.Term.Open(&enginetest.Dialog{Screen: s})
+		return true
+	}
+	r.wantStopped(t, r.phone(t, "color", "Green"), "Down", "Space")
+}
+
 // The quick answer of a notification or the roster shows the question
 // alone: with text above it there is nothing to pick there, only the chat,
 // which shows both.

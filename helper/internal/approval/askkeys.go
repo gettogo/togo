@@ -17,7 +17,10 @@ type AskAnswer struct {
 	Above  string
 	Prompt string
 	Multi  bool
-	Labels []string
+	// Form says the record is of omp's form, not of a list, and Other that
+	// its question has a row for other words.
+	Form, Other bool
+	Labels      []string
 	// Choices is the question's whole list of choices as the person saw
 	// it, in order, and Picks each label's place in it, from one: two
 	// choices can read the same (askpick.go). Empty says nothing.

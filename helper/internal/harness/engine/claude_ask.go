@@ -195,7 +195,10 @@ func takesText(q *harness.QuestionBody) bool {
 func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed []approval.AskAnswer, prompts []string, texts []string, err error) {
 	for _, qu := range q.Questions {
 		vals := nonEmpty(answers[qu.ID])
-		a := approval.AskAnswer{Above: qu.Header, Prompt: qu.Prompt, Multi: qu.Multi}
+		// Only omp's form says of a question whether it is required, among
+		// the agents answered with keys.
+		form := qu.Required != nil
+		a := approval.AskAnswer{Form: form, Other: form && qu.AllowText, Above: qu.Header, Prompt: qu.Prompt, Multi: qu.Multi}
 		for _, o := range qu.Options {
 			// The whole list as the person saw it, which the screen must show.
 			a.Choices = append(a.Choices, o.Label)

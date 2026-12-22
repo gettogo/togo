@@ -2,6 +2,7 @@ package approval
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,8 +23,8 @@ import (
 // and other answers wait. omp's ask tool (18.16) is driven this way; any
 // agent whose dialog ParseChoice reads is too.
 //
-// omp's form dialog (18.20 on) is not such a list: when the screen shows
-// one, answerForm drives it instead.
+// omp's form dialog (18.20 on) is not such a list: answerForm drives it,
+// for an answer whose record is of a form (AskAnswer.Form).
 func (s *Store) AnswerChoice(ctx context.Context, sessionID string, answers []AskAnswer) error {
 	return s.AnswerChoiceOpen(ctx, sessionID, answers, nil)
 }
@@ -58,7 +59,9 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 			return &AskError{"The question was already answered"}
 		}
 		d := choiceDriver{s: s, ctx: held, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost}
-		if d.form() {
+		// The record says whether it is omp's form; the screen may show a
+		// list that reads the same, which has none of the form's checks.
+		if slices.ContainsFunc(answers, func(a AskAnswer) bool { return a.Form }) {
 			fd, err := s.answerForm(held, sessionID, answers, sent, lost)
 			if err != nil {
 				return err
@@ -66,6 +69,9 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 			// Waiting for omp to take the answer sends no key.
 			release()
 			return fd.formGone(open)
+		}
+		if d.form() {
+			return &AskError{otherDialog}
 		}
 		return d.answerAll(answers)
 	})

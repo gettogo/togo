@@ -358,7 +358,7 @@ func colorFormKept() *formSim {
 // colorPick is the answer to colorForm's list, with the choices as the
 // person saw them.
 func colorPick(label string) AskAnswer {
-	return AskAnswer{Prompt: "Which color should the button be?", Labels: []string{label}, Choices: []string{"Red", "Green", "Blue"}}
+	return AskAnswer{Form: true, Other: true, Prompt: "Which color should the button be?", Labels: []string{label}, Choices: []string{"Red", "Green", "Blue"}}
 }
 
 func colorForm() *formSim {

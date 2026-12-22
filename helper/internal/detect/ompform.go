@@ -55,6 +55,8 @@ type Form struct {
 	// that is empty shows its placeholder after the cursor's cell: a
 	// Value that starts with a space is that, not typed words.
 	Value string
+	// At and Of are the dropdown's place and count ("1/2"), 0 unread.
+	At, Of int
 	// Values are a text field's rows as drawn, trailing spaces dropped.
 	Values []string
 	// Rows is how many rows a text field draws: 1 for an input, more for
@@ -84,7 +86,7 @@ var (
 	// presets, the label.
 	formOption = regexp.MustCompile(`^(?:([❯>\x{f054}]) |  )(○|◉|●|☐|☑|\(o\)|\( \)|\[x\]|\[ \]|[\x{f10c}\x{f192}\x{f096}\x{f14a}]) (.*)$`)
 	formCursor = regexp.MustCompile(`^[❯>\x{f054}] (.*)$`)
-	formSelect = regexp.MustCompile(`^‹ (.*?) ›(?:\s+\d+/\d+)?$`)
+	formSelect = regexp.MustCompile(`^‹ (.*?) ›(?:\s+(\d+)/(\d+))?$`)
 	// formBounds is a text field's dim suffix: its required star and
 	// "  ≥ 3", "  1–5".
 	formBounds = regexp.MustCompile(`(?: \*)?(?:\s{2,}(?:[≥≤] ?\S+|\S+–\S+))?$`)
@@ -226,6 +228,8 @@ func ParseForm(screen string) (Form, bool) {
 	f.Error = formError(body, i)
 	if m := formSelect.FindStringSubmatch(strings.TrimSpace(rows[0])); m != nil && len(rows) == 1 {
 		f.Stop, f.Value = FormSelect, strings.TrimSpace(m[1])
+		f.At, _ = strconv.Atoi(m[2])
+		f.Of, _ = strconv.Atoi(m[3])
 		return f, true
 	}
 	f.Stop, f.Rows, f.Values = FormText, len(rows), rows

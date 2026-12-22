@@ -20,6 +20,8 @@ type OMPField struct {
 	// Labels are its choices in order; a text field has none.
 	Labels []string
 	Multi  bool
+	// Other says omp adds a row for other words to the choices.
+	Other bool
 	// Picks are the indexes of the choices the answer checks. Kept says
 	// the answer leaves the question as the form holds it instead.
 	Picks []int
@@ -81,48 +83,97 @@ func textBlocks(blocks [][]string, text string) (int, bool) {
 	}
 }
 
-// opened reports whether block is q, the question f has open.
+// opened reports whether block is q, the question f has open: its rows and
+// nothing else, with every choice of the record in its place. A dropdown
+// shows one choice at a time, its place and how many there are.
 func (q OMPField) opened(f Form, block []string) bool {
 	if !slices.ContainsFunc(block, func(l string) bool { return formCursor.MatchString(l) }) {
 		return false // the open one is elsewhere: two read the same
 	}
+	row := func(l string) bool { return strings.HasPrefix(strings.TrimLeft(l, " "), "│") }
+	if f.Stop == FormOption || f.Stop == FormOther {
+		row = formOption.MatchString
+	}
+	first := slices.IndexFunc(block, row)
+	if first < 0 || slices.ContainsFunc(block[first:], func(l string) bool { return !row(l) && !formWrapped(l) }) {
+		return false
+	}
 	switch f.Stop {
 	case FormOption, FormOther:
-		return f.Multi == q.Multi && sameLabels(f.Options, q.Labels)
+		return f.Multi == q.Multi && sameLabels(f.Options, q.Labels) && q.otherRow(f.Options)
 	case FormSelect:
-		return !q.Multi && slices.ContainsFunc(q.Labels, func(l string) bool { return normalise(l) == normalise(f.Value) })
+		return !q.Multi && !q.Other && f.Of == len(q.Labels) && f.At >= 1 && f.At <= f.Of && normalise(q.Labels[f.At-1]) == normalise(f.Value)
 	}
 	return f.Stop == FormText && len(q.Labels) == 0
 }
 
-// closed reports whether block is q folded: the question whole, then what
-// it holds. With picked, it must show exactly q's picks, unless q is kept.
-func (q OMPField) closed(block []string, width int, picked bool) bool {
-	mark, first := "", []rune(block[0])
-	if len(first) > 2 && first[1] == ' ' {
-		mark = string(first[:1])
+// otherRow reports whether options end in the row for other words when q
+// has one, and hold none otherwise.
+func (q OMPField) otherRow(options []ChoiceOption) bool {
+	at := slices.IndexFunc(options, func(o ChoiceOption) bool { return o.Text })
+	if !q.Other {
+		return at < 0
 	}
-	if picked && !q.Kept {
-		want, told := foldedPicks(q.Labels, q.Picks, q.Multi, width)
-		last := len(block) - 1
-		return told && mark == "✓" && foldedPrompt(block[:last], q.Prompt) && strings.TrimRight(block[last], " ") == want
-	}
-	if mark != "✓" && mark != "○" && (mark != "!" || picked) {
-		return false
-	}
-	for n := 1; n < len(block); n++ {
-		if foldedPrompt(block[:n], q.Prompt) {
-			return true
-		}
-	}
-	return false
+	return at >= 0 && at == len(options)-1
 }
 
-// Told reports whether q's picks can be told from any others once it is
-// folded in a form of width cells.
+// closed reports whether block is q folded: a mark, the question whole and
+// one line of what it holds, for a list its very choices. With picked, it
+// must show exactly q's picks, unless q is kept.
+func (q OMPField) closed(block []string, width int, picked bool) bool {
+	mark, _, _ := strings.Cut(block[0], " ")
+	last := len(block) - 1
+	if mark == "!" && !picked {
+		last-- // what is wrong with it, under what it holds
+	}
+	if last < 1 || mark != "✓" && mark != "○" && (mark != "!" || picked) || !foldedPrompt(block[:last], q.Prompt) {
+		return false
+	}
+	line := strings.TrimRight(block[last], " ")
+	if len(q.Labels) == 0 {
+		return len(line) > 2 && line[:2] == "  " && line[2] != ' '
+	}
+	if picked && !q.Kept {
+		want, told := q.folded(width)
+		return told && mark == "✓" && line == want
+	}
+	return line == foldedLine(q.Labels, checkedIn(line, q.Labels), width)
+}
+
+// checkedIn reads which of labels line marks, going by their places. The
+// line is these choices' only when it is drawn again from the answer.
+func checkedIn(line string, labels []string) []bool {
+	on, r, at := make([]bool, len(labels)), []rune(line), 3
+	for i, l := range labels {
+		if at < len(r) && r[at] == '✓' {
+			on[i] = true
+			at += 2
+		}
+		at += len([]rune(cutAt(normalise(l), 20))) + 3
+	}
+	return on
+}
+
+// Told reports whether what q holds can be told from anything else once it
+// is folded in a form of width cells.
 func (q OMPField) Told(width int) bool {
-	_, told := foldedPicks(q.Labels, q.Picks, q.Multi, width)
-	return q.Kept || told
+	if !q.Kept {
+		_, told := q.folded(width)
+		return told
+	}
+	// Left alone, it is not drawn whole when the line is cut: more could be
+	// checked past the edge.
+	line := foldedLine(q.Labels, make([]bool, len(q.Labels)), 1<<20)
+	return len(q.Labels) == 0 || oneCell(q.Labels) && len([]rune(line))+2*len(q.Labels) <= width
+}
+
+// folded is q's line with its picks, and whether it can be told from any
+// other. Boxes may have words in Other checked beside them, drawn after
+// the last choice (v19/wide-other-submit.txt); a line cut at the edge hides
+// them (v19/narrow-other-submit.txt). A list drops such words for its pick.
+func (q OMPField) folded(width int) (string, bool) {
+	want, told := foldedPicks(q.Labels, q.Picks, q.Multi, width)
+	return want, told && !(q.Multi && q.Other && strings.HasSuffix(want, "…") && len([]rune(want)) == width)
 }
 
 // foldedPrompt reports whether lines, a mark before the first and two
@@ -155,12 +206,8 @@ func foldedPicks(labels []string, picks []int, multi bool, width int) (string, b
 		}
 		on[p] = true
 	}
-	for _, l := range labels {
-		for _, r := range l {
-			if r >= 0x300 && (r < 0x370 || r > 0x58f) && (r < 0x2010 || r > 0x2027) {
-				return "", false // not one cell wide for certain: where it is cut is not known
-			}
-		}
+	if !oneCell(labels) {
+		return "", false // where it is cut is not known
 	}
 	want := foldedLine(labels, on, width)
 	if !multi && foldedLine(labels, make([]bool, len(labels)), width) == want {
@@ -186,6 +233,19 @@ func foldedPicks(labels []string, picks []int, multi bool, width int) (string, b
 		}
 	}
 	return want, true
+}
+
+// oneCell reports whether every letter of labels is one cell wide for
+// certain.
+func oneCell(labels []string) bool {
+	for _, l := range labels {
+		for _, r := range l {
+			if r >= 0x300 && (r < 0x370 || r > 0x58f) && (r < 0x2010 || r > 0x2027) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func foldedLine(labels []string, on []bool, width int) string {

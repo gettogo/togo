@@ -194,8 +194,13 @@ func (d formDriver) press(expect func(detect.Form) bool, literal bool, keys ...s
 	return nil
 }
 
-// await waits for the form to show what ok wants.
+// await waits for the form to show what ok wants, and to be the answer's
+// form still: a row found in one read has its place in the next only then.
 func (d formDriver) await(ok func(detect.Form) bool) (detect.Form, bool) {
+	return d.awaitAny(func(f detect.Form) bool { return d.fields.Shown(f) && ok(f) })
+}
+
+func (d formDriver) awaitAny(ok func(detect.Form) bool) (detect.Form, bool) {
 	deadline := time.Now().Add(askWait)
 	for {
 		f, found := d.read()
@@ -213,7 +218,7 @@ func (d formDriver) await(ok func(detect.Form) bool) (detect.Form, bool) {
 // keys, and reads it again.
 func (d formDriver) settled() (detect.Form, bool) {
 	any := func(f detect.Form) bool { return f.Stop != detect.FormNone }
-	if _, ok := d.await(any); !ok {
+	if _, ok := d.awaitAny(any); !ok {
 		return detect.Form{}, false
 	}
 	if askSettle > 0 {
@@ -223,7 +228,7 @@ func (d formDriver) settled() (detect.Form, bool) {
 		case <-time.After(askSettle):
 		}
 	}
-	return d.await(any)
+	return d.awaitAny(any)
 }
 
 // same reports that two reads show the focus on the same row.

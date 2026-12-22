@@ -71,6 +71,11 @@ func TestKeysStopWhenTheQuestionCloses(t *testing.T) {
 	qs := []simQ{{"Which color?", false, []string{"Red", "Blue"}}, {"Which size?", false, []string{"S", "L"}}}
 	answers := []AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}, Choices: []string{"Red", "Blue"}},
 		{Prompt: "Which size?", Labels: []string{"L"}, Choices: []string{"S", "L"}}}
+	fields := make([]AskAnswer, len(answers))
+	for i, a := range answers {
+		a.Form, a.Other = true, true
+		fields[i] = a
+	}
 	list, claude := newChoiceSim(qs...), newSim(qs...)
 	form := &formSim{fields: []*simField{{prompt: "Which color?", kind: "radio", opts: []string{"Red", "Blue"}, checked: map[int]bool{}},
 		{prompt: "Which size?", kind: "radio", opts: []string{"S", "L"}, checked: map[int]bool{}}}}
@@ -80,7 +85,7 @@ func TestKeysStopWhenTheQuestionCloses(t *testing.T) {
 		send func(*Store, context.Context) error
 	}{
 		"list":   {list, func() int { return len(list.sent) }, func(s *Store, ctx context.Context) error { return s.AnswerChoice(ctx, sess, answers) }},
-		"form":   {form, func() int { return len(form.sent) }, func(s *Store, ctx context.Context) error { return s.AnswerChoice(ctx, sess, answers) }},
+		"form":   {form, func() int { return len(form.sent) }, func(s *Store, ctx context.Context) error { return s.AnswerChoice(ctx, sess, fields) }},
 		"claude": {claude, func() int { return len(claude.sent) }, func(s *Store, ctx context.Context) error { return s.AnswerAsk(ctx, sess, answers) }},
 	} {
 		ctx := WithStillOpen(context.Background(), func() bool { return c.sent() == 0 })
