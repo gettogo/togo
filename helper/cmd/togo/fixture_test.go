@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -210,7 +211,7 @@ func endTmux(t *testing.T, path string) bool {
 	}
 	// The helper's tap of a pane is the server's child: it outlives the
 	// server by its last write under the home.
-	kids := tmuxtest.Tree(pid)[1:]
+	kids := slices.DeleteFunc(tmuxtest.Tree(pid), func(p procs.Identity) bool { return p.PID == pid })
 	_ = exec.CommandContext(ctx, "tmux", "-S", path, "kill-server").Run()
 	if !(fixtureProcess{pid, birth}).stopped(t) {
 		return false

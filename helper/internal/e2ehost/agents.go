@@ -2,10 +2,13 @@ package e2ehost
 
 import (
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness/procs"
 )
 
 // stopAgentProcesses ends the processes started from the sandbox's bin
@@ -19,16 +22,14 @@ func stopAgentProcesses(st *Stage) { stopProcesses(st.BinDir) }
 // stopProcesses ends the processes started from a path under dir and waits
 // for them. SIGTERM first, SIGKILL after three seconds.
 func stopProcesses(dir string) {
-	pids := processesStartedFrom(dir)
-	if len(pids) == 0 {
+	if len(processesStartedFrom(dir)) == 0 {
 		return
 	}
+	// The processes are looked up again for each signal: one from the
+	// first look may have ended and its pid gone to somebody else.
 	signal := func(sig syscall.Signal) {
-		for _, pid := range pids {
-			if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
-				_ = syscall.Kill(-pid, sig)
-			}
-			_ = syscall.Kill(pid, sig)
+		for _, p := range identifiedFrom(dir) {
+			p.Signal(sig, true)
 		}
 	}
 	signal(syscall.SIGTERM)
@@ -43,6 +44,20 @@ func stopProcesses(dir string) {
 			return
 		}
 	}
+}
+
+// identifiedFrom is processesStartedFrom with each process's birth. A pid
+// counts only if it is still in the list after its birth was read, so the
+// birth is that of the process under dir.
+func identifiedFrom(dir string) []procs.Identity {
+	var out []procs.Identity
+	for _, pid := range processesStartedFrom(dir) {
+		if p, err := procs.Identify(pid); err == nil {
+			out = append(out, p)
+		}
+	}
+	still := processesStartedFrom(dir)
+	return slices.DeleteFunc(out, func(p procs.Identity) bool { return !slices.Contains(still, p.PID) })
 }
 
 // processesStartedFrom lists the pids of running processes whose command
