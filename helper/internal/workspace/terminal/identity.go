@@ -113,6 +113,15 @@ func (t *Terminal) settle(s *sessionState) {
 // be read to, no other pane pid was seen meanwhile, and the clock was not
 // set in between. When in doubt it is another process, which ends what
 // the conversation ran.
+//
+// A start in the second it was shown in is in doubt. Linux counts it from a
+// boot time in whole seconds, so it reads up to a second early: a process
+// that took the first one's place just after the turn was shown can read a
+// start before it. The pid a failed look saw does not settle it, as that
+// look may have come after the change too. Going on would hand the new
+// process a stop or an answer meant for the old one. Ending costs little:
+// the turn shows as stopped until the agent's next word on it, which begins
+// it again under the process found.
 func (c *conv) adoptable(inc Incarnation, now time.Time) bool {
 	if c.shownAt.IsZero() || !inc.Known() || c.pidMoved || c.pid > 0 && c.pid != inc.PID {
 		return false
