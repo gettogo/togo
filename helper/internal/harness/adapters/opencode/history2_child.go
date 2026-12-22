@@ -77,9 +77,14 @@ func (e *Events2) pastSession(conv string, raw json.RawMessage) ([]harness.Item,
 // stream ends it.
 func (e *Events2) settle(sess string, c child2) ([]harness.Item, []harness.Op) {
 	if c.Time.Busy > c.Time.Idle {
+		e.running(sess) // the stream came back in the middle of the turn
 		return nil, nil
 	}
-	at := e.pastOf(sess).last
+	p := e.pastOf(sess)
+	if e.lost && p.turn == "" {
+		p.turn = e.turnOf[sess] // its end was told while the stream was down
+	}
+	at := p.last
 	if end := max(c.Time.Idle, c.Time.Updated); end > 0 {
 		at = ms(end).UTC()
 	}

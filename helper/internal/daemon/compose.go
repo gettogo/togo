@@ -194,8 +194,7 @@ func Compose(base *api.API, o ComposeOptions) (*Components, error) {
 			list, err := svc.List(ctx)
 			return c.Hub.Decorate(list), err
 		}}
-	c.Will.Subscribe()
-	c.Sender.Subscribe()
+	c.subscribePush()
 	c.stopMarker = filepath.Join(o.Home, mailbox.StopMarkerName)
 	svc.TogoPath, svc.Logf = o.TogoPath, logf
 	if svc.Manifest != nil {
@@ -304,9 +303,8 @@ func (c *Components) PendingApprovals() int {
 
 // Run drives the background services until ctx ends.
 func (c *Components) Run(ctx context.Context) {
-	// First: agents already served publish while tmux is waited for.
 	var wg sync.WaitGroup
-	wg.Go(func() { c.Sender.Run(ctx) })
+	c.runSender(ctx, &wg)
 	keep, cancel := context.WithTimeout(ctx, 5*time.Second)
 	if err := c.API.Sessions.KeepServer(keep); err != nil {
 		c.logf("daemon: %v", err)

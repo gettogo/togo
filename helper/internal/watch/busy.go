@@ -165,7 +165,7 @@ func (w *Watcher) settle(ctx context.Context, id string, e *entry) {
 	default:
 		e.vouchedSince = time.Time{}
 		w.clearPrompt(ctx, id, e)
-		said := w.saidDone(id) // before the status, which ends the hub's word
+		said := w.saidDone(id, e) // before the status, which ends the hub's word
 		w.setStatus(id, statusIdle)
 		if said {
 			return
@@ -198,7 +198,7 @@ func (w *Watcher) vouched(id string, e *entry) bool {
 // agentOutput handles output from an agent with a working indicator: it
 // marks the session working only when the indicator is on screen.
 func (w *Watcher) agentOutput(ctx context.Context, id string, e *entry, now time.Time) {
-	e.lastOutput = now
+	e.lastOutput, e.drew = now, now
 	if e.working {
 		e.awaitingIdle = true
 		return
@@ -220,7 +220,7 @@ func (w *Watcher) plainOutput(id string, e *entry, now time.Time) {
 	if e.burstStart.IsZero() || now.Sub(e.lastOutput) > burstGap {
 		e.burstStart = now
 	}
-	e.lastOutput = now
+	e.lastOutput, e.drew = now, now
 	if e.burstStart.Before(e.inputEnd) {
 		// Echo follows its key within a signal, so typing never runs
 		// sustainedOutput past its own last key; a turn does.

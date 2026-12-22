@@ -435,7 +435,7 @@ func (e *Engine) TurnRunning(id string) bool {
 		return false
 	}
 	working, known := s.turnLocked()
-	return known && working
+	return known && working || s.said.adrift
 }
 
 // NeedsYou reports whether a question or an approval of the session waits

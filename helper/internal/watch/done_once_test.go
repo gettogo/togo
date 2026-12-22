@@ -24,17 +24,21 @@ func (h hubOf) SetStatus(id, status string, a *string) {
 	h.r.SetHubStatus(status)
 }
 
-// The engine and the pane watcher on one clock, twenty times as fast as the
-// wall's: the idle window is a minute, and the terminal goes on drawing after
-// the agent's stream told of the turn's end. The engine says done seconds
-// after the end and the pane falls silent a minute later, past any window
-// that would take the two for one. Each turn is called done once, and the
-// second, which follows, is too.
-func TestATurnOfAStreamIsDoneOnce(t *testing.T) {
+// doneRig is the engine and the pane watcher on one clock, twenty times as
+// fast as the wall's, with an idle window of a minute.
+type doneRig struct {
+	t     *testing.T
+	h     *harness
+	r     *enginetest.Rig
+	clock func() time.Time
+	lines []json.RawMessage
+}
+
+func newDoneRig(t *testing.T) *doneRig {
 	const fast = 20
 	start := time.Now()
 	clock := func() time.Time { return start.Add(time.Since(start) * fast) }
-	r := enginetest.New(t, enginetest.Options{Agent: "opencode2", Home: t.TempDir(), Cwd: t.TempDir(), Unopened: true, Scale: 1.0 / fast, Now: clock})
+	r := enginetest.New(t, enginetest.Options{Agent: "opencode2", ID: enginetest.NewID(), Home: t.TempDir(), Cwd: t.TempDir(), Unopened: true, Scale: 1.0 / fast, Now: clock})
 	h := newHarness(t)
 	h.sessions[0].ID = r.ID
 	h.w.now, h.w.idle = clock, time.Minute
@@ -42,12 +46,6 @@ func TestATurnOfAStreamIsDoneOnce(t *testing.T) {
 	h.w.SetTurnRunning(r.Engine.TurnRunning)
 	h.w.SetNeedsYou(r.Engine.NeedsYou)
 	h.w.SetDoneSaid(r.Engine.DoneSaid)
-	done := func() int {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		return len(h.events) + len(r.Notified(wire.LevelDone))
-	}
-
 	raw, err := os.ReadFile("../harness/adapters/opencode/testdata/v2/events.sse")
 	if err != nil {
 		t.Fatal(err)
@@ -60,38 +58,135 @@ func TestATurnOfAStreamIsDoneOnce(t *testing.T) {
 			t.Fatal("the agent's stream is not followed")
 		}
 	}
-	var lines []json.RawMessage
+	d := &doneRig{t: t, h: h, r: r, clock: clock}
 	for _, l := range bytes.Split(raw, []byte("\n")) {
 		if data, ok := bytes.CutPrefix(l, []byte("data: ")); ok {
-			lines = append(lines, data)
+			d.lines = append(d.lines, data)
 		}
 	}
-	for turn := 1; turn <= 2; turn++ {
-		for len(lines) > 0 {
-			l := lines[0]
-			lines = lines[1:]
-			r.API().Append(l)
-			if bytes.Contains(l, []byte("session.execution.succeeded")) {
-				break
-			}
-		}
-		// The pane draws through the turn and for half a minute after it,
-		// then is silent for longer than the idle window.
-		ended := clock()
-		for clock().Sub(ended) < 2*time.Minute {
-			if clock().Sub(ended) < 30*time.Second {
-				if err := h.w.Signal(context.Background(), wire.Signal{SessionID: r.ID, Kind: wire.SignalOutput}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			h.w.Tick(context.Background())
-			time.Sleep(25 * time.Millisecond)
-		}
-		if n := done(); n != turn {
-			t.Fatalf("after turn %d: done said %d times (pane %+v, stream %+v)", turn, n, h.events, r.Notified(wire.LevelDone))
+	return d
+}
+
+// turn has the agent tell of its next recorded turn, or the rest of it.
+func (d *doneRig) turn() { d.through("session.execution.succeeded") }
+
+// through has the agent tell of what was recorded up to the next event of a
+// type.
+func (d *doneRig) through(typ string) {
+	d.t.Helper()
+	for len(d.lines) > 0 {
+		l := d.lines[0]
+		d.lines = d.lines[1:]
+		d.r.API().Append(l)
+		if bytes.Contains(l, []byte(`"type": "`+typ+`"`)) {
+			return
 		}
 	}
-	if len(r.Notified(wire.LevelDone)) != 2 {
-		t.Errorf("the stream's word carries the reply, the pane's does not: %+v", h.events)
+	d.t.Fatalf("the recording has no more %s", typ)
+}
+
+// pane lets the clock run for all, the pane drawing for the first part.
+func (d *doneRig) pane(drawing, all time.Duration) {
+	d.t.Helper()
+	for from := d.clock(); d.clock().Sub(from) < all; time.Sleep(25 * time.Millisecond) {
+		if d.clock().Sub(from) < drawing {
+			if err := d.h.w.Signal(context.Background(), wire.Signal{SessionID: d.r.ID, Kind: wire.SignalOutput}); err != nil {
+				d.t.Fatal(err)
+			}
+		}
+		d.h.w.Tick(context.Background())
+	}
+}
+
+// want checks how often the stream and the pane said done so far.
+func (d *doneRig) want(when string, stream, pane int) {
+	d.t.Helper()
+	d.h.mu.Lock()
+	defer d.h.mu.Unlock()
+	if got := d.r.Notified(wire.LevelDone); len(got) != stream || len(d.h.events) != pane {
+		d.t.Fatalf("%s: done said by the stream %+v, by the pane %+v; want %d and %d", when, got, d.h.events, stream, pane)
+	}
+}
+
+// The terminal goes on drawing for half a minute after the agent's stream
+// told of the turn's end. The engine says done seconds after the end and the
+// pane falls silent much later, past any window that would take the two for
+// one. Each turn is called done once, and the second, which follows, is too.
+func TestATurnOfAStreamIsDoneOnce(t *testing.T) {
+	t.Parallel()
+	d := newDoneRig(t)
+	d.turn()
+	d.pane(30*time.Second, 2*time.Minute)
+	d.want("after the first turn", 1, 0)
+	d.turn()
+	d.pane(30*time.Second, 2*time.Minute)
+	d.want("after the second turn", 2, 0)
+}
+
+// The stream breaks off after its turn was called done and the pane went
+// quiet, before the idle window is over: the silence is still of that turn.
+// Once the pane works again, a turn may have passed that the stream did not
+// tell of, and the silence after it is a done.
+func TestALostStreamDoesNotRepeatItsLastDone(t *testing.T) {
+	t.Parallel()
+	d := newDoneRig(t)
+	d.turn()
+	d.pane(30*time.Second, 40*time.Second)
+	d.want("before the stream is lost", 1, 0)
+	d.r.API().RefuseStreams(503, 1000)
+	d.r.API().DropStreams()
+	d.pane(0, 90*time.Second)
+	d.want("after the silence", 1, 0)
+	d.pane(20*time.Second, 2*time.Minute)
+	d.want("after work the stream did not tell of", 1, 1)
+}
+
+// The stream breaks off and comes back while the agent thinks and the pane is
+// quiet for longer than the idle window. Nothing is done yet. The turn goes on
+// or ends, and is called done then, once: also when its end is the first word
+// of it, when the end was told while the stream was down, and when the server
+// cannot say whether the turn runs.
+func TestATurnTheStreamLostTrackOfIsDoneOnceAtItsEnd(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		deaf bool // the server does not say whether the session runs
+		lost func(d *doneRig)
+		rest func(d *doneRig)
+	}{
+		{"it goes on", false, func(d *doneRig) {}, func(d *doneRig) { d.turn() }},
+		{"it goes on, unasked", true, func(d *doneRig) {}, func(d *doneRig) { d.turn() }},
+		{"its end comes first, unasked", true, func(d *doneRig) {}, func(d *doneRig) {
+			for !bytes.Contains(d.lines[0], []byte("session.execution.succeeded")) {
+				d.lines = d.lines[1:]
+			}
+			d.turn()
+		}},
+		{"it ended meanwhile", false, nil, func(*doneRig) {}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDoneRig(t)
+			d.through("session.reasoning.started")
+			d.pane(10*time.Second, 15*time.Second)
+			if !d.r.Engine.TurnRunning(d.r.ID) {
+				t.Fatal("the turn does not run, so the test proves nothing")
+			}
+			if tt.deaf {
+				d.r.API().Fail("/api/session/", 500, 1000)
+			}
+			if tt.lost == nil {
+				d.r.API().HoldStreams()
+				d.r.API().DropStreams()
+				d.turn()
+				d.r.API().ReleaseStreams()
+			} else {
+				d.r.API().DropStreams()
+				d.pane(0, 100*time.Second)
+				d.want("while the agent thinks", 0, 0)
+			}
+			tt.rest(d)
+			d.pane(5*time.Second, 2*time.Minute)
+			d.want("after the end", 1, 0)
+		})
 	}
 }

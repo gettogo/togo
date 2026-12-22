@@ -58,7 +58,7 @@ func (s *sess) syncFeedsLocked() {
 		})
 		ctx = harness.WithReadFailed(ctx, func(error) {
 			s.mu.Lock()
-			s.said.blind = true
+			s.streamLostLocked()
 			s.feedTriedLocked(r)
 			s.mu.Unlock()
 		})

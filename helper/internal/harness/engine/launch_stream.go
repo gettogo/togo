@@ -31,8 +31,12 @@ const (
 	// launchStreamWait bounds the wait for a stream of a server that has
 	// just answered its health check; the agent starts without it after.
 	launchStreamWait = 3 * time.Second
-	// launchStreamDial is how often a server not listening yet is tried.
+	// launchStreamDial is how often a server not listening yet is tried,
+	// and launchStreamFast for how long. Past it the stream's own watch
+	// dials, slower, and tells of its failures: a terminal that never
+	// listens is then a feed that cannot be read.
 	launchStreamDial = 50 * time.Millisecond
+	launchStreamFast = 10 * time.Second
 	// launchStreamKeep is how long an open stream waits for its session's
 	// feed. It outlasts serveAllEvery (daemon) many times over; past it the
 	// launch came to nothing.
@@ -53,6 +57,7 @@ type launchStream struct {
 	hearOnce  sync.Once
 	ended     chan struct{} // closed when the watch returned, err set
 	err       error
+	expire    *time.Timer // set while kept (launchStreamKeep)
 
 	mu     sync.Mutex
 	recs   []harness.Record
@@ -85,20 +90,18 @@ func (e *Engine) openLaunchStream(a *adapter, id string, ep endpoint) {
 			e.launchStr.byID = map[string]*launchStream{}
 		}
 		if old := e.launchStr.byID[id]; old != nil {
+			old.expire.Stop()
 			old.cancel()
 		}
 		e.launchStr.byID[id] = ls
+		ls.expire = time.AfterFunc(launchStreamKeep, func() { e.removeLaunchStream(id, ls, true) })
 		e.launchStr.mu.Unlock()
-		time.AfterFunc(launchStreamKeep, func() { e.removeLaunchStream(id, ls, true) })
 		env := harness.Env{SessionID: id, Endpoint: ls.url, Auth: ls.auth, Vars: map[string]string{}}
 		watch := httpsrc.WithAnswered(harness.WithReadFailed(ctx, ls.failed), ls.answered)
 		go func() {
 			defer close(ls.ended)
-			if awaitListening(ctx, ep) {
-				ls.err = r.Watch(watch, harness.SourceSpec{Name: name, Kind: spec.KindSSE, Raw: raw}, env, ls.record)
-			} else {
-				ls.err = ctx.Err()
-			}
+			awaitListening(ctx, ep, e.scaled(launchStreamFast))
+			ls.err = r.Watch(watch, harness.SourceSpec{Name: name, Kind: spec.KindSSE, Raw: raw}, env, ls.record)
 		}()
 		if len(a.Endpoint.Server) == 0 {
 			return // the terminal is the server: it does not run yet
@@ -113,17 +116,20 @@ func (e *Engine) openLaunchStream(a *adapter, id string, ep endpoint) {
 	}
 }
 
-// awaitListening waits until something listens on the endpoint's port.
-func awaitListening(ctx context.Context, ep endpoint) bool {
+// awaitListening waits until something listens on the endpoint's port, at
+// most for limit.
+func awaitListening(ctx context.Context, ep endpoint, limit time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	d := net.Dialer{Timeout: time.Second}
 	for {
 		if c, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(ep.port)); err == nil {
 			c.Close()
-			return true
+			return
 		}
 		select {
 		case <-ctx.Done():
-			return false
+			return
 		case <-time.After(launchStreamDial):
 		}
 	}
@@ -156,6 +162,7 @@ func (e *Engine) removeLaunchStream(id string, ls *launchStream, closeIt bool) b
 		return false
 	}
 	delete(e.launchStr.byID, id)
+	ls.expire.Stop()
 	if closeIt {
 		ls.cancel()
 	}

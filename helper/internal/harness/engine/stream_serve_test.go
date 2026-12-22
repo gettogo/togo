@@ -17,13 +17,17 @@ import (
 	"github.com/gettogo/togo/helper/internal/session"
 )
 
+// fakestream has one adapter; fakestrm one per major version, as OpenCode.
 func init() {
-	harness.RegisterAdapterFile("fakestream", []byte(`
-adapter: fakestream
+	for _, f := range []struct{ adapter, agent, versions string }{
+		{"fakestream", "fakestream", ">=1 <2"}, {"fakestrm1", "fakestrm", ">=1 <2"}, {"fakestrm2", "fakestrm", ">=2 <3"},
+	} {
+		harness.RegisterAdapterFile(f.adapter, []byte(`
+adapter: `+f.adapter+`
 name: Stream
 revision: 1
-match: { agents: [fakestream] }
-harness: { version: [fakestream, --version], pattern: '(\d+\.\d+\.\d+)', range: ">=1 <2" }
+match: { agents: [`+f.agent+`] }
+harness: { version: [fakeharness, --version], pattern: '(\d+\.\d+\.\d+)', range: "`+f.versions+`" }
 capabilities: [chat, chat.stream]
 endpoint: { kind: http, launch_args: [--port, '{{.port}}'], health: / }
 feeds:
@@ -33,6 +37,7 @@ feeds:
     mapper: fake.events
     stability: documented
 `))
+	}
 }
 
 // streamServer is an agent's own server: a stream that says nothing, and a
@@ -79,12 +84,19 @@ func (s *streamServer) endpoint() endpoint {
 
 func streamEngine(t *testing.T, ids ...string) *Engine {
 	t.Helper()
-	list := fakeSessions{}
+	return streamEngineOf(t, "fakestream", "1.0.0", ids...)
+}
+
+// streamEngineOf serves sessions of an agent whose program installed now is
+// of the given version.
+func streamEngineOf(t *testing.T, agent, version string, ids ...string) *Engine {
+	t.Helper()
+	list, bin := fakeSessions{}, fakeBin(t, version)
 	for _, id := range ids {
-		list[id] = session.Session{ID: id, Agent: "fakestream", Managed: true, Command: []string{"fakestream"}}
+		list[id] = session.Session{ID: id, Agent: agent, Managed: true, Command: []string{agent}}
 	}
 	e := New(Config{Sessions: list, Typist: &seqPane{}, Home: t.TempDir(), TogoHome: t.TempDir(),
-		LoginPath: func(context.Context) string { return "/bin:/usr/bin" }})
+		LoginPath: func(context.Context) string { return bin + ":/bin:/usr/bin" }, Scale: 0.05})
 	t.Cleanup(func() {
 		e.Stop()
 		for _, id := range ids {
@@ -152,4 +164,52 @@ func TestHistoriesOfFollowedStreamsAreReadAFewAtATime(t *testing.T) {
 			return len(items) == 1 && items[0].User != nil && items[0].User.Text == "said in conv"+strconv.Itoa(i)
 		})
 	}
+}
+
+// The agent that runs is of another major version than the program installed
+// now, and its address could not be restored while its session was built, so
+// the session took the installed one's adapter. Once the address is found the
+// session is built again with the adapter it names.
+func TestAStreamIsFollowedWithTheAdapterOfTheAgentThatRuns(t *testing.T) {
+	t.Parallel()
+	const id = "s_streamadap"
+	srv, e := newStreamServer(t), streamEngineOf(t, "fakestrm", "1.4.0", id)
+	e.ServeStream(t.Context(), id)
+	e.mu.Lock()
+	s := e.sessions[id]
+	e.mu.Unlock()
+	if s == nil || s.ad == nil || s.ad.Adapter.Adapter != "fakestrm1" {
+		t.Fatalf("built as %+v, want the installed version's adapter", s)
+	}
+	ep := srv.endpoint()
+	ep.adapter, ep.version = "fakestrm2", "2.2.5"
+	e.eps.mu.Lock()
+	e.eps.byID = map[string]endpoint{id: ep}
+	e.eps.mu.Unlock()
+	e.ServeStream(t.Context(), id)
+	waitFor(t, func() bool { return srv.streams.Load() == 1 })
+	d, err := e.Describe(t.Context(), id)
+	if err != nil || d.Adapter == nil || d.Adapter.ID != "fakestrm2" || d.Adapter.HarnessVersion != "2.2.5" {
+		t.Fatalf("served as %+v (%v), want fakestrm2 2.2.5", d.Adapter, err)
+	}
+	if s.ctx.Err() == nil {
+		t.Error("the session with the wrong adapter was not ended")
+	}
+}
+
+// The terminal never listens on the port it was given. The stream opened at
+// its launch is taken over all the same, and the chat says its records cannot
+// be read instead of loading for good.
+func TestALaunchStreamThatNeverOpensIsAFailedRead(t *testing.T) {
+	t.Parallel()
+	const id = "s_streamdeaf"
+	e := streamEngine(t, id)
+	if args := e.EndpointArgs("fakestream", id, ""); len(args) != 2 {
+		t.Fatalf("launch args %q", args)
+	}
+	e.ServeStream(t.Context(), id)
+	waitFor(t, func() bool {
+		state, reason, ok := e.HistoryRead(id)
+		return ok && state == HistoryUnavailable && reason == whyFeedFails
+	})
 }

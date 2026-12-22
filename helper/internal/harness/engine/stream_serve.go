@@ -44,7 +44,11 @@ func (e *Engine) ServeStream(ctx context.Context, id string) {
 		return
 	}
 	s, err = e.built(ctx, s, b)
-	if err != nil || s.ad == nil || !s.ad.ownStream() || !e.reaches(ctx, s) {
+	if err != nil || s.ad == nil {
+		return
+	}
+	s, ok := e.reached(ctx, s)
+	if !ok || s.ad == nil || !s.ad.ownStream() {
 		return
 	}
 	s.background.Store(true)
@@ -52,19 +56,47 @@ func (e *Engine) ServeStream(ctx context.Context, id string) {
 	s.waitReady(ctx)
 }
 
-// reaches reports whether the session's agent has an address. One that could
-// not be restored while the session was built (a list that failed, a server
-// slow to answer) is looked for again on each call; the version check at the
-// session's start then puts it into the environment (checkGate).
-func (e *Engine) reaches(ctx context.Context, s *sess) bool {
-	s.mu.Lock()
-	known := s.env.Endpoint != ""
-	s.mu.Unlock()
-	if known {
-		return true
+// reached reports whether the session's agent has an address, and gives the
+// session to serve. An address that could not be restored while the session
+// was built (a list that failed, a server slow to answer) is looked for again
+// on each call; the version check at the session's start then puts it into
+// the environment (checkGate). Built without it, the session took its adapter
+// from the program installed now, which can be of another major version than
+// the agent that runs: the address names the right one, and a session not
+// served yet is then built again.
+func (e *Engine) reached(ctx context.Context, s *sess) (*sess, bool) {
+	hasAddress := func(s *sess) bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.env.Endpoint != ""
+	}
+	if hasAddress(s) {
+		return s, true
 	}
 	ep, ok := e.endpointFor(ctx, s.id)
-	return ok && ep.recovered && ep.adapter == s.ad.Adapter.Adapter
+	if !ok || !ep.recovered {
+		return s, false
+	}
+	if ep.adapter == s.ad.Adapter.Adapter {
+		return s, true
+	}
+	if a := e.adapters[ep.adapter]; a == nil || !a.matches(s.info.Agent, s.info.Command) {
+		return s, false
+	}
+	e.mu.Lock()
+	if e.sessions[s.id] != s || s.begun.Load() {
+		e.mu.Unlock()
+		return s, false // another call was first, or a client is served by it
+	}
+	delete(e.sessions, s.id)
+	e.mu.Unlock()
+	s.cancel()
+	next, b := e.tracked(s.info)
+	next, err := e.built(ctx, next, b)
+	if err != nil {
+		return s, false
+	}
+	return next, next.ad != nil && hasAddress(next)
 }
 
 // historiesAtOnce bounds the histories read together for sessions no client

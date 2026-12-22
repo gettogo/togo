@@ -32,7 +32,7 @@ func (s *sess) afterTurnLocked() {
 		screen := s.screenNow()
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.working || s.ctx == nil || s.ctx.Err() != nil {
+		if s.working || s.said.adrift || s.ctx == nil || s.ctx.Err() != nil {
 			return
 		}
 		s.doneLocked()

@@ -90,7 +90,7 @@ type Watcher struct {
 	needsYou      func(id string) bool
 	// doneSaid, when set, reports that the agent's feed told of the end of
 	// the last turn; see SetDoneSaid.
-	doneSaid func(id string) bool
+	doneSaid func(id string) (said bool, lost time.Time)
 	home     string
 	now      func() time.Time
 
@@ -207,19 +207,24 @@ func (w *Watcher) SetNeedsYou(fn func(id string) bool) {
 // SetDoneSaid installs the reader for whether a session's last turn was
 // already called done from the agent's own event stream. The pane can fall
 // silent long after that (a long idle window, a terminal that goes on
-// drawing), and its silence is then no second done.
-func (w *Watcher) SetDoneSaid(fn func(id string) bool) {
+// drawing), and its silence is then no second done, unless the pane drew
+// after lost, when that stream broke off: a turn may have passed unseen.
+func (w *Watcher) SetDoneSaid(fn func(id string) (said bool, lost time.Time)) {
 	w.mu.Lock()
 	w.doneSaid = fn
 	w.mu.Unlock()
 }
 
 // saidDone reports whether the session's last turn was called done already.
-func (w *Watcher) saidDone(id string) bool {
+func (w *Watcher) saidDone(id string, e *entry) bool {
 	w.mu.Lock()
 	fn := w.doneSaid
 	w.mu.Unlock()
-	return fn != nil && fn(id)
+	if fn == nil {
+		return false
+	}
+	said, lost := fn(id)
+	return said && (lost.IsZero() || !e.drew.After(lost))
 }
 
 // waitsOnUser reports whether a question or approval of the session waits.

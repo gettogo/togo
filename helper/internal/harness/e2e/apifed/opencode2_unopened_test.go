@@ -257,6 +257,7 @@ func TestOnlyAnAgentsOwnStreamIsFollowedEarly(t *testing.T) {
 			t.Errorf("%+v: followed early %v", tt, got)
 		}
 	}
+	u.wait("the session is served", func() bool { return u.Engine.Serving(u.ID) })
 	if u.Engine.OwnStream(session.Session{ID: u.ID, Agent: "opencode", Managed: true}) {
 		t.Error("a session that is served is asked for again")
 	}
