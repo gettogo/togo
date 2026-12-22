@@ -35,11 +35,11 @@ func (t *target) pinKeys(q engine.Question) string {
 
 // sendKeys types the answer. Like sendTyped, once claimed it is not cut
 // short by the caller going away.
-func sendKeys(ctx context.Context, t target, answers json.RawMessage, eng Answerer) (store.AnswerOutcome, string) {
+func sendKeys(ctx context.Context, t target, answers json.RawMessage, option string, eng Answerer) (store.AnswerOutcome, string) {
 	typing, cancel := context.WithTimeout(context.WithoutCancel(ctx), keysWait)
 	defer cancel()
 	typing = approval.WithDialog(engine.WithQuestion(typing, t.print), func(screen string) bool {
-		return terminal.ShowsQuestion(t.agent, t.field, screen)
+		return terminal.ShowsQuestion(t.agent, t.field, option, screen)
 	})
 	res, err := eng.Act(typing, harness.ActionRequest{Session: t.session, Action: harness.ActionAnswer,
 		Target: t.native, Args: map[string]json.RawMessage{"answers": answers}})

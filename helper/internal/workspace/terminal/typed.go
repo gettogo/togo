@@ -34,6 +34,7 @@ const (
 	typedCut      = "the dialog shows the command cut short; answer it in the terminal"
 	typedOMPPlace = "the dialog does not say which folder or environment the command runs in; answer it in the terminal"
 	typedOMPAsk   = "the question is not in the agent's record yet; answer it in the terminal"
+	typedOMPOne   = "only a question that is one choice of one list is answered from here; answer it in the terminal"
 	typedOMPTool  = "the dialog shows only part of what this tool would do; answer it in the terminal"
 )
 
@@ -182,16 +183,20 @@ func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen strin
 }
 
 // ShowsQuestion reports whether a capture of the pane shows the agent's
-// dialog for question q of its record and nothing besides.
-func ShowsQuestion(agent string, q harness.Question, screen string) bool {
+// dialog for question q of its record and nothing besides, and where a key
+// would submit it, that option is the one picked.
+func ShowsQuestion(agent string, q harness.Question, option, screen string) bool {
 	if agent != "omp" || q.Multi {
 		return false
 	}
-	labels := make([]string, len(q.Options))
+	a := detect.OMPAsk{Prompt: q.Prompt, Pick: -1}
 	for i, o := range q.Options {
-		labels[i] = o.Label
+		a.Labels, a.Details = append(a.Labels, o.Label), append(a.Details, o.Detail)
+		if o.ID == option {
+			a.Pick = i
+		}
 	}
-	return detect.OMPAsksOnly(screen, q.Prompt, labels)
+	return a.AsksOnly(screen)
 }
 
 // sameWords compares two texts word by word: a redraw at another width

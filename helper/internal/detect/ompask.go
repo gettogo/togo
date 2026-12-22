@@ -9,20 +9,33 @@ import "strings"
 // agent's record names only the fields, so a person who saw the record has
 // not seen a paragraph.
 
-// OMPAsksOnly reports whether the dialog on screen is OMP's, asks prompt
-// with one choice of labels in that order, and holds nothing else. With
-// the focus on Submit the form folds its choices, so there only the
-// question and that it stands alone are told.
-func OMPAsksOnly(screen, prompt string, labels []string) bool {
-	if normalise(prompt) == "" || len(labels) < 2 {
+// OMPAsk is one question of OMP's record and the choice picked for it.
+type OMPAsk struct {
+	Prompt string
+	// Labels are its choices in order, Details what is said under each,
+	// "" for none. Pick is the index of the one to answer with.
+	Labels, Details []string
+	Pick            int
+}
+
+// AsksOnly reports whether the dialog on screen is OMP's, asks a with its
+// very choices, and holds nothing else. With the focus on Submit, where
+// Enter gives the answer, a's pick must also be the one choice checked.
+//
+// There the form folds: the question whole, and under it one line of the
+// choices, each cut at 20 cells and the line at the box's edge
+// (v19/ask-pills-submit.txt). A pick that such a line would not tell from
+// another choice is refused while the group is still open, before a key.
+func (a OMPAsk) AsksOnly(screen string) bool {
+	if normalise(a.Prompt) == "" || len(a.Labels) < 2 || a.Pick < 0 || a.Pick >= len(a.Labels) {
 		return false
 	}
 	if c, ok := ParseChoice(screen); ok {
 		return !c.Review && !c.Multi && !c.Toggle && !c.Digits && !c.Typing && c.Tabs == 0 && c.Cursor >= 0 &&
-			normalise(ompListPrompt(screen)) == normalise(prompt) && sameLabels(c.Options, labels)
+			normalise(ompListPrompt(screen)) == normalise(a.Prompt) && sameLabels(c.Options, a.Labels) && sameDetails(c.Options, a.Details)
 	}
 	f, ok := ParseForm(screen)
-	if !ok || f.Multi || f.Scrolled {
+	if !ok || f.Multi || f.Scrolled || f.Fix != 0 || f.Error != "" {
 		return false
 	}
 	blocks := formBlocks(f.Lines)
@@ -31,17 +44,84 @@ func OMPAsksOnly(screen, prompt string, labels []string) bool {
 	}
 	switch f.Stop {
 	case FormOption, FormOther:
-		return normalise(f.Prompt) == normalise(prompt) && sameLabels(f.Options, labels)
-	case FormSubmit:
-		// "✓ Which color?" over the choices as pills; a long line is cut.
-		_, shown, _ := strings.Cut(normalise(strings.Join(blocks[0], " ")), " ")
-		want := normalise(prompt)
-		if cut := strings.Index(shown, "…"); cut > 0 && cut < len(want) {
-			return strings.HasPrefix(want, strings.TrimSpace(shown[:cut]))
+		for _, l := range blocks[0] {
+			if m := formOption.FindStringSubmatch(l); m != nil && !strings.Contains("○◉●", m[2]) {
+				return false // another symbol set, whose folded marks no recording shows
+			}
 		}
-		return shown == want || strings.HasPrefix(shown, want+" ")
+		_, told := a.folded(f.Width)
+		return told && normalise(f.Prompt) == normalise(a.Prompt) && sameLabels(f.Options, a.Labels)
+	case FormSubmit:
+		return a.checked(blocks[0], f.Width)
 	}
 	return false
+}
+
+// checked reports whether block is a folded, with its pick checked.
+func (a OMPAsk) checked(block []string, width int) bool {
+	last := len(block) - 1
+	if last < 1 {
+		return false
+	}
+	head := make([]string, last)
+	for i, l := range block[:last] {
+		mark := "  " // the question's next lines
+		if i == 0 {
+			mark = "✓ "
+		}
+		words, ok := strings.CutPrefix(l, mark)
+		if !ok || strings.HasPrefix(words, " ") {
+			return false
+		}
+		head[i] = words
+	}
+	want, told := a.folded(width)
+	return told && normalise(strings.Join(head, " ")) == normalise(a.Prompt) && strings.TrimRight(block[last], " ") == want
+}
+
+// folded is the line of choices with a's pick checked, and whether it can
+// be told from the line with any other choice checked, or none.
+func (a OMPAsk) folded(width int) (string, bool) {
+	for _, l := range a.Labels {
+		for _, r := range l {
+			if r >= 0x300 && (r < 0x370 || r > 0x58f) && (r < 0x2010 || r > 0x2027) {
+				return "", false // not one cell wide for certain: where it is cut is not known
+			}
+		}
+	}
+	want := foldedLine(a.Labels, a.Pick, width)
+	for i := -1; i < len(a.Labels); i++ {
+		if i != a.Pick && foldedLine(a.Labels, i, width) == want {
+			return "", false
+		}
+	}
+	// Two choices cut to the same words: the check says it is one of them.
+	for i, l := range a.Labels {
+		if i != a.Pick && cutAt(normalise(l), 20) == cutAt(normalise(a.Labels[a.Pick]), 20) {
+			return "", false
+		}
+	}
+	return want, true
+}
+
+func foldedLine(labels []string, pick, width int) string {
+	pills := make([]string, len(labels))
+	for i, l := range labels {
+		pills[i] = cutAt(normalise(l), 20)
+		if i == pick {
+			pills[i] = "✓ " + pills[i]
+		}
+	}
+	return cutAt("   "+strings.Join(pills, "   "), width)
+}
+
+// cutAt is s in n cells, its last an ellipsis when it had more.
+func cutAt(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n || n < 1 {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }
 
 // ompListPrompt is every line between the list's title and the rule under
@@ -80,6 +160,27 @@ func sameLabels(options []ChoiceOption, labels []string) bool {
 		n++
 	}
 	return n == len(labels)
+}
+
+// sameDetails compares what is said under each choice, wrapped or not. The
+// record's is cut when it is long.
+func sameDetails(options []ChoiceOption, details []string) bool {
+	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	n := 0
+	for _, o := range options {
+		if o.Text {
+			continue
+		}
+		if n >= len(details) {
+			return false
+		}
+		shown, want := squeeze(o.Detail), squeeze(details[n])
+		if start, cut := strings.CutSuffix(want, "…"); shown != want && !(cut && strings.HasPrefix(shown, start)) {
+			return false
+		}
+		n++
+	}
+	return true
 }
 
 // formBlocks splits a form's lines at its blank lines.

@@ -16,6 +16,27 @@ type dialogKey struct{}
 // otherDialog is why no key goes to a dialog the answer was not given for.
 const otherDialog = "The terminal shows more than this question, or another one; nothing more was typed. Answer it in the terminal"
 
+type stillOpenKey struct{}
+
+// notOpen is why a question's keys stop: it closed, or was asked anew,
+// since its answer began. The next one can read exactly the same.
+const notOpen = "The question is no longer waiting; nothing more was typed"
+
+// WithStillOpen returns a context under which a question's keys go only
+// while open holds. Every driver asks it right before each key, version
+// 1's answers included: words on a screen cannot tell a question from the
+// same one asked again.
+func WithStillOpen(ctx context.Context, open func() bool) context.Context {
+	return context.WithValue(ctx, stillOpenKey{}, open)
+}
+
+func stillOpen(ctx context.Context) error {
+	if open, ok := ctx.Value(stillOpenKey{}).(func() bool); ok && !open() {
+		return &AskError{notOpen}
+	}
+	return nil
+}
+
 // WithDialog returns a context under which a question's keys go only
 // while shows holds for the pane's screen.
 func WithDialog(ctx context.Context, shows func(screen string) bool) context.Context {

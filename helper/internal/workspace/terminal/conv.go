@@ -247,7 +247,7 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 			m.RunNative = run
 			c.putMessage(m, max, logf)
 		case it.Kind == harness.KindQuestion:
-			r, ok := questionRequest(it, c.cwd)
+			r, ok := keysRequest(c.agent, it, c.cwd)
 			if ok {
 				r = c.fenceRequest(r)
 			}

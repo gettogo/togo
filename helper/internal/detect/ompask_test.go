@@ -20,42 +20,82 @@ func ompScreen(t *testing.T, name string) string {
 // 19.8.4 (forms of one question): only a dialog of the one question, with
 // those choices in that order, is that question's.
 func TestOMPAsksOnlyOnRecordedDialogs(t *testing.T) {
-	color, colors := "Which color should the button be?", []string{"Red", "Green", "Blue"}
-	remove := "Delete the build folder?"
-	next, work := "What should I work on next?", []string{"Bug fixes", "New feature", "Refactoring"}
+	color := OMPAsk{Prompt: "Which color should the button be?", Labels: []string{"Red", "Green", "Blue"}, Pick: 1}
+	remove := OMPAsk{Prompt: "Delete the build folder?", Labels: []string{"Yes", "No"}, Pick: 1}
+	keep := OMPAsk{Prompt: remove.Prompt, Labels: []string{"Yes, delete it", "No, keep it"}, Pick: 1}
+	next := OMPAsk{Prompt: "What should I work on next?", Labels: []string{"Bug fixes", "New feature", "Refactoring"},
+		Details: []string{"Find and fix known defects first; lowers risk but adds no new features.",
+			"Build new functionality; adds value but may bring new bugs.", "Clean up existing code for easier maintenance; users see no change."}}
+	pills := OMPAsk{Prompt: remove.Prompt, Labels: []string{"Yes, delete everything in it", "No, keep the folder as it is", "Only the old caches"}, Pick: 1}
+	long := OMPAsk{Prompt: "Should the build folder be deleted before the next release is packaged and signed?", Labels: []string{"Yes", "No"}, Pick: 1}
+	label := OMPAsk{Prompt: "Which?", Labels: []string{"Yes, delete everything in the build folder and then start the whole release again", "No"}, Pick: 1}
+	with := func(a OMPAsk, change func(*OMPAsk)) OMPAsk { change(&a); return a }
 	for _, c := range []struct {
-		screen, prompt string
-		labels         []string
-		want           bool
+		screen string
+		ask    OMPAsk
+		want   bool
 	}{
-		{"v19/ask-open", color, colors, true},
-		{"v19/ask-moved", color, colors, true},
-		{"v19/ask-picked", color, colors, true},
-		{"v19/ask-submit", color, colors, true},
-		{"v19/ask-yes-no", remove, []string{"Yes", "No"}, true},
-		{"real-ask-single", next, work, true},
-		{"real-ask-single-moved", next, work, true},
+		{"v19/ask-open", color, true},
+		{"v19/ask-moved", color, true},
+		{"v19/ask-picked", color, true},
+		{"v19/ask-submit", color, true},
+		{"v19/ask-yes-no", remove, true},
+		{"real-ask-single", next, true},
+		{"real-ask-single-moved", next, true},
+		{"v19/ask-pills-open", pills, true},
+		{"v19/ask-pills-submit", pills, true},
+		{"v19/ask-prompt-open", long, true},
+		{"v19/ask-prompt-submit", long, true},
+		{"v19/ask-label-open", label, true},
+		{"v19/ask-label-submit", label, true},
 
-		{"v19/ask-gone", color, colors, false},
-		{"v19/ask-open", remove, colors, false},
-		{"v19/ask-submit", remove, colors, false},
-		{"v19/ask-open", color, []string{"Red", "Blue", "Green"}, false},
-		{"v19/ask-open", color, []string{"Red", "Green"}, false},
-		{"v19/ask-open", color, append([]string{"Pink"}, colors...), false},
-		{"real-ask-single", next, []string{"Bug fixes", "New feature"}, false},
-		// A paragraph the record does not hold, another field, a batch, a
-		// list of boxes and a shell approval.
-		{"v19/ask-intro", remove, []string{"Yes, delete it", "No, keep it"}, false},
-		{"v19/ask-intro-submit", remove, []string{"Yes, delete it", "No, keep it"}, false},
-		{"real-form-open", color, colors, false},
-		{"real-form-submit", color, colors, false},
-		{"real-ask-tabs-second", "How should the feature ship?", []string{"Feature flag", "Direct release"}, false},
-		{"real-ask-multi", "Which areas should the new feature touch?", []string{"Backend", "Frontend", "Database"}, false},
-		{"v19/bash-cwd", "Allow tool: bash", []string{"Approve", "Approve bash for this session", "Deny"}, false},
+		{"v19/ask-gone", color, false},
+		{"v19/ask-open", with(color, func(a *OMPAsk) { a.Prompt = remove.Prompt }), false},
+		{"v19/ask-open", with(color, func(a *OMPAsk) { a.Labels = []string{"Red", "Blue", "Green"} }), false},
+		{"v19/ask-open", with(color, func(a *OMPAsk) { a.Labels = []string{"Red", "Green"} }), false},
+		{"v19/ask-open", with(color, func(a *OMPAsk) { a.Labels = []string{"Pink", "Red", "Green", "Blue"} }), false},
+		{"real-ask-single", with(next, func(a *OMPAsk) { a.Labels = a.Labels[:2] }), false},
+		{"real-ask-single", with(next, func(a *OMPAsk) { a.Details = []string{"Other words.", "", ""} }), false},
+		// On Submit: another choice checked, none, or another question.
+		{"v19/ask-submit", with(color, func(a *OMPAsk) { a.Pick = 2 }), false},
+		{"v19/ask-submit", with(color, func(a *OMPAsk) { a.Prompt = "Which color should the button" }), false},
+		{"v19/ask-submit", with(color, func(a *OMPAsk) { a.Prompt += " Red" }), false},
+		{"v19/ask-prompt-submit", with(long, func(a *OMPAsk) { a.Prompt = "Should the build folder be deleted before the next" }), false},
+		{"v19/ask-pills-submit", with(pills, func(a *OMPAsk) { a.Pick = 0 }), false},
+		{"v19/ask-flagged", remove, false},
+		// A paragraph the record does not hold, another field, a dropdown,
+		// a batch, a list of boxes and a shell approval.
+		{"v19/ask-intro", keep, false},
+		{"v19/ask-intro-submit", keep, false},
+		{"real-form-open", color, false},
+		{"real-form-submit", color, false},
+		{"v19/ask-select-open", OMPAsk{Prompt: "Region", Labels: []string{"Europe", "Asia"}}, false},
+		{"real-ask-tabs-second", OMPAsk{Prompt: "How should the feature ship?", Labels: []string{"Feature flag", "Direct release"}}, false},
+		{"real-ask-multi", OMPAsk{Prompt: "Which areas should the new feature touch?", Labels: []string{"Backend", "Frontend", "Database"}}, false},
+		{"v19/bash-cwd", OMPAsk{Prompt: "Allow tool: bash", Labels: []string{"Approve", "Approve bash for this session", "Deny"}}, false},
 	} {
-		if got := OMPAsksOnly(ompScreen(t, c.screen), c.prompt, c.labels); got != c.want {
-			t.Errorf("%s asking %q %q: %v", c.screen, c.prompt, c.labels, got)
+		if got := c.ask.AsksOnly(ompScreen(t, c.screen)); got != c.want {
+			t.Errorf("%s asking %+v: %v", c.screen, c.ask, got)
 		}
+	}
+}
+
+// Two choices alike in their first 19 letters fold to the same words.
+func TestOMPChoicesThatFoldAlikeAreNotTold(t *testing.T) {
+	a := OMPAsk{Prompt: "Which?", Labels: []string{"Delete the build folder now", "Delete the build folder later", "No"}}
+	for pick, want := range []bool{false, false, true} {
+		a.Pick = pick
+		if _, told := a.folded(96); told != want {
+			t.Errorf("pick %d told %v", pick, told)
+		}
+	}
+	// A pick past the edge of a narrow box shows no check.
+	past := OMPAsk{Prompt: "Which?", Labels: []string{"Yes, delete everything in it", "No, keep the folder as it is", "Only the old caches", "Ask me later"}, Pick: 3}
+	if _, told := past.folded(56); told {
+		t.Error("a choice past the edge was told")
+	}
+	if _, told := past.folded(96); !told {
+		t.Error("a choice inside the edge was not told")
 	}
 }
 
@@ -66,7 +106,9 @@ func TestOMPAsksOnlyReadsTheWholeQuestion(t *testing.T) {
 	line := "│ What should I work on next?"
 	at := strings.LastIndex(screen, line)
 	longer := screen[:at] + strings.Replace(screen[at:], line, "│ Everything will be deleted. "+strings.Repeat(" ", 70)+"│\n"+line, 1)
-	if OMPAsksOnly(longer, "What should I work on next?", []string{"Bug fixes", "New feature", "Refactoring"}) {
+	if (OMPAsk{Prompt: "What should I work on next?", Labels: []string{"Bug fixes", "New feature", "Refactoring"}, Details: []string{
+		"Find and fix known defects first; lowers risk but adds no new features.", "Build new functionality; adds value but may bring new bugs.",
+		"Clean up existing code for easier maintenance; users see no change."}}).AsksOnly(longer) {
 		t.Fatal("took the last line for the question")
 	}
 }

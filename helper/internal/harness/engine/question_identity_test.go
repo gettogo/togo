@@ -143,3 +143,19 @@ func TestAScreenAnswerWithoutKeysTypesNothing(t *testing.T) {
 		t.Fatalf("%+v %v, keys %d", res, err, tm.keys)
 	}
 }
+
+// A request linked to the question while its answer is typed leaves it the
+// same question for the next key; another wording, or time, does not.
+func TestALinkedRequestDoesNotStopAnAnswersKeys(t *testing.T) {
+	it := question("a", asked, false)
+	linked := harness.Clone(it)
+	linked.Question.RequestID = "rq_1"
+	if asksOf(it) != asksOf(linked) || linked.Question.RequestID != "rq_1" {
+		t.Fatal("the link made it another question, or was lost")
+	}
+	other := harness.Clone(it)
+	other.Question.Questions[0].Prompt = "Delete?"
+	if asksOf(it) == asksOf(other) || asksOf(it) == asksOf(question("a", asked.Add(time.Second), false)) {
+		t.Fatal("another question passed for the same")
+	}
+}

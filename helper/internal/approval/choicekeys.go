@@ -241,6 +241,9 @@ func (d choiceDriver) keys(literal bool, keys ...string) error {
 	if panelock.Stopped(d.ctx, d.id, d.gen) {
 		return &AskError{"A stop was sent to the terminal; nothing more was typed"}
 	}
+	if err := stillOpen(d.ctx); err != nil {
+		return err
+	}
 	if d.sent != nil {
 		*d.sent = true
 	}

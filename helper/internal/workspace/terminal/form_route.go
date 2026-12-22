@@ -51,8 +51,10 @@ func FormAvailable(adapter string, f *workspace.Form) bool {
 			seen[key] = true
 		case "omp":
 			// Keys pick one choice of the only question. Two choices that
-			// read alike cannot be told apart on the screen.
-			if len(f.Questions) != 1 || q.Multi || q.When != nil || len(q.Options) < 2 || strings.TrimSpace(q.Prompt) == "" || alikeLabels(q.Options) {
+			// read alike cannot be told apart on the screen. OMP adds a row
+			// for other words to each group it draws; a question without
+			// one can be a dropdown, which shows one choice at a time.
+			if !q.AllowText || len(f.Questions) != 1 || q.Multi || q.When != nil || len(q.Options) < 2 || strings.TrimSpace(q.Prompt) == "" || alikeLabels(q.Options) {
 				return false
 			}
 		default:

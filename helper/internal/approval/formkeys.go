@@ -174,6 +174,9 @@ func (d formDriver) press(expect func(detect.Form) bool, literal bool, keys ...s
 	if !expect(f) {
 		return &AskError{"The form changed at the terminal; stopped there. Finish in the terminal"}
 	}
+	if err := stillOpen(d.ctx); err != nil {
+		return err
+	}
 	if d.sent != nil {
 		*d.sent = true
 	}
