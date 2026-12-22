@@ -1,6 +1,9 @@
 package detect
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // OMP asks one question in a box titled "Ask": before 19 a list with a
 // rule under the question and a key-hint footer (real-ask-single.txt),
@@ -16,6 +19,31 @@ type OMPAsk struct {
 	// "" for none. Pick is the index of the one to answer with.
 	Labels, Details []string
 	Pick            int
+	// Limit is the length, in runes, at which the record cuts a text.
+	Limit int
+	// Form is set for a question of a form, not of a list.
+	Form bool
+}
+
+// Provable reports whether a's pick can be told on the screen at all, in a
+// box as wide as it needs. When it cannot, no answer is ever typed for it.
+func (a OMPAsk) Provable() bool {
+	if normalise(a.Prompt) == "" || len(a.Labels) < 2 || a.Pick < 0 || a.Pick >= len(a.Labels) {
+		return false
+	}
+	for _, l := range a.Labels {
+		// A text cut in the record is never the one on the screen; a list
+		// drops the suffix of a choice, or takes the row for typed words.
+		if normalise(l) == "" || cutTo(l, a.Limit) || !a.Form && (recommended.MatchString(l) || textRow.MatchString(l)) {
+			return false
+		}
+	}
+	if !a.Form {
+		// Its driver reads the last line of the question alone.
+		return !strings.Contains(strings.TrimSpace(a.Prompt), "\n")
+	}
+	_, told := a.folded(1 << 20)
+	return told && !cutTo(a.Prompt, a.Limit)
 }
 
 // AsksOnly reports whether the dialog on screen is OMP's, asks a with its
@@ -27,15 +55,15 @@ type OMPAsk struct {
 // (v19/ask-pills-submit.txt). A pick that such a line would not tell from
 // another choice is refused while the group is still open, before a key.
 func (a OMPAsk) AsksOnly(screen string) bool {
-	if normalise(a.Prompt) == "" || len(a.Labels) < 2 || a.Pick < 0 || a.Pick >= len(a.Labels) {
+	if !a.Provable() {
 		return false
 	}
 	if c, ok := ParseChoice(screen); ok {
-		return !c.Review && !c.Multi && !c.Toggle && !c.Digits && !c.Typing && c.Tabs == 0 && c.Cursor >= 0 &&
-			normalise(ompListPrompt(screen)) == normalise(a.Prompt) && sameLabels(c.Options, a.Labels) && sameDetails(c.Options, a.Details)
+		return !a.Form && !c.Review && !c.Multi && !c.Toggle && !c.Digits && !c.Typing && c.Tabs == 0 && c.Cursor >= 0 &&
+			normalise(ompListPrompt(screen)) == normalise(a.Prompt) && sameLabels(c.Options, a.Labels) && sameDetails(c.Options, a.Details, a.Limit)
 	}
 	f, ok := ParseForm(screen)
-	if !ok || f.Multi || f.Scrolled || f.Fix != 0 || f.Error != "" {
+	if !ok || !a.Form || f.Multi || f.Scrolled || f.Fix != 0 || f.Error != "" {
 		return false
 	}
 	blocks := formBlocks(f.Lines)
@@ -162,10 +190,10 @@ func sameLabels(options []ChoiceOption, labels []string) bool {
 	return n == len(labels)
 }
 
-// sameDetails compares what is said under each choice, wrapped or not. The
-// record's is cut when it is long.
-func sameDetails(options []ChoiceOption, details []string) bool {
-	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
+// sameDetails compares what is said under each choice, word for word: a
+// word the box broke in two is not proved equal. One the record holds cut
+// at limit runes is that start of a longer text.
+func sameDetails(options []ChoiceOption, details []string, limit int) bool {
 	n := 0
 	for _, o := range options {
 		if o.Text {
@@ -174,13 +202,21 @@ func sameDetails(options []ChoiceOption, details []string) bool {
 		if n >= len(details) {
 			return false
 		}
-		shown, want := squeeze(o.Detail), squeeze(details[n])
-		if start, cut := strings.CutSuffix(want, "…"); shown != want && !(cut && strings.HasPrefix(shown, start)) {
-			return false
+		shown, want := normalise(o.Detail), normalise(details[n])
+		if shown != want {
+			start := normalise(strings.TrimSuffix(details[n], "…"))
+			if !cutTo(details[n], limit) || len(start) < limit/2 || len(shown) <= len(start) || !strings.HasPrefix(shown, start) {
+				return false
+			}
 		}
 		n++
 	}
-	return true
+	return n == len(details)
+}
+
+// cutTo reports a text the record cut at limit runes.
+func cutTo(s string, limit int) bool {
+	return limit > 0 && utf8.RuneCountInString(s) == limit && strings.HasSuffix(s, "…")
 }
 
 // formBlocks splits a form's lines at its blank lines.

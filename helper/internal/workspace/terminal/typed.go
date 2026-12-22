@@ -34,7 +34,8 @@ const (
 	typedCut      = "the dialog shows the command cut short; answer it in the terminal"
 	typedOMPPlace = "the dialog does not say which folder or environment the command runs in; answer it in the terminal"
 	typedOMPAsk   = "the question is not in the agent's record yet; answer it in the terminal"
-	typedOMPOne   = "only a question that is one choice of one list is answered from here; answer it in the terminal"
+	typedOMPOne   = "only a question that is one choice of one list, each told apart on the screen, is answered from here; answer it in the terminal"
+	typedOMPAlike = "on the screen this choice reads like another, or cannot be read for certain; answer it in the terminal"
 	typedOMPTool  = "the dialog shows only part of what this tool would do; answer it in the terminal"
 )
 
@@ -186,17 +187,29 @@ func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen strin
 // dialog for question q of its record and nothing besides, and where a key
 // would submit it, that option is the one picked.
 func ShowsQuestion(agent string, q harness.Question, option, screen string) bool {
-	if agent != "omp" || q.Multi {
-		return false
+	return agent == "omp" && !q.Multi && ompAsk(q, option).AsksOnly(screen)
+}
+
+// ProvableChoice says why option of q could never be told on the agent's
+// screen, or "" when it can.
+func ProvableChoice(agent string, q harness.Question, option string) string {
+	if agent != "omp" || !ompAsk(q, option).Provable() {
+		return typedOMPAlike
 	}
-	a := detect.OMPAsk{Prompt: q.Prompt, Pick: -1}
+	return ""
+}
+
+func ompAsk(q harness.Question, option string) detect.OMPAsk {
+	// The adapter says of every field of a form whether it is required,
+	// and of a list's question never.
+	a := detect.OMPAsk{Prompt: q.Prompt, Pick: -1, Limit: harness.MaxTitle, Form: q.Required != nil}
 	for i, o := range q.Options {
 		a.Labels, a.Details = append(a.Labels, o.Label), append(a.Details, o.Detail)
 		if o.ID == option {
 			a.Pick = i
 		}
 	}
-	return a.AsksOnly(screen)
+	return a
 }
 
 // sameWords compares two texts word by word: a redraw at another width

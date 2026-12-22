@@ -25,12 +25,19 @@ const keysWait = 30 * time.Second
 
 // pinKeys keeps the one question the keys are for, or says why there is
 // none to type for.
-func (t *target) pinKeys(q engine.Question) string {
+func (t *target) pinKeys(q engine.Question, in store.Answer) string {
 	if q.FormAdapter != t.agent || len(q.Fields) != 1 || !terminal.FormAvailable(q.FormAdapter, terminal.QuestionForm(q.Fields)) {
 		return "terminal_only"
 	}
 	t.field = harness.Clone(q.Fields[0])
-	return ""
+	option := in.ChoiceID
+	if in.Answers != nil && len(*in.Answers) == 1 && len((*in.Answers)[0].OptionIDs) == 1 {
+		option = (*in.Answers)[0].OptionIDs[0]
+	}
+	if option == "" || in.Text != "" {
+		return "" // words, or no answer: refused with their own reason (pinForm)
+	}
+	return terminal.ProvableChoice(t.agent, t.field, option)
 }
 
 // sendKeys types the answer. Like sendTyped, once claimed it is not cut

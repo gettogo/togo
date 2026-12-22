@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"runtime"
 	"strings"
@@ -261,4 +262,28 @@ func TestAnOMPDropdownIsNotOffered(t *testing.T) {
 		t.Fatalf("offered %+v %v", b.Actions["answer"], err)
 	}
 	r.wantKeys(t)
+}
+
+// Two of the choices fold to the same words on Submit: picking one is
+// refused before the claim, with the reason, and nothing is typed.
+func TestAnOMPChoiceThatFoldsLikeAnotherIsRefused(t *testing.T) {
+	r := oneOMP(t, "one", "v19/ask-open")
+	r.request(t, true)
+	ask, result := ompRecords(t, "one")
+	for from, to := range map[string]string{"> Red<": "> Delete the build folder now<", "> Green<": "> Delete the build folder later<"} {
+		ask = bytes.ReplaceAll(ask, []byte(from), []byte(to))
+	}
+	r.write(t, result, "one", "call_1")
+	r.write(t, ask, "one", "call_2")
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if q := r.request(t, true); q.Form != nil && q.Form.Questions[0].Options[0].ID == "Delete the build folder now" {
+			got := r.submit(t, "k1", ompAnswer(q, "color", "Delete the build folder later"))
+			if got.State != "refused" || !strings.Contains(got.Reason, "reads like another") {
+				t.Fatalf("receipt %+v", got)
+			}
+			r.wantKeys(t)
+			return
+		}
+	}
+	t.Fatal("the second ask was not recorded")
 }

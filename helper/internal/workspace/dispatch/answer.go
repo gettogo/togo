@@ -354,7 +354,7 @@ func pin(ctx context.Context, t *target, apr Approvals, eng Answerer, in store.A
 	}
 	t.first, t.print = q.First, q.Print
 	if t.keys {
-		if why := t.pinKeys(q); why != "" {
+		if why := t.pinKeys(q, in); why != "" {
 			return why
 		}
 	}
