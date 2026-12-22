@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/sockd"
 )
 
@@ -58,11 +60,12 @@ type Started struct {
 }
 
 // Await connects to the daemon for home and returns its version. While a
-// daemon holds the lock (it is starting, or on its way out with its socket
-// closed) Await waits for it; once none does it calls start, again and more
-// slowly if that daemon goes away too. It returns ErrNoDaemon as soon as it
-// is certain that none will come, ErrUnresponsive as soon as one is there
-// and does not answer hello in time or refuses it, and ErrNotBack after wait.
+// daemon holds the lock (it is starting, being built, or on its way out with
+// its socket closed) Await waits for it; once none does it calls start,
+// again and more slowly if that daemon goes away too. It returns ErrNoDaemon
+// as soon as it is certain that none will come, ErrUnresponsive as soon as
+// one is there and does not answer hello in time or refuses it, and
+// ErrNotBack after wait.
 //
 // The wait is shared (waitLeft): a client that gave up on one serve and
 // started another gets the rest of the first one's wait, not a new one.
@@ -79,27 +82,37 @@ func Await(ctx context.Context, home string, start func(context.Context) (Starte
 		pause   = startAgain
 		next    time.Time
 		last    error
-		limited bool
+		limit   *time.Timer
 	)
+	// begin takes up the shared wait. It is not touched for a daemon that
+	// is simply there.
+	begin := func() {
+		if limit == nil {
+			limit = time.AfterFunc(waitLeft(home, wait), cancel)
+		}
+	}
+	defer func() {
+		if limit != nil {
+			limit.Stop()
+		}
+	}()
 	for {
 		c, err := sockd.Dial(bounded, SocketPath(home))
 		if err == nil {
 			var version string
 			if c, version, err = checked(bounded, SocketPath(home), c); err == nil {
-				os.Remove(waitPath(home))
-				return c, version, nil
-			}
-			if !goingAway(err) {
+				if err = awaitBuilt(bounded, home, begin); err == nil {
+					os.Remove(waitPath(home))
+					return c, version, nil
+				}
+				c.Close()
+			} else if !goingAway(err) {
 				return nil, "", err
 			}
 			known = true
 		}
 		last = err
-		if !limited {
-			limited = true
-			timer := time.AfterFunc(waitLeft(home, wait), cancel)
-			defer timer.Stop()
-		}
+		begin()
 		if pending {
 			select {
 			case err := <-own.Exited:
@@ -146,6 +159,68 @@ func Await(ctx context.Context, home string, start func(context.Context) (Starte
 	}
 }
 
+// errNotBuilt means a daemon answered hello and ended, or failed, before it
+// was built.
+var errNotBuilt = errors.New("daemon ended before it was ready")
+
+// builtSoon is how long a daemon that is simply there may take to show it.
+const builtSoon = 250 * time.Millisecond
+
+// awaitBuilt returns nil once the daemon for home has been built. hello
+// does not tell: it is answered while Build runs, and a Build that fails
+// ends the daemon. It calls slow when the answer is not there at once, and
+// gives up when ctx ends.
+func awaitBuilt(ctx context.Context, home string, slow func()) error {
+	result := make(chan error, 1)
+	go func() { result <- built(ctx, home) }()
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(builtSoon):
+	}
+	slow()
+	return <-result
+}
+
+// built makes a call on a connection of its own. The daemon holds every call
+// until it is built, and answers with an internal error or hangs up when
+// Build fails. No daemon knows the method: one that says so has been built,
+// whatever its version, and has done nothing else.
+func built(ctx context.Context, home string) error {
+	c, err := sockd.Dial(ctx, SocketPath(home))
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	defer context.AfterFunc(ctx, func() { c.Close() })()
+	const id = 2
+	for _, frame := range []string{probeHello, `{"jsonrpc":"2.0","id":2,"method":"local.built"}`} {
+		if err := rpc.WriteFrame(c, []byte(frame)); err != nil {
+			return fmt.Errorf("%w: %w", errNotBuilt, err)
+		}
+	}
+	for {
+		payload, err := rpc.ReadFrame(c)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errNotBuilt, err)
+		}
+		var reply struct {
+			ID    int        `json:"id"`
+			Error *rpc.Error `json:"error"`
+		}
+		if err := json.Unmarshal(payload, &reply); err != nil {
+			return fmt.Errorf("%w: %w", errNotBuilt, err)
+		}
+		if reply.ID != id {
+			continue
+		}
+		if reply.Error != nil && reply.Error.Code == rpc.CodeInternal {
+			return errNotBuilt
+		}
+		return nil
+	}
+}
+
 // goingAway reports whether a failed hello means that the connection ended
 // under it, as when a daemon stops. Any other failure (no answer in time,
 // a complete answer that is not a greeting) comes from a daemon that is
@@ -163,8 +238,8 @@ func goingAway(err error) bool {
 }
 
 // waitPath is the file whose time says since when the daemon for home has
-// been waited for. A serve that got an answer from the daemon removes it;
-// a daemon that only listens has not shown that it is back.
+// been waited for. A serve removes it once the daemon has been built; one
+// that only listens or answers hello has not shown that it is back.
 func waitPath(home string) string {
 	return filepath.Join(home, "run", "serve-wait")
 }

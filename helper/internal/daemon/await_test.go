@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -169,6 +170,87 @@ func TestAwaitContinuesWhileDaemonsOnlyListen(t *testing.T) {
 	if runs.Load() < 2 {
 		t.Errorf("the daemon ran %d times, want a loop", runs.Load())
 	}
+}
+
+// Each daemon the service starts answers hello while it is being built, and
+// then fails. No client gets that connection, and the wait goes on, so the
+// next one reaches the terminal in time.
+func TestAwaitContinuesWhileBuildsFailAfterHello(t *testing.T) {
+	home := shortHome(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	var (
+		runs, greeted atomic.Int32
+		daemons       sync.WaitGroup
+	)
+	defer daemons.Wait()
+	defer cancel()
+	service := func(context.Context) (Started, error) {
+		daemons.Go(func() {
+			_ = Run(ctx, Config{Home: home, Info: testInfo, Build: func(context.Context) (rpc.Handler, error) {
+				runs.Add(1)
+				if _, err := probe(ctx, SocketPath(home)); err == nil {
+					greeted.Add(1)
+				}
+				time.Sleep(time.Second)
+				return nil, errors.New("broken state")
+			}})
+		})
+		return Started{Service: true}, nil
+	}
+	const wait = 8 * time.Second
+	first, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	if c, _, err := Await(first, home, service, wait); !errors.Is(err, context.DeadlineExceeded) {
+		if c != nil {
+			c.Close()
+		}
+		t.Fatalf("first Await = %v, want its context's end", err)
+	}
+	begin := time.Now()
+	c, _, err := Await(context.Background(), home, service, wait)
+	if !errors.Is(err, ErrNotBack) {
+		if c != nil {
+			c.Close()
+		}
+		t.Fatalf("second Await = %v, want ErrNotBack", err)
+	}
+	if waited := time.Since(begin); waited > 5*time.Second {
+		t.Errorf("the second serve waited %v, want what was left of the first's wait", waited)
+	}
+	if runs.Load() < 2 || greeted.Load() != runs.Load() {
+		t.Errorf("%d daemons ran and %d answered hello, want a loop in which all did", runs.Load(), greeted.Load())
+	}
+}
+
+// A daemon that takes a while to build is waited for, and then has ended
+// the outage.
+func TestAwaitWaitsForASlowBuild(t *testing.T) {
+	home := shortHome(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	var ready atomic.Bool
+	c, _, err := Await(context.Background(), home, func(context.Context) (Started, error) {
+		go func() {
+			ran <- Run(ctx, Config{Home: home, Info: testInfo, Build: func(context.Context) (rpc.Handler, error) {
+				time.Sleep(time.Second)
+				ready.Store(true)
+				return pingHandler{}, nil
+			}})
+		}()
+		return Started{Service: true}, nil
+	}, 30*time.Second)
+	if err != nil {
+		t.Fatalf("Await = %v, want the daemon", err)
+	}
+	c.Close()
+	if !ready.Load() {
+		t.Error("connected before the daemon was built")
+	}
+	if _, err := os.Stat(waitPath(home)); !os.IsNotExist(err) {
+		t.Errorf("the wait goes on after the daemon was built: %v", err)
+	}
+	cancel()
+	<-ran
 }
 
 // Nobody connected after an earlier outage, so its file is still there.
