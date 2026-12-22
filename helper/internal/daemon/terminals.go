@@ -27,7 +27,8 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 		starts = terminal.NewStarts(filepath.Join(c.Push.Home, "run", "agent-starts.json"))
 	}
 	t := terminal.New(terminal.Options{
-		Starts: c.Starts,
+		Starts:         c.Starts,
+		ProjectChanged: c.Hub.SetProject,
 		// Describing a session would serve it: one still waiting for its
 		// first turn to be read (serveAll) is not described, and offers
 		// nothing yet. One that had its turn is: the engine lets a session

@@ -15,7 +15,6 @@ import (
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
-// sessionState is what the worker knows of one Togo session.
 type sessionState struct {
 	id     string
 	info   session.Session
@@ -70,6 +69,7 @@ type sessionState struct {
 	// online is that list.
 	listed, recordKnown bool
 	online              []store.Online
+	project             projectBinding
 }
 
 func (t *Terminal) run(ctx context.Context) {
@@ -85,11 +85,12 @@ func (t *Terminal) run(ctx context.Context) {
 		case f := <-t.calls:
 			f()
 			continue
+		case <-t.projectChanges():
+			t.projectRevision++
 		case <-t.wake:
 		case <-retry.C:
 		case <-tick.C:
-			// A safety net: what every session waits on is read again,
-			// whether or not an event said it changed.
+			// Refresh every session even if no event said it changed.
 			t.listed = false
 		}
 		if !t.listed {
@@ -102,8 +103,7 @@ func (t *Terminal) run(ctx context.Context) {
 	}
 }
 
-// listSessions marks every session to be read again, the ones Togo
-// manages now included. Worker only.
+// listSessions marks all sessions, including newly managed ones, for refresh.
 func (t *Terminal) listSessions(ctx context.Context) {
 	t.mu.Lock()
 	attached := t.st != nil
@@ -121,6 +121,9 @@ func (t *Terminal) listSessions(ctx context.Context) {
 	}
 	for _, s := range t.sessions {
 		s.dirty = true
+		if s.project.retry {
+			s.project = projectBinding{}
+		}
 		if c := t.convs[s.current]; c != nil {
 			t.refreshDescription(ctx, s, c.version, true)
 		}
@@ -156,8 +159,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 		return 0
 	}
 	host := st.HostID()
-	// What sessions wait on is read once a step and again only after new
-	// events, not for every page a long import writes.
+	// Reconcile once per step or new event, never per history page.
 	read := true
 	for ctx.Err() == nil {
 		t.mu.Lock()
@@ -192,6 +194,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 				if s.dirty {
 					t.reconcile(ctx, host, s)
 				}
+				t.refreshProject(ctx, st, s)
 			}
 			for _, c := range t.convs {
 				t.checkOffers(c)
@@ -446,6 +449,7 @@ func (t *Terminal) write(ctx context.Context, st Store, host string, c *conv) er
 		}
 		t.changedFiles(st, used, c.cwd, u, r)
 		t.followMerge(ctx, c, used)
+		t.refreshProject(ctx, st, t.sessions[c.session])
 		return nil
 	case errors.Is(err, store.ErrStaleReading):
 		// The store's position is not ours: a commit whose answer was lost.
