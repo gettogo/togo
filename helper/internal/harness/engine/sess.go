@@ -251,17 +251,31 @@ func newSess(ctx context.Context, cancel context.CancelFunc, e *Engine, info ses
 	}
 	if info.Managed {
 		env := e.envFor(ctx, info)
-		ep, ok := e.endpointFor(ctx, info.ID)
-		if ok {
-			// The environment may be from before the endpoint could be
-			// restored: it goes with the endpoint the adapter is taken from.
+		// The endpoint of the running agent decides the adapter, and the
+		// environment, which may be from before it could be restored, goes
+		// with it.
+		fromEndpoint := func() bool {
+			ep, ok := e.endpointFor(ctx, info.ID)
+			if !ok {
+				return false
+			}
 			e.setEndpoint(&env, info.ID, ep)
 			if a := e.adapters[ep.adapter]; a != nil && a.matches(info.Agent, env.Argv) {
 				s.ad = a
 			}
+			return true
 		}
+		found := fromEndpoint()
 		if s.ad == nil {
-			s.ad = e.adapterFor(ctx, info.Agent, info.Command, env)
+			installed := e.adapterFor(ctx, info.Agent, info.Command, env)
+			// The program installed now can be another version than the one
+			// that runs: look once more before it decides.
+			if !found {
+				fromEndpoint()
+			}
+			if s.ad == nil {
+				s.ad = installed
+			}
 		}
 		if s.ad != nil {
 			s.env = env

@@ -64,13 +64,22 @@ func (e *Engine) find(ctx context.Context, id string) (*sess, *building, error) 
 	}
 	info, err := e.cfg.Sessions.Resolve(ctx, id)
 	if err != nil {
+		// The hub may have told of the session meanwhile: what it recorded
+		// answers for a look-up that failed.
+		e.mu.Lock()
+		s, b = e.sessions[id], e.builds[id]
+		e.mu.Unlock()
+		if s != nil || b != nil {
+			return s, b, nil
+		}
 		return nil, nil, err
 	}
 	s, b = e.tracked(info)
 	return s, b, nil
 }
 
-// begun waits for the build b, when there is one, and starts the session.
+// begun waits for the build b, when there is one, and starts the session
+// unless ctx ended.
 func (e *Engine) begun(ctx context.Context, s *sess, b *building) (*sess, error) {
 	if s == nil && b != nil {
 		select {
@@ -85,6 +94,9 @@ func (e *Engine) begun(ctx context.Context, s *sess, b *building) (*sess, error)
 			return nil, err
 		}
 		return nil, session.ErrNotFound
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	s.begin()
 	return s, nil
