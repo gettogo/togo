@@ -24,6 +24,9 @@ type fakeProcs struct {
 	// asking runs once, as the next look asks: after it listed the folder
 	// and before it is answered.
 	asking func()
+	// holding runs once, as the next look asks who holds its files: after
+	// everything it lists.
+	holding func()
 }
 
 func (f *fakeProcs) Others(_ context.Context, _ []string, cwd string) (bool, error) {
@@ -47,6 +50,13 @@ func (f *fakeProcs) Tree(context.Context) []int {
 }
 
 func (f *fakeProcs) Holders(_ context.Context, paths []string) (map[string][]int, error) {
+	f.mu.Lock()
+	holding := f.holding
+	f.holding = nil
+	f.mu.Unlock()
+	if holding != nil {
+		holding()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.holdErr != nil {
