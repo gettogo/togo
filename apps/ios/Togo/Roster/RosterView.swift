@@ -31,6 +31,7 @@ struct RosterView: View {
     @State private var killTarget: SessionRow?
     @State private var renameTarget: SessionRow?
     @State private var keys = SidebarKeyboard()
+    @State private var hold = RosterHold()
     @State private var searching = false
     /// The session whose mission control a long-press opened.
     @State private var missionTarget: RosterMissionTarget?
@@ -50,14 +51,6 @@ struct RosterView: View {
     /// an iPhone Duo stands them on their side beside its status bar.
     var body: some View {
         withSearch(screen.toolbar { toolbar })
-            // Regular width: the sidebar column has no bar items left (the toggle is the dock's
-            // or the header's, New session is each machine's "+"), and iOS set any search
-            // placement in a row of its own under an empty band. So the column's bar goes and
-            // its header is one pinned row with the search field, level with the detail's tab
-            // rail; a bar, so the list scrolls under it behind the system's scroll edge effect.
-            // Modifier values, not branches, so a fold keeps the list's scroll (P11). The
-            // stack's title stays for compact, where the system Back reads "Sessions".
-
     }
 
     /// Nothing to search before there is a machine. A phone searches at the foot, as iOS puts
@@ -113,7 +106,7 @@ struct RosterView: View {
             }
         } else {
             // Lines arriving and leaving glide on `resize`; nothing else in the list animates.
-            IdentityKeyed(store.rosterShown, key: RosterShown.shape, quiet: RosterShown.quiet) { shown in
+            IdentityKeyed(hold.showing(store.rosterShown), key: RosterShown.shape, quiet: RosterShown.quiet) { shown in
                 TimelineView(.everyMinute) { context in
                     list(shown, now: now ?? context.date)
                 }
@@ -185,6 +178,8 @@ struct RosterView: View {
                 }
                 .listSectionSeparator(.hidden)
             }
+            .gesture(RosterTouch { hold.touch($0, showing: shown) })
+            .onDisappear { hold = RosterHold() }
             .listStyle(.plain)
             // The gap under the filter row was the list's: its 44-point minimum row height
             // padding the short filter and heading rows, and the space it adds between
@@ -308,7 +303,10 @@ struct RosterView: View {
 
     /// Beside a terminal the column flows to the session; on a phone the terminal zooms out of
     /// the line.
-    private func open(_ row: SessionRow, transport: TransportPreference?) {
+    private func open(_ target: SessionRow, transport: TransportPreference?) {
+        // The session a finger went down on might have left before the tap completed.
+        guard let machine = store.controlCenter.machines.first(where: { $0.id == target.hostID }),
+              let row = machine.sessions.first(where: { $0.id == target.id }) else { return }
         guard wide else {
             store.open(hostID: row.hostID, sessionID: row.id, transport: transport)
             return

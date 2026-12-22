@@ -1,8 +1,7 @@
 import SwiftUI
 import TogoKit
 
-/// Lead with what needs an answer. The session name, number and mission
-/// stay available to VoiceOver, search and the session menu.
+/// Lead with what needs an answer, keeping the session visible beside its project.
 struct RosterLine: View {
     @ScaledMetric(relativeTo: .subheadline) private var markWidth: CGFloat = 21
     let line: RosterModel.Line
@@ -23,6 +22,7 @@ struct RosterLine: View {
                     .font(.subheadline.weight(line.needsYou || selected ? .semibold : .medium))
                     .foregroundStyle(!stale && (line.needsYou || selected) ? Color.togoSnow : .togoMute)
                     .fixedSize(horizontal: false, vertical: true)
+                let summary = Text(verbatim: summaryText)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         summary.fixedSize()
@@ -64,12 +64,16 @@ struct RosterLine: View {
         return stale ? ControlCenterCopy.lastKnown(word) : word
     }
 
-    private var summary: Text {
+    var summaryText: String {
         let detail: String
         if stale || connecting {
             detail = status
         } else if line.needsYou {
-            detail = row.projectName ?? (headline == displayName ? status : displayName)
+            let name = headline == displayName ? nil : displayName
+            let session = [row.bib, name].compactMap { $0 }.joined(separator: " ")
+            let project = row.projectName == displayName ? nil : row.projectName
+            let context = [session, project].compactMap { $0 }.filter { !$0.isEmpty }
+            detail = context.isEmpty ? status : context.joined(separator: " · ")
         } else if line.status == .working, let action = row.activity, !action.isEmpty {
             detail = action
         } else {
@@ -77,14 +81,24 @@ struct RosterLine: View {
         }
         let agent = row.agentName
         let showAgent = !agent.isEmpty && agent != headline && agent != detail
-        return Text(verbatim: showAgent ? "\(detail) · \(agent)" : detail)
+        return showAgent ? "\(detail) · \(agent)" : detail
     }
 
-    private var age: Text {
-        let seconds = max(0, now.timeIntervalSince(row.statusSince))
-        if seconds < 60 { return Text("now") }
-        let age = Duration.seconds(Int(seconds) / 60 * 60)
-        return Text(verbatim: age.formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1)))
+    var observedAge: TimeInterval? {
+        guard !stale, !connecting, line.status == row.status,
+              let since = row.observedStatusChange, since <= now else { return nil }
+        return now.timeIntervalSince(since)
+    }
+
+    @ViewBuilder private var age: some View {
+        if let seconds = observedAge {
+            if seconds < 60 {
+                Text("now")
+            } else {
+                let age = Duration.seconds(Int(seconds) / 60 * 60)
+                Text(verbatim: age.formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1)))
+            }
+        }
     }
 
     private var spokenLabel: String {

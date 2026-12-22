@@ -42,12 +42,11 @@ struct RosterSection: View {
                 // On connecting: the machine is asked for a newer helper at most once a day.
                 .task(id: checksHelper) { if checksHelper { await helperUpdates?.checkIfDue(machine.id) } }
             status
-            let sections = Dictionary(grouping: group.togoLines, by: \.priority)
-            ForEach(RosterModel.Priority.allCases) { priority in
-                if let lines = sections[priority] {
+            ForEach(group.sections) { section in
+                if let priority = section.id {
                     HStack(spacing: 6) {
                         Text(priority.title)
-                        if priority == .running { Text(lines.count, format: .number).monospacedDigit() }
+                        if priority == .running { Text(section.lines.count, format: .number).monospacedDigit() }
                     }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.togoMute)
@@ -56,8 +55,8 @@ struct RosterSection: View {
                     .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
                     .listRowBackground(Color.togoDeepest)
                     .listRowSeparator(.hidden)
-                    ForEach(lines) { line in sessionLine(line) }
                 }
+                ForEach(section.lines) { line in sessionLine(line) }
             }
             if group.showsTerminalOnlyHeader {
                 Text(ControlCenterCopy.terminalOnly)
@@ -159,14 +158,7 @@ struct RosterSection: View {
         }
     }
 
-    /// Lines of a machine Togo cannot reach right now keep their place, dimmed, so nothing the
-    /// user was about to tap moves away.
-    private var stale: Bool {
-        switch machine.reachability {
-        case .offline, .authNeeded, .failed, .keyMissing, .setUpHere, .hostKeyChanged, .deviceOffline, .connecting, .waking: true
-        case .online: false
-        }
-    }
+    private var stale: Bool { machine.reachability != .online }
 
     private var connecting: Bool {
         machine.reachability == .connecting || machine.reachability == .waking

@@ -9,22 +9,37 @@ import TogoPush
 struct SnapshotMapper {
     /// Display names by agent id for each machine, from its `agents.list`.
     var agentNames: [HostID: [String: String]] = [:]
-    private var seen: [TabID: (status: SessionStatus, since: Date)] = [:]
+    private struct Observation {
+        var status: SessionStatus
+        var since: Date
+        var createdAt: Date
+        var change: Date?
+    }
+    private var seen: [TabID: Observation] = [:]
+    private var onlineHosts = Set<HostID>()
 
     mutating func forget(_ hostID: HostID) {
         agentNames[hostID] = nil
+        onlineHosts.remove(hostID)
         seen = seen.filter { $0.key.hostID != hostID }
     }
 
     mutating func map(_ snapshot: HostSnapshot, noHelper: Bool, wake: WakeTarget? = nil, now: Date) -> HostViewSnapshot {
         let hostID = snapshot.hostID
         let names = agentNames[hostID] ?? [:]
+        let continuous = snapshot.reach == .online && onlineHosts.contains(hostID)
         let rows = snapshot.sessions.map { session in
-            row(for: session, hostID: hostID, agentName: Self.agentName(session.agent, names: names), now: now)
+            row(
+                for: session, hostID: hostID, agentName: Self.agentName(session.agent, names: names),
+                continuous: continuous, now: now
+            )
         }
         if snapshot.reach == .online {
+            onlineHosts.insert(hostID)
             let listed = Set(rows.map { TabID(hostID: hostID, sessionID: $0.id) })
             seen = seen.filter { $0.key.hostID != hostID || listed.contains($0.key) }
+        } else {
+            onlineHosts.remove(hostID)
         }
         let bibs = Dictionary(rows.map { ($0.id, $0.bib) }, uniquingKeysWith: { first, _ in first })
         let cards = snapshot.approvals.map { approval in
@@ -55,23 +70,34 @@ struct SnapshotMapper {
         )
     }
 
-    private mutating func row(for session: Session, hostID: HostID, agentName: String, now: Date) -> SessionRow {
+    private mutating func row(
+        for session: Session, hostID: HostID, agentName: String, continuous: Bool, now: Date
+    ) -> SessionRow {
         let key = TabID(hostID: hostID, sessionID: session.id)
+        let previous = seen[key]
         let since: Date
-        if let previous = seen[key], previous.status == session.status {
+        if let previous, previous.status == session.status {
             since = previous.since
-        } else if seen[key] == nil, session.status.isFinished {
+        } else if previous == nil, session.status.isFinished {
             // A session already finished when first seen has been finished for an unknown time;
             // its creation time is the earliest it could have been, so an old one archives at once.
             since = session.createdAt
         } else {
             since = now
         }
-        seen[key] = (session.status, since)
+        // The helper has no status timestamp. A first sighting or a reconnect
+        // tells us nothing about when the current state began.
+        var change: Date?
+        if continuous, let previous, previous.createdAt == session.createdAt {
+            change = previous.status == session.status ? previous.change : now
+        }
+        seen[key] = Observation(
+            status: session.status, since: since, createdAt: session.createdAt, change: change
+        )
         return SessionRow(
             id: session.id, hostID: hostID, bib: session.bib, name: session.name, agent: session.agent,
             agentName: agentName, status: session.status, activity: session.activity, cwd: session.cwd,
-            muted: session.muted, managed: session.managed, meta: session.meta, statusSince: since,
+            muted: session.muted, managed: session.managed, meta: session.meta, statusSince: since, observedStatusChange: change,
             exit: session.status.isFinished ? session.exit : nil, activityHistory: session.activityHistory,
             mission: session.mission, projectName: session.projectName, projectMark: session.projectMark
         )

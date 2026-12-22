@@ -54,13 +54,20 @@ struct SessionRow: Identifiable, Equatable, Sendable {
     var name: String
     var agent: String
     var agentName: String
-    var status: SessionStatus
+    var status: SessionStatus {
+        didSet {
+            if oldValue != status { observedStatusChange = nil }
+        }
+    }
     var activity: String?
     var cwd: String
     var muted: Bool
     var managed: Bool
     var meta: SessionMeta
+    /// Sort and archive baseline, which can be an estimate on first sight.
     var statusSince: Date
+    /// Only transitions observed while online have a time suitable for display.
+    var observedStatusChange: Date?
     /// How the agent stopped while `status` is `ended` or `failed`.
     var exit: SessionExit? = nil
     /// Recent output volume, 0...1 oldest first, up to 16 values; empty when unknown.

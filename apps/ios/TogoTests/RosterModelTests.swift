@@ -168,4 +168,111 @@ import TogoKit
         let focused = store.workspaceOnScreen ? store.focusedTab?.id : nil
         #expect(RosterModel.selection(focused: focused, wide: true, in: store.roster) == one)
     }
+
+    // MARK: Live and last-known state
+
+    @Test func ageStartsOnlyAtAnObservedStatusChange() {
+        let now = Samples.now
+        var mapper = SnapshotMapper()
+        let session = Session(
+            id: "s-01", bib: "01", name: "api", agent: "codex", cwd: "/a",
+            createdAt: now.addingTimeInterval(-3 * 86_400), status: .idle, activity: nil,
+            attachedClients: 0, managed: true
+        )
+        var source = HostSnapshot(hostID: Samples.studio, reach: .online, sessions: [session])
+        func line(_ seconds: TimeInterval) -> RosterLine {
+            let date = now.addingTimeInterval(seconds)
+            let row = mapper.map(source, noHelper: false, now: date).sessions[0]
+            return RosterLine(line: RosterModel.Line(row: row, needsYou: false), now: date)
+        }
+        #expect(line(0).observedAge == nil)
+        #expect(line(60).observedAge == nil)
+        source.sessions[0].status = .working
+        #expect(line(80).observedAge == 0)
+        #expect(line(150).observedAge == 70)
+        source.reach = .deviceOffline
+        source.sessions = []
+        _ = mapper.map(source, noHelper: false, now: now.addingTimeInterval(160))
+        source.sessions = [session]
+        source.reach = .online
+        #expect(line(200).observedAge == nil)
+        mapper.forget(Samples.studio)
+        source.sessions[0].status = .done
+        #expect(line(300).observedAge == nil)
+    }
+
+    @Test func noAgeForAnInferredNeedOrAStaleLine() {
+        var row = Samples.row(bib: "01", name: "api", cwd: "/a")
+        row.observedStatusChange = Samples.now.addingTimeInterval(-300)
+        var line = RosterModel.Line(row: row, needsYou: true)
+        #expect(RosterLine(line: line, now: Samples.now).observedAge == nil)
+        line.needsYou = false
+        #expect(RosterLine(line: line, now: Samples.now, stale: true).observedAge == nil)
+        line.row.status = .idle
+        #expect(RosterLine(line: line, now: Samples.now).observedAge == nil)
+    }
+
+    @Test func staleSessionsHaveNoLiveHeadingsOrActiveCounts() {
+        var host = machine([
+            Samples.row(bib: "01", name: "api", cwd: "/a"),
+            Samples.row(bib: "04", name: "web", status: .needsYou, cwd: "/b"),
+        ])
+        let request = Samples.request(id: "r", bib: "04", title: "Run tests?")
+        let offline: [Reachability] = [.offline(since: Samples.now, reason: ""), .deviceOffline, .connecting, .authNeeded]
+        for reach in offline {
+            host.reachability = reach
+            let roster = RosterModel.make(machines: [host], requests: [request])
+            let sections = roster.groups[0].sections
+            #expect(sections.map(\.id) == [nil])
+            #expect(sections.flatMap(\.lines).map(\.id) == [one, four])
+            #expect(roster.waiting == 0)
+            #expect(roster.tally.working == 0)
+        }
+        host.reachability = .online
+        let live = RosterModel.make(machines: [host], requests: [request])
+        #expect(live.groups[0].sections.map(\.id) == [.waiting, .running])
+        #expect(live.waiting == 1)
+        #expect(live.tally.working == 1)
+    }
+
+    @Test func identicalQuestionsInOneProjectStillNameTheirSessions() {
+        func summary(_ bib: String, _ name: String) -> String {
+            var row = Samples.row(bib: bib, name: name, cwd: "/a")
+            row.projectName = "Togo"
+            let line = RosterModel.Line(row: row, needsYou: true, question: "Run tests?")
+            return RosterLine(line: line, now: Samples.now).summaryText
+        }
+        let first = summary("01", "api")
+        let second = summary("04", "web")
+        #expect(first.contains("01 api"))
+        #expect(second.contains("04 web"))
+        #expect(first.contains("Togo") && second.contains("Togo"))
+        #expect(first != summary("04", "api"))
+    }
+
+    @Test func priorityChangesWaitForTheFingerToLift() {
+        var host = machine([
+            Samples.row(bib: "01", name: "api", cwd: "/a"),
+            Samples.row(bib: "04", name: "web", status: .idle, cwd: "/b"),
+        ])
+        func snapshot() -> RosterShown {
+            let model = RosterModel.make(machines: [host], requests: [])
+            return RosterShown(model: model, notice: nil, wakeNotes: [:], narrowing: "")
+        }
+        var hold = RosterHold()
+        let first = snapshot()
+        hold.touch(true, showing: first)
+        host.sessions[0].status = .idle
+        host.sessions[1].status = .working
+        let running = snapshot()
+        #expect(running.model.lines.map(\.id) == [four, one])
+        #expect(hold.showing(running) == first)
+        host.sessions[1].status = .needsYou
+        let latest = snapshot()
+        #expect(hold.showing(latest).model.groups[0].sections.map(\.id) == [.running, .recent])
+        hold.touch(false, showing: first)
+        #expect(hold.showing(latest).model.groups[0].sections.map(\.id) == [.waiting, .recent])
+        #expect(hold.showing(latest).model.lines.map(\.id) == [four, one])
+        #expect(RosterShown.shape(running) != RosterShown.shape(latest))
+    }
 }

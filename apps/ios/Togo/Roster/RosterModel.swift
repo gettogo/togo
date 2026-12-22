@@ -15,6 +15,22 @@ struct RosterModel: Equatable {
         var togoLines: [Line] { lines.filter { SessionActions.wasStartedInTogo($0.row, on: machine) } }
         var terminalOnlyLines: [Line] { lines.filter { !SessionActions.wasStartedInTogo($0.row, on: machine) } }
         var showsTerminalOnlyHeader: Bool { !togoLines.isEmpty && !terminalOnlyLines.isEmpty }
+
+        /// Offline lines say "Last known" individually. A live heading over them would contradict that.
+        var sections: [PrioritySection] {
+            let rows = togoLines
+            guard !rows.isEmpty else { return [] }
+            guard machine.reachability == .online else { return [PrioritySection(id: nil, lines: rows)] }
+            let byPriority = Dictionary(grouping: rows, by: \.priority)
+            return Priority.allCases.compactMap { priority in
+                byPriority[priority].map { PrioritySection(id: priority, lines: $0) }
+            }
+        }
+    }
+
+    struct PrioritySection: Identifiable {
+        var id: Priority?
+        var lines: [Line]
     }
 
     enum Priority: Int, CaseIterable, Identifiable {
@@ -110,14 +126,16 @@ struct RosterModel: Equatable {
     static func make(machines: [MachineSection], activity: Activity, openingUnlisted: Int) -> RosterModel {
         var tally = Tally()
         var needing = Set<TabID>()
+        let stale = Set(machines.filter { $0.reachability != .online }.map(\.id))
         let groups = machines.map { machine in
             var sessions: [Line] = []
             var outside: [Line] = []
             for row in machine.sessions {
                 let line = activity.line(row)
-                if line.needsYou {
-                    needing.insert(line.id)
-                } else {
+                if machine.reachability == .online {
+                    if line.needsYou { needing.insert(line.id) }
+                    else { tally.count(line.status) }
+                } else if line.status.isFinished {
                     tally.count(line.status)
                 }
                 if SessionActions.wasStartedInTogo(row, on: machine) {
@@ -128,10 +146,14 @@ struct RosterModel: Equatable {
             }
             // Preserve the existing order within each section. Keyboard navigation
             // and the list both follow this same projection.
-            sessions.sort { $0.priority.rawValue < $1.priority.rawValue }
+            if machine.reachability == .online {
+                sessions.sort { $0.priority.rawValue < $1.priority.rawValue }
+            }
             return Group(machine: machine, lines: sessions + outside)
         }
-        let unlisted = Set(activity.pending.filter { card in card.tabID.map { !needing.contains($0) } ?? true }.map(\.id))
+        let unlisted = Set(activity.pending.filter { card in
+            !stale.contains(card.hostID) && (card.tabID.map { !needing.contains($0) } ?? true)
+        }.map(\.id))
         return RosterModel(groups: groups, waiting: needing.count + unlisted.count + openingUnlisted, tally: tally)
     }
 
