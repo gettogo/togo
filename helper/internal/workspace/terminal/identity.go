@@ -107,30 +107,39 @@ func (t *Terminal) settle(s *sessionState) {
 	s.dirty = true
 }
 
+// startError is how much earlier than it began a process's start may read:
+// Linux counts it in hundredths of a second from a boot time cut to whole
+// seconds.
+const startError = time.Second + 10*time.Millisecond
+
 // adoptable says whether process inc, found only now, can be the one the
-// conversation was shown with while no look succeeded: it began before
-// this process first showed it, rounded to the whole second a start may
-// be read to, no other pane pid was seen meanwhile, and the clock was not
-// set in between. When in doubt it is another process, which ends what
-// the conversation ran.
+// conversation was shown with while no look succeeded: it surely began
+// before this process first showed it (beganBefore), no other pane pid was
+// seen meanwhile, and the clock was not set in between. When in doubt it is
+// another process, which ends what the conversation ran.
 //
-// A start in the second it was shown in is in doubt. Linux counts it from a
-// boot time in whole seconds, so it reads up to a second early: a process
-// that took the first one's place just after the turn was shown can read a
-// start before it. The pid a failed look saw does not settle it, as that
-// look may have come after the change too. Going on would hand the new
-// process a stop or an answer meant for the old one. Ending costs little:
-// the turn shows as stopped until the agent's next word on it, which begins
-// it again under the process found.
+// The pid a failed look saw does not settle the doubt, as that look may
+// have come after another process took the first one's place. Going on would
+// hand the new process a stop or an answer meant for the old one. Ending
+// costs little: the turn shows as stopped until the agent's next word on
+// it, which begins it again under the process found.
 func (c *conv) adoptable(inc Incarnation, now time.Time) bool {
 	if c.shownAt.IsZero() || !inc.Known() || c.pidMoved || c.pid > 0 && c.pid != inc.PID {
 		return false
 	}
 	// The wall clock against the monotonic one since it was shown.
-	if d := now.Round(0).Sub(c.shownAt.Round(0)) - now.Sub(c.shownAt); d > time.Second || d < -time.Second {
+	moved := now.Round(0).Sub(c.shownAt.Round(0)) - now.Sub(c.shownAt)
+	if moved > time.Second || moved < -time.Second {
 		return false
 	}
-	return inc.Started.Before(c.shownAt.Truncate(time.Second))
+	return beganBefore(inc.Started, c.shownAt, moved)
+}
+
+// beganBefore reports whether a process whose start reads started began
+// before shown, whatever the error of the reading, when the clock moved by
+// moved since: the start may be read by the clock before or after that.
+func beganBefore(started, shown time.Time, moved time.Duration) bool {
+	return started.Add(startError + moved.Abs()).Before(shown)
 }
 
 // held says the conversation's runs, requests and entries wait: the store

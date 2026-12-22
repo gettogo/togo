@@ -10,19 +10,22 @@ import (
 )
 
 // A new chat is shown in a running turn while the first look fails, and the
-// process found next reads a start around that moment. In the second it was
-// shown in, the start cannot tell the process that ran the turn from one
-// that took its place, so the reader sees the turn stopped and a stop of it
-// reaches nobody; the agent's next word on the turn brings it back, under
-// the process found, and that run can be stopped. A start in the second
-// before is the same process, and the turn goes on.
+// process found next reads a start around that moment. A start reads up to
+// a second early, so one less than that before the turn was shown may be of
+// a process that took the first one's place after it: the reader sees the
+// turn stopped and a stop of it reaches nobody; the agent's next word on
+// the turn brings it back, under the process found, and that run can be
+// stopped. An earlier start is the same process, and the turn goes on.
 func TestATurnShownInTheSecondItsProcessBegan(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		start func(shown time.Time) time.Time
 		kept  bool
 	}{
-		{"the second before", func(s time.Time) time.Time { return s.Truncate(time.Second).Add(-10 * time.Millisecond) }, true},
+		{"well before it was shown", func(s time.Time) time.Time { return s.Add(-1200 * time.Millisecond) }, true},
+		// Shown at 10.100, really begun at 10.200, booted at a fraction of
+		// .800: the start reads 9.400.
+		{"a replacement that reads before it was shown", func(s time.Time) time.Time { return s.Add(-700 * time.Millisecond) }, false},
 		{"the same second, before it was shown", func(s time.Time) time.Time { return s.Truncate(time.Second) }, false},
 		{"the same moment", func(s time.Time) time.Time { return s }, false},
 		{"the same second, after it was shown", func(s time.Time) time.Time { return s.Truncate(time.Second).Add(time.Second - 1) }, false},
@@ -79,5 +82,29 @@ func TestATurnShownInTheSecondItsProcessBegan(t *testing.T) {
 				t.Fatalf("after the agent's next word: active run %q, binding %+v %v", c.ActiveRunID, b, err)
 			}
 		})
+	}
+}
+
+// What a start can say of a turn shown at 10.100, by the clock and by how
+// far the clock was moved since.
+func TestBeganBefore(t *testing.T) {
+	at := func(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
+	for _, c := range []struct {
+		started int
+		moved   time.Duration
+		want    bool
+	}{
+		{10_000, 0, false},
+		{9_990, 0, false}, // may have begun at 10.989
+		{9_400, 0, false}, // may have begun at 10.399
+		{9_091, 0, false},
+		{9_089, 0, true},                        // began by 10.099 at the latest
+		{8_600, -500 * time.Millisecond, false}, // read by a clock set back
+		{8_600, 500 * time.Millisecond, false},
+		{8_500, -500 * time.Millisecond, true},
+	} {
+		if got := beganBefore(at(c.started), at(10_100), c.moved); got != c.want {
+			t.Errorf("start %d, clock moved %v: %v, want %v", c.started, c.moved, got, c.want)
+		}
 	}
 }
