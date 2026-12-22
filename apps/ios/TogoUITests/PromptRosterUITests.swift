@@ -93,33 +93,81 @@ import XCTest
         screenshot(accessibilitySize ? "AX5 wrapped denial" : "Default wrapped denial", app: app)
     }
 
+    func testLongCommandOpensFullRequestAtDefaultTextSize() {
+        assertLongCommandOpensFullRequest(accessibilitySize: false)
+    }
+
+    func testLongCommandOpensFullRequestAtLargestTextSize() {
+        assertLongCommandOpensFullRequest(accessibilitySize: true)
+    }
+
+    private func assertLongCommandOpensFullRequest(accessibilitySize: Bool) {
+        XCUIDevice.shared.orientation = .portrait
+        let size = accessibilitySize ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+        let app = launchTogo(arguments: ["-ui-long-prompt-command", "-ui-still-loops"] + size)
+        let name = accessibilitySize ? "AX5 long command" : "Default long command"
+        let open = fullRequestButton(in: app)
+        screenshot("\(name) on arrival", app: app)
+        open.tap()
+        let sheet = fullRequest(in: app, question: "Run all checks?")
+        let command = sheet.staticTexts["prompt.commandSummary"].firstMatch
+        reveal(command, in: sheet)
+        let targets = ["build", "lint", "docs", "unit", "test", "smoke", "ui", "assets", "ios", "verify", "check", "e2e"]
+        XCTAssertEqual(command.label, targets.map { "make \($0)" }.joined(separator: "\n"))
+        // The label is always complete, even on a well that only draws two or four lines.
+        let minimumLineHeight: CGFloat = accessibilitySize ? 27 : 13
+        XCTAssertGreaterThanOrEqual(command.frame.height, CGFloat(targets.count) * minimumLineHeight)
+        screenshot("\(name) full request", app: app)
+        reveal(command, in: sheet, throughEnd: true)
+        XCTAssertLessThanOrEqual(command.frame.maxY, sheet.frame.maxY + 1)
+        screenshot("\(name) last line", app: app)
+        reveal(sheet.buttons["Yes"].firstMatch, in: sheet)
+        reveal(sheet.buttons["Deny"].firstMatch, in: sheet)
+        screenshot("\(name) answers", app: app)
+    }
+
+    private func fullRequestButton(in app: XCUIApplication) -> XCUIElement {
+        let open = app.buttons["prompt.openFull"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCTAssertEqual(open.label, "Open Full Request")
+        XCTAssertTrue(open.isHittable)
+        XCTAssertFalse(app.staticTexts["prompt.commandSummary"].firstMatch.exists)
+        for name in ["Yes", "Deny", "More Options", "Reply"] {
+            XCTAssertFalse(app.buttons[name].firstMatch.exists, "\(name) must wait for the full request")
+        }
+        return open
+    }
+
+    private func fullRequest(in app: XCUIApplication, question: String) -> XCUIElement {
+        let sheet = app.scrollViews["prompt.fullRequest"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let done = app.buttons["prompt.closeFull"].firstMatch
+        XCTAssertTrue(done.isHittable)
+        XCTAssertLessThanOrEqual(done.frame.maxY, sheet.frame.minY + 1, "Done must never cover the command")
+        let title = sheet.staticTexts["prompt.questionSummary"].firstMatch
+        reveal(title, in: sheet)
+        XCTAssertEqual(title.label, question)
+        return sheet
+    }
+
     func testLandscapeAX5KeepsTheRosterAndThreeChoicesReachable() {
         let device = XCUIDevice.shared
         device.orientation = .landscapeLeft
         defer { device.orientation = .portrait }
         let app = launchTogo(arguments: [
-            "-ui-three-prompt-choices", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            "-ui-three-prompt-choices", "-ui-still-loops",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
-        let yes = app.buttons["Yes"].firstMatch
-        let no = app.buttons["Deny"].firstMatch
-        let more = app.buttons["More Options"].firstMatch
-        let question = app.staticTexts["prompt.questionSummary"].firstMatch
-        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        let open = fullRequestButton(in: app)
         screenshot("Landscape request on arrival", app: app)
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThan(window.width, window.height)
-        XCTAssertEqual(question.label, "Run the checks before opening the release?")
-        XCTAssertTrue(question.isHittable)
-        let command = app.staticTexts["prompt.commandSummary"].firstMatch
 
         let list = app.collectionViews.firstMatch
-        let answers = app.scrollViews["prompt.answers"].firstMatch
         XCTAssertTrue(list.exists)
-        XCTAssertTrue(answers.exists)
-        let summaryScrolls = answers.frame.intersects(question.frame)
         let row = app.row("01", "api")
         let top = list.frame.minY
-        let cardTop = question.frame.minY
+        let cardTop = min(list.frame.maxY, open.frame.minY)
         let room = cardTop - top
         XCTAssertGreaterThan(room, 44, "The roster retains its own viewport")
         func rowIsReachable() -> Bool {
@@ -134,28 +182,35 @@ import XCTest
             start.press(forDuration: 0.05, thenDragTo: end)
         }
         XCTAssertTrue(rowIsReachable(), "A session can be reached above the request")
-        if summaryScrolls { reveal(command, in: answers) }
-        XCTAssertTrue(command.isHittable)
-        reveal(yes, in: answers)
-        if !summaryScrolls { XCTAssertTrue(question.isHittable && command.isHittable) }
-        screenshot("Landscape roster and three choices", app: app)
-        reveal(no, in: answers)
-        reveal(more, in: answers)
+        XCTAssertTrue(open.isHittable)
+        open.tap()
+        let sheet = fullRequest(in: app, question: "Run the checks before opening the release?")
+        let command = sheet.staticTexts["prompt.commandSummary"].firstMatch
+        reveal(command, in: sheet)
+        XCTAssertEqual(command.label, "npm run typecheck && npm test && npm run build")
+        screenshot("Landscape full request", app: app)
+        reveal(command, in: sheet, throughEnd: true)
+        reveal(sheet.buttons["Yes"].firstMatch, in: sheet)
+        reveal(sheet.buttons["Deny"].firstMatch, in: sheet)
+        let more = sheet.buttons["More Options"].firstMatch
+        reveal(more, in: sheet)
+        screenshot("Landscape request choices", app: app)
         more.tap()
         XCTAssertTrue(app.buttons["Always allow"].firstMatch.waitForExistence(timeout: 5))
     }
 
-    private func reveal(_ element: XCUIElement, in scroll: XCUIElement) {
+    private func reveal(_ element: XCUIElement, in scroll: XCUIElement, throughEnd: Bool = false) {
         let viewport = scroll.frame.insetBy(dx: -1, dy: -1)
         for _ in 0..<10 {
-            if element.exists && element.isHittable {
+            if element.exists && (throughEnd || element.isHittable) {
                 let visible = element.frame.intersection(viewport)
                 let required = min(44, element.frame.height, viewport.height) - 1
-                if !visible.isNull && visible.height >= required { return }
+                let endVisible = !throughEnd || element.frame.maxY <= viewport.maxY
+                if !visible.isNull && visible.height >= required && endVisible { return }
             }
             let top = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             let bottom = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-            if element.exists && element.frame.midY < viewport.midY {
+            if element.exists && (throughEnd ? element.frame.maxY < viewport.midY : element.frame.midY < viewport.midY) {
                 top.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 0.1)
             } else {
                 bottom.press(forDuration: 0.05, thenDragTo: top, withVelocity: .slow, thenHoldForDuration: 0.1)

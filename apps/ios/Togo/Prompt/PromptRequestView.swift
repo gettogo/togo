@@ -41,7 +41,6 @@ struct PromptRequestView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, verticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .guardAnswers(model.guardForAnswers, showing: request, requestID: request.id)
         .presentSheet("prompt.all", isPresented: $showingAll) {
             PromptCommandSheet(question: request.question, command: request.command ?? "", exact: request.exact)
                 .togoSheet(.form)
@@ -52,7 +51,8 @@ struct PromptRequestView: View {
                 question: request.question,
                 options: request.more.map { AnswerOption(id: $0.id, label: $0.label) }
             ) { option in
-                guard model.stage.request?.sameDecision(as: request) == true else { return }
+                guard model.guardForAnswers.requestID == request.id,
+                      model.stage.request?.sameDecision(as: request) == true else { return }
                 model.answer(.option(option.id), to: request.id, revision: request.revision)
             }
         }
@@ -71,6 +71,46 @@ struct PromptRequestView: View {
     }
 
     @ViewBuilder private var content: some View {
+        if let maxHeight, request.hasTarget, !replying, request.answerable {
+            let limit = max(0, maxHeight - 2 * verticalPadding)
+            // Measure the real, unabridged target and every answer at the proposed
+            // width. The fallback has no answer surface, including for hardware keys.
+            PromptRequestHeightProposal(height: limit) {
+                ViewThatFits(in: .vertical) {
+                    naturalContent
+                        .fixedSize(horizontal: false, vertical: true)
+                        .guardAnswers(model.guardForAnswers, showing: request, requestID: request.id)
+                    VStack(alignment: .leading, spacing: spacing) {
+                        questionAndTarget
+                        footer
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .guardAnswers(model.guardForAnswers, showing: request, requestID: request.id)
+                    VStack(alignment: .leading, spacing: spacing) {
+                        questionLabel
+                        openFull
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    openFull.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { openFull }.frame(height: limit)
+                }
+            }
+        } else {
+            regularContent.guardAnswers(model.guardForAnswers, showing: request, requestID: request.id)
+        }
+    }
+
+    private var openFull: some View {
+        Button {
+            model.onOpenFull(request)
+        } label: {
+            Text(PromptCopy.openFull).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.promptCapsule(.beacon, wraps: true))
+        .accessibilityIdentifier("prompt.openFull")
+    }
+
+    @ViewBuilder private var regularContent: some View {
         if let maxHeight {
             let limit = max(0, maxHeight - 2 * verticalPadding)
             let shared = PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing, questionLine: questionLine)
@@ -89,9 +129,9 @@ struct PromptRequestView: View {
                 }
             } else {
                 PromptRequestLayout(maximumHeight: limit, spacing: spacing, questionLine: questionLine) {
-                    let plain = large && !replying && request.exact == nil && request.command == nil && request.signIn == nil
+                    let plain = large && !replying && !request.hasTarget && request.signIn == nil
                     PromptRegion(id: "prompt.details", plainQuestion: plain ? request.question : nil) { scrolls in
-                        details(contextFirst: !large && !scrolls, separateContext: large && scrolls)
+                        details(contextFirst: !large && !scrolls, separateContext: scrolls)
                     }
                     PromptRegion(id: "prompt.answers") { _ in
                         VStack(alignment: .leading, spacing: spacing) { footer }
@@ -133,16 +173,20 @@ struct PromptRequestView: View {
         }
     }
 
+    private var questionLabel: some View {
+        Text(request.question)
+            .font(.headline)
+            .foregroundStyle(Color.togoSnow)
+            // trunc-ok: only untargeted, uncapped prompts can use the full-question sheet.
+            .lineLimit(maxHeight == nil && !request.hasTarget ? questionPresentation.lineLimit : nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("prompt.questionSummary")
+    }
+
     private var questionAndTarget: some View {
         VStack(alignment: .leading, spacing: spacing) {
-            Text(request.question)
-                .font(.headline)
-                .foregroundStyle(Color.togoSnow)
-                // trunc-ok: presentations without a scrolling body offer the full question in a sheet.
-                .lineLimit(maxHeight == nil ? questionPresentation.lineLimit : nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("prompt.questionSummary")
+            questionLabel
             if replying {
                 if shownState.value == .withdrawn {
                     stateLine(PromptCopy.withdrawn, failure: false).settling(shownState)
@@ -153,18 +197,9 @@ struct PromptRequestView: View {
                         .disabled(!request.answerable)
                 }
                 if let exact = request.exact {
-                    ExactRequestWell(
-                        inspection: exact, cap: maxHeight.map(ExactRequestWell.cap(within:)) ?? (model.compact ? 72 : 200),
-                        approvalWithheld: request.approvalWithheld
-                    )
-                    if maxHeight == nil, questionPresentation.lineLimit != nil { showAllButton }
+                    ExactRequestWell(inspection: exact, cap: nil, approvalWithheld: request.approvalWithheld)
                 } else if let command = request.command, !command.isEmpty {
-                    PromptCommandWell(
-                        command: command, types: model.introPending(.command, for: request.id),
-                        lineLimit: maxHeight == nil ? (large || model.compact ? 2 : PromptCommandWell.lineLimit) : nil,
-                        onType: { _ = model.takeIntro(.command, for: request.id) },
-                        onShowAll: { showingAll = true }, alwaysShowAll: maxHeight == nil && questionPresentation.commandDisclosure
-                    )
+                    PromptCommandWell(command: command)
                 } else if maxHeight == nil, questionPresentation.questionDisclosure {
                     showAllButton
                 }
@@ -252,8 +287,8 @@ struct PromptRequestView: View {
         let queue = PromptBarModel.queueText(position: position, count: count)
         return HStack(spacing: 8) {
             PromptBeacon(
-                lights: model.introPending(.beacon, for: request.id),
-                onLight: { _ = model.takeIntro(.beacon, for: request.id) }
+                lights: model.beaconPending(for: request.id),
+                onLight: { _ = model.lightBeacon(for: request.id) }
             )
             Text(verbatim: request.bib)
                 .font(.system(.footnote, design: .monospaced))
@@ -408,84 +443,20 @@ struct PromptRequestView: View {
     }
 }
 
-/// The command as it would follow a shell prompt: mono in a deepest well, with a muted `$`.
-/// It types itself out the first time its request shows. Past four lines it stops and offers
-/// the whole command in a sheet.
+/// Always show the entire command before enabling the answers, even on first display.
 struct PromptCommandWell: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.loopsPaused) private var loopsPaused
     let command: String
-    /// Whether this is the request's first showing, when the command types itself out.
-    let types: Bool
-    var lineLimit: Int? = PromptCommandWell.lineLimit
-    var onType: () -> Void = {}
-    var onShowAll: () -> Void = {}
-    var alwaysShowAll = false
-    @State private var typed: Int?
-    @State private var fullHeight: CGFloat = 0
-    @State private var shownHeight: CGFloat = 0
-
-    static let lineLimit = 4
 
     var body: some View {
-        let animates = types && !reduceMotion && !loopsPaused
-        let count = typed ?? (animates ? 0 : command.count)
-        VStack(alignment: .leading, spacing: 4) {
-            ZStack(alignment: .topLeading) {
-                // The whole command holds the well's size, so the bar does not grow as it types.
-                line(command)
-                    .hidden()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
-                line(String(command.prefix(count)))
-            }
-            .background(alignment: .topLeading) {
-                line(command, limited: false)
-                    .hidden()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-            }
+        Text(Self.attributed(command))
+            .font(.system(.footnote, design: .monospaced))
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.togoDeepest, in: .rect(cornerRadius: 12, style: .continuous))
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(command)
-            .accessibilityAddTraits(.isStaticText)
             .accessibilityIdentifier("prompt.commandSummary")
-            if alwaysShowAll || fullHeight > shownHeight + 1 {
-                // Known from the first layout, so it is there from the first frame; a later
-                // change (rotation, text size) lands with that change.
-                Button(PromptCopy.showAll, action: onShowAll)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.togoSnow)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-            }
-        }
-        .task(id: command) {
-            guard animates, typed == nil else { return }
-            onType()
-            typed = 0
-            var frame = 0
-            while let shown = typed, shown < command.count {
-                do {
-                    try await Task.sleep(for: .milliseconds(16))
-                } catch {
-                    typed = command.count
-                    return
-                }
-                // One and two characters on alternate frames: about 1.5 a frame.
-                frame += 1
-                typed = min(command.count, shown + (frame.isMultiple(of: 2) ? 2 : 1))
-            }
-        }
-    }
-
-    private func line(_ text: String, limited: Bool = true) -> some View {
-        Text(Self.attributed(text))
-            .font(.system(.footnote, design: .monospaced))
-            .lineLimit(limited ? lineLimit : nil)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// `$ ` in mute, then the command in snow.

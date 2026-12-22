@@ -283,14 +283,14 @@ struct AdaptiveRoot<Destination: View>: View {
                     roster.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                     if show {
                         // motion: continuity — keep the bar still as the list resizes.
-                        promptBar(maxHeight: limit).layoutPriority(1).transition(.identity)
+                        promptBar(maxHeight: limit).background(Color.togoDeepest).layoutPriority(1).transition(.identity)
                     }
                 }
                 .background(Color.togoDeepest.ignoresSafeArea())
             } else {
                 roster.safeAreaInset(edge: .bottom, spacing: 0) {
                     // motion: continuity — keep the same bar when returning to the list.
-                    if show { promptBar(maxHeight: limit).transition(.identity) }
+                    if show { promptBar(maxHeight: limit).background(Color.togoDeepest).transition(.identity) }
                 }
             }
         }

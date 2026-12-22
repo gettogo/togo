@@ -5341,6 +5341,17 @@
         }
       }
     },
+    "prompt.openFull" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Full Request"
+          }
+        }
+      }
+    },
     "prompt.showAll" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -71,6 +71,8 @@ struct PromptRequest: Identifiable, Equatable, Sendable {
         return h.finalize()
     }
 
+    var hasTarget: Bool { exact != nil || command?.isEmpty == false }
+
     /// Whether an answer can be sent now.
     var answerable: Bool {
         guard !requiresTerminal else { return false }

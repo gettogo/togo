@@ -427,11 +427,10 @@ import Testing
 
     @Test func eachRequestIntroducesOnce() {
         let model = PromptBarModel()
-        #expect(model.introPending(.command, for: "a"))
-        #expect(model.takeIntro(.command, for: "a"))
-        #expect(!model.takeIntro(.command, for: "a"))
-        #expect(!model.introPending(.command, for: "a"))
-        #expect(model.introPending(.beacon, for: "a"))
-        #expect(model.introPending(.command, for: "b"))
+        #expect(model.beaconPending(for: "a"))
+        #expect(model.lightBeacon(for: "a"))
+        #expect(!model.lightBeacon(for: "a"))
+        #expect(!model.beaconPending(for: "a"))
+        #expect(model.beaconPending(for: "b"))
     }
 }

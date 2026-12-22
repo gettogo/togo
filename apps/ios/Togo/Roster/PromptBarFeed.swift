@@ -128,6 +128,12 @@ private struct PromptBarFeed: ViewModifier {
             store.showSheet(.newSession(target.hostID))
         }
         model.onOpenStartSheet = { store.startNewSession() }
+        model.onOpenFull = { request in
+            guard store.sheet == nil,
+                  let card = store.controlCenter.requests.first(where: { $0.hostID == request.hostID && $0.id == request.id }),
+                  request.sameDecision(as: PromptFeed.request(card, row: nil, machineName: "")) else { return }
+            store.showSheet(.requestPrompt(card.hostID, card.id))
+        }
         model.onOpen = { request in
             guard let card = store.controlCenter.requests.first(where: { $0.id == request.id }),
                   card.sessionID != nil else { return }

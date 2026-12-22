@@ -30,6 +30,8 @@ struct UITestLaunch {
     /// A request with approve, always approve, and deny options for compact-height tests.
     var threePromptChoices: Bool
     var longPromptLabels: Bool
+    /// An older helper sends the shell command as detail, without an inspected target.
+    var longPromptCommand: Bool
     /// Acts as a plain iPhone with no hardware keyboard, so no shortcut hint shows. The
     /// Simulator otherwise reports the Mac's keyboard as attached.
     var noKeyboard: Bool
@@ -60,6 +62,7 @@ struct UITestLaunch {
         demoRoster = arguments.contains("-ui-demo-roster")
         threePromptChoices = arguments.contains("-ui-three-prompt-choices")
         longPromptLabels = arguments.contains("-ui-long-prompt-labels")
+        longPromptCommand = arguments.contains("-ui-long-prompt-command")
         noKeyboard = arguments.contains("-ui-no-keyboard")
         demoAPI = arguments.contains("-ui-demo-api")
         helperUpdate = arguments.contains("-ui-helper-update")
@@ -121,6 +124,23 @@ struct UITestLaunch {
                         ApprovalOption(n: 1, label: "Run the test from the current working directory once", role: .approve),
                         ApprovalOption(n: 2, label: "Skip running the test", role: .deny),
                     ]
+                }
+                if UITestLaunch.current.longPromptCommand, !requests.isEmpty {
+                    requests[0].title = "Run all checks?"
+                    requests[0].detail = """
+                    make build
+                    make lint
+                    make docs
+                    make unit
+                    make test
+                    make smoke
+                    make ui
+                    make assets
+                    make ios
+                    make verify
+                    make check
+                    make e2e
+                    """
                 }
                 snapshots[machine.id] = HostViewSnapshot(
                     hostID: machine.id,

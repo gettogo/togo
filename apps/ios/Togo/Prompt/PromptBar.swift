@@ -15,7 +15,9 @@ struct PromptBar: View {
     /// The most the bar may take, about half its window; past it the content scrolls.
     var maxHeight: CGFloat?
     let compactWidth: Bool
-    private var compactRequestHeight: CGFloat? { compactWidth ? maxHeight : nil }
+    private func requestHeight(_ request: PromptRequest) -> CGFloat? {
+        compactWidth || request.hasTarget ? maxHeight : nil
+    }
     @State private var contentHeight: CGFloat = 0
     /// The stage on screen, which trails `model.stage` while a change plays.
     @State private var shown: PromptBarModel.Stage?
@@ -74,7 +76,7 @@ struct PromptBar: View {
     @ViewBuilder private func fitted(_ stage: PromptBarModel.Stage) -> some View {
         // Keep the bar in place, but retire the previous decision's controls and menus.
         let controls = content(stage).id(stage.request?.id)
-        if stage.request != nil, compactRequestHeight != nil {
+        if let request = stage.request, requestHeight(request) != nil {
             controls
         } else {
             capped(controls)
@@ -84,9 +86,9 @@ struct PromptBar: View {
     @ViewBuilder private func content(_ stage: PromptBarModel.Stage) -> some View {
         switch stage {
         case let .request(request, position, count):
-            PromptRequestView(model: model, request: request, position: position, count: count, replying: false, maxHeight: compactRequestHeight)
+            PromptRequestView(model: model, request: request, position: position, count: count, replying: false, maxHeight: requestHeight(request))
         case let .replying(request, position, count):
-            PromptRequestView(model: model, request: request, position: position, count: count, replying: true, maxHeight: compactRequestHeight)
+            PromptRequestView(model: model, request: request, position: position, count: count, replying: true, maxHeight: requestHeight(request))
         case let .start(expanded):
             PromptStartView(model: model, expanded: expanded)
         case .hidden:

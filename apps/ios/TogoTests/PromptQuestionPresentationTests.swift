@@ -1,5 +1,6 @@
 import SwiftUI
 import Testing
+import TogoPush
 import UIKit
 @testable import Togo
 
@@ -45,7 +46,7 @@ import UIKit
 
     @MainActor @Test func aWrappingAX5ApprovalScrollsInsideASmallHeightBudget() throws {
         let title = "Run the tests from the current working directory once"
-        let request = approval(title: title, command: "pwd")
+        let request = approval(title: title)
         let type = DynamicTypeSize.accessibility5
         let width: CGFloat = 260
         let limit: CGFloat = 94
@@ -62,11 +63,10 @@ import UIKit
         #expect(scroll.contentSize.height > scroll.bounds.height)
     }
 
-    // The UI tests read the question and command inside the scroll view. The
+    // The UI tests read the question inside the scroll view. The
     // hosted accessibility tree only exposes the buttons outside that view.
-    @MainActor @Test(arguments: [nil, "npm test"] as [String?])
-    func theAX5ViewportFitsTheQuestionAboveBothAnswers(command: String?) throws {
-        var request = approval(title: "Yes", command: command)
+    @MainActor @Test func theAX5ViewportFitsThePlainQuestionAboveBothAnswers() throws {
+        var request = approval(title: "Yes")
         request.question = "Run npm test?"
         let type = DynamicTypeSize.accessibility5
         let sizes = [CGSize(width: 378, height: 253), CGSize(width: 442, height: 176)]
@@ -80,7 +80,7 @@ import UIKit
                 .environment(\.dynamicTypeSize, type)
             let needed = height(of: question, width: viewport.width)
             #expect(viewport.height >= needed - 1)
-            if command == nil { #expect(viewport.height <= max(44, needed) + 1) }
+            #expect(viewport.height <= max(44, needed) + 1)
             #expect(scroll.contentSize.height > viewport.height)
             #expect(abs(scroll.contentOffset.y + scroll.adjustedContentInset.top) <= 1)
             let elements = try host.elements()
@@ -96,7 +96,7 @@ import UIKit
         let width: CGFloat = 358
         let limit: CGFloat = 104
         func measure(_ question: String) throws -> (content: CGFloat, text: CGFloat) {
-            var request = approval(title: "Yes", command: "npm test")
+            var request = approval(title: "Yes")
             request.question = question
             let host = try LayoutTestHost(card(request, limit: limit, type: type), width: width, height: limit)
             defer { host.close() }
@@ -111,6 +111,71 @@ import UIKit
         let long = try measure("Run the checks before opening the release?")
         #expect(long.text > limit)
         #expect(abs((long.content - short.content) - (long.text - short.text)) <= 1)
+    }
+
+    enum Target: CaseIterable, Sendable { case legacy, exactCommand, exactText }
+
+    @MainActor @Test(arguments: Target.allCases)
+    func theWholeTargetAndBothAnswersMustFitToArmTheBar(target: Target) throws {
+        let short = "npm test"
+        let long = "npm test -- " + String(repeating: "packages/another-test ", count: 28)
+        func request(_ text: String) -> PromptRequest {
+            var request = approval(title: "Yes")
+            request.question = "Run npm test?"
+            switch target {
+            case .legacy: request.command = text
+            case .exactCommand: request.exact = RequestInspection(kind: "command", text: text, source: .hook)
+            case .exactText: request.exact = RequestInspection(kind: "text", text: text, source: .dialog)
+            }
+            return request
+        }
+
+        try checkTarget(request(short), type: .large, width: 358, limit: 234, fits: true)
+        try checkTarget(request(short), type: .large, width: 358, limit: 94, fits: false)
+        try checkTarget(request(short), type: .accessibility5, width: 378, limit: 253, fits: true)
+        try checkTarget(request(short), type: .accessibility5, width: 442, limit: 176, fits: false)
+        // The first line fits in both of these cards. The rest must not be hidden behind an answer.
+        try checkTarget(request(long), type: .large, width: 358, limit: 234, fits: false)
+        try checkTarget(request(long), type: .accessibility5, width: 378, limit: 253, fits: false)
+    }
+
+    @MainActor @Test func aShortCommandCannotLeaveItsWrappingAnswersOutsideTheBar() throws {
+        let title = "Run the tests from the current working directory once"
+        var request = approval(title: title, command: "pwd")
+        request.question = "Run pwd?"
+        try checkTarget(request, type: .accessibility5, width: 378, limit: 253, fits: false)
+    }
+
+    @MainActor private func checkTarget(
+        _ request: PromptRequest, type: DynamicTypeSize, width: CGFloat, limit: CGFloat, fits: Bool
+    ) throws {
+        let model = PromptBarModel(mode: .request(request, position: 1, count: 1))
+        let view = card(request, limit: limit, type: type, model: model)
+        let host = try LayoutTestHost(view, width: width, height: limit)
+        defer { host.close() }
+        let elements = try host.elements()
+        let open = elements.first { $0.label == PromptCopy.openFull }
+        let approve = elements.first { $0.label == request.approveTitle }
+        let deny = elements.first { $0.label == request.denyTitle }
+        let text = try #require(request.exact?.text ?? request.command)
+        let target = elements.first { $0.label == text }
+        if fits {
+            #expect(open == nil)
+            #expect(model.guardForAnswers.requestID == request.id)
+            #expect(host.native(UIScrollView.self) == nil)
+            let question = try #require(elements.first { $0.label == request.question }).frame
+            let targetFrame = try #require(target).frame
+            #expect(!targetFrame.isEmpty && question.minY >= -1 && targetFrame.minY >= question.maxY - 1)
+            for answer in [approve, deny] {
+                let frame = try #require(answer).frame
+                #expect(!frame.isEmpty && frame.minY >= targetFrame.maxY - 1 && frame.maxY <= limit + 1)
+            }
+        } else {
+            #expect(model.guardForAnswers.requestID == nil)
+            #expect(approve == nil && deny == nil && target == nil)
+            let button = try #require(open, "Rendered labels: \(elements.map(\.label))").frame
+            #expect(!button.isEmpty && button.minY >= -1 && button.maxY <= limit + 1)
+        }
     }
 
     @Test func aLargeHeadlineNeedsMoreThanTheMinimumTapHeight() {
@@ -152,8 +217,10 @@ import UIKit
         )
     }
 
-    @MainActor private func card(_ request: PromptRequest, limit: CGFloat?, type: DynamicTypeSize) -> some View {
-        let model = PromptBarModel(mode: .request(request, position: 1, count: 1))
+    @MainActor private func card(
+        _ request: PromptRequest, limit: CGFloat?, type: DynamicTypeSize, model: PromptBarModel? = nil
+    ) -> some View {
+        let model = model ?? PromptBarModel(mode: .request(request, position: 1, count: 1))
         return PromptRequestView(model: model, request: request, position: 1, count: 1, replying: false, maxHeight: limit)
             .environment(\.dynamicTypeSize, type)
             .environment(\.loopsPaused, true)
