@@ -125,3 +125,46 @@ func TestExclusiveOwnWriteAsAGapEnds(t *testing.T) {
 		t.Fatal("a file written in the gap was saved as proven")
 	}
 }
+
+// Another session's watch comes, sees its agent write a file, and goes or
+// stays, all as the look that ends a gap asks: the interval was not the
+// session's alone, and the file is not taken, tentatively either. What the
+// session writes once it is alone again is.
+func TestExclusiveWatchSeenWhileALookAsks(t *testing.T) {
+	const other = "s_gapother01"
+	for _, stays := range []bool{false, true} {
+		name := "comes and goes"
+		if stays {
+			name = "stays past the look"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			env, h, c := gapped(t, ctx)
+			procs, dir := env.Procs.(*fakeProcs), presenceKey(h)
+			procs.fail(errNoList)
+			procs.pass(t, 2)
+			procs.onAsking(t, func() {
+				arrive(dir, other)
+				writeLine(t, filepath.Join(h, "b.jsonl"), `{"f":"b1"}`)
+				procs.mu.Lock()
+				procs.err = nil
+				if stays { // until after everything this look lists
+					procs.holding = func() { leave(dir, other) }
+				}
+				procs.mu.Unlock()
+				if !stays {
+					leave(dir, other)
+				}
+			})
+			procs.pass(t, 3)
+			if n := count(c); n != 0 {
+				t.Fatalf("%d records of another session's file", n)
+			}
+			writeLine(t, filepath.Join(h, "own.jsonl"), `{"f":"o1"}`)
+			if got := c.wait(t, 1); got[0] != `{"f":"o1"}` {
+				t.Fatalf("read %v", got)
+			}
+		})
+	}
+}

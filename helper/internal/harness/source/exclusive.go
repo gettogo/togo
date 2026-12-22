@@ -238,8 +238,11 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			// later looks compare with, and what the session writes next is
 			// told from that.
 			if nowAlone && !wasAlone {
-				if all, err = globAll(pattern, env); err != nil {
+				if all, n, nowAlone, err = listAlone(dir, id, pattern, env, n); err != nil {
 					return err
+				}
+				if n != seenArrivals {
+					seenArrivals, before = n, nil // a neighbour was seen
 				}
 			}
 			// The cap is for guesses: the file followed, the launch path and
