@@ -3,6 +3,8 @@ package source
 import (
 	"errors"
 	"os"
+
+	"github.com/gettogo/togo/helper/internal/harness"
 )
 
 // sightings is what a watch may guess from: files as they were when nobody
@@ -42,6 +44,25 @@ type look struct {
 func (l look) appeared(path string) bool {
 	_, had := l.files[path]
 	return l.gap && l.files != nil && !had
+}
+
+// stillListed reports whether the folder holds what was listed before,
+// each file unchanged; false when it cannot be listed again.
+func stillListed(pattern string, env harness.Env, was []match) bool {
+	now, err := globAll(pattern, env)
+	if err != nil || len(now) != len(was) {
+		return false
+	}
+	listed := make(map[string]match, len(was))
+	for _, m := range was {
+		listed[m.path] = m
+	}
+	for _, m := range now {
+		if o, ok := listed[m.path]; !ok || !m.unchanged(o) {
+			return false
+		}
+	}
+	return true
 }
 
 func newSightings() *sightings {

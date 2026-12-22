@@ -21,9 +21,19 @@ type fakeProcs struct {
 	err     error
 	holdErr error // the lookup of holders fails
 	looks   int   // how often Others was asked: once a look
+	// asking runs once, as the next look asks: after it listed the folder
+	// and before it is answered.
+	asking func()
 }
 
 func (f *fakeProcs) Others(_ context.Context, _ []string, cwd string) (bool, error) {
+	f.mu.Lock()
+	asking := f.asking
+	f.asking = nil
+	f.mu.Unlock()
+	if asking != nil {
+		asking()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.looks++

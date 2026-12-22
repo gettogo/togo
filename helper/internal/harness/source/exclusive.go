@@ -241,6 +241,13 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			}
 			prev := sizes
 			wasAlone := alone && prev != nil
+			// A look that finds the session alone again says so only of the
+			// time after it asked. What was written since it listed the
+			// folder may be another's: the look counts as one without
+			// process data, and the next decides.
+			if nowAlone && !wasAlone && !stillListed(pattern, env, all) {
+				nowAlone, failed = false, true
+			}
 			alone, sizes = nowAlone, nil
 			if alone {
 				sizes = make(map[string]match, len(all))
