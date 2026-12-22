@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
+	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -65,6 +67,46 @@ func (c *cut) RecordReading(ctx context.Context, r store.Reading) error {
 	return err
 }
 
+// waitCutTurn waits until the turn of a prompt typed before a storage cut
+// has ended and version 1 can type again: the agent's record names the
+// prompt's turn as over, the engine reports nothing working, and no
+// earlier writer or queue holds the pane. A quiet log alone does not say so: it
+// is as quiet while the record of the reply is still to be read.
+func (r *rig) waitCutTurn(t *testing.T, text string) {
+	t.Helper()
+	r.SettleUntil(2*time.Second, func(st enginetest.State) bool {
+		if st.Mission.Summary.Working {
+			return false
+		}
+		turn, ended := "", false
+		for _, it := range st.Items {
+			if it.User == nil {
+				continue
+			}
+			if it.User.Text == text {
+				turn = it.TurnID
+			}
+		}
+		for _, it := range st.Items {
+			if turn != "" && it.ID == turn && it.Turn != nil {
+				ended = !support.Running(it.Turn.State)
+			}
+		}
+		return ended
+	})
+	// Only a pane with no writer, fence, owner or queue can be bound.
+	for deadline := time.Now().Add(enginetest.MinSettleLimit); ; time.Sleep(10 * time.Millisecond) {
+		target, err := r.Engine.BindPi(t.Context(), r.ID, r.lane)
+		if err == nil {
+			target.Handback()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the pane is still held after the cut:", err)
+		}
+	}
+}
+
 func TestHandbackDoesNotRepeatTheInterruptedCall(t *testing.T) {
 	for _, where := range []string{"before", "accept", "claim", "dispatch", "proof"} {
 		t.Run(where, func(t *testing.T) {
@@ -77,7 +119,7 @@ func TestHandbackDoesNotRepeatTheInterruptedCall(t *testing.T) {
 			var want []string
 			if where == "dispatch" || where == "proof" {
 				want = append(want, "old")
-				r.Settle(2 * time.Second)
+				r.waitCutTurn(t, "old")
 			}
 			if !slices.Equal(r.Term.Submitted(), want) {
 				t.Fatal(r.Term.Submitted())
@@ -200,7 +242,7 @@ func TestRebindReconcilesLostStorage(t *testing.T) {
 	if r.lane.current() {
 		t.Fatal("the workspace writer still owns input")
 	}
-	r.Settle(2 * time.Second)
+	r.waitCutTurn(t, "claimed")
 	if err := r.db.Close(); err != nil {
 		t.Fatal(err)
 	}
