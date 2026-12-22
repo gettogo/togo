@@ -45,6 +45,7 @@ type Bus struct {
 	backlog   hookQueues
 	replacing hookQueues
 	subs      map[busKey]map[*busSub]bool
+	starting  map[string]int // sessions being started for a hook, by id
 	// OnDeliver, when set, is told the session of every delivery, so the
 	// engine can start serving a session the moment its agent speaks.
 	OnDeliver func(session string)
@@ -85,6 +86,7 @@ func NewBus() *Bus {
 		backlog:   map[busKey]*pendingHooks{},
 		replacing: map[busKey]*pendingHooks{},
 		subs:      map[busKey]map[*busSub]bool{},
+		starting:  map[string]int{},
 	}
 	b.idle = sync.NewCond(&b.mu)
 	return b
@@ -106,6 +108,24 @@ func (b *Bus) Expect(session, kind, name string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.backlog.pending(key).expect(name)
+}
+
+// Starting tells Drain that session is being started for a payload it was
+// sent, and which feeds read it is not known yet: its payloads count as
+// unread until settled is called, once the readers are declared (Expect) or
+// there are none.
+func (b *Bus) Starting(session string) (settled func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.starting[session]++
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.starting[session]--; b.starting[session] <= 0 {
+			delete(b.starting, session)
+		}
+		b.idle.Broadcast()
+	}
 }
 
 // ExpectReplacement holds incoming calls while the pane is being
@@ -268,7 +288,7 @@ func (b *Bus) queuedLocked(session string) int {
 	n := 0
 	for _, queues := range []hookQueues{b.backlog, b.replacing} {
 		for key, q := range queues {
-			if len(q.expected) > 0 && (session == "" || key.session == session) {
+			if (len(q.expected) > 0 || b.starting[key.session] > 0) && (session == "" || key.session == session) {
 				n += len(q.items)
 			}
 		}

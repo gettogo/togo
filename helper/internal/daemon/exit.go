@@ -41,8 +41,11 @@ func (c *Components) Start(ctx context.Context) (finishing func(hurry <-chan str
 	stop, ran := startRun(ctx, c.Run)
 	return func(hurry <-chan struct{}) {
 		finish(exitSteps{
-			drain:       func() bool { return source.Hooks.Drain("", exitHookWait) },
-			stop:        stop,
+			drain: func() bool { return source.Hooks.Drain("", exitHookWait) },
+			stop: func() {
+				c.Harness.Stop()
+				stop()
+			},
 			ran:         ran,
 			flush:       c.Approvals.Flush,
 			hookWait:    exitHookWait,

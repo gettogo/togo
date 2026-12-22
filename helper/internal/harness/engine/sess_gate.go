@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -16,7 +17,15 @@ var gateRetries = []time.Duration{2 * time.Second, 8 * time.Second}
 
 // checkGate runs the version gate, asking again after a transient failure.
 func (s *sess) checkGate() gateResult {
-	if ep, ok := s.e.endpointFor(s.id); ok && ep.recovered && ep.adapter == s.ad.Adapter.Adapter {
+	if ep, ok := s.e.endpointFor(s.ctx, s.id); ok && ep.recovered && ep.adapter == s.ad.Adapter.Adapter {
+		s.mu.Lock()
+		if s.env.Endpoint != ep.url() {
+			// Restored only now. A new map: readers that copied s.env keep
+			// the old one.
+			s.env.Vars = maps.Clone(s.env.Vars)
+			s.e.setEndpoint(&s.env, s.id, ep)
+		}
+		s.mu.Unlock()
 		return judgeVersion(ep.version, "", s.ad.Harness.Range)
 	}
 	for i := 0; ; i++ {

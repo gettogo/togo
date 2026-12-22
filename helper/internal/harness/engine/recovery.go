@@ -209,7 +209,10 @@ func (e *Engine) saveEndpoint(id, dir string, ep endpoint) error {
 	return e.writeEndpointRecord(record)
 }
 
-func (e *Engine) restoreEndpoint(id string) (endpoint, bool) {
+// restoreEndpoint takes over the endpoint an earlier helper process left
+// for id. ctx bounds the look-ups; once they passed, what they found is
+// kept and its record written whether or not ctx ends.
+func (e *Engine) restoreEndpoint(ctx context.Context, id string) (endpoint, bool) {
 	record, err := e.readEndpointRecord(id)
 	if err != nil {
 		return endpoint{}, false
@@ -219,7 +222,7 @@ func (e *Engine) restoreEndpoint(id string) (endpoint, bool) {
 		return endpoint{}, false
 	}
 	record.Dir = canonical
-	ctx, cancel := context.WithTimeout(context.Background(), serverReady)
+	ctx, cancel := context.WithTimeout(ctx, serverReady)
 	defer cancel()
 	a := e.adapters[record.Adapter]
 	if e.cfg.Sessions != nil {

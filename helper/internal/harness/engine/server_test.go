@@ -104,7 +104,7 @@ func TestEndpointServerStartsAndStops(t *testing.T) {
 	if len(args) != 2 || args[0] != "--remote" || !strings.HasPrefix(args[1], "unix://") {
 		t.Fatalf("args = %v", args)
 	}
-	ep, ok := e.endpointFor("s_abcdefghij")
+	ep, ok := e.endpointFor(t.Context(), "s_abcdefghij")
 	if !ok || checkHealth(context.Background(), ep, "initialize") != nil {
 		t.Fatalf("server not healthy: %+v", ep)
 	}
@@ -121,7 +121,7 @@ func TestEndpointServerStartsAndStops(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if _, ok := e.endpointFor("s_abcdefghij"); ok {
+	if _, ok := e.endpointFor(t.Context(), "s_abcdefghij"); ok {
 		t.Fatal("endpoint kept after Forget")
 	}
 }
@@ -136,7 +136,7 @@ func TestEndpointServerFailureFallsBack(t *testing.T) {
 	if args := e.EndpointArgs("fakesrv", "s_abcdefghij", ""); args != nil {
 		t.Fatalf("args for a dead server: %v", args)
 	}
-	if _, ok := e.endpointFor("s_abcdefghij"); ok {
+	if _, ok := e.endpointFor(t.Context(), "s_abcdefghij"); ok {
 		t.Fatal("endpoint recorded for a dead server")
 	}
 }
@@ -189,7 +189,7 @@ func TestEndpointPassword(t *testing.T) {
 	if len(pw) != 32 {
 		t.Fatalf("env %v", env)
 	}
-	ep, _ := e.endpointFor("s_abcdefghij")
+	ep, _ := e.endpointFor(t.Context(), "s_abcdefghij")
 	if ep.auth() == "" || !strings.HasPrefix(ep.auth(), "Basic ") {
 		t.Fatalf("auth %q", ep.auth())
 	}

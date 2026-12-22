@@ -22,7 +22,7 @@ func TestRecoveredEngineProcess(t *testing.T) {
 	}
 	e := New(Config{TogoHome: home})
 	const id = "s_abcdefghij"
-	ep, ok := e.endpointFor(id)
+	ep, ok := e.endpointFor(t.Context(), id)
 	if !ok || checkHealth(context.Background(), ep, "initialize") != nil {
 		t.Fatal("replacement process could not use the original server")
 	}
@@ -38,7 +38,7 @@ func TestRecoveryAcrossHelperProcessesKeepsOtherSession(t *testing.T) {
 		}
 		t.Cleanup(func() { e.Forget(id) })
 	}
-	other, _ := e.endpointFor(second)
+	other, _ := e.endpointFor(t.Context(), second)
 	record, err := e.readEndpointRecord(first)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestRecoveryRejectsAReusedPID(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := New(e.cfg)
-	if _, ok := next.endpointFor(id); ok {
+	if _, ok := next.endpointFor(t.Context(), id); ok {
 		t.Fatal("accepted a PID with a different kernel birth identity")
 	}
 	next.Forget(id)
@@ -93,7 +93,7 @@ func TestRecoveryDoesNotUnlinkAReplacementSocket(t *testing.T) {
 		t.Fatal("server did not start")
 	}
 	t.Cleanup(func() { e.Forget(id) })
-	ep, _ := e.endpointFor(id)
+	ep, _ := e.endpointFor(t.Context(), id)
 	if err := os.Remove(ep.socket); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestRecoveryDoesNotUnlinkAReplacementSocket(t *testing.T) {
 	defer other.Close()
 	key := fileIdentity(ep.socket)
 	next := New(e.cfg)
-	if _, ok := next.endpointFor(id); ok {
+	if _, ok := next.endpointFor(t.Context(), id); ok {
 		t.Fatal("recovered a different socket at the old path")
 	}
 	next.Forget(id)
@@ -155,7 +155,7 @@ func TestRecoveryRejectsNonprivateOrInvalidRecords(t *testing.T) {
 				}
 			}
 			next := New(e.cfg)
-			if _, ok := next.endpointFor(id); ok {
+			if _, ok := next.endpointFor(t.Context(), id); ok {
 				t.Fatal("accepted an invalid endpoint record")
 			}
 		})
@@ -174,7 +174,7 @@ func TestRecoveredEndpointRelaunchReplacesOnlyItsServer(t *testing.T) {
 	}
 	next := New(e.cfg)
 	t.Cleanup(func() { next.Forget(id) })
-	if _, ok := next.endpointFor(id); !ok {
+	if _, ok := next.endpointFor(t.Context(), id); !ok {
 		t.Fatal("did not recover")
 	}
 	if next.EndpointArgs("fakesrv", id, "") == nil {
@@ -216,7 +216,7 @@ func TestRecoveryKeepsRelaunchedConversationArguments(t *testing.T) {
 	}
 	t.Cleanup(func() { e.Forget(id) })
 	next := New(e.cfg)
-	env := next.envFor(session.Session{ID: id, Agent: "fakesrv", Managed: true, Command: []string{"fakesrv"}})
+	env := next.envFor(t.Context(), session.Session{ID: id, Agent: "fakesrv", Managed: true, Command: []string{"fakesrv"}})
 	if !slices.Equal(env.Argv, argv) {
 		t.Fatal("replacement helper followed the original conversation arguments")
 	}
@@ -270,7 +270,7 @@ func TestRecoveryFollowsTheServerOwnedSocketSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := New(e.cfg)
-	if _, ok := next.endpointFor(id); !ok {
+	if _, ok := next.endpointFor(t.Context(), id); !ok {
 		t.Fatal("lost a live endpoint whose owned path is a socket symlink")
 	}
 	next.Forget(id)
@@ -302,7 +302,7 @@ func TestForgetDuringRecoveryClearsRelaunchArguments(t *testing.T) {
 	})
 	next := New(cfg)
 	restored, forgotten := make(chan struct{}), make(chan struct{})
-	go func() { next.endpointFor(id); close(restored) }()
+	go func() { next.endpointFor(t.Context(), id); close(restored) }()
 	<-entered
 	go func() { next.Forget(id); close(forgotten) }()
 	waitFor(t, func() bool {

@@ -52,7 +52,7 @@ func (s *sess) screenNow() string {
 	if s.e.cfg.Screen == nil {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(s.e.ctx, 2*time.Second)
 	defer cancel()
 	screen, err := s.e.cfg.Screen(ctx, s.id)
 	if err != nil {
