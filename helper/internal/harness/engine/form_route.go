@@ -29,6 +29,10 @@ func (s *sess) formAdapterLocked(it harness.Item) string {
 		if len(act.Branch) == 0 && act.Builtin == "claude_ask" && takesText(q) {
 			return id
 		}
+	case "omp":
+		if len(act.Branch) == 0 && act.Builtin == "screen_answer" {
+			return id
+		}
 	case "codex":
 		if len(act.Branch) == 0 && act.Builtin == "rpc_reply" && s.env.Endpoint != "" {
 			return id
@@ -84,6 +88,11 @@ func (e *Engine) liveFormAdapter(session, endpoint, adapter string, it harness.I
 			if h.QuestionWaitingFor(session, it.ID, prompts) {
 				return adapter
 			}
+		}
+	case "omp":
+		// Keys: the screen is read when they are typed, before each one.
+		if _, ok := e.cfg.Approvals.(openChoiceKeyer); ok {
+			return adapter
 		}
 	case "codex":
 		runner, _ := harness.LookupRunner(spec.KindRPC)

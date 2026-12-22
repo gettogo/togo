@@ -212,11 +212,11 @@ func TestClaudeFileDialogs(t *testing.T) {
 	}
 }
 
-// OMP 19.7's dialogs as recorded: a shell command drawn whole is answered
-// from here; one cut short, and a file tool's dialog, only in the
-// terminal.
+// OMP's dialogs as recorded are answered in the terminal: a shell command
+// drawn whole does not say its folder, one cut short is not known, and a
+// file tool's shows part of it. The check of the command itself stands.
 func TestOMPDialogs(t *testing.T) {
-	for name, want := range map[string]string{"o1": "", "o5": "", "o2": typedCut, "o3": typedCut, "o8": typedOMPTool, "o9": typedOMPTool} {
+	for name, want := range map[string]string{"o1": typedOMPPlace, "o5": typedOMPPlace, "bash-cwd": typedOMPPlace, "o2": typedCut, "o3": typedCut, "o8": typedOMPTool, "o9": typedOMPTool} {
 		b, err := os.ReadFile(filepath.Join("..", "..", "detect", "testdata", "omp", "v19", name+".txt"))
 		if err != nil {
 			t.Fatal(err)
@@ -227,10 +227,10 @@ func TestOMPDialogs(t *testing.T) {
 			a.Command = c
 		}
 		why, lasting := TypedOffer(a)
-		if why != want || (want != "" && !lasting) {
+		if why != want || !lasting {
 			t.Fatalf("%s: %q %v", name, why, lasting)
 		}
-		if want == "" && (!ShowsAsked("omp", openOf(t, a), p, string(b)) || ShowsAsked("claude", openOf(t, a), p, string(b))) {
+		if want == typedOMPPlace && (!ShowsAsked("omp", openOf(t, a), p, string(b)) || ShowsAsked("claude", openOf(t, a), p, string(b))) {
 			t.Fatalf("%s: the screen check", name)
 		}
 	}

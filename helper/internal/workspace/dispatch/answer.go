@@ -64,10 +64,11 @@ type Approvals interface {
 }
 
 // answerServed names the agents whose answers the workspace sends: a hook
-// takes Claude Code's, the agent's own server OpenCode's and Codex's.
+// takes Claude Code's, the agent's own server OpenCode's and Codex's, and
+// keys OMP's questions.
 func answerServed(agent, adapter string) bool {
 	switch agent {
-	case "claude", "codex":
+	case "claude", "codex", "omp":
 		return adapter == agent
 	case "opencode", "opencode2":
 		return adapter == "opencode" || adapter == "opencode2"
@@ -101,7 +102,11 @@ type target struct {
 	// approval is set for a request the approval store holds itself;
 	// typed for one of those answered with keys in its dialog.
 	approval, typed bool
-	affirms         bool
+	// keys is set for a question item answered with keys (keys.go), and
+	// field is the one question it asks.
+	keys    bool
+	field   harness.Question
+	affirms bool
 	// asked is the request as the store held it; incarnation the agent
 	// process; seen the approval as the store holds it; first and print
 	// the question item: its first question and what it asks.
@@ -257,7 +262,10 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 	switch way {
 	case engine.AnswerByHook, engine.AnswerByCall:
 	case engine.AnswerByKeys:
-		return target{}, answerTyped
+		if b.Agent != "omp" {
+			return target{}, answerTyped
+		}
+		t.keys = true
 	default:
 		return target{}, answerUnserved
 	}
@@ -345,6 +353,11 @@ func pin(ctx context.Context, t *target, apr Approvals, eng Answerer, in store.A
 		return requestChanged
 	}
 	t.first, t.print = q.First, q.Print
+	if t.keys {
+		if why := t.pinKeys(q); why != "" {
+			return why
+		}
+	}
 	return t.pinForm(q, in)
 }
 

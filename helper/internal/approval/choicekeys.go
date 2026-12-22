@@ -101,6 +101,9 @@ func (d choiceDriver) answerAll(answers []AskAnswer) error {
 		c, found := d.read()
 		switch {
 		case found && c.Review:
+			if err := d.still(nil); err != nil {
+				return err
+			}
 			if err := d.keys(false, "Enter"); err != nil {
 				return err
 			}
@@ -255,6 +258,9 @@ func (d choiceDriver) moveTo(cur detect.Choice, idx int) (detect.Choice, error) 
 		if idx < cur.Cursor {
 			key = "Up"
 		}
+		if err := d.still(&cur); err != nil {
+			return cur, err
+		}
 		if err := d.keys(false, key); err != nil {
 			return cur, err
 		}
@@ -312,6 +318,9 @@ func digit(i int) string { return strconv.Itoa(i + 1) }
 
 // moved sends key and waits for the dialog to leave cur's question.
 func (d choiceDriver) moved(cur detect.Choice, key string) error {
+	if err := d.still(&cur); err != nil {
+		return err
+	}
 	if err := d.keys(false, key); err != nil {
 		return err
 	}

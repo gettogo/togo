@@ -124,3 +124,22 @@ func TestQuestionIdentityUsesOnlyTheItemAndItsRecordedTime(t *testing.T) {
 		t.Fatal("lost the item id")
 	}
 }
+
+// An answer held to a hook or a call never becomes keys.
+func TestAScreenAnswerWithoutKeysTypesNothing(t *testing.T) {
+	screen, err := os.ReadFile("../../detect/testdata/omp/real-ask-single.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm := &interruptedDialog{screen: string(screen)}
+	e, s := questionEngine(t, "s_withoutkeys", approval.New(approval.Config{Tmux: tm, Pub: quietPub{}}))
+	claudeAnswering(s, "screen_answer")
+	it := question("ask-1", asked, false)
+	q := &it.Question.Questions[0]
+	q.Prompt, q.Options = "What should I work on next?", []harness.Choice{{ID: "y", Label: "Bug fixes"}, {ID: "n", Label: "New feature"}, {ID: "z", Label: "Refactoring"}}
+	e.log.Append("s_withoutkeys", []harness.Item{it})
+	res, err := e.answerScreenQuestion(WithoutKeys(t.Context()), s, "ask-1", map[string][]string{"a": {"y"}})
+	if err != nil || res.Result != harness.ResultFallback || tm.keys != 0 {
+		t.Fatalf("%+v %v, keys %d", res, err, tm.keys)
+	}
+}

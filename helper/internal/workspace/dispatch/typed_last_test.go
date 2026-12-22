@@ -2,7 +2,6 @@ package dispatch
 
 import (
 	"context"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -25,36 +24,6 @@ func TestARequestChangedBetweenTheLookAndTheFirstKey(t *testing.T) {
 	wantState(t, r.answer(t, "k1", "1"), "accepted", "")
 	wantState(t, r.receipt(t, "k1"), "withdrawn", approval.TypedPromptGone)
 	wantTyped(t, r.pane.keys())
-}
-
-// ompMoved is OMP's dialog with the cursor on its second choice.
-func ompMoved(t *testing.T, screen string) string {
-	moved := strings.Replace(strings.Replace(screen, "│ ❯ Approve   ", "│   Approve   ", 1), "│   Approve bash", "│ ❯ Approve bash", 1)
-	if moved == screen {
-		t.Fatal("the recorded screen changed")
-	}
-	return moved
-}
-
-// Between the arrow and the confirm key the dialog asks about another
-// command, or the request is answered at the desk: no confirm goes, and
-// the answer is in doubt, never "not sent" and never typed again.
-func TestARequestChangedBetweenTwoKeys(t *testing.T) {
-	screen := ompDialog(t, "o5")
-	for _, change := range []string{"screen", "desk"} {
-		r := newTypedRigAs(t, "omp", 0, screen, func(*approval.Store) {})
-		moved := ompMoved(t, screen)
-		r.pane.react = func(k []string) string {
-			if change == "desk" {
-				r.apr.CloseDesk(r.native)
-				return moved
-			}
-			return strings.Replace(moved, "echo  a   b", "echo  a   c", 1)
-		}
-		r.answer(t, "k1", "2")
-		wantState(t, r.receipt(t, "k1"), "uncertain", "delivery_unknown")
-		wantTyped(t, r.pane.keys(), "Down")
-	}
 }
 
 // Two devices: the workspace and another workspace client race; one key
@@ -86,21 +55,4 @@ func TestTwoDevicesTypeOneAnswer(t *testing.T) {
 		t.Fatal("the phone typed over keys in doubt")
 	}
 	wantTyped(t, r.pane.keys(), "1")
-}
-
-// The helper dies between the arrow and the confirm key: the answer is
-// uncertain after the restart, and nothing is typed again.
-func TestAHelperKilledBetweenTheKeys(t *testing.T) {
-	screen := ompDialog(t, "o5")
-	r := newTypedRigAs(t, "omp", 0, screen, func(*approval.Store) {})
-	r.pane.react = func([]string) string { runtime.Goexit(); return "" }
-	r.crash(t, "k1", "2")
-	wantState(t, r.receipt(t, "k1"), "uncertain", "delivery_unknown")
-	wantTyped(t, r.pane.keys(), "Down")
-	// The restarted helper's service: a second answer is refused.
-	r.svc = Start(t.Context(), r.db, nil, r.roster, quietRoster{r.roster})
-	r.svc.SetAnswers(r.apr, &fakeAgent{})
-	t.Cleanup(r.svc.Close)
-	wantState(t, r.answer(t, "k2", "1"), "refused", "answer_uncertain")
-	wantTyped(t, r.pane.keys(), "Down")
 }

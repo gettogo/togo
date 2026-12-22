@@ -160,9 +160,16 @@ func (d formDriver) press(expect func(detect.Form) bool, literal bool, keys ...s
 	if panelock.Stopped(d.ctx, d.id, d.gen) {
 		return &AskError{"A stop was sent to the terminal; nothing more was typed"}
 	}
-	f, found := d.read()
-	if !found {
+	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
+	if err != nil {
+		d.lostRead()
+	}
+	f, found := detect.ParseForm(screen)
+	if err != nil || !found {
 		return &AskError{"The form left the screen; nothing more was sent"}
+	}
+	if !dialogShown(d.ctx, screen) {
+		return &AskError{otherDialog}
 	}
 	if !expect(f) {
 		return &AskError{"The form changed at the terminal; stopped there. Finish in the terminal"}

@@ -142,7 +142,8 @@ type WaitingRequest struct {
 	ID       string
 	Item     harness.Item
 	Approval *wire.Approval
-	// FormAdapter names a live hook or server route, never a key driver.
+	// FormAdapter names a live hook or server route, or omp's key driver,
+	// which answers one choice of one question.
 	FormAdapter string
 }
 

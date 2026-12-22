@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
@@ -31,6 +32,8 @@ const (
 	typedUnread   = "the prompt has not been read from the screen since the helper started; it can be answered once it is"
 	typedScrolled = "the dialog does not fit on the screen whole; answer it in the terminal"
 	typedCut      = "the dialog shows the command cut short; answer it in the terminal"
+	typedOMPPlace = "the dialog does not say which folder or environment the command runs in; answer it in the terminal"
+	typedOMPAsk   = "the question is not in the agent's record yet; answer it in the terminal"
 	typedOMPTool  = "the dialog shows only part of what this tool would do; answer it in the terminal"
 )
 
@@ -81,21 +84,25 @@ func TypedOffer(a wire.Approval) (why string, lasting bool) {
 	return typedPart, true
 }
 
-// ompOffer is TypedOffer for OMP: a shell command its dialog shows whole
-// is answered from here; a command cut short, and the dialogs of other
-// tools, which show part of what they would do, are not.
+// ompOffer is TypedOffer for OMP, whose dialogs all leave out part of what
+// they allow. A shell command drawn whole can still run in another folder
+// or with variables the call set: 19.8.4 draws the same dialog with and
+// without them (testdata/omp/v19/bash-cwd.txt). A question is answered as
+// its record's item (ShowsQuestion), not as the approval found on screen.
 func ompOffer(a wire.Approval) (why string, lasting bool) {
 	switch {
 	case len(a.Options) == 0:
 		return typedKind, true
 	case a.Snippet == "":
 		return typedUnread, false
+	case !strings.HasPrefix(a.Title, "Allow tool: "):
+		return typedOMPAsk, false
 	case a.Title != "Allow tool: bash":
 		return typedOMPTool, true
 	}
 	switch command, shown := detect.OMPCommand(a.Snippet); {
 	case shown == detect.ShownWhole && command == a.Command:
-		return "", false
+		return typedOMPPlace, true
 	case shown == detect.ShownNot:
 		return typedCut, true
 	}
@@ -172,6 +179,19 @@ func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen strin
 	return slices.EqualFunc(offered, p.Options, func(c workspace.Choice, op wire.Option) bool {
 		return c.ID == strconv.Itoa(op.N) && sameWords(c.Label, op.Label)
 	})
+}
+
+// ShowsQuestion reports whether a capture of the pane shows the agent's
+// dialog for question q of its record and nothing besides.
+func ShowsQuestion(agent string, q harness.Question, screen string) bool {
+	if agent != "omp" || q.Multi {
+		return false
+	}
+	labels := make([]string, len(q.Options))
+	for i, o := range q.Options {
+		labels[i] = o.Label
+	}
+	return detect.OMPAsksOnly(screen, q.Prompt, labels)
 }
 
 // sameWords compares two texts word by word: a redraw at another width
