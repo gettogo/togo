@@ -32,7 +32,8 @@ func TestRecordsDirIsOnlyForRecords(t *testing.T) {
 				asked = append(asked, dir)
 				return gitx.Status{}, nil
 			}})
-		s := newSess(e, session.Session{ID: id, Agent: "pi", Managed: true, Cwd: c.cwd, Command: []string{"pi"}})
+		ctx, cancel := context.WithCancel(e.ctx)
+		s := newSess(ctx, cancel, e, session.Session{ID: id, Agent: "pi", Managed: true, Cwd: c.cwd, Command: []string{"pi"}})
 		t.Cleanup(s.cancel)
 		if s.ad == nil {
 			t.Fatal("no adapter")
@@ -83,7 +84,8 @@ func TestRecordsDirPrefersTheLaterPaneFolder(t *testing.T) {
 				}
 				return ""
 			}})
-		s := newSess(e, session.Session{ID: id, Agent: "aider", Managed: true, Cwd: c.listed, Command: []string{"aider"}})
+		ctx, cancel := context.WithCancel(e.ctx)
+		s := newSess(ctx, cancel, e, session.Session{ID: id, Agent: "aider", Managed: true, Cwd: c.listed, Command: []string{"aider"}})
 		t.Cleanup(s.cancel)
 		if s.ad == nil {
 			t.Fatal("no adapter")
