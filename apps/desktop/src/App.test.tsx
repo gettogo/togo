@@ -72,6 +72,45 @@ describe("host and epoch", () => {
   });
 });
 
+describe("job announcements", () => {
+  const status = () => document.querySelector("#announcer")!.textContent;
+  const settle = () => act(() => { vi.advanceTimersByTime(200); });
+
+  it("clears an answered job even when another job still needs attention", () => {
+    const other = asking("c2", "Other job");
+    const job = conv("c1", { title: "Prepare the label", agent: "opencode" });
+    const { store, publish } = fakeStore(snap("e1", [job, ...other]));
+    render(<App store={store} />);
+    settle();
+    expect(status()).toBe("");
+
+    publish(snap("e1", [job, req("q1"), ...other]));
+    settle();
+    expect(status()).toBe("Prepare the label needs you.");
+
+    const answered = req("q1", { rev: "2", state: "answered", outcome: { decision: "allowed", choiceId: "allow" } });
+    publish(snap("e1", [job, answered, run("u1", { phase: "completed", endedAt: T }), ...other]));
+    expect(status()).toBe("");
+
+    publish(snap("e1", [job, answered, req("q2"), ...other]));
+    settle();
+    expect(status()).toBe("Prepare the label needs you.");
+  });
+
+  it("cancels a pending announcement when the last job disappears", () => {
+    const { store, publish } = fakeStore(snap("e1", [conv("c1")]));
+    render(<App store={store} />);
+    publish(snap("e1", asking("c1", "Late job")));
+    publish(snap("e1", []));
+    settle();
+    expect(status()).toBe("");
+
+    publish(snap("e1", asking("c1", "Next job")));
+    settle();
+    expect(status()).toBe("Next job needs you.");
+  });
+});
+
 describe("a changed file", () => {
   const PATCH = "diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n";
   const files = [{ path: "src/a.ts", added: 1, removed: 1 }, { path: "src/b.ts", added: 4, removed: 0 }];
