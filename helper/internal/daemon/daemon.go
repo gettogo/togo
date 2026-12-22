@@ -95,8 +95,6 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("daemon listen: %w", err)
 	}
-	// Whoever waited for this daemon can reach it: the wait is over.
-	os.Remove(waitPath(cfg.Home))
 	return runListener(ctx, cfg, ln)
 }
 

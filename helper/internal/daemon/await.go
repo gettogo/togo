@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +21,15 @@ import (
 // workspace streams, then the exit steps' 9 s, exit.go) and leaves 4 s for
 // the next one to start.
 const ServeWait = 15 * time.Second
+
+// unsharedWait bounds the wait of a serve that cannot share it. With the
+// 2 s a hello may take it stays under the 10 s the app gives a connection.
+const unsharedWait = 6 * time.Second
+
+// outageAge is when a wait no daemon ended is over: the next serve begins
+// a new one. It is far above ServeWait, so a daemon that never comes back
+// costs a client one connection in a while, not every one.
+const outageAge = 10 * time.Minute
 
 // startAgain is the pause before a second request to start a daemon; it
 // doubles with each one, so a daemon that keeps crashing is not hurried.
@@ -51,8 +61,8 @@ type Started struct {
 // daemon holds the lock (it is starting, or on its way out with its socket
 // closed) Await waits for it; once none does it calls start, again and more
 // slowly if that daemon goes away too. It returns ErrNoDaemon as soon as it
-// is certain that none will come, ErrUnresponsive as soon as one accepts a
-// connection and does not answer hello in time, and ErrNotBack after wait.
+// is certain that none will come, ErrUnresponsive as soon as one is there
+// and does not answer hello in time or refuses it, and ErrNotBack after wait.
 //
 // The wait is shared (waitLeft): a client that gave up on one serve and
 // started another gets the rest of the first one's wait, not a new one.
@@ -79,10 +89,9 @@ func Await(ctx context.Context, home string, start func(context.Context) (Starte
 				os.Remove(waitPath(home))
 				return c, version, nil
 			}
-			if errors.Is(err, os.ErrDeadlineExceeded) {
+			if !goingAway(err) {
 				return nil, "", err
 			}
-			// Closed on us: it is on its way out.
 			known = true
 		}
 		last = err
@@ -131,14 +140,31 @@ func Await(ctx context.Context, home string, start func(context.Context) (Starte
 			if ctx.Err() != nil {
 				return nil, "", ctx.Err()
 			}
-			return nil, "", fmt.Errorf("%w (waited %v: %v)", ErrNotBack, wait, last)
+			return nil, "", fmt.Errorf("%w (waited up to %v: %v)", ErrNotBack, wait, last)
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
 }
 
+// goingAway reports whether a failed hello means that the connection ended
+// under it, as when a daemon stops. Any other failure (no answer in time,
+// a complete answer that is not a greeting) comes from a daemon that is
+// there and stays so.
+func goingAway(err error) bool {
+	if !errors.Is(err, ErrUnresponsive) {
+		return true // the second connection was not accepted
+	}
+	for _, end := range []error{io.EOF, io.ErrUnexpectedEOF, syscall.ECONNRESET, syscall.EPIPE} {
+		if errors.Is(err, end) {
+			return true
+		}
+	}
+	return false
+}
+
 // waitPath is the file whose time says since when the daemon for home has
-// been waited for. A daemon that listens removes it.
+// been waited for. A serve that got an answer from the daemon removes it;
+// a daemon that only listens has not shown that it is back.
 func waitPath(home string) string {
 	return filepath.Join(home, "run", "serve-wait")
 }
@@ -147,22 +173,30 @@ func waitPath(home string) string {
 // for the daemon, and at least StartWait, the time a daemon started now
 // gets. Clients give up on a silent serve before the longest restart ends;
 // with a wait of its own each new serve would be given up on too, and none
-// would ever get to serve the terminal without a daemon.
+// would ever get to serve the terminal without a daemon. Where the wait
+// cannot be shared it is therefore cut to unsharedWait.
 func waitLeft(home string, wait time.Duration) time.Duration {
 	path := waitPath(home)
-	now := time.Now()
-	if info, err := os.Stat(path); err == nil {
-		if waited := now.Sub(info.ModTime()); waited >= 0 {
+	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+		return min(wait, unsharedWait)
+	}
+	for range 2 {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			f.Close()
+			return wait
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		if waited := time.Since(info.ModTime()); waited >= 0 && waited < outageAge {
 			return max(wait-waited, min(wait, StartWait))
 		}
-		// From the future: the clock was set back.
+		// Left by an old outage, or from the future: the clock was set back.
 		os.Remove(path)
 	}
-	// Without the file (a home that cannot be written) the wait is its own.
-	if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
-		_ = os.WriteFile(path, nil, 0o600)
-	}
-	return wait
+	return min(wait, unsharedWait)
 }
 
 // holder returns the pid of the daemon that holds the lock, or 0: the

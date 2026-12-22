@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/sockd"
 )
 
@@ -113,30 +115,184 @@ func TestAwaitContinuesTheWaitOfAnEarlierServe(t *testing.T) {
 		t.Errorf("the second serve waited %v, want what was left of the first's wait", waited)
 	}
 
-	// A daemon that comes up ends that wait: the next restart has its own.
+	// A daemon that answers ends that wait: the next restart has its own.
 	ctx, stop := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
 	go func() { ran <- Run(ctx, Config{Home: home, Build: buildPing, Info: testInfo}) }()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		if c, err := sockd.Dial(context.Background(), SocketPath(home)); err == nil {
-			c.Close()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("daemon did not start")
-		}
-		time.Sleep(10 * time.Millisecond)
+	c, _, err := Await(context.Background(), home, service, 30*time.Second)
+	if err != nil {
+		t.Fatalf("Await with a daemon = %v", err)
 	}
+	c.Close()
 	stop()
 	<-ran
-	begin = time.Now()
-	if _, _, err := Await(context.Background(), home, service, 4*time.Second); !errors.Is(err, ErrNotBack) {
-		t.Fatalf("Await after a daemon ran = %v, want ErrNotBack", err)
+	fullWait(t, home, service)
+}
+
+// fullWait checks that a serve waits for the whole of a new wait.
+func fullWait(t *testing.T, home string, start func(context.Context) (Started, error)) {
+	t.Helper()
+	begin := time.Now()
+	if _, _, err := Await(context.Background(), home, start, 4*time.Second); !errors.Is(err, ErrNotBack) {
+		t.Fatalf("Await = %v, want ErrNotBack", err)
 	}
 	if waited := time.Since(begin); waited < 4*time.Second {
-		t.Errorf("waited %v after a daemon ran, want the full wait", waited)
+		t.Errorf("waited %v, want the full wait", waited)
 	}
+}
+
+// Each daemon the service starts listens and ends before it answers
+// anyone. That is no return, so the wait goes on from where it was.
+func TestAwaitContinuesWhileDaemonsOnlyListen(t *testing.T) {
+	home := shortHome(t)
+	var runs atomic.Int32
+	service := func(ctx context.Context) (Started, error) {
+		runs.Add(1)
+		_ = Run(ctx, Config{Home: home, Info: testInfo, Build: func(context.Context) (rpc.Handler, error) {
+			return nil, errors.New("broken state")
+		}})
+		return Started{Service: true}, nil
+	}
+	const wait = 8 * time.Second
+	first, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := Await(first, home, service, wait); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first Await = %v, want its context's end", err)
+	}
+	begin := time.Now()
+	if _, _, err := Await(context.Background(), home, service, wait); !errors.Is(err, ErrNotBack) {
+		t.Fatalf("second Await = %v, want ErrNotBack", err)
+	}
+	if waited := time.Since(begin); waited > 5*time.Second {
+		t.Errorf("the second serve waited %v, want what was left of the first's wait", waited)
+	}
+	if runs.Load() < 2 {
+		t.Errorf("the daemon ran %d times, want a loop", runs.Load())
+	}
+}
+
+// Nobody connected after an earlier outage, so its file is still there.
+// A restart much later is not part of it.
+func TestAwaitIgnoresTheWaitOfAnOldOutage(t *testing.T) {
+	home := shortHome(t)
+	path := filepath.Join(home, "run", "serve-wait")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	fullWait(t, home, func(context.Context) (Started, error) { return Started{Service: true}, nil })
+}
+
+// The wait cannot be shared where run/ cannot be written. It then ends
+// well within the 10 s the app gives one connection.
+func TestAwaitIsShortWhenTheWaitCannotBeShared(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes to a read-only directory")
+	}
+	home := shortHome(t)
+	release, err := sockd.Lock(LockPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := os.WriteFile(PIDPath(home), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := filepath.Dir(PIDPath(home))
+	if err := os.Chmod(run, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(run, 0o700)
+	begin := time.Now()
+	_, _, err = Await(context.Background(), home, func(context.Context) (Started, error) {
+		t.Error("started a daemon while one holds the lock")
+		return Started{}, nil
+	}, ServeWait)
+	if !errors.Is(err, ErrNotBack) {
+		t.Fatalf("Await = %v, want ErrNotBack", err)
+	}
+	if waited := time.Since(begin); waited > 8*time.Second {
+		t.Errorf("waited %v, longer than a client's connection lasts", waited)
+	}
+}
+
+// answerHello listens on home's socket and hands every connection to
+// answer, then closes it. stop ends the listener.
+func answerHello(t *testing.T, home string, answer func(net.Conn)) (conns *atomic.Int32, stop func()) {
+	t.Helper()
+	ln, err := sockd.Listen(SocketPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	conns = new(atomic.Int32)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conns.Add(1)
+			go func() {
+				defer c.Close()
+				answer(c)
+			}()
+		}
+	}()
+	return conns, func() { ln.Close() }
+}
+
+// A daemon that answers hello with an error is there and stays: waiting
+// changes nothing.
+func TestAwaitEndsWhenTheDaemonRefusesHello(t *testing.T) {
+	home := shortHome(t)
+	conns, _ := answerHello(t, home, func(c net.Conn) {
+		if _, err := rpc.ReadFrame(c); err == nil {
+			_ = rpc.WriteFrame(c, []byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"internal error"}}`))
+		}
+	})
+	_, _, err := Await(context.Background(), home, func(context.Context) (Started, error) {
+		t.Error("started a daemon beside one that answers")
+		return Started{Service: true}, nil
+	}, 3*time.Second)
+	if !errors.Is(err, ErrUnresponsive) {
+		t.Fatalf("Await = %v, want ErrUnresponsive", err)
+	}
+	if n := conns.Load(); n > 2 {
+		t.Errorf("%d connections, want one hello", n)
+	}
+}
+
+// One that hangs up in the middle of its answer is going away: the next
+// one is waited for.
+func TestAwaitWaitsWhenHelloIsCutShort(t *testing.T) {
+	home := shortHome(t)
+	_, stopOld := answerHello(t, home, func(c net.Conn) {
+		if _, err := rpc.ReadFrame(c); err == nil {
+			_, _ = c.Write([]byte{0, 0, 1, 0, '{'})
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	time.AfterFunc(500*time.Millisecond, func() {
+		stopOld()
+		ran <- Run(ctx, Config{Home: home, Build: buildPing, Info: testInfo})
+	})
+	c, _, err := Await(context.Background(), home, func(context.Context) (Started, error) {
+		return Started{Service: true}, nil
+	}, 30*time.Second)
+	if err != nil {
+		t.Fatalf("Await = %v, want the next daemon", err)
+	}
+	c.Close()
+	cancel()
+	<-ran
 }
 
 // The wait covers a daemon's way out (2 s for the workspace streams, then
