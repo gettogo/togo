@@ -89,7 +89,10 @@ func (s *sess) offerLocked(it harness.Item) {
 	}
 	n.asked[it.ID] = ""
 	offer := askOffer(it)
-	offer.reservation = &offerReservation{token: rand.Text()}
+	offer.reservation = &offerReservation{
+		token: rand.Text(), occurrence: offer.occurrence, question: offer.question,
+		prompt: offer.prompt, options: offer.options,
+	}
 	n.offers[it.ID] = offer.reservation
 	time.AfterFunc(s.e.scaled(offerGrace), func() { s.e.offerAfterGrace(s, offer, ask) })
 }
@@ -117,6 +120,9 @@ func (s *sess) withdrawOfferLocked(id, replacedBy string) {
 type offerReservation struct {
 	token      string
 	replacedBy string // under s.mu, only for a matched takeover during OpenAsk
+	// The question can change under the same item ID before OpenAsk returns.
+	occurrence, question, prompt string
+	options                      []string
 }
 
 type permissionOffer struct {

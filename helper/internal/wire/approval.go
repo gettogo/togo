@@ -76,3 +76,12 @@ type ApprovalClosedEvent struct {
 	// It never transfers an answer or changes which notification to clear.
 	ReplacedBy string `json:"replacedBy,omitempty"`
 }
+
+// A desk answer, phone answer or expiry always stands on its own.
+func (e ApprovalClosedEvent) MarshalJSON() ([]byte, error) {
+	type plain ApprovalClosedEvent
+	if e.Resolution != ResolutionGone || e.ReplacedBy == e.RequestID {
+		e.ReplacedBy = ""
+	}
+	return json.Marshal(plain(e))
+}
