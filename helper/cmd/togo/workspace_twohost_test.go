@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -51,6 +52,7 @@ func TestTwoHostsSwapClientsAndNothingCrossesOver(t *testing.T) {
 		// Applied says the prompt reached the agent, not that its turn is
 		// over: a prompt sent now is refused while that turn still runs.
 		waitTurnClosed(t, w, conv.ID, before)
+		waitSendOpen(t, w, conv)
 		run := holdTurn(t, w, conv, "h1")
 		if r := sendPi(w, "s2", conv, "queue", queued); r.State != "accepted" {
 			t.Fatalf("queue: %+v", r)
@@ -131,6 +133,29 @@ func TestTwoHostsSwapClientsAndNothingCrossesOver(t *testing.T) {
 	if la, lb := keyLog(t, a), keyLog(t, b); la != lb {
 		t.Errorf("the same work typed differently:\na %s\nb %s", la, lb)
 	}
+}
+
+// waitSendOpen waits until the host's own check lets a "now" send through.
+// The host lets go of an applied prompt a moment after its receipt says so,
+// and refuses a "now" send as busy until then; neither the receipt nor the
+// snapshot shows it. The check judges whether the agent is busy before it
+// reads the text, so a text it never takes asks it with nothing to type.
+func waitSendOpen(t *testing.T, w *wsClient, conv *workspace.Conversation) {
+	t.Helper()
+	const busy = "The agent is busy. Wait for it to finish or queue the prompt."
+	var r workspace.Receipt
+	deadline := time.Now().Add(15 * time.Second)
+	for i := 0; time.Now().Before(deadline); i++ {
+		r = sendPi(w, fmt.Sprintf("open%d", i), conv, "now", "never typed\x01")
+		switch {
+		case r.State == "refused" && r.Reason == "Enter a prompt without control characters.":
+			return
+		case r.State != "refused" || r.Reason != busy:
+			t.Fatalf("asking whether a send may go: %+v", r)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("%s stayed busy after its turn ended: %+v", conv.ID, r)
 }
 
 func sameReceipts(a, b map[string]workspace.Receipt) bool {
