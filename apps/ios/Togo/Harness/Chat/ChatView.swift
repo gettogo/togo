@@ -34,7 +34,8 @@ struct ChatView: View {
     var body: some View { conversation { transcript } }
 
     private var transcript: some View {
-        ScrollView {
+        let opens = LinkCenter.shared.requests.pending(for: TabID(hostID: store.subject.hostID, sessionID: store.subject.sessionID))
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if store.timeline.historyUnavailable {
                     Text(ChatCopy.historyUnavailable)
@@ -78,13 +79,14 @@ struct ChatView: View {
                         onRetry: { store.retryQueued(prompt.id) }
                     )
                     .chatColumn()
+                    .id(prompt.id.uuidString)
                     .modifier(ChatArrival(prompt.id.uuidString, in: scroll, reduce: reduceMotion))
                     // motion: state change — a cancelled prompt fades out.
                     .transition(.asymmetric(insertion: .identity, removal: Motion.conceal(reduce: reduceMotion)))
                 }
                 // Pages the agent asked to open and the user has not used: here until used,
                 // dismissed or expired, however the sheet that asked went.
-                ForEach(LinkCenter.shared.requests.pending(for: TabID(hostID: store.subject.hostID, sessionID: store.subject.sessionID))) { open in
+                ForEach(opens) { open in
                     PendingOpenBanner(open: open)
                         .chatColumn()
                         .id("chat.open." + open.id.uuidString)
@@ -99,18 +101,8 @@ struct ChatView: View {
             // column inside it (`chatColumn()`), so replies, work lines, notices and cards start
             // `textLeading` in and the prompt bubble ends as far in, whatever the scroll anchor.
             .frame(maxWidth: .infinity)
-            // The content as a whole: what a scroll to the foot aims at.
+            // Fallback for a chat with no row targets.
             .id(ChatScroll.contentID)
-        }
-        .id(scroll.identity)
-        .onChange(of: store.shownLayer) { _, layer in
-            if layer == .terminal { store.retireInteraction() }
-        }
-        .onChange(of: store.conversation) {
-            expanded = [:]
-            detail = nil
-            selecting = nil
-            live = nil
         }
         // The gap above the composer, kept by every scroll: at the foot and to a needs card.
         .chatScrollMargins()
@@ -143,11 +135,19 @@ struct ChatView: View {
                     .allowsHitTesting(false)
             }
         }
-        // The one owner of the scrolling: the foot anchor through every size change, the
-        // scrolls to what needs the user, and the "Needs you" capsule while a card is off
-        // screen. A chat rebuilt by a fold, unfold or resize opens where the reader left it,
-        // or at the foot if that row has gone.
-        .modifier(ChatScrolling(store: store, marks: needsMarks, scroll: scroll, has: { id in rows.contains { $0.id == id } }))
+        .modifier(ChatScrolling(store: store, marks: needsMarks, scroll: scroll, tail: {
+            ChatScroll.tail(row: transcriptRows.last?.id, working: live != nil, queued: store.queue.prompts.last?.id, open: opens.last?.id)
+        }, has: { id in transcriptRows.contains { $0.id == id } }))
+        .id(scroll.identity)
+        .onChange(of: store.shownLayer) { _, layer in
+            if layer == .terminal { store.retireInteraction() }
+        }
+        .onChange(of: store.conversation) {
+            expanded = [:]
+            detail = nil
+            selecting = nil
+            live = nil
+        }
         .background(Color.togoInk)
         .modifier(ChatSurfaceLifecycle(store: store))
         .environment(\.chatImageFetch, imageFetch)

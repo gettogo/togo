@@ -132,6 +132,15 @@ struct ChatScrollTests {
         #expect(ChatEntrance.effect(for: "sent", in: scroll, reduce: true, now: now) == .none)
     }
 
+    @Test func theFootTargetsTheLastRenderedRow() {
+        let queued = UUID(), link = UUID()
+        #expect(ChatScroll.tail(row: nil, working: false, queued: nil, open: nil) == nil)
+        #expect(ChatScroll.tail(row: "reply", working: false, queued: nil, open: nil) == "reply")
+        #expect(ChatScroll.tail(row: "reply", working: true, queued: nil, open: nil) == "chat.working")
+        #expect(ChatScroll.tail(row: "reply", working: true, queued: queued, open: nil) == queued.uuidString)
+        #expect(ChatScroll.tail(row: "reply", working: true, queued: queued, open: link) == "chat.open." + link.uuidString)
+    }
+
     @Test func aRevealedFieldOrGoToRequestScrollsToItsRow() {
         #expect(ChatScroll.decide(.reveal("q-b"), dragging: false) == .row("q-b"))
     }
