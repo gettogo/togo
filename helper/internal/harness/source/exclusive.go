@@ -92,13 +92,20 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	// file, also before a helper restart (its record).
 	launch := argFile(env)
 	remembered, record := followed(env)
-	launched := launch != "" && !(record == proven && !samePath(remembered, launch))
-	if launched {
-		claimSure(id, launch)
+	launched := false
+	setLaunch := func(path string) {
+		launch = path
+		// A record of the file the helper itself started the agent on is
+		// no /new: a pane that names another was respawned since.
+		launched = launch != "" && (record != proven || samePath(remembered, launch) || samePath(remembered, env.Vars[VarLaunchFile]))
+		if launched {
+			claimSure(id, launch)
+		}
 	}
+	setLaunch(launch)
 	// A pane that could not be read is not one without a launch path: it
 	// is asked again at each look until it answers, while the session
-	// waits for a file.
+	// waits for a file or follows the one the helper remembers.
 	paneUnread := env.PaneVars != nil && env.Vars[VarTTY] == ""
 	var paneAsked time.Time
 	paneStarted, _ := time.Parse(time.RFC3339Nano, env.Vars[VarPaneStarted])
@@ -111,14 +118,14 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 		if t, err := time.Parse(time.RFC3339Nano, vars[VarPaneStarted]); err == nil {
 			paneStarted = t
 		}
-		if launch != "" {
+		named := argFile(harness.Env{Vars: map[string]string{VarPaneCommand: vars[VarPaneCommand]}})
+		if named == "" || samePath(named, launch) {
 			return
 		}
-		launch = argFile(harness.Env{Vars: map[string]string{VarPaneCommand: vars[VarPaneCommand]}})
-		launched = launch != "" && !(record == proven && !samePath(remembered, launch))
-		if launched {
-			claimSure(id, launch)
+		if launch != "" {
+			releaseClaim(id, launch)
 		}
+		setLaunch(named)
 	}
 	defer func() {
 		if launch != "" {
@@ -182,7 +189,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	return pollWatch(ctx, targets, func(bool) error {
 		if time.Since(lastGlob) >= every || (cur == nil && env.Procs == nil) {
 			lastGlob = time.Now()
-			if paneUnread && (cur == nil || how == tentative) && time.Since(paneAsked) >= every {
+			if paneUnread && (cur == nil || how == tentative || launched && samePath(cur.path, launch)) && time.Since(paneAsked) >= every {
 				paneAsked = time.Now()
 				askPane()
 			}
