@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -78,3 +79,36 @@ var nonKey = regexp.MustCompile(`[^A-Za-z0-9]`)
 // CwdKey is a folder as Claude Code and omp name their per-project
 // folders: every character other than a letter or digit becomes "-".
 func CwdKey(dir string) string { return nonKey.ReplaceAllString(filepath.Clean(dir), "-") }
+
+// firstRecordsDir is Config.RecordsDir for a session as it was listed, and
+// pane, its folder as read since. When the listing did not say where the
+// session is, the later reading counts if it does, before the folder the
+// pane started in.
+func (e *Engine) firstRecordsDir(ctx context.Context, info session.Session, pane string) string {
+	start := e.cfg.RecordsDir(ctx, info)
+	if start == "" && info.Cwd != "" || pane == "" || pane == info.Cwd {
+		return start
+	}
+	info.Cwd = pane
+	if again := e.cfg.RecordsDir(ctx, info); again != "" {
+		return again
+	}
+	return pane
+}
+
+// recordsEnvLocked is the environment the agent's records are looked for
+// and read with: the session's, in recordsDir when it has one. Actions and
+// whatever else is done in the session take s.env, whose folder is as read.
+func (s *sess) recordsEnvLocked() harness.Env {
+	env := s.env
+	if s.recordsDir == "" {
+		return env
+	}
+	env.Cwd = s.recordsDir
+	env.Vars = maps.Clone(env.Vars)
+	if env.Vars == nil {
+		env.Vars = map[string]string{}
+	}
+	env.Vars["cwd"], env.Vars["cwd_key"] = env.Cwd, CwdKey(env.Cwd)
+	return env
+}

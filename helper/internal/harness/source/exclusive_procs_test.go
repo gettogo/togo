@@ -19,11 +19,14 @@ type fakeProcs struct {
 	holders map[string][]int
 	others  map[string]bool // cwd -> a foreign agent process runs there
 	err     error
+	holdErr error // the lookup of holders fails
+	looks   int   // how often Others was asked: once a look
 }
 
 func (f *fakeProcs) Others(_ context.Context, _ []string, cwd string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.looks++
 	return f.others[cwd], f.err
 }
 
@@ -36,6 +39,9 @@ func (f *fakeProcs) Tree(context.Context) []int {
 func (f *fakeProcs) Holders(_ context.Context, paths []string) (map[string][]int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.holdErr != nil {
+		return nil, f.holdErr
+	}
 	out := map[string][]int{}
 	for _, p := range paths {
 		if h := f.holders[p]; len(h) > 0 {

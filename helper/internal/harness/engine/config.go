@@ -77,6 +77,10 @@ type Config struct {
 	// agent on, "" when it named none or does not remember (a session an
 	// earlier helper started): sources read it as "launch_file".
 	LaunchFile func(id string) string
+	// RecordsDir is where to look for the records of a session's agent when
+	// the session, seen for the first time, does not say where it is now;
+	// "" when it does. It is for finding records only (sess.recordsDir).
+	RecordsDir func(ctx context.Context, info session.Session) string
 	// LoginPath is the PATH programs are looked up in.
 	LoginPath func(ctx context.Context) string
 	// LoginEnv is the login shell's environment; nil keeps the helper's.

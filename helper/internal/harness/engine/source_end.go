@@ -143,7 +143,7 @@ func (s *sess) sourceTargetLocked() (sourceTarget, bool) {
 		return target, false
 	}
 	run.sampling = true
-	return sourceTarget{agent: agent, feed: feed, conv: s.conv, generation: s.convGen, env: s.env, run: run, read: s.progressLocked(feed, run), hook: s.last["hooks"]}, true
+	return sourceTarget{agent: agent, feed: feed, conv: s.conv, generation: s.convGen, env: s.recordsEnvLocked(), run: run, read: s.progressLocked(feed, run), hook: s.last["hooks"]}, true
 }
 
 func (t sourceTarget) sample(ctx context.Context) (source.End, error) {

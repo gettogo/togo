@@ -303,5 +303,6 @@ func (t *Terminal) reading(c *conv, u store.ConversationUpdate) (store.Reading, 
 		run = s.run
 	}
 	c.stamp(&r, run)
-	return r, commit
+	said := t.sayWaiting(c, r.Conversation)
+	return r, func() { commit(); said() }
 }
