@@ -5,7 +5,7 @@ import TogoKit
 /// but typed words, choices and an in-flight answer belong to the open request.
 @MainActor final class ChatFormDrafts {
     @MainActor @Observable final class Entry {
-        let item: HarnessItem
+        private(set) var item: HarnessItem
         let model: ConfirmModel
         var revealed: Set<String> = []
         private(set) var changed: Bool
@@ -20,7 +20,17 @@ import TogoKit
         }
 
         func matches(_ other: HarnessItem) -> Bool {
-            item.id == other.id && item.seq == other.seq && item.body == other.body
+            item.seq == other.seq && item.sameRequest(as: other)
+        }
+
+        // The stream cursor starts again after a helper restart. Rebind only
+        // unsent work. An old submission must never settle a newer model.
+        func restore(_ replay: HarnessItem) {
+            guard item.sameRequest(as: replay) else { return }
+            switch model.phase {
+            case .open, .failed: item = replay
+            case .sending, .answered: break
+            }
         }
 
         func toggle(_ option: String, in question: HarnessQuestion) {
@@ -56,10 +66,11 @@ import TogoKit
 
     /// A later prompt ends the progress indicator for this turn, but the
     /// earlier unanswered form can still be mounted in the transcript.
-    func retainForms(in rows: [ChatRow]) {
+    func retainForms(in rows: [ChatRow], replaying: Bool = false) {
         guard !entries.isEmpty else { return }
         retain(open: rows.compactMap {
             guard case .needs(let item) = $0, entries[item.id] != nil else { return nil }
+            if replaying { entries[item.id]?.restore(item) }
             return item
         })
     }

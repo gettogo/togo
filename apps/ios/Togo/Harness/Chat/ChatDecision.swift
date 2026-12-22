@@ -1,11 +1,23 @@
 import SwiftUI
 import TogoKit
 
+extension HarnessItem {
+    // Sequence numbers, display timestamps and terminal anchors can change
+    // on replay. The question, evidence and owner must still be identical.
+    func sameRequest(as other: HarnessItem) -> Bool {
+        id == other.id && turnId == other.turnId && parent == other.parent && body == other.body
+    }
+}
+
 /// A request belongs to one conversation. A change of wording or available
 /// choices invalidates Close even when the helper kept the same identifier.
 struct ChatDecision: Equatable {
     let item: HarnessItem
     let card: RequestCard?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item.sameRequest(as: rhs.item) && lhs.card == rhs.card
+    }
 
     var title: String {
         if case .question(let question) = item.body { return question.questions.first?.prompt ?? "" }
@@ -102,7 +114,7 @@ extension ChatView {
             transcript().frame(maxWidth: .infinity, maxHeight: .infinity)
             if let decision {
                 if closed {
-                    ReopenDecision(title: decision.title) {
+                    ReopenDecision(title: decision.title, height: pane.height) {
                         if scroll.closedDecision == decision { scroll.closedDecision = nil }
                     }
                 } else {
@@ -120,7 +132,9 @@ extension ChatView {
         .environment(\.chatFormDrafts, scroll.formDrafts)
         .environment(\.decisionPresentation, DecisionPresentation(place: pane.project))
         .onChange(of: store.decision(actions: actions), initial: true) { _, next in
-            if scroll.closedDecision != next { scroll.closedDecision = nil }
+            // Nil while reconnecting, or while the host restores its cards.
+            // The timeline retires removed requests in reconcileRequests.
+            if let next, scroll.closedDecision != next { scroll.closedDecision = nil }
         }
         .onChange(of: pane.placement, initial: true) { _, placement in
             scroll.decisionPlacement = placement
@@ -145,28 +159,41 @@ extension ChatView {
     }
 }
 
-private struct ReopenDecision: View {
+struct ReopenDecision: View {
     let title: String
+    let height: CGFloat
     let reopen: () -> Void
 
+    @State private var questionHeight: CGFloat?
+
+    private var question: some View {
+        Text(verbatim: title)
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var body: some View {
-        Button(action: reopen) {
-            HStack {
-                Text(verbatim: title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let limit = max(52, height * 0.32)
+        HStack(spacing: 8) {
+            ScrollView {
+                question.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(limit, questionHeight ?? limit))
+            Button(action: reopen) {
                 Text("Answer").font(.subheadline.bold())
-                    .padding(.horizontal, 16).frame(minHeight: 40)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(.horizontal, 12).frame(minHeight: 44)
                     .foregroundStyle(Color.togoInk)
                     .background(Color.togoSnow, in: .capsule)
             }
-            .padding(.leading, 16).padding(5)
-            .contentShape(.capsule)
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(verbatim: title))
+            .accessibilityIdentifier("chat.decision.reopen")
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityIdentifier("chat.decision.reopen")
+        .padding(.leading, 16).padding(5)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
     }

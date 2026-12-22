@@ -159,6 +159,69 @@ import UIKit
         #expect(!drafts.isCurrent(entry, for: form))
     }
 
+    @Test(arguments: [false, true])
+    func aClosedFormSurvivesRenumberingButNotChangedEvidence(revised: Bool) async throws {
+        func snapshot(_ epoch: String, _ item: HarnessItem) -> HarnessOpenResult {
+            .init(epoch: epoch, cursor: item.seq, items: [item], more: false,
+                  mission: .init(rev: 1, summary: .init(), sections: []))
+        }
+        let services = FakeHarnessServices(descriptor: ChatTests.claude)
+        let first = AsyncThrowingStream<HarnessFeed, any Error>.makeStream()
+        let next = formItem(seq: 7, command: revised ? "swift test --parallel" : "swift test")
+        let replay = snapshot("restarted", next)
+        services.feeds = [.init(stream: first.stream), .init(elements: [.opened(replay)], end: .hold),
+                          .init(elements: [.opened(replay)], end: .hold)]
+        first.continuation.yield(.opened(snapshot("initial", formItem())))
+        let store = HarnessSessionStore(subject: ChatTests.subject, services: services,
+                                        retry: (.milliseconds(20), .milliseconds(50)))
+        store.launch()
+        defer { store.stop(); first.continuation.finish() }
+        for _ in 0..<200 where store.phase != .live { try await Task.sleep(for: .milliseconds(10)) }
+        let decision = try #require(store.decision(actions: .inert))
+        let drafts = store.chatScroll.formDrafts
+        let entry = try #require(drafts.entry(for: decision.item))
+        entry.toggle("beta", in: field)
+        entry.setText("  preserve me  ", for: field)
+        store.chatScroll.closedDecision = decision
+        let chat = ChatView(store: store).environment(\.decisionPane, DecisionPane(placement: .sheet, height: 620))
+        let host = try LayoutTestHost(chat, width: 390, height: 620)
+        defer { host.close() }
+        first.continuation.finish(throwing: HelperError.closed)
+        for _ in 0..<200 where store.timeline.epoch != "restarted" || store.phase != .live {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        host.settle()
+        let current = try #require(store.decision(actions: .inert))
+        #expect(current.item == next)
+        #expect(store.chatScroll.closedDecision == (revised ? nil : current))
+        let restored = try #require(drafts.entry(for: next))
+        #expect((restored === entry) == !revised)
+        #expect(restored.model.answers == (revised ? [:] : ["field": ["beta", "preserve me"]]))
+    }
+
+    @Test func aLongReopenQuestionCanScrollAtTheLargestSize() throws {
+        let title = String(repeating: "Should I run these tests? ", count: 10)
+        let content = ReopenDecision(title: title, height: 500) {}.environment(\.dynamicTypeSize, .accessibility5)
+        let host = try LayoutTestHost(content, width: 360, height: 520)
+        defer { host.close() }
+        let scroll = try #require(host.native(UIScrollView.self) { $0.contentSize.height > $0.bounds.height })
+        #expect(scroll.isScrollEnabled && scroll.bounds.height >= 44 && scroll.bounds.height <= 161)
+    }
+
+    @Test func anOwnedDialogNeverReplacesTheQuestionInChat() {
+        let question = formItem()
+        func dialog(_ resolved: String?) -> HarnessItem {
+            .init(id: "dialog", seq: 2, at: HarnessSamples.at,
+                  body: .approval(.init(requestId: "terminal", resolved: resolved, owner: question.id)))
+        }
+        for items in [[question], [question, dialog(nil)], [dialog("gone"), question]] {
+            let rows = TurnFold.rows(items)
+            #expect(rows.map(\.id) == [question.id])
+            let needs = WorkingLogic.openNeeds(rows: rows)
+            #expect(ChatDecision.first(in: needs, actions: .inert)?.item == question)
+        }
+    }
+
     @Test func aDraftSurvivesRemountWithoutTakingFocusOrSharingAcrossChats() throws {
         let drafts = ChatFormDrafts()
         let item = formItem()

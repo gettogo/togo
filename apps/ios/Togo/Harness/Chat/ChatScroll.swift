@@ -170,6 +170,13 @@ enum ChatScroll {
         settledRow = nil
     }
 
+    func reconcileRequests(rows: [ChatRow], open: [HarnessItem]) {
+        formDrafts.retainForms(in: rows, replaying: beforeReload != nil)
+        if let closedDecision, open.first?.sameRequest(as: closedDecision.item) != true {
+            self.closedDecision = nil
+        }
+    }
+
     /// Retire pending scroll requests, but keep the native viewport while history reloads.
     /// A reconnect is not a request to move the reader to the end.
     func prepareReload(ids: Set<String>) {

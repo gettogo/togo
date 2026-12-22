@@ -27,7 +27,7 @@ import UIKit
         didSet {
             let open = WorkingLogic.openNeeds(rows: rows)
             if open != openDecisions { openDecisions = open }
-            chatScroll.formDrafts.retainForms(in: rows)
+            chatScroll.reconcileRequests(rows: rows, open: open)
             let next = ChatGaps.gaps(rows)
             if next != gaps { gaps = next }
         }
