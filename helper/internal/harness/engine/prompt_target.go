@@ -216,12 +216,13 @@ func (t *PromptTarget) Withdraw(it harness.Item) {
 	s.publishLocked([]harness.Item{it}, nil)
 }
 
-// NotSent explains a withdrawal to a legacy caller.
+// NotSent explains a withdrawal to a legacy caller. The withdrawn prompt
+// itself is not shown there, so the notice keeps all of its text.
 func (t *PromptTarget) NotSent(reason, text string) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if t.Current() {
-		s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: reason + " " + clipNotice(text)}}}, nil)
+		s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: clipItemText(reason + " " + text)}}}, nil)
 	}
 }

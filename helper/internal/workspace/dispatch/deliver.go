@@ -148,7 +148,7 @@ func (l *Lane) run(ctx context.Context, s *Service, row Ready) error {
 		switch err := l.Step(ctx); {
 		case err == nil, errors.Is(err, ErrUncertain):
 			// Proof or a manual decision releases the next prompt.
-		case errors.Is(err, harness.ErrBusy), errors.Is(err, source.ErrNoEnd), errors.Is(err, errEditor):
+		case errors.Is(err, harness.ErrBusy), errors.Is(err, source.ErrNoEnd), errors.Is(err, errEditor), errors.Is(err, errNotRead):
 			// The binding or pane may lag the terminal's idle hint.
 			delay = min(delay, time.Second)
 		default:
@@ -217,6 +217,12 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 		}
 		if w.Mode == "now" && moved(p, b) {
 			return none, errMoved
+		}
+		if err := l.settled(ctx, p); err != nil {
+			if errors.Is(err, errNotRead) {
+				err = l.refuseUnread(ctx, p, w.Text)
+			}
+			return none, err
 		}
 		return l.write(ctx, b, p, w)
 	}
@@ -302,14 +308,21 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if !out.Attempted && (out.Staged || !terminal && !l.current()) {
-		if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, store.EditorFailed); saveErr != nil {
+		outcome, reason := store.EditorFailed, store.EditorFailure
+		if out.Working && out.Staged {
+			outcome, reason = store.WorkingLeft, store.WorkingTextLeft
+			if out.Cleared {
+				outcome, reason = store.WorkingCleared, store.WorkingTextCleared
+			}
+		}
+		if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, outcome); saveErr != nil {
 			l.storageFailure(saveErr)
 			return out.Result, saveErr
 		}
 		l.forget(p.item.ID)
 		l.target.Withdraw(p.item)
-		l.target.NotSent(errEditor.Error(), w.Text)
-		return out.Result, errEditor
+		l.target.NotSent(reason, w.Text)
+		return out.Result, &refusal{reason, errEditor}
 	}
 	if !l.current() {
 		return out.Result, ErrUncertain

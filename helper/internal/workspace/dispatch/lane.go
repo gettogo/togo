@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
@@ -102,6 +103,7 @@ type Ledger interface {
 	ReadReceipt(context.Context, string) (workspace.Receipt, error)
 	PendingPrompts(context.Context, string) ([]store.PendingPrompt, error)
 	WithdrawPrompt(context.Context, string) (bool, error)
+	RefusePrompt(context.Context, string, string) (bool, error)
 	Select(context.Context, int) ([]store.Work, error)
 	Claim(context.Context, store.ClaimRequest) (store.ClaimResult, error)
 	RecordDispatch(context.Context, string, store.Outcome) error
@@ -129,6 +131,8 @@ type Lane struct {
 	// own is the text prompt this lane last pressed Enter on, with the
 	// look it was written on (Lane.ownPrompt).
 	own ownEntry
+	// unread is the last proven prompt until the chat has read past it.
+	unread *unread
 }
 
 type ownEntry struct {
@@ -143,6 +147,8 @@ type projection struct {
 	// store took it back itself.
 	command string
 	stopped atomic.Bool
+	// admitted is when this lane took the send; zero for a restored one.
+	admitted time.Time
 	// claimed: this lane claimed the send, so Enter may have gone.
 	claimed atomic.Bool
 	// seen is the binding the send was admitted on: a "now" send that
@@ -308,7 +314,8 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 		out, err = l.deliver(ctx, p)
 		out, err = l.retryNow(ctx, p, out, err)
 		if err != nil && l.current() {
-			if _, _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+			var cancelErr error
+			if _, err, cancelErr = l.giveUp(context.WithoutCancel(ctx), p, err); cancelErr != nil {
 				return r, out, cancelErr
 			}
 		}
@@ -386,7 +393,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	}
 	for _, q := range pending {
 		if q.CommandID == id && q.State == "queued" {
-			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, seen: &b, ownPrompt: l.ownPrompt(b)}
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, admitted: time.Now(), seen: &b, ownPrompt: l.ownPrompt(b)}
 			l.mu.Lock()
 			l.items[p.item.ID] = p
 			l.mu.Unlock()
@@ -405,7 +412,16 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 // back before this lane ever claimed it. After a claim Enter may have
 // gone, and the writer settles its projection itself.
 func (l *Lane) withdraw(ctx context.Context, p *projection) (took, untyped bool, err error) {
-	took, err = l.ledger.WithdrawPrompt(ctx, p.effect)
+	return l.withdrawAs(ctx, p, "")
+}
+
+// withdrawAs is withdraw with a reason for the receipt.
+func (l *Lane) withdrawAs(ctx context.Context, p *projection, reason string) (took, untyped bool, err error) {
+	if reason == "" {
+		took, err = l.ledger.WithdrawPrompt(ctx, p.effect)
+	} else {
+		took, err = l.ledger.RefusePrompt(ctx, p.effect, reason)
+	}
 	gone := took
 	if err == nil && !took && p.command != "" {
 		var r workspace.Receipt

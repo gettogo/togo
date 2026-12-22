@@ -98,6 +98,18 @@ func (e *Engine) sourceEnd(ctx context.Context, id string) (source.End, error) {
 	return mark, nil
 }
 
+// ReadPast reports whether the chat has read the agent's file past a proven
+// prompt, and whether that is still the file the prompt was proven in.
+func (t *PromptTarget) ReadPast(ctx context.Context, a source.PromptAnchor, got source.PromptIntake) (read, same bool) {
+	end, err := t.s.e.SourceEnd(ctx, t.s.id)
+	if err != nil {
+		return false, true // no answer this time
+	}
+	same = end.Feed == a.Feed && end.Conversation == got.Native && (a.FileKey == "" || end.FileKey == a.FileKey) &&
+		(!a.MissingAt.IsZero() || end.Identity == a.Identity)
+	return same && end.Read.Position >= got.Position, same
+}
+
 type sourceTarget struct {
 	agent, feed, conv string
 	generation        uint64

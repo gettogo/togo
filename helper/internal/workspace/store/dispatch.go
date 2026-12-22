@@ -272,6 +272,14 @@ func (tx *wtx) claimBlock(e effectRow, liveStop bool) (reason string, final bool
 // EditorFailure is visible on the receipt even after a reconnect.
 const EditorFailure = "Not sent. The draft could not be confirmed before Enter. Check the input before trying again."
 
+// What a receipt says of a prompt held back because the agent was working
+// once its text was in, or because the turn before it was not read in time.
+const (
+	WorkingTextCleared = "Not sent. The agent was working before Enter was pressed. The text was taken off its input line."
+	WorkingTextLeft    = "Not sent. The agent was working before Enter was pressed. The text may still be on its input line. Clear it there before sending again."
+	TurnUnread         = "Not sent. Togo could not read in time whether the agent had finished the prompt before it. Nothing was typed."
+)
+
 // Outcome is what the dispatcher knows after trying to type or call.
 type Outcome int
 
@@ -290,6 +298,10 @@ const (
 	// EditorFailed means a claimed prompt stopped before Enter.
 	// Do not paste it a second time, even for a queued send.
 	EditorFailed
+	// WorkingCleared and WorkingLeft are EditorFailed for an agent that was
+	// working by then: the text was taken off its input line, or was not.
+	WorkingCleared
+	WorkingLeft
 )
 
 const TerminalFeed = "terminal-input"
@@ -338,7 +350,7 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
-		case NotSent, TerminalFailed, EditorFailed:
+		case NotSent, TerminalFailed, EditorFailed, WorkingCleared, WorkingLeft:
 			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', payload=json_remove(payload,'$.proof'),
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
@@ -346,8 +358,13 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 			if e.Kind == kindStop {
 				return tx.withdrawEffect(e.ID, reasonRunEnded)
 			}
-			if outcome == EditorFailed {
+			switch outcome {
+			case EditorFailed:
 				return tx.withdrawEffect(e.ID, EditorFailure)
+			case WorkingCleared:
+				return tx.withdrawEffect(e.ID, WorkingTextCleared)
+			case WorkingLeft:
+				return tx.withdrawEffect(e.ID, WorkingTextLeft)
 			}
 			if e.Mode == "now" || outcome == TerminalFailed {
 				// A "now" send that could not go is not kept for later.

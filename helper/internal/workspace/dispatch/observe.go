@@ -175,6 +175,11 @@ func (l *Lane) observe(r reader) (bool, error) {
 	}
 	l.mu.Lock()
 	l.native = got.Native
+	l.unread = nil
+	if got.Position > 0 && r.Anchor.Feed != "events" {
+		// OpenCode's proof names a message, not a place in a file.
+		l.unread = &unread{anchor: r.Anchor, proof: got}
+	}
 	delete(l.items, r.itemID)
 	l.mu.Unlock()
 	return false, nil

@@ -27,8 +27,14 @@ func PromptInput(text string) bool {
 }
 
 func (t *PromptTarget) ready(ctx context.Context, p PromptProcess) bool {
+	return t.s.e.idleNow(t.s) && t.reachable(ctx, p)
+}
+
+// reachable is ready without asking whether a turn runs: the pane is still
+// this target's, shows no question and belongs to the same process.
+func (t *PromptTarget) reachable(ctx context.Context, p PromptProcess) bool {
 	s := t.s
-	if ctx.Err() != nil || !t.Current() || panelock.Stopped(ctx, s.id, 0) || !s.e.idleNow(s) || s.e.asking(ctx, s, false) != "" {
+	if ctx.Err() != nil || !t.Current() || panelock.Stopped(ctx, s.id, 0) || s.e.asking(ctx, s, false) != "" {
 		return false
 	}
 	if s.openCode2() {
@@ -46,9 +52,12 @@ func (t *PromptTarget) ready(ctx context.Context, p PromptProcess) bool {
 // Staged fences a possible paste. Attempted starts at Enter, including
 // for commands without transcript proof.
 // Neither Enter nor the editor's release is a delivery receipt.
+// Working says a turn ran when the staged text was held back, Cleared that
+// the text was then taken off the input line, which was seen empty.
 type PromptWrite struct {
 	Anchor                      source.PromptAnchor
 	Staged, Attempted, Released bool
+	Working, Cleared            bool
 	Result                      harness.SendResult
 }
 
@@ -155,14 +164,14 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 	draft := ""
 	var proof pasteProof
 	canWrite := func() bool {
-		if !valid() {
+		if !valid() || !t.ready(ctx, p) {
+			s.mu.Lock()
+			out.Working = s.stateLocked()["working"] == "true"
+			s.mu.Unlock()
 			// Only clear on withdrawal, never after observing a mismatch.
 			if proof.badge == "" && len(images) == 0 {
-				t.clearPaste(ctx, p, text, proof)
+				out.Cleared = t.clearPaste(ctx, p, text, proof)
 			}
-			return false
-		}
-		if !t.ready(ctx, p) {
 			return false
 		}
 		got, ok := s.readPaste(ctx, draft)
@@ -217,19 +226,22 @@ func (t *PromptTarget) Write(ctx context.Context, p PromptProcess, id, text stri
 // Ctrl+U clears one line and is harmless if the desk just emptied it.
 // Ctrl+C can exit OpenCode, and undo can restore someone else's edit in
 // Pi and Claude. A wrapped, multiline or folded draft stays in place.
-func (t *PromptTarget) clearPaste(ctx context.Context, p PromptProcess, text string, proof pasteProof) {
+// A running turn does not matter: the line is still the prompt's own. It
+// reports whether the line was seen empty afterwards.
+func (t *PromptTarget) clearPaste(ctx context.Context, p PromptProcess, text string, proof pasteProof) bool {
 	if proof.visible == "" || proof.badge != "" || strings.Contains(proof.visible, "\n") ||
 		strings.ContainsAny(text, "\r\n") || piBadge.MatchString(text) {
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
-	if !t.ready(ctx, p) {
-		return
+	if !t.reachable(ctx, p) {
+		return false
 	}
 	got, ok := t.s.readPaste(ctx, text)
 	if !ok || got != proof || !currentTarget(ctx, t.s.id) || panelock.Stopped(ctx, t.s.id, 0) {
-		return
+		return false
 	}
-	_ = t.s.e.cfg.Typist.Keys(ctx, t.s.id, "C-u")
+	return t.s.e.cfg.Typist.Keys(ctx, t.s.id, "C-u") == nil &&
+		t.awaitLine(ctx, func() bool { return t.s.promptEmpty(ctx) })
 }

@@ -231,19 +231,25 @@ func TestRetryDrainsBeforeTheNextPhoneMessageAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.bind.b.ActiveRun = ""
-	lane, err := Attach(ctx, true, r.Engine, r.db, r.bind, "chat")
+	// The service's own drain, as after a helper restart: the second
+	// prompt waits for the first turn to be read and then goes by itself.
+	token, err := r.bind.QueueToken(ctx, r.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lane.Handback()
-	for i := range 2 {
-		if err := lane.Step(ctx); err != nil {
-			t.Fatal(err)
+	f := &testRoster{testQueueTokens: testQueueTokens{tokens: map[string]string{r.ID: token}}}
+	f.set(r.bind.b)
+	s := Start(ctx, r.db, r.Engine, f, f)
+	defer s.Close()
+	r.waitStatus(t, "retry", "applied")
+	first := time.Now()
+	for len(r.Term.Submitted()) < 2 {
+		if time.Since(first) > unreadPatience {
+			t.Fatal("the second prompt never went", r.Term.Submitted())
 		}
-		if i == 0 {
-			r.waitStatus(t, "retry", "applied")
-		}
+		time.Sleep(5 * time.Millisecond)
 	}
+	t.Logf("the second prompt went %v after the first was proven", time.Since(first).Round(time.Millisecond))
 	if got := r.Term.Submitted(); !slices.Equal(got, []string{"first", "second"}) {
 		t.Fatal(got)
 	}

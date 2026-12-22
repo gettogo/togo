@@ -6,13 +6,18 @@ import "context"
 // no error promises that this stop withdrew the prompt before dispatch.
 // A caller losing to a claim must consider an interrupt instead.
 func (s *Store) WithdrawPrompt(ctx context.Context, effectID string) (bool, error) {
+	return s.RefusePrompt(ctx, effectID, reasonNotSent)
+}
+
+// RefusePrompt is WithdrawPrompt with the reason the receipt shows.
+func (s *Store) RefusePrompt(ctx context.Context, effectID, reason string) (bool, error) {
 	withdrawn := false
 	err := s.write(ctx, func(tx *wtx) error {
 		e, err := tx.effect(effectID)
 		if err != nil || e.Kind != kindPrompt || e.State != stateQueued {
 			return err
 		}
-		if err := tx.withdrawEffect(e.ID, reasonNotSent); err != nil {
+		if err := tx.withdrawEffect(e.ID, reason); err != nil {
 			return err
 		}
 		tx.flush = true
