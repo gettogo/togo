@@ -124,6 +124,10 @@ var ompSteps = map[string]string{
 	"v19/ask-open Down": "v19/ask-moved", "v19/ask-moved Space": "v19/ask-picked", "v19/ask-picked Tab": "v19/ask-submit",
 	"v19/ask-submit BTab": "v19/ask-picked", "v19/ask-picked BTab": "v19/ask-picked", "v19/ask-submit Enter": "v19/ask-gone",
 	"v19/ask-moved Up": "v19/ask-open",
+	// From Submit, with a required question left out: an answer of No.
+	"v19/ask-flagged BTab": "v19/flag-back", "v19/flag-back Down": "v19/flag-moved", "v19/flag-moved Space": "v19/flag-picked",
+	"v19/flag-picked Tab": "v19/flag-submit", "v19/flag-submit BTab": "v19/flag-picked", "v19/flag-picked BTab": "v19/flag-picked",
+	"v19/flag-submit Enter": "v19/ask-gone",
 }
 
 // workspace opens the record and the reader that writes it, as a helper
@@ -214,8 +218,8 @@ func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string) *omp
 			return true
 		}
 		if next == "v19/ask-gone" {
-			_, result := ompRecords(t, "one")
-			r.write(t, result, "one", "call_1")
+			_, result := ompRecords(t, call)
+			r.write(t, result, call, "call_1")
 		}
 		r.show(next)
 		return true

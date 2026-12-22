@@ -83,6 +83,26 @@ func TestParseFormReadsTheFocusedField(t *testing.T) {
 	}
 }
 
+// Leaving a required question out marks it: 19.0.1 wrote "1 to fix" beside
+// Submit, 19.8.4 writes "1 flagged" and keeps the focus there. The mark
+// goes once the question is open again.
+func TestParseFormReadsBothWordsForAFieldToFix(t *testing.T) {
+	for _, c := range []struct {
+		file string
+		stop FormStop
+		fix  int
+	}{
+		{"real-form-validation", FormText, 1},
+		{"v19/ask-flagged", FormSubmit, 1},
+		{"v19/flag-back", FormOption, 0},
+		{"v19/flag-submit", FormSubmit, 0},
+	} {
+		if f, ok := ParseForm(ompScreen(t, c.file)); !ok || f.Stop != c.stop || f.Fix != c.fix {
+			t.Errorf("%s: %v, stop %v, %d to fix", c.file, ok, f.Stop, f.Fix)
+		}
+	}
+}
+
 func contains(list []string, s string) bool {
 	for _, l := range list {
 		if l == s {

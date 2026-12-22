@@ -73,7 +73,9 @@ type Form struct {
 }
 
 var (
-	formSubmit = regexp.MustCompile(`^(?:[❯>\x{f054}] |  )Submit(?:\s{2,}(\d+) to fix)?$`)
+	// formSubmit: 19.0.1 counts the fields to go back to as "1 to fix",
+	// 19.8.4 as "1 flagged".
+	formSubmit = regexp.MustCompile(`^(?:[❯>\x{f054}] |  )Submit(?:\s{2,}(\d+) (?:to fix|flagged))?$`)
 	// The frame is drawn in ASCII with omp's ascii symbols; only a form of
 	// one question was recorded so (v19/ask-ascii-open.txt).
 	formTitle = regexp.MustCompile(`^\s*(?:[╭┌]─+\s*Ask(?: · \d+ of \d+ answered)?(?: \(\d+s\))?\s*─+[╮┐]|\+-+ Ask -+\+)\s*$`)
