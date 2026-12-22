@@ -218,7 +218,8 @@ struct SmartCommandLine: View {
                     // motion: cause → effect — the picked picture's strip arrives by opacity as the glass makes room.
                     .transition(Motion.arrive(reduce: reduceMotion))
             }
-            field
+            // A wrapped placeholder needs its lines too. A draft still scrolls in the space left.
+            field.fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize && model.showsStateChip && model.draft.isEmpty)
             if !writingUnderRequest || toolsExpanded { accessories }
         }
         // The glass is the container: it resizes in the same transaction as what it holds.
@@ -320,8 +321,7 @@ struct SmartCommandLine: View {
         .motion(.respond, value: stops || model.canSend)
     }
 
-    /// The chips in one row, or the state chip on a row of its own above the others when its
-    /// words and the text size leave no room, so the model, effort and mode are never cut short.
+    /// Reserve both rows when the model, effort and mode need to wrap above the tools.
     private var accessories: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
@@ -348,6 +348,7 @@ struct SmartCommandLine: View {
                 if dynamicTypeSize.isAccessibilitySize { sendButton }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var tools: some View {
