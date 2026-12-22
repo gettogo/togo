@@ -71,12 +71,16 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		}
 		defer l.admit.Unlock()
 		b, ok := l.admissionBinding(ctx, mode)
+		acted := false
+		if mode == "now" {
+			b, ok, acted = l.settle(ctx, b, ok)
+		}
 		admitted = &b
 		l.mu.Lock()
 		n := len(l.items)
 		l.mu.Unlock()
 		var block string
-		if ok && mode == "now" && n == 0 && b.idle() {
+		if ok && mode == "now" && n == 0 && !acted && b.idle() {
 			block = l.editorBlock(ctx)
 		}
 		switch {
@@ -94,7 +98,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 				in = send
 			}
 			gate.CheckPrompt = func(m, text string, attachments []string) string {
-				if m == "now" && (n > 0 || !b.idle()) {
+				if m == "now" && (n > 0 || acted || !b.idle()) {
 					return busy
 				}
 				if m == "queue" && !b.Actions["queue"].Available {
