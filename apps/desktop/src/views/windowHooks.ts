@@ -1,16 +1,16 @@
 import { createElement, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 /** A polite live region: says what changed without taking focus from the reader. */
-export function useAnnouncer(): { announce: (text: string) => void; region: ReactNode } {
+export function useAnnouncer(): { announce: (text: string | null) => void; region: ReactNode } {
   const [text, setText] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const announce = useCallback((t: string) => {
+  const announce = useCallback((t: string | null) => {
     // Clear first so the same words spoken twice are still announced.
     setText("");
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setText(t), 60);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = t === null ? null : setTimeout(() => setText(t), 60);
   }, []);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
   const region = createElement("div", { id: "announcer", className: "sr", role: "status", "aria-live": "polite" }, text);
   return { announce, region };
 }
