@@ -209,7 +209,10 @@ func (d *deskPanes) waitCommand() string {
 		}
 	}
 	d.look(deskRuns, deskScreen(d.t, "permission"))
-	for _, q := range d.sess(deskRuns).needs.open {
+	s := d.sess(deskRuns)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, q := range s.needs.open {
 		return q.Questions[0].Prompt
 	}
 	d.t.Fatal("the recording asks for no permission")
