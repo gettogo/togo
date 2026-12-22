@@ -29,11 +29,7 @@ public struct WorkspaceConversation: Codable, Sendable {
 
     /// The project's mark and colour, or nil when the helper sent none or a
     /// name this client does not know: then a neutral mark, never a guess.
-    public var mark: WorkspaceProjectMark? {
-        guard case .object(let fields)? = projectMark, case .string(let shape)? = fields["mark"],
-              case .string(let colour)? = fields["tint"] else { return nil }
-        return WorkspaceProjectMark(mark: shape, tint: colour)
-    }
+    public var mark: WorkspaceProjectMark? { WorkspaceProjectMark(projectMark) }
 
     /// Missing or unfamiliar history carries no claim about completeness.
     public var history: History? { recordedHistory.flatMap(History.init(rawValue:)) }
@@ -45,10 +41,16 @@ public struct WorkspaceConversation: Codable, Sendable {
 
 /// One of the sixteen project marks and the mark whose colour it is drawn in.
 /// Names, not colours: each client draws them for its own theme.
-public struct WorkspaceProjectMark: Equatable, Sendable {
+public struct WorkspaceProjectMark: Encodable, Hashable, Sendable {
     public static let names = ["atlas", "harbor", "ledger", "meadow", "portico", "brook", "loom", "relay",
                                "quarry", "petal", "kite", "grove", "pulse", "tide", "frame", "swiftlet"]
     public let mark, tint: String
+
+    init?(_ value: JSONValue?) {
+        guard case .object(let fields)? = value, case .string(let shape)? = fields["mark"],
+              case .string(let colour)? = fields["tint"] else { return nil }
+        self.init(mark: shape, tint: colour)
+    }
 
     /// Nil unless both are known names.
     public init?(mark: String, tint: String) {

@@ -52,6 +52,9 @@ type ConversationUpdate struct {
 	// same process named: its runs and requests move to Generation and go
 	// on, where any other change of generation ends them.
 	Adopts string
+	// Waiting shows or takes away the note that messages wait; nil keeps
+	// what the conversation has.
+	Waiting *WaitingNote
 }
 
 // Where a conversation's title comes from, highest first.

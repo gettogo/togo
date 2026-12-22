@@ -21,7 +21,7 @@ func (s *sess) inspectPermissionLocked(it *harness.Item) {
 	}
 	if open && (old.Inspection != nil || q.Inspection != nil) {
 		if old.Occurrence != q.Occurrence || old.Inspection == nil || q.Inspection == nil || *old.Inspection != *q.Inspection {
-			s.withdrawOfferLocked(it.ID)
+			s.withdrawOfferLocked(it.ID, "")
 			delete(s.needs.request, it.ID)
 			q.RequestID = ""
 			q.Answerable = new(false)
@@ -50,7 +50,7 @@ func (o permissionOffer) matches(q harness.QuestionBody) bool {
 func (s *sess) pinOffer(ctx context.Context, o permissionOffer) (context.Context, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if o.token != "" && s.needs.offers[o.item] != o.token {
+	if o.reservation != nil && s.needs.offers[o.item] != o.reservation {
 		return ctx, false
 	}
 	it, ok := s.e.log.Get(s.id, o.item)

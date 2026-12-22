@@ -84,15 +84,44 @@ enum BeaconDrift {
     }
 }
 
-/// A request that needs the user, drawn as a card on the beacon's faint moving light.
+/// One opaque ground for the request, its actions and the route back to the draft.
 struct NeedsCard: ViewModifier {
-    static let radius: CGFloat = 14
+    @Environment(\.decisionPresentation) private var presentation
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
+        let top: CGFloat = presentation.isSheet ? 38 : 22
+        let bottom: CGFloat = presentation.isSheet ? 46 : 22
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: top, bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous
+        )
         content
-            .padding(14)
+            .padding(.horizontal, presentation.horizontalPadding)
+            .padding(.vertical, presentation.verticalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { BeaconFill(shape: RoundedRectangle(cornerRadius: Self.radius, style: .continuous)) }
+            .background {
+                shape.fill(Color.togoQuestion)
+                    .shadow(color: Color.black.opacity(presentation.isSheet ? (scheme == .dark ? 0.5 : 0.14) : 0),
+                            radius: 22, y: 14)
+            }
+            .overlay { shape.strokeBorder(Color.togoLine).allowsHitTesting(false) }
+            .overlay(alignment: .topTrailing) {
+                if let close = presentation.close {
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.togoMute)
+                            .frame(width: 44, height: 44)
+                            .background(Color.primary.opacity(0.08), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "chat.needs.close", defaultValue: "Close"))
+                    .accessibilityHint(String(localized: "chat.needs.close.hint", defaultValue: "The question stays open."))
+                    .accessibilityIdentifier("chat.needs.close")
+                    .padding(12)
+                }
+            }
     }
 }
 

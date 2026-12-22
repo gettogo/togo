@@ -28,6 +28,11 @@ struct SmartCommandLine: View {
     /// Where a screen's non-screen open targets go, such as a diff or a URL.
     var onOpen: (HarnessOpen) -> Void = { _ in }
     @State private var focused = false
+    @State private var toolsExpanded = false
+    private var writingUnderRequest: Bool {
+        let scroll = model.store.chatScroll
+        return scroll.decisionPlacement == .sheet && scroll.closedDecision != nil && !dynamicTypeSize.isAccessibilitySize
+    }
     @State private var shown: ComposerParts
     @State private var leaving: Set<ComposerParts.Part> = []
     /// Pictures and files pasted into the field go to the attachments, not into the text.
@@ -214,7 +219,7 @@ struct SmartCommandLine: View {
                     .transition(Motion.arrive(reduce: reduceMotion))
             }
             field
-            accessories
+            if !writingUnderRequest || toolsExpanded { accessories }
         }
         // The glass is the container: it resizes in the same transaction as what it holds.
         .clipShape(.rect(cornerRadius: Self.radius, style: .continuous))
@@ -223,8 +228,20 @@ struct SmartCommandLine: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            PromptChevron()
-                .padding(.bottom, 12)
+            if writingUnderRequest {
+                Button {
+                    toolsExpanded.toggle()
+                } label: {
+                    Image(systemName: toolsExpanded ? "chevron.down" : "plus")
+                        .frame(width: 44, height: 44)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(toolsExpanded ? "Hide message tools" : "Show message tools")
+                .padding(.bottom, 4)
+            } else {
+                PromptChevron().padding(.bottom, 12)
+            }
             ComposerTextInput(
                 text: $model.draft, focused: $focused, placeholder: placeholder, assists: assists,
                 typed: { model.typed($0) }, dictated: { model.dictated($0) },
@@ -255,7 +272,7 @@ struct SmartCommandLine: View {
                 sendButton.padding(.bottom, 4)
             }
         }
-        .padding(.leading, 16)
+        .padding(.leading, writingUnderRequest ? 6 : 16)
         .padding(.trailing, 6)
         .frame(minHeight: 50)
     }

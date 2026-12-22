@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"slices"
 
+	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -161,6 +162,7 @@ func (s *Store) setMark(tx *wtx, c *command, in SetMark) error {
 		if err != nil {
 			return err
 		}
+		tx.projectsChanged = true
 		for _, id := range ids {
 			tx.touch(kindConversation, id)
 		}
@@ -175,4 +177,23 @@ func projectMark(mark, tint string) *workspace.ProjectMark {
 		return nil
 	}
 	return &workspace.ProjectMark{Mark: mark, Tint: tint}
+}
+
+// ProjectChanges wakes the terminal worker after a committed change to an
+// existing project's name or mark. A busy reader needs only the latest.
+func (s *Store) ProjectChanges() <-chan struct{} { return s.projects }
+
+// SessionProject reads the same projection as workspace.read. A conversation
+// that moved to another session or merged no longer speaks for this one.
+func (s *Store) SessionProject(ctx context.Context, id, session string) (wire.SessionProject, error) {
+	item, err := loadConversation(s.read, ctx, id)
+	if err != nil {
+		return wire.SessionProject{}, err
+	}
+	c := item.(*workspace.Conversation)
+	if c.Route != "terminal" || c.SessionID != session || c.Availability != "online" || c.SupersededBy != "" {
+		return wire.SessionProject{}, nil
+	}
+	// rememberProject admits only safe folder names of at most 255 bytes.
+	return wire.SessionProject{ProjectName: c.ProjectName, ProjectMark: c.ProjectMark}, nil
 }

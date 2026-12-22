@@ -63,7 +63,7 @@ import XCTest
         XCTAssertFalse(value.contains("depth=2") || value.contains("depth=3"), "Sheets stacked: \(value)", file: file, line: line)
     }
 
-    private var composer: XCUIElement { app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch }
+    private var composer: XCUIElement { app.textViews["composer.field"].firstMatch }
 
     private var terminal: XCUIElement { app.textViews["Terminal"] }
 
@@ -119,13 +119,14 @@ import XCTest
     }
 
     /// Opens session 01 and waits for its chat, checking the terminal never shows on the way.
-    private func openChat(file: StaticString = #filePath, line: UInt = #line) {
+    private func openChat(request: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
         let row = app.row("01", "api")
         XCTAssertTrue(row.waitForExistence(timeout: 15), "The session list never showed 01", file: file, line: line)
         row.tap()
         var flashed = false
         let opened = waitFor("chat", timeout: 15) {
             if terminal.exists, terminal.isHittable { flashed = true }
+            if let request { return element(request).exists && element(request).isHittable }
             return composer.exists && composer.isHittable
         }
         XCTAssertTrue(opened, "The chat never showed", file: file, line: line)
@@ -135,9 +136,16 @@ import XCTest
     private func type(_ value: String, file: StaticString = #filePath, line: UInt = #line) {
         let field = composer
         field.tap()
-        let focused = waitFor("focus", timeout: 3) { (field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
+        let focused = waitFor("focus") { (self.composer.value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
         XCTAssertTrue(focused, "One tap did not focus the composer", file: file, line: line)
         field.typeText(value)
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     // MARK: Flows
@@ -147,6 +155,7 @@ import XCTest
         launch(replay: "chat")
         XCTAssertTrue(app.row("01", "api").waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["roster.settings"].exists)
+        capture("Sessions")
         expectClean()
         XCTAssertTrue(probeValue.contains("depth=0"), probeValue)
     }
@@ -176,7 +185,7 @@ import XCTest
     /// 4. An approval arrives in view and hittable above the composer; approving takes it away.
     func testApprovalCardIsInViewAndApproving() {
         launch(replay: "approval")
-        openChat()
+        openChat(request: "chat.needs.approval")
         let card = element("chat.needs.approval")
         XCTAssertTrue(card.waitForExistence(timeout: 10), "No approval card")
         XCTAssertTrue(waitFor("hittable", timeout: 5) { card.isHittable }, "The card was not scrolled into view (owner finding 4)")
@@ -185,23 +194,63 @@ import XCTest
         if composer.exists {
             XCTAssertLessThanOrEqual(card.frame.maxY, composer.frame.minY + 1, "The composer covers the card (owner finding 10)")
         }
-        // Approve is the card's first answer, at its lower leading corner; the card reads as one
-        // element to VoiceOver, so its buttons are reached by place.
-        card.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1))
-            .withOffset(CGVector(dx: 56, dy: -30)).tap()
+        capture("Approval")
+        let allow = app.buttons["chat.needs.approval.allow"].firstMatch
+        XCTAssertTrue(waitFor("Allow in view") { allow.exists && allow.isHittable }, card.debugDescription)
+        XCTAssertTrue(app.buttons["chat.needs.approval.deny"].firstMatch.isHittable)
+        XCTAssertEqual(allow.label, "Yes")
+        app.waitForAnswersToArm()
+        allow.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 10), "The card stayed after approving")
         XCTAssertTrue(text(containing: "All 42 tests pass").waitForExistence(timeout: 10), "The turn did not go on")
         XCTAssertFalse(element("chat.needs.failure").exists)
         expectClean()
     }
 
+    func testClosingAnApprovalReturnsToTheDraftWithoutAnswering() throws {
+        launch(replay: "approval")
+        openChat(request: "chat.needs.approval")
+        let close = element("chat.needs.close")
+        if !close.waitForExistence(timeout: 2) {
+            XCTAssertTrue(composer.isHittable, "An inline request keeps the composer visible")
+            XCTAssertTrue(element("chat.needs.approval.allow").isHittable)
+            return
+        }
+        close.tap()
+        let reopen = element("chat.decision.reopen")
+        XCTAssertTrue(reopen.waitForExistence(timeout: 4))
+        XCTAssertFalse(element("chat.needs.approval.allow").exists)
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(reopen.exists)
+        let draft = "Check the export too"
+        composer.tap()
+        XCTAssertTrue(waitFor("draft editor") {
+            (self.composer.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        })
+        app.typeText(draft)
+        XCTAssertEqual(composer.value as? String, draft)
+        reopen.tap()
+        let write = element("chat.needs.write")
+        XCTAssertTrue(write.waitForExistence(timeout: 5))
+        capture("Draft with request")
+        XCTAssertTrue(write.label.contains(draft))
+        write.tap()
+        XCTAssertTrue(waitFor("draft focused") {
+            self.composer.exists && (self.composer.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        })
+        XCTAssertEqual(composer.value as? String, draft)
+        XCTAssertTrue(reopen.isHittable)
+        expectClean()
+    }
+
     /// 5. Two questions at once: one answer each, sent together.
     func testMultiQuestionAnswer() {
         launch(replay: "question")
-        openChat()
+        openChat(request: "chat.needs.question")
         let card = element("chat.needs.question")
         XCTAssertTrue(card.waitForExistence(timeout: 10), "No question card")
         XCTAssertTrue(waitFor("hittable", timeout: 5) { card.isHittable }, "The question card is not in view")
+        capture("Question")
         for option in ["Beta", "Skip"] {
             let button = card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", option)).firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 5), "No \(option) option")
