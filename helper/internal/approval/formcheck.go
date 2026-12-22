@@ -26,7 +26,7 @@ const (
 func formFields(answers []AskAnswer) detect.OMPFields {
 	fields := make(detect.OMPFields, len(answers))
 	for i, a := range answers {
-		q := detect.OMPField{Prompt: a.Prompt, Labels: a.Choices, Multi: a.Multi, Kept: a.Keep}
+		q := detect.OMPField{Above: a.Above, Prompt: a.Prompt, Labels: a.Choices, Multi: a.Multi, Kept: a.Keep}
 		for k, l := range a.Labels {
 			p := -1 // a label no choice carries: never told
 			if k < len(a.Picks) && a.Picks[k] > 0 {

@@ -179,3 +179,41 @@ func TestThePhoneIsRefusedAnOMPChoiceThatFoldsLikeAnother(t *testing.T) {
 	}
 	r.wantStopped(t, res)
 }
+
+// A paragraph above the question is part of what the person saw: the
+// record carries it, and the answer needs it on the screen before each key.
+func TestThePhoneAnswersAnOMPFormWithAParagraph(t *testing.T) {
+	r := oneOMP(t, "intro", "v19/ask-intro")
+	r.request(t, true)
+	r.waitAsk(t, func(_ string, q *harness.QuestionBody) bool {
+		return q != nil && q.Questions[0].Header == "The build folder holds 3 GB."
+	})
+	if res := r.phone(t, "ok", "Yes, delete it"); res.Result != harness.ResultApplied {
+		t.Fatalf("%+v, keys %q", res, r.typed())
+	}
+	r.wantKeys(t, "Up", "Space", "Tab", "BTab", "BTab", "Tab", "Enter")
+}
+
+// The paragraph on the screen is not the one the record holds, before the
+// first key or on Submit: no further key.
+func TestThePhoneStopsAtAnotherOMPParagraph(t *testing.T) {
+	r := oneOMP(t, "intro", "v19/ask-intro")
+	r.request(t, true)
+	r.draw(t, "v19/ask-intro", "folder holds 3 GB.", "folder holds 9 GB.")
+	r.wantStopped(t, r.phone(t, "ok", "Yes, delete it"))
+
+	r = oneOMP(t, "intro", "v19/ask-intro")
+	r.request(t, true)
+	tabs := 0
+	r.react = func(key string) bool {
+		if key == "Tab" {
+			tabs++
+		}
+		if tabs != 2 {
+			return false
+		}
+		r.draw(t, "v19/intro-submit", "folder holds 3 GB.", "folder holds 9 GB.")
+		return true
+	}
+	r.wantStopped(t, r.phone(t, "ok", "Yes, delete it"), "Up", "Space", "Tab", "BTab", "BTab", "Tab")
+}

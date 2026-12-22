@@ -8,10 +8,14 @@ import (
 // A form of OMP's holds one or more questions, one of them open and the
 // others folded (ompform.go, testdata/omp/real-form-*.txt). From the top
 // it is the questions in the order of the record, each a block between
-// blank lines, and Submit.
+// blank lines, and Submit. Text above the first question is always drawn;
+// text above a later one, or below the last, only while that question is
+// open (testdata/omp/v19/fields-*.txt, tail-*.txt).
 
 // OMPField is one question of a form's record, as an answer leaves it.
 type OMPField struct {
+	// Above is what the record says above the question, "" for nothing.
+	Above  string
 	Prompt string
 	// Labels are its choices in order; a text field has none.
 	Labels []string
@@ -47,16 +51,34 @@ func (o OMPFields) holds(f Form, picked bool) bool {
 		}
 	}
 	blocks := formBlocks(f.Lines)
-	if len(blocks) != len(o)+1 {
-		return false
-	}
 	for i, q := range o {
-		if i == open && !q.opened(f, blocks[i]) || i != open && !q.closed(blocks[i], f.Width, picked) {
+		if i == 0 || i == open {
+			n, ok := textBlocks(blocks, q.Above)
+			if !ok {
+				return false
+			}
+			blocks = blocks[n:]
+		}
+		if len(blocks) == 0 || i == open && !q.opened(f, blocks[0]) || i != open && !q.closed(blocks[0], f.Width, picked) {
 			return false
 		}
+		blocks = blocks[1:]
 	}
-	last := blocks[len(o)]
-	return len(last) == 1 && formSubmit.MatchString(last[0])
+	return len(blocks) == 1 && len(blocks[0]) == 1 && formSubmit.MatchString(blocks[0][0])
+}
+
+// textBlocks is how many of the first blocks say text, word for word.
+func textBlocks(blocks [][]string, text string) (int, bool) {
+	want, got := normalise(text), ""
+	for n := 0; ; n++ {
+		if got == want {
+			return n, true
+		}
+		if n == len(blocks) || !strings.HasPrefix(want, got) {
+			return 0, false
+		}
+		got = normalise(got + " " + strings.Join(blocks[n], " "))
+	}
 }
 
 // opened reports whether block is q, the question f has open.

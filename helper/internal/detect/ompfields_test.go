@@ -107,3 +107,51 @@ func TestOMPBoxesAreToldApart(t *testing.T) {
 		}
 	}
 }
+
+// Recorded on 19.8.4: text above the first question stays, text above a
+// later one or below the last shows only while that one is open.
+func TestOMPFieldsHoldTheTextAboveThem(t *testing.T) {
+	const size, next = "The build folder holds 3 GB.",
+		"Pick every platform the release is for. The ones left out are built next week, after the signing keys are renewed."
+	three := func(first, second string) OMPFields {
+		return OMPFields{
+			{Above: first, Prompt: "Delete the build folder?", Labels: []string{"Yes", "No"}, Picks: []int{0}},
+			{Above: second, Prompt: "Which platforms?", Labels: []string{"iOS", "macOS", "Linux"}, Multi: true, Picks: []int{0, 2}},
+			{Prompt: "Region", Labels: []string{"Europe", "Asia"}, Picks: []int{1}},
+		}
+	}
+	remove := func(above string) OMPFields { return three(above, "")[:1] }
+	two := func(above string) OMPFields {
+		return OMPFields{three("", "")[0], {Above: above, Prompt: "Really?", Labels: []string{"Yes", "No"}, Picks: []int{0}}}
+	}
+	const listed = "In a div.\nBare words slanted strong rm -rf link.\n1. One\n2. Two\nBig\nSmall\nLine one\nline two"
+	for _, c := range []struct {
+		screen          string
+		fields          OMPFields
+		shown, answered bool
+	}{
+		{"fields-open", three(size, next), true, false},
+		{"fields-boxes", three(size, next), true, false},
+		{"fields-select", three(size, next), true, false},
+		{"fields-submit", three(size, next), true, true},
+		{"text-open", remove(listed), true, false},
+		{"text-submit", remove(listed), true, true},
+
+		{"fields-open", three("", next), false, false},
+		{"fields-submit", three("", next), false, false},
+		{"fields-submit", three("The build folder holds 3", next), false, false},
+		{"fields-submit", three(size+" It is old.", next), false, false},
+		{"fields-boxes", three(size, ""), false, false},
+		{"fields-boxes", three(size, strings.TrimSuffix(next, " after the signing keys are renewed.")), false, false},
+		{"text-open", remove(strings.Replace(listed, "2. Two\n", "", 1)), false, false},
+		// Text below the last question, or inside one, is no field's.
+		{"tail-open", two("Between."), true, false},
+		{"tail-last", two("Between."), false, false},
+		{"inset-open", remove(""), false, false},
+	} {
+		f, ok := ParseForm(ompScreen(t, "v19/"+c.screen))
+		if shown, answered := c.fields.Shown(f), c.fields.Answered(f); !ok || shown != c.shown || answered != c.answered {
+			t.Errorf("%s with %q: read %v, shown %v, answered %v", c.screen, c.fields[0].Above, ok, shown, answered)
+		}
+	}
+}

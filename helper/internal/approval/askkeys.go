@@ -12,6 +12,9 @@ import (
 // AskAnswer is the answer to one question of Claude Code's question
 // dialog: the labels chosen (one for a single-select), or typed text.
 type AskAnswer struct {
+	// Above is what the question's record says above it. omp's form must
+	// show it (answerForm); the other dialogs show a name there, or nothing.
+	Above  string
 	Prompt string
 	Multi  bool
 	Labels []string

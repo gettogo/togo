@@ -195,7 +195,7 @@ func takesText(q *harness.QuestionBody) bool {
 func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed []approval.AskAnswer, prompts []string, texts []string, err error) {
 	for _, qu := range q.Questions {
 		vals := nonEmpty(answers[qu.ID])
-		a := approval.AskAnswer{Prompt: qu.Prompt, Multi: qu.Multi}
+		a := approval.AskAnswer{Above: qu.Header, Prompt: qu.Prompt, Multi: qu.Multi}
 		for _, o := range qu.Options {
 			// The whole list as the person saw it, which the screen must show.
 			a.Choices = append(a.Choices, o.Label)

@@ -45,8 +45,9 @@ type formField struct {
 // drivable: a password or a date-like input (the screen does not show
 // what was typed as typed), a disabled control or option, a fieldset of
 // several fields (its fields share one heading), a lone check box, two
-// fields with the same question, a field with no label, and a form cut
-// at maxFormFields or harness.MaxChoices.
+// fields with the same question, a field with no label, a form cut at
+// maxFormFields or harness.MaxChoices, and text the record cannot hold
+// (formText).
 func formQuestions(src string) (qs []harness.Question, drivable bool) {
 	d := xml.NewDecoder(strings.NewReader(src))
 	d.Strict = false
@@ -77,6 +78,8 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 		inArea   string // the open textarea's name
 		areaText strings.Builder
 		cut      bool
+		text     formText // what is said outside the questions
+		lblField bool     // the open label holds a control
 	)
 	question := func(name, kind string) *harness.Question {
 		if q := byName[name]; q != nil {
@@ -86,7 +89,7 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 			cut = true
 			return &harness.Question{}
 		}
-		q := &harness.Question{ID: name, Options: []harness.Choice{}}
+		q := &harness.Question{ID: name, Header: text.take(), Options: []harness.Choice{}}
 		byName[name] = q
 		info[name] = &formField{kind: kind, fieldset: inSet, drivable: true}
 		order = append(order, name)
@@ -109,6 +112,7 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			text.open(strings.ToLower(t.Name.Local))
 			switch strings.ToLower(t.Name.Local) {
 			case "fieldset":
 				legend, sets = "", sets+1
@@ -118,7 +122,7 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 			case "label":
 				inLbl++
 				label.Reset()
-				pending.name, pending.kind = "", ""
+				pending.name, pending.kind, lblField = "", "", false
 			case "input":
 				name, kind := attr(t, "name"), strings.ToLower(attr(t, "type"))
 				if name == "" || kind == "hidden" || kind == "submit" || kind == "button" || kind == "reset" || kind == "image" {
@@ -127,6 +131,7 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 				if kind == "" {
 					kind = "text"
 				}
+				lblField = true
 				_, checked := findAttr(t, "checked")
 				_, disabled := findAttr(t, "disabled")
 				if inLbl > 0 {
@@ -155,6 +160,7 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 					q.Default = []string{v}
 				}
 			case "textarea":
+				lblField = true
 				if name := attr(t, "name"); name != "" {
 					q := question(name, "text")
 					required(q, t)
@@ -174,6 +180,7 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 					}
 				}
 			case "select":
+				lblField = true
 				if name := attr(t, "name"); name != "" {
 					sel, selName, selected = question(name, "select"), name, false
 					required(sel, t)
@@ -208,8 +215,11 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 				legend += string(t)
 			case inLbl > 0:
 				label.Write(t)
+			default:
+				text.add(string(t), inSet > 0)
 			}
 		case xml.EndElement:
+			text.close(strings.ToLower(t.Name.Local))
 			switch strings.ToLower(t.Name.Local) {
 			case "legend":
 				inLeg, legend = false, strings.Join(strings.Fields(legend), " ")
@@ -243,7 +253,8 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 				if inLbl > 0 {
 					inLbl--
 				}
-				text := strings.Join(strings.Fields(label.String()), " ")
+				words := strings.Join(strings.Fields(label.String()), " ")
+				text.lost = text.lost || words != "" && !lblField
 				if pending.name == "" {
 					continue
 				}
@@ -259,13 +270,13 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 							f.labelled = legend != ""
 						}
 					}
-					if text != "" {
-						q.Options = append(q.Options, harness.Choice{ID: text, Label: truncate(text, harness.MaxTitle)})
+					if words != "" {
+						q.Options = append(q.Options, harness.Choice{ID: words, Label: truncate(words, harness.MaxTitle)})
 						if pending.checked {
 							if !q.Multi {
 								q.Default = nil
 							}
-							q.Default = append(q.Default, text)
+							q.Default = append(q.Default, words)
 						}
 					} else if f != nil {
 						f.drivable = false
@@ -276,9 +287,9 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 				default:
 					q.AllowText = true
 					if q.Prompt == "" {
-						q.Prompt = firstNonEmpty(text, legend, pending.name)
+						q.Prompt = firstNonEmpty(words, legend, pending.name)
 						if f != nil {
-							f.labelled = text != "" || legend != ""
+							f.labelled = words != "" || legend != ""
 						}
 					}
 					if f != nil && pending.kind != "textarea" {
@@ -292,7 +303,8 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 			}
 		}
 	}
-	drivable = !cut && len(order) > 0
+	below := text.take() != ""
+	drivable = !cut && len(order) > 0 && !below && !text.lost
 	prompts := map[string]bool{}
 	perSet := map[int]int{}
 	for _, name := range order {

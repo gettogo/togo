@@ -128,6 +128,9 @@ var ompSteps = map[string]string{
 	"v19/ask-flagged BTab": "v19/flag-back", "v19/flag-back Down": "v19/flag-moved", "v19/flag-moved Space": "v19/flag-picked",
 	"v19/flag-picked Tab": "v19/flag-submit", "v19/flag-submit BTab": "v19/flag-picked", "v19/flag-picked BTab": "v19/flag-picked",
 	"v19/flag-submit Enter": "v19/ask-gone",
+	// Under a paragraph, with No checked: an answer of Yes.
+	"v19/ask-intro Up": "v19/intro-moved", "v19/intro-moved Space": "v19/intro-picked", "v19/intro-picked Tab": "v19/intro-submit",
+	"v19/intro-submit BTab": "v19/intro-picked", "v19/intro-picked BTab": "v19/intro-picked", "v19/intro-submit Enter": "v19/ask-gone",
 }
 
 // workspace opens the record and the reader that writes it, as a helper
