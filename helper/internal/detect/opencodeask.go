@@ -163,27 +163,27 @@ func formRows(f *wire.FormDialog, lines []string, typing bool) bool {
 				return false
 			}
 			if n := len(f.Rows); n > 0 {
-				text, picked := unticked(l)
-				f.Rows[n-1].Text += " " + text
-				f.Rows[n-1].Picked = f.Rows[n-1].Picked || picked
+				f.Rows[n-1].Text += " " + normalise(l)
 			} else if f.Whole {
 				return false
 			}
 			continue
 		}
 		n, _ := strconv.Atoi(m[1])
+		if n < 1 {
+			return false // rows count from 1, which also keeps last apart
+		}
 		if last != 0 && n != last+1 || last == 0 && f.Whole && n != 1 {
 			return false
 		}
 		last = n
-		text, picked := unticked(m[3])
-		f.Rows = append(f.Rows, wire.FormRow{N: n, Text: text, Picked: picked || m[2] == "✓"})
+		f.Rows = append(f.Rows, wire.FormRow{N: n, Text: normalise(m[3]), Picked: m[2] == "✓"})
 	}
 	if last == 0 {
 		return false
 	}
 	if n := len(f.Rows) - 1; typing || ownRow.MatchString(f.Rows[n].Text) {
-		f.Own, f.Rows = true, f.Rows[:n]
+		f.Own, f.Rows = last, f.Rows[:n]
 	}
 	return true
 }
@@ -191,19 +191,16 @@ func formRows(f *wire.FormDialog, lines []string, typing bool) bool {
 // ownRow is the last row before anything is typed in it.
 var ownRow = regexp.MustCompile(`(?i)^type your own answer$`)
 
-// unticked is a line's text without the mark of a picked row at its end.
-func unticked(l string) (string, bool) {
-	t, picked := strings.CutSuffix(strings.TrimSpace(l), "✓")
-	return normalise(t), picked
-}
-
 // formDrawn is all a dialog in view asks: the question and every choice
-// with its description. Marks and words being typed are left out, so the
+// with its description. Ticked boxes and words being typed are left out, so the
 // desk moving about in it does not make it another prompt.
 func formDrawn(f *wire.FormDialog) string {
 	out := []string{f.Question}
 	for _, r := range f.Rows {
 		out = append(out, strconv.Itoa(r.N)+". "+r.Text)
+	}
+	if len(f.Rows) == 0 {
+		out = append(out, strconv.Itoa(f.Own)+".") // all that is in view
 	}
 	return strings.Join(out, "\n")
 }

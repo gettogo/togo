@@ -83,7 +83,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		if s.formAsks(a) {
 			// Its dialog was read before the server named it. Offered
 			// anew, each time it is asked has a request of its own.
-			if drawsForm(s.e.red, *it.Question, a.Form) {
+			if s.drawnLocked(*it.Question, a.Form) {
 				go s.e.closeGone(a.RequestID, "")
 			}
 			continue

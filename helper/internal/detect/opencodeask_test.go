@@ -35,7 +35,7 @@ func TestOpenCodeQuestionDialog(t *testing.T) {
 		{"question-region-170", "Which region?", lands},
 		{"question-twice-2", "Which color?", reds},
 		{"question-typing", "Which color?", reds},
-		{"question-typed", "Which color?", reds + "|Gr2"},
+		{"question-typed", "Which color?", reds + "|Gr2✓"},
 		{"question-multi", "Which targets?", "iOS iOS side|Mac Mac side"},
 		{"question-tabs", "Which color?", reds},
 		{"question-tabs-2", "Which region?", lands},

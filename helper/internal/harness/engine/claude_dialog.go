@@ -45,7 +45,7 @@ func (e *Engine) QuestionDialog(session string, p detect.Prompt) bool {
 		return false
 	}
 	for id, q := range s.needs.open {
-		if p.Form != nil && !drawsForm(s.e.red, q, p.Form) || p.Form == nil && !takesText(&q) {
+		if p.Form != nil && !s.drawnLocked(q, p.Form) || p.Form == nil && !takesText(&q) {
 			continue
 		}
 		if req := s.needs.request[id]; req != "" && s.e.cfg.Approvals != nil {

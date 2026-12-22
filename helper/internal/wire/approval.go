@@ -52,12 +52,13 @@ type FormDialog struct {
 	Question string // as drawn, on one line; "" when not in view
 	Whole    bool   // the dialog's top is in view
 	Review   bool   // the page after the last question
-	Own      bool   // the row that takes typed words is in view
+	Own      int    // number of the row that takes typed words, 0 when not in view
 	Rows     []FormRow
 }
 
 // FormRow is one numbered choice: its label with the description under it,
-// which the terminal draws alike. Picked is its check mark.
+// which the terminal draws alike, exactly as drawn: a check mark in it can
+// be the dialog's or the agent's own. Picked is a ticked box before it.
 type FormRow struct {
 	N      int
 	Text   string
