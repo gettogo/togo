@@ -128,6 +128,7 @@ extension HarnessSessionStore {
         guard chatAvailable, let row = id ?? oldestOpenNeeds else { return }
         focusedAgent = nil
         layer = .chat
+        if chatScroll.closedDecision?.item.id == row { chatScroll.closedDecision = nil }
         scrollRequest = ChatScrollRequest(row: row)
     }
 

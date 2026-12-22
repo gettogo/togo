@@ -134,6 +134,14 @@ extension TerminalInputModel {
 /// its way) floats over its foot while they work. Words waiting for a tab (`pendingInput`) go
 /// to its composer or are typed into its terminal.
 struct WorkspaceComposeBar: View {
+    @Environment(\.terminalBarVertical) private var verticalBar
+    @Environment(\.horizontalSizeClass) private var horizontal
+
+    private func showsSheet(_ model: CommandLineModel, tab: TabID) -> Bool {
+        guard horizontal == .compact, !verticalBar,
+              let decision = model.store.decision(actions: store.chatActions(for: tab)) else { return false }
+        return model.store.chatScroll.closedDecision != decision
+    }
     @Environment(\.windowID) private var window
     @Environment(\.loopsPaused) private var loopsPaused
     let store: AppStore
@@ -152,7 +160,9 @@ struct WorkspaceComposeBar: View {
             // chat's text stays put while it crossfades instead of sliding by the composer's
             // height. The terminal reaches under the bar (`WorkspacePanes`), so the hidden
             // composer takes nothing from it.
-            if let tab = store.composeTab, let model = chatComposer(for: tab.id) {
+            // A zero-height wrapper still exposes the UIKit text view to focus
+            // and accessibility. Keep its model, but mount only one input.
+            if let tab = store.composeTab, let model = chatComposer(for: tab.id), !showsSheet(model, tab: tab.id) {
                 let shown = SessionInput(store.layer(for: tab.id)) == .composer
                 ChatComposerBar(model: model,
                     agentsReconciled: store.machine(for: tab.hostID)?.capabilities.contains(Capability.liveAgents) == true,
@@ -175,6 +185,14 @@ struct WorkspaceComposeBar: View {
                     .allowsHitTesting(shown)
                     .accessibilityHidden(!shown)
                     .environment(\.loopsPaused, loopsPaused || !shown)
+                    .task {
+                        let scroll = model.store.chatScroll
+                        guard let intent = scroll.writeAfterClose else { return }
+                        scroll.writeAfterClose = nil
+                        if shown, intent == scroll.closedDecision, store.composeTab?.id == tab.id {
+                            model.requestFocus()
+                        }
+                    }
                     .id(tab.id)
                     // motion: state change — another tab's composer replaces this one as a cut.
                     .transition(.identity)
@@ -368,9 +386,11 @@ extension AppStore {
               harnessTabs.composer(for: id) === model, !model.ownsAnswerKeys,
               let chat = harness(for: id), chat === model.store, chat.phase == .live else { return nil }
         let actions = chatActions(for: id)
-        let gate = chat.chatScroll.shortcutGuard
+        let scroll = chat.chatScroll
+        let visible = scroll.visibleRequests(chat.decision(actions: actions), placement: scroll.decisionPlacement)
+        let gate = scroll.shortcutGuard
         guard let target = ChatKeyAnswers.visibleTarget(
-            rows: chat.rows, visible: chat.chatScroll.visibleNeeds, card: actions.card
+            rows: chat.rows, visible: visible, card: actions.card
         ), target.requestID == gate.requestID, let displayed = gate.surface?.displayedCard,
               actions.card(target.requestID) == displayed else { return nil }
         return ComposerAnswerTarget(gate: gate) { key in

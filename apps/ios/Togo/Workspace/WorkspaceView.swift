@@ -110,7 +110,7 @@ struct WorkspaceView: View {
             .onChange(of: status) { _, line in
                 if let line { AccessibilityNotification.Announcement(line).post() }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaBar(edge: .bottom, spacing: 0) {
                 bottomBar
                     // The tip's popover anchor is a UIKit view over this strip, where the terminal
                     // keys' row stands above the keyboard: it must never take their touches.

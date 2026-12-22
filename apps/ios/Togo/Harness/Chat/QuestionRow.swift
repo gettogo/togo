@@ -1,6 +1,86 @@
 import SwiftUI
 import TogoKit
 
+/// Owned by one chat. The editor and the answer guard belong to each presentation,
+/// but typed words, choices and an in-flight answer belong to the open request.
+@MainActor final class ChatFormDrafts {
+    @MainActor @Observable final class Entry {
+        let item: HarnessItem
+        let model: ConfirmModel
+        var revealed: Set<String> = []
+        private(set) var changed: Bool
+        @ObservationIgnored private var edited = false
+
+        init(item: HarnessItem, question: HarnessItem.Question, replacing previous: Entry? = nil) {
+            self.item = item
+            model = ConfirmModel(confirm: QuestionRow.confirm(question), arms: false)
+            // An in-flight result can only ever settle its old model. Carry the
+            // review warning, never its values or its armed state, to a replacement.
+            changed = previous?.edited == true || previous?.changed == true
+        }
+
+        func matches(_ other: HarnessItem) -> Bool {
+            item.id == other.id && item.seq == other.seq && item.body == other.body
+        }
+
+        func toggle(_ option: String, in question: HarnessQuestion) {
+            model.toggle(option, in: question)
+            edited = true
+            changed = false
+        }
+
+        func setText(_ text: String, for question: HarnessQuestion) {
+            model.setText(text, for: question)
+            edited = true
+            if !text.isEmpty { changed = false }
+        }
+    }
+
+    private var entries: [String: Entry] = [:]
+
+    func entry(for item: HarnessItem) -> Entry? {
+        guard case .question(let question) = item.body, !QuestionRow.isAnswered(question) else {
+            entries[item.id] = nil
+            return nil
+        }
+        let previous = entries[item.id]
+        if let previous, previous.matches(item) { return previous }
+        let next = Entry(item: item, question: question, replacing: previous)
+        entries[item.id] = next
+        return next
+    }
+
+    func isCurrent(_ entry: Entry, for item: HarnessItem) -> Bool {
+        entries[item.id] === entry && entry.matches(item)
+    }
+
+    /// A later prompt ends the progress indicator for this turn, but the
+    /// earlier unanswered form can still be mounted in the transcript.
+    func retainForms(in rows: [ChatRow]) {
+        guard !entries.isEmpty else { return }
+        retain(open: rows.compactMap {
+            guard case .needs(let item) = $0, entries[item.id] != nil else { return nil }
+            return item
+        })
+    }
+
+    /// A hidden form may change, be answered elsewhere or disappear entirely.
+    /// Reconcile only drafts already opened in this chat.
+    func retain(open: [HarnessItem]) {
+        let ids = Set(open.map(\.id))
+        entries = entries.filter { ids.contains($0.key) }
+        for item in open where entries[item.id] != nil {
+            _ = entry(for: item)
+        }
+    }
+
+    func reset() { entries.removeAll() }
+}
+
+extension EnvironmentValues {
+    @Entry var chatFormDrafts: ChatFormDrafts?
+}
+
 /// Questions the agent asked, answered inline. A single single-choice question answers on tap;
 /// anything more collects the choices and sends them together. Built on the Confirm model, so
 /// it keeps the prompt bar's guards: answers work only after the card has been on screen for
@@ -12,6 +92,7 @@ import TogoKit
 /// travels into "Answered". Answered anywhere else, the card collapses in place to its line.
 struct QuestionRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.decisionPresentation) private var presentation
     let item: HarnessItem
     let question: HarnessItem.Question
     /// The way to the question in the terminal, when the item has a place there.
@@ -20,10 +101,15 @@ struct QuestionRow: View {
     /// Sends `{"answers": …}` and returns what the helper said; nil when nothing came back.
     let send: ([String: JSONValue]) async -> HarnessActionResult?
 
-    @State private var model: ConfirmModel
+    @Environment(\.chatFormDrafts) private var chatDrafts
+    @State private var localDrafts = ChatFormDrafts()
+    private var drafts: ChatFormDrafts { chatDrafts ?? localDrafts }
+    @State private var form: ChatFormDrafts.Entry
+    private var model: ConfirmModel { form.model }
+    private var current: Bool { drafts.isCurrent(form, for: item) }
     @State private var gate = AnswerGuard()
-    /// Questions whose "Other answer" field is open, and the one holding the keyboard.
-    @State private var others = RevealedFields<String>()
+    /// A restored field stays open without taking the keyboard back from the writer.
+    @State private var focusRequest: String?
     @FocusState private var typing: String?
     @State private var shown: Mirrored<Bool>
     @Namespace private var answerSpace
@@ -43,7 +129,7 @@ struct QuestionRow: View {
         self.showInTerminal = showInTerminal
         self.openNative = openNative
         self.send = send
-        _model = State(initialValue: ConfirmModel(confirm: Self.confirm(question), arms: false))
+        _form = State(initialValue: ChatFormDrafts.Entry(item: item, question: question))
         _shown = State(initialValue: Mirrored(Self.isAnswered(question)))
     }
 
@@ -93,14 +179,23 @@ struct QuestionRow: View {
         .haptic(.error, trigger: model.phase) { _, new in
             if case .failed = new { true } else { false }
         }
-        .onAppear { model.beginArming() }
         .onChange(of: Self.isAnswered(question)) { _, answered in follow(answered) }
-        .onChange(of: question) { old, new in
-            model.update(Self.confirm(new), targetChanged: old.inspection != new.inspection)
+        .onChange(of: item, initial: true) { bindForm() }
+        .onChange(of: ObjectIdentifier(drafts)) { bindForm() }
+        .onChange(of: typing) { _, now in
+            if now != focusRequest { focusRequest = nil }
         }
-        // The helper took the answer but the item changed without closing: it can go again.
-        .onChange(of: item.seq) { model.reopen() }
-        .onChange(of: typing) { _, now in others.focusMoved(to: now) }
+        .onDisappear { focusRequest = nil }
+    }
+
+    private func bindForm() {
+        guard let next = drafts.entry(for: item) else { return }
+        if form !== next {
+            focusRequest = nil
+            typing = nil
+            form = next
+        }
+        next.model.beginArming()
     }
 
     /// The person's own answer becomes the line in one transaction; any other conceals the
@@ -136,17 +231,21 @@ struct QuestionRow: View {
 
     private var card: some View {
         let answerable = Self.answerable(question)
-        return VStack(alignment: .leading, spacing: 14) {
-            NeedsHeader()
+        return DecisionContent {
             ForEach(question.questions) { q in
                 questionView(q, answerable: answerable)
             }
+        } answers: {
             if answerable {
                 if showsSend {
-                    ApproveButton(ChatCopy.send, busy: model.phase == .sending) { submit(from: Self.sendSource) }
-                        .answerKeys(gate) { submit(from: Self.sendSource) }
-                        .disabled(!model.isComplete || locked)
-                        .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(Self.sendSource))
+                    Button { submit(from: Self.sendSource) } label: {
+                        BusyLabel(title: ChatCopy.send, busy: model.phase == .sending)
+                    }
+                    .buttonStyle(DecisionButtonStyle(primary: true))
+                    .accessibilityLabel(ChatCopy.send)
+                    .answerKeys(gate) { submit(from: Self.sendSource) }
+                    .disabled(!model.isComplete || locked)
+                    .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(Self.sendSource))
                 }
                 status
             } else {
@@ -156,10 +255,6 @@ struct QuestionRow: View {
         // motion: state change — the card dims in place while its answer is on its way.
         .opacity(locked ? 0.6 : 1)
         .motion(.respond, value: locked)
-        // The chat scrolls the card as a whole. A short proposal must not compress
-        // the button rows around text that already wraps at its full height.
-        .fixedSize(horizontal: false, vertical: true)
-        .clipped()
         .modifier(NeedsCard())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(ChatCopy.spokenNeeds(question.questions.first?.prompt ?? ""))
@@ -174,7 +269,7 @@ struct QuestionRow: View {
                 line(message.isEmpty ? ChatCopy.answerFailed : message)
             } else if model.handedOff {
                 terminalOnly(ChatCopy.finishInTerminal)
-            } else if model.changed {
+            } else if form.changed || model.changed {
                 line(ChatCopy.questionChanged)
             }
         }
@@ -212,7 +307,7 @@ struct QuestionRow: View {
     }
 
     private var showsSend: Bool {
-        !answersOnTap || !others.isEmpty
+        !answersOnTap || !form.revealed.isEmpty
     }
 
     @ViewBuilder private func questionView(_ q: HarnessQuestion, answerable: Bool) -> some View {
@@ -221,13 +316,12 @@ struct QuestionRow: View {
                 Text(header)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.togoMute)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, q.id == question.questions.first?.id && presentation.isSheet ? 44 : 0)
             }
-            Text(q.prompt)
-                .font(.body)
-                .foregroundStyle(Color.togoSnow)
-                .fixedSize(horizontal: false, vertical: true)
+            DecisionTitle(text: q.prompt, first: q.id == question.questions.first?.id)
             if let inspection = question.inspection, q.id == question.questions.first?.id {
-                ExactRequestWell(inspection: inspection, cap: 200)
+                DecisionTarget(inspection: inspection)
             }
             ForEach(q.options.filter { !$0.shownTitle.isEmpty }) { option in
                 optionRow(option, in: q)
@@ -236,21 +330,25 @@ struct QuestionRow: View {
             .disabled(!answerable)
             .allowsHitTesting(answerable && model.armed && !locked)
             if answerable, q.allowText {
-                if q.options.isEmpty || others.isOpen(q.id) {
+                if q.options.isEmpty || form.revealed.contains(q.id) {
                     TextField(ChatCopy.answerPlaceholder, text: binding(for: q), axis: .vertical)
                         .textFieldStyle(.plain)
                         // Opened by "Other answer": the keyboard comes up with it, and the card
                         // rises above the composer, so one tap is enough to type.
-                        .focusOnReveal($typing, equals: q.id, revealed: others.focus == q.id, row: item.id)
+                        .focusOnReveal($typing, equals: q.id, revealed: focusRequest == q.id, row: item.id)
                         .padding(12)
-                        .background(Color.togoRaised, in: .rect(cornerRadius: 12, style: .continuous))
+                        .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: 12, style: .continuous))
                         .disabled(locked)
                 } else {
                     // The typed answer is one more choice, behind its own row, so a card of
                     // several questions is not a column of empty fields.
                     Button(ChatCopy.otherAnswer, systemImage: "character.cursor.ibeam") {
                         // motion: cause → effect — the field opens where the row was tapped.
-                        withAnimation(Motion.animation(.resize, reduce: reduceMotion)) { others.reveal(q.id) }
+                        guard current else { return }
+                        withAnimation(Motion.animation(.resize, reduce: reduceMotion)) {
+                            form.revealed.insert(q.id)
+                            focusRequest = q.id
+                        }
                     }
                         .buttonStyle(PlainAnswerStyle())
                         .font(.subheadline)
@@ -262,7 +360,7 @@ struct QuestionRow: View {
 
     private func optionRow(_ option: HarnessChoice, in q: HarnessQuestion) -> some View {
         let chosen = model.isSelected(option.id, in: q)
-        let source = answersOnTap && others.isEmpty && tapped.isSource(option.id)
+        let source = answersOnTap && form.revealed.isEmpty && tapped.isSource(option.id)
         return Button { choose(option.id, in: q) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
@@ -278,7 +376,10 @@ struct QuestionRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 44)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 48)
+            .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: 24, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -290,21 +391,27 @@ struct QuestionRow: View {
     }
 
     private func binding(for q: HarnessQuestion) -> Binding<String> {
-        Binding { model.text(for: q) } set: { model.setText($0, for: q) }
+        let entry = form
+        return Binding { entry.model.text(for: q) } set: { text in
+            guard drafts.isCurrent(entry, for: item), !locked else { return }
+            entry.setText(text, for: q)
+        }
     }
 
     private func choose(_ option: String, in q: HarnessQuestion) {
-        guard gate.admits(), !locked, model.confirm == Self.confirm(question) else { return }
+        guard current, gate.admits(), !locked, model.confirm == Self.confirm(question) else { return }
         // motion: cause → effect — the tapped choice's circle fills in place.
-        withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { model.toggle(option, in: q) }
-        if answersOnTap, others.isEmpty, model.isSelected(option, in: q) { submit(from: option) }
+        withAnimation(Motion.animation(.respond, reduce: reduceMotion)) { form.toggle(option, in: q) }
+        if answersOnTap, form.revealed.isEmpty, model.isSelected(option, in: q) { submit(from: option) }
     }
 
     private func submit(from source: String) {
-        guard gate.admits(), Self.answerable(question), model.confirm == Self.confirm(question) else { return }
+        guard current, gate.admits(), Self.answerable(question), model.confirm == Self.confirm(question) else { return }
         tapped.record(source)
         let shown = model.confirm
-        let send = self.send
-        Task { await model.submit(for: shown) { args in await send(args) } }
+        Task { [drafts, form, item, send] in
+            guard drafts.isCurrent(form, for: item) else { return }
+            await form.model.submit(for: shown) { args in await send(args) }
+        }
     }
 }
