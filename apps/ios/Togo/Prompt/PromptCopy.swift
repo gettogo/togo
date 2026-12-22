@@ -7,6 +7,7 @@ enum PromptCopy {
     static let send = String(localized: "prompt.send", defaultValue: "Send")
     static let cancel = String(localized: "prompt.cancel", defaultValue: "Cancel")
     static let done = String(localized: "prompt.done", defaultValue: "Done")
+    static let openRequest = String(localized: "prompt.openRequest", defaultValue: "Open Request")
     static let openFull = String(localized: "prompt.openFull", defaultValue: "Open Full Request")
     static let showAll = String(localized: "prompt.showAll", defaultValue: "Show All")
     static let commandTitle = String(localized: "prompt.commandTitle", defaultValue: "Command")

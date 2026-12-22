@@ -175,6 +175,10 @@ import UIKit
             #expect(approve == nil && deny == nil && target == nil)
             let button = try #require(open, "Rendered labels: \(elements.map(\.label))").frame
             #expect(!button.isEmpty && button.minY >= -1 && button.maxY <= limit + 1)
+            if width == 442 && limit == 176 {
+                let heading = try #require(elements.first { $0.label == request.question }).frame
+                #expect(heading.minY >= -1 && heading.maxY <= button.minY)
+            }
         }
     }
 

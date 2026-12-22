@@ -104,9 +104,14 @@ struct PromptRequestView: View {
         Button {
             model.onOpenFull(request)
         } label: {
-            Text(PromptCopy.openFull).frame(maxWidth: .infinity)
+            ViewThatFits(in: .horizontal) {
+                Text(PromptCopy.openFull).fixedSize()
+                Text(PromptCopy.openRequest)
+            }
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(.promptCapsule(.beacon, wraps: true))
+        .accessibilityLabel(PromptCopy.openFull)
         .accessibilityIdentifier("prompt.openFull")
     }
 
