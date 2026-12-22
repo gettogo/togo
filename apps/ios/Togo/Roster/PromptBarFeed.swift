@@ -4,19 +4,33 @@ import TogoKit
 extension View {
     /// Keeps `model` in step with the store and wires its answers and starts to the app's own
     /// paths. `focused` is the tab on screen, nil when none is.
-    func feedsPromptBar(_ model: PromptBarModel, store: AppStore, focused: TabID?) -> some View {
-        modifier(PromptBarFeed(model: model, store: store, focused: focused))
+    func feedsPromptBar(_ model: PromptBarModel, store: AppStore, focused: TabID?, verticalBar: Bool) -> some View {
+        modifier(PromptBarFeed(model: model, store: store, focused: focused, verticalBar: verticalBar))
+    }
+}
+
+extension PromptFeed {
+    // On a compact vertical-bar chat at the largest text size, the composer and another
+    // session's card can fill the entire viewport. Back still shows the full roster queue.
+    static func requestScope(
+        chat: TabID?, horizontal: UserInterfaceSizeClass?, verticalBar: Bool, textSize: DynamicTypeSize
+    ) -> TabID? {
+        horizontal == .compact && verticalBar && textSize == .accessibility5 ? chat : nil
     }
 }
 
 private struct PromptBarFeed: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.agentLibrary) private var agentLibrary
     let model: PromptBarModel
     let store: AppStore
     let focused: TabID?
+    let verticalBar: Bool
 
     private struct Inputs: Equatable {
         var requests: [PromptRequest]
+        var requestScope: TabID?
         var hasMachines: Bool
         /// The on-screen keyboard types into the terminal, not into a field.
         var terminalTyping: Bool
@@ -44,6 +58,7 @@ private struct PromptBarFeed: ViewModifier {
         let typesElsewhere = focused.map { SessionInput(store.layer(for: $0)).hidesPromptBar } ?? false
         return Inputs(
             requests: PromptFeed.requests(in: store, inlineIn: chat),
+            requestScope: PromptFeed.requestScope(chat: chat, horizontal: horizontal, verticalBar: verticalBar, textSize: textSize),
             hasMachines: !store.services.hosts.isEmpty,
             terminalTyping: focused != nil && KeyboardWatch.shared.terminalTyping && !model.barTextFocused,
             keyboardElsewhere: focused != nil || store.sheet != nil || !store.path.isEmpty
@@ -97,7 +112,7 @@ private struct PromptBarFeed: ViewModifier {
     private func update(_ inputs: Inputs, current: PromptBarModel.Mode) {
         let next = PromptFeed.mode(
             requests: inputs.requests, current: current, hasMachines: inputs.hasMachines,
-            composerTyping: inputs.composerTyping, terminalLayer: inputs.terminalLayer
+            composerTyping: inputs.composerTyping, terminalLayer: inputs.terminalLayer, requestScope: inputs.requestScope
         )
         if next != model.mode { model.mode = next }
         // A request shown over a terminal that has the keyboard keeps to its smallest form.
