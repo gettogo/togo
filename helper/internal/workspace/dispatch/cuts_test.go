@@ -307,9 +307,18 @@ func TestOneQueueAndOneClaimAcrossBothEntrypoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.bind.b.ActiveRun = ""
-	for range 2 {
-		if err := r.lane.Step(ctx); err != nil {
-			t.Fatal(err)
+	// The first receipt can settle while Pi's mapper still sees a turn
+	// in progress. Retry a busy step as the queue drain does.
+	for i := range 2 {
+		for until := time.Now().Add(4 * time.Second); ; {
+			err := r.lane.Step(ctx)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, harness.ErrBusy) || time.Now().After(until) {
+				t.Fatalf("queue step %d: %v", i+1, err)
+			}
+			time.Sleep(25 * time.Millisecond)
 		}
 	}
 	if !slices.Equal(r.Term.Submitted(), []string{"first", "second"}) {
