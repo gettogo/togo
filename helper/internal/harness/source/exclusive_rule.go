@@ -38,8 +38,9 @@ package source
 // A file written across looks whose process data was missing counts so too,
 // when the session was alone before them and after: a short agent started
 // by hand meanwhile may have written it, so it is never proven by that.
-// A file a process outside the session was seen holding is taken so only as
-// it was judged before that: once it changed, closing it is no evidence.
+// A guess holds only for the file as it was while nobody but the session
+// could have written it: once it changed with a neighbour in the folder, or
+// with a process outside the session holding it, it waits for evidence.
 // A file that appears later needs a write while alone, so a neighbour that
 // ends never leaves its file to a session that waits. What stays open: a
 // neighbour of the same kind that nobody watched and that ended before
