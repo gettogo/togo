@@ -69,7 +69,8 @@ func TestAPinnedAnswerChecksTheCursorBeforeEnter(t *testing.T) {
 func TestKeysStopWhenTheQuestionCloses(t *testing.T) {
 	fastAsk(t)
 	qs := []simQ{{"Which color?", false, []string{"Red", "Blue"}}, {"Which size?", false, []string{"S", "L"}}}
-	answers := []AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}}, {Prompt: "Which size?", Labels: []string{"L"}}}
+	answers := []AskAnswer{{Prompt: "Which color?", Labels: []string{"Blue"}, Choices: []string{"Red", "Blue"}},
+		{Prompt: "Which size?", Labels: []string{"L"}, Choices: []string{"S", "L"}}}
 	list, claude := newChoiceSim(qs...), newSim(qs...)
 	form := &formSim{fields: []*simField{{prompt: "Which color?", kind: "radio", opts: []string{"Red", "Blue"}, checked: map[int]bool{}},
 		{prompt: "Which size?", kind: "radio", opts: []string{"S", "L"}, checked: map[int]bool{}}}}

@@ -80,76 +80,15 @@ func (a OMPAsk) AsksOnly(screen string) bool {
 		_, told := a.folded(f.Width)
 		return told && normalise(f.Prompt) == normalise(a.Prompt) && sameLabels(f.Options, a.Labels)
 	case FormSubmit:
-		return a.checked(blocks[0], f.Width)
+		return OMPFields{{Prompt: a.Prompt, Labels: a.Labels, Picks: []int{a.Pick}}}.Answered(f)
 	}
 	return false
-}
-
-// checked reports whether block is a folded, with its pick checked.
-func (a OMPAsk) checked(block []string, width int) bool {
-	last := len(block) - 1
-	if last < 1 {
-		return false
-	}
-	head := make([]string, last)
-	for i, l := range block[:last] {
-		mark := "  " // the question's next lines
-		if i == 0 {
-			mark = "✓ "
-		}
-		words, ok := strings.CutPrefix(l, mark)
-		if !ok || strings.HasPrefix(words, " ") {
-			return false
-		}
-		head[i] = words
-	}
-	want, told := a.folded(width)
-	return told && normalise(strings.Join(head, " ")) == normalise(a.Prompt) && strings.TrimRight(block[last], " ") == want
 }
 
 // folded is the line of choices with a's pick checked, and whether it can
 // be told from the line with any other choice checked, or none.
 func (a OMPAsk) folded(width int) (string, bool) {
-	for _, l := range a.Labels {
-		for _, r := range l {
-			if r >= 0x300 && (r < 0x370 || r > 0x58f) && (r < 0x2010 || r > 0x2027) {
-				return "", false // not one cell wide for certain: where it is cut is not known
-			}
-		}
-	}
-	want := foldedLine(a.Labels, a.Pick, width)
-	for i := -1; i < len(a.Labels); i++ {
-		if i != a.Pick && foldedLine(a.Labels, i, width) == want {
-			return "", false
-		}
-	}
-	// Two choices cut to the same words: the check says it is one of them.
-	for i, l := range a.Labels {
-		if i != a.Pick && cutAt(normalise(l), 20) == cutAt(normalise(a.Labels[a.Pick]), 20) {
-			return "", false
-		}
-	}
-	return want, true
-}
-
-func foldedLine(labels []string, pick, width int) string {
-	pills := make([]string, len(labels))
-	for i, l := range labels {
-		pills[i] = cutAt(normalise(l), 20)
-		if i == pick {
-			pills[i] = "✓ " + pills[i]
-		}
-	}
-	return cutAt("   "+strings.Join(pills, "   "), width)
-}
-
-// cutAt is s in n cells, its last an ellipsis when it had more.
-func cutAt(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n || n < 1 {
-		return s
-	}
-	return string(r[:n-1]) + "…"
+	return foldedPicks(a.Labels, []int{a.Pick}, false, width)
 }
 
 // ompListPrompt is every line between the list's title and the rule under

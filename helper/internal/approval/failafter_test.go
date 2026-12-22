@@ -216,7 +216,7 @@ func TestEveryFailureAfterTheFirstKeyOfAQuestionIsADoubt(t *testing.T) {
 		},
 		"form": func(tm Tmux) error {
 			return New(Config{Tmux: tm, Pub: &fakePub{}}).AnswerChoice(context.Background(), sess,
-				[]AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Blue"}}, {Prompt: "Button text", Keep: true}})
+				[]AskAnswer{colorPick("Blue"), {Prompt: "Button text", Keep: true}})
 		},
 	}
 	panes := map[string]func() Tmux{

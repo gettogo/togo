@@ -195,19 +195,20 @@ func takesText(q *harness.QuestionBody) bool {
 func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed []approval.AskAnswer, prompts []string, texts []string, err error) {
 	for _, qu := range q.Questions {
 		vals := nonEmpty(answers[qu.ID])
-		if len(vals) == 0 && qu.Required != nil && !*qu.Required {
-			// An optional question left unanswered keeps what the dialog
-			// holds (only omp's form says which are optional).
-			keyed = append(keyed, approval.AskAnswer{Prompt: qu.Prompt, Multi: qu.Multi, Keep: true})
-			continue
-		}
-		if len(vals) == 0 {
-			return nil, nil, nil, invalidArgs("answer every question")
-		}
 		a := approval.AskAnswer{Prompt: qu.Prompt, Multi: qu.Multi}
 		for _, o := range qu.Options {
 			// The whole list as the person saw it, which the screen must show.
 			a.Choices = append(a.Choices, o.Label)
+		}
+		if len(vals) == 0 && qu.Required != nil && !*qu.Required {
+			// An optional question left unanswered keeps what the dialog
+			// holds (only omp's form says which are optional).
+			a.Keep = true
+			keyed = append(keyed, a)
+			continue
+		}
+		if len(vals) == 0 {
+			return nil, nil, nil, invalidArgs("answer every question")
 		}
 		for _, v := range vals {
 			if label, ok := labelOf(qu, v); ok {

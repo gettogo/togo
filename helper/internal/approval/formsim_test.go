@@ -106,8 +106,22 @@ func (s *formSim) CapturePane(context.Context, string) (string, error) {
 			b.WriteString(boxLine(""))
 		}
 		if cur.f != i {
-			b.WriteString(boxLine("○ " + f.prompt))
-			b.WriteString(boxLine("   " + s.shown(f)))
+			// Folded: a mark for an answer, and a group's choices with the
+			// checked ones marked, each cut at 20 cells.
+			mark, value := "○ ", s.shown(f)
+			if value != "" && value != f.placeholder {
+				mark = "✓ "
+			}
+			if f.kind == "text" || f.kind == "textarea" {
+				if value == "" {
+					value = "type your answer"
+				}
+				value = "  " + value
+			} else {
+				value = "   " + s.pills(f)
+			}
+			b.WriteString(boxLine(mark + f.prompt))
+			b.WriteString(boxLine(value))
 			continue
 		}
 		switch f.kind {
@@ -198,6 +212,23 @@ func (s *formSim) shown(f *simField) string {
 		on = append(on, "✓ Other: "+f.other)
 	}
 	return strings.Join(on, "   ")
+}
+
+func (s *formSim) pills(f *simField) string {
+	var all []string
+	for o, l := range f.opts {
+		if r := []rune(l); len(r) > 20 {
+			l = string(r[:19]) + "…"
+		}
+		if f.checked[o] || f.kind == "select" && s.selected(f) == o {
+			l = "✓ " + l
+		}
+		all = append(all, l)
+	}
+	if s.otherChosen(f) {
+		all = append(all, "✓ Other: "+f.other)
+	}
+	return strings.Join(all, "   ")
 }
 
 func (s *formSim) SendKeys(ctx context.Context, tgt string, literal bool, keys ...string) error {
@@ -322,6 +353,12 @@ func colorFormKept() *formSim {
 	f := colorForm()
 	f.fields[1].required = false
 	return f
+}
+
+// colorPick is the answer to colorForm's list, with the choices as the
+// person saw them.
+func colorPick(label string) AskAnswer {
+	return AskAnswer{Prompt: "Which color should the button be?", Labels: []string{label}, Choices: []string{"Red", "Green", "Blue"}}
 }
 
 func colorForm() *formSim {

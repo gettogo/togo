@@ -1,9 +1,14 @@
 package dispatch
 
 import (
+	"bytes"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 )
 
 // These tests answer OMP 19.8.4's forms as the phone does, over the same
@@ -27,4 +32,150 @@ func TestThePhoneAnswersAFlaggedOMPForm(t *testing.T) {
 		t.Fatalf("%+v, keys %q", res, r.typed())
 	}
 	r.wantKeys(t, "BTab", "Down", "Space", "Tab", "BTab", "BTab", "Tab", "Enter")
+}
+
+// Nothing was submitted: the answer failed with a reason after these keys.
+func (r *ompRig) wantStopped(t *testing.T, res harness.ActionResult, keys ...string) {
+	t.Helper()
+	if res.Result != harness.ResultFailed || res.Message == "" {
+		t.Errorf("%+v", res)
+	}
+	r.wantKeys(t, keys...)
+}
+
+// waitAsk waits until the engine has read what ok looks for.
+func (r *ompRig) waitAsk(t *testing.T, ok func(id string, q *harness.QuestionBody) bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		w, _ := r.Engine.Waiting(r.ID)
+		if len(w.Requests) == 0 && ok("", nil) {
+			return
+		}
+		for _, it := range w.Requests {
+			if ok(it.ID, it.Item.Question) {
+				return
+			}
+		}
+	}
+	t.Error("the change was not read")
+}
+
+func TestThePhoneAnswersAnOMPQuestion(t *testing.T) {
+	r := oneOMP(t, "one", "v19/ask-open")
+	r.request(t, true)
+	if res := r.phone(t, "color", "Green"); res.Result != harness.ResultApplied {
+		t.Fatalf("%+v, keys %q", res, r.typed())
+	}
+	r.wantKeys(t, "Down", "Space", "Tab", "BTab", "BTab", "Tab", "Enter")
+}
+
+// On the last Tab the form folds with another choice checked, or none, or
+// with a longer question: the phone's answer sends no Enter either.
+func TestThePhoneDoesNotSubmitAnOMPFormFoldedOtherwise(t *testing.T) {
+	for name, change := range map[string][2]string{
+		"another choice":    {"Red   ✓ Green   Blue", "Red   Green   ✓ Blue"},
+		"no choice":         {"Red   ✓ Green   Blue", "Red   Green   Blue  "},
+		"a longer question": {"should the button be?        ", "should the button be? Or not?"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := oneOMP(t, "one", "v19/ask-open")
+			r.request(t, true)
+			tabs := 0
+			r.react = func(key string) bool {
+				if key == "Tab" {
+					tabs++
+				}
+				if key != "Tab" || tabs != 2 {
+					return false
+				}
+				r.draw(t, "v19/ask-submit", change[0], change[1])
+				return true
+			}
+			r.wantStopped(t, r.phone(t, "color", "Green"), "Down", "Space", "Tab", "BTab", "BTab", "Tab")
+		})
+	}
+}
+
+// The form says more than the record the phone showed: no key at all.
+func TestThePhoneTypesNothingIntoAnotherOMPForm(t *testing.T) {
+	for _, screen := range []string{"v19/ask-yes-no", "real-form-open", "v19/ask-gone", "v19/bash-cwd"} {
+		t.Run(screen, func(t *testing.T) {
+			r := oneOMP(t, "one", "v19/ask-open")
+			r.request(t, true)
+			r.show(screen)
+			r.wantStopped(t, r.phone(t, "color", "Green"))
+		})
+	}
+}
+
+// The dialog, or the question behind it, changes while the phone's answer
+// is typed: the key that saw the change is the last.
+func TestThePhonesOMPAnswerStopsWhenTheQuestionMoves(t *testing.T) {
+	ask, result := ompRecords(t, "one")
+	for name, c := range map[string]struct {
+		after  string
+		change func(t *testing.T, r *ompRig)
+	}{
+		"another dialog": {"Down", func(t *testing.T, r *ompRig) { r.show("v19/ask-yes-no") }},
+		"a form with one question more": {"Space", func(t *testing.T, r *ompRig) {
+			r.show("real-form-moved")
+		}},
+		"closed": {"Space", func(t *testing.T, r *ompRig) {
+			r.write(t, result, "one", "call_1")
+			r.show("v19/ask-picked")
+			r.waitAsk(t, func(id string, _ *harness.QuestionBody) bool { return id == "" })
+		}},
+		"the same asked again": {"Space", func(t *testing.T, r *ompRig) {
+			r.write(t, result, "one", "call_1")
+			r.write(t, ask, "one", "call_2")
+			r.show("v19/ask-picked")
+			r.waitAsk(t, func(id string, _ *harness.QuestionBody) bool { return id == "ask-call_2" })
+		}},
+		"revised": {"Space", func(t *testing.T, r *ompRig) {
+			r.write(t, bytes.ReplaceAll(ask, []byte("> Blue<"), []byte("> Black<")), "one", "call_1")
+			r.show("v19/ask-picked")
+			r.waitAsk(t, func(_ string, q *harness.QuestionBody) bool {
+				return q != nil && slices.ContainsFunc(q.Questions[0].Options, func(o harness.Choice) bool { return o.ID == "Black" })
+			})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := oneOMP(t, "one", "v19/ask-open")
+			r.request(t, true)
+			r.react = func(key string) bool {
+				if key != c.after {
+					return false
+				}
+				c.change(t, r)
+				return true
+			}
+			keys := []string{"Down", "Space"}
+			r.wantStopped(t, r.phone(t, "color", "Green"), keys[:slices.Index(keys, c.after)+1]...)
+		})
+	}
+}
+
+// Two choices fold to the same words on Submit: neither is typed, and the
+// answer says why. A third one is no trouble there.
+func TestThePhoneIsRefusedAnOMPChoiceThatFoldsLikeAnother(t *testing.T) {
+	r := oneOMP(t, "one", "v19/ask-gone")
+	r.request(t, true)
+	ask, result := ompRecords(t, "one")
+	for from, to := range map[string]string{"> Red<": "> Delete the build folder now<", "> Green<": "> Delete the build folder later<"} {
+		ask = bytes.ReplaceAll(ask, []byte(from), []byte(to))
+	}
+	r.write(t, result, "one", "call_1")
+	r.write(t, ask, "one", "call_2")
+	r.waitAsk(t, func(id string, _ *harness.QuestionBody) bool { return id == "ask-call_2" })
+	s := r.Term.MustCapture("detect/testdata/omp/v19/ask-open.txt")
+	for i, l := range s.Rows {
+		l = strings.Replace(l, "○ Red"+strings.Repeat(" ", 24), "○ Delete the build folder now", 1)
+		s.Rows[i] = strings.Replace(l, "○ Green"+strings.Repeat(" ", 24), "○ Delete the build folder later", 1)
+	}
+	r.Term.Open(&enginetest.Dialog{Screen: s})
+	res, err := r.Act("answer", "ask-call_2", map[string]any{"answers": map[string]any{"color": []string{"Delete the build folder later"}}})
+	if err != nil || !strings.Contains(res.Message, "reads like another") {
+		t.Errorf("%+v %v", res, err)
+	}
+	r.wantStopped(t, res)
 }
