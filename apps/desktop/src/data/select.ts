@@ -159,7 +159,11 @@ export function line(s: Snapshot, conversationId: string): Line {
   const entries: LineEntry[] = [...unreadable]
   const placed = new Set<string>()
   for (const { m, live } of sorted) {
-    entries.push({ kind: "message", message: m, text: textOf(s, m), live })
+    // A retry reuses the message. Only its current command can explain
+    // the hold, and that receipt can change without a new message revision.
+    const r = m.commandId && s.rows.get(`receipt\u0000${m.commandId}`)
+    const receipt = r && r.kind === "receipt" && r.messageId === m.id && r.conversationId === m.conversationId ? r : null
+    entries.push({ kind: "message", message: m, text: textOf(s, m), live, ...(receipt ? { receipt } : {}) })
     for (const r of requests) if (m.requestId === r.id && !placed.has(r.id)) { entries.push({ kind: "request", request: r }); placed.add(r.id) }
     for (const r of runs) if (lastOfRun.get(r.id) === m.id) { entries.push({ kind: "run", run: r }); placed.add(r.id) }
   }

@@ -3,7 +3,7 @@
 // about what is open, waiting or gone was made by the selectors.
 
 import type { DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot } from "../data/view";
-import { projectMarkOf, type HarnessItem, type Message, type Run } from "../seam/records";
+import { projectMarkOf, type HarnessItem, type Message, type Receipt, type Run } from "../seam/records";
 import type { Attention, ConversationHead, Draft, DraftConflict, FormField, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
 
 const attention: Record<JobState, Attention> = {
@@ -126,6 +126,37 @@ function turnPhase(state: string): Pick<RunSummary, "phase" | "reason"> {
   }
 }
 
+// A final explanation travels with the message on a fresh copy. A hold
+// lasts only as long as the live receipt says it does.
+function promptReason(m: Message, r?: Receipt): string | undefined {
+  if (m.state === "withdrawn") {
+    const reason = m.reason ?? (r?.state === "withdrawn" ? r.reason : undefined);
+    switch (reason) {
+      case "not_sent": return "The prompt was not sent.";
+      case "generation_changed": return "The session changed before the prompt could be sent.";
+      case "offline": return "The agent went offline.";
+      case "restored": return "The prompt could not be restored.";
+      case "busy": return "The agent was busy.";
+      case "request_pending": return "The agent was waiting for an answer.";
+      case "run_ended": return "The run ended.";
+      default: return reason;
+    }
+  }
+  if (m.state === "uncertain" && r?.state === "uncertain") {
+    if (r.reason === "possible_duplicate") return "The agent may have received this prompt twice.";
+    if (r.reason === "delivery_unknown") return "Check the conversation before sending again.";
+    return r.reason;
+  }
+  if (m.state !== "queued" || r?.state !== "accepted") return;
+  switch (r.holdReason) {
+    case "request_pending": return "Waiting for an answer to a question.";
+    case "delivery_unknown": return "Delivery of an earlier prompt is unconfirmed.";
+    case "busy": return "Waiting for the agent to finish.";
+    case "input_unavailable": return "Waiting for the terminal input to be ready.";
+  }
+  return r.reason === "awaiting_agent" ? "Waiting for the agent to confirm delivery." : r.reason;
+}
+
 /** One line item per entry; a request named by a message keeps a single stop. */
 export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
   // "agent" and the job's own agent are the voice of the page; others get named.
@@ -147,17 +178,22 @@ export function toItems(entries: readonly LineEntry[], agent = ""): LineItem[] {
       continue;
     }
     const item = m.item;
+    if (item?.kind === "user" || (!item && m.author === "user")) {
+      const text = item ? item.user.text : e.text?.state === "ready" ? e.text.text : "";
+      const reason = promptReason(m, e.receipt);
+      out.push({ kind: "prompt", ...base, text, at: m.at, state: item?.user.queued && m.state === "complete" ? "queued" : m.state,
+        ...(reason ? { reason } : {}), ...(e.text?.state === "loading" ? { pending: true } : {}), ...(e.text?.state === "failed" ? { failed: true } : {}) });
+      continue;
+    }
     if (!item) {
       const text = e.text?.state === "ready" ? e.text.text : "";
       const pending = e.text?.state === "loading";
       // A body that could not be read is said so, never shown as empty text.
       const failed = e.text?.state === "failed";
-      if (m.author === "user" && !pending && !failed) out.push({ kind: "prompt", ...base, text, at: m.at, state: m.state });
-      else out.push({ kind: "text", ...base, text, by: who(m.author), at: m.at, state: m.state, ...(pending ? { pending } : {}), ...(failed ? { failed } : {}) });
+      out.push({ kind: "text", ...base, text, by: who(m.author), at: m.at, state: m.state, ...(pending ? { pending } : {}), ...(failed ? { failed } : {}) });
       continue;
     }
     switch (item.kind) {
-      case "user": out.push({ kind: "prompt", ...base, text: item.user.text, at: m.at, state: item.user.queued ? "queued" : m.state }); break;
       case "assistant": out.push({ kind: "text", ...base, text: e.text?.state === "ready" ? e.text.text : item.assistant.text, by: who(m.author), at: m.at, state: m.state,
         ...(e.text?.state === "loading" ? { pending: true } : {}), ...(e.text?.state === "failed" ? { failed: true } : {}) }); break;
       case "tool":
