@@ -103,15 +103,16 @@ func TestControlPaneInModeWhileScrolledBack(t *testing.T) {
 	c := appConnection(t, h)
 	chat(t, c, id)
 	// What the pane showed instead is logged when the line never comes.
-	pane := ""
+	pane, found := "", false
 	t.Cleanup(func() {
-		if t.Failed() {
+		if t.Failed() && !found {
 			t.Logf("the pane last showed:\n%q", pane)
 		}
 	})
 	waitUntil(t, "the stand-in's input line", func() bool {
 		pane = paneText(t, h, id)
-		return strings.Contains(pane, "╰─")
+		found = strings.Contains(pane, "╰─")
+		return found
 	})
 	h.api(t, "POST", "/agent/type", `{"session":"`+id+`","text":"PRINT 120","enter":true}`)
 	waitUntil(t, "the printed lines", func() bool { return strings.Contains(paneText(t, h, id), "Printed 120 lines") })
