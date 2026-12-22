@@ -270,7 +270,7 @@ func (r *Rig) start() harness.OpenResult {
 	// session again, as a process that is gone cannot.
 	gone := &atomic.Bool{}
 	// Counted before the engine exists: New already starts goroutines.
-	before := len(Goroutines())
+	before, label := len(Goroutines()), labelEngine()
 	eng := engine.New(engine.Config{
 		Redactor: red,
 		PanePIDs: panePIDs,
@@ -336,7 +336,7 @@ func (r *Rig) start() harness.OpenResult {
 			// it keeps under run/ for the next start stays.
 			gone.Store(true)
 			eng.Unload(r.ID)
-			r.engineStopped([]string{r.Opt.Home, r.Opt.Cwd, r.TogoHome, r.bin})
+			r.engineStopped(label, []string{r.Opt.Home, r.Opt.Cwd, r.TogoHome, r.bin})
 		})
 	}
 	r.mu.Lock()
