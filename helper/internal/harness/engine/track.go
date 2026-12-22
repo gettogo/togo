@@ -81,6 +81,16 @@ func (e *Engine) find(ctx context.Context, id string) (*sess, *building, error) 
 // begun waits for the build b, when there is one, and starts the session
 // unless ctx ended.
 func (e *Engine) begun(ctx context.Context, s *sess, b *building) (*sess, error) {
+	s, err := e.built(ctx, s, b)
+	if err != nil {
+		return nil, err
+	}
+	s.begin()
+	return s, nil
+}
+
+// built waits for the build b, when there is one, and starts nothing.
+func (e *Engine) built(ctx context.Context, s *sess, b *building) (*sess, error) {
 	if s == nil && b != nil {
 		select {
 		case <-b.done:
@@ -98,7 +108,6 @@ func (e *Engine) begun(ctx context.Context, s *sess, b *building) (*sess, error)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s.begin()
 	return s, nil
 }
 

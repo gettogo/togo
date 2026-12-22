@@ -92,7 +92,7 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 	})
 	c.Harness.SetObserver(t)
 	c.Hub.OnEvent(t.Observe)
-	c.stopServing = c.serveAll(func(runCtx context.Context, id string) {
+	c.stopServing = c.serveAll(c.API.Sessions.List, func(runCtx context.Context, id string) {
 		ctx, cancel := context.WithTimeout(runCtx, serveReadWait)
 		defer cancel()
 		turns.Store(id, true)

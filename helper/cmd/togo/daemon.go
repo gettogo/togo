@@ -150,9 +150,10 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			}
 			if stopDelivery == nil {
 				// No workspace writer will own these terminals this time.
-				stop := retireLegacyQueues(ctx, c.API.Sessions.Tmux.RetireQueues, logger.Printf)
+				retired := retireLegacyQueues(ctx, c.API.Sessions.Tmux.RetireQueues, logger.Printf)
+				unfollow := c.ServeStreams()
 				mu.Lock()
-				stopDelivery = stop
+				stopDelivery = func() { unfollow(); retired() }
 				mu.Unlock()
 			}
 			return workspace.Wrap(c.Handler()), nil
