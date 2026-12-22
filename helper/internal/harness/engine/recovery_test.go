@@ -20,9 +20,9 @@ func TestNewEngineRecoversTheExistingServer(t *testing.T) {
 		t.Fatal("server did not start")
 	}
 	t.Cleanup(func() { e.Forget(id) })
-	before, _ := e.endpointFor(id)
+	before, _ := e.endpointFor(t.Context(), id)
 	next := New(e.cfg)
-	restored, ok := next.endpointFor(id)
+	restored, ok := next.endpointFor(t.Context(), id)
 	if !ok {
 		t.Fatal("new helper lost the running server's endpoint")
 	}
@@ -73,7 +73,7 @@ func testRecoveredHTTPPassword(t *testing.T, symlink bool) {
 		t.Fatal("endpoint not allocated")
 	}
 	t.Cleanup(func() { e.Forget(id) })
-	before, _ := e.endpointFor(id)
+	before, _ := e.endpointFor(t.Context(), id)
 	port = before.port
 	listener, err := net.Listen("tcp", before.url()[len("http://"):])
 	if err != nil {
@@ -101,7 +101,7 @@ func testRecoveredHTTPPassword(t *testing.T, symlink bool) {
 		}
 	}
 	next := New(cfg)
-	restored, ok := next.endpointFor(id)
+	restored, ok := next.endpointFor(t.Context(), id)
 	if !ok || restored.url() != before.url() || restored.auth() != before.auth() {
 		t.Fatal("new helper replaced or lost the running instance's credentials")
 	}

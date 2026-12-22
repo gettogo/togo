@@ -1,0 +1,13 @@
+╭─ Ask ────────────────────────────────────────────────────╮
+│ ✓ Delete the build folder?                               │
+│    Yes, delete everyth…   ✓ No, keep the folder…   Only… │
+│                                                          │
+│ ❯ Submit                                                 │
+│                                                          │
+│                                                          │
+│                                                          │
+╰──────────────────────────────────────────────────────────╯
+
+  ⎋ x
+ ❓ 6s > ◒ Stand-in > 🗑️ …00/scratchpad/rec/proj ▶─5%─┃200K─
+╰─

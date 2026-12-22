@@ -50,8 +50,14 @@ func Sweep(base, tmuxBin, realHome string, minAge time.Duration, log io.Writer) 
 				fmt.Fprintf(log, "togo-e2e-host: sweep: "+f+"\n", a...)
 			}
 		})
-		os.RemoveAll(dir)
+		err = os.RemoveAll(dir)
 		lock.Close()
+		if err != nil {
+			if log != nil {
+				fmt.Fprintf(log, "togo-e2e-host: sweep: removing %s: %v\n", dir, err)
+			}
+			continue
+		}
 		removed++
 	}
 	return removed

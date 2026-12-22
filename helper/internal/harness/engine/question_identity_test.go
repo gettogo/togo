@@ -124,3 +124,38 @@ func TestQuestionIdentityUsesOnlyTheItemAndItsRecordedTime(t *testing.T) {
 		t.Fatal("lost the item id")
 	}
 }
+
+// An answer held to a hook or a call never becomes keys.
+func TestAScreenAnswerWithoutKeysTypesNothing(t *testing.T) {
+	screen, err := os.ReadFile("../../detect/testdata/omp/real-ask-single.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm := &interruptedDialog{screen: string(screen)}
+	e, s := questionEngine(t, "s_withoutkeys", approval.New(approval.Config{Tmux: tm, Pub: quietPub{}}))
+	claudeAnswering(s, "screen_answer")
+	it := question("ask-1", asked, false)
+	q := &it.Question.Questions[0]
+	q.Prompt, q.Options = "What should I work on next?", []harness.Choice{{ID: "y", Label: "Bug fixes"}, {ID: "n", Label: "New feature"}, {ID: "z", Label: "Refactoring"}}
+	e.log.Append("s_withoutkeys", []harness.Item{it})
+	res, err := e.answerScreenQuestion(WithoutKeys(t.Context()), s, "ask-1", map[string][]string{"a": {"y"}})
+	if err != nil || res.Result != harness.ResultFallback || tm.keys != 0 {
+		t.Fatalf("%+v %v, keys %d", res, err, tm.keys)
+	}
+}
+
+// A request linked to the question while its answer is typed leaves it the
+// same question for the next key; another wording, or time, does not.
+func TestALinkedRequestDoesNotStopAnAnswersKeys(t *testing.T) {
+	it := question("a", asked, false)
+	linked := harness.Clone(it)
+	linked.Question.RequestID = "rq_1"
+	if asksOf(it) != asksOf(linked) || linked.Question.RequestID != "rq_1" {
+		t.Fatal("the link made it another question, or was lost")
+	}
+	other := harness.Clone(it)
+	other.Question.Questions[0].Prompt = "Delete?"
+	if asksOf(it) == asksOf(other) || asksOf(it) == asksOf(question("a", asked.Add(time.Second), false)) {
+		t.Fatal("another question passed for the same")
+	}
+}

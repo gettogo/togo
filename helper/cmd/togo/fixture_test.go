@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -154,8 +155,13 @@ type fixtureProcess struct {
 	Birth string
 }
 
+// fixtureEnd is longer than the engine gives an agent's server to end
+// before it kills it (serverReady, eight seconds): one still there after
+// it is a leak, one that ends within it is only slow.
+const fixtureEnd = 12 * time.Second
+
 func (p fixtureProcess) stopped(t *testing.T) bool {
-	for limit := time.Now().Add(2 * time.Second); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
+	for limit := time.Now().Add(fixtureEnd); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
 		if b, err := procs.Birth(p.PID); err != nil || b != p.Birth {
 			return true
 		}
@@ -203,6 +209,13 @@ func endTmux(t *testing.T, path string) bool {
 		t.Errorf("cannot identify fixture tmux pid %d: %v", pid, err)
 		return false
 	}
+	// The helper's tap of a pane is the server's child: it outlives the
+	// server by its last write under the home.
+	kids := slices.DeleteFunc(tmuxtest.Tree(pid), func(p procs.Identity) bool { return p.PID == pid })
 	_ = exec.CommandContext(ctx, "tmux", "-S", path, "kill-server").Run()
-	return (fixtureProcess{pid, birth}).stopped(t)
+	if !(fixtureProcess{pid, birth}).stopped(t) {
+		return false
+	}
+	tmuxtest.Reap(kids, 5*time.Second)
+	return true
 }

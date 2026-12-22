@@ -119,6 +119,18 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 				len(current.Question.Answered) == 0 && printOf(current) == print
 		})
 	}
+	if found && it.Question != nil {
+		asks := asksOf(it)
+		ctx = approval.WithStillOpen(ctx, func() bool {
+			if e.answerEra(s) != era {
+				return false
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			now, ok := e.log.Get(s.id, req.Target)
+			return ok && !s.answering[req.Target] && now.Question != nil && len(now.Question.Answered) == 0 && asksOf(now) == asks
+		})
+	}
 	if e.answeredHereAs(s, req.Target, print) || found && it.Question != nil && len(it.Question.Answered) > 0 {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
@@ -221,6 +233,17 @@ func printOf(it harness.Item) string {
 		printValue(&b, reflect.ValueOf(it.Approval))
 	}
 	return b.String()
+}
+
+// asksOf is printOf apart from the request linked to the question, which
+// can be opened for it, or found on screen, while its answer is typed.
+func asksOf(it harness.Item) string {
+	if it.Question != nil {
+		q := *it.Question
+		q.RequestID = ""
+		it.Question = &q
+	}
+	return printOf(it)
 }
 
 // printValue writes v with every field, followed through pointers, slices

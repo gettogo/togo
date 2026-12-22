@@ -353,7 +353,7 @@ func TestEndpointArgs(t *testing.T) {
 	if len(args) != 2 || args[0] != "--port" || args[1] == "" || args[1] == "0" {
 		t.Fatalf("args = %v", args)
 	}
-	ep, ok := e.endpointFor("s_abcdefghij")
+	ep, ok := e.endpointFor(t.Context(), "s_abcdefghij")
 	if !ok || ep.url() != "http://127.0.0.1:"+args[1] {
 		t.Fatalf("endpoint = %+v", ep)
 	}

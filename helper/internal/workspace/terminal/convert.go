@@ -263,6 +263,20 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	return r, true
 }
 
+// keysRequest is questionRequest for the agent: a question OMP's keys
+// cannot answer says so, and is never offered to be refused later.
+func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
+	r, ok := questionRequest(it, cwd)
+	if !ok || agent != "omp" || FormAvailable(agent, QuestionForm(it.Question.Questions)) {
+		return r, ok
+	}
+	r.unanswerable = typedOMPOne
+	for i := range r.updates {
+		r.updates[i].ResponseMode = terminalOnly
+	}
+	return r, ok
+}
+
 // answeredWith reads the decision and the choice from a question item's
 // record of its answer. A permission was allowed or denied where the
 // agent's record says so (Decided) or the answer is the very option named

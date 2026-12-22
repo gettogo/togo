@@ -335,6 +335,12 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				askedMine = true
 			}
 			verdicts, lost := attribute(ctx, env, paths)
+			// A look cut off by the watch's end knows nothing of who holds
+			// what: it takes no file, and writes no record of one for a
+			// session that may be removed.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			// settle completes the facts of a file put to the process view:
 			// a guess counts only for the file as it was judged before.
 			settle := func(c *cand) {

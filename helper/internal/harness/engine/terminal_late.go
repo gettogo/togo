@@ -41,7 +41,7 @@ func (e *Engine) watchLateList(ctx context.Context, s *sess) {
 	}
 	requestID, _ := ctx.Value(requestIDKey{}).(string)
 	conv := menuConv(ctx, s)
-	watch, cancel := context.WithTimeout(context.Background(), e.scaled(lateWatch))
+	watch, cancel := context.WithTimeout(e.ctx, e.scaled(lateWatch))
 	e.menuMu.Lock()
 	if e.lateWatches == nil {
 		e.lateWatches = map[string]*lateListWatch{}

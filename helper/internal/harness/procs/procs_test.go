@@ -180,3 +180,26 @@ func TestAlive(t *testing.T) {
 		t.Fatal("an exited, reaped process is alive")
 	}
 }
+
+// A Tree look-up asked with a context nothing ends still ends with Until.
+func TestTreeEndsWithUntil(t *testing.T) {
+	until, stop := context.WithCancel(t.Context())
+	entered := make(chan struct{})
+	s := Session{Until: until, Panes: func(ctx context.Context) ([]int, error) {
+		close(entered)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	done := make(chan []int, 1)
+	go func() { done <- s.Tree(context.Background()) }()
+	<-entered
+	stop()
+	select {
+	case got := <-done:
+		if got != nil {
+			t.Fatalf("tree = %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the look-up outlived Until")
+	}
+}
