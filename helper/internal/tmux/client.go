@@ -68,6 +68,8 @@ type SessionInfo struct {
 	// Named holds the user option @togo_named: "1" when a person gave the
 	// session its name, "0" when it has the default one, "" when unset.
 	Named string
+	// startPath is the folder the pane was started in.
+	startPath string
 }
 
 // NewSessionOpts configures NewSession.
@@ -142,12 +144,14 @@ const listFormat = `#{session_name}` + fieldSep +
 	`#{@togo_argv}` + fieldSep +
 	`#{@togo_exit}` + fieldSep +
 	`#{@togo_run}` + fieldSep +
-	`#{@togo_named}` + recSep
+	`#{@togo_named}` + fieldSep +
+	`#{pane_start_path}` + recSep
 
 // ListSessions returns every session on the client's socket. When no server
 // is running it returns nil, nil. Output is split on the recSep record
 // delimiter, so newlines inside a session name or option value stay inside
-// their field; records without exactly 14 fields are skipped, not an error.
+// their field; records without exactly 15 fields are skipped, not an error.
+// A session just started is listed in the folder it was started in.
 func (c *Client) ListSessions(ctx context.Context) ([]SessionInfo, error) {
 	out, err := c.run(ctx, "list-sessions", "-F", listFormat)
 	if err != nil {
@@ -156,13 +160,36 @@ func (c *Client) ListSessions(ctx context.Context) ([]SessionInfo, error) {
 		}
 		return nil, err
 	}
-	return parseListOutput(out)
+	list, err := parseListOutput(out)
+	for i := range list {
+		list[i].Path = settledPath(list[i], time.Now())
+	}
+	return list, err
+}
+
+// startingFor is how long after its start a session's current folder is not
+// believed: until its process has entered its folder, tmux reads "" or the
+// server's own. The creation time is in whole seconds.
+const startingFor = 3 * time.Second
+
+// settledPath is the folder to list s in at now: where it was started while
+// it starts, or while its folder cannot be read though its pane lives, and
+// where its pane is otherwise. Whoever first learns of a session keeps the
+// folder and looks for its agent's records there.
+func settledPath(s SessionInfo, now time.Time) string {
+	if s.startPath == "" || s.Dead || s.Path != "" && now.Sub(s.Created) >= startingFor {
+		return s.Path
+	}
+	if real, err := filepath.EvalSymlinks(s.startPath); err == nil {
+		return real // as tmux gives the current one
+	}
+	return s.startPath
 }
 
 // parseListOutput parses the output of "list-sessions -F listFormat" into
 // session records. Output is split on the recSep record delimiter, so
 // newlines inside a session name or option value stay inside their field.
-// Records without exactly 14 fields are skipped, not an error; a record with
+// Records without exactly 15 fields are skipped, not an error; a record with
 // a non-numeric created or attached field is an error.
 func parseListOutput(out string) ([]SessionInfo, error) {
 	sessions := []SessionInfo{}
@@ -172,7 +199,7 @@ func parseListOutput(out string) ([]SessionInfo, error) {
 			continue
 		}
 		fields := strings.Split(record, fieldSep)
-		if len(fields) != 14 {
+		if len(fields) != 15 {
 			continue
 		}
 		created, err := strconv.ParseInt(fields[1], 10, 64)
@@ -198,6 +225,7 @@ func parseListOutput(out string) ([]SessionInfo, error) {
 			Exit:       fields[11],
 			Run:        fields[12],
 			Named:      fields[13],
+			startPath:  fields[14],
 		})
 	}
 	return sessions, nil
