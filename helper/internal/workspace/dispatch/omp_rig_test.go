@@ -170,7 +170,7 @@ func (r *ompRig) restart(t *testing.T) {
 	r.eng.Store(nil)
 	for _, a := range r.Pending() {
 		if a.Source == wire.SourceAsk {
-			r.Approvals.CloseGone(a.RequestID) // it lived in the old process
+			r.Approvals.CloseGone(a.RequestID, "") // it lived in the old process
 		}
 	}
 	r.Stop()
@@ -196,7 +196,7 @@ func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string) *omp
 	r.eng.Store(r.Engine)
 	t.Cleanup(func() {
 		for _, a := range r.Pending() {
-			r.Approvals.CloseGone(a.RequestID)
+			r.Approvals.CloseGone(a.RequestID, "")
 		}
 	})
 	support.SettleUntil(r.Rig, 1)
