@@ -46,39 +46,60 @@ extension Motion {
         // motion: preventing a jump — new rows make room in the same transaction.
         withAnimation(Motion.animation(.respond, reduce: false), updates)
     }
+}
 
-    @MainActor static func promptArrival(from composerY: CGFloat?, reduce: Bool) -> AnyTransition {
-        guard let composerY, !reduce else { return arrive(reduce: reduce) }
-        return .asymmetric(insertion: AnyTransition(PromptTravel(composerY: composerY)), removal: conceal(reduce: false))
+/// Animated paint on a row whose final height is already part of the transcript.
+enum ChatEntrance: Equatable {
+    case none, fade, unfold, prompt(CGFloat)
+
+    @MainActor static func effect(for id: String, in scroll: ChatScrollModel, needs: Bool = false,
+                                  reduce: Bool, now: ContinuousClock.Instant = .now) -> Self {
+        if !reduce, let origin = scroll.promptOrigin(id: id, now: now) { return .prompt(origin) }
+        guard scroll.isArriving(id, now: now) else { return .none }
+        return needs && !reduce ? .unfold : .fade
     }
 }
 
-struct ReducedChatArrival: ViewModifier {
-    let fades: Bool
+struct ChatArrival: ViewModifier {
+    // Keep the same view hierarchy when the arrival window expires or text streams in.
+    @State private var effect: ChatEntrance
     @State private var drawn = false
+    @Environment(\.chatReduceMotion) private var reduce
+
+    private let scroll: ChatScrollModel
+    private let id: String
+
+    init(_ id: String, in scroll: ChatScrollModel, needs: Bool = false, reduce: Bool) {
+        self.scroll = scroll
+        self.id = id
+        _effect = State(initialValue: .effect(for: id, in: scroll, needs: needs, reduce: reduce))
+    }
 
     func body(content: Content) -> some View {
-        content
-            .opacity(fades && !drawn ? 0 : 1)
-            .onAppear {
-                guard fades else { return }
-                // motion: state change — a short fade without moving the row or its neighbours.
-                withAnimation(Motion.animation(.respond, reduce: true)) { drawn = true }
-            }
-    }
-}
-
-private struct PromptTravel: Transition {
-    let composerY: CGFloat
-
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        let arriving = !phase.isIdentity
-        // motion: origin — the bubble enters the chat from the composer without moving its layout.
-        content.visualEffect { content, geometry in
-            let distance = max(0, composerY - geometry.frame(in: .global).minY)
-            return content.transformEffect(CGAffineTransform(translationX: 0, y: arriving ? distance : 0))
+        row(content).onAppear {
+            guard effect != .none, !drawn else { return }
+            scroll.didShowArrival(id)
+            // motion: origin — only the new row travels, unfolds or fades, never the scroll view.
+            withAnimation(Motion.animation(.respond, reduce: reduce)) { drawn = true }
         }
-        .opacity(arriving ? 0 : 1)
+    }
+
+    @ViewBuilder private func row(_ content: Content) -> some View {
+        switch effect {
+        case .none: content
+        case .fade: content.opacity(drawn ? 1 : 0)
+        case .unfold:
+            content.mask(alignment: .top) {
+                Rectangle().scaleEffect(x: 1, y: drawn ? 1 : 0, anchor: .top)
+            }
+        case .prompt(let composerY):
+            let arriving = !drawn
+            content.visualEffect { content, geometry in
+                let distance = max(0, composerY - geometry.frame(in: .global).minY)
+                return content.transformEffect(CGAffineTransform(translationX: 0, y: arriving ? distance : 0))
+            }
+            .opacity(drawn ? 1 : 0)
+        }
     }
 }
 

@@ -143,7 +143,7 @@ enum ChatScroll {
     private(set) var unreadActivity: ChatActivity?
     @ObservationIgnored var composerY: CGFloat?
     @ObservationIgnored private var sentPrompt: (id: String, origin: CGFloat, at: ContinuousClock.Instant)?
-    @ObservationIgnored private var reducedArrivals: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var arrivals: [String: ContinuousClock.Instant] = [:]
     /// The row at the chat's bottom edge, so a rebuilt chat returns to it.
     @ObservationIgnored private(set) var settledRow: String?
     @ObservationIgnored private var conversation = UUID()
@@ -166,7 +166,7 @@ enum ChatScroll {
         followsEnd = true
         unreadActivity = nil
         sentPrompt = nil
-        reducedArrivals.removeAll()
+        arrivals.removeAll()
         settledRow = nil
     }
 
@@ -184,7 +184,7 @@ enum ChatScroll {
         request = nil
         beforeReload = ids
         sentPrompt = nil
-        reducedArrivals.removeAll()
+        arrivals.removeAll()
     }
 
     func finishReload(ids: Set<String>) {
@@ -251,14 +251,20 @@ enum ChatScroll {
         return sentPrompt.origin
     }
 
-    func recordReducedArrivals(_ ids: [String], now: ContinuousClock.Instant = .now) {
+    func recordArrivals(_ ids: [String], now: ContinuousClock.Instant = .now) {
         guard followsEnd, !ids.isEmpty else { return }
-        reducedArrivals = reducedArrivals.filter { now - $0.value < .seconds(1) }
-        for id in ids { reducedArrivals[id] = now }
+        arrivals = arrivals.filter { now - $0.value < .seconds(1) }
+        for id in ids { arrivals[id] = now }
     }
 
-    func fadesInPlace(_ id: String, now: ContinuousClock.Instant = .now) -> Bool {
-        guard let received = reducedArrivals[id] else { return false }
+    /// A row rebuilt during the entrance window must not travel from the composer twice.
+    func didShowArrival(_ id: String) {
+        arrivals[id] = nil
+        if sentPrompt?.id == id { sentPrompt = nil }
+    }
+
+    func isArriving(_ id: String, now: ContinuousClock.Instant = .now) -> Bool {
+        guard let received = arrivals[id] else { return false }
         return followsEnd && now - received < .milliseconds(150)
     }
 
