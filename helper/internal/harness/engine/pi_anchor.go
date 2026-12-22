@@ -62,7 +62,7 @@ func (s *sess) piSource() (piSource, error) {
 		json.Unmarshal([]byte(r.rendered), &file) != nil || !file.Exclusive || file.Glob == "" {
 		return piSource{}, source.ErrNoEnd
 	}
-	return piSource{s.env, r.mapped.path, s.conv, source.Expand(file.Glob, s.env.Vars[source.VarHome])}, nil
+	return piSource{s.recordsEnvLocked(), r.mapped.path, s.conv, source.Expand(file.Glob, s.env.Vars[source.VarHome])}, nil
 }
 
 // PiLaunchEnd checks the same missing-file mark as Write without

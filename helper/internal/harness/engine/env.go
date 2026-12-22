@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -71,3 +72,20 @@ var nonKey = regexp.MustCompile(`[^A-Za-z0-9]`)
 // CwdKey is a folder as Claude Code and omp name their per-project
 // folders: every character other than a letter or digit becomes "-".
 func CwdKey(dir string) string { return nonKey.ReplaceAllString(filepath.Clean(dir), "-") }
+
+// recordsEnvLocked is the environment the agent's records are looked for
+// and read with: the session's, in recordsDir when it has one. Actions and
+// whatever else is done in the session take s.env, whose folder is as read.
+func (s *sess) recordsEnvLocked() harness.Env {
+	env := s.env
+	if s.recordsDir == "" {
+		return env
+	}
+	env.Cwd = s.recordsDir
+	env.Vars = maps.Clone(env.Vars)
+	if env.Vars == nil {
+		env.Vars = map[string]string{}
+	}
+	env.Vars["cwd"], env.Vars["cwd_key"] = env.Cwd, CwdKey(env.Cwd)
+	return env
+}

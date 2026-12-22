@@ -150,6 +150,18 @@ func unescapeLsof(s []byte) string {
 	return string(out)
 }
 
+// WorkingDir returns the current directory of pid.
+func WorkingDir(ctx context.Context, pid int) (string, error) {
+	dirs, err := workingDirs(ctx, []int{pid})
+	if err != nil {
+		return "", err
+	}
+	if d := dirs[pid]; d != "" {
+		return d, nil
+	}
+	return "", errors.New("procs: the folder of the process cannot be read")
+}
+
 // workingDirs returns the current directories of pids: /proc/<pid>/cwd on
 // Linux, lsof elsewhere. A pid whose folder cannot be read is absent.
 func workingDirs(ctx context.Context, pids []int) (map[int]string, error) {

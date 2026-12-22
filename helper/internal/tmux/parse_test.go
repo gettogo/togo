@@ -1,18 +1,17 @@
 package tmux
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 )
 
-// record builds a well-formed list-sessions record: the 15 fields joined by
+// record builds a well-formed list-sessions record: the 14 fields joined by
 // the field separator, terminated by the record delimiter. Given 13, the
-// last is @togo_named, @togo_run is unset before it and the start path after.
+// last is @togo_named and @togo_run is unset before it.
 func record(fields ...string) string {
 	if len(fields) == 13 {
-		fields = append(fields[:12:12], "", fields[12], "")
+		fields = append(fields[:12:12], "", fields[12])
 	}
 	var out string
 	for i, f := range fields {
@@ -53,7 +52,7 @@ func TestParseListOutputRawNewlineInOption(t *testing.T) {
 }
 
 func TestParseListOutputSkipsMalformedRecord(t *testing.T) {
-	// A record without exactly 15 fields is skipped, not an error; the
+	// A record without exactly 13 fields is skipped, not an error; the
 	// following well-formed record must still be returned.
 	out := "broken" + fieldSep + "record" + recSep + "\n" + record("ok", "1700000000", "1", "0", "/tmp", "b", "a", "t", "c", "0", "", "", "")
 	sessions, err := parseListOutput(out)
@@ -136,40 +135,5 @@ func TestParseListOutputReadsNamed(t *testing.T) {
 	}
 	if len(sessions) != 3 || sessions[0].Named != "1" || sessions[1].Named != "0" || sessions[2].Named != "" {
 		t.Fatalf("parseListOutput = %+v, want the named option as written", sessions)
-	}
-}
-
-// Right after a session starts tmux reads its folder as "" (seen on 3.6a)
-// or as the server's own. The folder it was started in is listed then, and
-// where its pane went once it runs.
-func TestSettledPath(t *testing.T) {
-	dir := t.TempDir()
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	created := time.Unix(1700000000, 0)
-	for _, c := range []struct {
-		name, path, start string
-		dead              bool
-		after             time.Duration
-		want              string
-	}{
-		{"not read yet", "", dir, false, time.Second, real},
-		{"the server's folder", "/", dir, false, time.Second, real},
-		{"still not read", "", dir, false, time.Minute, real},
-		{"moved since", "/tmp", dir, false, time.Minute, "/tmp"},
-		{"dead", "", dir, true, time.Minute, ""},
-		{"no start path", "/tmp", "", false, 0, "/tmp"},
-		{"the start folder is gone", "", "/gone/for/good", false, 0, "/gone/for/good"},
-	} {
-		s := SessionInfo{Path: c.path, startPath: c.start, Dead: c.dead, Created: created}
-		if got := settledPath(s, created.Add(c.after)); got != c.want {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
-	}
-	list, err := parseListOutput(record("s", "1700000000", "0", "0", "", "b", "a", "t", "c", "0", "", "", "", "", dir))
-	if err != nil || len(list) != 1 || list[0].startPath != dir {
-		t.Fatalf("parsed %+v %v", list, err)
 	}
 }
