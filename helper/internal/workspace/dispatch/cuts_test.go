@@ -67,12 +67,10 @@ func (c *cut) RecordReading(ctx context.Context, r store.Reading) error {
 	return err
 }
 
-// waitCutTurn waits until the turn of a prompt typed before a storage cut
-// has ended and version 1 can type again: the agent's record names the
-// prompt's turn as over, the engine reports nothing working, and no
-// earlier writer or queue holds the pane. A quiet log alone does not say so: it
-// is as quiet while the record of the reply is still to be read.
-func (r *rig) waitCutTurn(t *testing.T, text string) {
+// waitTurnEnd waits until the agent's record names the turn of a typed
+// prompt as over and the engine reports nothing working. A quiet log alone
+// does not say so: it is as quiet while the record is still to be read.
+func (r *rig) waitTurnEnd(t *testing.T, text string) {
 	t.Helper()
 	r.SettleUntil(2*time.Second, func(st enginetest.State) bool {
 		if st.Mission.Summary.Working {
@@ -94,6 +92,13 @@ func (r *rig) waitCutTurn(t *testing.T, text string) {
 		}
 		return ended
 	})
+}
+
+// waitCutTurn waits until the turn of a prompt typed before a storage cut
+// has ended and version 1 can type again.
+func (r *rig) waitCutTurn(t *testing.T, text string) {
+	t.Helper()
+	r.waitTurnEnd(t, text)
 	// Only a pane with no writer, fence, owner or queue can be bound.
 	for deadline := time.Now().Add(enginetest.MinSettleLimit); ; time.Sleep(10 * time.Millisecond) {
 		target, err := r.Engine.BindPi(t.Context(), r.ID, r.lane)
@@ -349,9 +354,14 @@ func TestOneQueueAndOneClaimAcrossBothEntrypoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.bind.b.ActiveRun = ""
-	// The first receipt can settle while Pi's mapper still sees a turn
-	// in progress. Retry a busy step as the queue drain does.
+	// A receipt can be late. Retry a busy step as the queue drain does.
 	for i := range 2 {
+		if i == 1 {
+			// The receipt proves the first prompt, not the end of its
+			// turn. A turn first seen between the second prompt's paste
+			// and its Enter holds that prompt back.
+			r.waitTurnEnd(t, "first")
+		}
 		for until := time.Now().Add(4 * time.Second); ; {
 			err := r.lane.Step(ctx)
 			if err == nil {
