@@ -141,9 +141,13 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	var sizes map[string]int64
 	// seenArrivals: the folder's arrival count at the last look.
 	var seenArrivals int
-	// first: the files of the first look, when it found the session alone.
-	looked := false
-	var first map[string]bool
+	// first: the files of the first look, when it found the session alone,
+	// and those written across a gap, looks whose process data was missing,
+	// when the session was alone on both sides of it. before holds the
+	// files as they were before the gap, none before the first look; nil
+	// once a neighbour was seen.
+	looked, gap := false, true
+	first, before := map[string]bool{}, map[string]int64{}
 	var lastGlob time.Time
 	every := tuningOf(ctx).glob
 	tu := tuningOf(ctx)
@@ -216,10 +220,15 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			nowAlone := !othersLook(dir, id)
 			if n != seenArrivals {
 				seenArrivals, sizes = n, nil
+				if looked {
+					before = nil
+				}
 			}
+			looked = true
+			failed := false
 			if nowAlone && env.Procs != nil {
 				others, err := env.Procs.Others(ctx, []string{env.Agent}, env.Cwd)
-				nowAlone = err == nil && !others
+				nowAlone, failed = err == nil && !others, err != nil
 			}
 			prev := sizes
 			wasAlone := alone && prev != nil
@@ -230,14 +239,15 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 					sizes[m.path] = m.size
 				}
 			}
-			if !looked {
-				looked = true
-				if alone {
-					first = make(map[string]bool, len(all))
-					for _, m := range all {
+			if gap && alone && before != nil {
+				for _, m := range all {
+					if old, ok := before[m.path]; !ok || m.size > old && endsLine(m.path, m.size) {
 						first[m.path] = true
 					}
 				}
+			}
+			if gap = failed; !failed {
+				before = sizes // nil when not alone
 			}
 			// written: it appeared, or grew by a whole record, between two
 			// looks that both found the session alone.
