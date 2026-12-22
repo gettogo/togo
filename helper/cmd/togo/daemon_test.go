@@ -29,7 +29,7 @@ func TestMain(m *testing.M) {
 
 	// A test that reaches the real start path would exec the test binary
 	// as a daemon; tests that want a daemon opt in.
-	startDaemon = func(string) error { return errors.New("daemon start disabled in tests") }
+	startDaemon = noDaemonStart
 	serviceRunner = func(context.Context, []string) error { return errors.New("service manager disabled in tests") }
 	// Daemons started here, in process or from the built binary, never hold
 	// the real machine awake or read its power state.
@@ -80,18 +80,32 @@ func helloCapabilities(t *testing.T, out *bytes.Buffer) []string {
 	return reply.Result.Capabilities
 }
 
+func noDaemonStart(context.Context, string) (daemon.Started, error) {
+	return daemon.Started{}, errors.New("daemon start disabled in tests")
+}
+
+// useDaemonBinary makes serve start bin as the daemon until the test ends.
+func useDaemonBinary(t *testing.T, bin string) {
+	t.Helper()
+	old := startDaemon
+	startDaemon = func(_ context.Context, h string) (daemon.Started, error) {
+		return daemon.Start(bin, h)
+	}
+	t.Cleanup(func() { startDaemon = old })
+}
+
 // useBuiltDaemon makes serve start the built binary and stops that daemon
 // when the test ends.
 func useBuiltDaemon(t *testing.T, home string) *bool {
 	t.Helper()
 	started := false
-	startDaemon = func(h string) error {
-		_, err := daemon.Start(togoBin, h)
+	startDaemon = func(_ context.Context, h string) (daemon.Started, error) {
+		s, err := daemon.Start(togoBin, h)
 		started = started || err == nil
-		return err
+		return s, err
 	}
 	t.Cleanup(func() {
-		startDaemon = func(string) error { return errors.New("daemon start disabled in tests") }
+		startDaemon = noDaemonStart
 		daemontest.Stop(t, home)
 		if _, err := os.Lstat(daemon.SocketPath(home)); !os.IsNotExist(err) {
 			t.Error("daemon did not remove its socket after SIGTERM")

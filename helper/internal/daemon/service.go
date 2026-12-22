@@ -231,12 +231,14 @@ func (s Service) Start(ctx context.Context) error {
 
 // Managed reports whether the service manager owns the daemon for s.TogoHome:
 // the service file is installed for that TOGO_HOME and the manager has the
-// job loaded. A daemon started while Managed is true must be started through
+// job loaded. A systemd unit counts without being active: it is not for the
+// moment between a daemon's exit and its restart, and a daemon started
+// outside it then would keep systemd's own from running. A daemon started while Managed is true must be started through
 // Start, so it stays under the manager's supervision. A service installed
 // for another TOGO_HOME runs a different daemon and is not touched.
 func (s Service) Managed(ctx context.Context) bool {
 	st, err := s.Status(ctx)
-	if err != nil || !st.Installed || !st.Loaded || st.Legacy {
+	if err != nil || !st.Installed || st.Legacy || (!st.Loaded && s.Manager != Systemd) {
 		return false
 	}
 	data, err := os.ReadFile(st.Path)

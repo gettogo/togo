@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/daemon/daemontest"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -55,7 +56,7 @@ func TestDaemonRestartReportsReplacementFailure(t *testing.T) {
 	daemontest.StartFake(t, home, "v1.0.4", nil)
 	failed := errors.New("replacement could not start")
 	old := startDaemon
-	startDaemon = func(string) error { return failed }
+	startDaemon = func(context.Context, string) (daemon.Started, error) { return daemon.Started{}, failed }
 	t.Cleanup(func() { startDaemon = old })
 	var out bytes.Buffer
 	err := restartDaemon(context.Background(), home, wire.ShutdownRestart, false, &out)
