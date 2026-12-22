@@ -203,6 +203,13 @@ func endTmux(t *testing.T, path string) bool {
 		t.Errorf("cannot identify fixture tmux pid %d: %v", pid, err)
 		return false
 	}
+	// The helper's tap of a pane is the server's child: it outlives the
+	// server by its last write under the home.
+	kids := tmuxtest.Tree(pid)[1:]
 	_ = exec.CommandContext(ctx, "tmux", "-S", path, "kill-server").Run()
-	return (fixtureProcess{pid, birth}).stopped(t)
+	if !(fixtureProcess{pid, birth}).stopped(t) {
+		return false
+	}
+	tmuxtest.Reap(kids, 5*time.Second)
+	return true
 }
