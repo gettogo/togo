@@ -1,8 +1,11 @@
 package enginetest
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,5 +70,32 @@ func TestRigCloseLeavesNothingRunning(t *testing.T) {
 				t.Errorf("the session's folder is still there: %v", err)
 			}
 		})
+	}
+}
+
+// A rig closed while another rig runs waits for its own feeds too: one
+// still in the middle of a look would write under the test's folder while
+// it is removed.
+func TestRigCloseWaitsForItsFeedsBesideAnotherRig(t *testing.T) {
+	New(t, Options{Agent: "omp", ID: NewID(), Home: t.TempDir()})
+	var late atomic.Bool
+	t.Run("rig", func(t *testing.T) {
+		started := make(chan struct{})
+		var once sync.Once
+		New(t, Options{Agent: "droid", ID: NewID(), Home: t.TempDir(), BeforeFeed: func(ctx context.Context, _, _, _ string) {
+			late.Store(true)
+			once.Do(func() { close(started) })
+			<-ctx.Done()
+			time.Sleep(300 * time.Millisecond) // the rest of its look
+			late.Store(false)
+		}})
+		select {
+		case <-started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("no feed started")
+		}
+	})
+	if late.Load() {
+		t.Fatal("the rig was closed while a feed of its engine still ran")
 	}
 }

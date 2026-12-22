@@ -86,6 +86,7 @@ struct WorkspaceTabMenu: View {
         /// "04 app", as the chip said it.
         var title: String
         var status: String?
+        var mark: WorkspaceProjectMark?
     }
 
     let entries: [Entry]
@@ -98,8 +99,12 @@ struct WorkspaceTabMenu: View {
         Section(WorkspaceCopy.tabs) {
             ForEach(entries) { entry in
                 Toggle(isOn: Binding(get: { entry.id == selected }, set: { if $0 { onSelect(entry.id) } })) {
-                    Text(verbatim: entry.title)
-                    if let status = entry.status { Text(status) }
+                    Label {
+                        Text(verbatim: entry.title)
+                        if let status = entry.status { Text(status) }
+                    } icon: {
+                        ProjectMarkView(mark: entry.mark).frame(width: 21, height: 19)
+                    }
                 }
                 .menuToggle()
                 .accessibilityIdentifier("workspace.tabMenu.\(entry.id.sessionID)")
@@ -120,10 +125,11 @@ extension AppStore {
     var tabMenuEntries: [WorkspaceTabMenu.Entry] {
         workspace.tabs.map { tab in
             let label = chipLabel(for: tab)
+            let row = session(for: tab)
             return WorkspaceTabMenu.Entry(
                 id: tab.id,
                 title: [label.bib, label.name].compactMap(\.self).joined(separator: " "),
-                status: session(for: tab).map { LifecycleCopy.status($0.status, exit: $0.exit) }
+                status: row.map { LifecycleCopy.status($0.status, exit: $0.exit) }, mark: row?.projectMark
             )
         }
     }

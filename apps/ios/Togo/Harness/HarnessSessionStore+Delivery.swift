@@ -27,17 +27,13 @@ extension HarnessSessionStore {
             changed()
             return
         }
-        var added: UUID?
-        changeQueue {
-            added = $0.add(text, images: images)
-            guard let added else { return }
-            chatScroll.recordSentPrompt(id: added.uuidString)
-            if Self.reduceMotion { chatScroll.recordReducedArrivals([added.uuidString]) }
-        }
-        guard added != nil else {
+        let added = withTransaction(Transaction(animation: nil)) { queue.add(text, images: images) }
+        guard let added else {
             if queue.isFull { throw QueueFull() }
             return
         }
+        chatScroll.recordSentPrompt(id: added.uuidString)
+        chatScroll.recordArrivals([added.uuidString])
         await deliverNext()
     }
 
@@ -129,8 +125,7 @@ extension HarnessSessionStore {
         await deliverNext()
     }
 
-    /// Changes the phone's own queue in the arrival transaction, so a held prompt's row
-    /// reveals and leaves like any other row.
+    /// A held prompt can change or leave after its initial arrival.
     func changeQueue(_ change: (inout PromptQueue) -> Void) {
         // motion: preventing a jump — a held prompt's row comes and goes while the rows around it make room.
         Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) { change(&queue) }

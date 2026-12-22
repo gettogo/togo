@@ -106,15 +106,85 @@ import UIKit
         }
     }
 
+    /// No test-driven scroll. Opening a long transcript must mount the actual last
+    /// reply, or show the question first when the user needs to answer.
+    @Test(arguments: [false, true])
+    func firstOpenShowsTheLastReplyOrThePendingApproval(approval: Bool) async throws {
+        var initial = snapshot(epoch: "opening")
+        if approval {
+            initial.cursor += 1
+            initial.items.append(.init(id: "approval", seq: initial.cursor, at: HarnessSamples.at,
+                                       body: .approval(.init(requestId: "r"))))
+        }
+        let services = FakeHarnessServices(descriptor: ChatTests.claude)
+        services.feeds = [.init(elements: [.opened(initial)], end: .hold)]
+        let store = HarnessSessionStore(subject: ChatTests.subject, services: services)
+        store.launch()
+        defer { store.stop() }
+        try await until("Initial transcript loaded") { store.phase == .live }
+
+        var request = Samples.request(id: "r", bib: "04", title: "Run the invoice tests?")
+        request.inspection = .init(kind: "command", text: "swift test --filter Invoices", source: .hook)
+        var actions = ChatActions.inert
+        actions.card = { $0 == "r" ? request : nil }
+        let scene = try #require(LayoutTestHost.foregroundWindow().windowScene)
+        let previous = scene.keyWindow
+        let host = UIHostingController(rootView: ChatView(store: store, actions: actions))
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 800, height: 420)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        try await until("Initial transcript scroll view") { findMainScroll(host.view) != nil }
+        let scroll = try mainScroll(host.view)
+        func placed(_ scroll: UIScrollView) -> Bool {
+            if approval {
+                guard let card = all(scroll).compactMap({ $0 as? AnswerSurface }).first else { return false }
+                let top = card.convert(card.bounds, to: scroll).minY
+                return visible(scroll).minY - 1 <= top && top < visible(scroll).maxY
+            }
+            return store.chatScroll.followsEnd && atBottom(scroll) && readerOffset(lastReply, in: scroll) != nil
+        }
+        func report(_ scroll: UIScrollView) -> String {
+            let cards = all(scroll).compactMap { $0 as? AnswerSurface }.map { $0.convert($0.bounds, to: scroll) }
+            return "\(geometry(scroll)), cards=\(cards), last=\(store.chatScroll.settledRow ?? "-"), request=\(String(describing: store.chatScroll.request))"
+        }
+        try await until("Initial placement, approval=\(approval), \(report(scroll))") { placed(scroll) }
+
+        // A disjoint replay creates a new scroll view in the same host.
+        store.chatScroll.prepareReload(ids: ["previous"])
+        store.chatScroll.finishReload(ids: Set(initial.items.map(\.id)))
+        try await until("The replacement viewport must also show the target, approval=\(approval), \(report(findMainScroll(host.view) ?? scroll))") {
+            guard let replacement = findMainScroll(host.view), replacement !== scroll else { return false }
+            return placed(replacement)
+        }
+    }
+
+    private func geometry(_ scroll: UIScrollView) -> String {
+        let viewport = visible(scroll)
+        let height = scroll.contentSize.height
+        return "viewport=\(viewport), contentHeight=\(height), gap=\(height - viewport.maxY)"
+    }
+
     /// A proxy jump to an unmeasured row can leave the viewport at the foot even
     /// after followsEnd changes. Start at the verified foot and scroll back through
     /// real rows. Track the same visible text from then on, without further scrolling.
     private func positionReader(atFoot: Bool, in scroll: UIScrollView, model: ChatScrollModel) async throws -> (String, CGFloat) {
+        let initial = geometry(scroll)
         model.go(.row("reply-5-14"), reduce: true)
         try await Task.sleep(for: .milliseconds(500))
+        let afterRow = geometry(scroll)
         model.go(.bottom, reduce: true)
         try await Task.sleep(for: .milliseconds(150))
-        try await until("The last reply must be visible at the foot before positioning the reader") {
+        let afterBottom = geometry(scroll)
+        try await until("""
+            The last reply must be visible at the foot before positioning the reader (atFoot=\(atFoot)). \
+            Initial: \(initial). After row: \(afterRow). After bottom: \(afterBottom). \
+            At failure: \(geometry(scroll)), followsEnd=\(model.followsEnd), pinned=\(model.pinned), \
+            attached=\(scroll.window != nil), key=\(scroll.window?.isKeyWindow == true), visibleReply=\(readerOffset(lastReply, in: scroll) != nil).
+            """) {
             model.followsEnd && atBottom(scroll) && readerOffset(lastReply, in: scroll) != nil
         }
         if !atFoot {
@@ -209,10 +279,10 @@ import UIKit
     private func atBottom(_ scroll: UIScrollView) -> Bool {
         scroll.contentSize.height > scroll.bounds.height && visible(scroll).maxY >= scroll.contentSize.height - 8
     }
-    private func until(_ message: Comment, _ condition: () -> Bool) async throws {
+    private func until(_ message: @autoclosure () -> Comment, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(condition(), message)
+        try #require(condition(), message())
     }
 }
 

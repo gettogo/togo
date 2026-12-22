@@ -18,9 +18,12 @@ const statusNeedsYou = "needs_you"
 
 // sessionState is what the hub knows about a session beyond tmux.
 type sessionState struct {
-	status   string
-	activity *string
-	meta     wire.SessionMeta
+	project wire.SessionProject
+	// A worker update, even an empty one, supersedes a relaunch's undo.
+	projectUpdate uint64
+	status        string
+	activity      *string
+	meta          wire.SessionMeta
 	// muted mirrors the session's tmux option; known is false until it
 	// has been read or set.
 	muted bool
@@ -314,7 +317,10 @@ func (h *Hub) decorateLocked(sessions []session.Session) []session.Session {
 		if st.status != "" {
 			s.Status, s.Activity = st.status, st.activity
 		}
+		s.SessionProject = st.project
 		if st.exitStatus != "" {
+			// The first exit can precede the terminal worker's clear.
+			s.SessionProject = wire.SessionProject{}
 			exit := *st.exit
 			s.Status, s.Activity, s.Exit = st.exitStatus, nil, &exit
 			s.ExitRestored = st.exitRestored
@@ -451,4 +457,29 @@ func (h *Hub) Status(id string) string {
 		return st.status
 	}
 	return ""
+}
+
+// SetProject receives the terminal worker's committed project for this
+// start. The lookup for the event runs off that worker and decorates with
+// the latest value, just as session.list and events.subscribe do.
+func (h *Hub) SetProject(id string, run int, project wire.SessionProject) {
+	h.mu.Lock()
+	if h.starts.Is(id, run) != starts.Current {
+		h.mu.Unlock()
+		return
+	}
+	st := h.stateLocked(id)
+	st.projectUpdate++
+	old := st.project
+	a, b := old.ProjectMark, project.ProjectMark
+	if old.ProjectName == project.ProjectName && (a == b || a != nil && b != nil && *a == *b) {
+		h.mu.Unlock()
+		return
+	}
+	st.project = project
+	publish := len(h.subs) > 0
+	h.mu.Unlock()
+	if publish {
+		go h.publishSession(id)
+	}
 }

@@ -34,6 +34,9 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 // processes; everything below them is the session's.
 type Session struct {
 	Panes func(ctx context.Context) ([]int, error)
+	// Until, when set, ends a Tree look-up whatever context it was asked
+	// with: a caller may hold a lock the helper's stop waits for.
+	Until context.Context
 }
 
 // Tree returns the pane processes and all their descendants, or nil when
@@ -41,6 +44,12 @@ type Session struct {
 func (s Session) Tree(ctx context.Context) []int {
 	if s.Panes == nil {
 		return nil
+	}
+	if s.Until != nil {
+		bound, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(s.Until, cancel)()
+		ctx = bound
 	}
 	roots, err := s.Panes(ctx)
 	if err != nil || len(roots) == 0 {
@@ -150,6 +159,18 @@ func unescapeLsof(s []byte) string {
 	return string(out)
 }
 
+// WorkingDir returns the current directory of pid.
+func WorkingDir(ctx context.Context, pid int) (string, error) {
+	dirs, err := workingDirs(ctx, []int{pid})
+	if err != nil {
+		return "", err
+	}
+	if d := dirs[pid]; d != "" {
+		return d, nil
+	}
+	return "", errors.New("procs: the folder of the process cannot be read")
+}
+
 // workingDirs returns the current directories of pids: /proc/<pid>/cwd on
 // Linux, lsof elsewhere. A pid whose folder cannot be read is absent.
 func workingDirs(ctx context.Context, pids []int) (map[int]string, error) {
@@ -227,7 +248,8 @@ func Descendants(table map[int][]int, roots []int) []int {
 // The calling process is left out. Holding a file open is evidence that an
 // agent is writing it, and the helper's own descriptors are not: on macOS
 // its file watch (kqueue) opens every file it follows, which would make a
-// file nobody holds look held by a foreign process.
+// file nobody holds look held by a foreign process. So is a program this
+// process is starting (starting).
 func Holders(ctx context.Context, paths []string) (map[string][]int, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -288,13 +310,17 @@ func procHolders(real map[string]string) (map[string][]int, error) {
 		if err != nil {
 			continue
 		}
+		parent, command := statOf(pid)
+		if inherited(parent, command, func() bool { now, err := os.Readlink(d); return err == nil && now == target }) {
+			continue
+		}
 		out[asked] = appendUnique(out[asked], pid)
 	}
 	return out, nil
 }
 
 func lsofHolders(ctx context.Context, real map[string]string) (map[string][]int, error) {
-	args := []string{"-nP", "-Fpn", "--"}
+	args := []string{"-nP", "-FpRcn", "--"}
 	for r := range real {
 		args = append(args, r)
 	}
@@ -306,10 +332,11 @@ func lsofHolders(ctx context.Context, real map[string]string) (map[string][]int,
 	return ParseLsof(out, real), nil
 }
 
-// ParseLsof reads lsof -Fpn output: "p<pid>" then "n<name>" lines.
+// ParseLsof reads lsof -FpRcn output: "p<pid>", "R<parent>" and
+// "c<command>", then "n<name>" lines. Programs being started are left out.
 func ParseLsof(out []byte, real map[string]string) map[string][]int {
 	res := map[string][]int{}
-	pid := 0
+	pid, parent, command := 0, 0, ""
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		if len(line) < 2 {
 			continue
@@ -317,8 +344,13 @@ func ParseLsof(out []byte, real map[string]string) map[string][]int {
 		switch line[0] {
 		case 'p':
 			pid, _ = strconv.Atoi(string(line[1:]))
+			parent, command = 0, ""
+		case 'R':
+			parent, _ = strconv.Atoi(string(line[1:]))
+		case 'c':
+			command = unescapeLsof(line[1:])
 		case 'n':
-			if asked, ok := real[unescapeLsof(line[1:])]; ok && pid > 0 {
+			if asked, ok := real[unescapeLsof(line[1:])]; ok && pid > 0 && !starting(parent, command) {
 				res[asked] = appendUnique(res[asked], pid)
 			}
 		}

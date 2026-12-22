@@ -76,6 +76,7 @@ type conv struct {
 	taken owner
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
+	waiting waitingNote
 
 	order   []string
 	pending map[string]store.SourceMessage
@@ -247,7 +248,7 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 			m.RunNative = run
 			c.putMessage(m, max, logf)
 		case it.Kind == harness.KindQuestion:
-			r, ok := questionRequest(it, c.cwd)
+			r, ok := keysRequest(c.agent, it, c.cwd)
 			if ok {
 				r = c.fenceRequest(r)
 			}

@@ -74,8 +74,10 @@ type Form struct {
 
 var (
 	formSubmit = regexp.MustCompile(`^(?:[❯>\x{f054}] |  )Submit(?:\s{2,}(\d+) to fix)?$`)
-	formTitle  = regexp.MustCompile(`^\s*[╭┌]─+\s*Ask(?: · \d+ of \d+ answered)?(?: \(\d+s\))?\s*─+[╮┐]\s*$`)
-	formEnd    = regexp.MustCompile(`^\s*[╰└]─+[╯┘]\s*$`)
+	// The frame is drawn in ASCII with omp's ascii symbols; only a form of
+	// one question was recorded so (v19/ask-ascii-open.txt).
+	formTitle = regexp.MustCompile(`^\s*(?:[╭┌]─+\s*Ask(?: · \d+ of \d+ answered)?(?: \(\d+s\))?\s*─+[╮┐]|\+-+ Ask -+\+)\s*$`)
+	formEnd   = regexp.MustCompile(`^\s*(?:[╰└]─+[╯┘]|\+-+\+)\s*$`)
 	// formOption: cursor or two spaces, a mark of any of omp's symbol
 	// presets, the label.
 	formOption = regexp.MustCompile(`^(?:([❯>\x{f054}]) |  )(○|◉|●|☐|☑|\(o\)|\( \)|\[x\]|\[ \]|[\x{f10c}\x{f192}\x{f096}\x{f14a}]) (.*)$`)

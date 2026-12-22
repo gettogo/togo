@@ -8,7 +8,7 @@ import UIKit
     @Test func anIncomingQuestionLeavesTheWriterAndTheirDraftAlone() throws {
         let model = PromptBarModel()
         model.announce = { _ in }
-        let host = try LayoutTestHost(PromptBar(model: model), width: 390, height: 700)
+        let host = try LayoutTestHost(PromptBar(model: model, maxHeight: 350), width: 390, height: 700)
         defer { host.close() }
         let editor = UITextView(frame: CGRect(x: 10, y: 10, width: 260, height: 60))
         host.view.addSubview(editor)

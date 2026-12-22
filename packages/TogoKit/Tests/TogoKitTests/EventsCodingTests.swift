@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import TogoKit
+@testable import TogoKit
 
 struct EventsCodingTests {
     static let session = #"""
@@ -61,6 +61,32 @@ struct EventsCodingTests {
         #expect(decoded[4].event == .notify(title: "Deploy", body: "Finished", level: .needsYou))
         #expect(decoded[4].sessionId == nil)
         #expect(decoded[1].ts == Date(timeIntervalSince1970: 1_793_707_202))
+    }
+
+    @Test(arguments: [true, false])
+    func goneCloseNamesItsReplacementInEitherOrder(closeFirst: Bool) throws {
+        let json = #"""
+            {"seq":4,"ts":"2026-11-03T12:00:02Z","kind":"approval.closed","sessionId":"s_abcdefghij",\#
+            "requestId":"r_abcdefghij","resolution":"gone","replacedBy":"r_klmnopqrst"}
+            """#
+        let decoder = JSONDecoder()
+        let close = try decoder.decode(EventEnvelope.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(close)
+        #expect(try decoder.decode(JSONValue.self, from: encoded) == decoder.decode(JSONValue.self, from: Data(json.utf8)))
+
+        let ask = try decoder.decode(Approval.self, from: Data(Self.approval.utf8))
+        var dialog = ask
+        dialog.requestId = "r_klmnopqrst"
+        var snapshot = HostSnapshot(hostID: UUID(), approvals: [ask])
+        let open = EventEnvelope(seq: closeFirst ? 5 : 3, ts: close.ts, sessionId: dialog.sessionId, event: .approvalOpen(dialog))
+        for event in closeFirst ? [close, open] : [open, close] { snapshot.apply(event) }
+        #expect(snapshot.approvals == [dialog])
+        #expect(snapshot.closed == [ClosedApproval(requestId: ask.requestId, resolution: .gone, replacedBy: dialog.requestId)])
+
+        // A real withdrawal of the new request has no replacement, even with identical text.
+        let gone = HelperEvent.approvalClosed(requestId: dialog.requestId, resolution: .gone)
+        snapshot.apply(EventEnvelope(seq: 6, ts: close.ts, sessionId: dialog.sessionId, event: gone))
+        #expect(snapshot.closed.last == ClosedApproval(requestId: dialog.requestId, resolution: .gone))
     }
 
     @Test func unknownKindDecodesAsUnknown() throws {

@@ -275,7 +275,12 @@ struct WorkspaceTitle: Equatable {
             words.append(link.word)
         }
         detail = words.joined(separator: " · ")
-        subtitle = glance ?? (brief && !short.isEmpty ? short : detail)
+        if case .live = link, fallback == nil, let row, let project = row.projectName, !project.isEmpty {
+            subtitle = [row.agentName, project].filter { !$0.isEmpty }.joined(separator: " · ")
+            detail += " · " + project
+        } else {
+            subtitle = glance ?? (brief && !short.isEmpty ? short : detail)
+        }
     }
 }
 

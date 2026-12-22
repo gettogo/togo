@@ -40,6 +40,9 @@ struct PromptRequest: Identifiable, Equatable, Sendable {
     var requiresTerminal = false
     /// The same visible Yes and Deny can stand for new option numbers.
     var options: [ApprovalOption] = []
+    /// A dialog can take the place of an earlier ask. Answers still name only `id`.
+    var originalRequestID: String?
+    var presentationID: String { originalRequestID ?? id }
 
     /// Queue position, session names and delivery progress can change without changing
     /// what an answer means. A changed command or a renewed set of choices cannot.
@@ -67,6 +70,8 @@ struct PromptRequest: Identifiable, Equatable, Sendable {
         h.combine(allowsReply)
         return h.finalize()
     }
+
+    var hasTarget: Bool { exact != nil || command?.isEmpty == false }
 
     /// Whether an answer can be sent now.
     var answerable: Bool {

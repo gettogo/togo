@@ -140,7 +140,7 @@ func (e *Engine) readCatalog(s *sess, c *terminalCatalog) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), catalogBudget)
+	ctx, cancel := context.WithTimeout(e.ctx, catalogBudget)
 	defer cancel()
 	rows, whole := e.walkCommandList(ctx, s, c.conv)
 	e.menuMu.Lock()

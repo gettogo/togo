@@ -49,7 +49,7 @@ func TestChangedInspectionRefusesThePreviousAnswer(t *testing.T) {
 		closed := pub.events[len(pub.events)-2].payload.(wire.ApprovalClosedEvent)
 		opened := pub.events[len(pub.events)-1].payload.(wire.ApprovalOpenEvent)
 		pub.mu.Unlock()
-		if !closed.Replaced || closed.RequestID != old.RequestID || opened.Replaces != old.RequestID {
+		if !closed.Replaced || closed.RequestID != old.RequestID || closed.ReplacedBy != a.RequestID || opened.Replaces != old.RequestID {
 			t.Fatal("sender cannot tell the replacement belongs to the same prompt")
 		}
 		if a.RequestID == old.RequestID || a.Inspection == nil || a.Inspection.Text != text || len(st.Pending(sid)) != 1 {
@@ -62,6 +62,35 @@ func TestChangedInspectionRefusesThePreviousAnswer(t *testing.T) {
 			t.Fatal("identical evidence opened a new request")
 		}
 		old = a
+	}
+}
+
+func TestOnlyAnOfferedAskCanNameItsSessionsDialogOnClose(t *testing.T) {
+	sid, other := "s_aaaaaaaaaa", "s_bbbbbbbbbb"
+	st, pub := newStore(t, &fakeTmux{screen: bashPrompt})
+	p, _ := detect.Detect(bashPrompt)
+	st.PromptSeen(t.Context(), sid, p)
+	dialog := st.Pending(sid)[0]
+	for _, tc := range []struct {
+		session, offer, next, want string
+	}{
+		{sid, "first", dialog.RequestID, dialog.RequestID},
+		{sid, "second", "", ""},
+		{other, "different-session", dialog.RequestID, ""},
+		{sid, "", dialog.RequestID, ""},
+	} {
+		ask, _ := st.OpenAsk(t.Context(), wire.AskParams{SessionID: &tc.session, OfferID: tc.offer, Title: dialog.Title})
+		st.CloseGone(ask.RequestID, tc.next)
+		pub.mu.Lock()
+		closed := pub.events[len(pub.events)-1].payload.(wire.ApprovalClosedEvent)
+		pub.mu.Unlock()
+		if closed.RequestID != ask.RequestID || closed.Resolution != wire.ResolutionGone || closed.ReplacedBy != tc.want || closed.Replaced {
+			t.Fatalf("ask close %+v, want replacement %q and an ordinary push clear", closed, tc.want)
+		}
+		data, err := json.Marshal(closed)
+		if err != nil || strings.Contains(string(data), `"replacedBy"`) != (tc.want != "") {
+			t.Fatalf("wire close %s, %v", data, err)
+		}
 	}
 }
 
@@ -206,5 +235,29 @@ func TestMaskSwallowingAnotherCommandLeavesItAtTheTerminal(t *testing.T) {
 	inspect(&a)
 	if a.Answerable != nil || a.Detail == nil || !strings.HasPrefix(*a.Detail, "No request text") || !strings.HasSuffix(*a.Detail, wire.InspectionWarning) {
 		t.Fatal("title-only tool lost the warning or its answer")
+	}
+}
+
+// The engine can close its ask after the dialog has already been republished
+// with fuller evidence. Only that dialog's current ID can take its place.
+func TestALateAskCloseFollowsTheDialogsNewInspection(t *testing.T) {
+	sid := "s_aaaaaaaaaa"
+	st, pub := newStore(t, &fakeTmux{screen: bashPrompt})
+	p, _ := detect.Detect(bashPrompt)
+	st.PromptSeen(t.Context(), sid, p)
+	dialog := st.Pending(sid)[0]
+	ask, _ := st.OpenAsk(t.Context(), wire.AskParams{SessionID: &sid, OfferID: "offer", Title: dialog.Title})
+	ev := claudeHook(p.Subject.Text)
+	ev.Data.Inspection = inspection.New(wire.SubjectCommand, p.Subject.Text, wire.SourceHook)
+	fresh := st.OpenFromHook(t.Context(), sid, ev)
+	if fresh.RequestID == dialog.RequestID {
+		t.Fatal("the inspection did not replace the dialog")
+	}
+	st.CloseGone(ask.RequestID, dialog.RequestID)
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	close := pub.events[len(pub.events)-1].payload.(wire.ApprovalClosedEvent)
+	if close.RequestID != ask.RequestID || close.ReplacedBy != fresh.RequestID || close.Replaced {
+		t.Fatalf("late ask close %+v, want replacement %q", close, fresh.RequestID)
 	}
 }

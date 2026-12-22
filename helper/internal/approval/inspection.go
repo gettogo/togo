@@ -111,9 +111,10 @@ func (s *Store) republishLocked(e *entry, before *wire.Inspection) *entry {
 		replaced = e.a.RequestID
 		next := *e
 		next.retired = append(e.retired, replaced)
-		e.replaced = true
-		s.closeLocked(e, wire.ResolutionGone)
 		next.a.RequestID = s.cfg.NewID()
+		s.closeEventLocked(e, wire.ApprovalClosedEvent{
+			Resolution: wire.ResolutionGone, Replaced: true, ReplacedBy: next.a.RequestID,
+		})
 		next.restored = false
 		e = &next
 		s.entries[e.a.RequestID] = e

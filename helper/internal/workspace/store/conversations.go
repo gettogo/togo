@@ -13,8 +13,14 @@ func (tx *wtx) rememberProject(id, name string) error {
 	if id == "" || name == "" {
 		return nil
 	}
-	if !utf8.ValidString(name) || len(name) > 255 || strings.TrimSpace(name) == "" || name == "." || name == ".." ||
+	if !utf8.ValidString(name) || name == "." || name == ".." ||
 		strings.ContainsAny(name, "/\\") || strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control) }) >= 0 {
+		return nil
+	}
+	// Validate the whole label first, then keep the same UTF-8 prefix on
+	// the session and conversation, even on a multibyte boundary.
+	name = name[:chunkEnd(name, 255)]
+	if strings.TrimSpace(name) == "" {
 		return nil
 	}
 	n, err := tx.exec(`INSERT INTO project_name(project,name) VALUES(?,?) ON CONFLICT(project) DO NOTHING`, id, name)
@@ -24,6 +30,9 @@ func (tx *wtx) rememberProject(id, name string) error {
 	ids, err := tx.strings(`UPDATE conversation SET rev=rev+1 WHERE project=? RETURNING id`, id)
 	if err != nil {
 		return err
+	}
+	if len(ids) > 0 {
+		tx.projectsChanged = true
 	}
 	for _, conversation := range ids {
 		tx.touch(kindConversation, conversation)

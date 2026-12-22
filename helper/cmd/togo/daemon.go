@@ -167,6 +167,14 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			defer cancel()
 			workspace.Shutdown(ctx)
 		},
+		Interrupt: func() {
+			mu.Lock()
+			c := built
+			mu.Unlock()
+			if c != nil {
+				c.Harness.StopLaunches()
+			}
+		},
 		// No connection is served any more, and the lock is still held:
 		// the accepted hooks are read and stored and the open approvals
 		// written before another daemon can start.

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -289,6 +290,41 @@ func TestStartRefusesToStageUnderRealTogoHome(t *testing.T) {
 	}
 }
 
+// startSlowTap runs the staged helper's tap on a pipe that carries output
+// until half a second after the process server is gone. The returned func
+// reports whether the tap has read it to the end.
+func startSlowTap(t *testing.T, h *Host, server int) func() bool {
+	t.Helper()
+	cmd, err := h.run.Togo(t.Context(), "tap", "s_slowtapabc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// It counts from its first moment, so its counter says it runs.
+	counter := filepath.Join(h.stage.TogoHome, "run", "tap", "s_slowtapabc.off")
+	waitUntil(t, "the slow tap runs", func() bool { _, err := os.Stat(counter); return err == nil })
+	var ended atomic.Bool
+	go func() {
+		var end time.Time
+		for ; end.IsZero() || time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			io.WriteString(in, "output")
+			if end.IsZero() && gone(server) {
+				end = time.Now().Add(500 * time.Millisecond)
+			}
+		}
+		ended.Store(true)
+		in.Close()
+		cmd.Wait()
+	}()
+	return ended.Load
+}
+
 func TestSweepRemovesOnlyDeadSandboxes(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not on PATH")
@@ -312,6 +348,9 @@ func TestSweepRemovesOnlyDeadSandboxes(t *testing.T) {
 	dead.newSession(t)
 	deadTmux := tmuxServerPID(t, dead)
 	deadDaemon := daemonPID(t, dead.stage.TogoHome)
+	// A tap slow to end: it writes under the sandbox until its pane's pipe
+	// closes, half a second after the server is gone.
+	slow := startSlowTap(t, dead, deadTmux)
 
 	// A crashed host: its lock is gone, nothing else was cleaned up. Another
 	// folder with the tool's prefix but no lock file is somebody else's.
@@ -334,6 +373,9 @@ func TestSweepRemovesOnlyDeadSandboxes(t *testing.T) {
 	}
 	if _, err := os.Stat(dead.stage.Root); !os.IsNotExist(err) {
 		t.Error("the dead sandbox survived")
+	}
+	if !slow() {
+		t.Error("the sandbox was removed while a tap still wrote in it")
 	}
 	waitUntil(t, "the dead sandbox's tmux server exits", func() bool { return gone(deadTmux) })
 	waitUntil(t, "the dead sandbox's daemon exits", func() bool { return gone(deadDaemon) })

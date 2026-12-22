@@ -160,11 +160,20 @@ export function Window(p: WindowProps) {
   // Announce new questions without moving focus or selection.
   const needs = useMemo(() => p.groups.flatMap((g) => g.rows.filter((r): r is JobRow => !r.unreadable && r.attention === "needs")), [p.groups]);
   const told = useRef<Set<string> | null>(null);
+  const announced = useRef<string | null>(null);
   useEffect(() => {
-    // The first copy sets the baseline; only questions after it are news.
-    if (!p.groups.length) return;
-    if (told.current) for (const r of needs) if (!told.current.has(r.id)) announce(`${r.title} needs you.`);
-    told.current = new Set(needs.map((r) => r.id));
+    // The first nonempty copy sets the baseline. Later copies can remove every job.
+    if (!p.groups.length && !told.current) return;
+    const waiting = new Set(needs.map((r) => r.id));
+    if (announced.current !== null && !waiting.has(announced.current)) {
+      announced.current = null;
+      announce(null);
+    }
+    if (told.current) for (const r of needs) if (!told.current.has(r.id)) {
+      announced.current = r.id;
+      announce(`${r.title} needs you.`);
+    }
+    told.current = waiting;
   }, [needs, announce, p.groups.length]);
 
   useWindowKeys({

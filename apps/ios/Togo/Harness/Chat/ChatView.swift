@@ -16,8 +16,8 @@ struct ChatView: View {
     @State private var detail: HarnessItem?
     @State private var selecting: SelectedText?
     @State private var announcer = ChatAnnouncer()
-    /// The session's, so the place survives the view being rebuilt (`HarnessSessionStore.chatScroll`).
-    private var scroll: ChatScrollModel { store.chatScroll }
+    @Environment(\.decisionPane) var pane
+    var scroll: ChatScrollModel { store.chatScroll }
     @Namespace private var rotorSpace
     /// Mirrors of store state that put a view in or take it out, so each change runs in its
     /// own transaction (spec §2.3): the live line and "Earlier". Until the store's first load
@@ -31,9 +31,12 @@ struct ChatView: View {
         _live = State(initialValue: store.liveWork)
         _showsEarlierButton = State(initialValue: Self.showsEarlier(store))
     }
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+    var body: some View { conversation { transcript } }
+
+    private var transcript: some View {
+        let opens = LinkCenter.shared.requests.pending(for: TabID(hostID: store.subject.hostID, sessionID: store.subject.sessionID))
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 if store.timeline.historyUnavailable {
                     Text(ChatCopy.historyUnavailable)
                         .font(.footnote).foregroundStyle(Color.togoMute)
@@ -45,18 +48,18 @@ struct ChatView: View {
                     earlier.chatColumn()
                 }
                 let gaps = store.gaps
-                // Rows arriving while the chat is open land in the store's `resize`
+                // Animate only the new row’s contents in a separate
                 // transaction; rows on first render, from Earlier or by scrolling land at once.
-                ForEach(rows) { row in
-                    gapped(row, gap: gaps[row.id])
+                let timeline = transcriptRows
+                ForEach(timeline.enumerated(), id: \.element.id) { index, row in
+                    turn(row, previous: index > 0 ? timeline[index - 1] : nil, gap: gaps[row.id])
                         .chatColumn()
                         .id(row.id)
                         .modifier(NeedsVisibility(id: row.isNeeds ? row.id : nil, scroll: scroll))
                         .accessibilityRotorEntry(id: row.id, in: rotorSpace)
-                        .modifier(ReducedChatArrival(fades: reduceMotion && scroll.fadesInPlace(row.id)))
-                        // motion: origin — a sent prompt comes from its composer; other new rows fade in.
-                        .transition(row.isNeeds ? Motion.unfold(reduce: reduceMotion)
-                            : Motion.promptArrival(from: scroll.promptOrigin(id: row.id), reduce: reduceMotion))
+                        .modifier(ChatArrival(row.id, in: scroll, needs: row.isNeeds, reduce: reduceMotion))
+                        // motion: state change — a removed row fades before the gap closes.
+                        .transition(.asymmetric(insertion: .identity, removal: Motion.conceal(reduce: reduceMotion)))
                 }
                 // The chat's one live indicator stays at the foot for the whole turn: one view,
                 // so waiting and working morph in place. Stop lives in the composer.
@@ -76,13 +79,14 @@ struct ChatView: View {
                         onRetry: { store.retryQueued(prompt.id) }
                     )
                     .chatColumn()
-                    .modifier(ReducedChatArrival(fades: reduceMotion && scroll.fadesInPlace(prompt.id.uuidString)))
-                    // motion: origin — a queued prompt enters from the field where it was typed.
-                    .transition(Motion.promptArrival(from: scroll.promptOrigin(id: prompt.id.uuidString), reduce: reduceMotion))
+                    .id(prompt.id.uuidString)
+                    .modifier(ChatArrival(prompt.id.uuidString, in: scroll, reduce: reduceMotion))
+                    // motion: state change — a cancelled prompt fades out.
+                    .transition(.asymmetric(insertion: .identity, removal: Motion.conceal(reduce: reduceMotion)))
                 }
                 // Pages the agent asked to open and the user has not used: here until used,
                 // dismissed or expired, however the sheet that asked went.
-                ForEach(LinkCenter.shared.requests.pending(for: TabID(hostID: store.subject.hostID, sessionID: store.subject.sessionID))) { open in
+                ForEach(opens) { open in
                     PendingOpenBanner(open: open)
                         .chatColumn()
                         .id("chat.open." + open.id.uuidString)
@@ -97,18 +101,8 @@ struct ChatView: View {
             // column inside it (`chatColumn()`), so replies, work lines, notices and cards start
             // `textLeading` in and the prompt bubble ends as far in, whatever the scroll anchor.
             .frame(maxWidth: .infinity)
-            // The content as a whole: what a scroll to the foot aims at.
+            // Fallback for a chat with no row targets.
             .id(ChatScroll.contentID)
-        }
-        .id(scroll.identity)
-        .onChange(of: store.shownLayer) { _, layer in
-            if layer == .terminal { store.retireInteraction() }
-        }
-        .onChange(of: store.conversation) {
-            expanded = [:]
-            detail = nil
-            selecting = nil
-            live = nil
         }
         // The gap above the composer, kept by every scroll: at the foot and to a needs card.
         .chatScrollMargins()
@@ -141,11 +135,19 @@ struct ChatView: View {
                     .allowsHitTesting(false)
             }
         }
-        // The one owner of the scrolling: the foot anchor through every size change, the
-        // scrolls to what needs the user, and the "Needs you" capsule while a card is off
-        // screen. A chat rebuilt by a fold, unfold or resize opens where the reader left it,
-        // or at the foot if that row has gone.
-        .modifier(ChatScrolling(store: store, marks: needsMarks, scroll: scroll, has: { id in rows.contains { $0.id == id } }))
+        .modifier(ChatScrolling(store: store, marks: needsMarks, scroll: scroll, tail: {
+            ChatScroll.tail(row: transcriptRows.last?.id, working: live != nil, queued: store.queue.prompts.last?.id, open: opens.last?.id)
+        }, has: { id in transcriptRows.contains { $0.id == id } }))
+        .id(scroll.identity)
+        .onChange(of: store.shownLayer) { _, layer in
+            if layer == .terminal { store.retireInteraction() }
+        }
+        .onChange(of: store.conversation) {
+            expanded = [:]
+            detail = nil
+            selecting = nil
+            live = nil
+        }
         .background(Color.togoInk)
         .modifier(ChatSurfaceLifecycle(store: store))
         .environment(\.chatImageFetch, imageFetch)
@@ -199,12 +201,12 @@ struct ChatView: View {
     /// ⌘↩ and ⌘. answer the topmost open request from a hardware keyboard (`ChatKeyAnswers`).
     private var keyTarget: ChatKeyAnswers.Target? {
         guard answersKeys, store.phase == .live else { return nil }
-        return ChatKeyAnswers.visibleTarget(rows: rows, visible: scroll.visibleNeeds, card: actions.card)
+        return ChatKeyAnswers.visibleTarget(rows: rows, visible: visibleDecisions, card: actions.card)
     }
 
     /// The open needs cards, for scrolling to them and for the capsule.
     private var needsMarks: [NeedsMark] {
-        ChatScroll.marks(rows) { approval in actions.card(approval.requestId) != nil }
+        ChatScroll.marks(transcriptRows) { approval in actions.card(approval.requestId) != nil }
     }
 
     /// A link tapped in the chat. A file opens in the review, which waits for the step's
@@ -249,7 +251,7 @@ struct ChatView: View {
 
     /// A row after a pause of over a minute gets its time above it; the marker of a turn the
     /// agent started on its own says how long after instead.
-    @ViewBuilder private func gapped(_ row: ChatRow, gap: TimeInterval?) -> some View {
+    @ViewBuilder func gapped(_ row: ChatRow, gap: TimeInterval?) -> some View {
         if gap != nil, !row.isContinued, let start = ChatGaps.start(of: row) {
             VStack(alignment: .leading, spacing: 12) {
                 ChatTimestamp(date: start)
@@ -327,7 +329,7 @@ struct ChatView: View {
         }
     }
 
-    @ViewBuilder private func needsView(_ item: HarnessItem) -> some View {
+    @ViewBuilder func needsView(_ item: HarnessItem) -> some View {
         switch item.body {
         case .approval(let approval):
             let card = actions.card(approval.requestId)
@@ -342,7 +344,8 @@ struct ChatView: View {
         case .question(let question):
             QuestionRow(item: item, question: question, showInTerminal: terminalAction(item),
                         openNative: nativeRequestAction(item)) { args in
-                await store.answerReporting(item, args: args)
+                guard store.phase == .live, store.timeline.item(item.id) == item else { return nil }
+                return await store.answerReporting(item, args: args)
             }
             .contextMenu { terminalButton(item) }
         default:

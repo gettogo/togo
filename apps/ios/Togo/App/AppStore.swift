@@ -86,9 +86,9 @@ import TogoPush
     /// Why the last answer to a card did not arrive, by card id. It sits on the card the user
     /// will answer again rather than in `notice`, which belongs to the whole screen.
     private(set) var answerFailures: [String: String] = [:]
-    /// Answers the helper refused because the request changed under them, by session: the
-    /// old card's id, until the request now waiting there carries the line.
-    private var changedAnswers: [TabID: String] = [:]
+    /// A refused answer belongs to one question, even through several replacement dialogs.
+    /// Remember its session by the first id in the chain until dismissal or another attempt.
+    private var changedAnswers: [String: TabID] = [:]
     /// Sessions whose command is being run again, so a second tap waits for the first.
     var relaunching: Set<TabID> = []
     /// Machines whose restorable sessions were fetched on their current connection.
@@ -209,7 +209,7 @@ import TogoPush
         case .connecting, .waking, .offline, .deviceOffline:
             break
         }
-        controlCenter.requests = mergedRequests(snapshot)
+        controlCenter.requests = snapshot.mergingRequests(with: controlCenter.requests)
         let cardIDs = Set(controlCenter.requests.map(\.id))
         answerFailures = answerFailures.filter { cardIDs.contains($0.key) }
         noteChangedAnswers()
@@ -231,6 +231,7 @@ import TogoPush
         guard let card = controlCenter.requests.first(where: { $0.id == cardID }), card.phase == .open,
               card.answerable, !card.options.isEmpty || card.allowText else { return }
         answerFailures[cardID] = nil
+        changedAnswers[card.presentationID] = nil
         // Approving waits in the terminal where the text is cut, hidden or missing.
         guard !card.approvalWithheld || card.denies(decision) else {
             answerFailures[cardID] = ExactCopy.approveInTerminal
@@ -244,28 +245,29 @@ import TogoPush
         } catch HelperError.conflict("prompt_gone") where card.tabID != nil {
             // The request changed and kept nothing of this answer: say so beside what waits now.
             setPhase(.open, of: cardID)
-            answerFailures[cardID] = RequestText.changed
-            if let tab = card.tabID { changedAnswers[tab] = cardID }
+            if let tab = card.tabID { changedAnswers[card.presentationID] = tab }
             noteChangedAnswers()
         } catch where ServiceErrors.isAlreadyAnswered(error) {
             setPhase(.done(.answeredElsewhere), of: cardID)
         } catch {
+            guard controlCenter.requests.contains(where: { $0.id == cardID && $0.phase == .sending(decision) }) else { return }
             setPhase(.open, of: cardID)
             answerFailures[cardID] = Self.answerFailure(error, machine: hostName(card.hostID))
         }
     }
 
-    /// Moves the line about a refused answer onto the request now open in its session, and
-    /// takes the old card away. Forgotten once the old card is gone with nothing in its place.
+    /// The refusal can arrive before or after a replacement. An unrelated request in
+    /// the same session must never receive the warning, even if it has the same title.
     private func noteChangedAnswers() {
-        for (tab, old) in changedAnswers {
-            if let next = controlCenter.requests.first(where: { $0.tabID == tab && $0.id != old && $0.phase == .open }) {
-                answerFailures[next.id] = RequestText.changed
-                answerFailures[old] = nil
-                controlCenter.requests.removeAll { $0.id == old }
-                changedAnswers[tab] = nil
-            } else if !controlCenter.requests.contains(where: { $0.id == old }) {
-                changedAnswers[tab] = nil
+        for (id, tab) in changedAnswers {
+            guard let card = controlCenter.requests.first(where: { $0.tabID == tab && $0.presentationID == id }) else {
+                changedAnswers[id] = nil
+                continue
+            }
+            switch card.phase {
+            case .open: answerFailures[card.id] = RequestText.changed
+            case .replacing: continue
+            case .sending, .done: changedAnswers[id] = nil
             }
         }
     }
@@ -282,10 +284,10 @@ import TogoPush
 
     /// Takes away answered cards once the list has shown their outcome. Open cards stay.
     func dismissAnswered(_ ids: Set<String>) {
-        controlCenter.requests.removeAll { card in
-            guard ids.contains(card.id), case .done = card.phase else { return false }
-            return true
-        }
+        let dismissed = Set(controlCenter.requests.filter { ids.contains($0.id) && $0.collapses }.map(\.id))
+        controlCenter.requests.removeAll { dismissed.contains($0.id) && $0.collapses }
+        answerFailures = answerFailures.filter { !dismissed.contains($0.key) }
+        noteChangedAnswers()
     }
 
     /// A numbered option counts as a denial when the agent marked it as one, so "No" reads "Denied".
@@ -428,34 +430,6 @@ import TogoPush
         }
     }
 
-    /// Cards keep the order they arrived in, which is oldest first. A card the user is answering
-    /// keeps its phase even if the snapshot still lists it as open. An answered card stays until
-    /// the list collapses it, and an open one the machine closed turns into its outcome first.
-    private func mergedRequests(_ snapshot: HostViewSnapshot) -> [RequestCard] {
-        let incoming = Dictionary(snapshot.requests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var merged: [RequestCard] = []
-        for var card in controlCenter.requests {
-            if card.hostID != snapshot.hostID {
-                merged.append(card)
-            } else if var fresh = incoming[card.id] {
-                fresh.phase = card.phase
-                merged.append(fresh)
-            } else {
-                switch card.phase {
-                case .sending, .done:
-                    merged.append(card)
-                case .open:
-                    guard let outcome = snapshot.closed[card.id] else { continue }
-                    card.phase = .done(outcome)
-                    merged.append(card)
-                }
-            }
-        }
-        let known = Set(merged.map(\.id))
-        merged += snapshot.requests.filter { !known.contains($0.id) }
-        return merged
-    }
-
     private func newSection(_ id: HostID) -> MachineSection {
         let host = services.hosts.first { $0.id == id }
         return MachineSection(
@@ -475,6 +449,8 @@ import TogoPush
 
     private func setPhase(_ phase: RequestCard.Phase, of cardID: String) {
         guard let index = controlCenter.requests.firstIndex(where: { $0.id == cardID }) else { return }
+        // A late answer must not reopen a retired ask or turn it into an outcome.
+        if case .replacing = controlCenter.requests[index].phase { return }
         controlCenter.requests[index].phase = phase
     }
 

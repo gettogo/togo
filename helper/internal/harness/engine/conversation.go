@@ -173,7 +173,7 @@ func (s *sess) startOverLocked(mapper string) harness.Mapper {
 	// its offer on the phone is withdrawn, so no answer is typed into a
 	// pane that shows another conversation.
 	for id := range s.needs.asked {
-		s.withdrawOfferLocked(id)
+		s.withdrawOfferLocked(id, "")
 	}
 	s.convGen++
 	s.e.log.Forget(s.id)

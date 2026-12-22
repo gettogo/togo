@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/gitx"
 	"github.com/gettogo/togo/helper/internal/harness"
 	_ "github.com/gettogo/togo/helper/internal/harness/adapters/amp"
@@ -91,6 +90,9 @@ type Options struct {
 	// at the same time need ids of their own: the hook bus and the typing
 	// locks are keyed by it. NewID makes one.
 	ID string
+	// TTY is the pane's terminal; empty means TTY. Rigs of one home that
+	// run at the same time need their own.
+	TTY string
 	// ApprovalTTL is how long an approval stays answerable; 0 keeps the
 	// store's default.
 	ApprovalTTL time.Duration
@@ -270,7 +272,7 @@ func (r *Rig) start() harness.OpenResult {
 	// session again, as a process that is gone cannot.
 	gone := &atomic.Bool{}
 	// Counted before the engine exists: New already starts goroutines.
-	before := len(Goroutines())
+	before, label := len(Goroutines()), labelEngine()
 	eng := engine.New(engine.Config{
 		Redactor: red,
 		PanePIDs: panePIDs,
@@ -288,8 +290,10 @@ func (r *Rig) start() harness.OpenResult {
 		Done: func(id, title, body string) {
 			r.note(Event{Kind: wire.EventNotify, Payload: wire.NotifyEvent{Title: title, Body: body, Level: wire.LevelDone}})
 		},
-		Relaunch:  r.relaunch,
-		Pane:      func(context.Context, string) (engine.PaneInfo, error) { return engine.PaneInfo{TTY: TTY}, nil },
+		Relaunch: r.relaunch,
+		Pane: func(context.Context, string) (engine.PaneInfo, error) {
+			return engine.PaneInfo{TTY: cmp.Or(r.Opt.TTY, TTY)}, nil
+		},
 		LoginPath: func(context.Context) string { return path },
 		LoginEnv:  func(context.Context) []string { return []string{"HOME=" + r.Opt.Home, "PATH=" + path} },
 		Status: func(string) string {
@@ -336,7 +340,7 @@ func (r *Rig) start() harness.OpenResult {
 			// it keeps under run/ for the next start stays.
 			gone.Store(true)
 			eng.Unload(r.ID)
-			r.engineStopped([]string{r.Opt.Home, r.Opt.Cwd, r.TogoHome, r.bin})
+			r.engineStopped(label, []string{r.Opt.Home, r.Opt.Cwd, r.TogoHome, r.bin})
 		})
 	}
 	r.mu.Lock()
@@ -360,54 +364,6 @@ func (r *Rig) start() harness.OpenResult {
 	}
 	r.Engine.Release(r.Sub, r.ID)
 	return res
-}
-
-// approvals is the engine's view of the store; it follows the store a
-// restart builds.
-type approvals struct{ r *Rig }
-
-func (a approvals) store() *approval.Store {
-	a.r.mu.Lock()
-	defer a.r.mu.Unlock()
-	return a.r.Approvals
-}
-
-func (a approvals) Pending(id string) []wire.Approval {
-	if s := a.store(); s != nil {
-		return s.Pending(id)
-	}
-	return nil
-}
-
-func (a approvals) Answer(ctx context.Context, requestID, raw, by string) error {
-	return a.store().Answer(ctx, requestID, raw, by)
-}
-
-func (a approvals) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval, <-chan string) {
-	ap, ch := a.store().OpenAsk(ctx, p)
-	a.r.waitAskGate()
-	return ap, ch
-}
-
-func (a approvals) CloseDesk(requestID string)  { a.store().CloseDesk(requestID) }
-func (a approvals) ClosePhone(requestID string) { a.store().ClosePhone(requestID) }
-func (a approvals) KeepOpen(requestID string, still func() bool) {
-	a.store().KeepOpen(requestID, still)
-}
-
-// The ways the store answers a question with the pane's keys or a waiting
-// hook (the engine finds them by interface).
-
-func (a approvals) AnswerChoice(ctx context.Context, sessionID string, answers []approval.AskAnswer) error {
-	return a.store().AnswerChoice(ctx, sessionID, answers)
-}
-
-func (a approvals) AnswerAsk(ctx context.Context, sessionID string, answers []approval.AskAnswer) error {
-	return a.store().AnswerAsk(ctx, sessionID, answers)
-}
-
-func (a approvals) AnswerQuestion(sessionID string, prompts []string, answers map[string]string) bool {
-	return a.store().AnswerQuestion(sessionID, prompts, answers)
 }
 
 // Restart stops this engine and starts another over the same TOGO_HOME

@@ -131,6 +131,9 @@ public struct Session: Codable, Hashable, Sendable, Identifiable {
     }
     /// harness.v1: the activity pill and roster summary; nil when no adapter serves the session.
     public var mission: MissionSummary? = nil
+    /// The current conversation's project, if known to this helper.
+    public var projectName: String?
+    public var projectMark: WorkspaceProjectMark?
     /// Whether the helper sent `command` and `exit` (as null or a value), so a session
     /// encodes back the way it arrived. Never part of equality.
     private var launchKeys = KeyPresence()
@@ -166,7 +169,7 @@ public struct Session: Codable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, bib, name, agent, cwd, createdAt, status, activity, attachedClients, managed, muted, meta
-        case command, exit, activityHistory, mission
+        case command, exit, activityHistory, mission, projectName, projectMark
     }
 
     public init(from decoder: any Decoder) throws {
@@ -188,6 +191,10 @@ public struct Session: Codable, Hashable, Sendable, Identifiable {
         exit = try container.decodeIfPresent(SessionExit.self, forKey: .exit)
         activityHistory = Self.normalized(try container.decodeIfPresent([Double].self, forKey: .activityHistory) ?? [])
         mission = try container.decodeIfPresent(MissionSummary.self, forKey: .mission)
+        if let label = try? container.decode(String.self, forKey: .projectName), (1...255).contains(label.utf8.count) {
+            projectName = label
+        }
+        projectMark = WorkspaceProjectMark(try? container.decode(JSONValue.self, forKey: .projectMark))
         launchKeys = KeyPresence(present: container.contains(.command) || container.contains(.exit))
     }
 
@@ -214,6 +221,8 @@ public struct Session: Codable, Hashable, Sendable, Identifiable {
             try container.encode(activityHistory, forKey: .activityHistory)
         }
         try container.encodeIfPresent(mission, forKey: .mission)
+        try container.encodeIfPresent(projectName, forKey: .projectName)
+        try container.encodeIfPresent(projectMark, forKey: .projectMark)
     }
 }
 

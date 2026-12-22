@@ -27,7 +27,8 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 		starts = terminal.NewStarts(filepath.Join(c.Push.Home, "run", "agent-starts.json"))
 	}
 	t := terminal.New(terminal.Options{
-		Starts: c.Starts,
+		Starts:         c.Starts,
+		ProjectChanged: c.Hub.SetProject,
 		// Describing a session would serve it: one still waiting for its
 		// first turn to be read (serveAll) is not described, and offers
 		// nothing yet. One that had its turn is: the engine lets a session
@@ -91,8 +92,8 @@ func (c *Components) WatchTerminals() *terminal.Terminal {
 	})
 	c.Harness.SetObserver(t)
 	c.Hub.OnEvent(t.Observe)
-	c.stopServing = c.serveAll(func(id string) {
-		ctx, cancel := context.WithTimeout(context.Background(), serveReadWait)
+	c.stopServing = c.serveAll(func(runCtx context.Context, id string) {
+		ctx, cancel := context.WithTimeout(runCtx, serveReadWait)
 		defer cancel()
 		turns.Store(id, true)
 		c.Harness.ServeRead(ctx, id)

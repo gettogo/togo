@@ -1,9 +1,8 @@
 import SwiftUI
 import TogoKit
 
-/// A turn's work folded into one quiet line in SF Mono: "Worked 1m 12s  6 steps  2 files
-/// changed". Tapping it opens the steps underneath, each a compact row with its files; tapping
-/// a step opens its details. Shell output and subagent conversations stay in mission control.
+/// The turn's summary and changed files. Opening it puts each change under its own step.
+/// Shell output and subagent conversations stay in mission control.
 ///
 /// In the main chat the live line at the foot carries the turn's clock, so a running work line
 /// only counts its steps (`counting` false) and turns into "Worked …" with a check when the
@@ -44,6 +43,20 @@ struct WorkLine: View {
             if disclosure.open, !steps.isEmpty {
                 StepList(steps: steps, onStep: onStep)
                     .unfolds(disclosure)
+            } else {
+                let preview = ChatFilePreview(steps)
+                if !preview.files.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ChatFileLinks(files: preview.files, repeated: preview.repeated)
+                        if preview.hasMore {
+                            Button(PrimitiveCopy.showMore, action: onToggle)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Color.togoSnow)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                    .modifier(WorkIndent())
+                }
             }
         }
         // The steps never draw outside the line's slot while it shrinks.
@@ -62,11 +75,14 @@ struct WorkLine: View {
     private var label: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             WorkGlyph(summary: summary, waiting: isWaiting, counting: counting)
+                .foregroundStyle(Color.togoMuteDim)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 WorkLabel(summary: summary, waiting: isWaiting, counting: counting)
                 if !steps.isEmpty {
+                    Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.togoMuteDim)
                         .rotationEffect(.degrees(disclosure.isOpen && !reduceMotion ? 90 : 0))
                         // motion: cause → effect — the chevron turns as the person opens the steps under it.
                         .motion(.respond, value: disclosure.isOpen)
@@ -74,7 +90,7 @@ struct WorkLine: View {
             }
         }
         .foregroundStyle(Color.togoMute)
-        .frame(minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(.rect)
     }
 
@@ -125,7 +141,7 @@ private struct WorkLabel: View {
 
     private func text(_ words: String) -> some View {
         Text(verbatim: words)
-            .font(.system(.footnote, design: .monospaced))
+            .font(.footnote.monospacedDigit())
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -220,31 +236,49 @@ struct LiveSpinner: View {
     }
 }
 
+/// Keep the leading guide in place as the files give way to the steps.
+private struct WorkIndent: ViewModifier {
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, 16)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(Color.togoLine)
+                    .frame(width: Contrast.hairline(displayScale, contrast))
+                    .accessibilityHidden(true)
+            }
+            .padding(.leading, 7)
+    }
+}
+
 /// The steps under an open work line, hung from one hairline.
 private struct StepList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
     let steps: [HarnessItem]
     let onStep: (HarnessItem) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Rectangle()
-                .fill(Color.togoLine)
-                .frame(width: 1 / displayScale)
-                .padding(.leading, 7)
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(steps) { step in
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(steps) { step in
+                let info = StepInfo(step)
+                VStack(alignment: .leading, spacing: 0) {
                     Button { onStep(step) } label: {
-                        StepRow(step: step)
+                        StepRow(info: info)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(stepIdentifier(step))
-                    // motion: state change — a new step fades into place with the rest of the turn.
-                    .transition(Motion.arrive(reduce: reduceMotion))
+                    if !info.files.isEmpty {
+                        ChatFileLinks(files: info.files)
+                            .padding(.leading, 24)
+                    }
                 }
+                // motion: state change — a new step fades into place with the rest of the turn.
+                .transition(Motion.arrive(reduce: reduceMotion))
             }
         }
+        .modifier(WorkIndent())
     }
 
     private func stepIdentifier(_ step: HarnessItem) -> String {
@@ -253,41 +287,26 @@ private struct StepList: View {
     }
 }
 
-/// One step: its state, its title in SF Mono, how long it took and the files it changed.
+/// The step opens its details. File links are separate controls underneath it.
 struct StepRow: View {
-    let step: HarnessItem
+    let info: StepInfo
 
     var body: some View {
-        let info = StepInfo(step)
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
             Image(systemName: info.symbol)
-                .font(.caption)
-                .foregroundStyle(info.state == .failed ? Color.togoSnow : Color.togoMute)
-                .frame(width: 14)
+                .font(.footnote)
+                .foregroundStyle(info.state == .failed ? Color.togoChangeConflict : Color.togoMuteDim)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: info.title)
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(Color.togoSnow)
-                    // trunc-ok: a step's title; tapping the step opens its details with the full text
-                    .lineLimit(2)
-                ForEach(info.files, id: \.path) { file in
-                    HStack(spacing: 8) {
-                        // The changed file opens its diff (the chat's link router).
-                        Link(destination: ChatLinks.fileURL(path: file.path, line: nil, changed: true)) {
-                            PathText(file.path, style: .caption)
-                        }
-                        Text(verbatim: ChatCopy.lines(file))
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(Color.togoMute)
-                    }
-                }
-            }
-            Spacer(minLength: 8)
+            Text(verbatim: info.title)
+                .font(.footnote)
+                .foregroundStyle(Color.togoMute)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let time = info.duration {
                 Text(verbatim: ChatCopy.clock(time))
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Color.togoMute)
+                    .foregroundStyle(Color.togoMuteDim)
             }
         }
         .padding(.vertical, 6)
@@ -394,19 +413,7 @@ struct StepDetail: View {
                     }
                     facts(info)
                     if !info.files.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(info.files, id: \.path) { file in
-                                HStack {
-                                    Link(destination: ChatLinks.fileURL(path: file.path, line: nil, changed: true)) {
-                                        PathText(file.path, style: .footnote)
-                                    }
-                                    Spacer()
-                                    Text(verbatim: ChatCopy.lines(file))
-                                        .font(.system(.footnote, design: .monospaced))
-                                        .foregroundStyle(Color.togoMute)
-                                }
-                            }
-                        }
+                        ChatFileLinks(files: info.files)
                     }
                     if let output = info.output, !output.isEmpty {
                         if case .thinking = step.body {

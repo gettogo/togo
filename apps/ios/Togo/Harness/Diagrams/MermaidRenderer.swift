@@ -29,6 +29,11 @@ import WebKit
     private var completion: CheckedContinuation<UIImage?, Never>?
     private var deadline: Task<Void, Never>?
     private var generation = UUID()
+    private var takingSnapshot = false
+    typealias SnapshotReply = @MainActor @Sendable (UIImage?, (any Error)?) -> Void
+    var takeSnapshot: @MainActor (WKWebView, WKSnapshotConfiguration, @escaping SnapshotReply) -> Void = {
+        $0.takeSnapshot(with: $1, completionHandler: $2)
+    }
     private let maxBytes = 24 * 1024 * 1024
     /// How long the web view may take to load, and then to draw one diagram, before the
     /// render is given up and tried again next time. A loaded test machine sets more.
@@ -48,9 +53,12 @@ import WebKit
         let job = Task { @MainActor [weak self] in
             await previous?.value
             guard let self else { return nil as UIImage? }
-            let image = await self.render(fence.source, key: key)
-            // A render that timed out or was interrupted is tried again next time. Only a
-            // diagram that cannot be drawn is remembered as failed.
+            // A visible row asks once. Give its shared job one fresh web view
+            // after a transient failure, before falling back to source.
+            var image = await self.render(fence.source, key: key)
+            if image == nil, self.lastFailure != "assets-or-policy", !Self.remembers(nil, failure: self.lastFailure) {
+                image = await self.render(fence.source, key: key)
+            }
             if Self.remembers(image, failure: self.lastFailure) { self.store(image, key: key) }
             return image
         }
@@ -93,9 +101,12 @@ import WebKit
     private func prepare(token: UUID) async -> Bool {
         guard generation == token else { return false }
         if loaded, web != nil { return true }
-        guard let assets = MermaidAssets(),
-              let rule = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "togo-diagram-offline-v1", encodedContentRuleList: MermaidAssets.rules) else { lastFailure = "assets-or-policy"; return false }
+        guard let assets = MermaidAssets() else { lastFailure = "assets-or-policy"; return false }
+        let rule = try? await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "togo-diagram-offline-v1", encodedContentRuleList: MermaidAssets.rules
+        )
         guard generation == token else { return false }
+        guard let rule else { lastFailure = "assets-or-policy"; return false }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(assets, forURLScheme: "togo-diagram")
@@ -112,8 +123,16 @@ import WebKit
         }
     }
 
+    // WebKit may report a dead worker before the navigation delegate does.
+    // Do not cache that as an invalid diagram.
+    static func lostWorker(_ error: any Error) -> Bool {
+        guard let error = error as? WKError else { return false }
+        return error.code == .webContentProcessTerminated || error.code == .webViewInvalidated
+    }
+
     private func render(_ source: String, key: Key) async -> UIImage? {
         let token = UUID(); generation = token; lastFailure = nil
+        takingSnapshot = false
         armDeadline(token, duration: bootstrapLimit, phase: "bootstrap")
         guard await prepare(token: token), generation == token, let web else { deadline?.cancel(); return nil }
         armDeadline(token, duration: renderLimit, phase: "render")
@@ -129,6 +148,11 @@ import WebKit
             web.frame.size = CGSize(width: CGFloat(key.width), height: 1200)
             web.callAsyncJavaScript(Self.draw, arguments: ["source": source, "dark": key.dark, "colors": colors], in: nil, in: .page) { [weak self, weak web] result in
                 guard let self, self.generation == token, let web else { return }
+                if case .failure(let error) = result, Self.lostWorker(error) {
+                    self.lastFailure = "worker-ended"
+                    self.reset()
+                    return
+                }
                 guard case .success(let value) = result, let size = value as? [String: Double],
                       let width = size["width"], let height = size["height"], width > 0, height > 0,
                       width <= 1600, height <= 2400 else { self.lastFailure = "javascript-or-size"; self.finish(nil, token: token); return }
@@ -137,9 +161,20 @@ import WebKit
                 snapshot.rect = CGRect(x: 0, y: 0, width: width, height: height)
                 let pixels = min(1600, max(width, Double(key.width) * 2), sqrt(4_000_000 * width / height), 4096 * width / height)
                 snapshot.snapshotWidth = NSNumber(value: pixels / Double(max(1, web.traitCollection.displayScale)))
-                web.takeSnapshot(with: snapshot) { [weak self] image, _ in
-                    if image == nil { self?.lastFailure = "snapshot" }
-                    self?.finish(image, token: token)
+                self.takingSnapshot = true
+                self.takeSnapshot(web, snapshot) { [weak self] image, error in
+                    guard let self, self.generation == token else { return }
+                    guard let image else {
+                        // Never log the description or userInfo, which can include diagram text.
+                        if let error = error as NSError? {
+                            self.lastFailure = "snapshot (\(error.domain) \(error.code))"
+                        } else {
+                            self.lastFailure = "snapshot"
+                        }
+                        self.reset()
+                        return
+                    }
+                    self.finish(image, token: token)
                 }
             }
         }
@@ -149,9 +184,9 @@ import WebKit
         deadline?.cancel()
         deadline = Task { @MainActor [weak self] in
             try? await Task.sleep(for: duration)
-            guard !Task.isCancelled, self?.generation == token else { return }
-            self?.lastFailure = "timeout-" + phase
-            self?.reset()
+            guard !Task.isCancelled, let self, self.generation == token else { return }
+            self.lastFailure = self.takingSnapshot ? "timeout-snapshot" : "timeout-" + phase
+            self.reset()
         }
     }
 

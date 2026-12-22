@@ -127,6 +127,9 @@ func (e *Engine) answerScreenQuestion(ctx context.Context, s *sess, target strin
 	if q == nil {
 		return res, err
 	}
+	if withoutKeys(ctx) {
+		return harness.ActionResult{Result: harness.ResultFallback, Message: noKeys}, nil
+	}
 	keyed, prompts, _, err := keyedAnswers(q, answers)
 	if err != nil {
 		return harness.ActionResult{}, err

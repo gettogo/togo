@@ -67,7 +67,7 @@ type servePlan struct {
 // others. Ended and removed sessions are let go as before. serve returns
 // once the session's history is read or the wait for it ends. It returns a
 // function that stops it.
-func (c *Components) serveAll(serve func(id string)) func() {
+func (c *Components) serveAll(serve func(context.Context, string)) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	kick := make(chan struct{}, 1)
 	c.Hub.OnEvent(func(ev wire.Event) {
@@ -108,7 +108,7 @@ func (c *Components) ServeFirst(id string) bool {
 
 // serveLoop starts serving the sessions list gives, at most
 // serveAllAtOnce at a time, again on every kick and every period.
-func serveLoop(ctx context.Context, list func(context.Context) ([]session.Session, error), serve func(id string),
+func serveLoop(ctx context.Context, list func(context.Context) ([]session.Session, error), serve func(context.Context, string),
 	kick <-chan struct{}, every time.Duration, plan servePlan) {
 	var mu sync.Mutex
 	starting := map[string]bool{}
@@ -132,7 +132,7 @@ func serveLoop(ctx context.Context, list func(context.Context) ([]session.Sessio
 			if slot {
 				defer func() { <-slots }()
 			}
-			serve(id)
+			serve(ctx, id)
 			mu.Lock()
 			delete(starting, id)
 			mu.Unlock()

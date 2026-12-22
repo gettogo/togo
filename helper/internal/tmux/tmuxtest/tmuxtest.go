@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness/procs"
 	"github.com/gettogo/togo/helper/internal/tmux"
 )
 
@@ -27,10 +29,10 @@ var (
 )
 
 // New returns a Client bound to a unique private socket label and registers
-// cleanup that stops the server on that label, waits until the processes of
-// its panes are gone (a pane's shell or agent may still be writing into the
-// test's folders just after kill-server returns), and deletes its socket
-// file. The first call in a process also stops the servers that earlier,
+// cleanup that stops the server on that label, waits until every process it
+// started is gone (a pane's shell or agent, or the program its output is
+// piped to, may still be writing into the test's folders just after
+// kill-server returns), and deletes its socket file. The first call in a process also stops the servers that earlier,
 // killed test runs left behind (SweepStale). The test is skipped when tmux
 // is not on PATH. The returned client never uses the default socket.
 func New(t testing.TB) *tmux.Client {
@@ -51,11 +53,11 @@ func tmuxBin() string {
 	return p
 }
 
-// stop ends the server on label and what ran in its panes.
+// stop ends the server on label and everything it started.
 func stop(bin, label string) {
-	pids := paneTree(bin, label)
+	pids := serverTree(bin, label)
 	err := exec.Command(bin, "-L", label, "kill-server").Run()
-	reap(pids, 5*time.Second)
+	Reap(pids, 5*time.Second)
 	// tmux 3.6 leaves the socket file behind after kill-server. A failed
 	// kill must not strand a running server by unlinking its only socket.
 	path := SocketPath(label)
@@ -74,10 +76,11 @@ func StaleSocket(path string) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
-// paneTree lists the panes' processes of the server on label and
-// everything they started.
-func paneTree(bin, label string) []int {
-	out, err := exec.Command(bin, "-L", label, "list-panes", "-a", "-F", "#{pane_pid}").Output()
+// serverTree lists the server on label, its panes' processes and
+// everything they started. A pipe-pane program is the server's own child,
+// not a pane's.
+func serverTree(bin, label string) []procs.Identity {
+	out, err := exec.Command(bin, "-L", label, "list-panes", "-a", "-F", "#{pid} #{pane_pid}").Output()
 	if err != nil {
 		return nil
 	}
@@ -87,18 +90,43 @@ func paneTree(bin, label string) []int {
 			roots = append(roots, n)
 		}
 	}
-	return withDescendants(roots)
+	return Tree(roots...)
 }
 
-func withDescendants(roots []int) []int {
+// Tree lists the processes in roots and all their descendants, each with
+// its birth, so that a pid taken over later is not mistaken for it.
+func Tree(roots ...int) []procs.Identity {
 	if len(roots) == 0 {
 		return nil
 	}
-	out, err := exec.Command("ps", "-axo", "pid=,ppid=").Output()
-	if err != nil {
-		return roots
-	}
+	before := parents()
 	kids := map[int][]int{}
+	for pid, ppid := range before {
+		kids[ppid] = append(kids[ppid], pid)
+	}
+	all := append([]int(nil), roots...)
+	for i := 0; i < len(all); i++ {
+		all = append(all, kids[all[i]]...)
+	}
+	var out []procs.Identity
+	for _, pid := range all {
+		if p, err := procs.Identify(pid); err == nil {
+			out = append(out, p)
+		}
+	}
+	// A pid that changed hands before its birth was read has another
+	// parent now: it is left out.
+	after := parents()
+	return slices.DeleteFunc(out, func(p procs.Identity) bool {
+		ppid, ok := after[p.PID]
+		return !ok || ppid != before[p.PID]
+	})
+}
+
+// parents maps every process to its parent.
+func parents() map[int]int {
+	out, _ := exec.Command("ps", "-axo", "pid=,ppid=").Output()
+	of := map[int]int{}
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Fields(line)
 		if len(f) != 2 {
@@ -107,14 +135,10 @@ func withDescendants(roots []int) []int {
 		pid, e1 := strconv.Atoi(f[0])
 		ppid, e2 := strconv.Atoi(f[1])
 		if e1 == nil && e2 == nil {
-			kids[ppid] = append(kids[ppid], pid)
+			of[pid] = ppid
 		}
 	}
-	all := append([]int(nil), roots...)
-	for i := 0; i < len(all); i++ {
-		all = append(all, kids[all[i]]...)
-	}
-	return all
+	return of
 }
 
 func alive(pid int) bool {
@@ -122,18 +146,18 @@ func alive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// reap waits for the processes to end, killing the ones that outlast a
+// Reap waits for the processes to end, killing the ones that outlast a
 // fifth of the limit.
-func reap(pids []int, limit time.Duration) {
+func Reap(ps []procs.Identity, limit time.Duration) {
 	start := time.Now()
 	killed := false
 	for {
 		left := 0
-		for _, p := range pids {
-			if alive(p) {
+		for _, p := range ps {
+			if p.Alive() {
 				left++
 				if !killed && time.Since(start) > limit/5 {
-					_ = syscall.Kill(p, syscall.SIGKILL)
+					p.Signal(syscall.SIGKILL, false)
 				}
 			}
 		}

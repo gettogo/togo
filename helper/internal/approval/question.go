@@ -143,11 +143,22 @@ func (s *Store) closeScreenLocked(sessionID string) {
 
 // CloseGone closes a pending approval nobody answered: withdrawn because
 // another request stands for its prompt, or its question went away.
-func (s *Store) CloseGone(requestID string) {
+func (s *Store) CloseGone(requestID, replacedBy string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.entries[requestID]; ok && e.state == statePending {
-		s.closeLocked(e, wire.ResolutionGone)
+		event := wire.ApprovalClosedEvent{Resolution: wire.ResolutionGone}
+		// Only the engine's own ask can yield to a real dialog. The dialog
+		// already sent its own alert, so clear the ask's alert as usual.
+		if replacedBy != "" && e.a.Source == wire.SourceAsk && e.a.OfferID != "" && e.a.SessionID != nil {
+			// A richer inspection may already have retired the dialog ID
+			// while the engine was waiting for its ask to finish opening.
+			if next := s.pendingForSession(*e.a.SessionID); next != nil &&
+				(next.a.RequestID == replacedBy || slices.Contains(next.retired, replacedBy)) {
+				event.ReplacedBy = next.a.RequestID
+			}
+		}
+		s.closeEventLocked(e, event)
 	}
 }
 
