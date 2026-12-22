@@ -49,11 +49,37 @@ func FormAvailable(adapter string, f *workspace.Form) bool {
 				return false
 			}
 			seen[key] = true
+		case "omp":
+			// Keys pick one choice of the only question. Two choices that
+			// read alike cannot be told apart on the screen. OMP adds a row
+			// for other words to each group it draws; a question without
+			// one can be a dropdown, which shows one choice at a time.
+			if !q.AllowText || len(f.Questions) != 1 || q.Multi || q.When != nil || len(q.Options) < 2 || alikeLabels(q.Options) || !anyProvable(adapter, q) {
+				return false
+			}
 		default:
 			return false
 		}
 	}
 	return true
+}
+
+// anyProvable reports whether at least one choice of q could be told on
+// the agent's screen; without one, every answer would be refused.
+func anyProvable(agent string, q harness.Question) bool {
+	return slices.ContainsFunc(q.Options, func(o harness.Choice) bool { return ProvableChoice(agent, q, o.ID) == "" })
+}
+
+func alikeLabels(options []harness.Choice) bool {
+	seen := make(map[string]bool)
+	for _, o := range options {
+		words := strings.ToLower(strings.Join(strings.Fields(o.Label), " "))
+		if words == "" || seen[words] {
+			return true
+		}
+		seen[words] = true
+	}
+	return false
 }
 
 func routeOptions(adapter string, q harness.Question) bool {
@@ -132,12 +158,20 @@ type FormReply struct {
 	HookProofOnly bool
 }
 
+// pickOne is why an answer to OMP that is not one of its choices is not
+// typed: words go into no field by keys, and leaving the question out
+// would submit whatever the dialog holds.
+const pickOne = "Only one of the choices can be sent from here. Anything else is answered in the terminal."
+
 const PickOption = "That text matches a choice. Select that choice instead."
 
 // FormValues leaves optional and inactive questions out of the reply.
 func FormValues(adapter string, f *workspace.Form, answers []workspace.FieldAnswer) FormReply {
 	if !FormAvailable(adapter, f) || !f.Accepts(answers) {
 		return FormReply{Refuse: "invalid_form"}
+	}
+	if adapter == "omp" && (len(answers) != 1 || len(answers[0].OptionIDs) != 1 || answers[0].Text != "") {
+		return FormReply{Refuse: pickOne}
 	}
 	reply := FormReply{Values: make(map[string][]string, len(answers))}
 	for _, q := range f.Questions {

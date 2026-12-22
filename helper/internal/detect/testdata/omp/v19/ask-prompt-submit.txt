@@ -1,0 +1,13 @@
+╭─ Ask ────────────────────────────────────────────────────╮
+│ ✓ Should the build folder be deleted before the next     │
+│   release is packaged and signed?                        │
+│    Yes   ✓ No                                            │
+│                                                          │
+│ ❯ Submit                                                 │
+│                                                          │
+│                                                          │
+╰──────────────────────────────────────────────────────────╯
+
+  ⎋ x
+ ❓ 6s > ◒ Stand-in > 🗑️ …00/scratchpad/rec/proj ▶─5%─┃200K─
+╰─

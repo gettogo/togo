@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/approval"
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
+	"github.com/gettogo/togo/helper/internal/workspace/terminal"
 )
 
 // Commands and file changes as Claude Code 2.1.347 draws them, from the
@@ -88,38 +91,30 @@ func ompDialog(t *testing.T, name string) string {
 	return string(b)
 }
 
-// OMP's shell dialog, its command drawn whole: the chosen option's keys,
-// arrows first and Enter once the cursor is on it, and the request shows
-// the command with every space.
-func TestAnOMPCommandIsAnswered(t *testing.T) {
-	screen := ompDialog(t, "o5")
-	moved := strings.Replace(strings.Replace(screen, "│ ❯ Approve   ", "│   Approve   ", 1), "│   Approve bash", "│ ❯ Approve bash", 1)
-	if moved == screen {
-		t.Fatal("the recorded screen changed")
+// OMP's shell dialog, even with its command drawn whole, does not say
+// where the command runs: it is left to the terminal and gets no key.
+func TestAnOMPCommandIsLeftToTheTerminal(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	pane := &paneTmux{screen: ompDialog(t, "o5"), agent: "omp"}
+	apr := approval.New(approval.Config{Tmux: pane, Pub: quietPub{}})
+	p, _ := detect.Detect(pane.screen)
+	apr.PromptSeen(t.Context(), answerSession, p)
+	open := apr.Pending(answerSession)
+	if len(open) != 1 || open[0].Command != "echo  a   b" {
+		t.Fatalf("approvals %+v", open)
 	}
-	for choice, keys := range map[string][]string{"1": {"Enter"}, "2": {"Down", "Enter"}} {
-		r := newTypedRigAs(t, "omp", 0, screen, func(*approval.Store) {})
-		if r.request.Action.Command != "echo  a   b" {
-			t.Fatalf("the person was shown %q", r.request.Action.Command)
-		}
-		r.pane.react = func(k []string) string {
-			if k[0] == "Down" {
-				return moved
-			}
-			return ""
-		}
-		wantState(t, r.answer(t, "k1", choice), "accepted", "")
-		wantTyped(t, r.pane.keys(), keys...)
+	a := open[0]
+	why, lasting := terminal.TypedOffer(a)
+	if why == "" || !lasting {
+		t.Fatalf("offered: %q %v", why, lasting)
 	}
-}
-
-// The dialog shows another command between the look and the key, one the
-// v1 fingerprint cannot tell apart (only spaces differ): nothing is typed.
-func TestAnOMPCommandThatChangedGetsNoKey(t *testing.T) {
-	screen := ompDialog(t, "o5")
-	r := newTypedRigAs(t, "omp", 0, screen, func(*approval.Store) {})
-	r.svc.beforeCall = func() { r.pane.show(strings.Replace(screen, "echo  a   b", "echo a b    ", 1)) }
-	r.answer(t, "k1", "1")
-	wantState(t, r.receipt(t, "k1"), "withdrawn", approval.TypedPromptGone)
-	wantTyped(t, r.pane.keys())
+	if err := r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{askedOf(a, "u1")}}); err != nil {
+		t.Fatal(err)
+	}
+	r.roster.set(Binding{terminal.Binding{Incarnation: answerProcess, ConversationID: "chat", Generation: "g", SessionID: answerSession, Agent: "omp",
+		Availability: "online", OpenRequests: []string{a.RequestID}}})
+	r.svc.SetAnswers(apr, r.agent)
+	r.request = r.find(t, a.RequestID)
+	wantState(t, r.answer(t, "k1", "1"), "refused", why)
+	wantTyped(t, pane.keys())
 }

@@ -187,6 +187,9 @@ func (d askDriver) keys(literal bool, keys ...string) error {
 	if panelock.Stopped(d.ctx, d.id, d.gen) {
 		return &AskError{"A stop was sent to the terminal; nothing more was typed"}
 	}
+	if err := stillOpen(d.ctx); err != nil {
+		return err
+	}
 	*d.sent = true
 	if err := d.s.cfg.Tmux.SendKeys(d.ctx, d.target, literal, keys...); err != nil {
 		return &AskError{"Sending keys to the terminal failed"}
