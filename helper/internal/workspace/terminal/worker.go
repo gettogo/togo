@@ -194,6 +194,7 @@ func (t *Terminal) step(ctx context.Context) time.Duration {
 				}
 			}
 			for _, c := range t.convs {
+				t.checkWaiting(c)
 				t.checkOffers(c)
 			}
 			read = false

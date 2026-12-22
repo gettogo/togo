@@ -76,6 +76,7 @@ type conv struct {
 	taken owner
 	// offered is what the store was last told the conversation offers.
 	offered map[string]store.Offer
+	waiting waitingNote
 
 	order   []string
 	pending map[string]store.SourceMessage
