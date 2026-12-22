@@ -222,6 +222,10 @@ type QuestionBody struct {
 	// RequestID is the pending approval that is this question at the
 	// terminal, once linked.
 	RequestID string `json:"requestId,omitempty"`
+	// TextAbove says a question's header is text its form shows, not a
+	// short name: a surface that shows only the question must not offer its
+	// choices. Never sent.
+	TextAbove bool `json:"-"`
 	// Approve and Deny are set by an adapter on a permission it answers
 	// through its own API: the option ids a notification's Approve and Deny
 	// pick. The engine offers such a question as an approval, so it can be

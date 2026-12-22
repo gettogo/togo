@@ -57,6 +57,9 @@ func askQuestion(callID, tid, parent string, at time.Time, args map[string]any, 
 			return nil
 		}
 		body := &harness.QuestionBody{Questions: qs}
+		for _, q := range qs {
+			body.TextAbove = body.TextAbove || q.Header != ""
+		}
 		if !drivable || !formDriverVersion(version) {
 			no := false
 			body.Answerable = &no

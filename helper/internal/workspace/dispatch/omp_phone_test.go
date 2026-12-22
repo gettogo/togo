@@ -217,3 +217,16 @@ func TestThePhoneStopsAtAnotherOMPParagraph(t *testing.T) {
 	}
 	r.wantStopped(t, r.phone(t, "ok", "Yes, delete it"), "Up", "Space", "Tab", "BTab", "BTab", "Tab")
 }
+
+// The quick answer of a notification or the roster shows the question
+// alone: with text above it there is nothing to pick there, only the chat,
+// which shows both.
+func TestAnOMPQuestionUnderAParagraphHasNoQuickAnswer(t *testing.T) {
+	for call, want := range map[string]int{"one": 3, "intro": 0} {
+		r := oneOMP(t, call, map[string]string{"one": "v19/ask-open", "intro": "v19/ask-intro"}[call])
+		r.request(t, true)
+		if p := r.Pending(); len(p) != 1 || len(p[0].Options) != want {
+			t.Errorf("%s: offered %+v, want %d choices", call, p, want)
+		}
+	}
+}
