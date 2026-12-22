@@ -18,6 +18,14 @@ func starting(parent int, command string) bool {
 	return strings.HasPrefix(filepath.Base(os.Args[0]), command)
 }
 
+// inherited reports whether a process seen with a file has it only from
+// this process, which started it: it does not run its own program yet, or
+// has let go of the file since, as it does when it begins to. What any
+// other process held it held, whatever it does next.
+func inherited(parent int, command string, open func() bool) bool {
+	return starting(parent, command) || parent == os.Getpid() && !open()
+}
+
 // statOf reads the parent and command name of a process from /proc; zero
 // when it is gone.
 func statOf(pid int) (parent int, command string) {

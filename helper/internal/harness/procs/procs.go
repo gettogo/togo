@@ -289,13 +289,11 @@ func procHolders(real map[string]string) (map[string][]int, error) {
 		if err != nil {
 			continue
 		}
-		if starting(statOf(pid)) {
+		parent, command := statOf(pid)
+		if inherited(parent, command, func() bool { now, err := os.Readlink(d); return err == nil && now == target }) {
 			continue
 		}
-		// One that began to run its own program since has let go of it.
-		if now, err := os.Readlink(d); err == nil && now == target {
-			out[asked] = appendUnique(out[asked], pid)
-		}
+		out[asked] = appendUnique(out[asked], pid)
 	}
 	return out, nil
 }

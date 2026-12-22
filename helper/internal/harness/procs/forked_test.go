@@ -73,3 +73,27 @@ func TestStartingIsOnlyACopyOfThisProcess(t *testing.T) {
 		t.Errorf("parseStat: %d %q", p, c)
 	}
 }
+
+// Only what a program being started got from this process is left out: a
+// process of another parent that held the file holds it for this look, also
+// when it closed it since.
+func TestInheritedIsOnlyOfAChild(t *testing.T) {
+	me, name := os.Getpid(), filepath.Base(os.Args[0])
+	for _, c := range []struct {
+		parent  int
+		command string
+		open    bool
+		want    bool
+	}{
+		{me + 1, "node", false, false},
+		{me + 1, "node", true, false},
+		{0, "", false, false}, // gone: nothing says it was a child
+		{me, name, true, true},
+		{me, "true", false, true}, // it runs its own program now
+		{me, "node", true, false},
+	} {
+		if got := inherited(c.parent, c.command, func() bool { return c.open }); got != c.want {
+			t.Errorf("inherited(%d, %q, open %v) = %v", c.parent, c.command, c.open, got)
+		}
+	}
+}

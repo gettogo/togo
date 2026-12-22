@@ -32,13 +32,20 @@ const (
 // Attribute sorts paths by who holds them open. Without a Procs, or for a
 // path nobody holds, the verdict is Unknown (absent from the map).
 func Attribute(ctx context.Context, env harness.Env, paths []string) map[string]Verdict {
-	out := map[string]Verdict{}
+	out, _ := attribute(ctx, env, paths)
+	return out
+}
+
+// attribute is Attribute, with whether the lookup failed: a path is then
+// absent for want of an answer, not for want of a holder.
+func attribute(ctx context.Context, env harness.Env, paths []string) (out map[string]Verdict, failed bool) {
+	out = map[string]Verdict{}
 	if env.Procs == nil || len(paths) == 0 {
-		return out
+		return out, false
 	}
 	held, err := env.Procs.Holders(ctx, paths)
 	if err != nil || len(held) == 0 {
-		return out
+		return out, err != nil
 	}
 	own := map[int]bool{}
 	for _, p := range env.Procs.Tree(ctx) {
@@ -53,7 +60,7 @@ func Attribute(ctx context.Context, env harness.Env, paths []string) map[string]
 			}
 		}
 	}
-	return out
+	return out, false
 }
 
 // watchGlobExclusive is watchGlob for a folder several sessions share,
@@ -88,26 +95,8 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 	}
 	askedDropped := map[string]asked{} // when a dropped file was last put to the process view
 	var curAsked asked                 // when cur was last put to the process view
-	// judged is cur as the last look judged it. outside holds the files a
-	// process outside the session was seen holding, as they were judged
-	// before that (zero when never): what changed since may be its work.
-	// heldOut are those it held when last asked; one that changed between
-	// being listed and being asked about counts as held once more.
-	var judged match
-	outside, heldOut := map[string]match{}, map[string]bool{}
-	seenHeld := func(m, before match, v Verdict) Verdict {
-		if v == Unknown && heldOut[m.path] {
-			if fi, err := os.Stat(m.path); err != nil || fi.Size() != m.size || !fi.ModTime().Equal(m.mtime) {
-				v = Foreign
-			}
-		}
-		if v != Foreign {
-			delete(heldOut, m.path)
-			return v
-		}
-		outside[m.path], heldOut[m.path] = before, true
-		return v
-	}
+	var judged match                   // cur as the last look judged it
+	seen := newOutsiders()
 	// The launch path counts as evidence until the session proves another
 	// file, also before a helper restart (its record).
 	launch := argFile(env)
@@ -223,6 +212,9 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			if err != nil {
 				return err
 			}
+			for _, p := range seen.gone(all) {
+				delete(first, p) // a new file there is another
+			}
 			// The cap is for guesses: the file followed, the launch path and
 			// the remembered one are looked at wherever they are.
 			ms := all[:min(len(all), MaxGlobFiles)]
@@ -273,7 +265,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			// looks that both found the session alone, the first with no
 			// other process holding it.
 			written := func(m match) bool {
-				if !alone || !wasAlone || heldOut[m.path] {
+				if !alone || !wasAlone || seen.held[m.path] {
 					return false
 				}
 				old, ok := prev[m.path]
@@ -282,7 +274,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			records := othersRecords(env)
 			facts := func(m match, rec recordKind, w bool) fileFacts {
 				bornLate := !m.born.IsZero() && !created.IsZero() && !m.born.Before(created.Add(-2*time.Second))
-				o, was := outside[m.path]
+				o, was := seen.before[m.path]
 				same := !was || o.size == m.size && o.mtime.Equal(m.mtime)
 				if rec == pathOnly && !same {
 					rec = noRecord
@@ -349,13 +341,13 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				paths = append(paths, mine.m.path)
 				askedMine = true
 			}
-			verdicts := Attribute(ctx, env, paths)
+			verdicts, lost := attribute(ctx, env, paths)
 			s := sessionFacts{Launched: launched, Alone: alone, HeldTail: cur != nil && held}
 			if mine != nil {
 				mine.f.Held = verdicts[mine.m.path]
 				if askedMine {
 					held = mine.f.Held == Mine
-					mine.f.Held = seenHeld(mine.m, judged, mine.f.Held)
+					mine.f.Held = seen.judge(mine.m, judged, mine.f.Held, lost)
 				}
 				judged = mine.m
 				switch r := rule(s, mine.f); {
@@ -377,8 +369,7 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			}
 			var allowed []cand
 			for _, c := range cands {
-				c.f.Held = verdicts[c.m.path]
-				c.f.Held = seenHeld(c.m, outside[c.m.path], c.f.Held)
+				c.f.Held = seen.judge(c.m, seen.before[c.m.path], verdicts[c.m.path], lost)
 				switch rule(s, c.f) {
 				case evidence:
 					c.rank = 2

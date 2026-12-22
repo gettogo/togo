@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -88,6 +89,61 @@ func TestExclusiveOutsideReaderClosesTheFile(t *testing.T) {
 	procs, f, c := outside(t, ctx, false)
 	procs.hold(f)
 	if got := c.wait(t, 2); got[1] != `{"f":"d1"}` {
+		t.Fatalf("read %v", got)
+	}
+}
+
+// pass waits until n more looks ended.
+func (f *fakeProcs) pass(t *testing.T, n int) {
+	t.Helper()
+	count := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.looks
+	}
+	// One more: a look counts when it begins.
+	for want, end := count()+n+1, time.Now().Add(10*time.Second); count() < want; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no more looks")
+		}
+	}
+}
+
+// A lookup of holders that fails says nothing: the other process holds the
+// file still, and what it wrote before the next good lookup is its own.
+func TestExclusiveFailedLookupKeepsTheHold(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	procs, f, c := outside(t, ctx, false)
+	procs.mu.Lock()
+	procs.holdErr = errNoList
+	procs.mu.Unlock()
+	procs.pass(t, 3)
+	procs.mu.Lock()
+	time.Sleep(2 * globEvery)
+	writeLine(t, f, `{"f":"d2"}`)
+	procs.holdErr = nil
+	delete(procs.holders, f)
+	procs.mu.Unlock()
+	stays(t, c, 1, 30*globEvery, "after the lookup worked again")
+	writeLine(t, f, `{"f":"d3"}`) // the session's own, while alone
+	c.wait(t, 4)
+}
+
+// The hold ends with the file: a new one under its name, long after it was
+// deleted, is the session's when written while alone.
+func TestExclusiveNewFileWhereAHeldOneWas(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	procs, f, c := outside(t, ctx, false)
+	if err := os.Remove(f); err != nil {
+		t.Fatal(err)
+	}
+	procs.hold(f)
+	procs.pass(t, 5)
+	stays(t, c, 1, 5*globEvery, "with the file gone")
+	writeLine(t, f, `{"f":"n1"}`)
+	if got := c.wait(t, 2); got[1] != `{"f":"n1"}` {
 		t.Fatalf("read %v", got)
 	}
 }
