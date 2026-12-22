@@ -9,6 +9,9 @@ import UIKit
 struct ChatPanes: View {
     /// Loops held from above (a snapshot, a UI test) stay held in a shown chat too.
     @Environment(\.loopsPaused) private var loopsPaused
+    @Environment(\.terminalBarVertical) private var verticalBar
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.dynamicTypeSize) private var typeSize
     let store: AppStore
     let geometry: PaneGeometry
     let insets: EdgeInsets
@@ -60,6 +63,15 @@ struct ChatPanes: View {
                         answersKeys: shown && (!geometry.showsTwoPanes || store.workspace.focused == pane)
                     )
                         .id(id)
+                        .environment(\.decisionPane, DecisionPane(
+                            placement: DecisionPlacement.choose(
+                                compact: horizontal == .compact, verticalBar: verticalBar,
+                                width: page.width, accessibility: typeSize.isAccessibilitySize
+                            ),
+                            height: max(0, rect.height - top - bottom),
+                            project: store.workspace.tabs.first { $0.id == id }.flatMap { store.session(for: $0)?.projectName },
+                            composer: store.harnessTabs.composer(for: id)
+                        ))
                         .modifier(NativeCommandPresentation(store: harness, showing: shown, actions: store.chatActions(for: id)))
                         // motion: state change — a tab switch is a cut: two half-faded chats
                         // would let the next tab's terminal show through.

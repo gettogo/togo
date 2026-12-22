@@ -62,7 +62,7 @@ struct ReplayModel {
         lastSeq = event.seq
         switch event.event {
         case .approvalOpen(let a) where openedAt[a.requestId] == nil: openedAt[a.requestId] = t
-        case .approvalClosed(let rid, _) where closedAt[rid] == nil: closedAt[rid] = t
+        case .approvalClosed(let rid, _, _) where closedAt[rid] == nil: closedAt[rid] = t
         default: break
         }
         host.apply(event)

@@ -35,6 +35,12 @@ package source
 // session is alone and was at that first look, has no file and no launch
 // path, the file was born after the session began or written after its
 // process started, and no other session follows, followed or records it.
+// A file written across looks whose process data was missing counts so too,
+// when the session was alone before them and after: a short agent started
+// by hand meanwhile may have written it, so it is never proven by that.
+// A guess holds only for the file as it was while nobody but the session
+// could have written it: once it changed with a neighbour in the folder, or
+// with a process outside the session holding it, it waits for evidence.
 // A file that appears later needs a write while alone, so a neighbour that
 // ends never leaves its file to a session that waits. What stays open: a
 // neighbour of the same kind that nobody watched and that ended before
@@ -81,8 +87,8 @@ type fileFacts struct {
 	Others   bool       // another session follows, followed or records it
 	Written  bool       // grew or appeared while the session was alone
 	BornLate bool       // born after the session began
-	// First: it was there at the watch's first look, which found the
-	// session alone; SinceStart: written after the agent's process
+	// First: it was there at the watch's first look, or written across a
+	// gap in the process data, with the session alone; SinceStart: written after the agent's process
 	// started (an agent that appends to one file per folder for ever).
 	First, SinceStart bool
 }

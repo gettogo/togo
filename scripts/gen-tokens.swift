@@ -32,7 +32,7 @@ let checkOnly = CommandLine.arguments.dropFirst().contains("--check")
 let highContrastKeys: Set<String> = ["mute", "muteDim", "line", "accent"]
 
 let roleKeys = [
-    "ink", "deepest", "raised", "line", "snow", "mute", "muteDim", "grouped",
+    "ink", "deepest", "raised", "question", "line", "snow", "mute", "muteDim", "grouped",
     // Content colours for diffs and code; they never reuse the accent hue.
     "diffAddedBg", "diffAddedWord", "diffRemovedBg", "diffRemovedWord", "diffHunkBg", "gutterText",
     // Change marks drawn as text (A, U, !): foreground values that read at 4.5:1 on ink and grouped.

@@ -107,6 +107,12 @@ enum ChatScroll {
 @MainActor @Observable final class ChatScrollModel {
     // The native composer and the chat share the visible card's press lifetime.
     @ObservationIgnored let shortcutGuard = AnswerGuard()
+    @ObservationIgnored let formDrafts = ChatFormDrafts()
+    var decisionPlacement: DecisionPlacement = .inline
+    var closedDecision: ChatDecision? {
+        didSet { if closedDecision != writeAfterClose { writeAfterClose = nil } }
+    }
+    @ObservationIgnored var writeAfterClose: ChatDecision?
     /// A scroll asked of the chat. `seed` tells two asks for the same place apart.
     struct Request: Equatable {
         var target: ChatScroll.Target
@@ -143,6 +149,12 @@ enum ChatScroll {
     @ObservationIgnored private var conversation = UUID()
 
     func reset() {
+        closedDecision = nil
+        formDrafts.reset()
+        resetViewport()
+    }
+
+    private func resetViewport() {
         identity = UUID()
         beforeReload = nil
         conversation = UUID()
@@ -156,6 +168,13 @@ enum ChatScroll {
         sentPrompt = nil
         arrivals.removeAll()
         settledRow = nil
+    }
+
+    func reconcileRequests(rows: [ChatRow], open: [HarnessItem]) {
+        formDrafts.retainForms(in: rows, replaying: beforeReload != nil)
+        if let closedDecision, open.first?.sameRequest(as: closedDecision.item) != true {
+            self.closedDecision = nil
+        }
     }
 
     /// Retire pending scroll requests, but keep the native viewport while history reloads.
@@ -172,7 +191,9 @@ enum ChatScroll {
         guard let previous = beforeReload else { return }
         beforeReload = nil
         let keptReadingRow = pinned || settledRow.map { !previous.contains($0) || ids.contains($0) } ?? true
-        guard !previous.isDisjoint(with: ids), keptReadingRow else { reset(); return }
+        guard !previous.isDisjoint(with: ids) else { reset(); return }
+        // The anchor can fall out of the shorter history while the form survives.
+        guard keptReadingRow else { resetViewport(); return }
         visibleNeeds.formIntersection(ids)
         if let capsule, !ids.contains(capsule) { self.capsule = nil }
     }
@@ -329,9 +350,17 @@ struct NeedsScrolling: ViewModifier {
                     guard !restored else { return }
                     restored = true
                     guard let has else { return }
+                    let returning = scroll.restoreTarget(has: has)
+                    let request = scroll.request
                     await Task.yield()
-                    guard !scroll.dragging, let target = scroll.restoreTarget(has: has) else { return }
-                    move(target, reduce: true, proxy: proxy)
+                    guard !scroll.dragging, request == scroll.request else { return }
+                    if let returning {
+                        move(returning, reduce: true, proxy: proxy)
+                    } else if loaded, let first = marks.first(where: { $0.ready }) {
+                        // The request may predate the view. Start with its question,
+                        // even when only the buttons fit at the foot at large type.
+                        move(.row(first.id), reduce: true, proxy: proxy, anchor: .topLeading)
+                    }
                 }
                 .onChange(of: marks) { old, new in
                     guard loaded,

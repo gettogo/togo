@@ -65,6 +65,7 @@ func (e *InvalidParamsError) Error() string { return e.Msg }
 
 // Session is the protocol v1 Session object.
 type Session struct {
+	wire.SessionProject
 	ID              string    `json:"id"`
 	Bib             *string   `json:"bib"`
 	Name            string    `json:"name"`

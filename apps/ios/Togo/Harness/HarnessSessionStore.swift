@@ -22,17 +22,18 @@ import UIKit
     @ObservationIgnored var feed = HarnessFeedState() {
         didSet { mirrorFeed() }
     }
-    /// The main conversation folded into rows, rebuilt on every change.
+    private(set) var openDecisions: [HarnessItem] = []
     private(set) var rows: [ChatRow] = [] {
         didSet {
+            let open = WorkingLogic.openNeeds(rows: rows)
+            if open != openDecisions { openDecisions = open }
+            chatScroll.reconcileRequests(rows: rows, open: open)
             let next = ChatGaps.gaps(rows)
             if next != gaps { gaps = next }
         }
     }
-    /// The pauses before rows, worked out once per change rather than in every chat body.
     private(set) var gaps: [String: TimeInterval] = [:]
     /// The live working row's state: shown from a send until the turn ends, nil while idle.
-    /// Kept up to date by `refreshWorking`, so the chat and its announcements read a value.
     private(set) var liveWork: WorkingState?
     /// The harness's own queued prompts, for the composer's count; set only when they change,
     /// so streamed text does not redraw the composer.

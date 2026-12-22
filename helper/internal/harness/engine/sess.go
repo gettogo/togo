@@ -197,6 +197,10 @@ type sess struct {
 	// title it was last told (observe.go); begun is set once the session is served.
 	histSaid, titleSaid string
 	begun               atomic.Bool
+	// recordsDir is where the agent's records are looked for when the
+	// session's folder could not be told as it was first seen (Config
+	// RecordsDir); "" otherwise. Set once, before the session is served.
+	recordsDir string
 }
 
 type queued struct {
@@ -286,6 +290,11 @@ func newSess(ctx context.Context, cancel context.CancelFunc, e *Engine, info ses
 		return s
 	}
 	harness.ApplyRoots(s.ad.Adapter.Adapter, &s.env)
+	if e.cfg.RecordsDir != nil && info.Managed {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		s.recordsDir = e.firstRecordsDir(ctx, info, s.env.Vars[source.VarPanePath])
+		cancel()
+	}
 	s.mission = newMission(s.missionCaps())
 	return s
 }

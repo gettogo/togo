@@ -31,6 +31,7 @@ struct RosterView: View {
     @State private var killTarget: SessionRow?
     @State private var renameTarget: SessionRow?
     @State private var keys = SidebarKeyboard()
+    @State private var hold = RosterHold()
     @State private var searching = false
     /// The session whose mission control a long-press opened.
     @State private var missionTarget: RosterMissionTarget?
@@ -50,14 +51,6 @@ struct RosterView: View {
     /// an iPhone Duo stands them on their side beside its status bar.
     var body: some View {
         withSearch(screen.toolbar { toolbar })
-            // Regular width: the sidebar column has no bar items left (the toggle is the dock's
-            // or the header's, New session is each machine's "+"), and iOS set any search
-            // placement in a row of its own under an empty band. So the column's bar goes and
-            // its header is one pinned row with the search field, level with the detail's tab
-            // rail; a bar, so the list scrolls under it behind the system's scroll edge effect.
-            // Modifier values, not branches, so a fold keeps the list's scroll (P11). The
-            // stack's title stays for compact, where the system Back reads "Sessions".
-
     }
 
     /// Nothing to search before there is a machine. A phone searches at the foot, as iOS puts
@@ -79,7 +72,7 @@ struct RosterView: View {
     /// folders, from the bar row on every width.
     private var screen: some View {
         content
-            .background(Color.togoInk)
+            .background(Color.togoDeepest)
             // `initial`: a roster that comes on screen with the ⌘K that showed it, as the
             // sidebar does, still takes it.
             .onChange(of: store.sidebar.searchRequests, initial: true) { takeSearchRequest() }
@@ -113,7 +106,7 @@ struct RosterView: View {
             }
         } else {
             // Lines arriving and leaving glide on `resize`; nothing else in the list animates.
-            IdentityKeyed(store.rosterShown, key: RosterShown.shape, quiet: RosterShown.quiet) { shown in
+            IdentityKeyed(hold.showing(store.rosterShown), key: RosterShown.shape, quiet: RosterShown.quiet) { shown in
                 TimelineView(.everyMinute) { context in
                     list(shown, now: now ?? context.date)
                 }
@@ -143,25 +136,25 @@ struct RosterView: View {
                     RosterFilterHeader(store: store, roster: roster, launchTarget: launchTarget)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 0, trailing: 20))
-                        .listRowBackground(Color.togoInk)
+                        .listRowBackground(Color.togoDeepest)
                         .listRowSeparator(.hidden)
                     if roster.deviceOffline {
                         Label(ControlCenterCopy.deviceOffline(DeviceName.model), systemImage: "wifi.slash")
                             .font(.subheadline)
                             .foregroundStyle(Color.togoSnow)
-                            .listRowBackground(Color.togoInk)
+                            .listRowBackground(Color.togoDeepest)
                             .listRowSeparator(.hidden)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("roster.deviceOffline")
                     }
                     appUpdateNotice
-                        .listRowBackground(Color.togoInk)
+                        .listRowBackground(Color.togoDeepest)
                         .listRowSeparator(.hidden)
                     if let notice = shown.notice {
                         Label(notice.text, systemImage: notice.isError ? "exclamationmark.circle" : "info.circle")
                             .font(.subheadline)
                             .foregroundStyle(Color.togoSnow)
-                            .listRowBackground(Color.togoInk)
+                            .listRowBackground(Color.togoDeepest)
                             .listRowSeparator(.hidden)
                     }
                 }
@@ -179,12 +172,14 @@ struct RosterView: View {
                     ForEach(RosterListEnd.rows(archived: store.controlCenter.archived.count), id: \.self) { row in
                         RosterListEndRow(row: row, store: store)
                             .foregroundStyle(Color.togoSnow)
-                            .listRowBackground(Color.togoInk)
+                            .listRowBackground(Color.togoDeepest)
                             .listRowSeparator(.hidden)
                     }
                 }
                 .listSectionSeparator(.hidden)
             }
+            .gesture(RosterTouch { hold.touch($0, showing: shown) })
+            .onDisappear { hold = RosterHold() }
             .listStyle(.plain)
             // The gap under the filter row was the list's: its 44-point minimum row height
             // padding the short filter and heading rows, and the space it adds between
@@ -211,7 +206,7 @@ struct RosterView: View {
             .listRowSeparatorTint(Color.togoLine)
             .listSectionSeparator(.hidden)
             .scrollContentBackground(.hidden)
-            .background(Color.togoInk)
+            .background(Color.togoDeepest)
             .refreshable { await store.services.refresh() }
             .task(id: store.restoreCandidates) { await store.loadRestorable(tools: machineTools) }
             .sessionRotors(store.listMachines, requests: [])
@@ -308,7 +303,10 @@ struct RosterView: View {
 
     /// Beside a terminal the column flows to the session; on a phone the terminal zooms out of
     /// the line.
-    private func open(_ row: SessionRow, transport: TransportPreference?) {
+    private func open(_ target: SessionRow, transport: TransportPreference?) {
+        // The session a finger went down on might have left before the tap completed.
+        guard let machine = store.controlCenter.machines.first(where: { $0.id == target.hostID }),
+              let row = machine.sessions.first(where: { $0.id == target.id }) else { return }
         guard wide else {
             store.open(hostID: row.hostID, sessionID: row.id, transport: transport)
             return
@@ -385,7 +383,7 @@ struct RosterHeadline: View {
     var launchTarget = false
 
     /// The one font for every count in the row.
-    static let font = Font.system(.footnote, design: .monospaced)
+    static let font = Font.footnote
 
     /// What VoiceOver says for the row: "All, 1 needs you, 2 working  2 idle".
     static func spoken(roster: RosterModel, filter: SessionFilter) -> String {
@@ -401,7 +399,7 @@ struct RosterHeadline: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) { parts }
             VStack(alignment: .leading, spacing: 4) { parts }
         }
-        // motion: attention — the dot lights when something needs you, and goes out after
+        // motion: attention — the count updates when something needs you
         .motion(.respond, value: roster.waiting)
         .background(alignment: .leading) {
             if launchTarget {
@@ -433,7 +431,6 @@ struct RosterHeadline: View {
         if roster.waiting > 0 {
             // Centred on the words; the row lines up on their baseline.
             HStack(alignment: .center, spacing: 8) {
-                BeaconDot(side: 6, relativeTo: .footnote)
                 Text(roster.headline)
                     .font(Self.font)
                     .fontWeight(.semibold)
