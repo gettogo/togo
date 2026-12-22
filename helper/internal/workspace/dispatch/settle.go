@@ -19,18 +19,21 @@ const settlePatience = 2 * time.Second
 // still refuses on what is left, and an agent at work, an open request, an
 // unreadable wait or a prompt not yet claimed ends the wait at once.
 //
-// acted says a run or request began or ended since the first complete
-// look: the send would land after something its sender did not see.
-func (l *Lane) settle(ctx context.Context, b Binding, ok bool) (_ Binding, _, acted bool) {
+// What it returns is what the last look saw. refuse says the send must not
+// go whatever that shows: the wait ran out before the lane was free, or
+// something happened during it that the sender did not see.
+func (l *Lane) settle(ctx context.Context, b Binding, ok bool) (_ Binding, _, refuse bool) {
 	wait, cancel := context.WithTimeout(ctx, settlePatience)
 	defer cancel()
-	var first *Binding
+	var first *projection
 	for pause := 10 * time.Millisecond; ; pause = min(2*pause, 100*time.Millisecond) {
-		if ok {
+		// An incomplete look has counted what it read, so it is a baseline
+		// too: what is read after it may hold more than a turn's end.
+		if l.initial.sameProcess(b) {
 			if first == nil {
 				seen := b
-				first = &seen
-			} else if b.Events != first.Events {
+				first = &projection{seen: &seen, ownPrompt: l.ownPrompt(b)}
+			} else if unseen(first, b) {
 				return b, ok, true
 			}
 		}
@@ -43,17 +46,34 @@ func (l *Lane) settle(ctx context.Context, b Binding, ok bool) (_ Binding, _, ac
 		}
 		select {
 		case <-wait.Done():
-			return b, ok, false
+			return b, ok, true
 		case <-l.closed:
 			return b, false, false
 		case <-time.After(pause):
 		}
 		next, nextOK := l.binding(wait)
-		if wait.Err() != nil {
-			return b, ok, false
+		if wait.Err() != nil && !l.initial.sameProcess(next) {
+			// Cut off by the bound, this look says nothing.
+			return b, ok, true
 		}
 		b, ok = next, nextOK
 	}
+}
+
+// unseen says b counted something since the first look that its sender did
+// not see: anything but the end of the turn that look showed running, or
+// the turn of the lane's own last prompt (moved).
+func unseen(first *projection, b Binding) bool {
+	was := first.seen
+	if b.Events == was.Events {
+		return false
+	}
+	t := b.LastTurn
+	if was.ActiveRun != "" && b.ActiveRun == "" && t.Native == was.ActiveRun && t.First <= was.Events && b.Events == was.Events+1 {
+		return false
+	}
+	own := first.ownPrompt != "" && t.Prompt == first.ownPrompt && t.First == was.Events+1 && b.Events == was.Events+t.Count
+	return !own
 }
 
 // settling says only the lane's own bookkeeping is in the way.

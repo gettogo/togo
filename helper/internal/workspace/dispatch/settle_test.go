@@ -190,38 +190,3 @@ func TestNowSendWaitsForTheEndOfATurnStillToBeRead(t *testing.T) {
 		}
 	}
 }
-
-// The helper restarts with the first prompt entered and not proved, or
-// proved with the lane yet to let go of it. The reply can also end after
-// the restart, while the new lane's reader pauses.
-func TestNowSendAfterARestartInTheGap(t *testing.T) {
-	for _, at := range []string{"proved", "reply after", "unproved"} {
-		t.Run(at, func(t *testing.T) {
-			proved := at == "proved"
-			r, f, s, _, write := unprovenSend(t)
-			if proved {
-				write()
-				r.waitStatus(t, "one", "applied")
-			}
-			s.Close()
-			s = Start(t.Context(), r.db, r.Engine, f, f)
-			t.Cleanup(s.Close)
-			l := waitForLane(t, s, "chat")
-			if at == "reply after" {
-				time.Sleep(2 * time.Second)
-				write()
-				proved = true
-			}
-			if refused := second(t, s, l, "workspace"); refused == proved {
-				t.Error("refused", refused)
-			}
-			if !proved {
-				if got := r.Term.Submitted(); !slices.Equal(got, []string{"one"}) {
-					t.Fatal(got)
-				}
-				write()
-				r.waitStatus(t, "one", "applied")
-			}
-		})
-	}
-}

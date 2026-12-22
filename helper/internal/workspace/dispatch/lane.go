@@ -339,6 +339,11 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 		l.admit.Lock()
 	}
 	defer l.admit.Unlock()
+	// Waiting for the lock can outlast the caller. A ledger call with its
+	// ended context would read as a storage fault and retire the lane.
+	if err := ctx.Err(); err != nil {
+		return workspace.Receipt{}, nil, err
+	}
 	if !l.current() {
 		return workspace.Receipt{}, nil, ErrUnavailable
 	}
@@ -360,11 +365,14 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 		return workspace.Receipt{}, nil, err
 	}
 	b, ok := l.binding(ctx)
-	acted := false
+	refuse := false
 	if mode == "now" {
-		b, ok, acted = l.settle(ctx, b, ok)
+		b, ok, refuse = l.settle(ctx, b, ok)
 	}
-	if !ok || mode == "queue" && !b.Actions["queue"].Available {
+	if err := ctx.Err(); err != nil {
+		return workspace.Receipt{}, nil, err
+	}
+	if !ok && !refuse || mode == "queue" && !b.Actions["queue"].Available {
 		return workspace.Receipt{}, nil, ErrUnavailable
 	}
 	l.mu.Lock()
@@ -373,7 +381,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	if l.held(ctx) {
 		return workspace.Receipt{}, nil, ErrUncertain
 	}
-	if n >= engine.MaxQueued || mode == "now" && (n > 0 || acted || !b.idle()) {
+	if n >= engine.MaxQueued || mode == "now" && (n > 0 || refuse || !b.idle()) {
 		return workspace.Receipt{}, nil, harness.ErrBusy
 	}
 	if mode == "queue" && len(images) == 0 {
