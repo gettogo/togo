@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -173,5 +174,36 @@ func TestStopAfterALostEnterReportsNoCancel(t *testing.T) {
 	err = r.lane.Step(ctx)
 	if !checked {
 		t.Fatal("missed after Enter", err)
+	}
+}
+
+// A prompt's receipt says applied and no turn runs: that is all a person
+// can see, so a prompt sent now goes, also while the lane has yet to let
+// go of the first one.
+func TestNowSendRightAfterAnAppliedReceiptIsTaken(t *testing.T) {
+	c := &cut{}
+	r := newRig(t, false, c.wrap)
+	ctx := t.Context()
+	proved, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	c.proved = func() { once.Do(func() { close(proved); <-release }) }
+	first := make(chan error, 1)
+	go func() {
+		_, _, err := r.lane.Submit(ctx, "person", "one", "now", "first")
+		first <- err
+	}()
+	<-proved
+	if got, err := r.db.ReadReceipt(ctx, "one"); err != nil || got.State != "applied" {
+		t.Fatal(got, err)
+	}
+	time.AfterFunc(300*time.Millisecond, func() { close(release) })
+	if _, _, err := r.lane.Submit(ctx, "person", "two", "now", "second"); err != nil {
+		t.Errorf("refused after the first was applied: %v", err)
+	}
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Term.Submitted(); !slices.Equal(got, []string{"first", "second"}) {
+		t.Errorf("typed %q", got)
 	}
 }
