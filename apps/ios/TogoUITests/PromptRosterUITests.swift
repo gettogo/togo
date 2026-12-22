@@ -17,6 +17,18 @@ import XCTest
         XCTAssertTrue(list.exists)
         let details = app.scrollViews["prompt.details"].firstMatch
         XCTAssertTrue(details.exists, "The oversized request details should scroll")
+        let question = app.staticTexts["prompt.questionSummary"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertEqual(question.label, "Run npm test?")
+        XCTAssertTrue(question.isHittable, "The question must be visible before touching the card")
+        XCTAssertLessThanOrEqual(question.frame.minY, details.frame.minY + 2)
+        XCTAssertLessThanOrEqual(list.frame.maxY, details.frame.minY + 1)
+        let context = app.descendants(matching: .any)["prompt.context"].firstMatch
+        if context.exists {
+            XCTAssertGreaterThanOrEqual(context.frame.minY, details.frame.maxY - 1,
+                                        "The first viewport must not slice the context behind the answers")
+        }
+        screenshot("AX5 request on arrival", app: app)
         let row = app.row("04", "app")
         func rowIsReachable() -> Bool {
             // A row can be hittable behind the glass. Its center needs a tap target clear of it.
@@ -28,11 +40,12 @@ import XCTest
             start.press(forDuration: 0.05, thenDragTo: end)
         }
         XCTAssertTrue(rowIsReachable(), "A session can be tapped above the open request")
-        let question = app.staticTexts["Run npm test?"].firstMatch
-        if !details.frame.contains(question.frame) { details.swipeUp() }
-        XCTAssertTrue(question.isHittable, "The full question can be reached inside the request")
+        XCTAssertTrue(question.isHittable, "Scrolling the roster must leave the question in view")
         XCTAssertTrue(yes.isHittable && no.isHittable)
         screenshot("AX5 roster with pinned answers", app: app)
+        reveal(context, in: details)
+        XCTAssertTrue(context.isHittable, "The complete session context remains accessible by scrolling")
+        XCTAssertTrue(yes.isHittable && no.isHittable)
     }
 
     func testDefaultTextKeepsRosterAndRequestAvailable() {

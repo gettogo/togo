@@ -7,6 +7,7 @@ struct PromptRequestView: View {
     @Environment(\.loopsPaused) private var loopsPaused
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .headline) private var questionLine: CGFloat = 22
     @Bindable var model: PromptBarModel
     let request: PromptRequest
     let position: Int
@@ -65,29 +66,36 @@ struct PromptRequestView: View {
     private var verticalPadding: CGFloat {
         let standard: CGFloat = model.compact ? 10 : 14
         guard let maxHeight else { return standard }
-        return min(standard, max(0, (maxHeight - PromptRequestLayout.minimumViewport) / 2))
+        let minimum = max(questionLine, PromptRequestLayout.minimumViewport)
+        return min(standard, max(0, (maxHeight - minimum) / 2))
     }
 
     @ViewBuilder private var content: some View {
         if let maxHeight {
             let limit = max(0, maxHeight - 2 * verticalPadding)
-            if hasCustomAnswers || PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing) != nil {
+            let shared = PromptRequestLayout.sharedViewportHeight(limit: limit, spacing: spacing, questionLine: questionLine)
+            if hasCustomAnswers || shared != nil {
                 PromptRequestHeightProposal(height: limit) {
                     ViewThatFits(in: .vertical) {
                         if hasCustomAnswers {
                             naturalContent.fixedSize(horizontal: false, vertical: true)
                         }
                         ShortPromptRequestLayout(maximumHeight: limit, spacing: spacing) {
-                            requestSummary
-                            answerScroll(includesSummary: false)
+                            questionAndTarget
+                            answerScroll(includesQuestion: false)
                         }
-                        answerScroll(includesSummary: true).frame(height: limit)
+                        answerScroll(includesQuestion: true).frame(height: limit)
                     }
                 }
             } else {
-                PromptRequestLayout(maximumHeight: limit, spacing: spacing) {
-                    fitting(details, id: "prompt.details")
-                    fitting(VStack(alignment: .leading, spacing: spacing) { footer }, id: "prompt.answers")
+                PromptRequestLayout(maximumHeight: limit, spacing: spacing, questionLine: questionLine) {
+                    let plain = large && !replying && request.exact == nil && request.command == nil && request.signIn == nil
+                    PromptRegion(id: "prompt.details", plainQuestion: plain ? request.question : nil) { scrolls in
+                        details(contextFirst: !large && !scrolls, separateContext: large && scrolls)
+                    }
+                    PromptRegion(id: "prompt.answers") { _ in
+                        VStack(alignment: .leading, spacing: spacing) { footer }
+                    }
                 }
             }
         } else {
@@ -97,40 +105,36 @@ struct PromptRequestView: View {
 
     private var naturalContent: some View {
         VStack(alignment: .leading, spacing: spacing) {
-            details
+            details(contextFirst: maxHeight == nil || !large)
             footer
         }
     }
 
-    private var requestSummary: some View {
-        PromptRequestSummary(
-            question: request.question,
-            command: request.command ?? request.exact.flatMap { RequestText.showsText($0) ? ExactText.shown($0.text) : nil }
-        )
-    }
-
-    private func answerScroll(includesSummary: Bool) -> some View {
+    private func answerScroll(includesQuestion: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
-                if includesSummary { requestSummary }
+                if includesQuestion { questionAndTarget }
                 footer
-                details
+                contextLine
             }
         }
         .accessibilityIdentifier("prompt.answers")
     }
 
-    private func fitting<Content: View>(_ content: Content, id: String) -> some View {
-        ViewThatFits(in: .vertical) {
-            content.fixedSize(horizontal: false, vertical: true)
-            ScrollView { content }
-                .accessibilityIdentifier(id)
+    private func details(contextFirst: Bool, separateContext: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            if contextFirst { contextLine }
+            ZStack(alignment: .topLeading) {
+                // Start the context below the viewport when only part of it would fit.
+                if separateContext { Color.clear.containerRelativeFrame(.vertical) }
+                questionAndTarget
+            }
+            if !contextFirst { contextLine }
         }
     }
 
-    private var details: some View {
+    private var questionAndTarget: some View {
         VStack(alignment: .leading, spacing: spacing) {
-            contextLine
             Text(request.question)
                 .font(.headline)
                 .foregroundStyle(Color.togoSnow)
@@ -138,6 +142,7 @@ struct PromptRequestView: View {
                 .lineLimit(maxHeight == nil ? questionPresentation.lineLimit : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("prompt.questionSummary")
             if replying {
                 if shownState.value == .withdrawn {
                     stateLine(PromptCopy.withdrawn, failure: false).settling(shownState)
@@ -152,14 +157,7 @@ struct PromptRequestView: View {
                         inspection: exact, cap: maxHeight.map(ExactRequestWell.cap(within:)) ?? (model.compact ? 72 : 200),
                         approvalWithheld: request.approvalWithheld
                     )
-                    if maxHeight == nil, questionPresentation.lineLimit != nil {
-                        // The question is held to a few lines here; the sheet has it whole.
-                        Button(PromptCopy.showAll) { showingAll = true }
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Color.togoSnow)
-                            .frame(minHeight: 44)
-                            .contentShape(.rect)
-                    }
+                    if maxHeight == nil, questionPresentation.lineLimit != nil { showAllButton }
                 } else if let command = request.command, !command.isEmpty {
                     PromptCommandWell(
                         command: command, types: model.introPending(.command, for: request.id),
@@ -168,14 +166,18 @@ struct PromptRequestView: View {
                         onShowAll: { showingAll = true }, alwaysShowAll: maxHeight == nil && questionPresentation.commandDisclosure
                     )
                 } else if maxHeight == nil, questionPresentation.questionDisclosure {
-                    Button(PromptCopy.showAll) { showingAll = true }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.togoSnow)
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
+                    showAllButton
                 }
             }
         }
+    }
+
+    private var showAllButton: some View {
+        Button(PromptCopy.showAll) { showingAll = true }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.togoSnow)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
     }
 
     @ViewBuilder private var footer: some View {
@@ -364,8 +366,7 @@ struct PromptRequestView: View {
             TextField(text: $model.replyDraft, prompt: Text(placeholder).foregroundStyle(Color.togoMute)) {
                 Text(placeholder)
             }
-            // A reply is typed into the session as is: "y" stays lower case, a branch name or
-            // path is never "corrected".
+            // Keep replies, branch names and paths exactly as typed.
             .commandInput($model.replyDraft)
         }
     }
@@ -383,8 +384,7 @@ struct PromptRequestView: View {
             replyField(placeholder: placeholder)
             .font(.body)
             .foregroundStyle(Color.togoSnow)
-            // Reply opened this line: the keyboard comes up with it (a still snapshot keeps the
-            // field unfocused, so no caret blinks in it).
+            // Focus the reply field on opening, except in still captures.
             .focusOnReveal($replyFocused, revealed: !loopsPaused)
             .submitLabel(.send)
             .onSubmit { sendReply() }
@@ -408,7 +408,6 @@ struct PromptRequestView: View {
     }
 }
 
-/// Which outcome changes are a swap in place rather than a resize: an answer on its way only
 /// The command as it would follow a shell prompt: mono in a deepest well, with a muted `$`.
 /// It types itself out the first time its request shows. Past four lines it stops and offers
 /// the whole command in a sheet.
@@ -450,6 +449,8 @@ struct PromptCommandWell: View {
             .background(Color.togoDeepest, in: .rect(cornerRadius: 12, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(command)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityIdentifier("prompt.commandSummary")
             if alwaysShowAll || fullHeight > shownHeight + 1 {
                 // Known from the first layout, so it is there from the first frame; a later
                 // change (rotation, text size) lands with that change.

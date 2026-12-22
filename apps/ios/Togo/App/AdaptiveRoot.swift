@@ -272,15 +272,27 @@ struct AdaptiveRoot<Destination: View>: View {
     /// so a fold keeps its scroll, search and cursor.
     private var rosterLayer: some View {
         GeometryReader { viewport in
-            RosterView(store: store, terminals: terminals, zoom: zoom, wide: inline, now: now, launchTarget: true)
-                // Read the usable height before reserving the inset so the bar cannot shrink its own budget.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !inline, rosterBarShown ?? !store.workspaceOpen {
-                        // motion: continuity — the same bar the user left, simply there (a cut)
-                        promptBar(maxHeight: PromptRequestLayout.rosterLimit(availableHeight: viewport.size.height, bottomPadding: 14))
-                            .transition(.identity)
+            let roster = RosterView(store: store, terminals: terminals, zoom: zoom, wide: inline, now: now, launchTarget: true)
+            let show = !inline && (rosterBarShown ?? !store.workspaceOpen)
+            // Measure before reserving the bar so it cannot shrink its own budget.
+            let limit = PromptRequestLayout.rosterLimit(availableHeight: viewport.size.height, bottomPadding: 14)
+            if dynamicTypeSize.isAccessibilitySize {
+                // Large rows showing through the glass can obscure the question.
+                // End the list at the bar, inside the native search field's safe area.
+                VStack(spacing: 0) {
+                    roster.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                    if show {
+                        // motion: continuity — keep the bar still as the list resizes.
+                        promptBar(maxHeight: limit).layoutPriority(1).transition(.identity)
                     }
                 }
+                .background(Color.togoDeepest.ignoresSafeArea())
+            } else {
+                roster.safeAreaInset(edge: .bottom, spacing: 0) {
+                    // motion: continuity — keep the same bar when returning to the list.
+                    if show { promptBar(maxHeight: limit).transition(.identity) }
+                }
+            }
         }
     }
 

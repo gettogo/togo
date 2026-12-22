@@ -3,7 +3,7 @@ import Testing
 import UIKit
 @testable import Togo
 
-struct PromptQuestionPresentationTests {
+@Suite(.serialized) struct PromptQuestionPresentationTests {
     enum Layout: CaseIterable, Sendable { case full, compact, accessibility, both }
 
     @Test(arguments: Layout.allCases, [nil, "", "pwd"] as [String?])
@@ -60,6 +60,65 @@ struct PromptQuestionPresentationTests {
         let scroll = try #require(host.native(UIScrollView.self))
         #expect(scroll.isScrollEnabled && scroll.bounds.height > 0)
         #expect(scroll.contentSize.height > scroll.bounds.height)
+    }
+
+    // The UI tests read the question and command inside the scroll view. The
+    // hosted accessibility tree only exposes the buttons outside that view.
+    @MainActor @Test(arguments: [nil, "npm test"] as [String?])
+    func theAX5ViewportFitsTheQuestionAboveBothAnswers(command: String?) throws {
+        var request = approval(title: "Yes", command: command)
+        request.question = "Run npm test?"
+        let type = DynamicTypeSize.accessibility5
+        let sizes = [CGSize(width: 378, height: 253), CGSize(width: 442, height: 176)]
+        for size in sizes {
+            let view = card(request, limit: size.height, type: type)
+            let host = try LayoutTestHost(view, width: size.width, height: size.height)
+            defer { host.close() }
+            let scroll = try #require(host.native(UIScrollView.self))
+            let viewport = scroll.convert(scroll.bounds, to: host.window)
+            let question = Text(request.question).font(.headline).fixedSize(horizontal: false, vertical: true)
+                .environment(\.dynamicTypeSize, type)
+            let needed = height(of: question, width: viewport.width)
+            #expect(viewport.height >= needed - 1)
+            if command == nil { #expect(viewport.height <= max(44, needed) + 1) }
+            #expect(scroll.contentSize.height > viewport.height)
+            #expect(abs(scroll.contentOffset.y + scroll.adjustedContentInset.top) <= 1)
+            let elements = try host.elements()
+            for label in ["Yes", "Deny"] {
+                let answer = try #require(elements.first { $0.label == label }).frame
+                #expect(answer.minY >= viewport.maxY - 1 && answer.maxY <= size.height + 1)
+            }
+        }
+    }
+
+    @MainActor @Test func aShortAX5CardScrollsByTheFullHeightOfEachExtraQuestionLine() throws {
+        let type = DynamicTypeSize.accessibility5
+        let width: CGFloat = 358
+        let limit: CGFloat = 104
+        func measure(_ question: String) throws -> (content: CGFloat, text: CGFloat) {
+            var request = approval(title: "Yes", command: "npm test")
+            request.question = question
+            let host = try LayoutTestHost(card(request, limit: limit, type: type), width: width, height: limit)
+            defer { host.close() }
+            let scroll = try #require(host.native(UIScrollView.self))
+            #expect(scroll.isScrollEnabled && scroll.bounds.height <= limit)
+            #expect(scroll.contentSize.height > scroll.bounds.height)
+            let full = Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
+                .environment(\.dynamicTypeSize, type)
+            return (scroll.contentSize.height, height(of: full, width: scroll.bounds.width))
+        }
+        let short = try measure("Run npm test?")
+        let long = try measure("Run the checks before opening the release?")
+        #expect(long.text > limit)
+        #expect(abs((long.content - short.content) - (long.text - short.text)) <= 1)
+    }
+
+    @Test func aLargeHeadlineNeedsMoreThanTheMinimumTapHeight() {
+        let line: CGFloat = 64
+        #expect(PromptRequestLayout.sharedViewportHeight(limit: 137, spacing: 10, questionLine: line) == 137)
+        #expect(PromptRequestLayout.sharedViewportHeight(limit: 138, spacing: 10, questionLine: line) == nil)
+        let sizes = PromptRequestLayout.heights(details: 500, footer: 220, spacing: 10, limit: 138, questionLine: line)
+        #expect(sizes.details == line && sizes.footer == line)
     }
 
     @Test func oversizedDetailsLeaveRoomForTheWholeFooter() {
