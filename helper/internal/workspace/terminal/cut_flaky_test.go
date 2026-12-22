@@ -60,8 +60,17 @@ func cutAfterRestart(t *testing.T, cut string, f *onlineFails) (string, func() s
 		Pending:  func(string) ([]wire.Approval, bool) { return nil, true }}
 	id := ""
 	if cut != "placeholder" {
-		r := newRig(t, dir, opt)
+		// The first listing waits until the rig knows the session: listed
+		// before that, it is recorded under no agent, and the conversation
+		// is not found by the agent's name.
+		known, first := make(chan struct{}), opt
+		first.Sessions = func(context.Context) ([]string, error) {
+			<-known
+			return []string{"s1"}, nil
+		}
+		r := newRig(t, dir, first)
 		r.session("s1", "pi", "/w", 10)
+		close(known)
 		p := loading("s1", old(3, 0)...)
 		p.History = engine.HistoryComplete
 		r.term.Published(p)
