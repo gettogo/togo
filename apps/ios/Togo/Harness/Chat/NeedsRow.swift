@@ -34,10 +34,7 @@ enum NeedsShape: Equatable {
     case settled(String)
 }
 
-/// An approval inline in the chat: the one place it uses the beacon, a card on its faint
-/// moving light, with the same approve button as the prompt bar. Never folded; once answered
-/// it settles into a quiet line.
-///
+/// A request and its answers stay together until a confirmed outcome replaces them.
 /// Motion (motion principles v2): the card's body unfolds when the card arrives for a request
 /// that waited in the terminal; More unfolds its list; the answer the person tapped shows its
 /// progress in place while the others dim, then becomes the answered line ("Approve" travels
@@ -145,75 +142,40 @@ struct ApprovalRow: View {
     private var shownCard: RequestCard? { card ?? lastCard }
 
     private var cardView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            NeedsHeader()
+        DecisionContent {
             if shown.value == .card, let card = shownCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(card.title)
-                        .font(.body)
+                DecisionTitle(text: card.title)
+                DecisionTarget(inspection: card.inspection, detail: card.detail, approvalWithheld: card.approvalWithheld)
+            } else {
+                DecisionTitle(text: openNative == nil ? ChatCopy.waitingInTerminal : SurfaceCopy.openForm)
+                if let inspection = shownCard?.inspection {
+                    DecisionTarget(inspection: inspection, approvalWithheld: shownCard?.approvalWithheld == true)
+                }
+            }
+        } answers: {
+            if shown.value == .card, let card = shownCard {
+                answers(card)
+                if let failure, card.phase == .open {
+                    Text(failure)
+                        .font(.footnote)
                         .foregroundStyle(Color.togoSnow)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let inspection = card.inspection {
-                        // The exact target, scrolling past a bound, with what is missing named.
-                        ExactRequestWell(inspection: inspection, cap: 200, approvalWithheld: card.approvalWithheld)
-                    } else if let detail = card.detail, !detail.isEmpty {
-                        CodeWell(text: detail)
-                    }
-                    answers(card)
-                    if let failure, card.phase == .open {
-                        // Instant, at the answers that failed, with the error haptic.
-                        Text(failure)
-                            .font(.footnote)
-                            .foregroundStyle(Color.togoSnow)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("chat.needs.failure")
-                    }
+                        .accessibilityIdentifier("chat.needs.failure")
                 }
-                // motion: state change — the card's body is uncovered under the header as the card grows.
-                .transition(Motion.unfold(reduce: reduceMotion))
-            } else {
-                // Not answerable from here: the prompt waits in the terminal, and the card
-                // says so with the way there. Never an Approve or Deny that cannot work.
-                VStack(alignment: .leading, spacing: 8) {
-                    if let inspection = shownCard?.inspection {
-                        ExactRequestWell(inspection: inspection, cap: 200)
-                    }
-                    Text(openNative == nil ? ChatCopy.waitingInTerminal : SurfaceCopy.openForm)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.togoMute)
-                    if let openNative {
-                        Button(SurfaceCopy.open, action: openNative)
-                            .buttonStyle(PlainAnswerStyle())
-                            .font(.subheadline)
-                    } else if let showInTerminal {
-                        Button(ChatCopy.showInTerminal, systemImage: "terminal", action: showInTerminal)
-                            .buttonStyle(PlainAnswerStyle())
-                            .font(.subheadline)
-                    }
-                }
-                // motion: state change — the terminal line is uncovered in place as the card changes shape.
-                .transition(Motion.unfold(reduce: reduceMotion))
+            } else if let openNative {
+                Button(SurfaceCopy.open, action: openNative)
+                    .buttonStyle(PlainAnswerStyle())
+            } else if let showInTerminal {
+                Button(ChatCopy.showInTerminal, systemImage: "terminal", action: showInTerminal)
+                    .buttonStyle(PlainAnswerStyle())
             }
         }
         .modifier(NeedsCard())
-        .accessibilityElement(children: .combine)
+        // Each control has its own name. A double-tap on the card itself never answers.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(ChatCopy.spokenNeeds(shownCard?.title ?? ChatCopy.waitingInTerminal))
         .accessibilityIdentifier("chat.needs.approval")
-        // A double-tap never answers: the card is heard as its request only, so Approve and Deny
-        // are named actions. It shows the prompt in the terminal, when it has a place there.
         .accessibilityAction { (shown.value == .waiting ? openNative ?? showInTerminal : showInTerminal)?() }
-        .accessibilityActions {
-            if let card, card.phase == .open, Self.answerable(card) {
-                if Self.yesOrNo(card) {
-                    let choices = RequestChoices(card.options)
-                    Button(choices.approveTitle) { approve(card) }
-                    Button(choices.denyTitle) { deny(card) }
-                }
-                ForEach(extraOptions(card)) { option in
-                    Button(option.title) { pick(option) }
-                }
-            }
-        }
     }
 
     /// The answered state, from the item or the card, whichever knows first.
@@ -250,10 +212,7 @@ struct ApprovalRow: View {
         let disclosure = Self.optionDisclosure(card, more: more)
         return VStack(alignment: .leading, spacing: 10) {
             if Self.yesOrNo(card) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { answerButtons(card, hasExtra: !extra.isEmpty) }
-                    VStack(alignment: .leading, spacing: 8) { answerButtons(card, hasExtra: !extra.isEmpty) }
-                }
+                DecisionActions { answerButtons(card, hasExtra: !extra.isEmpty) }
             }
             // More: the card's growing edge uncovers the extra answers top to bottom. A list
             // of choices with no yes and no is the answers, open from the start.
@@ -274,19 +233,24 @@ struct ApprovalRow: View {
     @ViewBuilder private func answerButtons(_ card: RequestCard, hasExtra: Bool) -> some View {
         let sending = sendingDecision(card)
         let choices = RequestChoices(card.options)
-        ApproveButton(choices.approveTitle, busy: sending == approveDecision(card)) { approve(card) }
-            .answerKeys(gate) { approve(card) }
-            .accessibilityIdentifier("chat.needs.approval.allow")
-            .opacity(Self.dims(sending, keeping: approveDecision(card)) ? 0.4 : 1)
-            .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(approveDecision(card)))
         Button { deny(card) } label: {
             BusyLabel(title: choices.denyTitle, busy: sending == denyDecision(card))
         }
-        .buttonStyle(PlainAnswerStyle())
+        .buttonStyle(DecisionButtonStyle())
         .answerKeys(gate) { deny(card) }
-        .accessibilityIdentifier("chat.needs.approval.deny")
         .opacity(Self.dims(sending, keeping: denyDecision(card)) ? 0.4 : 1)
         .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(denyDecision(card)))
+        .accessibilityLabel(choices.denyTitle)
+        .accessibilityIdentifier("chat.needs.approval.deny")
+        Button { approve(card) } label: {
+            BusyLabel(title: choices.approveTitle, busy: sending == approveDecision(card))
+        }
+        .buttonStyle(DecisionButtonStyle(primary: true))
+        .answerKeys(gate) { approve(card) }
+        .opacity(Self.dims(sending, keeping: approveDecision(card)) ? 0.4 : 1)
+        .answerSource(AnswerMatch.id(item.id), in: answerSpace, active: tapped.isSource(approveDecision(card)))
+        .accessibilityLabel(choices.approveTitle)
+        .accessibilityIdentifier("chat.needs.approval.allow")
         if hasExtra {
             Button { Motion.toggle($more, reduce: reduceMotion) } label: {
                 Text(more.isOpen ? AnswerOptionsCopy.hide : ChatCopy.more)
@@ -413,14 +377,6 @@ struct BusyLabel: View {
             }
             // motion: cause → effect — the tapped answer's words give way to a spinner in their own room.
             .motion(.respond, value: busy)
-    }
-}
-
-/// "Needs you" in the beacon, the only accent in the chat.
-struct NeedsHeader: View {
-    var body: some View {
-        StatusWord(status: .needsYou, font: .footnote)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

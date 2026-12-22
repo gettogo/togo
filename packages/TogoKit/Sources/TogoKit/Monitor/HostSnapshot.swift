@@ -78,12 +78,16 @@ public struct HostSnapshot: Sendable, Equatable {
             } else {
                 approvals.append(approval)
             }
-        case .approvalClosed(let requestId, let resolution):
+        case .approvalClosed(let requestId, let resolution, let replacedBy):
             rememberClosed(requestId)
             // A second close, such as a second answer, keeps the first reason.
-            guard approvals.contains(where: { $0.requestId == requestId }) else { return }
+            guard let request = approvals.first(where: { $0.requestId == requestId }) else { return }
             removeApproval(requestId)
-            closed.append(ClosedApproval(requestId: requestId, resolution: resolution))
+            let sameSession = request.sessionId != nil && request.sessionId == envelope.sessionId
+            closed.append(ClosedApproval(
+                requestId: requestId, resolution: resolution,
+                replacedBy: sameSession && resolution == .gone && replacedBy != requestId ? replacedBy : nil
+            ))
             if closed.count > Self.closedLimit { closed.removeFirst(closed.count - Self.closedLimit) }
         case .awake(let status):
             awake = status
@@ -142,9 +146,12 @@ public struct BrowserOpen: Sendable, Equatable, Identifiable {
 public struct ClosedApproval: Sendable, Equatable {
     public var requestId: String
     public var resolution: CloseResolution
+    /// The new request for this prompt. Never carry an answer over to that request.
+    public var replacedBy: String?
 
-    public init(requestId: String, resolution: CloseResolution) {
+    public init(requestId: String, resolution: CloseResolution, replacedBy: String? = nil) {
         self.requestId = requestId
         self.resolution = resolution
+        self.replacedBy = replacedBy
     }
 }

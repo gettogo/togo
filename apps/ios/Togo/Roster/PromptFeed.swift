@@ -54,14 +54,14 @@ enum PromptFeed {
             state: state(of: card, failure: failure),
             signIn: card.signIn, hostID: card.hostID,
             requiresTerminal: !card.answerable || (card.options.isEmpty && !card.allowText && card.signIn == nil),
-            options: card.options
+            options: card.options, originalRequestID: card.originalRequestID
         )
     }
 
     static func state(of card: RequestCard, failure: String?) -> PromptRequestState {
         switch card.phase {
         case .open: failure.map { .failed($0) } ?? .open
-        case .sending: .sending
+        case .sending, .replacing: .sending
         case .done(let outcome): .done(outcome.prompt)
         }
     }

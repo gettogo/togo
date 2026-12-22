@@ -248,4 +248,6 @@ type phoneState struct {
 }
 
 // CloseGone closes a request nobody answered, as the store does.
-func (a approvals) CloseGone(requestID string) { a.store().CloseGone(requestID) }
+func (a approvals) CloseGone(requestID, replacedBy string) {
+	a.store().CloseGone(requestID, replacedBy)
+}

@@ -16,6 +16,8 @@ struct PromptBubble: View {
     var onCancel: (() -> Void)?
     var onRetry: (() -> Void)?
 
+    private var promptOpacity: Double { dimmed && contrast != .increased ? 0.8 : 1 }
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if command {
@@ -25,7 +27,7 @@ struct PromptBubble: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .overlay { Capsule().strokeBorder(Color.togoLine, lineWidth: Contrast.hairline(displayScale, contrast)) }
-                    .opacity(dimmed ? 0.6 : 1)
+                    .opacity(promptOpacity)
                     // motion: state change — a queued command brightens in place when it is sent.
                     .motion(.respond, value: dimmed)
             } else if !text.isEmpty {
@@ -36,9 +38,16 @@ struct PromptBubble: View {
                     ChatSelectable.attributed(ChatLinks.prompt(text), style: .prompt, traits: traits)
                 }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color.togoRaised, in: .rect(cornerRadius: 14, style: .continuous))
-                    .opacity(dimmed ? 0.6 : 1)
+                    .padding(.vertical, 9)
+                    .background(Color.togoRaised, in: .rect(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        if Contrast.outlinesSurfaces(contrast) {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.togoLine)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .opacity(promptOpacity)
                     // motion: state change — a queued prompt brightens in place when it is sent.
                     .motion(.respond, value: dimmed)
             }
@@ -131,6 +140,66 @@ struct PendingPromptRow: View {
         case .sending: ChatCopy.sending
         case .failed(let message): ChatCopy.sendFailed + ". " + message
         case .unconfirmed: ChatCopy.deliveryUnconfirmed
+        }
+    }
+}
+
+/// A turn starts with the agent's work, or with its first words if there were no steps.
+struct ChatByline: View {
+    let adapter: HarnessDescriptor.Adapter
+    let date: Date?
+
+    static func starts(_ row: ChatRow, after previous: ChatRow?) -> Bool {
+        switch row {
+        case .work: return true
+        case .reply(let item):
+            switch previous {
+            case .work, .needs: return false
+            case .reply(let earlier): return item.turnId != nil && item.turnId != earlier.turnId
+            default: return true
+            }
+        default: return false
+        }
+    }
+
+    var body: some View {
+        let name = HarnessSessionStore.displayName(adapter)
+        if !name.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    author(adapter.id, name)
+                    timestamp
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    author(adapter.id, name)
+                    timestamp
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func author(_ agent: String, _ name: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if AgentCatalog.entry(agent) != nil {
+                AgentGlyph(agent: agent)
+                    .foregroundStyle(Color.togoMute)
+            }
+            Text(verbatim: name)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.togoSnow)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.footnote)
+    }
+
+    @ViewBuilder private var timestamp: some View {
+        if let date {
+            Text(date, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                .font(.caption)
+                .foregroundStyle(Color.togoMuteDim)
+                .accessibilityLabel(TurnMarkerCopy.spokenStamp(date))
         }
     }
 }
@@ -272,6 +341,73 @@ struct ChatWorkRow<Menu: View>: View {
         .onChange(of: pictures.isEmpty) { _, empty in
             // motion: preventing a jump — the rows below glide down as the turn's pictures take their room.
             withAnimation(Motion.animation(.resize, reduce: reduceMotion)) { showsPictures = !empty }
+        }
+    }
+}
+
+/// A folded turn shows the first five distinct changes. The helper reports counts per
+/// edit, so when a path recurs we leave its numbers on the individual steps.
+struct ChatFilePreview {
+    private(set) var files: [HarnessFileChange] = []
+    private(set) var repeated: Set<String> = []
+    private(set) var hasMore = false
+
+    init(_ steps: [HarnessItem]) {
+        for step in steps {
+            guard case .tool(let tool) = step.body, let changes = tool.files else { continue }
+            for change in changes where !change.path.isEmpty {
+                if files.contains(where: { $0.path == change.path }) {
+                    repeated.insert(change.path)
+                } else if files.count < 5 {
+                    files.append(change)
+                } else {
+                    hasMore = true
+                }
+            }
+        }
+    }
+}
+
+/// Each changed path opens its diff through the chat's normal file router.
+struct ChatFileLinks: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let files: [HarnessFileChange]
+    var repeated: Set<String> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(files.enumerated(), id: \.offset) { _, file in
+                if !file.path.isEmpty {
+                    let counts = !repeated.contains(file.path) && (file.added > 0 || file.removed > 0)
+                    Link(destination: ChatLinks.fileURL(path: file.path, line: nil, changed: true)) {
+                        let layout = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                        layout {
+                            Text(verbatim: PathText.abbreviate(file.path))
+                                .foregroundStyle(Color.togoMute)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if counts {
+                                if file.added > 0 {
+                                    Text(verbatim: "+\(file.added)").foregroundStyle(Color.togoChangeAdded)
+                                }
+                                if file.removed > 0 {
+                                    Text(verbatim: "−\(file.removed)").foregroundStyle(Color.togoChangeConflict)
+                                }
+                            }
+                        }
+                        .font(.caption.monospaced())
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 4)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(PathText.abbreviate(file.path))
+                    .accessibilityValue(counts ? PrimitiveCopy.linesSpoken(added: file.added, removed: file.removed) : "")
+                }
+            }
         }
     }
 }

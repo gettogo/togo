@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // The helper restarts while agent A runs a turn, with or without a
@@ -57,7 +58,17 @@ func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
 			}
 			r.close()
 
-			r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd})
+			projects := make(chan wire.SessionProject, 1)
+			r = newRig(t, dir, Options{Waiting: l.waiting, SourceEnd: atEnd,
+				ProjectChanged: func(_ string, _ int, project wire.SessionProject) {
+					if project.ProjectMark != nil || project.ProjectName != "" {
+						select {
+						case projects <- project:
+						default:
+						}
+					}
+				},
+			})
 			defer r.close()
 			r.session("s1", "codex", "/w", 4)
 			r.noProcess("s1", 4)
@@ -65,9 +76,22 @@ func TestARestartWhoseFirstLookFailsKeepsTheTurn(t *testing.T) {
 				publishCodex(r, "s1", "n", 0, old) // replayed as never ended
 			}
 			publishCodex(r, "s1", "n", 0, items...) // the feed's replay
+			select {
+			case p := <-projects:
+				t.Fatalf("project published before the process was identified: %+v", p)
+			default:
+			}
 			if !tc.replaced {
 				r.setInc("s1", a)
 				publishCodex(r, "s1", "n", 0)
+				select {
+				case p := <-projects:
+					if p.ProjectName != "w" || p.ProjectMark == nil {
+						t.Fatalf("identified process has wrong project: %+v", p)
+					}
+				default:
+					t.Fatal("no project after identifying the process")
+				}
 				if c, again, q := liveIn(t, r); c.Generation != generation("s1", a) || again.ID != run.ID || q.ID != req {
 					t.Fatalf("after the restart: conversation in %s, run %s, request %s; want %s, %s in %s",
 						c.Generation, again.ID, q.ID, run.ID, req, generation("s1", a))

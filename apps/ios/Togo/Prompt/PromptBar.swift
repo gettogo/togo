@@ -72,10 +72,12 @@ struct PromptBar: View {
     }
 
     @ViewBuilder private func fitted(_ stage: PromptBarModel.Stage) -> some View {
+        // Keep the bar in place, but retire the previous decision's controls and menus.
+        let controls = content(stage).id(stage.request?.id)
         if stage.request != nil, compactRequestHeight != nil {
-            content(stage)
+            controls
         } else {
-            capped(content(stage))
+            capped(controls)
         }
     }
 
@@ -114,7 +116,7 @@ struct PromptBar: View {
     /// question stay put while the answers turn into a reply line.
     static func contentID(_ stage: PromptBarModel.Stage) -> String {
         switch stage {
-        case let .request(request, _, _), let .replying(request, _, _): "request-\(request.id)"
+        case let .request(request, _, _), let .replying(request, _, _): "request-\(request.presentationID)"
         case .start: "start"
         case .hidden: "hidden"
         }

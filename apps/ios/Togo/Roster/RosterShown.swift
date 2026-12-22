@@ -23,7 +23,12 @@ struct RosterShown: Equatable {
                 "machine \(machine.id) \(String(describing: machine.reachability)) "
                     + "\(String(describing: machine.helper)) wake \(shown.wakeNotes[machine.id] != nil)"
             )
-            out += group.lines.map { "line \($0.id)" }
+            // A priority heading can move or appear even if the row IDs keep their order.
+            for section in group.sections {
+                if let priority = section.id { out.append("priority \(priority)") }
+                out += section.lines.map { "line \($0.id)" }
+            }
+            out += group.terminalOnlyLines.map { "terminal \($0.id)" }
             if machine.reachability == .online {
                 out += machine.restorable.map { "restorable \($0.id)" }
             }

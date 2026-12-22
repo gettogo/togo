@@ -46,6 +46,23 @@ struct WorkspaceBarLayoutTests {
         #expect(WorkspaceBarLayout.compact.titleMenu)
     }
 
+    @Test func theLiveTitleUsesOnlyTheKnownProjectAndNeverHidesAWarning() throws {
+        let store = AppStore(services: FakeAppServices(), controlCenter: Samples.controlCenter)
+        store.open(hostID: Samples.studio, sessionID: "s-01")
+        var tab = try #require(store.focusedTab)
+        var row = try #require(store.session(for: tab))
+        func subtitle(_ message: String? = nil) -> String {
+            WorkspaceTitle(tab: tab, row: row, machine: "Studio", message: message, brief: true).subtitle
+        }
+        tab.link = .live(transport: "local", note: nil)
+        let legacy = subtitle()
+        row.projectName = "atlas"
+        #expect(subtitle() == row.agentName + " · atlas")
+        #expect(subtitle("Disconnected") == "Disconnected")
+        tab.link = .connecting
+        #expect(subtitle() == legacy)
+    }
+
     @Test func theTitleMenuListsTheTabsInRailOrderWithNumberAndStatus() throws {
         let store = AppStore(services: FakeAppServices(), controlCenter: Samples.controlCenter)
         store.open(hostID: Samples.studio, sessionID: "s-01")

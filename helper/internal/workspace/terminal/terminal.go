@@ -36,6 +36,8 @@ type Store interface {
 // Options are the services a Terminal reads from. Nil functions leave out
 // what they would tell.
 type Options struct {
+	// ProjectChanged updates the session roster. It must not block the worker.
+	ProjectChanged func(id string, run int, project wire.SessionProject)
 	// Starts says which start of a session id is current and tells the
 	// worker when starts end. Nil means one of its own.
 	Starts *starts.Registry
@@ -127,8 +129,9 @@ type Terminal struct {
 	wait   time.Duration
 	listed bool
 
-	cancel context.CancelFunc
-	done   chan struct{}
+	projectRevision uint64
+	cancel          context.CancelFunc
+	done            chan struct{}
 }
 
 type event struct {

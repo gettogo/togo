@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Position stays a string in JSON, even beyond the exact range of a double.
@@ -83,10 +84,7 @@ type Conversation struct {
 
 // ProjectMark names one of the sixteen project marks and the mark whose
 // colour it takes. Names, not colours: each client draws them for its theme.
-type ProjectMark struct {
-	Mark string `json:"mark"`
-	Tint string `json:"tint"`
-}
+type ProjectMark = wire.ProjectMark
 
 type Draft struct {
 	Identity

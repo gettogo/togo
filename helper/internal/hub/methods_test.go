@@ -218,6 +218,15 @@ func TestFixtures(t *testing.T) {
 				if err := json.Unmarshal(req, &r); err != nil {
 					t.Fatal(err)
 				}
+				if r.Method == wire.MethodSessionSetMute {
+					s, err := e.svc.Resolve(t.Context(), "s_abcdefghij")
+					if err != nil {
+						t.Fatal(err)
+					}
+					e.hub.SetProject(s.ID, s.Run, wire.SessionProject{
+						ProjectName: "proj", ProjectMark: &wire.ProjectMark{Mark: "kite", Tint: "grove"},
+					})
+				}
 				last = c.call(r.Method, r.Params)
 			}
 			gotRaw, err := json.Marshal(last)
