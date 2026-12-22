@@ -5,7 +5,7 @@ import UIKit
 
 struct TokensTests {
     private static let roles: [(key: String, color: UIColor)] = [
-        ("ink", .togoInk), ("deepest", .togoDeepest), ("raised", .togoRaised), ("line", .togoLine),
+        ("ink", .togoInk), ("deepest", .togoDeepest), ("raised", .togoRaised), ("question", .togoQuestion), ("line", .togoLine),
         ("snow", .togoSnow), ("mute", .togoMute), ("muteDim", .togoMuteDim), ("grouped", .togoGrouped),
         ("diffAddedBg", .togoDiffAddedBg), ("diffAddedWord", .togoDiffAddedWord),
         ("diffRemovedBg", .togoDiffRemovedBg), ("diffRemovedWord", .togoDiffRemovedWord),
@@ -32,8 +32,8 @@ struct TokensTests {
             #expect(Self.hex(role.color, .dark) == dark.uppercased(), "dark \(role.key)")
             #expect(Self.hex(role.color, .light) == lightValue.uppercased(), "light \(role.key)")
         }
-        #expect(Self.hex(.togoAccent, .dark) == "#9FD0F5")
-        #expect(Self.hex(.togoAccent, .light) == "#3D8FD1")
+        #expect(Self.hex(.togoAccent, .dark) == "#F0F0F0")
+        #expect(Self.hex(.togoAccent, .light) == "#1B1B1B")
         let accentText = try #require(color["accentText"] as? [String: String])
         #expect(Self.hex(.togoAccentText, .dark) == accentText["dark"]?.uppercased())
         #expect(Self.hex(.togoAccentText, .light) == accentText["light"]?.uppercased())
@@ -75,17 +75,19 @@ struct TokensTests {
     }
 
     @Test(arguments: [UIUserInterfaceStyle.dark, .light])
-    func noSyntaxColourNearAccentHue(style: UIUserInterfaceStyle) {
-        let accents = [UIColor.togoAccent, .togoAccentText].map { Self.hue($0, style) }
-        for colour in Self.syntaxColours + Self.diffBackgrounds + [.togoGutterText] {
-            let hue = Self.hue(colour, style)
-            for accent in accents {
-                let gap = min(abs(hue - accent), 360 - abs(hue - accent))
-                #expect(gap > 20, "\(Self.hex(colour, style)) is \(Int(gap)) degrees from the accent")
+    func controlsAndSurfacesStayNeutral(style: UIUserInterfaceStyle) {
+        for color in [UIColor.togoInk, .togoRaised, .togoDeepest, .togoQuestion, .togoGrouped,
+                      .togoAccent, .togoAccentText, .togoLine, .togoSnow, .togoMute, .togoMuteDim] {
+            for high in [true, false] {
+                let channels = Self.rgb(color, style, high: high)
+                #expect(Set(channels).count == 1, "Expected neutral grey for \(Self.hex(color, style, high: high))")
             }
         }
+        for background in [UIColor.togoQuestion, .togoDeepest] {
+            #expect(Self.contrast(.togoMute, background, style) >= 4.5)
+            #expect(Self.contrast(.togoSnow, background, style) >= 4.5)
+        }
     }
-
 
     // MARK: Increase Contrast
 
@@ -132,13 +134,6 @@ struct TokensTests {
             mutable.userInterfaceStyle = style
             mutable.accessibilityContrast = high ? .high : .normal
         }
-    }
-
-    private static func hue(_ color: UIColor, _ style: UIUserInterfaceStyle) -> CGFloat {
-        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-        color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        return hue * 360
     }
 
     private static func tokenColors() throws -> [String: Any] {
