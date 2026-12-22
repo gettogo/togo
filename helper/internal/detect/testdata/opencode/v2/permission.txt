@@ -1,0 +1,30 @@
+ ! ok                            +
+  ┃  # Questions
+  ┃
+  ┃  Which color?
+  ┃  Red
+  ┃
+
+     ok
+
+     Build · Stub · 6.1s
+
+  ┃
+  ┃  ask-shell
+  ┃
+
+  ┃
+  ┃  ⠼ cat note.txt
+  ┃
+
+     Press ctrl+b to move running work to the background
+
+  ┃
+  ┃  △ Permission required
+  ┃
+  ┃  $ cat note.txt
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject             ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃
+

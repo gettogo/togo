@@ -1,0 +1,24 @@
+ ? ok                            +
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  Which color?
+  ┃  Red
+  ┃
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which region?
+  ┃
+  ┃  1. North
+  ┃     North side
+  ┃  2. South
+  ┃     South side
+  ┃  3. Type your own answer
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃
+
