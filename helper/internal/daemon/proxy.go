@@ -85,7 +85,11 @@ func probe(ctx context.Context, socket string) (string, error) {
 		return "", err
 	}
 	defer c.Close()
-	if err := c.SetDeadline(time.Now().Add(probeTimeout)); err != nil {
+	deadline := time.Now().Add(probeTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := c.SetDeadline(deadline); err != nil {
 		return "", err
 	}
 	if err := rpc.WriteFrame(c, []byte(probeHello)); err != nil {
@@ -124,14 +128,14 @@ func RequestShutdown(ctx context.Context, socket string, p wire.ShutdownParams) 
 // reach it, with stdout and stderr appended to $TOGO_HOME/log/daemon.log.
 // The child inherits the environment, which carries TOGO_HOME and the tmux
 // label.
-func Start(exe, home string) (*os.Process, error) {
+func Start(exe, home string) (Started, error) {
 	dir := filepath.Join(home, "log")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("log directory: %w", err)
+		return Started{}, fmt.Errorf("log directory: %w", err)
 	}
 	logFile, err := logfile.Open(filepath.Join(dir, "daemon.log"), logfile.MaxSize)
 	if err != nil {
-		return nil, fmt.Errorf("daemon log: %w", err)
+		return Started{}, fmt.Errorf("daemon log: %w", err)
 	}
 	defer logFile.Close()
 	cmd := exec.Command(exe, "daemon")
@@ -139,12 +143,13 @@ func Start(exe, home string) (*os.Process, error) {
 	cmd.Stderr = logFile
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("exec daemon: %w", err)
+		return Started{}, fmt.Errorf("exec daemon: %w", err)
 	}
 	// Reaping keeps a daemon that exits early (lost the lock race) from
 	// lingering as a zombie under a long-lived serve.
-	go cmd.Wait()
-	return cmd.Process, nil
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	return Started{PID: cmd.Process.Pid, Exited: exited}, nil
 }
 
 // Pump copies frames between the stdio pair and the daemon connection

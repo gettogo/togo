@@ -375,7 +375,10 @@ func ensureDaemon(ctx context.Context, home string) error {
 			}
 		}
 	}
-	c, err := daemon.Connect(ctx, socket, func() error { return startDaemon(home) }, restartStartWait)
+	c, err := daemon.Connect(ctx, socket, func() error {
+		_, err := startDaemon(ctx, home)
+		return err
+	}, restartStartWait)
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/daemon/daemontest"
@@ -29,7 +30,7 @@ func TestMain(m *testing.M) {
 
 	// A test that reaches the real start path would exec the test binary
 	// as a daemon; tests that want a daemon opt in.
-	startDaemon = func(string) error { return errors.New("daemon start disabled in tests") }
+	startDaemon = noDaemonStart
 	serviceRunner = func(context.Context, []string) error { return errors.New("service manager disabled in tests") }
 	// Daemons started here, in process or from the built binary, never hold
 	// the real machine awake or read its power state.
@@ -80,18 +81,32 @@ func helloCapabilities(t *testing.T, out *bytes.Buffer) []string {
 	return reply.Result.Capabilities
 }
 
+func noDaemonStart(context.Context, string) (daemon.Started, error) {
+	return daemon.Started{}, errors.New("daemon start disabled in tests")
+}
+
+// useDaemonBinary makes serve start bin as the daemon until the test ends.
+func useDaemonBinary(t *testing.T, bin string) {
+	t.Helper()
+	old := startDaemon
+	startDaemon = func(_ context.Context, h string) (daemon.Started, error) {
+		return daemon.Start(bin, h)
+	}
+	t.Cleanup(func() { startDaemon = old })
+}
+
 // useBuiltDaemon makes serve start the built binary and stops that daemon
 // when the test ends.
 func useBuiltDaemon(t *testing.T, home string) *bool {
 	t.Helper()
 	started := false
-	startDaemon = func(h string) error {
-		_, err := daemon.Start(togoBin, h)
+	startDaemon = func(_ context.Context, h string) (daemon.Started, error) {
+		s, err := daemon.Start(togoBin, h)
 		started = started || err == nil
-		return err
+		return s, err
 	}
 	t.Cleanup(func() {
-		startDaemon = func(string) error { return errors.New("daemon start disabled in tests") }
+		startDaemon = noDaemonStart
 		daemontest.Stop(t, home)
 		if _, err := os.Lstat(daemon.SocketPath(home)); !os.IsNotExist(err) {
 			t.Error("daemon did not remove its socket after SIGTERM")
@@ -153,7 +168,9 @@ func TestServeUsesDaemonDespiteSlowLoginShell(t *testing.T) {
 	}
 }
 
-func TestServeFallsBackWhenDaemonDoesNotAnswer(t *testing.T) {
+// A daemon is there and does not answer: serve fails, which a client
+// retries, rather than answer without the chat.
+func TestServeFailsWhenDaemonDoesNotAnswer(t *testing.T) {
 	home := shortHome(t)
 	ln, err := sockd.Listen(daemon.SocketPath(home))
 	if err != nil {
@@ -169,13 +186,11 @@ func TestServeFallsBackWhenDaemonDoesNotAnswer(t *testing.T) {
 			defer c.Close()
 		}
 	}()
+	setServeWait(t, time.Second)
 	var out, errOut bytes.Buffer
 	code := runContext(context.Background(), []string{"serve", "--stdio", "--log"}, nil, frames(t, helloRequest), &out, &errOut)
-	if code != 0 || errOut.Len() != 0 {
-		t.Fatalf("code=%d stderr=%q", code, errOut.String())
-	}
-	if caps := helloCapabilities(t, &out); !slices.Equal(caps, capabilities) {
-		t.Errorf("capabilities = %q, want the in-process %q", caps, capabilities)
+	if code != exitError || out.Len() != 0 || !strings.Contains(errOut.String(), "togo doctor") {
+		t.Fatalf("code=%d stdout=%q stderr=%q, want %d, no reply and what to do", code, out.String(), errOut.String(), exitError)
 	}
 	logged, _ := os.ReadFile(filepath.Join(home, "log", "serve.log"))
 	if !strings.Contains(string(logged), "did not answer hello") {
