@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/harness/procs"
 )
 
 // The helper's tap of a pane writes its counter under the home until just
@@ -40,5 +42,22 @@ func TestFixtureWaitsForThePaneTap(t *testing.T) {
 	})
 	if _, err := os.Stat(ended); err != nil {
 		t.Fatalf("the home was removed before the pipe program ended: %v", err)
+	}
+}
+
+// An agent's server may take its time over SIGTERM: the helper kills it
+// only after eight seconds, so one that ends after three is not a leak.
+func TestFixtureWaitsOutASlowAgentServer(t *testing.T) {
+	cmd := exec.Command("sleep", "3")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = cmd.Wait() }()
+	birth, err := procs.Birth(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !(fixtureProcess{cmd.Process.Pid, birth}).stopped(t) {
+		t.Fatal("given up on before the helper would have killed it")
 	}
 }

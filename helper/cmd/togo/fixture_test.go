@@ -154,8 +154,13 @@ type fixtureProcess struct {
 	Birth string
 }
 
+// fixtureEnd is longer than the engine gives an agent's server to end
+// before it kills it (serverReady, eight seconds): one still there after
+// it is a leak, one that ends within it is only slow.
+const fixtureEnd = 12 * time.Second
+
 func (p fixtureProcess) stopped(t *testing.T) bool {
-	for limit := time.Now().Add(2 * time.Second); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
+	for limit := time.Now().Add(fixtureEnd); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
 		if b, err := procs.Birth(p.PID); err != nil || b != p.Birth {
 			return true
 		}
