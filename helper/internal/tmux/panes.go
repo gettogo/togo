@@ -106,3 +106,18 @@ func (c *Client) AgentPane(ctx context.Context, session string) (Pane, error) {
 	}
 	return Pane{}, nil
 }
+
+// StartFolder returns the folder the session's active pane was started in,
+// and the pid of the tmux server. It is asked for by itself, never in a
+// listing: a folder may have any name, the separators of a listing included.
+func (c *Client) StartFolder(ctx context.Context, session string) (dir string, server int, err error) {
+	out, err := c.run(ctx, "list-panes", "-t", "="+escapeArg(session)+":", "-f", "#{pane_active}", "-F", "#{pid} #{pane_start_path}")
+	if err != nil {
+		return "", 0, noSession(err)
+	}
+	pid, dir, ok := strings.Cut(strings.TrimSuffix(out, "\n"), " ")
+	if server, err = strconv.Atoi(pid); err != nil || !ok {
+		return "", 0, errors.New("tmux: no start folder in the answer")
+	}
+	return dir, server, nil
+}

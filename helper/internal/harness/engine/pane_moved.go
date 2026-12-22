@@ -90,10 +90,10 @@ func (e *Engine) paneMoved(s *sess, onlyChanged bool) {
 // with its pane as last read (paneMoved). The caller holds s.mu.
 func (s *sess) mapperEnvLocked() harness.Env {
 	if s.pane == nil {
-		return s.env
+		return s.recordsEnvLocked()
 	}
-	env := s.env
-	env.Vars = maps.Clone(s.env.Vars)
+	env := s.recordsEnvLocked()
+	env.Vars = maps.Clone(env.Vars)
 	if env.Vars == nil {
 		env.Vars = map[string]string{}
 	}

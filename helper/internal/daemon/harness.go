@@ -110,6 +110,7 @@ func newHarness(c *Components, svc *session.Service, git *gitx.Git, o ComposeOpt
 		Ports:      pl.List,
 		PanePIDs:   svc.Tmux.PanePIDs,
 		LaunchFile: svc.PiLaunchFile,
+		RecordsDir: svc.RecordsDir,
 		Pane: func(ctx context.Context, id string) (engine.PaneInfo, error) {
 			p, err := svc.Tmux.AgentPane(ctx, id)
 			info := engine.PaneInfo{TTY: p.TTY, PID: p.PID, Command: p.StartCommand, Path: p.Path}
