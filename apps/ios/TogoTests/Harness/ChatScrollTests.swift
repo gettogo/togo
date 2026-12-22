@@ -95,6 +95,43 @@ struct ChatScrollTests {
         #expect(scroll.request == nil)
     }
 
+    @Test func onlyNewRowsAtTheFootAnimateTheirContents() {
+        let scroll = ChatScrollModel()
+        let now = ContinuousClock.now
+        scroll.composerY = 420
+        scroll.recordSentPrompt(id: "sent", now: now)
+        scroll.recordArrivals(["sent", "reply", "question"], now: now)
+
+        #expect(ChatEntrance.effect(for: "history", in: scroll, reduce: false, now: now) == .none)
+        #expect(ChatEntrance.effect(for: "sent", in: scroll, reduce: false, now: now) == .prompt(420))
+        #expect(ChatEntrance.effect(for: "reply", in: scroll, reduce: false, now: now) == .fade)
+        #expect(ChatEntrance.effect(for: "question", in: scroll, needs: true, reduce: false, now: now) == .unfold)
+        #expect(ChatEntrance.effect(for: "sent", in: scroll, reduce: true, now: now) == .fade)
+        #expect(ChatEntrance.effect(for: "question", in: scroll, needs: true, reduce: true, now: now) == .fade)
+        #expect(ChatEntrance.effect(for: "reply", in: scroll, reduce: false, now: now + .seconds(1)) == .none)
+
+        scroll.observePhase(.interacting, atEnd: false)
+        #expect(ChatEntrance.effect(for: "sent", in: scroll, reduce: false, now: now) == .none)
+        scroll.recordArrivals(["later"], now: now)
+        scroll.observePhase(.idle, atEnd: true)
+        #expect(ChatEntrance.effect(for: "later", in: scroll, reduce: false, now: now) == .none)
+    }
+
+    @Test func rebuildingTheChatDoesNotReplayTheSentPrompt() {
+        let scroll = ChatScrollModel()
+        let now = ContinuousClock.now
+        scroll.composerY = 420
+        scroll.recordSentPrompt(id: "sent", now: now)
+        scroll.recordArrivals(["sent", "reply"], now: now)
+
+        scroll.didShowArrival("reply")
+        #expect(ChatEntrance.effect(for: "reply", in: scroll, reduce: false, now: now) == .none)
+        #expect(ChatEntrance.effect(for: "sent", in: scroll, reduce: false, now: now) == .prompt(420))
+        scroll.didShowArrival("sent")
+        #expect(ChatEntrance.effect(for: "sent", in: scroll, reduce: false, now: now) == .none)
+        #expect(ChatEntrance.effect(for: "sent", in: scroll, reduce: true, now: now) == .none)
+    }
+
     @Test func aRevealedFieldOrGoToRequestScrollsToItsRow() {
         #expect(ChatScroll.decide(.reveal("q-b"), dragging: false) == .row("q-b"))
     }

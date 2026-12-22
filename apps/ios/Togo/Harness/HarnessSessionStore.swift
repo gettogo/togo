@@ -436,9 +436,7 @@ import UIKit
         phase = .terminalOnly
     }
 
-    /// Applies a feed note. A note that brings items the chat has not seen applies in the
-    /// arrival transaction, so new rows, a subagent's thread and the live line move together;
-    /// updates to items already shown (streamed text) land without animation.
+    /// A subagent thread can animate a new item. The main chat places its own rows separately.
     private func apply(_ note: HarnessNotification) -> HarnessApply {
         if let outcome = applyNativeNotification(note) { return outcome }
         let replacement = note.kind == .reset && !["history", "overflow"].contains(note.reason ?? "")
@@ -450,7 +448,7 @@ import UIKit
             return outcome
         }
         var outcome = HarnessApply.applied
-        // motion: preventing a jump — arrivals at the foot make room together in one transaction.
+        // motion: preventing a jump — make room for new items in the open subagent thread.
         Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) {
             outcome = feed.apply(note)
             if outcome != .reopen { changed() }
@@ -458,9 +456,7 @@ import UIKit
         return outcome
     }
 
-    /// Rebuilds the rows after the feed changed. Rows that arrive while the chat is open reveal
-    /// in one `resize` transaction keyed on the row ids only (spec §2.5): streamed text and
-    /// other changes inside a row land without animation, and a fresh open never animates.
+    /// Only new row IDs get an entrance. Streaming and initial history land in place.
     func changed(arrivals: Bool = true) {
         if ledger.observe(feed.timeline.items, now: .now) { resolvedAt = ledger.resolvedAt }
         // The main conversation once per change; the rows, the live line and the queue count
@@ -487,12 +483,15 @@ import UIKit
             rows = next
             return
         }
-        if Self.reduceMotion {
-            let before = Set(rows.map(\.id))
-            chatScroll.recordReducedArrivals(next.map(\.id).filter { !before.contains($0) })
+        let before = Set(rows.map(\.id))
+        let added = next.map(\.id).filter { !before.contains($0) }
+        if !added.isEmpty {
+            chatScroll.recordArrivals(added)
+            // A spring on the lazy stack can lose the foot when a reply follows Send immediately.
+            withTransaction(Transaction(animation: nil)) { rows = next }
+            return
         }
-        // motion: preventing a jump — new rows make room on the same transaction as their neighbours.
+        // motion: preventing a jump — remaining rows close the space after a removal.
         Motion.placeChatArrival(following: chatScroll.followsEnd, reduce: Self.reduceMotion) { rows = next }
     }
-
 }
