@@ -47,7 +47,7 @@ struct ChatView: View {
                     earlier.chatColumn()
                 }
                 let gaps = store.gaps
-                // Rows arriving while the chat is open land in the store's `resize`
+                // Animate only the new row’s contents in a separate
                 // transaction; rows on first render, from Earlier or by scrolling land at once.
                 let timeline = transcriptRows
                 ForEach(timeline.enumerated(), id: \.element.id) { index, row in
@@ -56,10 +56,9 @@ struct ChatView: View {
                         .id(row.id)
                         .modifier(NeedsVisibility(id: row.isNeeds ? row.id : nil, scroll: scroll))
                         .accessibilityRotorEntry(id: row.id, in: rotorSpace)
-                        .modifier(ReducedChatArrival(fades: reduceMotion && scroll.fadesInPlace(row.id)))
-                        // motion: origin — a sent prompt comes from its composer; other new rows fade in.
-                        .transition(row.isNeeds ? Motion.unfold(reduce: reduceMotion)
-                            : Motion.promptArrival(from: scroll.promptOrigin(id: row.id), reduce: reduceMotion))
+                        .modifier(ChatArrival(row.id, in: scroll, needs: row.isNeeds, reduce: reduceMotion))
+                        // motion: state change — a removed row fades before the gap closes.
+                        .transition(.asymmetric(insertion: .identity, removal: Motion.conceal(reduce: reduceMotion)))
                 }
                 // The chat's one live indicator stays at the foot for the whole turn: one view,
                 // so waiting and working morph in place. Stop lives in the composer.
@@ -79,9 +78,9 @@ struct ChatView: View {
                         onRetry: { store.retryQueued(prompt.id) }
                     )
                     .chatColumn()
-                    .modifier(ReducedChatArrival(fades: reduceMotion && scroll.fadesInPlace(prompt.id.uuidString)))
-                    // motion: origin — a queued prompt enters from the field where it was typed.
-                    .transition(Motion.promptArrival(from: scroll.promptOrigin(id: prompt.id.uuidString), reduce: reduceMotion))
+                    .modifier(ChatArrival(prompt.id.uuidString, in: scroll, reduce: reduceMotion))
+                    // motion: state change — a cancelled prompt fades out.
+                    .transition(.asymmetric(insertion: .identity, removal: Motion.conceal(reduce: reduceMotion)))
                 }
                 // Pages the agent asked to open and the user has not used: here until used,
                 // dismissed or expired, however the sheet that asked went.
