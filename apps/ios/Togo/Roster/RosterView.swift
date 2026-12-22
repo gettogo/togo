@@ -79,7 +79,7 @@ struct RosterView: View {
     /// folders, from the bar row on every width.
     private var screen: some View {
         content
-            .background(Color.togoInk)
+            .background(Color.togoDeepest)
             // `initial`: a roster that comes on screen with the ⌘K that showed it, as the
             // sidebar does, still takes it.
             .onChange(of: store.sidebar.searchRequests, initial: true) { takeSearchRequest() }
@@ -143,25 +143,25 @@ struct RosterView: View {
                     RosterFilterHeader(store: store, roster: roster, launchTarget: launchTarget)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 0, trailing: 20))
-                        .listRowBackground(Color.togoInk)
+                        .listRowBackground(Color.togoDeepest)
                         .listRowSeparator(.hidden)
                     if roster.deviceOffline {
                         Label(ControlCenterCopy.deviceOffline(DeviceName.model), systemImage: "wifi.slash")
                             .font(.subheadline)
                             .foregroundStyle(Color.togoSnow)
-                            .listRowBackground(Color.togoInk)
+                            .listRowBackground(Color.togoDeepest)
                             .listRowSeparator(.hidden)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("roster.deviceOffline")
                     }
                     appUpdateNotice
-                        .listRowBackground(Color.togoInk)
+                        .listRowBackground(Color.togoDeepest)
                         .listRowSeparator(.hidden)
                     if let notice = shown.notice {
                         Label(notice.text, systemImage: notice.isError ? "exclamationmark.circle" : "info.circle")
                             .font(.subheadline)
                             .foregroundStyle(Color.togoSnow)
-                            .listRowBackground(Color.togoInk)
+                            .listRowBackground(Color.togoDeepest)
                             .listRowSeparator(.hidden)
                     }
                 }
@@ -179,7 +179,7 @@ struct RosterView: View {
                     ForEach(RosterListEnd.rows(archived: store.controlCenter.archived.count), id: \.self) { row in
                         RosterListEndRow(row: row, store: store)
                             .foregroundStyle(Color.togoSnow)
-                            .listRowBackground(Color.togoInk)
+                            .listRowBackground(Color.togoDeepest)
                             .listRowSeparator(.hidden)
                     }
                 }
@@ -211,7 +211,7 @@ struct RosterView: View {
             .listRowSeparatorTint(Color.togoLine)
             .listSectionSeparator(.hidden)
             .scrollContentBackground(.hidden)
-            .background(Color.togoInk)
+            .background(Color.togoDeepest)
             .refreshable { await store.services.refresh() }
             .task(id: store.restoreCandidates) { await store.loadRestorable(tools: machineTools) }
             .sessionRotors(store.listMachines, requests: [])
@@ -385,7 +385,7 @@ struct RosterHeadline: View {
     var launchTarget = false
 
     /// The one font for every count in the row.
-    static let font = Font.system(.footnote, design: .monospaced)
+    static let font = Font.footnote
 
     /// What VoiceOver says for the row: "All, 1 needs you, 2 working  2 idle".
     static func spoken(roster: RosterModel, filter: SessionFilter) -> String {
@@ -401,7 +401,7 @@ struct RosterHeadline: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) { parts }
             VStack(alignment: .leading, spacing: 4) { parts }
         }
-        // motion: attention — the dot lights when something needs you, and goes out after
+        // motion: attention — the count updates when something needs you
         .motion(.respond, value: roster.waiting)
         .background(alignment: .leading) {
             if launchTarget {
@@ -433,7 +433,6 @@ struct RosterHeadline: View {
         if roster.waiting > 0 {
             // Centred on the words; the row lines up on their baseline.
             HStack(alignment: .center, spacing: 8) {
-                BeaconDot(side: 6, relativeTo: .footnote)
                 Text(roster.headline)
                     .font(Self.font)
                     .fontWeight(.semibold)

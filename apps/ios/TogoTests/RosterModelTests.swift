@@ -3,7 +3,7 @@ import Testing
 import TogoKit
 @testable import Togo
 
-/// The roster: machines in the order they were added, sessions in bib order, a headline that
+/// The roster: machines in the order they were added, sessions in priority then bib order, a headline that
 /// counts what needs the user and a tally of the rest, and a selection only beside a terminal.
 @MainActor struct RosterModelTests {
     private let services = FakeAppServices(hosts: Samples.hosts)
@@ -30,11 +30,27 @@ import TogoKit
         #expect(roster.groups.map(\.count) == [3, 1])
     }
 
-    @Test func linesKeepBibOrderWhateverTheirStatus() {
+    @Test func sessionsOutsideTogoStillComeLast() {
         var state = Samples.controlCenter
         state.machines[0].sessions[0].status = .needsYou
         state.machines[0].sessions[1].status = .done
         #expect(store(state).roster.groups[0].lines.map(\.row.id) == ["s-01", "s-04", "s-scratch"])
+    }
+
+    @Test func questionsComeFirstAndDoNotCrossMachines() {
+        let rows = ["01", "02", "03", "04"].map { Samples.row(bib: $0, name: $0, cwd: "/a") }
+        var group = machine(rows)
+        group.sessions[0].status = .idle
+        let requests = [
+            Samples.request(id: "other", hostID: Samples.build, bib: "02", title: "Elsewhere"),
+            Samples.request(id: "first", bib: "04", title: "Run the tests?"),
+            Samples.request(id: "next", bib: "04", title: "Deploy?"),
+        ]
+        let roster = RosterModel.make(machines: [group], requests: requests)
+        #expect(roster.lines.map(\.row.id) == ["s-04", "s-02", "s-03", "s-01"])
+        #expect(roster.lines.map(\.priority) == [.waiting, .running, .running, .recent])
+        #expect(roster.lines.map(\.question) == ["Run the tests?", nil, nil, nil])
+        #expect(roster.waiting == 2)
     }
 
     /// A helper that lists a session twice, or a machine reported twice, still shows each once.

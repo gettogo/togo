@@ -3,7 +3,7 @@ import TogoKit
 
 /// What the roster shows, worked out from the store in one place so the lines, the headline and
 /// the tally always agree: machines in the order the user added them, each machine's sessions in
-/// bib order, and a session that waits on an answer marked as needing you.
+/// priority order, and a session that waits on an answer marked as needing you.
 struct RosterModel: Equatable {
     struct Group: Identifiable, Equatable {
         var id: HostID { machine.id }
@@ -17,6 +17,18 @@ struct RosterModel: Equatable {
         var showsTerminalOnlyHeader: Bool { !togoLines.isEmpty && !terminalOnlyLines.isEmpty }
     }
 
+    enum Priority: Int, CaseIterable, Identifiable {
+        case waiting, running, recent
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .waiting: StatusWord.label(.needsYou)
+            case .running: String(localized: "roster.running", defaultValue: "Running")
+            case .recent: String(localized: "roster.recent", defaultValue: "Recent")
+            }
+        }
+    }
+
     struct Line: Identifiable, Equatable {
         var id: TabID { TabID(hostID: row.hostID, sessionID: row.id) }
         var row: SessionRow
@@ -26,6 +38,14 @@ struct RosterModel: Equatable {
         /// plan progress and what needs the user.
         var mission: MissionSummary? = nil
 
+        /// The first unresolved question, on this machine only.
+        var question: String?
+
+        var priority: Priority {
+            if needsYou { return .waiting }
+            return status == .working ? .running : .recent
+        }
+
         /// The status the line shows: "Needs you" wins over whatever the agent last reported.
         var status: SessionStatus { needsYou ? .needsYou : row.status }
     }
@@ -34,11 +54,17 @@ struct RosterModel: Equatable {
     struct Activity {
         let pending: [RequestCard]
         private let asking: Set<TabID>
+        private let questions: [TabID: String]
         private let missions: [TabID: MissionSummary]
 
         init(requests: [RequestCard], missions: [TabID: MissionSummary], opening: Set<TabID>) {
             pending = requests.filter(\.isPending)
-            asking = Set(pending.compactMap(\.tabID)).union(opening)
+            var titles: [TabID: String] = [:]
+            for request in pending {
+                if let tab = request.tabID, titles[tab] == nil { titles[tab] = request.title }
+            }
+            questions = titles
+            asking = Set(titles.keys).union(opening)
             self.missions = missions
         }
 
@@ -47,7 +73,7 @@ struct RosterModel: Equatable {
             // An open tab's store is live; the snapshot covers every other session.
             let mission = missions[id] ?? row.mission
             let waiting = asking.contains(id) || row.status == .needsYou || (mission?.needsYou ?? 0) > 0
-            return Line(row: row, needsYou: waiting, mission: mission)
+            return Line(row: row, needsYou: waiting, mission: mission, question: questions[id])
         }
     }
 
@@ -85,17 +111,25 @@ struct RosterModel: Equatable {
         var tally = Tally()
         var needing = Set<TabID>()
         let groups = machines.map { machine in
-            let rows = machine.sessions.filter { SessionActions.wasStartedInTogo($0, on: machine) }
-                + machine.sessions.filter { !SessionActions.wasStartedInTogo($0, on: machine) }
-            return Group(machine: machine, lines: rows.map { row in
+            var sessions: [Line] = []
+            var outside: [Line] = []
+            for row in machine.sessions {
                 let line = activity.line(row)
                 if line.needsYou {
                     needing.insert(line.id)
                 } else {
                     tally.count(line.status)
                 }
-                return line
-            })
+                if SessionActions.wasStartedInTogo(row, on: machine) {
+                    sessions.append(line)
+                } else {
+                    outside.append(line)
+                }
+            }
+            // Preserve the existing order within each section. Keyboard navigation
+            // and the list both follow this same projection.
+            sessions.sort { $0.priority.rawValue < $1.priority.rawValue }
+            return Group(machine: machine, lines: sessions + outside)
         }
         let unlisted = Set(activity.pending.filter { card in card.tabID.map { !needing.contains($0) } ?? true }.map(\.id))
         return RosterModel(groups: groups, waiting: needing.count + unlisted.count + openingUnlisted, tally: tally)
