@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -15,6 +16,7 @@ type projectStore interface {
 
 type projectBinding struct {
 	conversation, generation string
+	run                      int
 	revision                 uint64
 	retry                    bool
 }
@@ -36,6 +38,11 @@ func (t *Terminal) refreshProject(ctx context.Context, st Store, s *sessionState
 	if t.opt.ProjectChanged == nil || s == nil {
 		return
 	}
+	// After a helper restart the first batch may precede the session's
+	// start number. A delivery for run zero cannot stand for the real run.
+	if s.project.run != s.run {
+		s.project = projectBinding{}
+	}
 	c := t.convs[s.current]
 	valid := c != nil && !s.removed && !s.ended && len(s.held) == 0 && c.session == s.id &&
 		c.availability == "online" && !t.held(c) && (s.relaunches == 0 || c.inc.Known())
@@ -46,9 +53,9 @@ func (t *Terminal) refreshProject(ctx context.Context, st Store, s *sessionState
 	if !valid || !c.created || c.dirty {
 		return
 	}
-	next := projectBinding{conversation: c.id, generation: c.gen, revision: t.projectRevision}
+	next := projectBinding{conversation: c.id, generation: c.gen, run: s.run, revision: t.projectRevision}
 	reader, ok := st.(projectStore)
-	if !ok || next == s.project || s.project.retry {
+	if !ok || next == s.project || s.project.retry || t.opt.Starts.Is(s.id, s.run) != starts.Current {
 		return
 	}
 	project, err := reader.SessionProject(ctx, c.id, s.id)

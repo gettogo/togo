@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/hub"
+	"github.com/gettogo/togo/helper/internal/session"
+	"github.com/gettogo/togo/helper/internal/starts"
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -55,4 +58,39 @@ func TestSessionProjectFollowsConversationAndMark(t *testing.T) {
 	r.term.AgentRelaunched("s1")
 	r.flush()
 	want(wire.SessionProject{})
+}
+
+// After a restart the registry has seen the restored start but the first
+// conversation batch lacks its run and the session lookup fails. Once the
+// session arrives the same conversation must reach the hub under that run.
+func TestSessionProjectAfterRestartBeforeSessionLookup(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, dir, Options{})
+	r.session("s1", "codex", "/work/app", 4)
+	r.term.SessionChanged(r.started("s1", 2))
+	publishCodex(r, "s1", "A", 0)
+	first := read(t, r.st).convs[r.shown("s1")]
+	r.close()
+	if first == nil || first.ProjectName != "app" || first.ProjectMark == nil {
+		t.Fatal("no original project")
+	}
+
+	reg := starts.New()
+	h := hub.New(&session.Service{Starts: reg}, nil)
+	reg.Observe("s1", 2)
+	r = newRig(t, dir, Options{Starts: reg, ProjectChanged: h.SetProject})
+	defer r.close()
+	r.setInc("s1", Incarnation{PID: 4, Started: t0.Add(4 * time.Second)})
+	publishCodex(r, "s1", "A", 0)
+	r.session("s1", "codex", "/work/app", 4)
+	info := r.started("s1", 2)
+	row := func() session.Session { return h.Decorate([]session.Session{info})[0] }
+	if got := row(); got.ProjectMark != nil || got.ProjectName != "" {
+		t.Fatal("accepted a project for a late start")
+	}
+	r.term.SessionChanged(info)
+	r.flush()
+	if got := row(); got.ProjectName != first.ProjectName || !reflect.DeepEqual(got.ProjectMark, first.ProjectMark) {
+		t.Fatalf("project after learning the current start: %+v", got.SessionProject)
+	}
 }

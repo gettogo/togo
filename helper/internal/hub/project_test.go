@@ -90,3 +90,20 @@ func TestSessionProjectRelaunchUndoKeepsNewerUpdate(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionProjectFailedRelaunchNotifiesSubscriber(t *testing.T) {
+	e := newEnv(t)
+	s := e.createShell(t)
+	p := wire.SessionProject{ProjectName: "proj", ProjectMark: &wire.ProjectMark{Mark: "kite", Tint: "grove"}}
+	e.hub.SetProject(s.ID, s.Run, p)
+	undo := e.hub.Relaunched(s.ID)
+	c := e.dial(t)
+	c.subscribe(true)
+	undo()
+	ev := c.event()
+	var payload struct{ Session session.Session }
+	if err := json.Unmarshal(ev.Payload.(json.RawMessage), &payload); err != nil || ev.Kind != wire.EventSession ||
+		payload.Session.ID != s.ID || !reflect.DeepEqual(payload.Session.SessionProject, p) {
+		t.Fatalf("expected the restored project in the session event, got %+v", ev)
+	}
+}

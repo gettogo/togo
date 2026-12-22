@@ -137,8 +137,12 @@ func (h *Hub) relaunchFailed(id string, before beforeRelaunch) {
 		return
 	}
 	st.awaitRun, st.relaunchedAt = false, time.Time{}
+	// A subscriber may have received a snapshot while the project was
+	// cleared. Republish the restored project even on a live agent.
+	projectBack := false
 	if st.projectUpdate == before.projectUpdate {
 		st.project = before.project
+		projectBack = st.project != (wire.SessionProject{}) && st.exitStatus == "" && len(h.subs) > 0
 	}
 	back := before.status != "" && st.exitStatus == ""
 	if back {
@@ -149,7 +153,7 @@ func (h *Hub) relaunchFailed(id string, before beforeRelaunch) {
 		h.saveExit(id, &session.SavedExit{Status: before.status, Exit: *before.exit})
 	}
 	h.exitMu.Unlock()
-	if back {
+	if back || projectBack {
 		// Runs under the pane (session.Mark): published once it is let go.
 		go h.publishSession(id)
 	}
