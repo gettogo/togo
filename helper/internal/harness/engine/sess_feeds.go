@@ -16,6 +16,8 @@ import (
 func (s *sess) syncFeedsLocked() {
 	state := s.stateLocked()
 	data := s.templateDataLocked(nil)
+	records := s.recordsEnvLocked()
+	data["cwd"], data["cwd_key"] = records.Vars["cwd"], records.Vars["cwd_key"]
 	for _, name := range s.ad.feedOrder {
 		f := s.ad.Feeds[name]
 		raw, err := rawOf(f.Kinds)
@@ -94,7 +96,7 @@ func (s *sess) runFeed(ctx context.Context, run *feedRun, spec harness.SourceSpe
 	}
 	backoff := time.Second
 	for {
-		err := r.Watch(ctx, spec, s.env, func(rec harness.Record) { s.record(ctx, mapper, rec) })
+		err := r.Watch(ctx, spec, s.recordsEnvLocked(), func(rec harness.Record) { s.record(ctx, mapper, rec) })
 		if ctx.Err() != nil || err == nil {
 			return
 		}

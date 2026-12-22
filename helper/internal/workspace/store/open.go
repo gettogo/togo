@@ -64,8 +64,9 @@ type Store struct {
 	// recordFailed is set while the record beside the file is behind it.
 	recordFailed atomic.Bool
 
-	nmu    sync.Mutex
-	notify chan struct{}
+	nmu      sync.Mutex
+	notify   chan struct{}
+	projects chan struct{}
 }
 
 // Open takes the workspace lock, brings the schema forward and starts a new
@@ -102,7 +103,7 @@ func prepare(opts Options) (Options, error) {
 }
 
 func openLocked(ctx context.Context, opts Options, lock *os.File) (*Store, error) {
-	s := &Store{opts: opts, lock: lock, notify: make(chan struct{})}
+	s := &Store{opts: opts, lock: lock, notify: make(chan struct{}), projects: make(chan struct{}, 1)}
 	if err := s.open(ctx); err != nil {
 		s.Close()
 		return nil, err

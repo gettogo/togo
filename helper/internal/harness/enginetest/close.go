@@ -1,9 +1,12 @@
 package enginetest
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -134,11 +137,48 @@ func engineStarted(before int) {
 	}
 }
 
+// engineLabel is the goroutine label that names the engine a goroutine
+// belongs to.
+const engineLabel = "enginetest-engine"
+
+var engineSeq atomic.Int64
+
+// labelEngine labels the calling goroutine, and so every goroutine started
+// from it from now on, as a new engine's, and returns the label's value.
+func labelEngine() string {
+	v := "e" + strconv.FormatInt(engineSeq.Add(1), 10) + "e"
+	pprof.SetGoroutineLabels(pprof.WithLabels(context.Background(), pprof.Labels(engineLabel, v)))
+	return v
+}
+
+// engineRuns reports whether a goroutine labelled as this engine's still
+// runs the engine or one of its feeds. The test's own goroutines and the
+// agent's server carry the label too and are not the engine's.
+func engineRuns(label string) bool {
+	var b bytes.Buffer
+	_ = pprof.Lookup("goroutine").WriteTo(&b, 1)
+	for _, g := range strings.Split(b.String(), "\n\n") {
+		if !strings.Contains(g, `"`+engineLabel+`":"`+label+`"`) {
+			continue
+		}
+		if !strings.Contains(g, "/internal/harness/engine.") && !strings.Contains(g, "/internal/harness/source.") {
+			continue
+		}
+		if strings.Contains(g, "testing.tRunner") || strings.Contains(g, "enginetest.(*Rig).Call") ||
+			strings.Contains(g, "engine.(*Engine).startServer.func") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // engineStopped is called once an engine has been told to stop. It waits
 // for the processes the rig started that name its folders to end (killing
-// the ones that outlast a second), and, when it is the last engine running
-// in the test binary, for the engine's goroutines to end.
-func (r *Rig) engineStopped(dirs []string) {
+// the ones that outlast a second), for this engine's own goroutines to
+// end, whatever other rigs run beside it, and, when it is the last engine
+// running in the test binary, for all engine goroutines to end.
+func (r *Rig) engineStopped(label string, dirs []string) {
 	deadline := time.Now().Add(drainLimit)
 	for time.Now().Before(deadline) {
 		pids := ownChildren(dirs)
@@ -151,6 +191,11 @@ func (r *Rig) engineStopped(dirs []string) {
 			}
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	// A feed told to stop may be in the middle of a look, and still write
+	// its record under the rig's folders.
+	for engineRuns(label) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
 	}
 	baseMu.Lock()
 	last := openEngines.Add(-1) == 0

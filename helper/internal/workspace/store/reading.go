@@ -86,6 +86,9 @@ func (s *Store) RecordReading(ctx context.Context, r Reading) error {
 				}
 				r.ConversationID = winner
 			}
+			if err := tx.showWaiting(r.ConversationID, r.Conversation.Waiting); err != nil {
+				return err
+			}
 		}
 		var generation, availability string
 		if err := tx.row(`SELECT generation, availability FROM conversation WHERE id = ?`, r.ConversationID).

@@ -222,10 +222,6 @@ enum ChatCopy {
     }
 
     /// "+3 -1" for a changed file.
-    static func lines(_ change: HarnessFileChange) -> String {
-        "+\(change.added) -\(change.removed)"
-    }
-
     static func exitCode(_ code: Int) -> String {
         String(localized: "chat.step.exit", defaultValue: "exit \(code)")
     }

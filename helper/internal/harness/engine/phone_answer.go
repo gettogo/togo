@@ -196,12 +196,20 @@ func (e *Engine) closeAs(id, how string) {
 			return
 		}
 	case wire.ResolutionGone:
-		if c, ok := ask.(goneCloser); ok {
-			c.CloseGone(id)
-			return
-		}
+		e.closeGone(id, "")
+		return
 	}
 	ask.CloseDesk(id)
+}
+
+func (e *Engine) closeGone(id, replacedBy string) {
+	if c, ok := e.cfg.Approvals.(goneCloser); ok {
+		c.CloseGone(id, replacedBy)
+		return
+	}
+	if ask, ok := e.cfg.Approvals.(asker); ok {
+		ask.CloseDesk(id)
+	}
 }
 
 // dropPhoneLocked forgets every answer noted for the session's questions

@@ -262,6 +262,7 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
     },
+    "ProjectMarkName": { "enum": ["atlas", "harbor", "ledger", "meadow", "portico", "brook", "loom", "relay", "quarry", "petal", "kite", "grove", "pulse", "tide", "frame", "swiftlet"] },
     "Session": {
       "description": "A tmux session. Managed sessions live on socket `togo`; unmanaged ones are read-only views of the user's default socket.",
       "type": "object",
@@ -281,6 +282,8 @@
         "command": { "description": "launch.v1: the argv the session's agent was started with, program then args, for managed agent sessions; null for shell and unmanaged sessions. Absent from helpers without launch.v1.", "type": ["array", "null"], "items": { "type": "string" } },
         "exit": { "description": "lifecycle.v1: how the agent process ended while status is ended or failed, else null. Absent from helpers without lifecycle.v1.", "anyOf": [{ "$ref": "#/$defs/SessionExit" }, { "type": "null" }] },
         "activityHistory": { "description": "Recent output volume of a managed session: at most 16 numbers in 0...1, oldest first, the last covering the current 30 second bucket. Each is the share of that bucket's seconds in which the session produced output. Optional: absent when the helper has seen no output yet or does not report it. Clients ignore it when absent.", "type": "array", "maxItems": 16, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+        "projectName": { "description": "Optional final folder name from this managed session's current conversation, at most 255 UTF-8 bytes. Omitted when unknown or unsafe.", "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$" },
+        "projectMark": { "description": "The same optional mark and tint as on the current workspace conversation. Display a neutral mark if missing or unfamiliar.", "type": "object", "properties": { "mark": { "$ref": "#/$defs/ProjectMarkName" }, "tint": { "$ref": "#/$defs/ProjectMarkName" } }, "required": ["mark", "tint"], "additionalProperties": false },
         "mission": { "description": "harness.v1: the harness summary for a session an adapter serves; absent otherwise. Clients ignore it when absent.", "$ref": "#/$defs/MissionSummary" }
       },
       "required": ["id", "bib", "name", "agent", "cwd", "createdAt", "status", "activity", "attachedClients", "managed", "muted", "meta"],
@@ -1165,6 +1168,10 @@
               "requestId": {
                 "$ref": "#/$defs/RequestId"
               },
+              "replacedBy": {
+                "$ref": "#/$defs/RequestId",
+                "description": "On a gone request only, the new request for the same prompt in this session. Its approval.open may arrive before or after this close. Show the new request with its own actions. Never transfer an answer or draft."
+              },
               "resolution": {
                 "enum": [
                   "phone",
@@ -1177,7 +1184,9 @@
             "required": [
               "requestId",
               "resolution"
-            ]
+            ],
+            "if": { "required": ["replacedBy"] },
+            "then": { "properties": { "resolution": { "const": "gone" } } }
           }
         },
         {

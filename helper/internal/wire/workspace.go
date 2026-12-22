@@ -18,3 +18,15 @@ func WorkspaceConflictReason(negotiated bool, reason string) bool {
 	}
 	return false
 }
+
+// ProjectMark is the same pair of names on a session and its conversation.
+type ProjectMark struct {
+	Mark string `json:"mark"`
+	Tint string `json:"tint"`
+}
+
+// SessionProject holds only what the current conversation says about its project.
+type SessionProject struct {
+	ProjectName string       `json:"projectName,omitempty"`
+	ProjectMark *ProjectMark `json:"projectMark,omitempty"`
+}

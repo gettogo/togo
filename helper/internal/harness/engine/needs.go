@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ type needsState struct {
 	asked   map[string]string               // permission question id to the approval offering it ("" while it opens)
 	// offers identifies a reservation before the ask has a request id.
 	// Titles and choices can be identical for unrelated commands.
-	offers map[string]string
+	offers map[string]*offerReservation
 	// phone holds, by question item, an answer sent to it whose question
 	// the agent has not recorded answered yet (phone_answer.go). Set when
 	// an answer begins; gone when it returns without having gone out, when
@@ -131,16 +132,26 @@ func (s *sess) questionRow(it harness.Item) *harness.Row {
 // mean two pushes.
 func (s *sess) ownerLocked(a wire.Approval) string {
 	n := &s.needs
+	replacement := s.replacementOwnerLocked(a)
 	for id, q := range n.open {
+		if replacement != "" && id != replacement {
+			continue
+		}
 		offered := s.offersLocked(id, a)
 		if !offered && !sameQuestion(q, a) {
 			continue
 		}
+		if !offered {
+			// Preserve ordinary withdrawals when the legacy chat link is
+			// too weak to name a successor on the phone.
+			var next string
+			if id == replacement {
+				next = a.RequestID
+			}
+			s.withdrawOfferLocked(id, next)
+		}
 		if n.request[id] == a.RequestID {
 			return id
-		}
-		if !offered {
-			s.withdrawOfferLocked(id)
 		}
 		n.request[id] = a.RequestID
 		if it, ok := s.e.log.Get(s.id, id); ok && it.Question != nil {
@@ -152,6 +163,65 @@ func (s *sess) ownerLocked(a wire.Approval) string {
 		return id
 	}
 	return ""
+}
+
+// The watcher reads a terminal. It sees neither the agent's item ID nor
+// the token that ties our ask to that item. A title, a snippet containing
+// earlier output, or a shared Yes/No menu alone cannot establish a
+// replacement. Require one open question with that exact prompt, its
+// choices in order and the same live reservation that offered them.
+func (s *sess) replacementOwnerLocked(a wire.Approval) string {
+	if a.SessionID == nil || *a.SessionID != s.id || a.OfferID != "" || a.SignIn != nil ||
+		(a.Source != wire.SourceScreen && a.Source != wire.SourceHook) {
+		return ""
+	}
+	var owner string
+	for id, q := range s.needs.open {
+		if !dialogMatchesQuestion(q, a) {
+			continue
+		}
+		if owner != "" {
+			return ""
+		}
+		owner = id
+	}
+	r := s.needs.offers[owner]
+	if owner == "" || r == nil {
+		return ""
+	}
+	q := s.needs.open[owner]
+	current := askOffer(harness.Item{ID: owner, Question: &q})
+	if r.occurrence != current.occurrence || r.question != current.question ||
+		r.prompt != current.prompt || !slices.Equal(r.options, current.options) {
+		return ""
+	}
+	return owner
+}
+
+func dialogMatchesQuestion(q harness.QuestionBody, a wire.Approval) bool {
+	if len(q.Questions) != 1 || a.Title == "" || q.Questions[0].Prompt != a.Title {
+		return false
+	}
+	if q.Inspection != nil || a.Inspection != nil || a.Subject != nil {
+		x, y := q.Inspection, a.Inspection
+		if x == nil || y == nil || !x.CompleteSource() || !y.CompleteSource() ||
+			x.Redacted || y.Redacted || x.OmittedBytes != 0 || y.OmittedBytes != 0 ||
+			x.Text == "" || x.Kind != y.Kind || x.Text != y.Text {
+			return false
+		}
+	}
+	choices := q.Questions[0].Options
+	if len(choices) < 2 || len(a.Options) != len(choices) {
+		return false
+	}
+	seen := make(map[string]bool, len(choices))
+	for i, c := range choices {
+		if c.Label == "" || seen[c.Label] || c.Label != a.Options[i].Label {
+			return false
+		}
+		seen[c.Label] = true
+	}
+	return true
 }
 
 // relinkLocked republishes approval items whose question arrived after
@@ -264,7 +334,7 @@ func (s *sess) hookOnlyChat() bool {
 func (s *sess) unansweredLocked() []harness.Item {
 	var out []harness.Item
 	for id := range s.needs.open {
-		s.withdrawOfferLocked(id)
+		s.withdrawOfferLocked(id, "")
 		it, ok := s.e.log.Get(s.id, id)
 		if !ok || it.Question == nil {
 			continue

@@ -56,18 +56,33 @@ func (h *Hub) starting(id string) bool {
 	return ok && st.awaitRun && st.exitStatus == ""
 }
 
+type beforeRelaunch struct {
+	session       *sessionState
+	status        string
+	exit          *wire.SessionExit
+	restored      bool
+	project       wire.SessionProject
+	projectUpdate uint64
+}
+
 // markRelaunched clears the session's exit and derived status and waits
 // for the new run's first hook before taking exit hooks again.
-func (h *Hub) markRelaunched(id string) {
+func (h *Hub) markRelaunched(id string) beforeRelaunch {
 	h.exitMu.Lock()
 	defer h.exitMu.Unlock()
 	h.mu.Lock()
 	st := h.stateLocked(id)
+	before := beforeRelaunch{
+		session: st, status: st.exitStatus, exit: st.exit, restored: st.exitRestored,
+		project: st.project, projectUpdate: st.projectUpdate,
+	}
 	st.exitStatus, st.exit, st.exitKnown, st.exitRestored = "", nil, true, false
 	st.status, st.activity = "", nil
+	st.project = wire.SessionProject{}
 	st.awaitRun = true
 	h.mu.Unlock()
 	h.saveExit(id, nil)
+	return before
 }
 
 // relaunchExitGrace is how long after a relaunch an exit report is taken
@@ -90,17 +105,13 @@ func (h *Hub) Relaunched(id string) (undo func()) {
 // also drops the killed run's exit report; its undo puts them back.
 func (h *Hub) relaunchMark(id string, grace bool) session.Mark {
 	return func() func() {
-		h.mu.Lock()
-		st := h.stateLocked(id)
-		status, exit, restored := st.exitStatus, st.exit, st.exitRestored
-		h.mu.Unlock()
-		h.markRelaunched(id)
+		before := h.markRelaunched(id)
 		if grace {
 			h.mu.Lock()
-			h.stateLocked(id).relaunchedAt = h.clock()
+			before.session.relaunchedAt = h.clock()
 			h.mu.Unlock()
 		}
-		return func() { h.relaunchFailed(id, status, exit, restored) }
+		return func() { h.relaunchFailed(id, before) }
 	}
 }
 
@@ -116,21 +127,33 @@ func (h *Hub) RelaunchWith(ctx context.Context, id string, run int, argv []strin
 // so no hook or exit of a new run is coming: left marked, an ended session
 // would read idle with no agent in it and refuse a relaunch as running,
 // and a live agent's real exit would be dropped.
-func (h *Hub) relaunchFailed(id, status string, exit *wire.SessionExit, restored bool) {
+func (h *Hub) relaunchFailed(id string, before beforeRelaunch) {
 	h.exitMu.Lock()
 	h.mu.Lock()
-	st := h.stateLocked(id)
+	st := h.sessions[id]
+	if st != before.session {
+		h.mu.Unlock()
+		h.exitMu.Unlock()
+		return
+	}
 	st.awaitRun, st.relaunchedAt = false, time.Time{}
-	back := status != "" && st.exitStatus == ""
+	// A subscriber may have received a snapshot while the project was
+	// cleared. Republish the restored project even on a live agent.
+	projectBack := false
+	if st.projectUpdate == before.projectUpdate {
+		st.project = before.project
+		projectBack = st.project != (wire.SessionProject{}) && st.exitStatus == "" && len(h.subs) > 0
+	}
+	back := before.status != "" && st.exitStatus == ""
 	if back {
-		st.exitStatus, st.exit, st.exitKnown, st.exitRestored = status, exit, true, restored
+		st.exitStatus, st.exit, st.exitKnown, st.exitRestored = before.status, before.exit, true, before.restored
 	}
 	h.mu.Unlock()
 	if back {
-		h.saveExit(id, &session.SavedExit{Status: status, Exit: *exit})
+		h.saveExit(id, &session.SavedExit{Status: before.status, Exit: *before.exit})
 	}
 	h.exitMu.Unlock()
-	if back {
+	if back || projectBack {
 		// Runs under the pane (session.Mark): published once it is let go.
 		go h.publishSession(id)
 	}

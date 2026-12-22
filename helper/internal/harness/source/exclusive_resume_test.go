@@ -119,3 +119,36 @@ func TestExclusiveLateWriteToTheLeftFileStays(t *testing.T) {
 		t.Fatalf("the left file took the chat back: %v", c.recs)
 	}
 }
+
+// cutProcs is a process view whose listing is cut off as the watch ends.
+type cutProcs struct {
+	*fakeProcs
+	end func()
+}
+
+func (c cutProcs) Holders(ctx context.Context, _ []string) (map[string][]int, error) {
+	c.end()
+	return nil, ctx.Err()
+}
+
+// A watch that ends while it asks who holds the files takes none of them:
+// a record of it written then would come back after a removed session's
+// files were cleared.
+func TestExclusiveLookCutOffTakesNoFile(t *testing.T) {
+	env, h := testEnv(t)
+	env.SessionID, env.Agent = "s_resume0004", "pi"
+	env.Vars["created"] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	env.Vars["togo_home"] = filepath.Join(h, ".togo")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env.Procs = cutProcs{&fakeProcs{tree: []int{100}}, cancel}
+	writeLine(t, filepath.Join(h, stamped(time.Now().Add(-55*time.Second), "first")), `{"f":"a1"}`)
+	c := &collector{}
+	_ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit)
+	if ctx.Err() == nil {
+		t.Fatal("the watch never asked who holds the file")
+	}
+	if p := FollowedFile(env); p != "" || len(c.recs) != 0 {
+		t.Fatalf("took %q with %d records after the watch ended", p, len(c.recs))
+	}
+}

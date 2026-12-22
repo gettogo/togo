@@ -324,7 +324,8 @@ public enum HelperEvent: Hashable, Sendable {
     /// The session named by the envelope's `sessionId` is gone.
     case sessionRemoved
     case approvalOpen(Approval)
-    case approvalClosed(requestId: String, resolution: CloseResolution)
+    /// On a gone request, the helper may name the new request for the same prompt.
+    case approvalClosed(requestId: String, resolution: CloseResolution, replacedBy: String? = nil)
     case notify(title: String, body: String, level: NotifyLevel)
     case job(Job)
     /// The machine's keep-awake state changed (awake.v1). Belongs to no session.
@@ -352,7 +353,7 @@ public struct EventEnvelope: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case seq, ts, kind, sessionId
-        case session, approval, requestId, resolution, title, body, level, job, awake, url
+        case session, approval, requestId, resolution, replacedBy, title, body, level, job, awake, url
     }
 
     public init(from decoder: any Decoder) throws {
@@ -371,7 +372,8 @@ public struct EventEnvelope: Codable, Hashable, Sendable {
         case "approval.closed":
             event = .approvalClosed(
                 requestId: try container.decode(String.self, forKey: .requestId),
-                resolution: try container.decode(CloseResolution.self, forKey: .resolution)
+                resolution: try container.decode(CloseResolution.self, forKey: .resolution),
+                replacedBy: try container.decodeIfPresent(String.self, forKey: .replacedBy)
             )
         case "notify":
             event = .notify(
@@ -404,10 +406,11 @@ public struct EventEnvelope: Codable, Hashable, Sendable {
         case .approvalOpen(let approval):
             try container.encode("approval.open", forKey: .kind)
             try container.encode(approval, forKey: .approval)
-        case .approvalClosed(let requestId, let resolution):
+        case .approvalClosed(let requestId, let resolution, let replacedBy):
             try container.encode("approval.closed", forKey: .kind)
             try container.encode(requestId, forKey: .requestId)
             try container.encode(resolution, forKey: .resolution)
+            try container.encodeIfPresent(replacedBy, forKey: .replacedBy)
         case .notify(let title, let body, let level):
             try container.encode("notify", forKey: .kind)
             try container.encode(title, forKey: .title)
