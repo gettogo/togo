@@ -6,6 +6,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -220,6 +222,103 @@ func TestAwaitContinuesWhileBuildsFailAfterHello(t *testing.T) {
 	if runs.Load() < 2 || greeted.Load() != runs.Load() {
 		t.Errorf("%d daemons ran and %d answered hello, want a loop in which all did", runs.Load(), greeted.Load())
 	}
+}
+
+// serving counts the connections daemons of this process serve and the
+// calls they hold until they are built.
+func serving() (conns, held int) {
+	buf := make([]byte, 4<<20)
+	stacks := string(buf[:runtime.Stack(buf, true)])
+	return strings.Count(stacks, "/internal/rpc.Serve("), strings.Count(stacks, ".(*pendingHandler).Handle(")
+}
+
+// Clients give up on a daemon that does not finish building. What they
+// asked it goes with them: nothing piles up in it, whatever its version (a
+// daemon notices a client that left only during calls it runs concurrently).
+func TestAwaitLeavesNothingInADaemonBeingBuilt(t *testing.T) {
+	home := shortHome(t)
+	info := testInfo
+	info.Concurrent = Concurrent
+	gate := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() {
+		ran <- Run(ctx, Config{Home: home, Info: info, Build: func(context.Context) (rpc.Handler, error) {
+			<-gate
+			return pingHandler{}, nil
+		}})
+	}()
+	defer func() { close(gate); cancel(); <-ran }()
+	service := func(context.Context) (Started, error) { return Started{Service: true}, nil }
+	most := make(chan int, 1)
+	time.AfterFunc(700*time.Millisecond, func() { _, held := serving(); most <- held })
+	for range 3 {
+		if _, _, err := Await(context.Background(), home, service, time.Second); !errors.Is(err, ErrNotBack) {
+			t.Fatalf("Await = %v, want ErrNotBack", err)
+		}
+	}
+	if n := <-most; n != 1 {
+		t.Errorf("one serve held %d calls in the daemon, want 1", n)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		conns, held := serving()
+		if conns == 0 && held == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections and %d calls are left in the daemon after every client went", conns, held)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// A daemon gets built after the last client gave up on it. That ends the
+// outage although no serve is there to see it: a restart later on has a
+// wait of its own.
+func TestAwaitHasItsOwnWaitAfterADaemonCameBackUnseen(t *testing.T) {
+	home := shortHome(t)
+	service := func(context.Context) (Started, error) { return Started{Service: true}, nil }
+	gate := make(chan struct{})
+	finishing := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() {
+		ran <- Run(ctx, Config{Home: home, Info: testInfo,
+			Build:  func(context.Context) (rpc.Handler, error) { <-gate; return pingHandler{}, nil },
+			Finish: func() { close(finishing); time.Sleep(4 * time.Second) }})
+	}()
+	if _, _, err := Await(context.Background(), home, service, time.Second); !errors.Is(err, ErrNotBack) {
+		t.Fatalf("Await = %v, want ErrNotBack", err)
+	}
+	// The outage began a minute before the restart below.
+	began := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(waitPath(home), began, began); err != nil {
+		t.Fatal(err)
+	}
+	close(gate)
+	bounded, stop := context.WithTimeout(context.Background(), 30*time.Second)
+	defer stop()
+	if err := built(bounded, home); err != nil {
+		t.Fatalf("the daemon was not built: %v", err)
+	}
+
+	cancel()
+	<-finishing
+	next, end := context.WithCancel(context.Background())
+	ranNext := make(chan error, 1)
+	c, _, err := Await(context.Background(), home, func(context.Context) (Started, error) {
+		go func() { ranNext <- Run(next, Config{Home: home, Build: buildPing, Info: testInfo}) }()
+		return Started{Service: true}, nil
+	}, 15*time.Second)
+	<-ran
+	if err != nil {
+		end()
+		t.Fatalf("Await during the next restart = %v, want the new daemon", err)
+	}
+	c.Close()
+	end()
+	<-ranNext
 }
 
 // A daemon that takes a while to build is waited for, and then has ended

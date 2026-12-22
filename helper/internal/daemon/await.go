@@ -16,6 +16,7 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/sockd"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // ServeWait bounds how long serve waits for a daemon that is restarting.
@@ -182,10 +183,16 @@ func awaitBuilt(ctx context.Context, home string, slow func()) error {
 	return <-result
 }
 
-// built makes a call on a connection of its own. The daemon holds every call
-// until it is built, and answers with an internal error or hangs up when
-// Build fails. No daemon knows the method: one that says so has been built,
-// whatever its version, and has done nothing else.
+// builtProbe asks for something no daemon does: every version refuses
+// params that are not an object before it looks at anything else. The method
+// is one every version runs concurrently. Only during such a call does a
+// daemon notice that the client left, and let go of the call; any other
+// would stay in it, with its connection, until the daemon is built.
+const builtProbe = `{"jsonrpc":"2.0","id":2,"method":"` + wire.MethodFsRead + `","params":[]}`
+
+// built makes one call on a connection of its own. The daemon holds every
+// call until it is built, and answers with an internal error or hangs up
+// when Build fails. Any other answer comes from a daemon that is built.
 func built(ctx context.Context, home string) error {
 	c, err := sockd.Dial(ctx, SocketPath(home))
 	if err != nil {
@@ -194,7 +201,7 @@ func built(ctx context.Context, home string) error {
 	defer c.Close()
 	defer context.AfterFunc(ctx, func() { c.Close() })()
 	const id = 2
-	for _, frame := range []string{probeHello, `{"jsonrpc":"2.0","id":2,"method":"local.built"}`} {
+	for _, frame := range []string{probeHello, builtProbe} {
 		if err := rpc.WriteFrame(c, []byte(frame)); err != nil {
 			return fmt.Errorf("%w: %w", errNotBuilt, err)
 		}
@@ -238,8 +245,10 @@ func goingAway(err error) bool {
 }
 
 // waitPath is the file whose time says since when the daemon for home has
-// been waited for. A serve removes it once the daemon has been built; one
-// that only listens or answers hello has not shown that it is back.
+// been waited for. The daemon removes it once it is built, whether or not
+// anyone waits then; so does a serve that finds it built, for daemons of
+// versions that do not. One that only listens or answers hello has not
+// shown that it is back.
 func waitPath(home string) string {
 	return filepath.Join(home, "run", "serve-wait")
 }
