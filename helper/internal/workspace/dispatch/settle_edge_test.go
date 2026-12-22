@@ -69,6 +69,8 @@ func TestEntriesReadDuringTheWaitDecideWhetherTheSendGoes(t *testing.T) {
 		{name: "no turn", after: 4, goes: true},
 		{name: "end of the shown turn", shown: "t1", after: 5, last: terminal.TurnCount{Native: "t1", First: 4, Count: 2}, goes: true},
 		{name: "own prompt's turn", own: "m1", after: 6, last: terminal.TurnCount{Native: "t1", Prompt: "m1", First: 5, Count: 2}, goes: true},
+		{name: "own prompt's turn, first read as over", own: "m1", after: 5, last: terminal.TurnCount{Native: "t1", Prompt: "m1", First: 5, Count: 1}, goes: true},
+		{name: "own prompt's turn ran again", own: "m1", after: 8, last: terminal.TurnCount{Native: "t1", Prompt: "m1", First: 5, Count: 4}},
 		{name: "another turn", after: 6, last: terminal.TurnCount{Native: "t2", Prompt: "m2", First: 5, Count: 2}},
 		{name: "another turn, own prompt unseen", own: "m1", after: 6, last: terminal.TurnCount{Native: "t2", Prompt: "m2", First: 5, Count: 2}},
 		{name: "a question", after: 6},

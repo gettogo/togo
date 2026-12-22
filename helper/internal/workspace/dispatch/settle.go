@@ -62,7 +62,9 @@ func (l *Lane) settle(ctx context.Context, b Binding, ok bool) (_ Binding, _, re
 
 // unseen says b counted something since the first look that its sender did
 // not see: anything but the end of the turn that look showed running, or
-// the turn of the lane's own last prompt (moved).
+// one run of the turn of the lane's own last prompt. A run counts its
+// beginning and its end, or one event when it was first read as over. More
+// means the turn ran again, which the mapper counts under the same prompt.
 func unseen(first *projection, b Binding) bool {
 	was := first.seen
 	if b.Events == was.Events {
@@ -72,7 +74,7 @@ func unseen(first *projection, b Binding) bool {
 	if was.ActiveRun != "" && b.ActiveRun == "" && t.Native == was.ActiveRun && t.First <= was.Events && b.Events == was.Events+1 {
 		return false
 	}
-	own := first.ownPrompt != "" && t.Prompt == first.ownPrompt && t.First == was.Events+1 && b.Events == was.Events+t.Count
+	own := first.ownPrompt != "" && t.Prompt == first.ownPrompt && t.First == was.Events+1 && t.Count <= 2 && b.Events == was.Events+t.Count
 	return !own
 }
 
