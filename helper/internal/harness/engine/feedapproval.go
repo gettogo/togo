@@ -35,7 +35,7 @@ type askKeeper interface {
 // goneCloser is an asker that can close a request nobody answered, one
 // withdrawn. The approvals store implements it.
 type goneCloser interface {
-	CloseGone(requestID string)
+	CloseGone(requestID, replacedBy string)
 }
 
 // offerGrace is how long an open question waits for the pane watcher to
@@ -81,7 +81,7 @@ func (s *sess) offerLocked(it harness.Item) {
 	}
 	if n.asked == nil {
 		n.asked = map[string]string{}
-		n.offers = map[string]string{}
+		n.offers = map[string]*offerReservation{}
 	}
 	// Already offered, or already a prompt the watcher found on screen.
 	if offered || n.request[it.ID] != "" {
@@ -89,8 +89,8 @@ func (s *sess) offerLocked(it harness.Item) {
 	}
 	n.asked[it.ID] = ""
 	offer := askOffer(it)
-	offer.token = rand.Text()
-	n.offers[it.ID] = offer.token
+	offer.reservation = &offerReservation{token: rand.Text()}
+	n.offers[it.ID] = offer.reservation
 	time.AfterFunc(s.e.scaled(offerGrace), func() { s.e.offerAfterGrace(s, offer, ask) })
 }
 
@@ -98,20 +98,29 @@ func (s *sess) offerLocked(it harness.Item) {
 // stays closed (offerAfterGrace finds no reservation), one open closes as
 // withdrawn. Nobody answered it: a prompt on screen took it over, or the
 // question went with its agent or conversation.
-func (s *sess) withdrawOfferLocked(id string) {
+func (s *sess) withdrawOfferLocked(id, replacedBy string) {
 	req, offered := s.needs.asked[id]
 	if !offered {
 		return
 	}
+	if req != "" {
+		go s.e.closeGone(req, replacedBy)
+	} else if reservation := s.needs.offers[id]; reservation != nil {
+		// OpenAsk may have published the ask without returning its id yet.
+		// Only that call can read this after the reservation is removed.
+		reservation.replacedBy = replacedBy
+	}
 	delete(s.needs.asked, id)
 	delete(s.needs.offers, id)
-	if req != "" {
-		go s.e.closeAs(req, wire.ResolutionGone)
-	}
+}
+
+type offerReservation struct {
+	token      string
+	replacedBy string // under s.mu, only for a matched takeover during OpenAsk
 }
 
 type permissionOffer struct {
-	token                  string
+	reservation            *offerReservation
 	inspection             *wire.Inspection
 	occurrence             string
 	item, question, prompt string
@@ -182,12 +191,12 @@ func askOffer(it harness.Item) permissionOffer {
 // only be answered by mistake.
 func (e *Engine) offerAfterGrace(s *sess, o permissionOffer, ask asker) {
 	s.mu.Lock()
-	if s.needs.offers[o.item] != o.token {
+	if s.needs.offers[o.item] != o.reservation {
 		s.mu.Unlock()
 		return
 	}
 	if _, open := s.needs.open[o.item]; !open || s.needs.request[o.item] != "" || s.ctx.Err() != nil || len(o.options) == 0 && s.screenPromptPendingLocked() {
-		s.withdrawOfferLocked(o.item)
+		s.withdrawOfferLocked(o.item, "")
 		s.mu.Unlock()
 		return
 	}
@@ -218,7 +227,7 @@ func (s *sess) screenPromptOpenedLocked() {
 			continue
 		}
 		if o := askOffer(harness.Item{ID: id, Question: &q}); len(o.options) == 0 {
-			s.withdrawOfferLocked(id)
+			s.withdrawOfferLocked(id, "")
 		}
 	}
 }
@@ -244,11 +253,12 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 	ctx := context.Background()
 	id := s.id
 	a, answers := ask.OpenAsk(ctx, wire.AskParams{
-		OfferID: o.token, Inspection: o.inspection, SessionID: &id, Title: o.prompt, Options: o.options, Approve: o.approve, Deny: o.deny, Plain: o.plain,
+		OfferID: o.reservation.token, Inspection: o.inspection, SessionID: &id, Title: o.prompt, Options: o.options, Approve: o.approve, Deny: o.deny, Plain: o.plain,
 	})
 	s.mu.Lock()
 	_, open := s.needs.open[o.item]
-	still := open && s.needs.offers[o.item] == o.token
+	still := open && s.needs.offers[o.item] == o.reservation
+	replacedBy := o.reservation.replacedBy
 	if still {
 		s.needs.asked[o.item] = a.RequestID
 	}
@@ -264,7 +274,7 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 	}
 	if !still {
 		// The withdrawn reservation can no longer own its late open event.
-		e.closeAs(a.RequestID, wire.ResolutionGone)
+		e.closeGone(a.RequestID, replacedBy)
 		return
 	}
 	label, ok := <-answers
@@ -334,7 +344,8 @@ func (s *sess) reofferLocked(owner, reqID string) {
 }
 
 func (s *sess) offersLocked(id string, a wire.Approval) bool {
-	return a.OfferID != "" && s.needs.offers[id] == a.OfferID
+	o := s.needs.offers[id]
+	return o != nil && o.token == a.OfferID
 }
 
 // A late open event for a withdrawn ask belongs to no live question.
@@ -342,8 +353,8 @@ func (s *sess) droppedOfferLocked(a wire.Approval) bool {
 	if a.OfferID == "" {
 		return false
 	}
-	for _, token := range s.needs.offers {
-		if a.OfferID == token {
+	for _, o := range s.needs.offers {
+		if a.OfferID == o.token {
 			return false
 		}
 	}

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +24,71 @@ func (g *gatedAsks) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approva
 	g.opened <- a
 	<-g.release
 	return a, ch
+}
+
+type takeoverAsks struct {
+	gatedAsks
+	gone chan wire.ApprovalClosedEvent
+}
+
+func (a *takeoverAsks) CloseGone(id, replacedBy string) {
+	a.gone <- wire.ApprovalClosedEvent{RequestID: id, ReplacedBy: replacedBy}
+}
+
+func TestScreenTakeoverNamesTheDialogEvenWhileAskOpens(t *testing.T) {
+	for _, timing := range []string{"during OpenAsk", "after OpenAsk"} {
+		t.Run(timing, func(t *testing.T) {
+			const id = "s_permord3"
+			ap := &takeoverAsks{
+				gatedAsks: gatedAsks{opened: make(chan wire.Approval, 1), release: make(chan struct{})},
+				gone:      make(chan wire.ApprovalClosedEvent, 1),
+			}
+			release := sync.OnceFunc(func() { close(ap.release) })
+			defer release()
+			e, s := questionEngine(t, id, ap)
+			answering(s)
+			s.mu.Lock()
+			s.publishLocked([]harness.Item{pickColor()}, nil)
+			s.mu.Unlock()
+			var ask wire.Approval
+			select {
+			case ask = <-ap.opened:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the question was never offered")
+			}
+			_, _, _, channels := ap.snapshot()
+			defer close(channels[0])
+			e.addApproval(s, ask)
+			if timing == "after OpenAsk" {
+				release()
+				waitFor(t, func() bool {
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					return s.needs.asked["q1"] == ask.RequestID
+				})
+			}
+			screen := colorAsk
+			screen.Source, screen.SessionID = wire.SourceScreen, ptrStr(id)
+			ap.mu.Lock()
+			ap.pending = append(ap.pending, screen)
+			ap.mu.Unlock()
+			e.addApproval(s, screen)
+			release()
+			select {
+			case got := <-ap.gone:
+				if got.RequestID != ask.RequestID || got.ReplacedBy != screen.RequestID {
+					t.Fatalf("wrong takeover %+v", got)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("the offered ask did not close as gone")
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if len(s.needs.offers) != 0 || len(s.needs.asked) != 0 || s.needs.request["q1"] != screen.RequestID {
+				t.Fatal("the offer survived the dialog taking over")
+			}
+		})
+	}
 }
 
 // A question answered at the desk while the engine's offer of it opens: the

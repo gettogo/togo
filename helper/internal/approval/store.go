@@ -60,7 +60,6 @@ const (
 
 type entry struct {
 	retired     []string // earlier answer ids whose alerts can still open this prompt
-	replaced    bool
 	a           wire.Approval
 	state       lifecycle
 	resolution  string // wire.Resolution*, set when closed
@@ -457,10 +456,13 @@ func (s *Store) pendingForSession(sessionID string) *entry {
 // approval.closed after the approval.open it ends; the publisher must not
 // call back into the store. Callers hold s.mu.
 func (s *Store) closeLocked(e *entry, resolution string) {
-	setClosedLocked(e, resolution)
-	s.cfg.Pub.Publish(wire.EventApprovalClosed, e.a.SessionID, wire.ApprovalClosedEvent{
-		RequestID: e.a.RequestID, Resolution: resolution, Replaced: e.replaced, Retired: e.retired,
-	})
+	s.closeEventLocked(e, wire.ApprovalClosedEvent{Resolution: resolution})
+}
+
+func (s *Store) closeEventLocked(e *entry, event wire.ApprovalClosedEvent) {
+	setClosedLocked(e, event.Resolution)
+	event.RequestID, event.Retired = e.a.RequestID, e.retired
+	s.cfg.Pub.Publish(wire.EventApprovalClosed, e.a.SessionID, event)
 }
 
 func target(sessionID string) string { return "=" + sessionID + ":" }

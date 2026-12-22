@@ -18,7 +18,7 @@ type needsState struct {
 	asked   map[string]string               // permission question id to the approval offering it ("" while it opens)
 	// offers identifies a reservation before the ask has a request id.
 	// Titles and choices can be identical for unrelated commands.
-	offers map[string]string
+	offers map[string]*offerReservation
 	// phone holds, by question item, an answer sent to it whose question
 	// the agent has not recorded answered yet (phone_answer.go). Set when
 	// an answer begins; gone when it returns without having gone out, when
@@ -136,11 +136,11 @@ func (s *sess) ownerLocked(a wire.Approval) string {
 		if !offered && !sameQuestion(q, a) {
 			continue
 		}
+		if !offered {
+			s.withdrawOfferLocked(id, a.RequestID)
+		}
 		if n.request[id] == a.RequestID {
 			return id
-		}
-		if !offered {
-			s.withdrawOfferLocked(id)
 		}
 		n.request[id] = a.RequestID
 		if it, ok := s.e.log.Get(s.id, id); ok && it.Question != nil {
@@ -264,7 +264,7 @@ func (s *sess) hookOnlyChat() bool {
 func (s *sess) unansweredLocked() []harness.Item {
 	var out []harness.Item
 	for id := range s.needs.open {
-		s.withdrawOfferLocked(id)
+		s.withdrawOfferLocked(id, "")
 		it, ok := s.e.log.Get(s.id, id)
 		if !ok || it.Question == nil {
 			continue

@@ -1168,6 +1168,10 @@
               "requestId": {
                 "$ref": "#/$defs/RequestId"
               },
+              "replacedBy": {
+                "$ref": "#/$defs/RequestId",
+                "description": "On a gone request only, the new request for the same prompt in this session. Its approval.open may arrive before or after this close. Show the new request with its own actions. Never transfer an answer or draft."
+              },
               "resolution": {
                 "enum": [
                   "phone",
@@ -1180,7 +1184,9 @@
             "required": [
               "requestId",
               "resolution"
-            ]
+            ],
+            "if": { "required": ["replacedBy"] },
+            "then": { "properties": { "resolution": { "const": "gone" } } }
           }
         },
         {

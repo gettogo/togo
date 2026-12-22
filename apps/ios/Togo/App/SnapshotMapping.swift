@@ -44,7 +44,14 @@ struct SnapshotMapper {
             capabilities: snapshot.capabilities, awake: snapshot.awake, wake: wake,
             closed: Dictionary(
                 snapshot.closed.map { ($0.requestId, Self.outcome($0.resolution)) }, uniquingKeysWith: { _, last in last }
-            )
+            ),
+            replacements: snapshot.closed.reduce(into: [:]) { links, close in
+                // A full list can reopen an ID still present in the close history.
+                links[close.requestId] = nil
+                guard close.resolution == .gone, let next = close.replacedBy,
+                      !next.isEmpty, next != close.requestId else { return }
+                links[close.requestId] = next
+            }
         )
     }
 

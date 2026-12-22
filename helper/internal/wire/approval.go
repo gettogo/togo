@@ -72,4 +72,7 @@ type ApprovalClosedEvent struct {
 	Retired    []string `json:"-"`
 	RequestID  string   `json:"requestId"`
 	Resolution string   `json:"resolution"`
+	// ReplacedBy names the next request for the same prompt on a gone close.
+	// It never transfers an answer or changes which notification to clear.
+	ReplacedBy string `json:"replacedBy,omitempty"`
 }
