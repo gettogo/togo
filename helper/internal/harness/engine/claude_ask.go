@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -198,7 +199,7 @@ func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed [
 		// Only omp's form says of a question whether it is required, among
 		// the agents answered with keys.
 		form := qu.Required != nil
-		a := approval.AskAnswer{Form: form, Other: form && qu.AllowText, Above: qu.Header, Prompt: qu.Prompt, Multi: qu.Multi}
+		a := approval.AskAnswer{Form: form, Dropdown: slices.Contains(q.Dropdowns, qu.ID), Other: form && qu.AllowText, Above: qu.Header, Prompt: qu.Prompt, Multi: qu.Multi}
 		for _, o := range qu.Options {
 			// The whole list as the person saw it, which the screen must show.
 			a.Choices = append(a.Choices, o.Label)

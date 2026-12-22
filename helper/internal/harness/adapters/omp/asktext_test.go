@@ -72,7 +72,7 @@ func TestTextTheRecordCannotHoldStaysAtTheTerminal(t *testing.T) {
 		"a picture":         {`<form><img src="x" alt="The cost">` + pick + `</form>`, false},
 		"a label, no field": {`<form><label>It cannot be undone</label>` + pick + `</form>`, false},
 	} {
-		qs, drivable := formQuestions(c.html)
+		qs, _, drivable := formQuestions(c.html)
 		if len(qs) != 1 || drivable != c.want {
 			t.Errorf("%s: %d questions, drivable %v", name, len(qs), drivable)
 		}

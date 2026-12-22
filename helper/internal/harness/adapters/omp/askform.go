@@ -39,7 +39,8 @@ type formField struct {
 // The question id is the control's name, as the result names it. A form
 // that cannot be read gives no questions; the tool row still shows.
 //
-// drivable says the phone can answer it: the form driver (approval's
+// dropdowns are the ids of the selects, which omp draws one choice at a
+// time. drivable says the phone can answer it: the form driver (approval's
 // formkeys.go) finds every field by its question on screen, so each needs
 // a question of its own that the dialog shows as it is read here. Not
 // drivable: a password or a date-like input (the screen does not show
@@ -48,7 +49,7 @@ type formField struct {
 // fields with the same question, a field with no label, a form cut at
 // maxFormFields or harness.MaxChoices, and text the record cannot hold
 // (formText).
-func formQuestions(src string) (qs []harness.Question, drivable bool) {
+func formQuestions(src string) (qs []harness.Question, dropdowns []string, drivable bool) {
 	d := xml.NewDecoder(strings.NewReader(src))
 	d.Strict = false
 	d.AutoClose = xml.HTMLAutoClose
@@ -340,9 +341,12 @@ func formQuestions(src string) (qs []harness.Question, drivable bool) {
 			no := false
 			q.Required = &no
 		}
+		if f.kind == "select" {
+			dropdowns = append(dropdowns, name)
+		}
 		out = append(out, *q)
 	}
-	return out, drivable
+	return out, dropdowns, drivable
 }
 
 // choiceKind names a control's field kind: its group's type, or text.

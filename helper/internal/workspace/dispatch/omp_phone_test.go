@@ -155,6 +155,78 @@ func TestThePhonesOMPAnswerStopsWhenTheQuestionMoves(t *testing.T) {
 	}
 }
 
+// OMP revises the question as the last Tab reaches Submit, and the screen
+// does not show it: the record is another one, so no Enter.
+func TestThePhoneDoesNotSubmitARevisedOMPQuestion(t *testing.T) {
+	r := oneOMP(t, "one", "v19/ask-open")
+	r.request(t, true)
+	ask, _ := ompRecords(t, "one")
+	tabs := 0
+	r.react = func(key string) bool {
+		if key == "Tab" {
+			tabs++
+		}
+		if key != "Tab" || tabs != 2 {
+			return false
+		}
+		r.write(t, bytes.ReplaceAll(ask, []byte("> Green<"), []byte("> Green, and delete the rest<")), "one", "call_1")
+		r.show("v19/ask-submit")
+		r.waitAsk(t, func(_ string, q *harness.QuestionBody) bool {
+			return q != nil && slices.ContainsFunc(q.Questions[0].Options, func(o harness.Choice) bool { return o.ID == "Green, and delete the rest" })
+		})
+		return true
+	}
+	r.wantStopped(t, r.phone(t, "color", "Green"), "Down", "Space", "Tab", "BTab", "BTab", "Tab")
+}
+
+// A choice longer than the 20 cells it folds to is answered from its record
+// to its record: whole and ticked when the question is left, its first
+// cells on Submit. The form open and on Submit is as recorded; the two
+// steps between are the open one with its marks moved.
+func TestThePhoneAnswersALongOMPChoice(t *testing.T) {
+	const pick = "No, keep the folder as it is"
+	r := oneOMP(t, "one", "v19/ask-gone")
+	r.request(t, true)
+	ask, result := ompRecords(t, "one")
+	for from, to := range map[string]string{"Which color should the button be?": "Delete the build folder?", "> Red<": "> Yes, delete everything in it<",
+		"> Green<": "> " + pick + "<", "> Blue<": "> Only the old caches<"} {
+		ask = bytes.ReplaceAll(ask, []byte(from), []byte(to))
+	}
+	r.write(t, result, "one", "call_1")
+	r.write(t, ask, "one", "call_2")
+	r.waitAsk(t, func(id string, _ *harness.QuestionBody) bool { return id == "ask-call_2" })
+	marked := func(mark string) enginetest.Screen {
+		s := r.Term.MustCapture("detect/testdata/omp/v19/ask-pills-open.txt")
+		s.Rows = slices.Clone(s.Rows)
+		for i, l := range s.Rows {
+			l = strings.Replace(l, "❯ ○ Yes,", "  ○ Yes,", 1)
+			s.Rows[i] = strings.Replace(l, "  ○ "+pick, mark+pick, 1)
+		}
+		return s
+	}
+	open, folded := r.Term.MustCapture("detect/testdata/omp/v19/ask-pills-open.txt"), r.Term.MustCapture("detect/testdata/omp/v19/ask-pills-submit.txt")
+	r.Term.Open(&enginetest.Dialog{Screen: open})
+	r.react = func(key string) bool {
+		switch key {
+		case "Down":
+			r.Term.Open(&enginetest.Dialog{Screen: marked("❯ ○ ")})
+		case "Space", "BTab":
+			r.Term.Open(&enginetest.Dialog{Screen: marked("❯ ◉ ")})
+		case "Tab":
+			r.Term.Open(&enginetest.Dialog{Screen: folded})
+		case "Enter":
+			r.write(t, result, "one", "call_2")
+			r.show("v19/ask-gone")
+		}
+		return true
+	}
+	res, err := r.Act("answer", "ask-call_2", map[string]any{"answers": map[string]any{"color": []string{pick}}})
+	if err != nil || res.Result != harness.ResultApplied {
+		t.Fatalf("%+v %v, keys %q", res, err, r.typed())
+	}
+	r.wantKeys(t, "Down", "Space", "Tab", "BTab", "BTab", "Tab", "Enter")
+}
+
 // Two choices fold to the same words on Submit: neither is typed, and the
 // answer says why. A third one is no trouble there.
 func TestThePhoneIsRefusedAnOMPChoiceThatFoldsLikeAnother(t *testing.T) {

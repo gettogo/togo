@@ -18,7 +18,7 @@ func colorFields() OMPFields {
 func platformFields() OMPFields {
 	return OMPFields{
 		{Prompt: "Which platforms?", Labels: []string{"iOS", "macOS", "Linux"}, Other: true, Multi: true, Picks: []int{0, 1}},
-		{Prompt: "Region", Labels: []string{"Europe", "United States"}, Picks: []int{1}},
+		{Dropdown: true, Prompt: "Region", Labels: []string{"Europe", "United States"}, Picks: []int{1}},
 		{Prompt: "Notes", Kept: true},
 	}
 }
@@ -99,6 +99,7 @@ func TestOMPBoxesAreToldApart(t *testing.T) {
 		{[]int{0, 1}, 96, true},
 		{[]int{0, 2}, 96, false},
 		{[]int{2, 3}, 50, false}, // the last one is past the edge
+		{[]int{2, 3}, 68, false}, // its tick shows, not all of its words
 		{[]int{2, 2}, 96, false},
 		{nil, 96, false},
 	} {
@@ -117,7 +118,7 @@ func TestOMPFieldsHoldTheTextAboveThem(t *testing.T) {
 		return OMPFields{
 			{Above: first, Prompt: "Delete the build folder?", Labels: []string{"Yes", "No"}, Other: true, Picks: []int{0}},
 			{Above: second, Prompt: "Which platforms?", Labels: []string{"iOS", "macOS", "Linux"}, Other: true, Multi: true, Picks: []int{0, 2}},
-			{Prompt: "Region", Labels: []string{"Europe", "Asia"}, Picks: []int{1}},
+			{Dropdown: true, Prompt: "Region", Labels: []string{"Europe", "Asia"}, Picks: []int{1}},
 		}
 	}
 	remove := func(above string) OMPFields { return three(above, "")[:1] }
@@ -175,7 +176,7 @@ func changed(t *testing.T, name, from, to string) Form {
 func TestOMPFieldsCompareTheirChoices(t *testing.T) {
 	kept := platformFields()
 	kept[1].Kept, kept[1].Picks = true, nil
-	region := OMPFields{{Prompt: "Region", Labels: []string{"Europe", "Asia"}, Picks: []int{1}}}
+	region := OMPFields{{Dropdown: true, Prompt: "Region", Labels: []string{"Europe", "Asia"}, Picks: []int{1}}}
 	color := colorFields()[:1]
 	blank := "│" + strings.Repeat(" ", 98) + "│\n"
 	more := "│   And delete it" + strings.Repeat(" ", 82) + "│\n"
@@ -192,7 +193,10 @@ func TestOMPFieldsCompareTheirChoices(t *testing.T) {
 		"dropdown, count":        {region, "v19/ask-select-open", "1/2", "1/3"},
 		"dropdown, place":        {region, "v19/ask-select-open", "1/2", "2/2"},
 		"dropdown, no place":     {region, "v19/ask-select-open", "1/2", "   "},
-		"open, no Other":         {color, "v19/ask-open", "  ○ Other: type your own", "                        "},
+		"open, a row more": {color, "v19/ask-open", "  ○ Other: type your own" + strings.Repeat(" ", 73) + "│\n",
+			"  ○ Other: production   " + strings.Repeat(" ", 73) + "│\n│   ○ Later" + strings.Repeat(" ", 88) + "│\n"},
+		"open, a label cut": {color, "v19/ask-open", "○ Green", "○ Gree…"},
+		"open, no Other":    {color, "v19/ask-open", "  ○ Other: type your own", "                        "},
 	} {
 		whole, ok := ParseForm(ompScreen(t, c.screen))
 		if !ok || !c.fields.Shown(whole) {
@@ -231,5 +235,20 @@ func TestOMPOtherWordsPastTheEdge(t *testing.T) {
 	left.Kept, left.Picks = true, nil
 	if parts.Told(56) || left.Told(56) || !parts.Told(96) || !left.Told(96) {
 		t.Errorf("told %v and %v in 56 cells, %v and %v in 96", parts.Told(56), left.Told(56), parts.Told(96), left.Told(96))
+	}
+}
+
+// Whether a question is a group of rows or a dropdown is the record's.
+func TestOMPFieldsKeepTheirKind(t *testing.T) {
+	f, _ := ParseForm(ompScreen(t, "v19/ask-select-open"))
+	region := OMPField{Dropdown: true, Prompt: "Region", Labels: []string{"Europe", "Asia"}, Picks: []int{1}}
+	g, _ := ParseForm(ompScreen(t, "v19/ask-open"))
+	color := colorFields()[0]
+	if !(OMPFields{region}).Shown(f) || !(OMPFields{color}).Shown(g) {
+		t.Fatal("not shown as recorded")
+	}
+	region.Dropdown, color.Dropdown = false, true
+	if (OMPFields{region}).Shown(f) || (OMPFields{color}).Shown(g) {
+		t.Error("one kind was taken for the other")
 	}
 }

@@ -52,11 +52,11 @@ func askQuestion(callID, tid, parent string, at time.Time, args map[string]any, 
 		// the same screen_answer action, which finds omp's form dialog on
 		// screen. A form whose fields the keys cannot find or fill is
 		// answered at the terminal.
-		qs, drivable := formQuestions(src)
+		qs, dropdowns, drivable := formQuestions(src)
 		if len(qs) == 0 {
 			return nil
 		}
-		body := &harness.QuestionBody{Questions: qs}
+		body := &harness.QuestionBody{Questions: qs, Dropdowns: dropdowns}
 		for _, q := range qs {
 			body.TextAbove = body.TextAbove || q.Header != ""
 		}

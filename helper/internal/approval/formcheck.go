@@ -26,7 +26,7 @@ const (
 func formFields(answers []AskAnswer) detect.OMPFields {
 	fields := make(detect.OMPFields, len(answers))
 	for i, a := range answers {
-		q := detect.OMPField{Above: a.Above, Prompt: a.Prompt, Labels: a.Choices, Other: a.Other, Multi: a.Multi, Kept: a.Keep}
+		q := detect.OMPField{Above: a.Above, Prompt: a.Prompt, Labels: a.Choices, Dropdown: a.Dropdown, Other: a.Other, Multi: a.Multi, Kept: a.Keep}
 		for k, l := range a.Labels {
 			p := -1 // a label no choice carries: never told
 			if k < len(a.Picks) && a.Picks[k] > 0 {
@@ -115,7 +115,7 @@ func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
 		}
 		prompt := cur.Prompt
 		next, ok := d.await(func(f detect.Form) bool {
-			return f.Prompt == prompt && f.Options[i].Checked == want[i]
+			return f.Prompt == prompt && i < len(f.Options) && f.Options[i].Checked == want[i]
 		})
 		if !ok {
 			return cur, &AskError{"The choice did not stick; finish in the terminal"}
@@ -133,7 +133,7 @@ func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
 		}
 	}
 	if a.Text == "" {
-		return d.leave(cur, "Tab")
+		return d.leaveAnswered(cur, "Tab", a)
 	}
 	if cur, err = d.moveTo(cur, other); err != nil {
 		return cur, err
@@ -208,6 +208,7 @@ func (d formDriver) checkForm(cur detect.Form, answers []AskAnswer) (detect.Form
 		if n >= maxFormMoves {
 			return cur, &AskError{"The form could not be read back; finish in the terminal"}
 		}
+		expect := at(cur)
 		for i, a := range answers {
 			if a.Keep || !samePromptExact(cur.Prompt, a.Prompt) {
 				continue
@@ -216,9 +217,11 @@ func (d formDriver) checkForm(cur detect.Form, answers []AskAnswer) (detect.Form
 				return cur, &AskError{"The terminal shows a different answer to " + a.Prompt + "; nothing was submitted. Finish in the terminal"}
 			}
 			seen[i] = true
+			was := cur
+			expect = func(f detect.Form) bool { return same(f, was) && fieldShows(f, a) }
 		}
 		var err error
-		if cur, err = d.leave(cur, "Tab"); err != nil {
+		if cur, err = d.leaveWith(cur, "Tab", expect); err != nil {
 			return cur, err
 		}
 	}

@@ -20,6 +20,8 @@ type OMPField struct {
 	// Labels are its choices in order; a text field has none.
 	Labels []string
 	Multi  bool
+	// Dropdown says it is one, not a group of rows.
+	Dropdown bool
 	// Other says omp adds a row for other words to the choices.
 	Other bool
 	// Picks are the indexes of the choices the answer checks. Kept says
@@ -100,9 +102,16 @@ func (q OMPField) opened(f Form, block []string) bool {
 	}
 	switch f.Stop {
 	case FormOption, FormOther:
-		return f.Multi == q.Multi && sameLabels(f.Options, q.Labels) && q.otherRow(f.Options)
+		// Rows below one that reads like Other are not among the options.
+		rows := 0
+		for _, l := range block[first:] {
+			if row(l) {
+				rows++
+			}
+		}
+		return !q.Dropdown && rows == len(f.Options) && f.Multi == q.Multi && sameLabels(f.Options, q.Labels) && q.otherRow(f.Options)
 	case FormSelect:
-		return !q.Multi && !q.Other && f.Of == len(q.Labels) && f.At >= 1 && f.At <= f.Of && normalise(q.Labels[f.At-1]) == normalise(f.Value)
+		return q.Dropdown && !q.Multi && !q.Other && f.Of == len(q.Labels) && f.At >= 1 && f.At <= f.Of && normalise(q.Labels[f.At-1]) == normalise(f.Value)
 	}
 	return f.Stop == FormText && len(q.Labels) == 0
 }
@@ -194,7 +203,12 @@ func foldedPrompt(lines []string, prompt string) bool {
 // can be told from the line with any other choices checked, or none.
 //
 // The line holds every choice, each cut at 20 cells and the line at the
-// box's edge (v19/ask-pills-submit.txt).
+// box's edge (v19/ask-pills-submit.txt). Each pick's 20 cells must be on
+// it. What a longer pick says after them is not on the screen: that it is
+// the record's was seen while the question was open, whole and ticked,
+// right before the key that left it. A form whose pick is replaced after
+// that by one with the same first 19 letters, under an unchanged record,
+// cannot be told from this one here. No reading of the fold could.
 func foldedPicks(labels []string, picks []int, multi bool, width int) (string, bool) {
 	if len(picks) == 0 || !multi && len(picks) != 1 {
 		return "", false
@@ -210,6 +224,17 @@ func foldedPicks(labels []string, picks []int, multi bool, width int) (string, b
 		return "", false // where it is cut is not known
 	}
 	want := foldedLine(labels, on, width)
+	end := 0 // the cell after a label
+	for i, l := range labels {
+		end += 3 + len([]rune(cutAt(normalise(l), 20)))
+		if on[i] {
+			end += 2
+		}
+		cut := strings.HasSuffix(want, "…") && len([]rune(want)) == width
+		if on[i] && (end > width || cut && end == width) {
+			return "", false
+		}
+	}
 	if !multi && foldedLine(labels, make([]bool, len(labels)), width) == want {
 		return "", false
 	}

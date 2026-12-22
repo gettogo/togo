@@ -272,7 +272,19 @@ func (d formDriver) seek(cur detect.Form, want func(detect.Form) bool) (detect.F
 // leave moves past the field cur is on with key (Tab, or Enter on an Other
 // row) and waits for the focus to leave it.
 func (d formDriver) leave(cur detect.Form, key string) (detect.Form, error) {
-	if err := d.press(at(cur), false, key); err != nil {
+	return d.leaveWith(cur, key, at(cur))
+}
+
+// leaveAnswered is leave for a question that must show answer a as the key
+// goes: every choice whole, as in the record, and a's the ones ticked. It
+// is the last look at the whole of a pick longer than its folded cells
+// (detect.OMPFields).
+func (d formDriver) leaveAnswered(cur detect.Form, key string, a AskAnswer) (detect.Form, error) {
+	return d.leaveWith(cur, key, func(f detect.Form) bool { return same(f, cur) && fieldShows(f, a) })
+}
+
+func (d formDriver) leaveWith(cur detect.Form, key string, expect func(detect.Form) bool) (detect.Form, error) {
+	if err := d.press(expect, false, key); err != nil {
 		return cur, err
 	}
 	next, ok := d.await(func(f detect.Form) bool { return f.Stop == detect.FormSubmit || f.Prompt != cur.Prompt })
@@ -336,7 +348,7 @@ func (d formDriver) dropdown(cur detect.Form, a AskAnswer) (detect.Form, error) 
 	if normalise(cur.Value) != want {
 		return cur, &AskError{"The terminal does not offer " + a.Labels[0]}
 	}
-	return d.leave(cur, "Tab")
+	return d.leaveAnswered(cur, "Tab", a)
 }
 
 // text answers a text field or text area.

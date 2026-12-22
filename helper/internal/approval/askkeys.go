@@ -17,6 +17,8 @@ type AskAnswer struct {
 	Above  string
 	Prompt string
 	Multi  bool
+	// Dropdown says the record is of a form's dropdown.
+	Dropdown bool
 	// Form says the record is of omp's form, not of a list, and Other that
 	// its question has a row for other words.
 	Form, Other bool

@@ -226,6 +226,9 @@ type QuestionBody struct {
 	// short name: a surface that shows only the question must not offer its
 	// choices. Never sent.
 	TextAbove bool `json:"-"`
+	// Dropdowns are the ids of the questions a form draws as dropdowns,
+	// not as rows: which keys answer one, and what must show. Never sent.
+	Dropdowns []string `json:"-"`
 	// Approve and Deny are set by an adapter on a permission it answers
 	// through its own API: the option ids a notification's Approve and Deny
 	// pick. The engine offers such a question as an approval, so it can be
