@@ -74,6 +74,9 @@ type Prompt struct {
 	// one of its questions or its review). The question item the
 	// transcript draws stands for the whole dialog.
 	Ask bool
+	// Form is set for OpenCode's question dialog (opencodeask.go). The
+	// question item its server reports stands for the dialog.
+	Form *FormDialog
 	// drawn is what a Claude Code file dialog draws of its change, which
 	// the fingerprint covers (drawn.go).
 	drawn string
@@ -100,6 +103,9 @@ func Detect(screen string) (Prompt, bool) {
 	a, isAsk := ParseAsk(screen)
 	if isAsk && !a.Review {
 		p, ok = askPrompt(a), true
+	}
+	if !ok {
+		p, ok = matchFormDialog(screen)
 	}
 	if !ok {
 		p, ok = matchHarness(screen, raw, lines)

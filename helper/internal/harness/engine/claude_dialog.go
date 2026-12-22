@@ -19,10 +19,14 @@ import (
 // before the item arrived) is unlinked: the caller closes it, and the
 // question is offered again as its own request.
 //
-// Only an adapter whose answer action is claude_ask is paired: other
-// agents' dialogs are answered as the screen prompt the watcher found.
+// OpenCode's question dialog is paired the same way with the question its
+// server reports (form_dialog.go): the answer goes to that question over
+// HTTP, whatever the pane shows by then.
+//
+// Any other agent's dialog is answered as the screen prompt the watcher
+// found.
 func (e *Engine) QuestionDialog(session string, p detect.Prompt) bool {
-	if !p.Ask {
+	if !p.Ask && p.Form == nil {
 		return false
 	}
 	e.mu.Lock()
@@ -33,11 +37,15 @@ func (e *Engine) QuestionDialog(session string, p detect.Prompt) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ad == nil || s.ad.Actions[harness.ActionAnswer].Builtin != "claude_ask" {
+	if s.ad == nil {
+		return false
+	}
+	answer := s.ad.Actions[harness.ActionAnswer]
+	if p.Form != nil && !answeredOverHTTP(answer) || p.Form == nil && answer.Builtin != "claude_ask" {
 		return false
 	}
 	for id, q := range s.needs.open {
-		if !takesText(&q) {
+		if p.Form != nil && !s.drawsForm(q, p) || p.Form == nil && !takesText(&q) {
 			continue
 		}
 		if req := s.needs.request[id]; req != "" && s.e.cfg.Approvals != nil {

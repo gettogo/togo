@@ -1,0 +1,34 @@
+ ? ok                            +
+  ┃
+  ┃  ask-desk
+  ┃
+
+     → Asked 1 question
+
+     Build · Stub · 57.4s · interrupted
+
+  ┃
+  ┃  ask-many
+  ┃
+
+     → Asked 1 question
+
+     Build · Stub · 1m 5s · interrupted
+
+  ┃
+  ┃  ask-multi
+  ┃
+
+     → Asked 2 questions
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Color  Region  Submit
+  ┃
+  ┃  Color: Red
+  ┃  Region: (not answered)
+  ┃
+  ┃  ⇆ tab  enter submit  esc dismiss
+  ┃
+

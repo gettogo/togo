@@ -1,0 +1,40 @@
+   ok                            ? ok                            +
+
+  ┃                                                                                                                               ok
+  ┃  ask-desk
+  ┃
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  Which color?
+  ┃  Red
+  ┃
+
+     → Asked 1 question
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃                                                                                                                                 ⬖ Getting started                ✕
+  ┃  Questions
+  ┃                                                                                                                                   OpenCode includes free models so
+  ┃  Which region?                                                                                                                    you can start immediately.
+  ┃
+  ┃  1. North                                                                                                                         Connect from 75+ providers to
+  ┃     North side                                                                                                                    use other models, including
+  ┃  2. South                                                                                                                         Claude, GPT, Gemini etc
+  ┃     South side
+  ┃  3. Type your own answer                                                                                                          Connect provider        /connect
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃                                                                                                                               /work/proj
+

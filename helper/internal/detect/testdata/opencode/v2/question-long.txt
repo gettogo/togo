@@ -1,0 +1,40 @@
+ ? ok                            +
+  ┃
+  ┃  The user declined this tool call
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which region should the release run
+  ┃  in first, given that both of them are
+  ┃  ready and one will be done tomorrow?
+  ┃
+  ┃  1. Zone 1
+  ┃     Zone 1 side
+  ┃  2. Zone 2
+  ┃     Zone 2 side
+  ┃  3. Zone 3
+  ┃     Zone 3 side
+  ┃  4. Zone 4
+  ┃     Zone 4 side
+  ┃  5. Zone 5
+  ┃     Zone 5 side
+  ┃  6. Zone 6
+  ┃     Zone 6 side
+  ┃  7. Zone 7
+  ┃     Zone 7 side
+  ┃  8. Zone 8
+  ┃     Zone 8 side
+  ┃  9. Zone 9
+  ┃     Zone 9 side
+  ┃  10. Zone 10
+  ┃     Zone 10 side
+  ┃  11. Zone 11
+  ┃     Zone 11 side
+  ┃  12. Zone 12
+  ┃     Zone 12 side
+  ┃  13. Type your own answer
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃
+
