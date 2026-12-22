@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import TogoKit
 import UIKit
+import WebKit
 @testable import Togo
 
 @MainActor @Suite(.serialized) struct MermaidTests {
@@ -15,7 +16,7 @@ import UIKit
     @Test func onlyADrawingOrAnUndrawableDiagramIsRemembered() {
         #expect(MermaidRenderer.remembers(UIImage(), failure: nil))
         #expect(MermaidRenderer.remembers(nil, failure: "javascript-or-size"))
-        for transient in ["timeout-bootstrap", "timeout-render", "snapshot", nil] {
+        for transient in ["timeout-bootstrap", "timeout-render", "timeout-snapshot", "snapshot", nil] {
             #expect(!MermaidRenderer.remembers(nil, failure: transient), "\(transient ?? "no reason")")
         }
     }
@@ -54,6 +55,50 @@ import UIKit
         for source in ["flowchart TD\nsubgraph Work\nA[Start] --> B[Finish]\nend", "sequenceDiagram\nAlice->>Bob: Hello\nBob-->>Alice: Ready", "flowchart LR\n" + (0..<18).map { "N\($0)[Long workflow step \($0)] --> N\($0+1)" }.joined(separator: "\n")] {
             #expect(await renderer.image(try fence(source), dark: false, width: 700) != nil)
         }
+    }
+
+    @Test func aDeadWorkerIsNotAJavaScriptRejection() {
+        func lost(_ code: WKError.Code) -> Bool {
+            MermaidRenderer.lostWorker(NSError(domain: WKError.errorDomain, code: code.rawValue))
+        }
+        #expect(lost(.webContentProcessTerminated))
+        #expect(lost(.webViewInvalidated))
+        #expect(!lost(.javaScriptExceptionOccurred))
+    }
+
+    @Test func aLateSnapshotCannotOverwriteTheNewWorkersResult() async throws {
+        let renderer = patientRenderer()
+        var late: MermaidRenderer.SnapshotReply?
+        weak var previous: WKWebView?
+        let image = UIImage()
+        renderer.takeSnapshot = { [weak renderer] view, _, reply in
+            if late == nil {
+                previous = view
+                late = reply
+                renderer?.webViewWebContentProcessDidTerminate(view)
+            } else {
+                #expect(previous !== view)
+                reply(image, nil)
+            }
+        }
+        let result = await renderer.image(try fence("flowchart LR\nA --> B"), dark: true, width: 340)
+        #expect(result === image)
+        let callback = try #require(late)
+        callback(nil, nil)
+        #expect(renderer.lastFailure == nil)
+    }
+
+    @Test func aPersistentSnapshotFailureStopsAndReportsOnlyTheErrorDomainAndCode() async throws {
+        let renderer = patientRenderer()
+        var attempts = 0
+        renderer.takeSnapshot = { _, _, reply in
+            attempts += 1
+            reply(nil, NSError(domain: "Snapshot", code: 42, userInfo: [NSLocalizedDescriptionKey: "private diagram"]))
+        }
+        let diagram = try fence("flowchart LR\nA --> B")
+        #expect(await renderer.image(diagram, dark: true, width: 340) == nil)
+        #expect(attempts == 2)
+        #expect(renderer.lastFailure == "snapshot (Snapshot 42)")
     }
 
     @Test func invalidDiagramFailsQuietlyAndTheWorkerCanRenderAgain() async throws {
