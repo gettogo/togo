@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import TogoKit
 @testable import Togo
@@ -167,6 +168,38 @@ import TogoKit
         let store = AppStore(services: services, controlCenter: state)
         #expect(PromptFeed.requests(in: store, inlineIn: four).map(\.id) == ["mine", "other"])
         #expect(PromptFeed.requests(in: store).map(\.id) == ["mine", "other"])
+    }
+
+    @Test func onlyTheShortestChatAtTheLargestSizeLimitsTheBarToItsSession() {
+        func scope(_ chat: TabID?, _ width: UserInterfaceSizeClass, _ side: Bool, _ size: DynamicTypeSize) -> TabID? {
+            PromptFeed.requestScope(chat: chat, horizontal: width, verticalBar: side, textSize: size)
+        }
+        #expect(scope(four, .compact, true, .accessibility5) == four)
+        #expect(scope(four, .compact, true, .accessibility4) == nil)
+        #expect(scope(four, .compact, false, .accessibility5) == nil)
+        #expect(scope(four, .regular, true, .accessibility5) == nil)
+        #expect(scope(nil, .compact, true, .accessibility5) == nil)
+    }
+
+    @Test func theRosterKeepsOtherRequestsWhileTheShortChatCanStillAnswerItsOwn() {
+        var mine = request("mine", bib: "04")
+        mine.hostID = Samples.studio
+        var other = request("other")
+        other.hostID = Samples.studio
+        var remote = request("remote", bib: "04")
+        remote.hostID = Samples.build
+        var unbound = request("unbound")
+        unbound.sessionID = ""
+        unbound.hostID = Samples.build
+
+        func inChat(_ requests: [PromptRequest], current: PromptBarModel.Mode = .hidden) -> PromptBarModel.Mode {
+            PromptFeed.mode(requests: requests, current: current, hasMachines: true, requestScope: four)
+        }
+        #expect(inChat([other, remote]) == .hidden)
+        #expect(inChat([remote, mine, other]) == .request(mine, position: 1, count: 1))
+        #expect(inChat([other, unbound]) == .request(unbound, position: 1, count: 1))
+        #expect(inChat([other, mine], current: .replying(other)) == .replying(other))
+        #expect(mode([remote, mine, other]) == .request(remote, position: 1, count: 3))
     }
 
     // MARK: Mode switching
