@@ -227,7 +227,8 @@ func Descendants(table map[int][]int, roots []int) []int {
 // The calling process is left out. Holding a file open is evidence that an
 // agent is writing it, and the helper's own descriptors are not: on macOS
 // its file watch (kqueue) opens every file it follows, which would make a
-// file nobody holds look held by a foreign process.
+// file nobody holds look held by a foreign process. So is a program this
+// process is starting (starting).
 func Holders(ctx context.Context, paths []string) (map[string][]int, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -288,13 +289,19 @@ func procHolders(real map[string]string) (map[string][]int, error) {
 		if err != nil {
 			continue
 		}
-		out[asked] = appendUnique(out[asked], pid)
+		if starting(statOf(pid)) {
+			continue
+		}
+		// One that began to run its own program since has let go of it.
+		if now, err := os.Readlink(d); err == nil && now == target {
+			out[asked] = appendUnique(out[asked], pid)
+		}
 	}
 	return out, nil
 }
 
 func lsofHolders(ctx context.Context, real map[string]string) (map[string][]int, error) {
-	args := []string{"-nP", "-Fpn", "--"}
+	args := []string{"-nP", "-FpRcn", "--"}
 	for r := range real {
 		args = append(args, r)
 	}
@@ -306,10 +313,11 @@ func lsofHolders(ctx context.Context, real map[string]string) (map[string][]int,
 	return ParseLsof(out, real), nil
 }
 
-// ParseLsof reads lsof -Fpn output: "p<pid>" then "n<name>" lines.
+// ParseLsof reads lsof -FpRcn output: "p<pid>", "R<parent>" and
+// "c<command>", then "n<name>" lines. Programs being started are left out.
 func ParseLsof(out []byte, real map[string]string) map[string][]int {
 	res := map[string][]int{}
-	pid := 0
+	pid, parent, command := 0, 0, ""
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		if len(line) < 2 {
 			continue
@@ -317,8 +325,13 @@ func ParseLsof(out []byte, real map[string]string) map[string][]int {
 		switch line[0] {
 		case 'p':
 			pid, _ = strconv.Atoi(string(line[1:]))
+			parent, command = 0, ""
+		case 'R':
+			parent, _ = strconv.Atoi(string(line[1:]))
+		case 'c':
+			command = unescapeLsof(line[1:])
 		case 'n':
-			if asked, ok := real[unescapeLsof(line[1:])]; ok && pid > 0 {
+			if asked, ok := real[unescapeLsof(line[1:])]; ok && pid > 0 && !starting(parent, command) {
 				res[asked] = appendUnique(res[asked], pid)
 			}
 		}
