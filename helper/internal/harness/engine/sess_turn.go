@@ -66,6 +66,9 @@ func (s *sess) finishedLocked() {
 			return
 		}
 	}
+	if !s.sayDoneLocked() {
+		return
+	}
 	recent, _, _ := s.e.log.Since(s.id, 0, 50)
 	body := ""
 	for i := len(recent) - 1; i >= 0; i-- {

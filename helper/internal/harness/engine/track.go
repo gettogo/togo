@@ -85,6 +85,11 @@ func (e *Engine) begun(ctx context.Context, s *sess, b *building) (*sess, error)
 	if err != nil {
 		return nil, err
 	}
+	s.askOnce.Do(func() {
+		if s.asked != nil {
+			close(s.asked)
+		}
+	})
 	s.begin()
 	return s, nil
 }

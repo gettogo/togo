@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,13 +67,21 @@ type unopened struct {
 
 func startUnopened(t *testing.T, cwd string) unopened {
 	t.Helper()
-	r := enginetest.New(t, enginetest.Options{Agent: "opencode2", ID: enginetest.NewID(), Home: t.TempDir(), Cwd: cwd, Unopened: true})
+	u := launchUnopened(t, enginetest.Options{Cwd: cwd})
+	u.connected()
+	return u
+}
+
+// launchUnopened is startUnopened as the launch leaves it: it does not wait
+// for the helper to follow the agent.
+func launchUnopened(t *testing.T, o enginetest.Options) unopened {
+	t.Helper()
+	o.Agent, o.ID, o.Home, o.Unopened = "opencode2", enginetest.NewID(), t.TempDir(), true
+	r := enginetest.New(t, o)
 	if err := os.MkdirAll(filepath.Dir(r.API().Journal()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	u := unopened{r, t}
-	u.connected()
-	return u
+	return unopened{r, t}
 }
 
 // connected waits for the helper to follow the agent's stream.
@@ -171,6 +180,42 @@ func TestOpenCode2OpenedAfterTheDesksFirstTurn(t *testing.T) {
 		return strings.Contains(got, secondReply) && strings.Contains(got, secondsReply) && !strings.Contains(got, firstReply)
 	})
 	a.wait("the new conversation is kept", func() bool { return a.kept() == recordedSecond })
+}
+
+// The helper is busy with other sessions and starts this one's feed only
+// after the desk's first turn is over. The agent's stream was opened before
+// its terminal could take a prompt, so the turn is there, and the stream
+// goes on.
+func TestOpenCode2FirstTurnBeforeTheHelperGetsToTheSession(t *testing.T) {
+	t.Parallel()
+	first, _ := recordedStream(t)
+	turn, rest := through(t, first, "session.execution.succeeded", 1)
+	next, _ := through(t, rest, "session.execution.succeeded", 1)
+	held := make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	t.Cleanup(release)
+	u := launchUnopened(t, enginetest.Options{Cwd: t.TempDir(), BeforeFeed: func(ctx context.Context, _, _, _ string) {
+		select {
+		case <-held:
+		case <-ctx.Done():
+		}
+	}})
+	u.tell(turn)
+	time.Sleep(200 * time.Millisecond) // the whole turn is told
+	if u.kept() != "" {
+		t.Fatal("the feed is not held, so the test proves nothing")
+	}
+	release()
+	u.wait("the conversation is kept", func() bool { return u.kept() == recordedFirst })
+	u.wait("the first turn", func() bool { return strings.Contains(u.said(), firstReply) })
+	u.tell(next)
+	u.wait("the second turn", func() bool {
+		got := u.said()
+		return strings.Contains(got, "agent: Answer: blue.") && strings.Count(got, firstReply) == 1
+	})
+	if n := u.API().Streams(); n != 1 {
+		t.Errorf("%d streams are open, want the one of the launch", n)
+	}
 }
 
 // A chat first opened while the desk's first turn runs shows the prompt and

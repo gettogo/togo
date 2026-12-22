@@ -126,6 +126,8 @@ type Options struct {
 	// (Engine.ServeStream). The agent's stream then tells nothing it told
 	// before it was opened, as the real one.
 	Unopened bool
+	// Now, when set, is the engine's clock.
+	Now func() time.Time
 	// BeforeFeed, when set, runs before each feed's runner starts
 	// (engine.Config.BeforeFeed).
 	BeforeFeed func(ctx context.Context, session, feed, kind string)
@@ -306,6 +308,7 @@ func (r *Rig) start() harness.OpenResult {
 			defer r.mu.Unlock()
 			return r.status
 		},
+		Now:        r.Opt.Now,
 		Scale:      cmp.Or(r.Opt.Scale, 0.05),
 		BeforeFeed: r.Opt.BeforeFeed,
 		// The engine's log goes to the test's, shown when a test fails.

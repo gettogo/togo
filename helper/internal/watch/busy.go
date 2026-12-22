@@ -165,7 +165,11 @@ func (w *Watcher) settle(ctx context.Context, id string, e *entry) {
 	default:
 		e.vouchedSince = time.Time{}
 		w.clearPrompt(ctx, id, e)
+		said := w.saidDone(id) // before the status, which ends the hub's word
 		w.setStatus(id, statusIdle)
+		if said {
+			return
+		}
 		w.notify(id, wire.LevelDone, w.sessionName(ctx, id), "")
 	}
 }

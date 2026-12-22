@@ -52,6 +52,10 @@ type Config struct {
 	// adapters with no hook to say so: without it the pane watcher's
 	// "Done" is all the phone gets, with no body. Nil sends nothing.
 	Done func(id, title, body string)
+	// TurnStarted is told that a turn began on the event stream of an
+	// agent's own server, before its end can be told: that end is a new
+	// one, however soon after the last. It must not call the engine.
+	TurnStarted func(id string)
 	// Status is the hub's status for a session (working, idle, ...).
 	Status func(id string) string
 	// Exit returns how the session's agent exited, nil when it runs or it

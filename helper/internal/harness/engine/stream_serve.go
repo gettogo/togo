@@ -44,11 +44,53 @@ func (e *Engine) ServeStream(ctx context.Context, id string) {
 		return
 	}
 	s, err = e.built(ctx, s, b)
-	if err != nil || s.ad == nil || !s.ad.ownStream() || s.env.Endpoint == "" {
+	if err != nil || s.ad == nil || !s.ad.ownStream() || !e.reaches(ctx, s) {
 		return
 	}
+	s.background.Store(true)
 	s.begin()
 	s.waitReady(ctx)
+}
+
+// reaches reports whether the session's agent has an address. One that could
+// not be restored while the session was built (a list that failed, a server
+// slow to answer) is looked for again on each call; the version check at the
+// session's start then puts it into the environment (checkGate).
+func (e *Engine) reaches(ctx context.Context, s *sess) bool {
+	s.mu.Lock()
+	known := s.env.Endpoint != ""
+	s.mu.Unlock()
+	if known {
+		return true
+	}
+	ep, ok := e.endpointFor(ctx, s.id)
+	return ok && ep.recovered && ep.adapter == s.ad.Adapter.Adapter
+}
+
+// historiesAtOnce bounds the histories read together for sessions no client
+// asked for: each can hold historyBytesMax, and a helper that starts finds
+// all of them at once. Their streams are followed meanwhile.
+const historiesAtOnce = 3
+
+// historySlot waits for the session's turn to read its history and returns
+// what ends it. A session a client asks for waits no longer, and one being
+// waited for goes on at once.
+func (e *Engine) historySlot(s *sess) (release func()) {
+	if !s.background.Load() {
+		return func() {}
+	}
+	select {
+	case <-s.asked:
+		return func() {}
+	default:
+	}
+	select {
+	case e.histSlots <- struct{}{}:
+		return func() { <-e.histSlots }
+	case <-s.asked:
+	case <-s.ctx.Done():
+	}
+	return func() {}
 }
 
 // ownStream reports an adapter with a stream feed whose past is read by the
