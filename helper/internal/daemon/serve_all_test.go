@@ -32,7 +32,7 @@ func TestServeLoopServesEveryRunningSession(t *testing.T) {
 	list := sessions
 	served := map[string]int{}
 	release := make(chan struct{})
-	serve := func(id string) {
+	serve := func(_ context.Context, id string) {
 		if id == "stuck" {
 			<-release
 		}
@@ -94,7 +94,7 @@ func TestServeLoopReadsWhatAClientReadsFirst(t *testing.T) {
 	var mu sync.Mutex
 	var order []string
 	release := make(chan struct{})
-	serve := func(id string) {
+	serve := func(_ context.Context, id string) {
 		mu.Lock()
 		order = append(order, id)
 		mu.Unlock()

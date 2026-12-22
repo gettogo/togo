@@ -38,6 +38,13 @@ type ScreenReader interface {
 
 // Engine implements harness.Engine.
 type Engine struct {
+	// ctx ends at Stop. launching, within it, is for what a client waits
+	// for without a context of its own, the look-ups of a launch above all:
+	// it ends before the clients are waited for (StopLaunches).
+	ctx         context.Context
+	cancel      context.CancelFunc
+	launching   context.Context
+	stopLaunch  context.CancelFunc
 	cfg         Config
 	adapters    map[string]*adapter
 	gate        gate
@@ -51,6 +58,8 @@ type Engine struct {
 
 	mu       sync.Mutex
 	sessions map[string]*sess
+	// builds holds the sessions not installed yet (track.go).
+	builds map[string]*building
 	// carried holds a restarted chat until its replacement is installed.
 	carried map[string]carriedChat
 	// convCarry holds the conversation a restarted session's chat showed
@@ -117,7 +126,9 @@ func New(cfg Config) *Engine {
 	if cfg.Scale <= 0 {
 		cfg.Scale = 1
 	}
-	e := &Engine{cfg: cfg, sessions: map[string]*sess{}, log: cfg.Log, red: cfg.Redactor}
+	ctx, cancel := context.WithCancel(context.Background())
+	e := &Engine{ctx: ctx, cancel: cancel, cfg: cfg, sessions: map[string]*sess{}, log: cfg.Log, red: cfg.Redactor}
+	e.launching, e.stopLaunch = context.WithCancel(ctx)
 	if e.log == nil {
 		e.log = &Log{}
 	}
@@ -131,9 +142,20 @@ func New(cfg Config) *Engine {
 	e.starts.Own(e.ended)
 	e.adapters = loadAdapters(cfg.AdapterDir, cfg.Logf)
 	sweepHookStores(cfg.TogoHome, cfg.Now())
-	go sweepFollows(context.Background(), cfg.Sessions, cfg.TogoHome, cfg.Now)
+	go sweepFollows(ctx, cfg.Sessions, cfg.TogoHome, cfg.Now)
 	return e
 }
+
+// Stop ends the engine's look-ups, sessions and feeds at the helper's exit.
+// Call it once the accepted hooks are read: no feed reads one after it.
+// Records being written and removals under way go on.
+func (e *Engine) Stop() { e.cancel() }
+
+// StopLaunches ends the look-ups, and the wait for a server, of the launches
+// under way: a client's request waits for them and has no context to end
+// them with. A hook command under way has its answer at once. Everything else
+// goes on, the reading of accepted hooks too.
+func (e *Engine) StopLaunches() { e.stopLaunch() }
 
 func (e *Engine) scaled(d time.Duration) time.Duration {
 	return time.Duration(float64(d) * e.cfg.Scale)
@@ -148,29 +170,6 @@ func (e *Engine) newID() string {
 	n := e.idSeq
 	e.mu.Unlock()
 	return "p" + randomEpoch() + itoa(n)
-}
-
-// session returns the tracked session, starting it on first use. A
-// session that does not exist is session.ErrNotFound; one no adapter
-// serves is returned with a nil adapter.
-func (e *Engine) session(ctx context.Context, id string) (*sess, error) {
-	e.mu.Lock()
-	s, ok := e.sessions[id]
-	e.mu.Unlock()
-	if !ok {
-		if e.cfg.Sessions == nil {
-			return nil, session.ErrNotFound
-		}
-		info, err := e.cfg.Sessions.Resolve(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if s = e.track(info); s == nil {
-			return nil, session.ErrNotFound
-		}
-	}
-	s.begin()
-	return s, nil
 }
 
 // Observe takes hub events: sessions start and stop being served, and
@@ -188,10 +187,17 @@ func (e *Engine) Observe(ev wire.Event) {
 		if p, ok := ev.Payload.(wire.SessionEvent); ok {
 			if info, ok := p.Session.(session.Session); ok && info.Managed {
 				// The hub holds the id while it delivers the current
-				// start's event: installed now, in the order of events.
-				if s := e.installed(info, starts.Current); s != nil {
-					go s.statusChanged()
-				}
+				// start's event: recorded now, in the order of events.
+				s, b := e.observed(info, starts.Current)
+				go func() {
+					if s == nil && b != nil {
+						<-b.done
+						s = b.s
+					}
+					if s != nil {
+						s.statusChanged()
+					}
+				}()
 			}
 		}
 	case wire.EventApprovalOpen:
@@ -199,14 +205,6 @@ func (e *Engine) Observe(ev wire.Event) {
 	case wire.EventApprovalClosed:
 		go e.approvalClosed(ev)
 	}
-}
-
-// Delivered is called when a hook payload for a session arrived, so the
-// session's feeds run even before the app asks.
-func (e *Engine) Delivered(id string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, _ = e.session(ctx, id)
 }
 
 // Describe reports the session's adapter and capabilities.

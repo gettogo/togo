@@ -38,6 +38,10 @@ type Config struct {
 	// (a commit's reply, the events up to it) reaches them. It must be
 	// bounded: the connections wait for it.
 	Drain func()
+	// Interrupt, when set, runs once the connections are closed, before Run
+	// waits for the requests they made: it ends the work a request waits for
+	// without a context of its own. It must not wait.
+	Interrupt func()
 	// Finish, when set, runs once Run has stopped serving (the socket is
 	// closed and every connection has ended) and before it lets go of the
 	// lock and the pid file: what the daemon still writes on its way out
@@ -73,10 +77,6 @@ var ErrRunning = errors.New("daemon already running")
 // The lock is taken before the socket is bound so a second daemon fails on
 // the lock and never touches the first one's socket.
 func Run(ctx context.Context, cfg Config) error {
-	logf := cfg.Logf
-	if logf == nil {
-		logf = func(string, ...any) {}
-	}
 	release, err := sockd.Lock(LockPath(cfg.Home))
 	if errors.Is(err, sockd.ErrLocked) {
 		return ErrRunning
@@ -94,6 +94,14 @@ func Run(ctx context.Context, cfg Config) error {
 	ln, err := sockd.Listen(SocketPath(cfg.Home))
 	if err != nil {
 		return fmt.Errorf("daemon listen: %w", err)
+	}
+	return runListener(ctx, cfg, ln)
+}
+
+func runListener(ctx context.Context, cfg Config, ln net.Listener) error {
+	logf := cfg.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
 	}
 	logf("daemon: listening")
 	pending := newPendingHandler()
@@ -120,24 +128,21 @@ func Run(ctx context.Context, cfg Config) error {
 		closed bool
 		wg     sync.WaitGroup
 	)
-	// closed is set before the listener closes, so the accept loop never
-	// mistakes a shutdown for an accept failure.
-	var drainOnce sync.Once
-	shutdown := func() {
+	// serving ends for every request at a shutdown, before Interrupt lets
+	// go of what a request waited for: it then goes no further.
+	serving, endServing := context.WithCancel(ctx)
+	defer endServing()
+	// A stop request only wakes Accept. Mark the listener closed first
+	// so the loop can distinguish shutdown from an accept failure.
+	stopAccepting := func() {
 		mu.Lock()
-		closed = true
-		ln.Close()
-		mu.Unlock()
-		if cfg.Drain != nil {
-			drainOnce.Do(cfg.Drain)
+		defer mu.Unlock()
+		if !closed {
+			closed = true
+			ln.Close()
 		}
-		mu.Lock()
-		for c := range conns {
-			c.Close()
-		}
-		mu.Unlock()
 	}
-	stop := context.AfterFunc(ctx, shutdown)
+	stop := context.AfterFunc(ctx, stopAccepting)
 	defer stop()
 	var restarting bool
 	if d := cfg.Daemon; d != nil {
@@ -148,7 +153,7 @@ func Run(ctx context.Context, cfg Config) error {
 				restarting = true
 				mu.Unlock()
 				logf("daemon: nothing pending, stopping for restart")
-				shutdown()
+				stopAccepting()
 			case <-d.stopped:
 			}
 		}()
@@ -159,7 +164,7 @@ func Run(ctx context.Context, cfg Config) error {
 			mu.Lock()
 			buildErr = fmt.Errorf("daemon build: %w", err)
 			mu.Unlock()
-			shutdown()
+			stopAccepting()
 		}
 	}()
 
@@ -172,7 +177,6 @@ func Run(ctx context.Context, cfg Config) error {
 			mu.Unlock()
 			if !wasClosed && ctx.Err() == nil {
 				acceptErr = fmt.Errorf("daemon accept: %w", err)
-				ln.Close()
 			}
 			break
 		}
@@ -191,10 +195,26 @@ func Run(ctx context.Context, cfg Config) error {
 				mu.Unlock()
 				c.Close()
 			}()
-			if err := rpc.Serve(ctx, c, c, handler, cfg.Info); err != nil && ctx.Err() == nil {
+			if err := rpc.Serve(serving, c, c, handler, cfg.Info); err != nil && serving.Err() == nil {
 				logf("daemon: connection: %v", err)
 			}
 		})
+	}
+	// The accept loop owns the entire shutdown, even on an unexpected
+	// accept error. With no clients left, wg.Wait alone would let Finish
+	// close the workspace while Drain was still using it.
+	stopAccepting()
+	if cfg.Drain != nil {
+		cfg.Drain()
+	}
+	mu.Lock()
+	for c := range conns {
+		c.Close()
+	}
+	mu.Unlock()
+	endServing()
+	if cfg.Interrupt != nil {
+		cfg.Interrupt()
 	}
 	wg.Wait()
 	if cfg.Finish != nil {

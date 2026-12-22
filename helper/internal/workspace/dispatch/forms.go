@@ -140,6 +140,13 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 	if err != nil {
 		return store.AnswerNotSent, ""
 	}
+	if t.keys {
+		picked := reply.Values[t.field.ID]
+		if len(picked) != 1 {
+			return store.AnswerNotSent, requestChanged
+		}
+		return sendKeys(ctx, t, answers, picked[0], eng)
+	}
 	res, err := eng.Act(engine.WithQuestion(engine.WithoutKeys(ctx), t.print), harness.ActionRequest{Session: t.session, Action: harness.ActionAnswer,
 		Target: t.native, Args: map[string]json.RawMessage{"answers": answers}})
 	if err != nil {

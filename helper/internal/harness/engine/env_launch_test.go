@@ -24,7 +24,7 @@ func TestEnvCarriesTheLaunchFileAndAPaneToAskAgain(t *testing.T) {
 			return PaneInfo{TTY: "/dev/ttys001", Command: "pi --session /a/b.jsonl"}, nil
 		},
 	})
-	env := e.envFor(session.Session{ID: "s_launchfil1", Cwd: t.TempDir()})
+	env := e.envFor(t.Context(), session.Session{ID: "s_launchfil1", Cwd: t.TempDir()})
 	if env.Vars[source.VarLaunchFile] != "/a/s_launchfil1.jsonl" || env.Vars[source.VarPaneCommand] != "" || env.PaneVars == nil {
 		t.Fatalf("env %v, pane reader %v", env.Vars, env.PaneVars != nil)
 	}

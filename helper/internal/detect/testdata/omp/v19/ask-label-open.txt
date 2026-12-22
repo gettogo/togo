@@ -1,0 +1,13 @@
+╭─ Ask ────────────────────────────────────────────────────╮
+│ Which?                                                   │
+│ ❯ ○ Yes, delete everything in the build folder and then  │
+│     start the whole release again                        │
+│   ○ No                                                   │
+│   ○ Other: type your own                                 │
+│                                                          │
+│   Submit                                                 │
+╰──────────────────────────────────────────────────────────╯
+
+  ⎋ x
+ ❓ 4s > ◒ Stand-in > 🗑️ …00/scratchpad/rec/proj ▶─6%─┃200K─
+╰─

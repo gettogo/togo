@@ -1,5 +1,7 @@
 package session
 
+import "context"
+
 // Internals the external tests pin.
 var LaunchWrapper = launchWrapper
 
@@ -28,3 +30,11 @@ var TmuxAtLeast = tmuxAtLeast
 // OnChecked runs f where an operation has looked at the session it acts
 // on and is about to act.
 func OnChecked(s *Service, f func(op string)) { s.checked = f }
+
+// SetServerFolder replaces the lookup of the tmux server's own folder and
+// returns what puts it back.
+func SetServerFolder(f func(context.Context, int) (string, error)) func() {
+	was := serverFolder
+	serverFolder = f
+	return func() { serverFolder = was }
+}

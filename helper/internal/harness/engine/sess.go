@@ -197,6 +197,10 @@ type sess struct {
 	// title it was last told (observe.go); begun is set once the session is served.
 	histSaid, titleSaid string
 	begun               atomic.Bool
+	// recordsDir is where the agent's records are looked for when the
+	// session's folder could not be told as it was first seen (Config
+	// RecordsDir); "" otherwise. Set once, before the session is served.
+	recordsDir string
 }
 
 type queued struct {
@@ -239,8 +243,10 @@ type feedRun struct {
 	cutGen uint64
 }
 
-func newSess(e *Engine, info session.Session) *sess {
-	ctx, cancel := context.WithCancel(context.Background())
+// newSess builds a session on ctx, its own context, which cancel ends: its
+// look-ups end with the session or the helper, never with the request that
+// found it.
+func newSess(ctx context.Context, cancel context.CancelFunc, e *Engine, info session.Session) *sess {
 	s := &sess{
 		e: e, id: info.ID, info: info, ctx: ctx, cancel: cancel, ready: make(chan struct{}),
 		degraded: map[string]bool{}, mappers: map[string]harness.Mapper{}, feeds: map[string]*feedRun{},
@@ -248,22 +254,47 @@ func newSess(e *Engine, info session.Session) *sess {
 		subs: map[harness.Subscriber]*subQueue{}, pending: map[string]harness.Item{}, lastPart: map[string]time.Time{}, sentText: map[string]string{},
 	}
 	if info.Managed {
-		env := e.envFor(info)
-		if ep, ok := e.endpointFor(info.ID); ok {
+		env := e.envFor(ctx, info)
+		// The endpoint of the running agent decides the adapter, and the
+		// environment, which may be from before it could be restored, goes
+		// with it.
+		fromEndpoint := func() bool {
+			ep, ok := e.endpointFor(ctx, info.ID)
+			if !ok {
+				return false
+			}
+			e.setEndpoint(&env, info.ID, ep)
 			if a := e.adapters[ep.adapter]; a != nil && a.matches(info.Agent, env.Argv) {
 				s.ad = a
 			}
+			return true
 		}
+		found := fromEndpoint()
 		if s.ad == nil {
-			s.ad = e.adapterFor(info.Agent, info.Command, env)
+			installed := e.adapterFor(ctx, info.Agent, info.Command, env)
+			// The program installed now can be another version than the one
+			// that runs: look once more before it decides.
+			if !found {
+				fromEndpoint()
+			}
+			if s.ad == nil {
+				s.ad = installed
+			}
+		}
+		if s.ad != nil {
+			s.env = env
 		}
 	}
 	if s.ad == nil {
 		close(s.ready)
 		return s
 	}
-	s.env = e.envFor(info)
 	harness.ApplyRoots(s.ad.Adapter.Adapter, &s.env)
+	if e.cfg.RecordsDir != nil && info.Managed {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		s.recordsDir = e.firstRecordsDir(ctx, info, s.env.Vars[source.VarPanePath])
+		cancel()
+	}
 	s.mission = newMission(s.missionCaps())
 	return s
 }

@@ -45,10 +45,12 @@ func (e *Engine) mark(id string, upTo int) gone {
 	g := gone{id: id, upTo: upTo}
 	e.mu.Lock()
 	s, ok := e.sessions[id]
-	if ok && upTo >= 0 && s.info.Run > upTo {
+	b := e.builds[id]
+	if upTo >= 0 && (ok && s.info.Run > upTo || b != nil && b.run > upTo) {
 		e.mu.Unlock()
 		return gone{}
 	}
+	e.dropBuildLocked(id, upTo)
 	delete(e.sessions, id)
 	delete(e.carried, id)
 	retireTarget(id)
@@ -158,6 +160,7 @@ func (e *Engine) unload(id string) *sess {
 	e.forgetEntered(id)
 	e.mu.Lock()
 	s, ok := e.sessions[id]
+	e.dropBuildLocked(id, -1)
 	delete(e.sessions, id)
 	delete(e.carried, id)
 	retireTarget(id)

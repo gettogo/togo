@@ -49,7 +49,7 @@ func TestRecoveryKeepsTheArgvOfARelaunch(t *testing.T) {
 		t.Fatalf("recovery saved argv %v (%v), want %v", record.Argv, err, argv)
 	}
 	next := New(e.cfg)
-	if env := next.envFor(session.Session{ID: id, Agent: "codex", Managed: true}); !slices.Equal(env.Argv, argv) {
+	if env := next.envFor(t.Context(), session.Session{ID: id, Agent: "codex", Managed: true}); !slices.Equal(env.Argv, argv) {
 		t.Fatalf("a helper started afterwards runs %v, want %v", env.Argv, argv)
 	}
 }
