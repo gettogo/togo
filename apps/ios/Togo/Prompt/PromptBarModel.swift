@@ -58,6 +58,7 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
     var onAnswer: (PromptRequest, PromptAnswer) -> Void = { _, _ in }
     var onStart: (StartSuggestion) -> Void = { _ in }
     var onOpenStartSheet: () -> Void = {}
+    var onOpenFull: (PromptRequest) -> Void = { _ in }
     /// Opens the session a request comes from, from its context line.
     var onOpen: (PromptRequest) -> Void = { _ in }
 
@@ -95,12 +96,7 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
 
     /// The queue place of the request being replied to, so the context line keeps "1 of 3".
     private var replyQueue = (position: 1, count: 1)
-    /// Requests whose beacon has lit and whose command has typed out, so each happens once.
-    @ObservationIgnored private var introduced: [Intro: Set<String>] = [:]
-
-    enum Intro: Hashable {
-        case beacon, command
-    }
+    @ObservationIgnored private var litBeacons: Set<String> = []
 
     init(mode: Mode = .hidden, armDelay: Duration = PromptBarModel.defaultArmDelay) {
         self.armDelay = armDelay
@@ -256,15 +252,9 @@ struct StartSuggestion: Identifiable, Equatable, Hashable, Sendable {
 
     // MARK: Once per request
 
-    /// Whether `part` of the request has yet to play its one entrance.
-    func introPending(_ part: Intro, for id: String) -> Bool {
-        !(introduced[part]?.contains(id) ?? false)
-    }
+    func beaconPending(for id: String) -> Bool { !litBeacons.contains(id) }
 
-    /// Marks `part` as played for the request; true the first time only.
-    func takeIntro(_ part: Intro, for id: String) -> Bool {
-        introduced[part, default: []].insert(id).inserted
-    }
+    func lightBeacon(for id: String) -> Bool { litBeacons.insert(id).inserted }
 
     private func modeChanged(from old: Mode) {
         if case .start = mode {} else if startExpanded {

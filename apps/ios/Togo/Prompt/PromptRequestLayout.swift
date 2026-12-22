@@ -5,19 +5,23 @@ struct PromptRequestLayout: SwiftUI.Layout {
     let maximumHeight: CGFloat
     let spacing: CGFloat
     static let minimumViewport: CGFloat = 44
+    let questionLine: CGFloat
 
     static func rosterLimit(availableHeight: CGFloat, bottomPadding: CGFloat) -> CGFloat {
         max(0, availableHeight * 0.4 - bottomPadding)
     }
 
     /// In very little height, one scroll region keeps both the controls and the details reachable.
-    static func sharedViewportHeight(limit: CGFloat, spacing: CGFloat) -> CGFloat? {
-        limit < 2 * minimumViewport + spacing ? max(0, limit) : nil
+    static func sharedViewportHeight(limit: CGFloat, spacing: CGFloat, questionLine: CGFloat = minimumViewport) -> CGFloat? {
+        limit < 2 * max(questionLine, minimumViewport) + spacing ? max(0, limit) : nil
     }
 
-    static func heights(details: CGFloat, footer: CGFloat, spacing: CGFloat, limit: CGFloat) -> (details: CGFloat, footer: CGFloat) {
+    static func heights(
+        details: CGFloat, footer: CGFloat, spacing: CGFloat, limit: CGFloat, questionLine: CGFloat = minimumViewport
+    ) -> (details: CGFloat, footer: CGFloat) {
         let available = max(0, limit - spacing)
-        let footerHeight = min(footer, max(0, available - min(details, minimumViewport)))
+        let reserved = min(details, max(questionLine, minimumViewport))
+        let footerHeight = min(footer, max(0, available - reserved))
         return (min(details, available - footerHeight), footerHeight)
     }
 
@@ -40,7 +44,15 @@ struct PromptRequestLayout: SwiftUI.Layout {
         let proposal = ProposedViewSize(width: width, height: nil)
         let details = subviews[0].sizeThatFits(proposal)
         let footer = subviews[1].sizeThatFits(proposal)
-        return (details, footer, Self.heights(details: details.height, footer: footer.height, spacing: spacing, limit: maximumHeight))
+        var heights = Self.heights(
+            details: details.height, footer: footer.height, spacing: spacing, limit: maximumHeight, questionLine: questionLine
+        )
+        if details.height > heights.details {
+            // The scrolling presentation may need less than the remaining space.
+            let offered = ProposedViewSize(width: width, height: heights.details)
+            heights.details = min(heights.details, subviews[0].sizeThatFits(offered).height)
+        }
+        return (details, footer, heights)
     }
 }
 
@@ -80,23 +92,31 @@ struct ShortPromptRequestLayout: SwiftUI.Layout {
     }
 }
 
-struct PromptRequestSummary: View {
-    let question: String
-    let command: String?
+/// A capped region can change its reading order when it scrolls, so the
+/// question stays above the session context even if the latter spans several lines.
+struct PromptRegion<Content: View>: View {
+    let id: String
+    var plainQuestion: String? = nil
+    @ViewBuilder let content: (_ scrolls: Bool) -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(question).font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("prompt.questionSummary")
-            if let command, !command.isEmpty {
-                Text(command).font(.system(.footnote, design: .monospaced))
-                    .accessibilityIdentifier("prompt.commandSummary")
+        ViewThatFits(in: .vertical) {
+            content(false).fixedSize(horizontal: false, vertical: true)
+            if let plainQuestion {
+                // Keep a short question flush with the buttons. The session context
+                // stays in the same scroll view immediately below the first page.
+                Text(plainQuestion).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: PromptRequestLayout.minimumViewport)
+                    .hidden()
+                    .overlay { scroll }
             }
+            scroll
         }
-        // trunc-ok: the first lines stay with the answers; the full request scrolls below.
-        .lineLimit(1)
-        .foregroundStyle(Color.togoSnow)
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var scroll: some View {
+        ScrollView { content(true) }
+            .accessibilityIdentifier(id)
     }
 }

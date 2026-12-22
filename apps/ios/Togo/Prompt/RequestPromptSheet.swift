@@ -1,7 +1,7 @@
 import SwiftUI
 import TogoKit
 
-/// The same request controls as the prompt bar, explicitly opened from the terminal's More key.
+/// The full request opened from the prompt bar or the terminal’s More key.
 struct RequestPromptSheet: View {
     @State private var model: RequestPromptModel
 
@@ -10,7 +10,19 @@ struct RequestPromptSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(alignment: .trailing, spacing: 0) {
+            // Keep the entire scroll viewport below Done, even when the command
+            // is moving. A floating toolbar can obscure the end of a line.
+            Button(PromptCopy.done, systemImage: "checkmark", role: .confirm) { model.close() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .tint(Color.togoSnow)
+                .foregroundStyle(Color.togoInk)
+                .accessibilityIdentifier("prompt.closeFull")
+                .padding(.top, 12)
+                .padding(.trailing, 16)
             ScrollView {
                 Group {
                     switch model.bar.stage {
@@ -22,15 +34,13 @@ struct RequestPromptSheet: View {
                         Text(PromptCopy.withdrawn).foregroundStyle(Color.togoMute)
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
-            .background(Color.togoInk)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(PromptCopy.done, systemImage: "checkmark", role: .confirm) { model.close() }
-                }
-            }
+            .clipped()
+            .accessibilityIdentifier("prompt.fullRequest")
         }
+        .background(Color.togoInk)
         .onChange(of: model.request, initial: true) { model.update() }
         .onChange(of: model.bar.dismissals) { model.update() }
     }
