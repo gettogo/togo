@@ -287,3 +287,37 @@ func TestAnOMPChoiceThatFoldsLikeAnotherIsRefused(t *testing.T) {
 	}
 	t.Fatal("the second ask was not recorded")
 }
+
+// The ask the engine offers for the question opens between the claim and
+// the call: the question is another one for this answer, which types
+// nothing. That is why request waits for the link.
+func TestAnOMPQuestionLinkedAfterTheClaimIsRefused(t *testing.T) {
+	var release func()
+	r := newOMPRig(t, support.NewEnv(t, 10*time.Minute), enginetest.NewID(), ompTTY, "one", "v19/ask-open", func(r *ompRig) {
+		r.held, release = true, r.HoldApprovalOpens()
+	})
+	q := r.request(t, true)
+	for deadline := time.Now().Add(20 * time.Second); len(r.Pending()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no ask was offered")
+		}
+	}
+	if r.linked(t, q.ID) {
+		t.Fatal("linked before the engine saw the ask")
+	}
+	r.svc.beforeCall = func() {
+		release()
+		for deadline := time.Now().Add(10 * time.Second); !r.linked(t, q.ID); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Error("never linked")
+				return
+			}
+			if err := r.term.Flush(t.Context()); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}
+	wantState(t, r.submit(t, "k1", ompAnswer(q, "color", "Green")), "withdrawn", requestChanged)
+	r.wantKeys(t)
+}

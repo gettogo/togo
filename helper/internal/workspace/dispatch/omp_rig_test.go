@@ -45,6 +45,7 @@ type ompRig struct {
 	mu   sync.Mutex
 	at   string // the recorded screen shown
 	keys []string
+	held bool // the ask's opening is kept from the engine: no link to wait for
 	// react runs before a key takes effect; true drops the key's effect.
 	react func(key string) bool
 }
@@ -190,7 +191,8 @@ func (r *ompRig) restart(t *testing.T) {
 	r.serve(t)
 }
 
-func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string) *ompRig {
+// newOMPRig shows screen and records call; before runs ahead of both.
+func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string, before ...func(*ompRig)) *ompRig {
 	t.Helper()
 	l, err := sessiongen.Write(env.Home, &sessiongen.OMP{TTY: strings.TrimPrefix(tty, "/dev/")}, sessiongen.Script{Seed: int64(tty[len(tty)-1]), Start: env.Start, Cwd: env.Cwd,
 		Turns: []sessiongen.Turn{{Say: 10}}})
@@ -226,6 +228,9 @@ func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string) *omp
 		}
 		r.show(next)
 		return true
+	}
+	for _, f := range before {
+		f(r)
 	}
 	r.show(screen)
 	ask, _ := ompRecords(t, call)
@@ -266,8 +271,9 @@ func (r *ompRig) request(t *testing.T, offered bool) *workspace.Request {
 			}
 		}
 		// The engine links the question to the ask it offers the phone a
-		// moment later, which makes it a changed question for an answer.
-		if offered && len(r.Pending()) == 0 {
+		// moment later, which makes it a changed question for an answer: this
+		// very request must name that ask.
+		if offered && !r.held && (q == nil || !r.linked(t, q.ID)) {
 			continue
 		}
 		if q != nil && can == offered && (q.ResponseMode == "live") == offered {
@@ -276,6 +282,21 @@ func (r *ompRig) request(t *testing.T, offered bool) *workspace.Request {
 	}
 	t.Fatalf("no question with offered=%v", offered)
 	return nil
+}
+
+// linked reports whether the stored request names the ask pending now.
+func (r *ompRig) linked(t *testing.T, request string) bool {
+	t.Helper()
+	open, err := r.db.OpenRequests(t.Context(), r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range open {
+		if o.ID == request {
+			return slices.ContainsFunc(r.Pending(), func(a wire.Approval) bool { return a.RequestID == o.Linked })
+		}
+	}
+	return false
 }
 
 func ompAnswer(q *workspace.Request, field, option string) store.Answer {
@@ -297,6 +318,7 @@ func (r *ompRig) submit(t *testing.T, id string, in store.Answer) workspace.Rece
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("%s: %s/%s after keys %q", id, res.State, res.Reason, r.typed())
 	return res
 }
 
