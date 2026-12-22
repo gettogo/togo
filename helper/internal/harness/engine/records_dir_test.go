@@ -50,3 +50,49 @@ func TestRecordsDirIsOnlyForRecords(t *testing.T) {
 		}
 	}
 }
+
+// The pane is read again after the listing a session was first seen in.
+// When the listing did not say where the session is, that later reading
+// comes before the folder the pane started in, unless it does not say
+// either.
+func TestRecordsDirPrefersTheLaterPaneFolder(t *testing.T) {
+	t.Parallel()
+	const id = "s_recordsdi2"
+	home, start, moved, server := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	for _, c := range []struct {
+		name, listed, pane string
+		noStart            bool
+		want               string
+	}{
+		{"empty, then moved", "", moved, false, moved},
+		{"the server's folder, then moved", server, moved, false, moved},
+		{"empty, then where it started", "", start, false, start},
+		{"empty, then the server's folder", "", server, false, start},
+		{"the server's folder twice", server, server, false, start},
+		{"empty twice", "", "", false, start},
+		{"empty, then moved, the start not known", "", moved, true, moved},
+		{"listed where it is, moved since", moved, start, false, moved},
+	} {
+		e := New(Config{Home: home, Log: &Log{NewEpoch: func() string { return "e1" }},
+			Pane: func(context.Context, string) (PaneInfo, error) {
+				return PaneInfo{TTY: "/dev/ttys001", Command: "aider", Path: c.pane}, nil
+			},
+			RecordsDir: func(_ context.Context, info session.Session) string {
+				if !c.noStart && (info.Cwd == "" || info.Cwd == server) {
+					return start
+				}
+				return ""
+			}})
+		s := newSess(e, session.Session{ID: id, Agent: "aider", Managed: true, Cwd: c.listed, Command: []string{"aider"}})
+		t.Cleanup(s.cancel)
+		if s.ad == nil {
+			t.Fatal("no adapter")
+		}
+		if got := s.recordsEnvLocked().Cwd; got != c.want {
+			t.Errorf("%s: records in %q, want %q", c.name, got, c.want)
+		}
+		if s.env.Cwd != c.listed {
+			t.Errorf("%s: acts in %q, want %q as listed", c.name, s.env.Cwd, c.listed)
+		}
+	}
+}

@@ -270,7 +270,7 @@ func newSess(e *Engine, info session.Session) *sess {
 	harness.ApplyRoots(s.ad.Adapter.Adapter, &s.env)
 	if e.cfg.RecordsDir != nil && info.Managed {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		s.recordsDir = e.cfg.RecordsDir(ctx, info)
+		s.recordsDir = e.firstRecordsDir(ctx, info, s.env.Vars[source.VarPanePath])
 		cancel()
 	}
 	s.mission = newMission(s.missionCaps())
