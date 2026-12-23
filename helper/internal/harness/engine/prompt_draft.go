@@ -34,10 +34,6 @@ const (
 	DraftUnknown Draft = iota
 	// DraftThere: the line still shows exactly what was put there.
 	DraftThere
-	// DraftNeverShown: a whole second went by with something else on the
-	// line and never this text, as when an agent draws a paste in a way
-	// that is not known.
-	DraftNeverShown
 )
 
 func (s *sess) draftNow(ctx context.Context, text string, proof pasteProof) Draft {
@@ -47,10 +43,6 @@ func (s *sess) draftNow(ctx context.Context, text string, proof pasteProof) Draf
 		if got, ok := s.readPaste(ctx, text); ok && got == proof {
 			return DraftThere
 		}
-		return DraftUnknown
-	}
-	if _, body, ok := s.inputBody(ctx); ok && strings.TrimSpace(body) != "" && !s.promptEmpty(ctx) {
-		return DraftNeverShown
 	}
 	return DraftUnknown
 }

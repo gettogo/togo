@@ -314,8 +314,8 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		if out.Staged {
 			r := reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation}
 			// Someone at the desk may have pressed Enter on it, unless it
-			// is still there or never was. The agent's record outranks both.
-			if out.Draft == engine.DraftUnknown || working && out.Draft == engine.DraftNeverShown || !terminal && l.recorded(finish, r) {
+			// is still there. A different draft can follow a quick Enter.
+			if out.Draft == engine.DraftUnknown || !terminal && l.recorded(finish, r) {
 				return l.maybeEntered(finish, p, r, terminal, out.Result)
 			}
 		}

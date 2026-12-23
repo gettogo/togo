@@ -46,6 +46,7 @@ func TestDeskEntersThePromptAndTypesOn(t *testing.T) {
 		{name: "a word that holds it, recorded at once", typed: "examine"},
 		{name: "the very same words, recorded at once", typed: "mine"},
 		{name: "before the first look", before: true, late: true},
+		{name: "before the first look with new text", before: true, typed: "new draft", late: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := t.Context()
