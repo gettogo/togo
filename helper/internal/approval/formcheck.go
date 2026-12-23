@@ -40,6 +40,10 @@ func formFields(answers []AskAnswer) detect.OMPFields {
 			}
 			q.Picks = append(q.Picks, p)
 		}
+		if a.Text != "" && len(a.Choices) == 0 {
+			// Words are no pick: what it holds is read by wordsShown.
+			q.Picks, q.Kept = nil, true
+		}
 		fields[i] = q
 	}
 	return fields
@@ -94,11 +98,16 @@ func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
 		return cur, err
 	}
 	other := otherIndex(cur)
-	if a.Text != "" && other < 0 {
-		return cur, &AskError{"This question takes no typed answer"}
+	if a.Text != "" {
+		return cur, &AskError{textNotRecorded}
 	}
-	if !cur.Multi && len(a.Labels)+boolInt(a.Text != "") != 1 {
+	if !cur.Multi && len(a.Labels) != 1 {
 		return cur, &AskError{"Pick one answer"}
+	}
+	if cur.Multi && other >= 0 && cur.Options[other].Checked {
+		// Words typed into the boxes' Other at the desk count as an answer
+		// of their own, and are not ours to take out.
+		return cur, &AskError{fieldHeld}
 	}
 	want := wanted(cur, a)
 	var err error
@@ -122,28 +131,37 @@ func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
 		}
 		cur = next
 	}
-	if other >= 0 && a.Text == "" && cur.Options[other].Checked {
-		// Words typed into a check-box group's Other at the desk count as
-		// an answer of their own: empty the row.
-		if cur, err = d.moveTo(cur, other); err != nil {
-			return cur, err
+	return d.leaveAnswered(cur, "Tab", a)
+}
+
+// wordsShown reports whether form f, on Submit, shows the words of every
+// typed answer whole, folded under its question
+// (detect/testdata/omp/real-form-submit.txt).
+func wordsShown(f detect.Form, answers []AskAnswer) bool {
+	for _, a := range answers {
+		if a.Text == "" {
+			continue
 		}
-		if cur, err = d.typeInto(cur, ""); err != nil {
-			return cur, err
+		found := 0
+		for i, l := range f.Lines {
+			if l != "  "+a.Text {
+				continue
+			}
+			top := i
+			for top > 0 && strings.TrimSpace(f.Lines[top-1]) != "" {
+				top--
+			}
+			end := i+1 == len(f.Lines) || strings.TrimSpace(f.Lines[i+1]) == ""
+			asks, ok := strings.CutPrefix(normalise(strings.Join(f.Lines[top:i], " ")), "✓ ")
+			if ok && end && samePromptExact(asks, a.Prompt) {
+				found++
+			}
+		}
+		if found != 1 {
+			return false
 		}
 	}
-	if a.Text == "" {
-		return d.leaveAnswered(cur, "Tab", a)
-	}
-	if cur, err = d.moveTo(cur, other); err != nil {
-		return cur, err
-	}
-	if cur, err = d.typeInto(cur, a.Text); err != nil {
-		return cur, err
-	}
-	// Enter takes the typed words as the answer, dropping a radio's pick;
-	// checkForm reads back that it did.
-	return d.leave(cur, "Enter")
+	return true
 }
 
 // fieldShows reports that the open field f shows exactly answer a.

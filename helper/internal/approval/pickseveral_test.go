@@ -123,6 +123,24 @@ func tickMark(on, off string, tick bool) string {
 	return off
 }
 
+func ompAreas(t *testing.T) *pickPlay {
+	return (&pickPlay{next: "Enter", pages: []pickPage{
+		{screen: recording(t, "omp/real-ask-multi"), rows: []string{"Backend", "Frontend", "Database"}, multi: true,
+			mark: func(r string, cursor, tick bool) string {
+				l := tickMark("❯ ", "  ", cursor) + tickMark("☑ ", "☐ ", tick) + r
+				return "│ " + l + strings.Repeat(" ", 97-len([]rune(l))) + "│"
+			}},
+		{screen: recording(t, "omp/real-ask-tabs-second"), rows: []string{"Feature flag (Recommended)", "Direct release"},
+			mark: func(r string, cursor, _ bool) string {
+				l := tickMark("❯ ", "  ", cursor) + "○ " + r
+				return "│ " + l + strings.Repeat(" ", 97-len([]rune(l))) + "│"
+			}},
+	}, review: func(picks [][]string) string {
+		s := swapped(t, recording(t, "omp/real-ask-review"), "Areas: Backend, Frontend", "Areas: "+strings.Join(picks[0], ", "))
+		return swapped(t, s, "“Canary to 5 percent first”", strings.TrimSuffix(strings.Join(picks[1], ", "), " (Recommended)"))
+	}}).start()
+}
+
 // copilotPlatforms is the recorded form of three cut to its pick-any
 // field, after its yes or no when both is set.
 func copilotPlatforms(t *testing.T, both bool) *pickPlay {
@@ -151,6 +169,10 @@ type severalCase struct {
 
 func severalCases() []severalCase {
 	return []severalCase{
+		{"omp", ompAreas, 0, []AskAnswer{
+			{Above: "Areas", Prompt: "Which areas should the new feature touch?", Multi: true, Choices: []string{"Backend", "Frontend", "Database"}, Labels: []string{"Backend", "Database"}, Picks: []int{1, 3}},
+			{Above: "Rollout", Prompt: "How should the feature ship?", Choices: []string{"Feature flag", "Direct release"}, Labels: []string{"Direct release"}, Picks: []int{2}},
+		}, [][]string{{"Backend", "Database"}, {"Direct release"}}},
 		{"copilot", func(t *testing.T) *pickPlay { return copilotPlatforms(t, true) }, 1, []AskAnswer{
 			{Above: "Caching", Prompt: "Caching\n\nPlease fill in the project details.", Choices: []string{"Yes", "No"}, Labels: []string{"No"}, Picks: []int{2}},
 			{Above: "Platforms", Prompt: "Platforms", Multi: true, Choices: []string{"iOS", "Android", "Web"}, Labels: []string{"iOS", "Web"}, Picks: []int{1, 3}},
@@ -183,6 +205,7 @@ func TestPlayedPicksAreTheRecordedOnes(t *testing.T) {
 		cursor      int
 		ticks       []bool
 	}{
+		{"omp", "omp/real-ask-multi-toggled", 1, []bool{true, true, false}},
 		{"copilot", "copilot/testdata/screens/real-ask-batch-multi-toggled", 2, []bool{true, false, true}},
 	} {
 		k := only(t, c.agent)
@@ -238,3 +261,4 @@ func TestCopilotTakesSeveralChoices(t *testing.T) {
 	testSeveral(t, "copilot")
 	testSeveral(t, "copilot, one field")
 }
+func TestOMPListTakesSeveralChoices(t *testing.T) { testSeveral(t, "omp") }

@@ -64,9 +64,8 @@ func questionAtTerminal(agent string, q AskShape, i, of int) (words, all string)
 			all = severalUnread
 		}
 	case "omp":
-		words = rowUnread
-		if q.Multi && !q.Form {
-			all = severalUnread
+		if !q.Form || !typed {
+			words = rowUnread
 		}
 	case "cline":
 		words = rowUnread
