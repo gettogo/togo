@@ -13,8 +13,10 @@ import (
 // The rule every key into an approval's dialog follows, from version 1
 // and from the workspace alike:
 //
-//   - No words are typed into an approval's dialog: they are typed in the
-//     terminal.
+//   - Words are typed only into a field that was recorded empty and with
+//     words (screenwords.go), seen empty right before them, and Enter
+//     follows only once the field shows exactly them. No key empties a
+//     field. All other words are typed in the terminal.
 //   - A key goes only to the request its answer is pinned to: a capture
 //     taken under the pane lease shows that very request, and the store
 //     still holds it as pinned, checked again right before each key.
@@ -78,6 +80,8 @@ func (s *Store) typeKeys(ctx context.Context, k keyed) (end TypedEnd, why string
 		return TypedNone, TypedChanged, err
 	case errors.Is(err, errFieldUnknown):
 		return TypedNone, TypedNoField, err
+	case errors.As(err, new(*onlyThere)):
+		return TypedNone, TypedTerminal, err
 	}
 	return TypedNone, TypedUnavailable, err
 }
@@ -180,19 +184,15 @@ func (s *Store) keyingDone(e *entry, doubt bool) {
 }
 
 func (t *typist) run() error {
-	if t.k.words {
-		// No approval dialog was recorded with its field empty, the row
-		// and cursor that are its own and how words look in it (a line
-		// field, a sign-in's secret, a feedback field opened by a key):
-		// words are typed in the terminal.
-		return errFieldUnknown
-	}
 	if err := t.s.keyingOn(t.ctx, t.k.e); err != nil {
 		return fmt.Errorf("%w: %w", errNotKept, err)
 	}
-	screen, _, err := t.look(true)
+	screen, p, err := t.look(true)
 	if err != nil {
 		return err
+	}
+	if t.k.words {
+		return t.typeWords(screen, p)
 	}
 	if t.k.opt != nil {
 		return t.choose(screen)

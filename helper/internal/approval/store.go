@@ -216,8 +216,8 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		a.SignIn = &in
 		a.AllowText = in.Secret
 	}
-	if p.TextKeys != nil {
-		a.AllowText = true // typed words: a reason, a form field
+	if takesWords(p) {
+		a.AllowText = true // typed words: a reason
 	}
 	if p.ReadOnly {
 		a.Answerable = notAnswerable()
