@@ -241,6 +241,10 @@ type QuestionBody struct {
 	// record says it: a rejection may carry any text as its answer, even
 	// one that reads like an option. Empty when it does not say. Never sent.
 	Decided string `json:"-"`
+	// WordsAtTerminal are the ids of the questions whose dialog has a row
+	// for words that are typed there: a phone is sent them as taking none
+	// (displayQuestions). Never sent itself.
+	WordsAtTerminal []string `json:"-"`
 }
 
 // What became of a permission (QuestionBody.Decided).
@@ -273,9 +277,6 @@ type Question struct {
 	Options   []Choice `json:"options"`
 	Multi     bool     `json:"multi"`
 	AllowText bool     `json:"allowText"`
-	// WordsAtTerminal says the dialog has a row for words, but they are
-	// typed there: the question goes out as taking none. Never sent itself.
-	WordsAtTerminal bool `json:"-"`
 	// Required says whether the form can be submitted without an answer
 	// to this question. Nil is a question from a source that does not say:
 	// an app then keeps its old rule, which asks for an answer to every
@@ -322,7 +323,6 @@ func (q Question) MarshalJSON() ([]byte, error) {
 	if q.Options == nil {
 		q.Options = []Choice{}
 	}
-	q.AllowText = q.AllowText && !q.WordsAtTerminal
 	return json.Marshal(plain(q))
 }
 

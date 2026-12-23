@@ -20,6 +20,10 @@ func TestQuestionsGoOutWithOnlyTheFieldsThatAreTyped(t *testing.T) {
 	words := harness.Question{ID: "c", Prompt: "Name?", AllowText: true}
 	form := harness.Question{ID: "d", Prompt: "Name?", AllowText: true, Required: &required}
 	formList := harness.Question{ID: "e", Prompt: "Which?", Options: list, AllowText: true, Required: &required}
+	filled := form
+	filled.Default = []string{"main"}
+	alike := harness.Question{ID: "f", Prompt: "Which ones?", AllowText: true, Multi: true,
+		Options: []harness.Choice{{ID: "A", Label: "Auth"}, {ID: "B", Label: "Billing"}, {ID: "C", Label: "Auth, Billing"}}}
 	for _, c := range []struct {
 		name, agent string
 		qs          []harness.Question
@@ -39,6 +43,9 @@ func TestQuestionsGoOutWithOnlyTheFieldsThatAreTyped(t *testing.T) {
 		{"droid", "droid", []harness.Question{one}, []bool{false}, true},
 		{"droid, pick any", "droid", []harness.Question{many}, []bool{false}, false},
 		{"kimi", "kimi", []harness.Question{many, one}, []bool{false, false}, true},
+		{"droid, several", "droid", []harness.Question{one, one}, []bool{false, false}, false},
+		{"omp form, a field with a default", "omp", []harness.Question{formList, filled}, []bool{false, false}, false},
+		{"kimi, choices alike on its review", "kimi", []harness.Question{alike}, []bool{false}, false},
 		{"vibe", "vibe", []harness.Question{one}, []bool{false}, true},
 		{"vibe, pick any", "vibe", []harness.Question{many}, []bool{false}, false},
 		{"claude's hook", "claude", []harness.Question{one, many}, []bool{true, true}, true},
@@ -63,7 +70,7 @@ func TestQuestionsGoOutWithOnlyTheFieldsThatAreTyped(t *testing.T) {
 			if q.AllowText != c.field[i] {
 				t.Errorf("%s: question %d takes words: %v", c.name, i+1, q.AllowText)
 			}
-			if it.Question.Questions[i].AllowText != c.qs[i].AllowText || body.Questions[i].WordsAtTerminal {
+			if it.Question.Questions[i].AllowText != c.qs[i].AllowText || body.WordsAtTerminal != nil {
 				t.Errorf("%s: question %d was changed itself", c.name, i+1)
 			}
 		}
