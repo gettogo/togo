@@ -313,6 +313,10 @@ func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 		r.unanswerable = typedPlan
 	case agent == "omp" && !FormAvailable(agent, QuestionForm(q.Questions)):
 		r.unanswerable = typedOMPOne
+		if len(q.Questions) == 1 && q.Questions[0].AllowText && oneList(q.Questions[0]) {
+			// One list, but not every choice of it can be told.
+			r.unanswerable = typedOMPApart
+		}
 	default:
 		picks := onePicks(agent, QuestionForm(q.Questions))
 		for i := range r.updates {

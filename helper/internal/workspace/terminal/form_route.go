@@ -55,7 +55,7 @@ func FormAvailable(adapter string, f *workspace.Form) bool {
 			// read alike cannot be told apart on the screen. OMP adds a row
 			// for other words to each group it draws; a question without
 			// one can be a dropdown, which shows one choice at a time.
-			if !q.AllowText || len(f.Questions) != 1 || q.Multi || q.When != nil || len(q.Options) < 2 || alikeLabels(q.Options) || !anyProvable(adapter, q) {
+			if !q.AllowText || len(f.Questions) != 1 || !oneList(q) || !eachProvable(adapter, q) {
 				return false
 			}
 		default:
@@ -65,10 +65,16 @@ func FormAvailable(adapter string, f *workspace.Form) bool {
 	return true
 }
 
-// anyProvable reports whether at least one choice of q could be told on
-// the agent's screen; without one, every answer would be refused.
-func anyProvable(agent string, q harness.Question) bool {
-	return slices.ContainsFunc(q.Options, func(o harness.Choice) bool { return ProvableChoice(agent, q, o.ID) == "" })
+// oneList reports a question that is one choice of a list whose labels
+// differ.
+func oneList(q harness.Question) bool {
+	return !q.Multi && q.When == nil && len(q.Options) > 1 && !alikeLabels(q.Options)
+}
+
+// eachProvable reports whether every choice of q can be told on the
+// agent's screen. With one that cannot, its answer would be refused.
+func eachProvable(agent string, q harness.Question) bool {
+	return !slices.ContainsFunc(q.Options, func(o harness.Choice) bool { return ProvableChoice(agent, q, o.ID) != "" })
 }
 
 func alikeLabels(options []harness.Choice) bool {
@@ -172,9 +178,6 @@ func onePicks(agent string, f *workspace.Form) []string {
 	}
 	var ids []string
 	for _, o := range f.Questions[0].Options {
-		// One that reads like another in the dialog is listed too, and
-		// refused with that as the reason: left out, it would look as if
-		// the agent had never offered it.
 		ids = append(ids, o.ID)
 	}
 	return ids
