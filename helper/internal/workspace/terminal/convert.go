@@ -239,11 +239,14 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	switch {
 	case form == nil:
 		r.unanswerable = askTerminal
+	case open.Action.Hidden():
+		r.unanswerable = "This request is hidden because it holds a secret. Look at it and answer it in the terminal."
+	case !open.Action.Whole() && (open.Form != nil || len(open.Choices) == 0):
+		// Neither a form nor words can be only a deny.
+		r.unanswerable = "Part of this request is not shown here. Look at it and answer it in the terminal."
 	case open.Form != nil || first.AllowText && len(first.Options) == 0:
 		r.route = form
 		r.unanswerable = askTerminal
-	case len(open.Choices) == 0 && !open.Action.Whole():
-		r.unanswerable = "The agent did not say what this request is for. Look at it and answer it in the terminal."
 	case len(open.Choices) == 0:
 		r.unanswerable = "The agent offered no choice to answer with. Answer it in the terminal."
 	case q.Answerable != nil && !*q.Answerable:

@@ -14,6 +14,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -26,15 +28,19 @@ type kiloRig struct {
 	log *sessiongen.Layout
 }
 
-func newKiloRig(t *testing.T) *kiloRig {
+func newKiloRig(t *testing.T) *kiloRig { return newCallRig(t, "kilo") }
+
+// newCallRig is the rig for agent, kilo or opencode: both answer on the
+// same routes.
+func newCallRig(t *testing.T, agent string) *kiloRig {
 	t.Helper()
 	env := support.NewEnv(t, 10*time.Minute)
-	p := &sessiongen.OpenCode{Kilo: true}
+	p := &sessiongen.OpenCode{Kilo: agent == "kilo"}
 	l, err := sessiongen.Write(env.Home, p, sessiongen.Script{Seed: 57, Start: time.Now().UTC(), Gap: time.Millisecond, Cwd: env.Cwd, Turns: []sessiongen.Turn{{Say: 20}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &kiloRig{servedRig: newServedRig(t, env, "kilo"), p: p, log: l}
+	r := &kiloRig{servedRig: newServedRig(t, env, agent), p: p, log: l}
 	support.SettleUntil(r.Rig, 1)
 	return r
 }
@@ -209,4 +215,65 @@ func TestKiloAnswersThatMustNotGo(t *testing.T) {
 			t.Fatalf("%d replies after the desk answered", n)
 		}
 	})
+}
+
+// "Always allow" can save a rule wider than the command shown. What the
+// agent says of it is in the request beside the command, and an answer
+// goes only while it still says that.
+func TestAlwaysSaysItCoversMore(t *testing.T) {
+	id, command := kiloCommand(t)
+	for _, agent := range []string{"kilo", "opencode"} {
+		t.Run(agent, func(t *testing.T) {
+			r := newCallRig(t, agent)
+			r.asks(id, "c1", command, command)
+			q := r.open(t, live(command))
+			if len(q.Choices) != 3 || q.Choices[1].ID != "always" || !strings.Contains(q.Choices[1].Detail, "may cover more than this request") {
+				t.Fatalf("choices %+v", q.Choices)
+			}
+			if got := r.submit(t, "k1", pick(q, "always")); got.State == "refused" || got.State == "withdrawn" {
+				t.Fatalf("receipt %+v", got)
+			}
+			if posts := r.replies(); len(posts) != 1 || !strings.Contains(posts[0].Body, `"always"`) {
+				t.Fatalf("calls %+v", posts)
+			}
+		})
+	}
+}
+
+// A command hidden altogether is taken back by the engine for every
+// device. The request says so and is the terminal's: nobody denies, or
+// allows, what they were not told.
+func TestAHiddenCommandIsTheTerminals(t *testing.T) {
+	for _, agent := range []string{"kilo", "opencode"} {
+		t.Run(agent, func(t *testing.T) {
+			r := newCallRig(t, agent)
+			command := hiddenCommand(t)
+			r.asks("per_hidden", "c1", command, command)
+			q := r.open(t, func(q *workspace.Request, _ bool) bool { return q.Action.Redacted })
+			if q.ResponseMode != "terminal" || !strings.Contains(q.Unanswerable, "hidden") || strings.Contains(q.Action.Command, "hunter2") {
+				t.Fatalf("%+v", q)
+			}
+			for _, choice := range []string{"once", "reject"} {
+				if got := r.submit(t, choice, pick(q, choice)); got.State != "refused" || got.Reason != "terminal_only" {
+					t.Fatalf("%s: %+v", choice, got)
+				}
+			}
+			if n := len(r.replies()); n != 0 {
+				t.Fatalf("%d replies", n)
+			}
+		})
+	}
+}
+
+// hiddenCommand is a command whose masking would take a part of another
+// command with it, so that all of it is hidden.
+func hiddenCommand(t *testing.T) string {
+	t.Helper()
+	for _, c := range []string{"API_TOKEN=hunter2;touch a.txt", "export PASSWORD=hunter2&&make", "curl -H 'Authorization: Bearer hunter2hunter2hunter2' x"} {
+		if i := inspection.New(wire.SubjectCommand, c, wire.SourceHook); inspection.TerminalOnly(i) {
+			return c
+		}
+	}
+	t.Fatal("no command is hidden whole")
+	return ""
 }

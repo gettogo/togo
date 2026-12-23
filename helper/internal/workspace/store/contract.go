@@ -277,7 +277,7 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 				return &r, json.Unmarshal([]byte(row.Form), r.Form)
 			}
 			if picks := row.legacyPicks(); len(picks) > 0 {
-				r.Choices = picks
+				r.Choices = withoutNewFields(picks)
 				return &r, nil
 			}
 			r.ResponseMode = "terminal"
@@ -285,17 +285,23 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		if err := json.Unmarshal([]byte(row.Choices), &r.Choices); err != nil {
 			return nil, err
 		}
-		for i := range r.Choices {
-			if !forms {
-				// Readers from before the field refuse a record with it.
-				r.Choices[i].Role = ""
-			}
+		if !forms {
+			r.Choices = withoutNewFields(r.Choices)
 		}
 		return &r, nil
 	case kindMessage:
 		return loadMessage(q, ctx, id, inline)
 	}
 	return nil, invalid("record kind")
+}
+
+// withoutNewFields is choices for a reader that did not agree to forms.v1:
+// it refuses a record with a field it does not know.
+func withoutNewFields(choices []workspace.Choice) []workspace.Choice {
+	for i := range choices {
+		choices[i].Role, choices[i].Detail = "", ""
+	}
+	return choices
 }
 
 func notFound(err error) error {

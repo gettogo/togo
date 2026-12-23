@@ -46,6 +46,10 @@ type Choice struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	AcceptsText *bool  `json:"acceptsText,omitempty"`
+	// Detail is what the agent says of the choice beside its label, such as
+	// a saved rule that covers more than this request. Absent when it says
+	// nothing, and from a stream without forms.v1.
+	Detail string `json:"detail,omitempty"`
 	// Role says what the choice does to a permission: RoleAllow, RoleDeny,
 	// or RoleOther for one that may do either. Absent when the request
 	// asks no permission, and from a stream without forms.v1.

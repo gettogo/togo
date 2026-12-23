@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -19,7 +20,6 @@ func TestAnAllowForWhatWasNotShownReachesNoAgent(t *testing.T) {
 	}{
 		"missing":         {wire.Inspection{Kind: wire.SubjectText, Text: "No request text supplied", Source: wire.SourceMissing}, false},
 		"cut by one byte": {wire.Inspection{Kind: wire.SubjectCommand, Text: "cat list", Source: wire.SourceHook, OmittedBytes: 1}, false},
-		"only a marker":   {wire.Inspection{Kind: wire.SubjectCommand, Text: "[redacted]", Source: wire.SourceHook, Redacted: true}, false},
 		"partly hidden":   {wire.Inspection{Kind: wire.SubjectCommand, Text: "TOKEN=[redacted] ./deploy", Source: wire.SourceHook, Redacted: true}, true},
 	} {
 		for _, choice := range []string{"once", "reject"} {
@@ -45,6 +45,27 @@ func TestAnAllowForWhatWasNotShownReachesNoAgent(t *testing.T) {
 					t.Fatalf("%s %q, %d calls", got.State, got.Reason, r.agent.sent())
 				}
 			})
+		}
+	}
+}
+
+// The choice comes to mean more between the look and the answer: it is not
+// the one the person picked.
+func TestAChoiceThatChangedItsMeaningGetsNoAnswer(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	choices := []workspace.Choice{{ID: "always", Label: "Always allow", Detail: "This command only."}}
+	if err := r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{{RunNative: "u1", Native: "q1",
+		Question: "Run the tests?", ResponseMode: "live", State: "open", Action: workspace.Action{Kind: "question", Target: "shop"}, Choices: choices}}}); err != nil {
+		t.Fatal(err)
+	}
+	r.request = r.find(t, "q1")
+	for i, detail := range []string{"Every command.", "", "This command only."} {
+		r.agent.mu.Lock()
+		r.agent.q.AllowText, r.agent.q.Options = false, []harness.Choice{{ID: "always", Label: "Always allow", Detail: detail}}
+		r.agent.mu.Unlock()
+		got := r.answer(t, "k"+strconv.Itoa(i), "always")
+		if sent := r.agent.sent() == 1; sent != (i == 2) || (got.State == "refused") == sent {
+			t.Fatalf("%q: %+v, %d calls", detail, got, r.agent.sent())
 		}
 	}
 }

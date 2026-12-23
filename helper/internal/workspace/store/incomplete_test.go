@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,21 +9,20 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
-// permissions are a permission's targets as the helper records them, and
-// whether a person was shown enough of each to agree to it.
-func permissions() map[string]struct {
+type permission struct {
 	action workspace.Action
 	whole  bool
-} {
+}
+
+// permissions are a permission's targets as the helper records them, and
+// whether a person was shown enough of each to agree to it.
+func permissions() map[string]permission {
 	command := func(change func(*workspace.Action)) workspace.Action {
 		a := workspace.Action{Kind: "question", SubjectKind: wire.SubjectCommand, Target: "shop", Command: "cat list", Source: wire.SourceHook}
 		change(&a)
 		return a
 	}
-	return map[string]struct {
-		action workspace.Action
-		whole  bool
-	}{
+	return map[string]permission{
 		"whole": {command(func(*workspace.Action) {}), true},
 		"missing": {workspace.Action{Kind: "question", SubjectKind: wire.SubjectText, Target: "No request text supplied",
 			Source: wire.SourceMissing}, false},
@@ -50,12 +50,114 @@ func TestARequestNotShownWholeTakesOnlyADeny(t *testing.T) {
 				f.read(t, 1, Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: "q", Question: "Allow?", Action: tc.action,
 					Choices: choices, ResponseMode: "live", State: "open"}}})
 				r := answer(t, s, "k", id, c.ID)
-				if want := tc.whole || c.Role == workspace.RoleDeny; (r.State == "accepted") != want {
+				if want := tc.whole || c.Role == workspace.RoleDeny && !tc.action.Hidden(); (r.State == "accepted") != want {
 					t.Fatalf("%s/%s", r.State, r.Reason)
 				} else if !want && !strings.Contains(r.Reason, "terminal") {
 					t.Fatalf("refused without saying why: %q", r.Reason)
 				}
 			})
+		}
+	}
+}
+
+// An answer in doubt stays the only one its request takes when a newer
+// helper reads the same ask again and says more of its choices, or offers
+// fewer of them: nothing was asked anew.
+func TestSayingMoreOfAChoiceReleasesNoAnswer(t *testing.T) {
+	old := []workspace.Choice{{ID: "once", Label: "Allow once"}, {ID: "always", Label: "Always allow"}, {ID: "reject", Label: "Deny"}}
+	now := []workspace.Choice{{ID: "once", Label: "Allow once", Role: workspace.RoleAllow}, {ID: "always", Label: "Always allow", Role: workspace.RoleOther, Detail: "Future requests too."},
+		{ID: "reject", Label: "Deny", Role: workspace.RoleDeny}}
+	relabelled := slices.Clone(now)
+	relabelled[0].Label = "Allow everything"
+	for name, tc := range map[string]struct {
+		action string
+		read   []workspace.Choice
+		kept   bool
+	}{
+		"roles and a detail":         {"whole", now, true},
+		"nothing left to choose":     {"missing", []workspace.Choice{{ID: "terminal", Label: "Answer in the terminal"}}, true},
+		"only the deny left":         {"missing", now[2:], true},
+		"another label":              {"whole", relabelled, false},
+		"a choice gone from a whole": {"whole", now[1:], false},
+	} {
+		for _, restarted := range []bool{true, false} {
+			t.Run(name, func(t *testing.T) {
+				s, _ := openTest(t)
+				recovered(t, s)
+				seedConversation(t, s, "c1")
+				f := newFeed(s, "c1")
+				id := openRequest(t, f, "q")
+				u := RequestUpdate{RunNative: "u1", Native: "q", Question: "Allow?", Action: permissions()["whole"].action, Choices: old, ResponseMode: "live", State: "open"}
+				f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
+				if r := answer(t, s, "k", id, "once"); r.State != "accepted" || !claim(t, s, effectOf(t, s, "k"), f, "k").Claimed {
+					t.Fatalf("%+v", r)
+				}
+				if tc.action != "whole" {
+					// Recorded by a helper that still took any choice for it.
+					u.Action = permissions()[tc.action].action
+					raw := must[string](t)(encodeJSON(u.Action))
+					if _, err := s.db.Exec(`UPDATE request SET action = ? WHERE id = ?`, raw, id); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if restarted {
+					s = reopen(t, s)
+					recovered(t, s)
+					f.s = s
+				}
+				before := effectState(t, s, "k")
+				u.Choices = tc.read
+				f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
+				state, _ := requestState(t, s, id)
+				again := answer(t, s, "k2", id, "reject")
+				if tc.kept && (effectState(t, s, "k") != before || state == "open" || again.State != "refused") || !tc.kept && (state != "open" || again.State != "accepted") {
+					t.Fatalf("request %s, effect %s, was %s; a second answer %s/%s", state, effectState(t, s, "k"), before, again.State, again.Reason)
+				}
+				if tc.kept {
+					q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+					if !slices.Equal(q.Choices, tc.read) {
+						t.Fatalf("the record still says %+v", q.Choices)
+					}
+				}
+			})
+		}
+	}
+}
+
+// No form is exempt: every submission of one not shown whole is refused,
+// so it is never live, and it says why.
+func TestAFormNotShownWholeIsNeverLive(t *testing.T) {
+	for name, tc := range permissions() {
+		f, ask, in := newForm(t)
+		ask.Action = tc.action
+		if ask.Action.Command != "" {
+			ask.Action.SubjectKind, ask.Action.Target, ask.Action.Command = wire.SubjectText, ask.Action.Command, ""
+		}
+		f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
+		q := must[workspace.Item](t)(loadProjectedItem(f.s.read, ctx, kindRequest, in.RequestID, 0, true)).(*workspace.Request)
+		in.RequestRev = q.Rev
+		r := must[Receipt](t)(f.s.Accept(ctx, "phone", "k", in))
+		if (q.ResponseMode == "live") != tc.whole || (r.State == "accepted") != tc.whole || (q.Unanswerable == "") != tc.whole {
+			t.Errorf("%s: %s %q, answer %s/%s", name, q.ResponseMode, q.Unanswerable, r.State, r.Reason)
+		}
+	}
+}
+
+// The older reader's view of an optional field shows its picks in place of
+// the form: without what it does not know, as every other choice.
+func TestAnOlderReadersPicksHaveNoNewFields(t *testing.T) {
+	f, ask, in, _ := onePickForm(t, true, false, false)
+	for i := range ask.Choices {
+		ask.Choices[i].Role, ask.Choices[i].Detail = workspace.RoleOther, "More."
+	}
+	f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
+	q := must[workspace.Item](t)(loadProjectedItem(f.s.read, ctx, kindRequest, in.RequestID, 0, false)).(*workspace.Request)
+	if q.ResponseMode != "live" || len(q.Choices) != 2 {
+		t.Fatalf("%+v", q)
+	}
+	for _, c := range q.Choices {
+		if c.Role != "" || c.Detail != "" {
+			t.Fatalf("an older reader got %+v", c)
 		}
 	}
 }
@@ -69,7 +171,7 @@ func TestOnlyANegotiatedStreamGetsRolesAndReasons(t *testing.T) {
 	f := newFeed(s, "c1")
 	id := openRequest(t, f, "q")
 	u := RequestUpdate{RunNative: "u1", Native: "q", Question: "Ready?", Action: permissions()["whole"].action, ResponseMode: "terminal", State: "open",
-		Choices: []workspace.Choice{{ID: "keep", Label: "No", Role: workspace.RoleDeny}}, Unanswerable: "Answer it in the terminal."}
+		Choices: []workspace.Choice{{ID: "keep", Label: "No", Role: workspace.RoleDeny, Detail: "Nothing runs."}}, Unanswerable: "Answer it in the terminal."}
 	f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
 	read := func(forms bool) *workspace.Request {
 		page := must[workspace.Page](t)(s.Snapshot(ctx, SnapshotRequest{Forms: forms}))
@@ -81,11 +183,11 @@ func TestOnlyANegotiatedStreamGetsRolesAndReasons(t *testing.T) {
 		t.Fatal("no request")
 		return nil
 	}
-	if q := read(false); q.Unanswerable != "" || q.Choices[0].Role != "" {
+	if q := read(false); q.Unanswerable != "" || q.Choices[0].Role != "" || q.Choices[0].Detail != "" {
 		t.Fatalf("an older reader got %+v", q)
 	}
 	q := read(true)
-	if q.Unanswerable != u.Unanswerable || q.Choices[0].Role != workspace.RoleDeny {
+	if q.Unanswerable != u.Unanswerable || q.Choices[0].Role != workspace.RoleDeny || q.Choices[0].Detail == "" {
 		t.Fatalf("got %+v", q)
 	}
 	// Only the reason changes: a new revision of the same request.
@@ -119,7 +221,7 @@ func TestALiveRequestTakesAChoiceItLists(t *testing.T) {
 						taken++
 					}
 				}
-				if want := why == "" && (tc.whole || choices[len(choices)-1].ID == "reject"); (q.ResponseMode == "live") != want || (taken > 0) != want || want && q.Unanswerable != "" {
+				if want := why == "" && (tc.whole || !tc.action.Hidden() && choices[len(choices)-1].ID == "reject"); (q.ResponseMode == "live") != want || (taken > 0) != want || want && q.Unanswerable != "" {
 					t.Fatalf("%s, %q, %d choices: %s, %d taken, %q", name, why, len(choices), q.ResponseMode, taken, q.Unanswerable)
 				}
 				if why != "" {
@@ -127,7 +229,7 @@ func TestALiveRequestTakesAChoiceItLists(t *testing.T) {
 					u.Unanswerable = ""
 					f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
 					q = must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
-					if q.Unanswerable != "" || (q.ResponseMode == "live") != (tc.whole || choices[len(choices)-1].ID == "reject") {
+					if (q.Unanswerable == "") != (q.ResponseMode == "live") || (q.ResponseMode == "live") != (tc.whole || !tc.action.Hidden() && choices[len(choices)-1].ID == "reject") {
 						t.Fatalf("%s: %s %q", name, q.ResponseMode, q.Unanswerable)
 					}
 				}

@@ -11,18 +11,27 @@ import (
 // says so beside it. An action without a source comes from a reader that
 // does not inspect targets, and is judged elsewhere.
 func (a Action) Whole() bool {
+	return a.Source != wire.SourceMissing && a.OmittedBytes == 0 && !a.Hidden()
+}
+
+// Hidden reports a target of which nothing but the marker is left. The
+// engine takes such a request back from every device.
+func (a Action) Hidden() bool {
 	text := a.Target
 	if a.Command != "" {
 		text = a.Command
 	}
-	return a.Source != wire.SourceMissing && a.OmittedBytes == 0 && !(a.Redacted && text == redact.Marker)
+	return a.Redacted && text == redact.Marker
 }
 
-// Offered is what of choices an answer to a may pick: all of them, or only
-// a deny when a is not whole.
+// Offered is what of choices an answer to a may pick: all of them, only a
+// deny when a is not whole, and none when it is hidden altogether.
 func (a Action) Offered(choices []Choice) []Choice {
-	if a.Whole() {
+	switch {
+	case a.Whole():
 		return choices
+	case a.Hidden():
+		return nil
 	}
 	var deny []Choice
 	for _, c := range choices {

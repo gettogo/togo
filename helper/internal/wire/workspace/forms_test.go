@@ -55,7 +55,7 @@ func TestPermissionVectors(t *testing.T) {
 			for _, it := range f.Params.Put {
 				q := it.(*Request)
 				requests[q.ID] = q
-				if len(q.Action.Offered(q.Choices)) != len(q.Choices) || (q.ResponseMode == "terminal") != (q.Unanswerable != "") {
+				if q.ResponseMode == "live" && len(q.Action.Offered(q.Choices)) != len(q.Choices) || (q.ResponseMode == "terminal") != (q.Unanswerable != "") {
 					t.Fatalf("%s: request %s", filepath.Base(path), q.ID)
 				}
 			}

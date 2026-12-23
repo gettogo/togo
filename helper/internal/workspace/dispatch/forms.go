@@ -17,7 +17,8 @@ import (
 )
 
 // shownQuestion reports whether question item q asks what request asked
-// showed the person: its prompt, and its choices with their labels.
+// showed the person: its prompt, and its choices with their labels and what
+// the agent says of each.
 func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 	if q.Inspection != nil || asked.Action.SubjectKind != "" {
 		action := terminal.QuestionAction(q.Inspection, "")
@@ -38,7 +39,7 @@ func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 	}
 	var want []workspace.Choice
 	for _, o := range q.Options {
-		want = append(want, workspace.Choice{ID: o.ID, Label: cmp.Or(o.Label, o.ID)})
+		want = append(want, workspace.Choice{ID: o.ID, Label: cmp.Or(o.Label, o.ID), Detail: o.Detail})
 	}
 	return q.Count == 1 && !q.Multi && q.Answerable && q.Prompt == asked.Question &&
 		sameChoices(want, q.AllowText || len(q.Options) == 0, asked)
@@ -79,7 +80,7 @@ func sameChoices(want []workspace.Choice, text bool, o store.OpenRequest) bool {
 			typed = true
 			continue
 		}
-		got = append(got, workspace.Choice{ID: c.ID, Label: c.Label})
+		got = append(got, workspace.Choice{ID: c.ID, Label: c.Label, Detail: c.Detail})
 	}
 	return typed == text && slices.Equal(want, got)
 }

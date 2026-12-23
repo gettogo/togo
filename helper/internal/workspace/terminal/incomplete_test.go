@@ -30,7 +30,6 @@ func TestAPermissionOffersOnlyWhatWasShown(t *testing.T) {
 		"whole":           {command(func(*wire.Inspection) {}), true},
 		"missing":         {&wire.Inspection{Kind: wire.SubjectText, Text: "No request text supplied", Source: wire.SourceMissing}, false},
 		"cut by one byte": {command(func(i *wire.Inspection) { i.OmittedBytes = 1 }), false},
-		"only a marker":   {command(func(i *wire.Inspection) { i.Text, i.Redacted = "[redacted]", true }), false},
 		"partly hidden":   {command(func(i *wire.Inspection) { i.Text, i.Redacted = "TOKEN=[redacted] ./deploy", true }), true},
 	} {
 		r, ok := keysRequest("opencode", permissionItem(tc.i), "/w")
@@ -46,6 +45,19 @@ func TestAPermissionOffersOnlyWhatWasShown(t *testing.T) {
 		if !ok || r.unanswerable != "" || u.ResponseMode != "live" || roles != want || u.Action.Redacted != tc.i.Redacted {
 			t.Errorf("%s: roles %q, %+v, %q", name, roles, u, r.unanswerable)
 		}
+	}
+	hidden := permissionItem(command(func(i *wire.Inspection) { i.Text, i.Redacted = "[redacted]", true }))
+	if r, _ := keysRequest("opencode", hidden, "/w"); r.unanswerable == "" || r.updates[0].ResponseMode != terminalOnly {
+		t.Errorf("offered %+v", r.updates[0])
+	}
+	// Several fields of a request cut short: no answer to them is only a deny.
+	several := permissionItem(command(func(i *wire.Inspection) { i.OmittedBytes = 1 }))
+	several.Question.Questions = append(several.Question.Questions, harness.Question{ID: "1", Prompt: "Which?", Options: []harness.Choice{{ID: "a", Label: "A"}}})
+	c := newConv("c", "s", "", "feed")
+	c.agent = "opencode"
+	(&Terminal{opt: Options{Logf: t.Logf}}).keepOpen(c, &sessionState{}, engine.WaitingRequest{ID: several.ID, Item: several, FormAdapter: "opencode"})
+	if u := c.reqs[several.ID].updates[0]; u.Form == nil || u.ResponseMode != terminalOnly || u.Unanswerable == "" {
+		t.Errorf("a form cut short: %+v", u)
 	}
 	// With no deny to offer, the terminal takes it.
 	it := permissionItem(&wire.Inspection{Kind: wire.SubjectText, Text: "-", Source: wire.SourceMissing})
