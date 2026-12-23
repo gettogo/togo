@@ -3,8 +3,12 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 	"github.com/gettogo/togo/helper/internal/harness/source/rpc"
 	"github.com/gettogo/togo/helper/internal/harness/spec"
 )
@@ -26,12 +30,48 @@ func (e *Engine) runCall(ctx context.Context, s *sess, act spec.Action, kind str
 	}
 	ctx, cancel := context.WithTimeout(ctx, maxTimeout)
 	defer cancel()
+	// A process can die between writing a reply and seeing the result.
+	// Keep the mark through ambiguous failures, never release it in a defer.
+	var confirmed func()
+	if store, ok := e.cfg.Approvals.(httpAnswers); ok && kind == spec.KindHTTP && s.openCode2() && insideAnswer(ctx) {
+		target, _ := data["target"].(string)
+		confirmed, err = store.BeginHTTPAnswer(ctx, s.id, openCodeScope(target))
+		if err != nil {
+			return harness.ActionResult{Result: harness.ResultFailed, Message: err.Error()}, nil
+		}
+	}
 	if _, err := r.Fetch(ctx, harness.SourceSpec{Name: "action", Kind: kind, Raw: rendered}, s.env); err != nil {
 		e.cfg.Logf("harness: %s %s action (%s): %v", s.ad.Adapter.Adapter, kind, act.Stability, err)
+		if confirmed != nil && !openCodeRejected(err) {
+			return harness.ActionResult{Result: harness.ResultFailed, Reason: harness.ReasonDoubt,
+				Message: "The answer may have reached this question. Check the terminal"}, nil
+		}
+		if confirmed != nil {
+			confirmed()
+		}
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The harness refused the change"}, nil
+	}
+	if confirmed != nil {
+		confirmed()
 	}
 	e.verify(ctx, s, act.Verify, data)
 	return harness.ActionResult{Result: harness.ResultApplied, Message: act.Note}, nil
+}
+
+// A validation refusal permits correction. A lost response, even a
+// server error after the write, does not prove the answer was refused.
+func openCodeRejected(err error) bool {
+	var status *httpsrc.StatusError
+	if errors.As(err, &status) {
+		switch status.Code {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+			http.StatusMethodNotAllowed, http.StatusUnprocessableEntity:
+			return true
+		}
+	}
+	var op *net.OpError
+	return errors.Is(err, httpsrc.ErrBadPath) || errors.Is(err, httpsrc.ErrNotLoopback) ||
+		errors.As(err, &op) && op.Op == "dial"
 }
 
 // rpcAnswerer is the rpc runner's way to answer a server request the

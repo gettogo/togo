@@ -122,6 +122,13 @@ type Options struct {
 	// NoOpen leaves the version 1 chat closed when an engine starts: the
 	// session is served only as the workspace serves it (Engine.ServeRead).
 	NoOpen bool
+	// Unopened leaves the chat closed too, and has the session served as
+	// the helper serves one no app opened with the workspace off
+	// (Engine.ServeStream). The agent's stream then tells nothing it told
+	// before it was opened, as the real one.
+	Unopened bool
+	// Now, when set, is the engine's clock.
+	Now func() time.Time
 	// BeforeFeed, when set, runs before each feed's runner starts
 	// (engine.Config.BeforeFeed).
 	BeforeFeed func(ctx context.Context, session, feed, kind string)
@@ -304,6 +311,7 @@ func (r *Rig) start() harness.OpenResult {
 			defer r.mu.Unlock()
 			return r.status
 		},
+		Now:        r.Opt.Now,
 		Scale:      cmp.Or(r.Opt.Scale, 0.05),
 		BeforeFeed: r.Opt.BeforeFeed,
 		// The engine's log goes to the test's, shown when a test fails.
@@ -351,6 +359,10 @@ func (r *Rig) start() harness.OpenResult {
 	r.mu.Unlock()
 	r.T.Cleanup(stop)
 	r.Sub = newSub()
+	if r.Opt.Unopened {
+		go eng.ServeStream(context.Background(), r.ID)
+		return harness.OpenResult{}
+	}
 	if r.Opt.NoOpen {
 		go eng.ServeRead(context.Background(), r.ID)
 		return harness.OpenResult{}

@@ -137,7 +137,7 @@ export type Text =
   | { state: "failed", error: string }
 
 export type LineEntry =
-  | { kind: "message", message: Message, text: Text | null, live: boolean }
+  | { kind: "message", message: Message, text: Text | null, live: boolean, receipt?: Receipt }
   | { kind: "request", request: Request }
   | { kind: "run", run: Run }
   | { kind: "unreadable", key: Key | null }

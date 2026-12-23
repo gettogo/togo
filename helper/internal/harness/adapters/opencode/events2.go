@@ -34,6 +34,7 @@ type Events2 struct {
 	state       map[string]string
 	main        string
 	lost        bool                // the stream came back: the next sign of a running turn says so
+	lostPrompt  harness.Item        // a prompt seen since, put in the turn that ran before (turns2.go)
 	retries     map[string]int      // turn id -> attempts of its retry notice
 	children    map[string]*session // child session id -> its agent
 	texts       map[string]*part    // streamed text and reasoning by item id
@@ -353,7 +354,7 @@ func (e *Events2) enqueued(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 	if d.SessionID == e.main {
 		e.progress = harness.SourceProgress{Conversation: e.main, Native: d.InboxID}
 		e.begun.came(d.InboxID)
-		if e.turnOf[d.SessionID] != "" {
+		if e.turnOf[d.SessionID] != "" && !e.lost {
 			e.begun.turn() // it joins the turn that runs
 		}
 	}
@@ -363,6 +364,9 @@ func (e *Events2) enqueued(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 		e.inbox[d.SessionID] = turn
 	}
 	x := textItem(d.InboxID, turn, e.parent(d.SessionID), harness.KindUser, at, d.Item.Payload.Text, false)
+	if e.lost && d.SessionID == e.main && e.turnOf[d.SessionID] != "" {
+		e.lostPrompt = x
+	}
 	return append(e.prompted(d, at), x), nil
 }
 
@@ -382,6 +386,7 @@ func (e *Events2) ended(sess, state string, at time.Time) ([]harness.Item, []har
 		return nil, nil
 	}
 	if sess == e.main {
+		e.lost, e.lostPrompt = false, harness.Item{}
 		e.state["working"], e.state["idle"] = "false", "true"
 		e.begun.turn() // one the provider refused at once has no start
 	}
@@ -476,18 +481,7 @@ func (e *Events2) lostTrack() {
 	if e.state["working"] == "true" {
 		e.state["working"], e.state["idle"] = "false", "true"
 	}
-	e.lost = true
-}
-
-// running notes a step, text or tool update of a turn that is still going:
-// after a reconnect it is the first sign the turn kept running while the
-// stream was down, so the session is working again.
-func (e *Events2) running(sess string) {
-	if e.lost && sess == e.main {
-		e.state["working"], e.state["idle"] = "true", "false"
-		e.lost = false
-		e.begun.turn() // its start may have gone by with the stream
-	}
+	e.lost, e.lostPrompt = true, harness.Item{}
 }
 
 func firstNonEmptyString(values ...string) string {

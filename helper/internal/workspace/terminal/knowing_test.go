@@ -75,10 +75,17 @@ func TestARequestFarBackIsReadBackAfterARestart(t *testing.T) {
 		t.Fatal("the question is not open")
 	}
 	r.close()
-	l.set(true, engine.Waiting{Session: "s1", Conversation: "n", Named: true})
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "n", Named: true, MissingQuestions: true})
 	r = newRig(t, dir, Options{Waiting: l.waiting, CloseGrace: time.Millisecond})
 	defer r.close()
 	r.session("s1", "codex", "/w", 4)
+	publishCodex(r, "s1", "n", 0)
+	time.Sleep(50 * time.Millisecond)
+	publishCodex(r, "s1", "n", 0)
+	if open := openIn(read(t, r.st)); len(open) != 1 {
+		t.Fatalf("incomplete list closed the question: %v", open)
+	}
+	l.set(true, engine.Waiting{Session: "s1", Conversation: "n", Named: true})
 	publishCodex(r, "s1", "n", 0)
 	time.Sleep(50 * time.Millisecond)
 	publishCodex(r, "s1", "n", 0)

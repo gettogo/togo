@@ -106,11 +106,13 @@ func newHarness(c *Components, svc *session.Service, git *gitx.Git, o ComposeOpt
 		Done: func(id, title, body string) {
 			c.Local.Pub.Publish(wire.EventNotify, &id, wire.NotifyEvent{Title: title, Body: body, Level: wire.LevelDone})
 		},
-		Git:        git.Status,
-		Ports:      pl.List,
-		PanePIDs:   svc.Tmux.PanePIDs,
-		LaunchFile: svc.PiLaunchFile,
-		RecordsDir: svc.RecordsDir,
+		// The next done is another turn's, as after a prompt hook.
+		TurnStarted: func(id string) { c.Local.TurnStarted(id) },
+		Git:         git.Status,
+		Ports:       pl.List,
+		PanePIDs:    svc.Tmux.PanePIDs,
+		LaunchFile:  svc.PiLaunchFile,
+		RecordsDir:  svc.RecordsDir,
 		Pane: func(ctx context.Context, id string) (engine.PaneInfo, error) {
 			p, err := svc.Tmux.AgentPane(ctx, id)
 			info := engine.PaneInfo{TTY: p.TTY, PID: p.PID, Command: p.StartCommand, Path: p.Path}
@@ -131,6 +133,7 @@ func newHarness(c *Components, svc *session.Service, git *gitx.Git, o ComposeOpt
 	c.Watch.SetTurnRunning(eng.TurnRunning)
 	c.Watch.SetAgentsRunning(eng.AgentsRunning)
 	c.Watch.SetNeedsYou(eng.NeedsYou)
+	c.Watch.SetDoneSaid(eng.DoneSaid)
 	c.Hub.OnEvent(eng.Observe)
 	source.Hooks.OnDeliver = eng.Delivered
 	c.Local.Harness = deliverHook

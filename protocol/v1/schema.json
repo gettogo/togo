@@ -1185,7 +1185,7 @@
               "requestId",
               "resolution"
             ],
-            "if": { "required": ["replacedBy"] },
+            "if": { "properties": { "replacedBy": true }, "required": ["replacedBy"] },
             "then": { "properties": { "resolution": { "const": "gone" } } }
           }
         },

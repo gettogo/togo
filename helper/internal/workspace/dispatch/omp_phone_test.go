@@ -194,7 +194,11 @@ func TestThePhoneAnswersALongOMPChoice(t *testing.T) {
 	}
 	r.write(t, result, "one", "call_1")
 	r.write(t, ask, "one", "call_2")
-	r.waitAsk(t, func(id string, _ *harness.QuestionBody) bool { return id == "ask-call_2" })
+	// As for call_1, wait for the phone offer. Linking it changes
+	// the question pin even though the words stay the same.
+	r.waitAsk(t, func(id string, q *harness.QuestionBody) bool {
+		return id == "ask-call_2" && q != nil && q.RequestID != ""
+	})
 	marked := func(mark string) enginetest.Screen {
 		s := r.Term.MustCapture("detect/testdata/omp/v19/ask-pills-open.txt")
 		s.Rows = slices.Clone(s.Rows)
@@ -238,7 +242,11 @@ func TestThePhoneIsRefusedAnOMPChoiceThatFoldsLikeAnother(t *testing.T) {
 	}
 	r.write(t, result, "one", "call_1")
 	r.write(t, ask, "one", "call_2")
-	r.waitAsk(t, func(id string, _ *harness.QuestionBody) bool { return id == "ask-call_2" })
+	// As for call_1, wait for the phone offer. Linking it changes
+	// the question pin even though the words stay the same.
+	r.waitAsk(t, func(id string, q *harness.QuestionBody) bool {
+		return id == "ask-call_2" && q != nil && q.RequestID != ""
+	})
 	s := r.Term.MustCapture("detect/testdata/omp/v19/ask-open.txt")
 	for i, l := range s.Rows {
 		l = strings.Replace(l, "○ Red"+strings.Repeat(" ", 24), "○ Delete the build folder now", 1)

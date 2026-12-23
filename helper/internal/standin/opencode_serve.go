@@ -13,7 +13,6 @@ import (
 	"syscall"
 
 	"github.com/gettogo/togo/helper/internal/harness/fakeapi"
-	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 )
 
 // runOpenCodeServe is `opencode serve --hostname 127.0.0.1 --port N`, which
@@ -39,11 +38,9 @@ func runOpenCodeServe(ctx context.Context, args []string, stderr io.Writer) int 
 		fakeapi.AvailableModel{ID: ModelID, Name: ModelName},
 		fakeapi.AvailableModel{ID: "standin-2", Name: "Stand-in Alternate"},
 	)
-	// The helper is connected from the launch, so a stream opened first starts
-	// at the journal's start; a journal that holds a past (an earlier server
-	// of this HOME) is not played again, as the real stream has no history.
-	fresh := fakeapi.FileSize(sessiongen.OpenCodeJournal(home)) == 0
-	if err := s.Start(port, password, fresh); err != nil {
+	// A stream tells what happens from when it opens and nothing earlier, as
+	// the real server's does: a helper that connects late has missed it.
+	if err := s.Start(port, password, false); err != nil {
 		fmt.Fprintln(stderr, "togo-standin: opencode serve:", err)
 		return 3
 	}
