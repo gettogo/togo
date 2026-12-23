@@ -92,11 +92,16 @@ func readDialog(screen string) (dialog, bool) {
 		d.agent, asks = "droid", droidAsks(lines, c)
 		d.draft = d.draft || c.TextRow >= 0 && c.Options[c.TextRow].Label != "Or type your own answer..."
 	case !c.Digits && has(crushFoot):
-		d.agent, asks = "crush", crushAsks(lines, c)
-		d.draft = d.draft || slices.ContainsFunc(near, func(l string) bool {
-			m := crushOwn.FindStringSubmatch(l)
-			return m != nil && gaps.Split(m[1], 2)[0] != "Something else?"
-		})
+		d.agent = "crush"
+		if pane, ok := crushPane(lines); ok {
+			asks = crushAsks(pane, c)
+			// Spaces inside the answer belong to the draft. Only the sidebar
+			// can be left out when comparing the row with its placeholder.
+			d.draft = d.draft || slices.ContainsFunc(pane[len(pane)-len(near):], func(l string) bool {
+				m := crushOwn.FindStringSubmatch(l)
+				return m != nil && m[1] != "Something else?"
+			})
+		}
 	case !c.Digits && lastLine(lines, copilotHead) >= 0 && has(copilotFoot):
 		d.agent, asks = "copilot", copilotAsks(lines, c)
 		d.width, d.field = copilotField(lines, raw)

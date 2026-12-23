@@ -67,6 +67,28 @@ func answerPane(t *testing.T, p Tmux, answers []AskAnswer) error {
 	return New(Config{Tmux: p, Pub: &fakePub{}}).AnswerChoice(context.Background(), sess, answers)
 }
 
+// An unchanged prompt can still offer different choices before the first key.
+func TestCopilotOtherHoldsTheFixedChoices(t *testing.T) {
+	fastAsk(t)
+	for name, rows := range map[string]string{
+		"reworded":  "   Production\n ❯ Info",
+		"reordered": "   Info\n ❯ Debug",
+		"missing":   " ❯ Info",
+		"added":     "   Debug\n   Warn\n ❯ Info",
+	} {
+		c := newCopilotLevel(t)
+		draw := c.draw
+		c.draw = func() string {
+			return strings.Replace(draw(), "   Debug\n ❯ Info", rows, 1)
+		}
+		err := answerPane(t, c, levelAnswer("trace"))
+		stopped(t, name, &c.panePlay, err, choicesChanged)
+		if len(c.calls) != 0 {
+			t.Errorf("%s: keys %q", name, c.calls)
+		}
+	}
+}
+
 func TestCopilotOtherTakesWords(t *testing.T) {
 	fastAsk(t)
 	for _, words := range []string{"trace please", "two  spaces", "/quit; -x 100% ñ", "Type your answer", strings.Repeat("y", 76)} {

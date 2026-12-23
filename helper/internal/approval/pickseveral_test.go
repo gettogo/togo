@@ -393,10 +393,47 @@ func TestKimiDraftGetsNoDigit(t *testing.T) {
 // that holds words is left alone.
 func TestCrushDraftGetsNoKey(t *testing.T) {
 	fastAsk(t)
-	for _, words := range []string{"Export", "Something else? Export"} {
+	for _, words := range []string{"Export", "Something else? Export", "Something else?  Export"} {
 		s := swapped(t, recording(t, "crush/real-ask-single-moved"), "> Something else?", "> "+words)
 		p := &panePlay{draw: func() string { return s }, key: func(bool, string) {}}
 		err := answerPane(t, p, []AskAnswer{{Prompt: "Which colour should the banner use?", Choices: []string{"Red", "Green", "Blue"}, Labels: []string{"Green"}, Picks: []int{2}}})
 		stopped(t, words, p, err, fieldHeld)
+		if len(p.calls) != 0 {
+			t.Errorf("%s: keys %q", words, p.calls)
+		}
+	}
+}
+
+// OMP marks suggestions on its list. The same words on Kimi's review
+// page are part of a real label, even just after the comma between picks.
+func TestKimiKeepsRecommendationWordsOnReview(t *testing.T) {
+	fastAsk(t)
+	k := only(t, "kimi")
+	p, answers := k.play(t), slices.Clone(k.answers)
+	const third = "(Recommended) Billing"
+	page := &p.pages[k.several]
+	page.rows[2] = third
+	page.screen = swapped(t, page.screen, "] Search", "] "+third)
+	a := &answers[k.several]
+	a.Choices, a.Labels, a.Picks = []string{"Auth", "Billing", third}, []string{"Auth", "Billing"}, []int{1, 2}
+	p.desk = func(int) {
+		if on := p.ticks[k.several]; on[0] && on[1] && p.at != k.several {
+			on[1], on[2] = false, true
+		}
+	}
+	err := answerPane(t, p, answers)
+	stopped(t, "replaced pick", &p.panePlay, err, reviewOther)
+	if p.gone {
+		t.Fatalf("sent %q, keys %q", p.picks(), p.calls)
+	}
+}
+
+func TestOMPRecommendedChoiceKeepsItsRecordedLabel(t *testing.T) {
+	fastAsk(t)
+	k := only(t, "omp")
+	p := k.play(t)
+	k.answers[1].Picks, k.answers[1].Labels = []int{1}, []string{"Feature flag"}
+	if err := answerPane(t, p, k.answers); err != nil || !p.gone {
+		t.Fatalf("recommended choice: %v, keys %q", err, p.calls)
 	}
 }

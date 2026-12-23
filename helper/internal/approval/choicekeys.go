@@ -300,6 +300,16 @@ func (d choiceDriver) answer(cur dialog, a AskAnswer) error {
 		if cur.TextRow < 0 {
 			return &AskError{"This question takes no typed answer"}
 		}
+		// Copilot shows its text field alone or after the fixed choices.
+		// A typed answer has no picks for choiceRows to check against them.
+		if cur.TextRow != len(a.Choices) || len(cur.Options) != cur.TextRow+1 {
+			return &AskError{choicesChanged}
+		}
+		for i, label := range a.Choices {
+			if cur.Options[i].Text || cur.Options[i].Label != label {
+				return &AskError{choicesChanged}
+			}
+		}
 		return d.typeWords(cur, a.Text)
 	}
 	if a.Multi {

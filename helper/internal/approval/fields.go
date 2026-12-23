@@ -128,20 +128,14 @@ const (
 func alikeOnReview(q AskShape) bool {
 	seen := map[string]bool{}
 	for _, o := range q.Options {
-		o = strings.ToLower(reviewed(o))
+		o = strings.ToLower(normalise(o))
 		if seen[o] || o == "" {
 			return true
 		}
 		seen[o] = true
-		if q.Multi && (strings.ContainsAny(o, ",;")) {
+		if q.Multi && strings.ContainsAny(o, ",;") {
 			return true
 		}
 	}
 	return false
-}
-
-// reviewed is a label as reviews are compared: OMP's mark for the choice
-// it suggests stands on the list only.
-func reviewed(label string) string {
-	return strings.TrimSpace(strings.ReplaceAll(normalise(label), " (Recommended)", ""))
 }

@@ -257,9 +257,11 @@ func reviewShows(agent, screen string, answers []AskAnswer) bool {
 	if !sent || len(got) != len(answers) {
 		return false
 	}
+	// OMP's suggestion marker belongs to the selection list. ParseChoice
+	// already removes it there. On a review page those words are literal.
 	for i, a := range answers {
 		picks := ": " + strings.Join(inOrder(a), ", ")
-		if g := reviewed(got[i]); g != reviewed(a.Prompt+picks) && (agent == "kimi" || a.Above == "" || g != reviewed(a.Above+picks)) {
+		if g := normalise(got[i]); g != normalise(a.Prompt+picks) && (agent == "kimi" || a.Above == "" || g != normalise(a.Above+picks)) {
 			return false
 		}
 	}

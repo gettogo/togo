@@ -90,16 +90,15 @@ func droidAsks(lines []string, c detect.Choice) []string {
 	return asks
 }
 
-// crushAsks reads the question up to the blank line under it.
+// crushAsks reads the question up to the blank line under it, without the sidebar.
 func crushAsks(lines []string, c detect.Choice) []string {
-	lines, ok := crushPane(lines)
 	at := -1
 	for i, l := range lines {
 		if crushAsk.MatchString(l) {
 			at = i
 		}
 	}
-	if !ok || at < 0 {
+	if at < 0 {
 		return nil
 	}
 	asks := until(lines, at, func(l string) bool { return strings.TrimSpace(l) == "" })
