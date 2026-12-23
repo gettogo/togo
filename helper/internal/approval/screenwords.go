@@ -22,7 +22,48 @@ import (
 
 // takesWords reports whether words are typed for p from away.
 func takesWords(p detect.Prompt) bool {
-	return p.Title == "Approval Required" && !p.ReadOnly && ampFeedback(p) != nil
+	return p.Title == "Approval Required" && !p.ReadOnly && ampFeedback(p) != nil && ampNamed(p, p.Snippet)
+}
+
+// ampNamed reports whether the transcript above the request on screen
+// names the command it asks about. The feedback box itself does not say
+// which request it is for: only what stands above it can, and it must be
+// what stood above the request (ampAbove).
+func ampNamed(p detect.Prompt, screen string) bool {
+	if p.Subject == nil || normalise(p.Subject.Text) == "" {
+		return false
+	}
+	above, ok := ampAbove(screen, ampAskTop)
+	return ok && strings.Contains(normalise(strings.Join(above, " ")), normalise(p.Subject.Text))
+}
+
+// ampAbove is the transcript above the one box whose top matches, without
+// its bars and the spinner's frame, then the count of the queue below it.
+func ampAbove(screen string, top *regexp.Regexp) ([]string, bool) {
+	var lines []string
+	at, queue := -1, ""
+	for _, l := range strings.Split(screen, "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case top.MatchString(l):
+			if at >= 0 {
+				return nil, false
+			}
+			at = len(lines)
+		case at >= 0 && strings.HasPrefix(l, "Up next ("):
+			queue = l
+		case at < 0 && l != "":
+			l = strings.TrimSpace(strings.TrimPrefix(l, "┃"))
+			if r := []rune(l); len(r) > 1 && r[0] >= 0x2800 && r[0] <= 0x28ff {
+				l = strings.TrimSpace(string(r[1:]))
+			}
+			lines = append(lines, l)
+		}
+	}
+	if at < 1 {
+		return nil, false
+	}
+	return append(lines, queue), true
 }
 
 // ampFeedback is the keys to Amp's "Reject with feedback" and on: arrows,
@@ -93,7 +134,7 @@ func ampBox(screen string) (holds string, ok bool) {
 		return "", false
 	}
 	top := slices.IndexFunc(lines, ampBoxTop.MatchString)
-	if top < 0 || top+4 >= len(lines) || !ampBoxEnd.MatchString(lines[top+4]) {
+	if top < 0 || slices.ContainsFunc(lines[top+1:], ampBoxTop.MatchString) || top+4 >= len(lines) || !ampBoxEnd.MatchString(lines[top+4]) {
 		return "", false
 	}
 	for _, i := range []int{top + 1, top + 3} {
@@ -101,8 +142,9 @@ func ampBox(screen string) (holds string, ok bool) {
 			return "", false
 		}
 	}
-	row, ok := strings.CutPrefix(lines[top+2], ampBoxEdge)
-	if row, ok = strings.CutSuffix(row, "│"); !ok {
+	row, marked := strings.CutPrefix(lines[top+2], ampBoxEdge)
+	row, closed := strings.CutSuffix(row, "│")
+	if !marked || !closed {
 		return "", false
 	}
 	if row = strings.TrimRight(row, " "); row == "" {
@@ -122,6 +164,9 @@ func (t *typist) ampWords(screen string, p detect.Prompt) error {
 	if cells(t.k.text) > width-8 {
 		return &onlyThere{fieldLong}
 	}
+	if !ampNamed(p, screen) {
+		return errFieldUnknown
+	}
 	keys := ampFeedback(p)
 	if moves := keys[:len(keys)-2]; len(moves) > 0 {
 		if err := t.key(false, moves...); err != nil {
@@ -129,13 +174,18 @@ func (t *typist) ampWords(screen string, p detect.Prompt) error {
 		}
 	}
 	// The cursor on the row, in the request as pinned.
+	var above []string
 	deadline := time.Now().Add(answerSelect)
 	for {
-		_, now, err := t.look(false)
+		shown, now, err := t.look(false)
 		if err != nil {
 			return err
 		}
 		if len(ampFeedback(now)) == 2 {
+			if !ampNamed(now, shown) {
+				return errFieldDiffers
+			}
+			above, _ = ampAbove(shown, ampAskTop)
 			break
 		}
 		if !time.Now().Before(deadline) || t.ctx.Err() != nil {
@@ -146,8 +196,14 @@ func (t *typist) ampWords(screen string, p detect.Prompt) error {
 	if err := t.key(false, "Enter"); err != nil {
 		return err
 	}
+	// The box opened over the same transcript: it is shorter than the
+	// request's, so more of the transcript may show above it.
 	holds := func(words string) func(string) bool {
-		return func(screen string) bool { got, ok := ampBox(screen); return ok && got == words }
+		return func(screen string) bool {
+			now, ok := ampAbove(screen, ampBoxTop)
+			got, read := ampBox(screen)
+			return ok && read && got == words && len(now) >= len(above) && slices.Equal(now[len(now)-len(above):], above)
+		}
 	}
 	if err := t.until(answerSelect, errFieldDiffers, holds("")); err != nil {
 		return err

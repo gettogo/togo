@@ -198,6 +198,9 @@ func copilotForm(t *testing.T) (*pickPlay, *string, []AskAnswer) {
 	empty := recording(t, "copilot/testdata/screens/real-ask-batch-text")
 	typed := recording(t, "copilot/testdata/screens/real-ask-batch-text-typed")
 	typing := func() bool { return !p.gone && p.at == 1 }
+	const strip, cut = "  Platforms   Caching  [Project name]", "  Caching  [Project name]"
+	empty, typed = swapped(t, empty, strip, cut), swapped(t, typed, strip, cut)
+	p.pages[0].screen = swapped(t, p.pages[0].screen, " [Caching]  Platforms", " [Caching]  Project name")
 	p.pages[1] = pickPage{screen: empty}
 	p.draw = func() string {
 		if typing() && *words != "" {
@@ -250,7 +253,7 @@ func TestCopilotFormRefusesWhatWasNotRecorded(t *testing.T) {
 	if err := answerPane(t, p, answers); err == nil || len(p.calls) != 0 {
 		t.Errorf("words for a list: %v, keys %q", err, p.calls)
 	}
-	s := recording(t, "copilot/real-ask-batch-multi")
+	s := swapped(t, recording(t, "copilot/real-ask-batch-multi"), " [Platforms]  Caching   Project name", " [Platforms]  Project name")
 	q := &panePlay{draw: func() string { return s }, key: func(bool, string) {}}
 	several := only(t, "copilot").answers[1]
 	several.Prompt = "Platforms\n\nPlease fill in the project details."
@@ -258,5 +261,59 @@ func TestCopilotFormRefusesWhatWasNotRecorded(t *testing.T) {
 	stopped(t, "several first", q, err, severalUnread)
 	if len(q.calls) != 0 {
 		t.Errorf("several first: keys %q", q.calls)
+	}
+}
+
+// The next field belongs to the form answered: one of another form that
+// reads the same takes neither words nor Enter.
+func TestCopilotFieldOfAnotherFormGetsNoWords(t *testing.T) {
+	fastAsk(t)
+	for name, pair := range map[string][2]string{
+		"another message": {"Please fill in the project details.", "Production migration"},
+		"another field":   {"  Caching  [Project name]", "  Delete everything  [Project name]"},
+		"one field more":  {"  Caching  [Project name]", "  Caching  [Project name]  Sure"},
+	} {
+		p, words, answers := copilotForm(t)
+		was := p.draw
+		p.draw = func() string {
+			if s := was(); p.at == 1 && !p.gone {
+				return swapped(t, s, pair[0], pair[1])
+			}
+			return was()
+		}
+		err := answerPane(t, p, answers)
+		if err == nil || *words != "" || p.gone {
+			t.Errorf("%s: %v, words %q, keys %q", name, err, *words, p.calls)
+		}
+	}
+	p, _, answers := copilotForm(t)
+	answers[1].Above = "Owner"
+	if err := answerPane(t, p, answers); err == nil || len(p.calls) != 0 {
+		t.Errorf("the record's fields differ: %v, keys %q", err, p.calls)
+	}
+}
+
+// A row that shows a space at its end is not the empty field recorded, nor
+// our words.
+func TestCopilotPlaceholderWithASpaceIsNotEmpty(t *testing.T) {
+	fastAsk(t)
+	c := newCopilotLevel(t)
+	was := c.draw
+	c.draw = func() string {
+		return strings.Replace(was(), "❯ Type your answer...\n", "❯ Type your answer... \n", 1)
+	}
+	if err := answerPane(t, c, levelAnswer("trace")); err == nil || c.words != "" || c.gone {
+		t.Errorf("%v, words %q", err, c.words)
+	}
+	c = newCopilotLevel(t)
+	c.drawn = nil
+	was2 := c.draw
+	c.draw = func() string { return strings.Replace(was2(), "❯ trace\n", "❯ trace \n", 1) }
+	if err := answerPane(t, c, levelAnswer("trace")); err == nil || c.gone {
+		t.Errorf("a space after ours: %v, keys %q", err, c.calls)
+	}
+	c = newCopilotLevel(t)
+	if err := answerPane(t, c, levelAnswer("Type your answer...")); err == nil || len(c.calls) != 0 {
+		t.Errorf("the placeholder's own words: %v, keys %q", err, c.calls)
 	}
 }

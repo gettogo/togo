@@ -957,7 +957,7 @@
           "type": "boolean"
         },
         "signIn": {
-          "description": "Optional: the prompt is a sign-in step read off the screen. url is the http or https page to open (at most 4096 bytes), code a device code to enter or confirm there (at most 16 characters), secret true when the agent waits for a pasted API key or authorization code; allowText is then true and a text answer is pasted into the pane as one bracketed paste followed by Enter, never typed key by key and never logged. Absent for every other prompt.",
+          "description": "Optional: the prompt is a sign-in step read off the screen. url is the http or https page to open (at most 4096 bytes), code a device code to enter or confirm there (at most 16 characters), secret true when the agent waits for a pasted API key or authorization code; the code or key is typed in the terminal while answerable is false. When allowText is true, a text answer is pasted into the pane as one bracketed paste followed by Enter, never typed key by key and never logged. Absent for every other prompt.",
           "type": "object",
           "properties": {
             "url": { "type": "string", "pattern": "^https?://", "maxLength": 4096 },

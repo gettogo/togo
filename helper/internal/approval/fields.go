@@ -24,12 +24,15 @@ type AskShape struct {
 	Multi   bool
 	// Form says the record is of OMP's form.
 	Form bool
+	// Filled says the field starts with words of its own (a default).
+	Filled bool
 }
 
 // Why a question, or its words, are answered in the terminal.
 const (
 	severalUnread = "Choices picked here could not be sent for certain; answer it in the terminal"
 	yesNoUnread   = "The terminal does not show which button is selected; answer it in the terminal"
+	reviewAlike   = "Two of this question's choices read the same on its review page; answer it in the terminal"
 	rowUnread     = "Words for this row cannot be read back for certain; type them in the terminal"
 )
 
@@ -64,15 +67,17 @@ func questionAtTerminal(agent string, q AskShape, i, of int) (words, all string)
 			all = severalUnread
 		}
 	case "omp":
-		if !q.Form || !typed {
+		// No key takes a default out of its field.
+		if !q.Form || !typed || q.Filled {
 			words = rowUnread
 		}
 	case "cline", "kimi":
 		words = rowUnread
 	case "vibe", "droid":
 		words = rowUnread
-		if q.Multi {
-			// How a pick-any question is left, and sent, was not recorded.
+		if q.Multi || agent == "droid" && of > 1 {
+			// How a pick-any question is left, and sent, was not recorded,
+			// nor how Droid draws several questions.
 			all = severalUnread
 		}
 	case "crush":
@@ -85,6 +90,9 @@ func questionAtTerminal(agent string, q AskShape, i, of int) (words, all string)
 			// and the key that sends them is cut from its hints.
 			all = severalUnread
 		}
+	}
+	if all == "" && !q.Form && (agent == "kimi" || agent == "omp" || agent == "crush") && alikeOnReview(q) {
+		all = reviewAlike
 	}
 	if typed && all == "" {
 		all = words
@@ -111,3 +119,29 @@ const (
 	fieldOther = "The text field does not show exactly the words sent; Enter was not pressed. Finish in the terminal"
 	fieldLong  = "An answer this long can only be typed in the terminal"
 )
+
+// alikeOnReview reports whether two answers to q could read the same on the
+// page an agent lists them on before they go, where picks are joined with
+// ", " (Crush adds typed words after "; "): then the page cannot prove
+// which one it is about to send. Words typed at the desk that read just
+// like a choice do not count: the agent is given the same words.
+func alikeOnReview(q AskShape) bool {
+	seen := map[string]bool{}
+	for _, o := range q.Options {
+		o = strings.ToLower(reviewed(o))
+		if seen[o] || o == "" {
+			return true
+		}
+		seen[o] = true
+		if q.Multi && (strings.ContainsAny(o, ",;")) {
+			return true
+		}
+	}
+	return false
+}
+
+// reviewed is a label as reviews are compared: OMP's mark for the choice
+// it suggests stands on the list only.
+func reviewed(label string) string {
+	return strings.TrimSpace(strings.ReplaceAll(normalise(label), " (Recommended)", ""))
+}

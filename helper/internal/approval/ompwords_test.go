@@ -158,3 +158,70 @@ func TestOMPFormWordsStopWhenTheFormIsAskedAgain(t *testing.T) {
 		}
 	}
 }
+
+// A draft of the desk's in the text field, one that starts with a space
+// included, gets no words of ours, whenever it comes.
+func TestOMPDraftIsNotTypedOnto(t *testing.T) {
+	fastAsk(t)
+	for _, draft := range []string{"my draft", " my draft"} {
+		c := newOMPColor(t)
+		c.words = draft
+		if err := answerPane(t, c, colorWords("trace")); err == nil || len(c.calls) != 0 {
+			t.Errorf("%q before any key: %v, keys %q", draft, err, c.calls)
+		}
+		for reads := 1; reads < 4; reads++ {
+			c = newOMPColor(t)
+			n := 0
+			c.desk = func(int) {
+				if c.at == 1 && c.words == "" {
+					if n++; n == reads {
+						c.words = draft
+					}
+				}
+			}
+			if err := answerPane(t, c, colorWords("trace")); c.pressed("trace") && c.words != "trace" && c.words != "trace"+draft && err == nil || c.gone && c.words != "trace" || strings.HasPrefix(c.words, draft+"t") {
+				t.Errorf("%q at read %d of the field: %v, words %q, keys %q", draft, reads, err, c.words, c.calls)
+			}
+		}
+	}
+}
+
+// A question left unanswered goes out only as its record starts it: a
+// draft of the desk's in it stops the form before Enter.
+func TestOMPKeptFieldGoesOutOnlyAsItStarted(t *testing.T) {
+	fastAsk(t)
+	kept := []AskAnswer{colorPick("Green"), {Form: true, Prompt: "Button text", Keep: true}}
+	c := newOMPColor(t)
+	c.words = "my draft"
+	err := answerPane(t, c, kept)
+	stopped(t, "a draft", &c.panePlay, err, keptHeld)
+	if c.gone || len(c.calls) != 0 {
+		t.Errorf("a draft: sent %v, keys %q", c.gone, c.calls)
+	}
+	kept[1].Default = []string{"my draft"}
+	c = newOMPColor(t)
+	c.words = "my draft"
+	if err := answerPane(t, c, kept); err != nil || !c.gone {
+		t.Errorf("its default: %v, keys %q", err, c.calls)
+	}
+	c = newOMPColor(t)
+	if err := answerPane(t, c, kept); err == nil || c.gone {
+		t.Errorf("its default taken out: %v, keys %q", err, c.calls)
+	}
+	kept[1].Default = nil
+	for n := 1; ; n++ {
+		c := newOMPColor(t)
+		c.desk = func(calls int) {
+			if calls == n && !c.gone {
+				c.words = "my draft"
+			}
+		}
+		err := answerPane(t, c, kept)
+		if c.words == "" {
+			break
+		}
+		if err == nil || c.gone {
+			t.Errorf("a draft before key %d: %v, keys %q", n+1, err, c.calls)
+		}
+	}
+}

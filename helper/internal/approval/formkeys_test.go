@@ -100,7 +100,7 @@ func TestAnswerFormTypesUnlessTheFieldHoldsExactlyTheAnswer(t *testing.T) {
 	fastAsk(t)
 	sim := &formSim{fields: []*simField{
 		{prompt: "Version", kind: "text", value: "v1.2beta"},
-		{prompt: "Tag", kind: "text", placeholder: "latest"},
+		{prompt: "Tag", kind: "text"},
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Form: true, Prompt: "Version", Text: "v1.2 beta"}, {Form: true, Prompt: "Tag", Text: "latest"}})
@@ -214,7 +214,7 @@ func TestAnswerFormGoesBackToAnEarlierField(t *testing.T) {
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		colorPick("Red"),
-		{Prompt: "Button text", Keep: true},
+		{Prompt: "Button text", Keep: true, Default: []string{"old words"}},
 	})
 	if err != nil || !sim.closed || sim.fields[1].value != "old words" {
 		t.Fatalf("err %v closed %v value %q keys %v", err, sim.closed, sim.fields[1].value, sim.sent)

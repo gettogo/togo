@@ -88,7 +88,12 @@ func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskA
 	if cur, err = d.checkForm(cur, answers); err != nil {
 		return d, err
 	}
-	answered := func(f detect.Form) bool { return d.fields.Answered(f) && wordsShown(f, answers) }
+	answered := func(f detect.Form) bool {
+		return d.fields.Answered(f) && wordsShown(f, answers) && keptShown(f, answers)
+	}
+	if !keptShown(cur, answers) {
+		return d, &AskError{keptHeld}
+	}
 	if !answered(cur) {
 		return d, &AskError{notProved}
 	}
@@ -357,26 +362,35 @@ func textOf(a AskAnswer) (string, bool) {
 	return t, t != "" && len(a.Labels) <= 1
 }
 
-// shownText is what the focused input holds: "" for an empty one, which
-// shows its placeholder after the cursor's cell.
-func shownText(f detect.Form) string {
-	if strings.HasPrefix(f.Value, " ") {
-		return ""
+// fieldHolds reports whether the focused text field shows words on its
+// first row and nothing on the others; "" is the row recorded empty
+// (omp/real-form-text-empty.txt). A field with a placeholder of its own,
+// drawn after the cursor's cell, reads like a draft that starts with a
+// space, and is not taken for empty. Spaces alone are a limit: a capture
+// does not show them, and words typed after them do not read back.
+func fieldHolds(f detect.Form, words string) bool {
+	if f.Stop != detect.FormText || len(f.Values) == 0 || f.Values[0] != words {
+		return false
 	}
-	return f.Value
+	for _, v := range f.Values[1:] {
+		if v != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // typeInto types t into the focused text field, which must be empty, and
 // waits for it to show exactly t. A field that holds other words is left
 // as it is, whoever typed them.
 func (d formDriver) typeInto(cur detect.Form, t string) (detect.Form, error) {
-	if len(cur.Values) == 1 && cur.Values[0] == t {
+	if fieldHolds(cur, t) {
 		return cur, nil
 	}
 	here := func(words string) func(detect.Form) bool {
-		return func(f detect.Form) bool { return same(f, cur) && f.Rows == cur.Rows && shownText(f) == words }
+		return func(f detect.Form) bool { return same(f, cur) && f.Rows == cur.Rows && fieldHolds(f, words) }
 	}
-	if shownText(cur) != "" {
+	if !fieldHolds(cur, "") {
 		return cur, &AskError{fieldHeld}
 	}
 	if err := d.press(here(""), true, t); err != nil {

@@ -2,6 +2,7 @@ package approval
 
 import (
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -66,14 +67,17 @@ func (p *pickPlay) shown() string {
 	return marked(g, p.cursor, p.ticks[p.at])
 }
 
+// rowMarks are the cursor and tick before a row's label.
+var rowMarks = regexp.MustCompile(`^(?:[❯┃→] )?(?:(?:\[.\]|[◉○☑☐✓•]) )?`)
+
 // marked is g's capture with its cursor and ticks as given: each row is
-// the last line that ends with its label.
+// the last line that holds its label.
 func marked(g pickPage, cursor int, ticks []bool) string {
 	lines := strings.Split(g.screen, "\n")
 	for j, r := range g.rows {
 		for i := len(lines) - 1; i >= 0; i-- {
 			in, _ := unboxed(lines[i])
-			if in = strings.TrimSpace(in); in == r || strings.HasSuffix(in, " "+r) {
+			if rowMarks.ReplaceAllString(strings.TrimSpace(in), "") == r {
 				lines[i] = g.mark(r, j == cursor, ticks[j])
 				break
 			}
@@ -155,7 +159,7 @@ func ompAreas(t *testing.T) *pickPlay {
 // crushFeatures is the recorded batch of four cut to its first two: the
 // other two are answered in the terminal.
 func crushFeatures(t *testing.T) *pickPlay {
-	return (&pickPlay{next: "]", pages: []pickPage{
+	p := (&pickPlay{next: "]", pages: []pickPage{
 		{screen: recording(t, "crush/testdata/screens/real-q2-tab1"), rows: []string{"PostgreSQL", "MongoDB"},
 			mark: func(r string, cursor, _ bool) string { return tickMark(" ┃ ", "   ", cursor) + r }},
 		{screen: recording(t, "crush/testdata/screens/real-q2-tab2"), rows: []string{"Auth", "Billing", "Search"}, multi: true,
@@ -166,8 +170,13 @@ func crushFeatures(t *testing.T) *pickPlay {
 		s := recording(t, "crush/testdata/screens/real-q2-confirm")
 		s = swapped(t, s, " • Caching: No\n • Notes: Keep it small\n", "")
 		s = swapped(t, s, "Database: PostgreSQL", "Database: "+strings.Join(picks[0], ", "))
-		return swapped(t, s, "Features: Auth, Search; Export", "Features: "+strings.Join(picks[1], ", "))
+		s = swapped(t, s, "Features: Auth, Search; Export", "Features: "+strings.Join(picks[1], ", "))
+		return swapped(t, s, "│ Caching ││ Notes ││", "│")
 	}}).start()
+	for i := range p.pages {
+		p.pages[i].screen = swapped(t, p.pages[i].screen, "│ Caching ││ Notes ││", "│")
+	}
+	return p
 }
 
 // copilotPlatforms is the recorded form of three cut to its pick-any
@@ -184,6 +193,10 @@ func copilotPlatforms(t *testing.T, both bool) *pickPlay {
 	if !both {
 		p.pages = p.pages[1:]
 		p.pages[0].screen = swapped(t, p.pages[0].screen, " [Platforms]  Caching   Project name\n\n", "")
+	}
+	if both {
+		p.pages[0].screen = swapped(t, p.pages[0].screen, "  Platforms  [Caching]  Project name", " [Caching]  Platforms")
+		p.pages[1].screen = swapped(t, p.pages[1].screen, " [Platforms]  Caching   Project name", "  Caching  [Platforms]")
 	}
 	return p.start()
 }
@@ -247,7 +260,11 @@ func TestPlayedPicksAreTheRecordedOnes(t *testing.T) {
 		{"copilot", "copilot/testdata/screens/real-ask-batch-multi-toggled", 2, []bool{true, false, true}},
 	} {
 		k := only(t, c.agent)
-		if got := marked(k.play(t).pages[k.several], c.cursor, c.ticks); timer(got) != timer(recording(t, c.file)) {
+		want := recording(t, c.file)
+		if c.agent == "copilot" { // the strip of the shorter form played
+			want = swapped(t, want, " [Platforms]  Caching   Project name", "  Caching  [Platforms]")
+		}
+		if got := marked(k.play(t).pages[k.several], c.cursor, c.ticks); timer(got) != timer(want) {
 			t.Errorf("%s: played\n%s", c.agent, got)
 		}
 	}
@@ -302,3 +319,84 @@ func TestCopilotTakesSeveralChoices(t *testing.T) {
 func TestKimiTakesSeveralChoices(t *testing.T)    { testSeveral(t, "kimi") }
 func TestOMPListTakesSeveralChoices(t *testing.T) { testSeveral(t, "omp") }
 func TestCrushTakesSeveralChoices(t *testing.T)   { testSeveral(t, "crush") }
+
+// Two answers that read the same on the review page cannot be told apart
+// there: the row picked could be another at the desk by then.
+func TestPicksAlikeOnTheReviewGetNoKey(t *testing.T) {
+	fastAsk(t)
+	for _, c := range []struct {
+		name, agent string
+		third       string
+	}{
+		{"kimi, a label that joins two", "kimi", "Auth, Billing"},
+		{"kimi, the same twice", "kimi", "Auth"},
+		{"kimi, the same but for spaces and case", "kimi", "AUTH"},
+		{"crush, a label that joins two", "crush", "Auth, Billing"},
+		{"crush, words typed as it joins them", "crush", "Auth; Billing"},
+	} {
+		k := only(t, c.agent)
+		p, answers := k.play(t), slices.Clone(k.answers)
+		p.pages[k.several].rows[2] = c.third
+		for i, l := range strings.Split(p.pages[k.several].screen, "\n") {
+			if strings.HasSuffix(l, "] Search") || strings.HasSuffix(l, "○ Search") {
+				lines := strings.Split(p.pages[k.several].screen, "\n")
+				lines[i] = strings.Replace(l, "Search", c.third, 1)
+				p.pages[k.several].screen = strings.Join(lines, "\n")
+			}
+		}
+		a := &answers[k.several]
+		a.Choices, a.Labels, a.Picks = []string{"Auth", "Billing", c.third}, []string{"Auth", "Billing"}, []int{1, 2}
+		p.desk = func(calls int) { // the desk picks row 3 instead, before the page
+			if on := p.ticks[k.several]; on[0] && on[1] && p.at != k.several {
+				on[0], on[1], on[2] = false, false, true
+			}
+		}
+		err := answerPane(t, p, answers)
+		stopped(t, c.name, &p.panePlay, err, reviewAlike)
+		if len(p.calls) != 0 || p.gone {
+			t.Errorf("%s: sent %v with %q, keys %q", c.name, p.gone, p.picks(), p.calls)
+		}
+	}
+	if !alikeOnReview(AskShape{Multi: true, Options: []string{"Two  words", "Two words"}}) {
+		t.Error("labels that differ in spaces read apart")
+	}
+}
+
+// A dialog that takes the desk's words gets no digit: Kimi's own-answer
+// row open, before the first key or before any later one.
+func TestKimiDraftGetsNoDigit(t *testing.T) {
+	fastAsk(t)
+	open := recording(t, "kimi/real-ask-other-field")
+	red := []AskAnswer{{Above: "Q1", Prompt: "Which colour should the banner use?", Choices: []string{"Red", "Green", "Blue"}, Labels: []string{"Red"}, Picks: []int{1}}}
+	p := &panePlay{draw: func() string { return open }, key: func(bool, string) {}}
+	stopped(t, "open", p, answerPane(t, p, red), fieldHeld)
+	if len(p.calls) != 0 {
+		t.Errorf("keys %q", p.calls)
+	}
+	closed := swapped(t, swapped(t, open, "type answer  ↵ save", "↑↓ select  1-4 / ↵ choose"), "[4] Other:", "[4] Other")
+	for at := 1; at < 6; at++ {
+		reads := 0
+		p := &panePlay{key: func(bool, string) {}}
+		p.draw = func() string {
+			if reads++; reads >= at {
+				return open
+			}
+			return closed
+		}
+		if err := answerPane(t, p, red); err == nil || at <= 3 && len(p.calls) != 0 {
+			t.Errorf("opened at read %d: %v, keys %q", at, err, p.calls)
+		}
+	}
+}
+
+// Crush's own-answer row takes typing as soon as the cursor is on it: one
+// that holds words is left alone.
+func TestCrushDraftGetsNoKey(t *testing.T) {
+	fastAsk(t)
+	for _, words := range []string{"Export", "Something else? Export"} {
+		s := swapped(t, recording(t, "crush/real-ask-single-moved"), "> Something else?", "> "+words)
+		p := &panePlay{draw: func() string { return s }, key: func(bool, string) {}}
+		err := answerPane(t, p, []AskAnswer{{Prompt: "Which colour should the banner use?", Choices: []string{"Red", "Green", "Blue"}, Labels: []string{"Green"}, Picks: []int{2}}})
+		stopped(t, words, p, err, fieldHeld)
+	}
+}

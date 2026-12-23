@@ -119,7 +119,7 @@ func TestUnrecordedAnswersAreRefusedBeforeAnyKey(t *testing.T) {
 		a         AskAnswer
 	}{
 		{"cline/real-ask-single", textNotRecorded, AskAnswer{Prompt: "Which language would you like me to use for the hello world script?", Choices: []string{"Go", "Python", "Rust"}, Text: "Zig"}},
-		{"kimi/real-ask-other-field", textNotRecorded, AskAnswer{Prompt: "Which colour should the banner use?", Choices: []string{"Red", "Green", "Blue"}, Text: "Teal"}},
+		{"kimi/real-ask-single", textNotRecorded, AskAnswer{Prompt: "Which colour should the banner use?", Choices: []string{"Red", "Green", "Blue"}, Text: "Teal"}},
 		{"droid/real-ask-single-80x24", textNotRecorded, AskAnswer{Prompt: "Which color?", Choices: []string{"Red", "Green", "Blue"}, Text: "Teal"}},
 		{"vibe/real-ask-single", textNotRecorded, AskAnswer{Prompt: "Which database should we use?", Choices: []string{"Postgres", "SQLite", "MongoDB"}, Text: "CockroachDB"}},
 		{"crush/real-ask-single-moved", textNotRecorded, AskAnswer{Prompt: "Which colour should the banner use?", Choices: []string{"Red", "Green", "Blue"}, Text: "Teal"}},
@@ -137,5 +137,36 @@ func TestUnrecordedAnswersAreRefusedBeforeAnyKey(t *testing.T) {
 		if len(p.calls) != 0 {
 			t.Errorf("%s: keys %q", c.file, p.calls)
 		}
+	}
+}
+
+// Crush's sidebar starts where many lines go on after a gap. The question
+// is read up to there, its last words too; words across that column leave
+// no telling, and nothing matches.
+func TestCrushQuestionBesideASidebar(t *testing.T) {
+	rec := recording(t, "crush/real-ask-single-moved")
+	beside := func(question, under string) string {
+		s := swapped(t, rec, "  ?  Which colour should the banner use?\n", question+"\n"+under)
+		lines := strings.Split(s, "\n")
+		for i, l := range lines {
+			if n := len([]rune(l)); n < 88 {
+				lines[i] = l + strings.Repeat(" ", 90-n) + "sidebar"
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	const long = " with the longest of names, and do so in production?"
+	d, ok := readDialog(beside("  ?  Shall we deploy", long+"\n"))
+	if !ok || !d.asksFor(AskAnswer{Prompt: "Shall we deploy" + long}) || d.asksFor(AskAnswer{Prompt: "Shall we deploy with the longest of names, and do"}) {
+		t.Errorf("%v, asks %q", ok, d.asks)
+	}
+	d, _ = readDialog(beside("  ?  Shall we deploy", " "+strings.Repeat("word ", 20)+"\n"))
+	if d.asksFor(AskAnswer{Prompt: "Shall we deploy"}) || d.asksFor(AskAnswer{Prompt: "Shall we deploy " + strings.Repeat("word ", 17)}) {
+		t.Errorf("words across the sidebar: asks %q", d.asks)
+	}
+	answer := []AskAnswer{{Above: "Features", Prompt: "Which?", Multi: true, Choices: []string{"Auth", "Billing"}, Labels: []string{"Auth"}}}
+	page := func(line string) string { return "\n  ?  Ready to go?\n\n • " + line + "\n\n    Yup!\n" }
+	if !reviewShows("crush", page("Features: Auth"), answer) || reviewShows("crush", page("Features: Auth    extra"), answer) {
+		t.Error("a confirm page was read in part")
 	}
 }

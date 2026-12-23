@@ -91,12 +91,12 @@ func stopped(t *testing.T, name string, p *panePlay, err error, why string) {
 	}
 }
 
-// crushPane is a panePlay in a session of the agent named.
-type crushPane struct {
+// agentPane is a panePlay in a session of the agent named.
+type agentPane struct {
 	panePlay
 	agent string
 }
 
-func (p *crushPane) ListSessions(context.Context) ([]tmux.SessionInfo, error) {
+func (p *agentPane) ListSessions(context.Context) ([]tmux.SessionInfo, error) {
 	return []tmux.SessionInfo{{Name: typedSession, Agent: p.agent}}, nil
 }

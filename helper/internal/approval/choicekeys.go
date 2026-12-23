@@ -81,7 +81,6 @@ func (s *Store) AnswerChoiceOpen(ctx context.Context, sessionID string, answers 
 }
 
 func (d choiceDriver) answerAll(answers []AskAnswer) error {
-	several := false
 	for _, a := range answers {
 		if a.Keep {
 			return &AskError{"Answer every question"}
@@ -89,10 +88,10 @@ func (d choiceDriver) answerAll(answers []AskAnswer) error {
 		if len(a.Labels) > 1 && !a.Multi {
 			return &AskError{severalByKeys}
 		}
-		several = several || a.Multi
 	}
+	var first dialog
 	for i, a := range answers {
-		cur, ok := d.settled(func(c dialog) bool { return !c.Review && c.asksFor(a) })
+		cur, ok := d.settled(func(c dialog) bool { return !c.Review && c.asksFor(a) && (i == 0 || c.sameForm(first)) })
 		if !ok {
 			if i == 0 {
 				return &AskError{"The question is not waiting at the terminal"}
@@ -104,6 +103,7 @@ func (d choiceDriver) answerAll(answers []AskAnswer) error {
 			if err := sendable(cur, answers); err != nil {
 				return err
 			}
+			first = cur
 		}
 		if err := d.answer(cur, a); err != nil {
 			return err
@@ -116,7 +116,7 @@ func (d choiceDriver) answerAll(answers []AskAnswer) error {
 		c, found := d.read()
 		switch {
 		case found && c.Review:
-			return d.submit(answers, several)
+			return d.submit(answers)
 		case !found && !d.waiting():
 			return nil
 		}
@@ -127,18 +127,11 @@ func (d choiceDriver) answerAll(answers []AskAnswer) error {
 	}
 }
 
-// submit sends the Review page. With a question of several choices in the
-// answer, the page must first list the whole answer, and nothing else.
-func (d choiceDriver) submit(answers []AskAnswer, several bool) error {
-	if err := d.still(nil); err != nil {
-		return err
-	}
-	if several {
-		if err := d.press(func(c dialog, screen string) bool { return c.Review && reviewShows(c.agent, screen, answers) },
-			reviewOther, false, "Enter"); err != nil {
-			return err
-		}
-	} else if err := d.keys(false, "Enter"); err != nil {
+// submit sends the Review page, once it lists the whole answer, and
+// nothing else.
+func (d choiceDriver) submit(answers []AskAnswer) error {
+	if err := d.press(func(c dialog, screen string) bool { return c.Review && reviewShows(c.agent, screen, answers) },
+		reviewOther, false, "Enter"); err != nil {
 		return err
 	}
 	return d.gone(answers)
@@ -274,10 +267,7 @@ func (d choiceDriver) moveTo(cur dialog, idx int) (dialog, error) {
 		if idx < cur.Cursor {
 			key = "Up"
 		}
-		if err := d.still(&cur.Choice); err != nil {
-			return cur, err
-		}
-		if err := d.keys(false, key); err != nil {
+		if err := d.press(clean(cur), otherDialog, false, key); err != nil {
 			return cur, err
 		}
 		want := cur.Cursor + 1
@@ -294,6 +284,9 @@ func (d choiceDriver) moveTo(cur dialog, idx int) (dialog, error) {
 }
 
 func (d choiceDriver) answer(cur dialog, a AskAnswer) error {
+	if cur.draft {
+		return &AskError{fieldHeld}
+	}
 	if cur.Toggle {
 		// Two buttons show no highlight: the one a key chose cannot be
 		// read back before Enter.
@@ -338,10 +331,7 @@ func digit(i int) string { return strconv.Itoa(i + 1) }
 
 // moved sends key and waits for the dialog to leave cur's question.
 func (d choiceDriver) moved(cur dialog, key string) error {
-	if err := d.still(&cur.Choice); err != nil {
-		return err
-	}
-	if err := d.keys(false, key); err != nil {
+	if err := d.press(clean(cur), otherDialog, false, key); err != nil {
 		return err
 	}
 	return d.left(cur)
@@ -352,7 +342,7 @@ func (d choiceDriver) left(cur dialog) error {
 	deadline := time.Now().Add(askWait)
 	for {
 		c, found := d.read()
-		if !found || c.Review || !samePrompt(c.question(), cur.question()) {
+		if !found || c.Review || c.question() != "" && !samePrompt(c.question(), cur.question()) {
 			return nil
 		}
 		if time.Now().After(deadline) || d.ctx.Err() != nil {

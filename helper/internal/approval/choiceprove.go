@@ -18,6 +18,12 @@ const (
 // sendable says before the first key why an answer cannot be given whole:
 // cur is the dialog as it shows the first question.
 func sendable(cur dialog, answers []AskAnswer) error {
+	switch {
+	case cur.draft:
+		return &AskError{fieldHeld}
+	case cur.agent == "" && len(answers) > 1:
+		return &AskError{severalUnread}
+	}
 	shapes := make([]AskShape, len(answers))
 	for i, a := range answers {
 		shapes[i] = AskShape{Options: a.Choices, Multi: a.Multi}
@@ -37,7 +43,7 @@ func sendable(cur dialog, answers []AskAnswer) error {
 	words, all := AtTerminal(cur.agent, shapes)
 	for i, a := range answers {
 		switch {
-		case a.Text != "" && (words[i] != "" || cur.agent == ""):
+		case a.Text != "" && (words[i] != "" || cur.agent == "" || a.Text == copilotOther):
 			return &AskError{textNotRecorded}
 		case a.Text != "" && cells(a.Text) > cur.room():
 			return &AskError{fieldLong}
@@ -47,8 +53,11 @@ func sendable(cur dialog, answers []AskAnswer) error {
 			return &AskError{"Answer every question"}
 		}
 	}
-	if all != "" {
+	switch {
+	case all != "":
 		return &AskError{all}
+	case cur.agent != "" && !cur.formOf(answers):
+		return &AskError{otherDialog}
 	}
 	return nil
 }
@@ -84,6 +93,12 @@ func (d choiceDriver) press(expect func(dialog, string) bool, why string, litera
 
 // at is the check that the dialog is still cur, its cursor where it was.
 func (d dialog) at(cur dialog) bool { return d.same(cur) && d.Cursor == cur.Cursor }
+
+// clean is at for a key that is no word: the dialog holds no words of the
+// desk's, and takes none, so a digit is not typed into them.
+func clean(cur dialog) func(dialog, string) bool {
+	return func(c dialog, _ string) bool { return c.at(cur) && !c.draft }
+}
 
 // typeWords types text into cur's text field and presses Enter: only once
 // the cursor is on the field's row and the field shows empty do the words
@@ -148,7 +163,7 @@ func (d choiceDriver) tick(cur dialog, a AskAnswer) error {
 		} else if cur, err = d.moveTo(cur, i); err != nil {
 			return err
 		}
-		if err := d.press(func(c dialog, _ string) bool { return c.at(cur) }, tickOther, false, key); err != nil {
+		if err := d.press(clean(cur), tickOther, false, key); err != nil {
 			return err
 		}
 		want := cur
@@ -172,7 +187,7 @@ func (d choiceDriver) tick(cur dialog, a AskAnswer) error {
 	case key == "":
 		key = "Enter"
 	}
-	if err := d.press(func(c dialog, _ string) bool { return c.at(cur) }, tickOther, false, key); err != nil {
+	if err := d.press(clean(cur), tickOther, false, key); err != nil {
 		return err
 	}
 	return d.left(cur)
@@ -199,7 +214,10 @@ func reviewShows(agent, screen string, answers []AskAnswer) bool {
 	case "omp":
 		lines = after(screen, "Review answers")
 	case "crush":
-		all := strings.Split(screen, "\n")
+		all, ok := crushPane(strings.Split(screen, "\n"))
+		if !ok {
+			return false
+		}
 		for i, l := range all {
 			if crushAsk.MatchString(l) {
 				lines = all[i+1:]
@@ -225,7 +243,6 @@ func reviewShows(agent, screen string, answers []AskAnswer) bool {
 		case agent == "omp":
 			m = ompAnswered.FindStringSubmatch(l)
 		case agent == "crush":
-			l, _, _ = strings.Cut(l, "    ") // a wide pane's sidebar
 			m = crushPicked.FindStringSubmatch(l)
 		}
 		switch {
@@ -242,7 +259,7 @@ func reviewShows(agent, screen string, answers []AskAnswer) bool {
 	}
 	for i, a := range answers {
 		picks := ": " + strings.Join(inOrder(a), ", ")
-		if normalise(got[i]) != normalise(a.Prompt+picks) && (agent == "kimi" || a.Above == "" || normalise(got[i]) != normalise(a.Above+picks)) {
+		if g := reviewed(got[i]); g != reviewed(a.Prompt+picks) && (agent == "kimi" || a.Above == "" || g != reviewed(a.Above+picks)) {
 			return false
 		}
 	}

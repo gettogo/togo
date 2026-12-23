@@ -214,7 +214,11 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	if p.SignIn != nil {
 		in := *p.SignIn
 		a.SignIn = &in
-		a.AllowText = in.Secret
+		if in.Secret {
+			// Its field was not recorded: the page is shown, and the code
+			// or key is typed in the terminal.
+			a.Answerable = notAnswerable()
+		}
 	}
 	if takesWords(p) {
 		a.AllowText = true // typed words: a reason

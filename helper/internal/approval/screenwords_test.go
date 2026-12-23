@@ -127,6 +127,14 @@ func TestAmpFeedbackProbe(t *testing.T) {
 		{"another request after the first key", 1, at(1, other)},
 		{"another request after the box was asked for", 2, at(2, other)},
 		{"another request after the words", 3, at(3, other)},
+		{"another command above the open box", 2, at(2, func(c *ampAsk) {
+			was := c.draw
+			c.draw = func() string { return strings.ReplaceAll(was(), "echo hello-from-amp", "rm -rf build") }
+		})},
+		{"another command above the words", 3, at(3, func(c *ampAsk) {
+			was := c.draw
+			c.draw = func() string { return strings.ReplaceAll(was(), "echo hello-from-amp", "rm -rf build") }
+		})},
 		{"closed at the desk", 2, at(2, func(c *ampAsk) { c.gone = true })},
 		{"desk words in the box", 2, at(2, func(c *ampAsk) { c.words = "mine" })},
 		{"a desk word after ours", 3, at(3, func(c *ampAsk) { c.words += "x" })},
@@ -164,6 +172,27 @@ func TestAmpFeedbackProbe(t *testing.T) {
 	}
 }
 
+// The box is read only as recorded: marked, closed, and the only one.
+func TestAmpBoxIsReadOnlyAsRecorded(t *testing.T) {
+	empty := recording(t, "amp/testdata/screens/real-reject-feedback")
+	typed := recording(t, "amp/testdata/screens/real-reject-feedback-typed")
+	if got, ok := ampBox(empty); !ok || got != "" {
+		t.Fatalf("empty: %q, %v", got, ok)
+	}
+	row := "│ >" + strings.Repeat(" ", 76) + "│"
+	for name, s := range map[string]string{
+		"no mark":                     swapped(t, empty, row, "│"+strings.Repeat(" ", 78)+"│"),
+		"only the closing edge":       swapped(t, empty, row, strings.Repeat(" ", 79)+"│"),
+		"no closing edge":             swapped(t, empty, row, "│ >"),
+		"a stale box above the words": empty + "\n" + typed,
+		"a stale box under the words": typed + "\n" + empty,
+	} {
+		if got, ok := ampBox(s); ok {
+			t.Errorf("%s: read as %q", name, got)
+		}
+	}
+}
+
 // A dialog whose field was not recorded with words offers none, so a phone
 // draws no field for them: Kimi's feedback rows, Goose's line field.
 func TestRequestsOfferWordsOnlyWhereTheyAreTyped(t *testing.T) {
@@ -187,7 +216,7 @@ func TestCrushYesNoIsAnsweredInTheTerminal(t *testing.T) {
 	fastAsk(t)
 	s := recording(t, "crush/real-ask-yes-no")
 	for _, agent := range []string{"crush", "shell"} {
-		p := &crushPane{panePlay{draw: func() string { return s }, key: func(bool, string) {}}, agent}
+		p := &agentPane{panePlay{draw: func() string { return s }, key: func(bool, string) {}}, agent}
 		d, _ := detect.Detect(s)
 		st := New(Config{Tmux: p, Pub: &fakePub{}})
 		st.PromptSeen(context.Background(), typedSession, d)
