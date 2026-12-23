@@ -20,7 +20,7 @@ type PendingPrompt struct {
 func (s *Store) PendingPrompts(ctx context.Context, conversation string) ([]PendingPrompt, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT e.mode,e.command,e.id,c.message,e.state,e.generation,e.payload,e.correlation,c.reason FROM effect e JOIN command c ON e.command=c.id
  WHERE e.conversation=? AND e.kind='prompt' AND (e.state IN ('queued','claimed')
- OR (e.state='uncertain' AND c.resolution='' AND json_extract(e.payload,'$.proof')<>'')) ORDER BY seq`, conversation)
+ OR (e.state='uncertain' AND e.stale=0 AND c.resolution='')) ORDER BY seq`, conversation)
 	if err != nil {
 		return nil, unavailable("pending prompts", err)
 	}
@@ -52,4 +52,15 @@ func (s *Store) ProofPosition(ctx context.Context, conversation, feed string) (M
 		return m, nil
 	}
 	return m, err
+}
+
+// PromptRetired reports whether later evidence must no longer be used for
+// this prompt. Retirement belongs to the attempts, not the person's receipt.
+func (s *Store) PromptRetired(ctx context.Context, command string) (bool, error) {
+	var stale bool
+	err := s.read.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM effect WHERE kind='prompt' AND command=? AND stale=1)", command).Scan(&stale)
+	if err != nil {
+		return false, unavailable("prompt retirement", err)
+	}
+	return stale, nil
 }

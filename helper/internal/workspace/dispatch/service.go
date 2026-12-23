@@ -260,7 +260,7 @@ func (s *Service) write(l *Lane, p *projection, now bool) {
 			defer done()
 			// "Not sent" only when the store confirms it took the send back;
 			// after a claim Enter may have gone, and the evidence decides.
-			if _, untyped, _ := l.withdraw(finish, p); untyped {
+			if untyped, _, _ := l.giveUp(finish, p, err); untyped {
 				log.Printf("workspace: a send was not sent: %v", err)
 			} else {
 				log.Printf("workspace: a send ended without proof: %v", err)

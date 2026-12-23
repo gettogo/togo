@@ -15,6 +15,7 @@ import (
 
 // The desk replaces the draft after the paste appeared and before the
 // final check. Even when the binding stays current, the draft is theirs.
+// They may also have sent ours first and typed since: it is in doubt.
 func TestDraftReplacedBeforeEnter(t *testing.T) {
 	for _, agent := range []string{"pi", "opencode", "claude"} {
 		for _, phase := range []string{"submit", "withdraw", "command"} {
@@ -46,7 +47,7 @@ func TestDraftReplacedBeforeEnter(t *testing.T) {
 					}
 				}
 				rec, _, err := r.lane.Submit(ctx, "user", "one", "now", text)
-				if !errors.Is(err, errEditor) || rec.State != "withdrawn" || rec.Reason != store.EditorFailure ||
+				if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" ||
 					len(r.Term.Submitted()) != 0 || len(r.Term.KeysSent()) != 0 || r.Term.Line() != text+" desk" {
 					t.Fatalf("state=%s reason=%s err=%v line=%q keys=%q", rec.State, rec.Reason, err, r.Term.Line(), r.Term.KeysSent())
 				}
@@ -113,7 +114,7 @@ func TestOpenCodeFoldedDraft(t *testing.T) {
 				if swap == "before enter" {
 					want = []string{"BSpace"}
 				}
-				if !errors.Is(err, errEditor) || rec.State != "withdrawn" || !slices.Equal(keys, want) || len(r.Term.Submitted()) > 0 {
+				if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" || !slices.Equal(keys, want) || len(r.Term.Submitted()) > 0 {
 					t.Fatal(rec.State, err, keys)
 				}
 			}
@@ -150,7 +151,7 @@ func TestDraftReplacedByAnotherNumberedPaste(t *testing.T) {
 				}
 			}
 			rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", strings.Repeat("x", 1010))
-			if !errors.Is(err, errEditor) || rec.State != "withdrawn" || len(r.Term.KeysSent()) != 0 || r.Term.Line() != next {
+			if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" || len(r.Term.KeysSent()) != 0 || r.Term.Line() != next {
 				t.Fatal(rec.State, err, r.Term.KeysSent(), r.Term.Line())
 			}
 		})
@@ -207,9 +208,12 @@ func TestRecordedDraftWithTrailingSpace(t *testing.T) {
 	}
 }
 
-func TestWithdrawalClearsOnlyTheUnchangedVisibleDraft(t *testing.T) {
+// A key at the desk can come between any look and a clearing key, so a
+// withdrawn draft stays where it is. One that is gone from the line may
+// have been sent there: it is in doubt, not unsent.
+func TestWithdrawalLeavesTheDraftAlone(t *testing.T) {
 	for _, agent := range []string{"pi", "claude", "opencode"} {
-		for _, when := range []string{"unchanged", "desk cleared before key"} {
+		for _, when := range []string{"unchanged", "desk cleared it"} {
 			t.Run(agent+"/"+when, func(t *testing.T) {
 				var r *rig
 				switch agent {
@@ -220,25 +224,24 @@ func TestWithdrawalClearsOnlyTheUnchangedVisibleDraft(t *testing.T) {
 				case "opencode":
 					r = openCodeRig(t, new(cut))
 				}
+				r.Term.BeforeKeys = func() { t.Error("a key was sent") }
 				r.bind.check = func() {
-					if r.Term.Line() == "mine" {
-						r.bind.check = nil
-						r.bind.b.Pending = 1
+					if r.Term.Line() != "mine" {
+						return
 					}
-				}
-				emptied := false
-				if when == "desk cleared before key" {
-					r.Term.BeforeKeys = func() {
-						if r.Term.Line() != "mine" {
-							t.Error("draft was not there before key")
-						}
-						r.Term.Show(enginetest.Screen{Rows: []string{""}, Input: 0})
-						emptied = true
+					r.bind.check = nil
+					r.bind.b.Pending = 1
+					if when != "unchanged" {
+						r.deskClears()
 					}
 				}
 				rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", "mine")
-				if !errors.Is(err, errEditor) || rec.State != "withdrawn" || r.Term.Line() != "" || !slices.Equal(r.Term.KeysSent(), []string{"C-u"}) || emptied != (when == "desk cleared before key") {
-					t.Fatal(rec.State, err, r.Term.Line(), r.Term.KeysSent(), emptied)
+				if when == "unchanged" {
+					if !errors.Is(err, errEditor) || rec.State != "withdrawn" || r.Term.Line() != "mine" {
+						t.Fatal(rec.State, err, r.Term.Line())
+					}
+				} else if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" || r.Term.Line() != "" {
+					t.Fatal(rec.State, err, r.Term.Line())
 				}
 			})
 		}

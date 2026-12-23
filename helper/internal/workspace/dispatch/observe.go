@@ -48,16 +48,25 @@ func (r reader) encode() (string, error) {
 }
 
 func (l *Lane) resume(p store.PendingPrompt) error {
-	var r reader
-	if !p.Released || json.Unmarshal([]byte(p.Proof), &r) != nil || r.Anchor.Identity == "" {
+	r := l.readerOf(p)
+	if !p.Released || r == nil {
 		return harness.ErrBusy
+	}
+	l.writing.Lock()
+	defer l.writing.Unlock()
+	l.watch(*r)
+	return nil
+}
+
+// readerOf restores the reader kept with a claim, or nil.
+func (l *Lane) readerOf(p store.PendingPrompt) *reader {
+	var r reader
+	if json.Unmarshal([]byte(p.Proof), &r) != nil || r.Anchor.Identity == "" {
+		return nil
 	}
 	r.work = store.Work{EffectID: p.EffectID, CommandID: p.CommandID, Generation: p.Generation, ConversationID: l.initial.ConversationID, Text: p.Text}
 	r.itemID, r.correlation = p.MessageID, p.Correlation
-	l.writing.Lock()
-	defer l.writing.Unlock()
-	l.watch(r)
-	return nil
+	return &r
 }
 
 // Look once before returning a receipt. If the agent is still working, continue
@@ -69,6 +78,12 @@ func (l *Lane) watch(r reader) error {
 		l.signal()
 		return err
 	}
+	l.follow(r)
+	return err
+}
+
+// follow keeps looking for a prompt's record.
+func (l *Lane) follow(r reader) {
 	l.readers.Add(1)
 	go func() {
 		defer l.readers.Add(-1)
@@ -98,7 +113,6 @@ func (l *Lane) watch(r reader) error {
 			l.mu.Unlock()
 		}
 	}()
-	return err
 }
 
 // Only positive evidence can retire a reader. A lagging mapper, a failed
@@ -128,6 +142,11 @@ func (l *Lane) observe(r reader) (bool, error) {
 	prior, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
 	if err != nil {
 		return true, nil
+	}
+	if prior.State == "uncertain" {
+		if retired, err := l.ledger.PromptRetired(ctx, r.work.CommandID); err != nil || retired {
+			return err != nil, nil // a new prompt may have the same words
+		}
 	}
 	if prior.State == "applied" || prior.Resolution != "" || prior.State == "withdrawn" {
 		// A deliberate retry shares the message id, not the effect.
@@ -162,6 +181,10 @@ func (l *Lane) observe(r reader) (bool, error) {
 	if after.Native != "" && after.Native != got.Native {
 		return l.doubt(ctx, r, false)
 	}
+	// Before the receipt lets the next prompt go, in this lane or another.
+	if !l.target.Proved(got) {
+		return false, ErrUnavailable
+	}
 	if err := l.record(ctx, r.work, r.Anchor, got, r.correlation); err != nil {
 		if errors.Is(err, store.ErrStaleReading) {
 			return l.doubt(ctx, r, true)
@@ -193,21 +216,39 @@ func (l *Lane) doubt(ctx context.Context, r reader, again bool) (bool, error) {
 	notified := l.uncertain == r.work.CommandID
 	l.mu.Unlock()
 	if !notified {
+		// During intake the person could have resolved an earlier notice
+		// and sent the same message again. Leave that new attempt alone.
+		prior, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
+		if err != nil {
+			return true, ErrUncertain
+		}
+		if prior.Resolution != "" || prior.State == "applied" || prior.State == "withdrawn" {
+			return false, nil
+		}
+		if prior.State == "uncertain" {
+			if retired, err := l.ledger.PromptRetired(ctx, r.work.CommandID); err != nil || retired {
+				return err != nil, err
+			}
+		}
+		l.unproven(r)
 		if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
 			l.storageFailure(err)
 			return false, ErrUncertain
 		}
-		l.unproven(r.work.CommandID, r.itemID, r.work.Text)
 	}
 	return again, ErrUncertain
 }
 
-func (l *Lane) unproven(command, id, text string) {
+// unproven shows a prompt as in doubt. It comes before the store says so:
+// from then on the person may send it again, under the same message, and
+// nothing here may touch that second attempt.
+func (l *Lane) unproven(r reader) {
 	l.mu.Lock()
-	l.uncertain = command
-	delete(l.items, id)
+	l.uncertain = r.work.CommandID
+	delete(l.items, r.itemID)
 	l.mu.Unlock()
-	l.target.Uncertain(id, text)
+	l.target.Uncertain(r.itemID, r.work.Text)
+	l.awaitQuiet(doubted{command: r.work.CommandID, effect: r.work.EffectID, reader: &r})
 }
 
 // A manual resolution or a later unique reading releases the lane.
@@ -224,7 +265,14 @@ func (l *Lane) held(ctx context.Context) bool {
 		return true
 	}
 	if r.State != "applied" && r.Resolution == "" {
-		return true
+		retired, err := l.ledger.PromptRetired(ctx, id)
+		if err != nil {
+			l.storageFailure(err)
+			return true
+		}
+		if !retired {
+			return true
+		}
 	}
 	l.mu.Lock()
 	if l.uncertain == id {

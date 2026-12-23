@@ -27,6 +27,7 @@ import (
 	_ "github.com/gettogo/togo/helper/internal/harness/adapters/omp"
 	"github.com/gettogo/togo/helper/internal/harness/anchor"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/harness/redact"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 	"github.com/gettogo/togo/helper/internal/harness/source/rpc"
 	"github.com/gettogo/togo/helper/internal/ports"
@@ -169,6 +170,8 @@ type Rig struct {
 	status   string
 	// listeners are the ports SetListeners scripted.
 	listeners []ports.Listener
+	// beforeRecord is what SetBeforeRecord set.
+	beforeRecord func(raw []byte)
 	// stopEngine stops the running engine and waits for what it started.
 	stopEngine func()
 }
@@ -252,7 +255,7 @@ func (r *Rig) start() harness.OpenResult {
 	if r.Opt.MaxItems > 0 {
 		log.Max = r.Opt.MaxItems
 	}
-	var red harness.Redactor
+	var red harness.Redactor = redact.Redactor{}
 	if r.Opt.NoRedact {
 		red = asIs{}
 	}
@@ -281,7 +284,7 @@ func (r *Rig) start() harness.OpenResult {
 	// Counted before the engine exists: New already starts goroutines.
 	before, label := len(Goroutines()), labelEngine()
 	eng := engine.New(engine.Config{
-		Redactor: red,
+		Redactor: watched{red, r},
 		PanePIDs: panePIDs,
 		Ports:    listeners,
 		Git:      git,

@@ -13,6 +13,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/rpc"
 	"github.com/gettogo/togo/helper/internal/sockd"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // The managed Pi and its transcript stay live through two helper deaths.
@@ -102,7 +103,7 @@ exec "$HOME/bin/real-tmux" "$@"
 
 	restored, _ := killAndRecover(t, home)
 	waitPiReceipt(restored, "old", "withdrawn")
-	if r := readPiReceipt(t, restored, "old"); r.Reason != "not_sent" || r.MessageID == "" {
+	if r := readPiReceipt(t, restored, "old"); r.Reason != store.QueueLost || r.MessageID == "" {
 		t.Fatal("missing withdrawal reason or message", r)
 	}
 	if r := sendPi(restored, "fresh", c, "queue", "fresh"); r.State != "accepted" {

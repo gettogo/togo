@@ -165,6 +165,13 @@ type SourceProgress struct {
 	Conversation, Native, Item string
 }
 
+// TurnReader says whether the mapper has read the turn a prompt began or
+// joined: its start, or its end when it had no start. It does not depend
+// on what the chat still holds of either.
+type TurnReader interface {
+	TurnRead(prompt string) bool
+}
+
 // ProgressReader exposes IDs the mapper already decoded, without
 // consulting the agent, reading files or re-parsing any record.
 type ProgressReader interface {

@@ -41,6 +41,7 @@ func (e *Events2) started(evID string, d ev2, at time.Time) ([]harness.Item, []h
 	if d.SessionID == e.main {
 		e.state["turn"] = id
 		e.state["working"], e.state["idle"] = "true", "false"
+		e.begun.turn()
 	}
 	return []harness.Item{e.turnItem(id, tu, nil)}, nil
 }
@@ -69,4 +70,15 @@ func (e *Events2) startedAfterLoss(evID string, d ev2, at time.Time) ([]harness.
 		next = append(next, prompt)
 	}
 	return append(items, next...), append(ops, more...)
+}
+
+// running notes a step, text or tool update of a turn that is still going:
+// after a reconnect it is the first sign the turn kept running while the
+// stream was down, so the session is working again.
+func (e *Events2) running(sess string) {
+	if e.lost && sess == e.main {
+		e.state["working"], e.state["idle"] = "true", "false"
+		e.lost, e.lostPrompt = false, harness.Item{}
+		e.begun.turn() // its start may have gone by with the stream
+	}
 }

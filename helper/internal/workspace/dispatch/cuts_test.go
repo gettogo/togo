@@ -21,6 +21,8 @@ type cut struct {
 	claimed   func()
 	proved    func()
 	selecting func()
+	accepted  func()
+	recorded  func(store.Outcome)
 }
 
 func (c *cut) wrap(db Ledger) Ledger { c.Ledger = db; return c }
@@ -29,6 +31,9 @@ func (c *cut) Accept(ctx context.Context, user, id string, in store.Intent) (wor
 		return workspace.Receipt{}, store.ErrUnavailable
 	}
 	r, err := c.Ledger.Accept(ctx, user, id, in)
+	if c.accepted != nil {
+		c.accepted()
+	}
 	if c.where == "accept" {
 		return workspace.Receipt{}, store.ErrUnavailable
 	}
@@ -54,7 +59,11 @@ func (c *cut) RecordDispatch(ctx context.Context, id string, outcome store.Outco
 	if c.where == "dispatch" {
 		return store.ErrUnavailable
 	}
-	return c.Ledger.RecordDispatch(ctx, id, outcome)
+	err := c.Ledger.RecordDispatch(ctx, id, outcome)
+	if err == nil && c.recorded != nil {
+		c.recorded(outcome)
+	}
+	return err
 }
 func (c *cut) RecordReading(ctx context.Context, r store.Reading) error {
 	if c.where == "proof" {
@@ -424,18 +433,19 @@ func TestFailedBeforeEnterWithdrawsWithoutRetryingThePaste(t *testing.T) {
 				}
 			}
 			receipt, _, err := r.lane.Submit(ctx, "user", "x", mode, "mine")
-			if !errors.Is(err, errEditor) || receipt.State != "withdrawn" || receipt.Reason != store.EditorFailure {
+			if extra != "" {
+				// Edited at the desk, where it may have been sent first.
+				if !errors.Is(err, ErrUncertain) || receipt.State != "uncertain" {
+					t.Fatal(mode, receipt, err)
+				}
+			} else if !errors.Is(err, errEditor) || receipt.State != "withdrawn" || receipt.Reason != store.EditorFailure {
 				t.Fatal(mode, receipt, err)
 			}
 			r.bind.b.Pending = 0
 			_ = r.lane.Step(ctx)
-			want := ""
-			if extra != "" {
-				want = "mine" + extra
-			} else if !slices.Equal(r.Term.KeysSent(), []string{"C-u"}) {
-				t.Fatal("expected Pi line clear", r.Term.KeysSent())
-			}
-			if len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 1 || r.Term.Line() != want {
+			// Nothing on the line is ever cleared.
+			want := "mine" + extra
+			if len(r.Term.KeysSent()) != 0 || len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 1 || r.Term.Line() != want {
 				t.Fatal(mode, r.Term.Line(), r.Term.Log())
 			}
 		}

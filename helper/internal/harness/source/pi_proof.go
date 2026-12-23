@@ -76,6 +76,8 @@ func openTranscript(env harness.Env, path string, end End) (*os.File, os.FileInf
 type PromptIntake struct {
 	ID, Native string
 	Position   int64
+	// Identity is the file it was read from, as End names it.
+	Identity string
 }
 
 func (a PromptAnchor) Intake(env harness.Env, path string, end End, text string) (PromptIntake, error) {
@@ -182,6 +184,7 @@ func (a PromptAnchor) verifyTranscript(f *os.File, st os.FileInfo, end End, foun
 	if found.ID == "" {
 		return PromptIntake{}, ErrPromptPending
 	}
+	found.Identity = end.Identity
 	return found, nil
 }
 

@@ -381,7 +381,7 @@ func TestWorkspacePiDraftAcrossRestart(t *testing.T) {
 	waitDaemonGone(t, home)
 	w = start()
 	actions("queue")
-	if r := send("blocked", "now"); r.State != "refused" || r.Reason != "There is unsent text in the terminal." {
+	if r := send("blocked", "now"); r.State != "refused" || r.Reason != "There is unsent text in the terminal. Clear it or send it there first." {
 		t.Fatal(r.State, r.Reason)
 	}
 	waitPiReceipt(w, "later", "accepted")

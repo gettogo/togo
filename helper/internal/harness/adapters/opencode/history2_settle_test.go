@@ -177,7 +177,13 @@ func TestAStartAfterAMissedEndIsANewTurn(t *testing.T) {
 	feed(start)
 	feed(harness.Record{Source: "events", Data: json.RawMessage(`{"type":"` + httpsrc.Reconnected + `"}`)})
 	feed(enqueue(t, "ses_x", "msg_b"))
+	if m.TurnRead("msg_b") {
+		t.Fatal("the still-open turn before the gap claimed the next prompt")
+	}
 	feed(start)
+	if !m.TurnRead("msg_b") {
+		t.Fatal("the new start did not take its prompt")
+	}
 	st := m.State()
 	if n, open := turnsOf(got); n != 2 || open != 1 || st["working"] != "true" || st["turn"] != "turn-msg_b" {
 		t.Fatalf("%d turns, %d running, state %v", n, open, st)
