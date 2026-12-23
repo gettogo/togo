@@ -106,6 +106,7 @@ func legacyDetail(i wire.Inspection) string {
 // on the pane lock. Carry over uncertainty and the original expiry.
 func (s *Store) republishLocked(e *entry, before *wire.Inspection) *entry {
 	inspect(&e.a)
+	s.hideDoubtLocked(e)
 	var replaced string
 	if !sameInspection(before, e.a.Inspection) {
 		replaced = e.a.RequestID

@@ -43,10 +43,6 @@ const (
 	answerUntied      = "The question waiting cannot be told apart from another one. Answer it in the terminal."
 )
 
-// answerFeed marks an answer's claim. Its proof is the hook taking it or
-// the server affirming it, or the agent's record closing the request.
-const answerFeed = "answer"
-
 // Answerer is the engine as an answer uses it.
 type Answerer interface {
 	AnswerRoute(ctx context.Context, session string) (way string, affirms bool)
@@ -157,10 +153,9 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		return r, err
 	}
 	res, err := s.db.Claim(locked, store.ClaimRequest{EffectID: w.EffectID, Correlation: id,
-		Mark: store.Mark{Feed: answerFeed, Identity: t.generation}})
+		Mark: store.Mark{Feed: store.PreparingAnswer, Identity: t.generation}})
 	if err != nil {
-		// The claim may have committed: nothing is sent, and a restart
-		// finds it uncertain.
+		// No send yet. Recovery can withdraw a claim without a mark.
 		return r, err
 	}
 	if !res.Claimed {
@@ -180,22 +175,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		}
 		return r, s.record(ctx, w.EffectID, outcome, why)
 	}
-	outcome, why := send(locked, t, w, apr, eng)
-	if (outcome == store.AnswerAcknowledged || outcome == store.AnswerSent) && t.linked != "" {
-		// The Lock Screen's copy of the question: answered from here, so
-		// a late answer there learns that it lost.
-		apr.ClosePhone(t.linked)
-	}
-	return r, s.record(ctx, w.EffectID, outcome, why)
-}
-
-// record writes what came of an answer. Its time starts here, not before
-// the call: an acknowledgement that took long must still be written, even
-// when the client that sent the command has gone.
-func (s *Service) record(ctx context.Context, effect string, outcome store.AnswerOutcome, why string) error {
-	finish, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer done()
-	return s.db.RecordAnswer(finish, effect, outcome, why)
+	return r, s.sendClaimed(ctx, locked, t, w, apr, eng)
 }
 
 // target finds what the request is in the agent and the approval store,

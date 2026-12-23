@@ -203,6 +203,10 @@ type QuestionBody struct {
 	// Occurrence distinguishes live requests whose transport reuses IDs.
 	// It stays inside the helper and survives updates of this item.
 	Occurrence string `json:"-"`
+	// A server can redeliver one request under another RPC id. Neither
+	// a transport occurrence nor its disconnect proves an answer.
+	ReplyIdentity     string `json:"-"`
+	ReplyDisconnected bool   `json:"-"`
 	// UnrecordedTime means the mapper supplied a display time that
 	// changes on replay. Only the item id identifies this ask then.
 	UnrecordedTime bool       `json:"-"`

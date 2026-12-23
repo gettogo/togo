@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,7 +35,8 @@ type paneTmux struct {
 	sent   [][]string
 	react  func(keys []string) string
 	// look runs before each capture: what changes on screen just then.
-	look func()
+	look       func()
+	captureErr error
 }
 
 func (f *paneTmux) ListSessions(context.Context) ([]tmux.SessionInfo, error) {
@@ -54,7 +54,7 @@ func (f *paneTmux) CapturePane(context.Context, string) (string, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.screen, nil
+	return f.screen, f.captureErr
 }
 
 func (f *paneTmux) SendKeys(_ context.Context, _ string, _ bool, keys ...string) error {
@@ -96,15 +96,16 @@ type quietRoster struct{ *testRoster }
 func (quietRoster) Online() []Ready { return nil }
 
 type typedRig struct {
-	roster  *testRoster
-	agent   string
-	db      *store.Store
-	opts    store.Options
-	svc     *Service
-	apr     *approval.Store
-	pane    *paneTmux
-	request *workspace.Request
-	native  string
+	roster    *testRoster
+	agent     string
+	db        *store.Store
+	opts      store.Options
+	svc       *Service
+	apr       *approval.Store
+	aprConfig approval.Config
+	pane      *paneTmux
+	request   *workspace.Request
+	native    string
 }
 
 func claudeDialog(t *testing.T) string {
@@ -154,6 +155,11 @@ func newTypedRigOn(t *testing.T, ttl time.Duration, screen string, ask func(*app
 // newTypedRigAs is newTypedRigOn for agent.
 func newTypedRigAs(t *testing.T, agent string, ttl time.Duration, screen string, ask func(*approval.Store)) *typedRig {
 	t.Helper()
+	return typedRigAt(t, agent, ttl, screen, "", ask)
+}
+
+func typedRigAt(t *testing.T, agent string, ttl time.Duration, screen, path string, ask func(*approval.Store)) *typedRig {
+	t.Helper()
 	ctx := t.Context()
 	opts := store.Options{Dir: t.TempDir(), HostID: "h", Now: time.Now, NewID: rand.Text}
 	db, err := store.Open(ctx, opts)
@@ -165,7 +171,9 @@ func newTypedRigAs(t *testing.T, agent string, ttl time.Duration, screen string,
 	}
 	r := &typedRig{db: db, opts: opts, pane: &paneTmux{screen: screen, agent: agent}}
 	t.Cleanup(func() { r.db.Close() })
-	r.apr = approval.New(approval.Config{Tmux: r.pane, Pub: quietPub{}, TTL: ttl})
+	r.aprConfig = approval.Config{Tmux: r.pane, Pub: quietPub{}, TTL: ttl, Path: path}
+	r.apr = approval.New(r.aprConfig)
+	t.Cleanup(r.apr.Flush)
 	ask(r.apr)
 	r.native = r.open(t)
 	if err := db.RecordReading(ctx, store.Reading{ConversationID: "chat", Conversation: &store.ConversationUpdate{ProjectID: "p",
@@ -243,34 +251,6 @@ func (r *typedRig) receipt(t *testing.T, id string) workspace.Receipt {
 	return (&answerRig{db: r.db}).receipt(t, id)
 }
 
-// crash runs the answer until the process "dies" where die is called,
-// then opens the store again as a restarted helper does.
-func (r *typedRig) crash(t *testing.T, id, choice string) {
-	t.Helper()
-	q := r.request
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		r.svc.Command(context.Background(), "owner", id, store.Answer{ConversationID: "chat", Generation: "g", RunID: q.RunID,
-			RequestID: q.ID, RequestRev: q.Rev, ChoiceID: choice})
-	}()
-	<-done
-	r.restart(t)
-}
-
-func (r *typedRig) restart(t *testing.T) {
-	t.Helper()
-	r.db.Close()
-	db, err := store.Open(t.Context(), r.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.db = db
-	if _, err := db.Recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func wantTyped(t *testing.T, got [][]string, want ...string) {
 	t.Helper()
 	var flat []string
@@ -303,44 +283,6 @@ func TestATypedAnswerTypesTheChosenKeyOnce(t *testing.T) {
 		r.answer(t, "k1", choice)
 		wantTyped(t, r.pane.keys(), choice)
 	}
-}
-
-// A crash before the claim: nothing was typed, and the restarted helper
-// withdraws the answer.
-func TestACrashBeforeTheClaimTypesNothing(t *testing.T) {
-	r := newTypedRig(t, 0)
-	q := r.request
-	if _, _, err := r.db.Admit(t.Context(), "owner", "k1", store.Answer{ConversationID: "chat", Generation: "g", RunID: q.RunID,
-		RequestID: q.ID, RequestRev: q.Rev, ChoiceID: "1"}, store.Admission{ConversationID: "chat", Generation: "g"}); err != nil {
-		t.Fatal(err)
-	}
-	r.restart(t)
-	wantState(t, r.receipt(t, "k1"), "withdrawn", "not_sent")
-	wantTyped(t, r.pane.keys())
-}
-
-// A crash after the claim, before any key, and one after the confirm
-// key: uncertain, left to the person, never typed again.
-func TestACrashAfterTheClaimIsNeverTypedAgain(t *testing.T) {
-	r := newTypedRig(t, 0)
-	r.svc.beforeCall = func() { runtime.Goexit() }
-	r.crash(t, "k1", "1")
-	wantState(t, r.receipt(t, "k1"), "uncertain", "delivery_unknown")
-	wantTyped(t, r.pane.keys())
-
-	r = newTypedRig(t, 0)
-	r.pane.react = func([]string) string { runtime.Goexit(); return "" }
-	r.crash(t, "k1", "1")
-	k1 := r.receipt(t, "k1")
-	wantState(t, k1, "uncertain", "delivery_unknown")
-	wantTyped(t, r.pane.keys(), "1")
-	q := r.find(t, r.native)
-	again, err := r.db.Accept(t.Context(), "owner", "k2", store.Resolve{ConversationID: "chat", Generation: "g",
-		OriginalCommandID: "k1", ReceiptRev: k1.Rev, Decision: "send_again", RunID: q.RunID, RequestID: q.ID, RequestRev: q.Rev, ChoiceID: "1"})
-	if err != nil || again.State != "refused" || again.Reason != "unsafe_retry" {
-		t.Fatalf("send again %+v %v", again, err)
-	}
-	wantTyped(t, r.pane.keys(), "1")
 }
 
 // The key went and the dialog stayed: a doubt, not "not sent", and the

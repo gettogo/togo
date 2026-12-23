@@ -173,6 +173,8 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		return false, conflict(wire.ConflictPromptGone, "")
 	case why == TypedNoField:
 		return false, invalid("these words can only be typed in the terminal")
+	case errors.Is(err, errNotKept):
+		return false, invalid("Could not save the question before answering. Nothing was typed")
 	case errors.Is(err, errNoCapture):
 		return false, err
 	}

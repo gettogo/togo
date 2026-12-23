@@ -68,7 +68,7 @@ func (s *Store) typeKeys(ctx context.Context, k keyed) (end TypedEnd, why string
 		s.keyingDone(k.e, true)
 		return TypedDoubt, "", err
 	}
-	s.keyingDone(k.e, false)
+	afterReceipt(ctx, func(recorded bool) { s.keyingDone(k.e, !recorded) })
 	switch {
 	case errors.Is(err, errPromptGone):
 		return TypedNone, TypedPromptGone, err
@@ -138,16 +138,27 @@ func (t *typist) key(literal bool, keys ...string) error {
 // not type them again after a restart, and nothing that can wait stands
 // between a look and its key. The snapshot and its place in the writer's
 // queue are taken under s.mu, so no older snapshot is written after it.
-// A request that is not kept over a restart needs no save.
+// Redacted requests leave only a keyed mark, matched on rediscovery.
 func (s *Store) keyingOn(ctx context.Context, e *entry) error {
 	if e == nil {
 		return nil
 	}
 	s.mu.Lock()
 	e.keying = true
-	if !keepable(e) {
+	e.claim = claimOf(ctx).id
+	if s.saver == nil || e.a.Source == wire.SourceAsk || e.a.SignIn != nil {
 		s.mu.Unlock()
 		return nil
+	}
+	if !keepable(e) {
+		if e.state != statePending || e.a.SessionID == nil || e.screen {
+			s.mu.Unlock()
+			return errNotKept
+		}
+		session, fp := *e.a.SessionID, screenIdentity(e)
+		create := s.canCreateKeyLocked()
+		s.mu.Unlock()
+		return s.saveScreen(ctx, e, session, fp, create)
 	}
 	b, ok := s.keptLocked()
 	var ver uint64
@@ -156,7 +167,7 @@ func (s *Store) keyingOn(ctx context.Context, e *entry) error {
 	}
 	s.mu.Unlock()
 	if !ok {
-		return nil
+		return errNotKept
 	}
 	return s.saver.wait(ctx, ver)
 }
@@ -176,6 +187,13 @@ func (s *Store) keyingDone(e *entry, doubt bool) {
 	}
 	e.keying = false
 	e.doubt = e.doubt || doubt
+	if !e.doubt {
+		e.claim = ""
+		if e.screen {
+			s.clearScreenLocked(*e.a.SessionID)
+			e.screen = false
+		}
+	}
 	s.saveLocked()
 }
 
@@ -189,6 +207,9 @@ func (t *typist) run() error {
 	}
 	if err := t.s.keyingOn(t.ctx, t.k.e); err != nil {
 		return fmt.Errorf("%w: %w", errNotKept, err)
+	}
+	if err := startAnswer(t.ctx); err != nil {
+		return errNotKept
 	}
 	screen, _, err := t.look(true)
 	if err != nil {

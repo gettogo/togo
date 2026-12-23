@@ -140,9 +140,13 @@ func TestAHookNamedForItsAskTakesItsAnswer(t *testing.T) {
 
 // slowHook is a question hook that was handed the answers but did not read
 // them in the time it is given.
-type slowHook struct{ fakeApprovals }
+type slowHook struct {
+	fakeApprovals
+	calls int
+}
 
-func (*slowHook) AnswerQuestionFor(string, string, []string, []string, bool) (bool, bool, bool) {
+func (h *slowHook) AnswerQuestionFor(string, string, []string, []string, bool) (bool, bool, bool) {
+	h.calls++
 	return true, false, false
 }
 
@@ -150,10 +154,11 @@ func (*slowHook) AnswerQuestionFor(string, string, []string, []string, bool) (bo
 // still be read: it is not reported as not sent, and no keys follow.
 func TestAnAnswerHandedToASlowHookIsNotNotSent(t *testing.T) {
 	const id = "s_hookslow01"
+	hook := &slowHook{}
 	home := t.TempDir()
 	e := New(Config{
 		Sessions: fakeSessions{id: session.Session{ID: id, Agent: "fakeask", Managed: true, Cwd: home, Command: []string{"fakeask"}}},
-		Typist:   &seqPane{}, Marker: &fakeMarker{}, Home: home, Approvals: &slowHook{},
+		Typist:   &seqPane{}, Marker: &fakeMarker{}, Home: home, Approvals: hook,
 		LoginPath: func(context.Context) string { return "/bin:/usr/bin" },
 		Log:       &Log{NewEpoch: func() string { return "e1" }},
 		Scale:     0.1,
@@ -171,8 +176,11 @@ func TestAnAnswerHandedToASlowHookIsNotNotSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Result != harness.ResultFailed || res.Reason != "" {
-		t.Fatalf("answer %+v, want a failure that says nothing about whether it went", res)
+	if res.Result != harness.ResultFailed || res.Reason != harness.ReasonDoubt {
+		t.Fatalf("answer %+v, want an unconfirmed delivery", res)
+	}
+	if again := answerA(t, e, id); again.Result != harness.ResultFailed || hook.calls != 1 {
+		t.Fatalf("another answer reached the slow hook: %+v", again)
 	}
 }
 

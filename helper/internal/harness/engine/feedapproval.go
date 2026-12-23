@@ -94,6 +94,11 @@ func (s *sess) offerLocked(it harness.Item) {
 		token: rand.Text(), occurrence: offer.occurrence, question: offer.question,
 		prompt: offer.prompt, options: offer.options,
 	}
+	// A replay or an expiry can open a fresh notification for a question
+	// that is still waiting for the outcome of an earlier answer.
+	if p := n.phone[it.ID]; q.Answerable != nil && !*q.Answerable || p != nil && p.doubt {
+		offer.reservation.hold.Hold()
+	}
 	n.offers[it.ID] = offer.reservation
 	time.AfterFunc(s.e.scaled(offerGrace), func() { s.e.offerAfterGrace(s, offer, ask) })
 }
@@ -119,6 +124,7 @@ func (s *sess) withdrawOfferLocked(id, replacedBy string) {
 }
 
 type offerReservation struct {
+	hold       approval.OfferHold
 	token      string
 	linked     string // first request opened for this reservation, under s.mu
 	settling   bool   // the answer record already took responsibility for linked, under s.mu
@@ -261,7 +267,7 @@ func (s *sess) reofferOpenLocked() {
 func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 	ctx := context.Background()
 	id := s.id
-	a, answers := ask.OpenAsk(ctx, wire.AskParams{
+	a, answers := ask.OpenAsk(o.reservation.hold.Bind(ctx), wire.AskParams{
 		OfferID: o.reservation.token, Inspection: o.inspection, SessionID: &id, Title: o.prompt, Options: o.options, Approve: o.approve, Deny: o.deny, Plain: o.plain,
 	})
 	s.mu.Lock()

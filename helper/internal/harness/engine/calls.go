@@ -26,7 +26,7 @@ func (e *Engine) runCall(ctx context.Context, s *sess, act spec.Action, kind str
 	}
 	rendered, err := RenderJSON(raw, data)
 	if err != nil {
-		return harness.ActionResult{Result: harness.ResultFailed, Message: "The request could not be built"}, nil
+		return harness.ActionResult{Result: harness.ResultFailed, Reason: harness.ReasonNotSent, Message: "The request could not be built"}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, maxTimeout)
 	defer cancel()
@@ -37,7 +37,7 @@ func (e *Engine) runCall(ctx context.Context, s *sess, act spec.Action, kind str
 		target, _ := data["target"].(string)
 		confirmed, err = store.BeginHTTPAnswer(ctx, s.id, openCodeScope(target))
 		if err != nil {
-			return harness.ActionResult{Result: harness.ResultFailed, Message: err.Error()}, nil
+			return rejectedHandoff(err), nil
 		}
 	}
 	if _, err := r.Fetch(ctx, harness.SourceSpec{Name: "action", Kind: kind, Raw: rendered}, s.env); err != nil {
@@ -46,10 +46,12 @@ func (e *Engine) runCall(ctx context.Context, s *sess, act spec.Action, kind str
 			return harness.ActionResult{Result: harness.ResultFailed, Reason: harness.ReasonDoubt,
 				Message: "The answer may have reached this question. Check the terminal"}, nil
 		}
+		res := harness.ActionResult{Result: harness.ResultFailed, Message: "The harness refused the change"}
 		if confirmed != nil {
 			confirmed()
+			res.Reason = harness.ReasonNotSent
 		}
-		return harness.ActionResult{Result: harness.ResultFailed, Message: "The harness refused the change"}, nil
+		return res, nil
 	}
 	if confirmed != nil {
 		confirmed()
@@ -98,12 +100,29 @@ func (e *Engine) rpcReply(ctx context.Context, s *sess, args map[string]any) (ha
 		}
 		raw[k] = b
 	}
+	var release func()
+	var writing bool
+	var beginErr error
+	ctx = rpc.BeforeAnswerWrite(ctx, func() error {
+		release, beginErr = e.beginHandoff(ctx, s.id)
+		return beginErr
+	}, func() { writing = true })
 	if err := ans.Answer(ctx, s.env, target, raw); err != nil {
+		if writing {
+			return harness.ActionResult{Result: harness.ResultFailed, Reason: harness.ReasonDoubt,
+				Message: "The answer may have reached this question. Check the terminal"}, nil
+		}
+		if beginErr != nil {
+			return rejectedHandoff(beginErr), nil
+		}
+		if release != nil {
+			release()
+		}
 		if err == rpc.ErrNoRequest {
 			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 		}
 		e.cfg.Logf("harness: %s answer: %v", s.ad.Adapter.Adapter, err)
-		return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer was not accepted"}, nil
+		return harness.ActionResult{Result: harness.ResultFailed, Reason: harness.ReasonNotSent, Message: "The answer was not accepted"}, nil
 	}
 	return harness.ActionResult{Result: harness.ResultApplied}, nil
 }

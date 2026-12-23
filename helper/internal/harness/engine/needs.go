@@ -51,11 +51,13 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		n.open, n.request = map[string]harness.QuestionBody{}, map[string]string{}
 	}
 	s.inspectPermissionLocked(it)
-	// During the POST the mark protects against a crash. Do not let a
-	// refresh change the question's own pin while the answer is in flight.
+	// Restore a marked question as terminal-only. During the call the
+	// mark protects against a crash, but a refresh must not change the
+	// question's own pin. Live key replies keep their offer for settlement.
 	p := n.phone[it.ID]
-	inDoubt := s.openCode2() && len(it.Question.Answered) == 0 &&
-		(p != nil && !p.going && p.doubt || p == nil && s.e.questionInDoubt(s.id, questionIdentity(*it)))
+	inDoubt := len(it.Question.Answered) == 0 &&
+		(p == nil && s.e.questionInDoubt(s.id, questionIdentity(*it)) ||
+			p != nil && !p.going && p.doubt && s.openCode2())
 	if _, ok := s.ad.Actions[harness.ActionAnswer]; !ok || inDoubt {
 		// On a copy: the body is shared with whoever published the item
 		// (a mapper may keep it), which must not see the engine's mark.
@@ -66,7 +68,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 	}
 	var ops []harness.Op
 	if len(it.Question.Answered) > 0 {
-		if store, ok := s.e.cfg.Approvals.(questionKeeper); ok {
+		if store, ok := s.e.cfg.Approvals.(questionKeeper); ok && !it.Question.ReplyDisconnected {
 			store.QuestionClosed(s.id, questionIdentity(*it))
 		}
 		delete(n.open, it.ID)

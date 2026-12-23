@@ -118,16 +118,24 @@ func (s *Store) extendWith(ctx context.Context, requestID string) bool {
 	defer cancel()
 	screen, err := s.cfg.Tmux.CapturePane(ctx, target(sessionID))
 	if err != nil {
-		return false
+		// A missed read cannot release keys still in doubt. The next
+		// prompt observation or renewal can prove the dialog left.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return e.doubt && s.renewOnceLocked(requestID, gen)
 	}
 	// An approval a hook opened has no fingerprint until its prompt is
 	// read: a prompt showing may be its own if it asks about the same thing.
-	if p, shown := detect.Detect(screen); !shown || (fingerprint != "" && fingerprint != p.Fingerprint) ||
+	p, shown := detect.Detect(screen)
+	if !shown || (fingerprint != "" && fingerprint != p.Fingerprint) ||
 		(fingerprint == "" && !hookOwns(hook, agent, p.Subject)) {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e.doubt && !sameDrawn(e.drawn, e.a.Command, e.a.Agent, screen, p) {
+		return false
+	}
 	return s.renewOnceLocked(requestID, gen)
 }
 

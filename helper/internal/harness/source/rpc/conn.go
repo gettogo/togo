@@ -131,6 +131,20 @@ func (c *Conn) readLoop() {
 	}
 }
 
+type answerWriteKey struct{}
+
+type answerWrite struct {
+	begin   func() error
+	writing func()
+}
+
+// BeforeAnswerWrite lets Runner.Answer save an attempt once the reply is
+// ready and the writer is held. A refusal from begin prevents the write.
+// Only writing signals that a transport error may mean a lost reply.
+func BeforeAnswerWrite(ctx context.Context, begin func() error, writing func()) context.Context {
+	return context.WithValue(ctx, answerWriteKey{}, answerWrite{begin: begin, writing: writing})
+}
+
 func (c *Conn) write(ctx context.Context, m Message) error {
 	return c.writeIf(ctx, m, nil)
 }
@@ -148,10 +162,43 @@ func (c *Conn) writeIf(ctx context.Context, m Message, current func() bool) erro
 		return ErrClosed
 	default:
 	}
-	if current != nil && !current() {
-		return ErrNoRequest
+	// Only Runner.Answer binds a write to a particular live request.
+	if current != nil {
+		if err := c.prepareAnswer(ctx, current); err != nil {
+			return err
+		}
 	}
 	return c.t.Write(ctx, b)
+}
+
+func (c *Conn) prepareAnswer(ctx context.Context, current func() bool) error {
+	if !current() {
+		return ErrNoRequest
+	}
+	a, ok := ctx.Value(answerWriteKey{}).(answerWrite)
+	if !ok {
+		return nil
+	}
+	if a.begin != nil {
+		if err := a.begin(); err != nil {
+			return err
+		}
+		// The reader can resolve or replace the request during the save.
+		if !current() {
+			return ErrNoRequest
+		}
+	}
+	select {
+	case <-c.done:
+		return ErrClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	if a.writing != nil {
+		a.writing()
+	}
+	return nil
 }
 
 // Call sends a request and waits for its response or ctx.

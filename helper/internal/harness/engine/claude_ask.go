@@ -85,14 +85,18 @@ func (e *Engine) answerClaudeQuestion(ctx context.Context, s *sess, target strin
 		// Only the hook of the very ask the person saw takes the answer:
 		// the same prompts asked again are another ask. The workspace
 		// waits to see the hook take it: its proof.
-		switch waiting, taken, other := h.AnswerQuestionFor(s.id, target, prompts, texts, withoutKeys(ctx)); {
+		waiting, taken, other, err := e.handToHook(ctx, h, s.id, target, prompts, texts)
+		if err != nil {
+			return rejectedHandoff(err), nil
+		}
+		switch {
 		case taken:
 			return harness.ActionResult{Result: harness.ResultApplied, Acknowledged: true}, nil
 		case waiting && withoutKeys(ctx):
 			// The hook holds the answers but did not read them in time: it
 			// may still, so whether they reached the agent cannot be told,
 			// and no keys follow.
-			return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer was not confirmed"}, nil
+			return harness.ActionResult{Result: harness.ResultFailed, Reason: harness.ReasonDoubt, Message: "The answer was not confirmed"}, nil
 		case waiting:
 			return harness.ActionResult{Result: harness.ResultApplied}, nil
 		case other:

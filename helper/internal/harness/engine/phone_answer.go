@@ -74,9 +74,15 @@ func (s *sess) phoneReturned(target string, p *phoneAnswer, res harness.ActionRe
 	if p.record == nil && p.delivered {
 		// The record will say what was answered.
 		if p.doubt && s.openCode2() {
-			s.withdrawDoubtfulAnswerLocked(target)
+			s.withdrawDoubtfulAnswerLocked(target, p.reservation)
 		}
 		s.mu.Unlock()
+		// The answer lock still excludes a tap on an old notification.
+		// Hold only the offer pinned before delivery, never a replacement
+		// that took its link in the meantime. Publishing takes no session lock.
+		if p.doubt && p.reservation != nil {
+			p.reservation.hold.Hold()
+		}
 		return
 	}
 	delete(s.needs.phone, target)
@@ -89,13 +95,15 @@ func (s *sess) phoneReturned(target string, p *phoneAnswer, res harness.ActionRe
 // An HTTP response can be lost while the helper stays up. Invalidate
 // even a pending offer timer and show the same terminal-only item a
 // restart would restore, without closing the question.
-func (s *sess) withdrawDoubtfulAnswerLocked(target string) {
+func (s *sess) withdrawDoubtfulAnswerLocked(target string, original *offerReservation) {
 	if _, open := s.needs.open[target]; !open {
 		return
 	}
-	if s.needs.offers[target] != nil {
+	if original != nil && s.needs.offers[target] == original {
+		if req := s.needs.request[target]; req == original.linked || req == s.needs.asked[target] {
+			delete(s.needs.request, target)
+		}
 		s.withdrawOfferLocked(target, "")
-		delete(s.needs.request, target)
 	}
 	if it, ok := s.e.log.Get(s.id, target); ok && it.Question != nil {
 		it = harness.Clone(it)
