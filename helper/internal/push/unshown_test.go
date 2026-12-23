@@ -19,7 +19,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// Recorded plan reviews, from the agent's record, hook
+// Recorded plan reviews and a file change, from the agent's record, hook
 // and screen through the engine and the approval store to the phone, its
 // notifications, the Watch and the Live Activity: none is given a way to
 // approve, and an approval that comes all the same types nothing.
@@ -35,6 +35,7 @@ func TestWhatIsNotShownIsNotApprovedFromAway(t *testing.T) {
 		{"its screen", "kimi", "real-plan-review", nil, nil},
 		{"its screen", "cursor", "real-plan-ready", nil, nil},
 		{"its screen", "droid", "real-spec-approval-80x24", nil, nil},
+		{"its screen", "cline", "real-permission-edit", nil, nil},
 	} {
 		t.Run(c.agent+"/"+c.name, func(t *testing.T) {
 			e := support.NewEnv(t, 10*time.Minute)

@@ -150,3 +150,16 @@ func TestOtherPromptsKeepTheirChoices(t *testing.T) {
 		}
 	}
 }
+
+// A change whose file the agent's hook names is answered as before.
+func TestAFileNamedByItsHookIsStillAnswered(t *testing.T) {
+	screen := recordings(t)["claude/edit-permission"]
+	st := New(Config{Tmux: &fakeTmux{screen: screen}, Pub: &fakePub{}})
+	p, _ := detect.Detect(screen)
+	st.PromptSeen(t.Context(), "s_aaaaaaaaaa", p)
+	st.OpenFromHook(t.Context(), "s_aaaaaaaaaa", wire.HookEvent{Agent: "claude", Data: wire.HookData{Tool: "Edit", Message: p.Title, Subject: p.Subject,
+		Inspection: &wire.Inspection{Kind: wire.SubjectFile, Text: "src/config.ts", Source: wire.SourceHook}}})
+	if a := listed(t, st); !approving(a) {
+		t.Fatalf("listed with %+v", a.Options)
+	}
+}

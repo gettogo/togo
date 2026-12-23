@@ -11,13 +11,20 @@ import (
 // Every recorded screen whose yes allows more than the prompt says, and no
 // other: not a question, a command, or a folder to trust.
 var unshownScreens = []string{
+	"claude/edit-permission",
 	"claude/plan-approval",
+	"cline/real-permission-edit",
+	"codex/patch-approval",
 	"copilot/real-plan-review",
 	"cursor/real-plan-ready",
 	"cursor/real-plan-ready-47",
+	"droid/real-permission-create-47",
+	"droid/real-permission-create-80x24",
 	"droid/real-spec-approval-47",
 	"droid/real-spec-approval-80x24",
 	"kimi/real-plan-review",
+	"omp/tool-approval",
+	"opencode/edit-permission",
 }
 
 func TestPromptsThatAskAboutMoreThanTheySay(t *testing.T) {

@@ -40,7 +40,7 @@ func (noEvents) Publish(string, *string, any) {}
 // A signed answer from a notification or a Watch, as the mailbox brings
 // it, cannot approve a plan or a file change the request does not show.
 func TestASignedAnswerCannotApproveWhatIsNotShown(t *testing.T) {
-	for _, screen := range []string{"copilot/real-plan-review", "kimi/real-plan-review", "cursor/real-plan-ready", "droid/real-spec-approval-80x24"} {
+	for _, screen := range []string{"copilot/real-plan-review", "kimi/real-plan-review", "cursor/real-plan-ready", "droid/real-spec-approval-80x24", "cline/real-permission-edit"} {
 		b, err := os.ReadFile("../detect/testdata/" + screen + ".txt")
 		if err != nil {
 			t.Fatal(err)
