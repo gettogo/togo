@@ -148,7 +148,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	if q := it.Question; q.Answerable != nil && !*q.Answerable {
 		return harness.ActionResult{Result: harness.ResultFallback, Message: "Answer this question in the terminal"}, nil
 	}
-	if !inspection.MayAnswer(it.Question.Inspection, denies(it.Question, sentAnswers(req.Args["answers"]))) {
+	if !mayAnswer(it.Question, sentAnswers(req.Args["answers"])) {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: inspection.NotWhole}, nil
 	}
 	if it.Question.Occurrence != "" {

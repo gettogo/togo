@@ -219,6 +219,11 @@ type QuestionBody struct {
 	// changes on replay. Only the item id identifies this ask then.
 	UnrecordedTime bool       `json:"-"`
 	Questions      []Question `json:"questions"`
+	// NotCommand is the tool of a permission that runs no command and whose
+	// record gives no target to show. It is answered by what its dialog
+	// shows, which the way to the dialog checks. Empty for any other: a
+	// permission without a target then only takes a deny. Never sent.
+	NotCommand string `json:"-"`
 	// Answered holds the chosen option ids or text per question id once the
 	// questions were answered, from the phone or the desk.
 	Answered map[string][]string `json:"answered,omitempty"`

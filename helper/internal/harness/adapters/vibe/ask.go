@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/adapters/hookstyle"
 	"github.com/gettogo/togo/helper/internal/inspection"
@@ -250,6 +251,9 @@ func (s *session) callbackOpened(c callbackEntry) []harness.Item {
 	if c.Detail.Effect.ToolName == "file_system.bash" && inspection.OnlyFields(c.Detail.Effect.Input, "command", "timeout_seconds") &&
 		json.Unmarshal(c.Detail.Effect.Input, &input) == nil {
 		body.Inspection = inspection.New(wire.SubjectCommand, input.Command, wire.SourceHook)
+	}
+	if tool := c.Detail.Effect.ToolName; !detect.RunsCommand(tool) {
+		body.NotCommand = tool
 	}
 	for _, l := range approvalLabels {
 		if !offered[l.choice] {

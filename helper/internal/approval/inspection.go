@@ -173,9 +173,13 @@ func screenInspection(a *wire.Approval) {
 	} else {
 		a.Inspection = inspection.New(wire.SubjectText, a.Title, wire.SourceScreen)
 		if i := a.Inspection; i != nil && detect.GooseAsks(a.Title) {
-			// The question says nothing of the call it is about. One that
-			// can be read whole takes the place of this (inspect).
-			i.OmittedBytes, i.OmittedUnknown = 1, true
+			// The question says nothing of the call it is about: the rows
+			// above it do. A command that can be read whole takes the place
+			// of this (inspect); one that cannot, or a call that is not all
+			// on screen, is only denied.
+			if tool, whole := detect.GooseTool(a.Snippet); !whole || detect.RunsCommand(tool) {
+				i.OmittedBytes, i.OmittedUnknown = 1, true
+			}
 		}
 	}
 }

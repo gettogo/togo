@@ -169,7 +169,7 @@ func TestPlanReview(t *testing.T) {
 	if !ok || len(q.Questions) != 1 || len(q.Questions[0].Options) != 4 {
 		t.Fatalf("question %+v %v", q, ok)
 	}
-	if q.Approve != planActions[1].ID || q.Deny != planActions[2].ID {
+	if q.Approve != planActions[1].ID || q.Deny != planActions[2].ID || q.NotCommand == "" {
 		t.Errorf("approve %q deny %q", q.Approve, q.Deny)
 	}
 	// The owner picked "Exit to Interactive execution mode without running the plan".

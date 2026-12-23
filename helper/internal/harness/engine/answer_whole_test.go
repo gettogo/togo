@@ -52,6 +52,16 @@ func TestTheChatsAnswerToAnUnseenRequestIsOnlyADeny(t *testing.T) {
 				t.Errorf("%s: not denied: %+v", name, res)
 			}
 		}
+		// A tool that runs no command misses none.
+		it := question(next(), asked, false)
+		it.Question.Approve, it.Question.Deny, it.Question.NotCommand = "y", "n", "Write"
+		r.publish(it)
+		before := r.sent()
+		res, err := r.e.Act(t.Context(), harness.ActionRequest{Session: r.id, Action: harness.ActionAnswer, Target: it.ID,
+			Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)}})
+		if err != nil || res.Result != harness.ResultApplied || r.sent() != before+1 {
+			t.Errorf("a tool without a command: %+v, %v", res, err)
+		}
 		for name, i := range whole {
 			before := r.sent()
 			if res := ask(t, next(), i, `{"a":["y"]}`); res.Result != harness.ResultApplied || r.sent() != before+1 {

@@ -97,6 +97,16 @@ func SubjectKindForTool(tool string) string {
 	return wire.SubjectText
 }
 
+// RunsCommand reports whether tool is a shell tool, whatever server or
+// group its name starts with ("file_system.bash", "developer__shell"). A
+// tool without a name could be one.
+func RunsCommand(tool string) bool {
+	if i := strings.LastIndexAny(tool, "._"); i > 0 && (tool[i] == '.' || tool[i-1] == '_') {
+		tool = tool[i+1:]
+	}
+	return tool == "" || SubjectKindForTool(tool) == wire.SubjectCommand
+}
+
 // labelKinds are dialog headings whose next line is the subject.
 var labelKinds = map[string]string{
 	"bash command":  wire.SubjectCommand,

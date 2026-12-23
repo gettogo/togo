@@ -67,8 +67,10 @@ func TestAGooseCallNotReadIsOnlyDenied(t *testing.T) {
 	recorded := recordedScreen(t, "goose/real-permission")
 	_, scrolled, _ := strings.Cut(recorded, "  Tool approval request\n")
 	for name, screen := range map[string]string{
+		"cut in the middle": strings.Replace(recorded, `"arguments": {`, `"arguments": `, 1),
 		"rows disagree":     strings.Replace(recorded, "    command: make\n", "    command: make test\n", 1),
-		"another tool":      strings.Replace(recorded, `"tool_name": "shell"`, `"tool_name": "deploy"`, 1),
+		"another shell":     strings.Replace(recorded, `"tool_name": "shell"`, `"tool_name": "developer__shell"`, 1),
+		"tool cut":          strings.Replace(strings.Replace(recorded, `"tool_name": "shell"`, `"tool_name": "deploy"`, 1), "      }\n    }\n", "      }\n", 1),
 		"top not on screen": scrolled,
 	} {
 		tm := &gooseTmux{fakeTmux{screen: screen}}
@@ -82,5 +84,33 @@ func TestAGooseCallNotReadIsOnlyDenied(t *testing.T) {
 		if err := answerAs(st, a.RequestID, "deny", true); reason(err) != "" || sentKeys(&tm.fakeTmux) == 0 {
 			t.Errorf("%s: not denied: %v", name, err)
 		}
+	}
+}
+
+// A tool that runs no command has none to miss: its dialog, with the whole
+// call on screen, is allowed, and only while it shows that call.
+func TestAGooseToolIsAllowedByItsDialog(t *testing.T) {
+	recorded := recordedScreen(t, "goose/real-permission")
+	tool := strings.NewReplacer("▸ shell", "▸ write", "command: make", "path: a.go", `"tool_name": "shell"`, `"tool_name": "write"`, `"command": "make"`, `"path": "a.go"`).Replace(recorded)
+	wrapped := strings.Replace(tool, `"path": "a.go"`, "\"path\": \"a long\nname.go\"", 1)
+	for name, screen := range map[string]string{"whole": tool, "a wrapped line": wrapped} {
+		for _, raw := range []string{"approve", "option:2", "deny"} {
+			tm := &gooseTmux{fakeTmux{screen: screen}}
+			st := New(Config{Tmux: tm, Pub: &fakePub{}})
+			a := seen(t, st, screen)
+			if a.Inspection == nil || a.Inspection.Source != wire.SourceScreen || a.Inspection.OmittedBytes != 0 {
+				t.Fatalf("%s: %+v", name, a.Inspection)
+			}
+			if err := answerAs(st, a.RequestID, raw, true); reason(err) != "" || sentKeys(&tm.fakeTmux) == 0 {
+				t.Errorf("%s, %s: %v", name, raw, err)
+			}
+		}
+	}
+	tm := &gooseTmux{fakeTmux{screen: tool}}
+	st := New(Config{Tmux: tm, Pub: &fakePub{}})
+	a := seen(t, st, tool)
+	tm.screen = strings.Replace(tool, `"path": "a.go"`, `"path": "b.go"`, 1)
+	if err := answerAs(st, a.RequestID, "approve", true); err == nil || sentKeys(&tm.fakeTmux) != 0 {
+		t.Errorf("another file's dialog took the answer: %v", err)
 	}
 }

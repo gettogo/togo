@@ -6,6 +6,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // refusedByRequest is the result of an answer that the request on screen
@@ -16,6 +17,16 @@ func refusedByRequest(err error) harness.ActionResult {
 		res.Message = inspection.NotWhole
 	}
 	return res
+}
+
+// mayAnswer reports whether q takes the answer sent: a permission not shown
+// whole only its deny. One that runs no command has no target that could be
+// missing; its dialog is what a person goes by (NotCommand).
+func mayAnswer(q *harness.QuestionBody, sent map[string][]string) bool {
+	if i := q.Inspection; q.NotCommand != "" && i != nil && i.Source == wire.SourceMissing {
+		return true
+	}
+	return inspection.MayAnswer(q.Inspection, denies(q, sent))
 }
 
 // denies reports an answer that is the deny of permission q and nothing

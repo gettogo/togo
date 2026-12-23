@@ -67,3 +67,39 @@ func TestAnAllowNeedsTheCommandOnScreen(t *testing.T) {
 		})
 	}
 }
+
+// A permission of a tool that runs no command goes to the dialog that asks
+// about that tool, as far as the dialog says which, and to no command's.
+func TestAnAllowForAToolGoesToItsDialog(t *testing.T) {
+	const id = "s_sametool1"
+	const goose = "Goose would like to call the above tool, do you allow?"
+	call := func(tool string) string {
+		return "  Tool approval request\n    {\n      \"tool_name\": \"" + tool + "\",\n      \"arguments\": {}\n    }\n◆  " + goose
+	}
+	cut := inspection.New(wire.SubjectText, goose, wire.SourceScreen)
+	cut.OmittedBytes, cut.OmittedUnknown = 1, true
+	for name, tc := range map[string]struct {
+		title, snippet string
+		inspection     *wire.Inspection
+		sent           bool
+	}{
+		"its own":       {goose, call("write"), nil, true},
+		"another tool":  {goose, call("deploy"), nil, false},
+		"a command":     {goose, call("shell"), inspection.New(wire.SubjectCommand, "make", wire.SourceDialog), false},
+		"another agent": {"Write this file?", "", inspection.New(wire.SubjectFile, "a.go", wire.SourceScreen), true},
+	} {
+		q := &harness.QuestionBody{NotCommand: "write", Approve: "Allow", Deny: "Deny",
+			Questions: []harness.Question{{ID: "0", Prompt: "Allow write?", Options: []harness.Choice{{ID: "Allow", Label: "Allow"}, {ID: "Deny", Label: "Deny"}}}}}
+		ap := &fakeApprovals{pending: []wire.Approval{{RequestID: "a", SessionID: ptrStr(id), Source: wire.SourceScreen, Title: tc.title, Snippet: tc.snippet, Inspection: tc.inspection,
+			Options: []wire.Option{{N: 1, Label: "Allow"}, {N: 2, Label: "Deny"}}}}}
+		e, s := questionEngine(t, id, ap)
+		s.mu.Lock()
+		s.publishLocked([]harness.Item{{ID: "confirm-1", Kind: harness.KindQuestion, Question: q}}, nil)
+		s.mu.Unlock()
+		res, err := e.answerQuestion(t.Context(), s, "confirm-1", map[string][]string{"0": {"Allow"}})
+		if err != nil || (len(ap.answers) == 1) != tc.sent || !tc.sent && res.Message != otherAsked {
+			t.Errorf("%s: sent %q, %+v, %v", name, ap.answers, res, err)
+		}
+		e.Forget(id)
+	}
+}

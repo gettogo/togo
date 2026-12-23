@@ -251,7 +251,8 @@ func TestApprovalInspectsBashDisplayOnly(t *testing.T) {
 	ask := func(tool, display string) *harness.QuestionBody {
 		m := NewWire(harness.Env{})
 		r := record{ID: "a", Kind: "approval", Request: json.RawMessage(`{"toolName":"` + tool + `","action":"Running: summary","display":` + display + `}`)}
-		return m.interaction(r, t0)[0].Question
+		items := m.interaction(r, t0) // a plan comes before its question
+		return items[len(items)-1].Question
 	}
 	const command = `{"kind":"command","command":"  echo a\n\techo b  "}`
 	q := ask("Bash", command)
@@ -264,5 +265,13 @@ func TestApprovalInspectsBashDisplayOnly(t *testing.T) {
 	if ask("Bash", `{"kind":"command"}`).Inspection != nil || ask("Edit", command).Inspection != nil ||
 		ask("Bash", `{"kind":"diff","command":"summary"}`).Inspection != nil {
 		t.Fatal("an unsupported approval became a command")
+	}
+	for tool, display := range map[string]string{"Bash": `{"kind":"diff"}`, "Edit": command, "": `{"kind":"diff"}`} {
+		if ask(tool, display).NotCommand != "" {
+			t.Errorf("%q with %s may run a command and is not held to it", tool, display)
+		}
+	}
+	if ask("Edit", `{"kind":"diff"}`).NotCommand != "Edit" || ask("ExitPlanMode", `{"kind":"plan_review","plan":"Do it"}`).NotCommand == "" {
+		t.Error("a permission without a command is taken for one that hides it")
 	}
 }

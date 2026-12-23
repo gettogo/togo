@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -55,6 +56,9 @@ func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, ans
 		raw, ok := decisionFor(st.q, st.chosen, a)
 		if !ok {
 			return harness.ActionResult{}, invalidArgs("the answer is not one of the question's options")
+		}
+		if item.NotCommand != "" && !sameTool(item.NotCommand, a) {
+			return harness.ActionResult{Result: harness.ResultFailed, Message: otherAsked, Reason: harness.ReasonChanged}, nil
 		}
 		if !sameCommand(item.Inspection, a) && !denies(item, answers) {
 			// Only its choices say that it is this question.
@@ -111,7 +115,18 @@ func requestFor(pending []wire.Approval, q harness.Question, about *wire.Inspect
 
 // otherAsked goes to a person whose answer is for a command that the
 // dialog in the terminal does not ask about.
-const otherAsked = "The terminal asks about another command. Answer it in the terminal."
+const otherAsked = "The terminal asks about something else. Answer it in the terminal."
+
+// sameTool reports whether request a can be the dialog of tool, which runs
+// no command: a names none, and Goose's, which has the same words for every
+// call, shows that tool.
+func sameTool(tool string, a wire.Approval) bool {
+	if aboutCommand(a.Inspection) && a.Inspection.CompleteSource() {
+		return false
+	}
+	shown, whole := detect.GooseTool(a.Snippet)
+	return !detect.GooseAsks(a.Title) || !whole || shown == tool
+}
 
 func aboutCommand(i *wire.Inspection) bool { return i != nil && i.Kind == wire.SubjectCommand }
 
