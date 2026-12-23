@@ -134,6 +134,7 @@ type permissionOffer struct {
 	item, question, prompt string
 	options                []string          // labels offered, none for "open Togo"
 	approve, deny          string            // labels of a permission's approve and deny
+	unshown                bool              // QuestionBody.Unshown
 	plain                  bool              // choices, not a yes or no: no option gets a role
 	choices                map[string]string // label to option id
 }
@@ -147,7 +148,7 @@ func askOffer(it harness.Item) permissionOffer {
 	if prompt == "" {
 		prompt = qu.Header
 	}
-	o := permissionOffer{inspection: q.Inspection, occurrence: q.Occurrence, item: it.ID, question: qu.ID, prompt: prompt, choices: map[string]string{}}
+	o := permissionOffer{inspection: q.Inspection, occurrence: q.Occurrence, unshown: q.Unshown, item: it.ID, question: qu.ID, prompt: prompt, choices: map[string]string{}}
 	if q.Answerable != nil && !*q.Answerable || len(q.Questions) != 1 || qu.Multi || q.TextAbove {
 		return o
 	}
@@ -261,7 +262,7 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 	ctx := context.Background()
 	id := s.id
 	a, answers := ask.OpenAsk(ctx, wire.AskParams{
-		OfferID: o.reservation.token, Inspection: o.inspection, SessionID: &id, Title: o.prompt, Options: o.options, Approve: o.approve, Deny: o.deny, Plain: o.plain,
+		OfferID: o.reservation.token, Inspection: o.inspection, Unshown: o.unshown, SessionID: &id, Title: o.prompt, Options: o.options, Approve: o.approve, Deny: o.deny, Plain: o.plain,
 	})
 	s.mu.Lock()
 	_, open := s.needs.open[o.item]
@@ -295,6 +296,9 @@ func (e *Engine) offerPermission(s *sess, o permissionOffer, ask asker) {
 			return
 		}
 		choice = o.choices[o.deny]
+	}
+	if o.unshown && choice != o.choices[o.deny] {
+		return
 	}
 	raw, err := json.Marshal(map[string][]string{o.question: {choice}})
 	if err != nil {

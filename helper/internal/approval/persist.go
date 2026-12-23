@@ -57,7 +57,10 @@ const (
 )
 
 type persisted struct {
-	Inspected bool           `json:"inspected,omitempty"`
+	Inspected bool `json:"inspected,omitempty"`
+	// Unshown says the file marks such requests. In one written before,
+	// none is taken for shown until its prompt is read again.
+	Unshown   bool           `json:"unshown,omitempty"`
 	V         int            `json:"v"`
 	Approvals []persistOf    `json:"approvals"`
 	Questions []questionMark `json:"questions,omitempty"`
@@ -77,6 +80,8 @@ type persistOf struct {
 	// Alike is set once another announced command or edit draws the same
 	// (commands.go).
 	Alike bool `json:"alike,omitempty"`
+	// Unshown is Approval.Unshown, which a phone is not sent.
+	Unshown bool `json:"unshown,omitempty"`
 	// Command, or Path, Change and Edit, are what the agent's hook named
 	// for the dialog (commands.go): a command without anything shaped like
 	// a key or token, a change as drawn and the sums of its edit. Kept so
@@ -107,14 +112,14 @@ func (s *Store) keptLocked() ([]byte, bool) {
 	if s.cfg.Path == "" {
 		return nil, false
 	}
-	out := persisted{Inspected: true, V: persistVersion, Approvals: []persistOf{}, Questions: s.marks}
+	out := persisted{Inspected: true, Unshown: true, V: persistVersion, Approvals: []persistOf{}, Questions: s.marks}
 	for _, e := range s.entries {
 		if !keepable(e) || len(out.Approvals) == persistMax {
 			continue
 		}
 		a := e.a
 		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
+		out.Approvals = append(out.Approvals, persistOf{Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike, Unshown: e.a.Unshown,
 			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
 	}
 	var b []byte
@@ -206,6 +211,7 @@ func (s *Store) load() []persistOf {
 			screenInspection(&a)
 			inspect(&a)
 		}
+		p.Unshown = p.Unshown || !in.Unshown
 		a.State = wire.StatePending
 		p.Approval = a
 		out = append(out, p)
@@ -223,7 +229,7 @@ func (s *Store) restore() {
 			continue
 		}
 		e := &entry{a: p.Approval, retired: p.Retired, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
-		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
+		e.a.Command, e.a.Path, e.a.Change, e.a.Unshown = p.Command, p.Path, p.Change, p.Unshown
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e
 		s.expireAfterLocked(e.a.RequestID, e, 0)
@@ -266,12 +272,16 @@ func (s *Store) recheck(requestID string) {
 	default:
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if e, ok = s.entries[requestID]; ok && e.state == statePending && !reflect.DeepEqual(e.a.Options, p.Options) {
-			e.a.Options = p.Options
-			e.a.Answerable = nil
-			if p.ReadOnly {
-				e.a.Answerable = notAnswerable()
+		if e, ok = s.entries[requestID]; ok && e.state == statePending && (e.a.Unshown != p.Unshown || !reflect.DeepEqual(e.a.Options, p.Options)) {
+			if !reflect.DeepEqual(e.a.Options, p.Options) {
+				e.a.Options = p.Options
+				e.a.Answerable = nil
+				if p.ReadOnly {
+					e.a.Answerable = notAnswerable()
+				}
 			}
+			unshown(&e.a, p)
+			inspect(&e.a)
 			s.cfg.Pub.Publish(wire.EventApprovalOpen, e.a.SessionID, openEvent(e))
 		}
 		return

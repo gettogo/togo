@@ -47,7 +47,11 @@ func TestAVersionOneAnswerNeedsWhatAPromptShows(t *testing.T) {
 		st.PromptSeen(context.Background(), typedSession, p)
 		a := st.Pending(typedSession)[0]
 		tm.show(second)
-		err := st.Answer(context.Background(), a.RequestID, "option:1", wire.ByPhone)
+		answer := "option:1"
+		if a.Withheld() {
+			answer = wire.DecisionDeny
+		}
+		err := st.Answer(context.Background(), a.RequestID, answer, wire.ByPhone)
 		wantKeys(t, tm.keys())
 		wantConflict(t, err, wire.ConflictPromptGone, "")
 

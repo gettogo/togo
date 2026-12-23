@@ -339,6 +339,7 @@ func (t *transcript) planExit(b block, in map[string]any, at time.Time, turn, pa
 	if inspection.OnlyFields(b.Input, "plan") {
 		q.Question.Inspection = inspection.New(wire.SubjectText, str(in, "plan"), wire.SourceHook)
 	}
+	q.Question.Unshown = q.Question.Inspection == nil
 	t.questions[b.ID] = &q
 	return append(items, q)
 }

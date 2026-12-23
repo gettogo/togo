@@ -263,6 +263,7 @@ func (s *session) callbackOpened(c callbackEntry) []harness.Item {
 			body.Deny = l.label
 		}
 	}
+	body.Unshown = body.Inspection == nil
 	body.Questions = []harness.Question{q}
 	at := ms(c.CreatedAt)
 	body.UnrecordedTime = c.CreatedAt <= 0

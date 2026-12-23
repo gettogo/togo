@@ -121,7 +121,11 @@ func TestAResizedPromptIsStillAnswered(t *testing.T) {
 			tm.show(second)
 			// The first key is the evidence: a moved cursor the fake pane
 			// does not draw may stop the rest.
-			_ = st.Answer(context.Background(), a.RequestID, "option:1", wire.ByPhone)
+			answer := "option:1"
+			if a.Withheld() {
+				answer = wire.DecisionDeny
+			}
+			_ = st.Answer(context.Background(), a.RequestID, answer, wire.ByPhone)
 			if len(tm.keys()) == 0 {
 				t.Fatalf("%s then %s: nothing typed", order[0], order[1])
 			}

@@ -6,44 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "droid",
-    "title": "Propose Specification",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "No request text supplied",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Proceed with the proposal",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Proceed with comment",
-        "role": "other"
-      },
-      {
-        "n": 3,
-        "label": "Proceed and handoff to a new session",
-        "role": "other"
-      },
-      {
-        "n": 4,
-        "label": "Manually edit spec (open via system default)",
-        "role": "other"
-      },
-      {
-        "n": 5,
-        "label": "No and explain why",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Droid",
-    "subtitle": "Propose Specification",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "No request text supplied",
+    "category": "togo.info"
   }
 }

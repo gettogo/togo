@@ -6,34 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "cursor",
-    "title": "Ready to build?",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "No request text supplied",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes, build locally",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Yes, build in cloud",
-        "role": "other"
-      },
-      {
-        "n": 3,
-        "label": "No, propose changes",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Cursor CLI",
-    "subtitle": "Ready to build?",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "No request text supplied",
+    "category": "togo.info"
   }
 }

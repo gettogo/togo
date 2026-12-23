@@ -6,34 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "kimi",
-    "title": "▶ Ready to build with this plan?",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "No request text supplied",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Approve",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "Reject",
-        "role": "deny"
-      },
-      {
-        "n": 3,
-        "label": "Revise",
-        "role": "other"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Kimi Code",
-    "subtitle": "▶ Ready to build with this plan?",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "No request text supplied",
+    "category": "togo.info"
   }
 }

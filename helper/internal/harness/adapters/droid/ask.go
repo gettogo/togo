@@ -396,6 +396,7 @@ func droidAsk(tool string, input json.RawMessage) (*harness.QuestionBody, bool) 
 	if inspection.OnlyFields(input, "plan", "title") && json.Unmarshal(input, &raw) == nil {
 		body.Inspection = inspection.New(wire.SubjectText, raw.Plan, wire.SourceHook)
 	}
+	body.Unshown = body.Inspection == nil
 	return body, true
 }
 

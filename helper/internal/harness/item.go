@@ -236,6 +236,12 @@ type QuestionBody struct {
 	// option. Never sent.
 	Approve string `json:"-"`
 	Deny    string `json:"-"`
+	// Unshown is set by an adapter on a permission whose record does not
+	// show what is allowed: a plan, or a change to a file, of which it has
+	// the question or the path. It is denied from a phone, or answered in
+	// the terminal. Never sent itself: the copy a phone gets is marked as
+	// one it cannot answer.
+	Unshown bool `json:"-"`
 	// Decided is what the agent's record says became of an answered
 	// permission, DecidedAllowed or DecidedDenied, set by an adapter whose
 	// record says it: a rejection may carry any text as its answer, even
@@ -254,13 +260,19 @@ const (
 )
 
 // MarshalJSON writes an absent question list as [], never null: the app
-// reads the list as required and drops an item that has null there.
+// reads the list as required and drops an item that has null there. An open
+// permission that does not show what it allows is sent as answered in the
+// terminal.
 func (q QuestionBody) MarshalJSON() ([]byte, error) {
 	type plain QuestionBody
 	p := plain(q)
 	p.Questions = q.displayQuestions()
 	if p.Questions == nil {
 		p.Questions = []Question{}
+	}
+	if q.Unshown && len(q.Answered) == 0 {
+		no := false
+		p.Answerable = &no
 	}
 	return json.Marshal(p)
 }
