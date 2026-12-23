@@ -73,15 +73,18 @@ func matchHarness(screen string, raw, lines []string) (Prompt, bool) {
 		return Prompt{}, false
 	}
 	if c.Typing || c.Review {
-		return Prompt{Kind: KindWaiting, Title: c.Prompt, Keys: map[int][]string{}, ReadOnly: true}, true
+		return Prompt{Kind: KindWaiting, Title: normalise(c.Prompt), Keys: map[int][]string{}, ReadOnly: true}, true
 	}
 	kind := KindQuestion
 	if strings.HasPrefix(c.Prompt, "Permission for the ") {
 		kind = KindPermission
 	}
 	p := digitPrompt(c, kind)
+	p.Title = normalise(c.Prompt)
 	switch {
 	case kind == KindPermission:
+		// Its other rows are the subject.
+		p.Title, _, _ = strings.Cut(c.Prompt, "\n")
 		for i := range p.Options {
 			if strings.HasPrefix(p.Options[i].Label, "Allow for remainder") {
 				p.Options[i].Role = wire.RoleApproveAlways
