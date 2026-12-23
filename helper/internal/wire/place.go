@@ -75,6 +75,11 @@ type Place struct {
 	PlaceRedacted bool `json:"placeRedacted,omitempty"`
 }
 
+// Unseen reports a place that a client which is not sent it must hear of:
+// the command does not run where a person would think, or where it runs
+// cannot be agreed to, wherever that is.
+func (p Place) Unseen(elsewhere bool) bool { return elsewhere || p.PlaceCut }
+
 // ShellCall is a shell call the agent's record holds and has no result
 // for, as the agent will run it. It stays inside the helper.
 type ShellCall struct {
@@ -96,15 +101,16 @@ const (
 )
 
 // ForClient is a as a client is sent it: one that did not name
-// CapCallPlace gets no place, and a request that runs elsewhere than it
-// would think comes to it as cut, which it lets a person only deny.
+// CapCallPlace gets no place, and a request whose place it would have to
+// show (Unseen) comes to it as cut, which it lets a person only deny.
 func (a Approval) ForClient(placed bool) Approval {
 	if placed || a.Inspection == nil || a.Inspection.Place == (Place{}) && !a.Inspection.Elsewhere {
 		return a
 	}
 	i := *a.Inspection
+	unseen := i.Place.Unseen(i.Elsewhere)
 	i.Place = Place{}
-	if i.Elsewhere {
+	if unseen {
 		i.OmittedBytes, i.OmittedUnknown = max(1, i.OmittedBytes), true
 	}
 	a.Inspection = &i

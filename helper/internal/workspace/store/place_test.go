@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/inspection"
@@ -28,16 +29,38 @@ func TestWhereACommandRunsDecidesWhoMayAllowIt(t *testing.T) {
 		action     workspace.Action
 		old, shown string // why an approval is refused
 	}{
-		"nothing set":     {placeAction(func(*wire.ShellCall) {}), "", ""},
-		"its own folder":  {placeAction(func(c *wire.ShellCall) { c.Cwd = "/w/shop" }), "", ""},
-		"another folder":  {placeAction(func(c *wire.ShellCall) { c.Cwd = "/etc" }), inspection.NotShownPlace, ""},
-		"a variable":      {placeAction(set(wire.CallVar{Name: "A", Value: "1"})), inspection.NotShownPlace, ""},
-		"a hidden value":  {placeAction(set(wire.CallVar{Name: "TOKEN", Value: "abc"})), inspection.NotShownPlace, ""},
-		"a hidden name":   {placeAction(set(wire.CallVar{Name: "A", Value: "1"}, wire.CallVar{Name: "[redacted]", Value: "1"})), inspection.NotShownPlace, inspection.NotWhole},
-		"a hidden folder": {placeAction(func(c *wire.ShellCall) { c.Cwd = "[redacted]" }), inspection.NotShownPlace, inspection.NotWhole},
-		"an odd value":    {placeAction(func(c *wire.ShellCall) { c.Odd = true }), inspection.NotShownPlace, inspection.NotWhole},
+		"nothing set":        {placeAction(func(*wire.ShellCall) {}), "", ""},
+		"its own folder":     {placeAction(func(c *wire.ShellCall) { c.Cwd = "/w/shop" }), "", ""},
+		"another folder":     {placeAction(func(c *wire.ShellCall) { c.Cwd = "/etc" }), inspection.NotShownPlace, ""},
+		"a variable":         {placeAction(set(wire.CallVar{Name: "A", Value: "1"})), inspection.NotShownPlace, ""},
+		"a hidden value":     {placeAction(set(wire.CallVar{Name: "TOKEN", Value: "abc"})), inspection.NotShownPlace, ""},
+		"a hidden name":      {placeAction(set(wire.CallVar{Name: "A", Value: "1"}, wire.CallVar{Name: "[redacted]", Value: "1"})), inspection.NotShownPlace, inspection.NotWhole},
+		"a hidden folder":    {placeAction(func(c *wire.ShellCall) { c.Cwd = "[redacted]" }), inspection.NotShownPlace, inspection.NotWhole},
+		"cut, not elsewhere": {placeAction(func(c *wire.ShellCall) { c.Cwd = strings.Repeat("./", 3000) }), inspection.NotWhole, inspection.NotWhole},
+		"an odd value":       {placeAction(func(c *wire.ShellCall) { c.Odd = true }), inspection.NotShownPlace, inspection.NotWhole},
 	} {
 		for _, unseen := range []bool{true, false} {
+			// What is offered is what is taken, in each shape of the record.
+			// A client that is shown the place gets what the reader offered.
+			for _, forms := range []bool{true, false} {
+				if !unseen {
+					continue
+				}
+				s, _ := openTest(t)
+				recovered(t, s)
+				seedConversation(t, s, "c1")
+				f := newFeed(s, "c1")
+				id := openRequest(t, f, "q")
+				f.read(t, 1, placeRequest(tc.action))
+				q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, forms, false)).(*workspace.Request)
+				only := tc.old != ""
+				if offered := len(q.Choices); q.ResponseMode != "live" || only != (offered == 1) || q.Choices[offered-1].ID != "reject" {
+					t.Errorf("%s, forms %v: offered %+v", name, forms, q.Choices)
+				}
+				if (q.Action.Place != wire.Place{}) || only != (q.Action.OmittedBytes > 0) {
+					t.Errorf("%s, forms %v: sent %+v", name, forms, q.Action)
+				}
+			}
 			for _, choice := range placeChoices {
 				s, _ := openTest(t)
 				recovered(t, s)

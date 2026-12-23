@@ -269,11 +269,21 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		if err := json.Unmarshal([]byte(row.Action), &r.Action); err != nil {
 			return nil, err
 		}
-		unseen := r.Action.Elsewhere && !place
+		unseen, why := !place && r.Action.Place.Unseen(r.Action.Elsewhere), notShown
+		if r.Action.Elsewhere {
+			why = inspection.NotShownPlace
+		}
 		if !place {
 			r.Action = r.Action.WithoutPlace()
 		}
 		r.Action.Elsewhere = false
+		unseen = unseen && r.State == "open" && r.ResponseMode == "live"
+		if unseen && row.Form != "" {
+			// An answer to a form is never only a deny.
+			if r.ResponseMode = "terminal"; forms {
+				r.Unanswerable = why
+			}
+		}
 		if row.Form != "" {
 			if forms {
 				if r.Outcome != nil {
@@ -291,11 +301,11 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		if err := json.Unmarshal([]byte(row.Choices), &r.Choices); err != nil {
 			return nil, err
 		}
-		if unseen && r.State == "open" && r.ResponseMode == "live" {
+		if unseen && row.Form == "" {
 			if r.Choices = r.Action.Offered(r.Choices); len(r.Choices) == 0 {
 				r.Choices, r.ResponseMode = []workspace.Choice{TerminalChoice}, "terminal"
 				if forms {
-					r.Unanswerable = inspection.NotShownPlace
+					r.Unanswerable = why
 				}
 			}
 		}

@@ -7,8 +7,8 @@ import (
 
 // Whole reports whether a person shown a was shown enough to agree to it:
 // its target is named, none of it is cut off, it is not hidden
-// altogether, and where a command runs can be agreed to. Text with only a part of it hidden is still whole; Redacted
-// says so beside it. An action without a source comes from a reader that
+// altogether, and where a command runs can be agreed to. Text with only a
+// part of it hidden is still whole; Redacted says so beside it. An action without a source comes from a reader that
 // does not inspect targets, and is judged elsewhere.
 func (a Action) Whole() bool {
 	return inspection.Whole(a.inspected())
@@ -24,9 +24,10 @@ func (a Action) inspected() *wire.Inspection {
 }
 
 // WithoutPlace is a as a client that does not show where a command runs is
-// sent it: a command that runs elsewhere comes as cut, and takes a deny.
+// sent it: one whose place it would have to show comes as cut, and takes a
+// deny.
 func (a Action) WithoutPlace() Action {
-	if a.Elsewhere {
+	if a.Place.Unseen(a.Elsewhere) {
 		a.OmittedBytes = max(1, a.OmittedBytes)
 	}
 	a.Place = wire.Place{}
