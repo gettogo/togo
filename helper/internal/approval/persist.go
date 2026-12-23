@@ -1,12 +1,14 @@
 package approval
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"syscall"
 	"time"
 
@@ -109,38 +111,78 @@ func (s *Store) keptLocked() ([]byte, bool) {
 		return nil, false
 	}
 	out := persisted{Inspected: true, V: persistVersion, Approvals: []persistOf{}, Questions: s.marks}
-	// Never evict a doubt to make room for a new key or an ordinary
-	// notification. Refuse a new key if all doubts cannot fit together.
-	for _, marked := range []bool{true, false} {
-		for _, e := range s.entries {
-			if marked && e.state == statePending && e.doubt && !e.screen && e.a.Inspection != nil && e.a.Inspection.Redacted {
-				// A failed migration must not overwrite the last durable doubt.
-				return nil, false
-			}
-			if !keepable(e) || marked != (e.doubt || e.keying) {
-				continue
-			}
-			if len(out.Approvals) == persistMax {
-				if marked {
-					return nil, false
-				}
-				continue
-			}
-			a := e.a
-			a.Snippet = ""
-			out.Approvals = append(out.Approvals, persistOf{Claim: e.claim, Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
-				Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
-		}
-	}
-	var b []byte
-	if len(out.Approvals) > 0 || len(out.Questions) > 0 {
-		var err error
-		if b, err = json.Marshal(out); err != nil {
-			s.logf("approval: the open requests could not be kept for a restart: %v", err)
+	for _, e := range s.entries {
+		if e.state == statePending && e.doubt && !e.screen && e.a.Inspection != nil && e.a.Inspection.Redacted {
+			// A failed migration must not overwrite the last durable doubt.
 			return nil, false
 		}
+		if keepable(e) {
+			out.Approvals = append(out.Approvals, savedEntry(e))
+		}
 	}
-	return b, len(b) <= persistBytes
+	return s.fitSnapshot(out, persistBytes)
+}
+
+func savedEntry(e *entry) persistOf {
+	a := e.a
+	a.Snippet = ""
+	return persistOf{Claim: e.claim, Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
+		Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit}
+}
+
+// Doubts always come first. A busy helper can lose an old notification
+// across restart rather than refuse every new answer on every pane.
+func (s *Store) fitSnapshot(out persisted, limit int) ([]byte, bool) {
+	rows := out.Approvals
+	slices.SortFunc(rows, func(a, b persistOf) int {
+		if a.Doubt != b.Doubt {
+			if a.Doubt {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(b.Approval.CreatedAt.Compare(a.Approval.CreatedAt), cmp.Compare(a.Approval.RequestID, b.Approval.RequestID))
+	})
+	if len(rows) > persistMax {
+		if rows[persistMax].Doubt {
+			return nil, false
+		}
+		out.Approvals = rows[:persistMax]
+	}
+	if len(out.Approvals) == 0 && len(out.Questions) == 0 {
+		return nil, true
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		s.logf("approval: the open requests could not be kept for a restart: %v", err)
+		return nil, false
+	}
+	if len(b) <= limit {
+		return b, true
+	}
+
+	// Count the exact JSON bytes (including escaping and the separating
+	// comma) of each discarded row. Encode the whole snapshot only once more.
+	for size := len(b); size > limit; {
+		n := len(out.Approvals)
+		if n == 0 || out.Approvals[n-1].Doubt {
+			return nil, false
+		}
+		row, err := json.Marshal(out.Approvals[n-1])
+		if err != nil {
+			return nil, false
+		}
+		size -= len(row)
+		if n > 1 {
+			size--
+		}
+		out.Approvals = out.Approvals[:n-1]
+		if n == 1 && len(out.Questions) == 0 {
+			return nil, true
+		}
+	}
+	b, err = json.Marshal(out)
+	return b, err == nil && len(b) <= limit
 }
 
 // writeKept replaces path with b, 0600 in a 0700 folder, by a synced
