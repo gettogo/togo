@@ -1,0 +1,30 @@
+ ? ok                            +
+     Build · Stub · 14.6s
+
+  ┃
+  ┃  ask-twice
+  ┃
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  Which color?
+  ┃  Blue
+  ┃
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which color?
+  ┃
+  ┃  1. Red
+  ┃     Red side
+  ┃  2. Blue
+  ┃     Blue side
+  ┃  3. Type your own answer
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃
+

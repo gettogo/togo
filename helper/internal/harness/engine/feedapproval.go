@@ -58,7 +58,8 @@ const maxAskOptions = 6
 // is offered with those two; one single-choice question with a short list
 // is offered with its options, and a label picked from a notification
 // answers the question through the adapter; anything else (a batch, a
-// multi-select, a text answer, a question the phone cannot answer) is
+// multi-select, a text answer, a question under text its form shows,
+// which the ask cannot carry, a question the phone cannot answer) is
 // offered with no option, which the phone shows as "open Togo". Answered
 // anywhere, the offered approval closes.
 func (s *sess) offerLocked(it harness.Item) {
@@ -146,7 +147,7 @@ func askOffer(it harness.Item) permissionOffer {
 		prompt = qu.Header
 	}
 	o := permissionOffer{inspection: q.Inspection, occurrence: q.Occurrence, item: it.ID, question: qu.ID, prompt: prompt, choices: map[string]string{}}
-	if q.Answerable != nil && !*q.Answerable || len(q.Questions) != 1 || qu.Multi {
+	if q.Answerable != nil && !*q.Answerable || len(q.Questions) != 1 || qu.Multi || q.TextAbove {
 		return o
 	}
 	if q.Approve != "" && q.Deny != "" {

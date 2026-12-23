@@ -92,6 +92,15 @@ describe("a file in the work pane", () => {
     expect(container.querySelector("button.fr")).toBeNull();
   });
 
+  it("does not announce zero changes when the agent supplied no counts", () => {
+    const file = { path: f[0]!.path, add: 0, del: 0 };
+    const { container } = pane([{ kind: "work", work: work("w1", [file]) }], "w1", (_w, p) => samplePatch(p));
+    expect(container.querySelector(".hunks")).not.toBeNull();
+    const row = screen.getByRole("button", { name: `${file.path}. Hide the changed lines` });
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-label")).toBe(`${file.path}. Show the changed lines`);
+  });
+
   it("opens to its lines and closes again", () => {
     const { container } = pane([{ kind: "work", work: work("w1", f) }], "w1", (_w, p) => samplePatch(p));
     expect(container.querySelector(".hunks")).toBeNull();

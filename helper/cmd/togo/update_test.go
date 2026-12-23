@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/daemon/daemontest"
 	"github.com/gettogo/togo/helper/internal/update"
 	"github.com/gettogo/togo/helper/internal/update/updatetest"
@@ -110,10 +111,10 @@ func TestUpdateRunsHomebrewUpgrade(t *testing.T) {
 	old := daemontest.StartFake(t, home, "v1.0.0", nil)
 	var restarted atomic.Bool
 	oldStart := startDaemon
-	startDaemon = func(h string) error {
+	startDaemon = func(_ context.Context, h string) (daemon.Started, error) {
 		daemontest.StartFake(t, h, "v1.0.1", nil)
 		restarted.Store(true)
-		return nil
+		return daemon.Started{}, nil
 	}
 	t.Cleanup(func() { startDaemon = oldStart })
 
@@ -253,10 +254,10 @@ func TestUpdateRestartsDaemonWhenIdle(t *testing.T) {
 		old := daemontest.StartFake(t, home, "v1.0.0", nil)
 		var restarted atomic.Bool
 		oldStart := startDaemon
-		startDaemon = func(h string) error {
+		startDaemon = func(_ context.Context, h string) (daemon.Started, error) {
 			daemontest.StartFake(t, h, "v1.0.1", nil)
 			restarted.Store(true)
-			return nil
+			return daemon.Started{}, nil
 		}
 		t.Cleanup(func() { startDaemon = oldStart })
 

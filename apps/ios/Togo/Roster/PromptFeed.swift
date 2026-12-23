@@ -77,7 +77,7 @@ enum PromptFeed {
     /// control and the chat layer.
     static func mode(
         requests: [PromptRequest], current: PromptBarModel.Mode, hasMachines: Bool, composerTyping: Bool = false,
-        terminalLayer: Bool = false
+        terminalLayer: Bool = false, requestScope: TabID? = nil
     ) -> PromptBarModel.Mode {
         guard hasMachines else { return .hidden }
         if case .replying(let writing) = current {
@@ -89,8 +89,15 @@ enum PromptFeed {
         // The chat's composer holds the keyboard: another session's request waits off screen
         // until the keyboard goes, rather than sitting over the field and its menu.
         if composerTyping || terminalLayer { return .hidden }
-        if let first = requests.first {
-            return .request(first, position: 1, count: requests.count)
+        // Scope only new cards, never a reply in progress or a request without a session.
+        let visible = requestScope.map { chat in
+            requests.filter { request in
+                guard let host = request.hostID, !request.sessionID.isEmpty else { return true }
+                return TabID(hostID: host, sessionID: request.sessionID) == chat
+            }
+        } ?? requests
+        if let first = visible.first {
+            return .request(first, position: 1, count: visible.count)
         }
         // No start line: every roster and empty detail has a New session button in its bar,
         // and ⌘T opens the sheet when the bar is not on its start line.

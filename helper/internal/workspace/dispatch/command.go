@@ -70,17 +70,29 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 			l.admit.Lock()
 		}
 		defer l.admit.Unlock()
+		// Waiting for the lock can outlast the caller. A ledger call with
+		// its ended context would read as a storage fault and retire the lane.
+		if err := ctx.Err(); err != nil {
+			return workspace.Receipt{}, err
+		}
 		b, ok := l.admissionBinding(ctx, mode)
+		refuse := false
+		if mode == "now" {
+			b, ok, refuse = l.settle(ctx, b, ok)
+		}
+		if err := ctx.Err(); err != nil {
+			return workspace.Receipt{}, err
+		}
 		admitted = &b
 		l.mu.Lock()
 		n := len(l.items)
 		l.mu.Unlock()
 		var block string
-		if ok && mode == "now" && n == 0 && b.idle() {
+		if ok && mode == "now" && n == 0 && !refuse && b.idle() {
 			block = l.editorBlock(ctx)
 		}
 		switch {
-		case !ok:
+		case !ok && !refuse:
 			gate.Refuse = notReady
 		case mode != "" && l.held(ctx):
 			gate.Refuse = ErrUncertain.Error()
@@ -94,7 +106,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 				in = send
 			}
 			gate.CheckPrompt = func(m, text string, attachments []string) string {
-				if m == "now" && (n > 0 || !b.idle()) {
+				if m == "now" && (n > 0 || refuse || !b.idle()) {
 					return busy
 				}
 				if m == "queue" && !b.Actions["queue"].Available {

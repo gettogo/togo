@@ -31,13 +31,16 @@ const otherPrefixCells = 11
 //     is emptied first with End and C-u).
 //
 // Then the whole form is read back, field by field from the first, and
-// every answered field must show exactly the answer (checkForm); only then
-// is Enter pressed on Submit, and only when the dialog has left the screen
+// every answered field must show exactly the answer (checkForm). On Submit
+// the folded form must hold every question of the answer and no other, each
+// with its picks as the only ones checked (detect.OMPFields); only then is
+// Enter pressed, and only when the dialog has left the screen
 // and, with open, the agent has recorded the answer (the question is no
 // longer open) is the answer taken (formGone).
 //
-// Before every key the screen is read: the form must be there and its focus
-// where the driver left it, or nothing is sent. Escape, Ctrl+C and Tab on
+// Before every key the screen is read: the form must be there, whole and
+// with nothing the answer does not name, and its focus where the driver
+// left it, or nothing is sent. Escape, Ctrl+C and Tab on
 // Submit are never sent: they hand the keys to omp's composer. Typed words
 // that did not show as typed are removed again, only while their field
 // still has the focus. The caller holds the pane lock.
@@ -51,7 +54,7 @@ func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskA
 			return formDriver{}, &AskError{"A typed answer that starts or ends with a space can only be sent from the terminal"}
 		}
 	}
-	d := formDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost}
+	d := formDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost, fields: formFields(answers)}
 	cur, ok := d.settled()
 	if !ok {
 		return d, &AskError{"The question is not waiting at the terminal"}
@@ -67,6 +70,9 @@ func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskA
 			// before any key.
 			return d, &AskError{"The terminal shows a different question; nothing was sent"}
 		}
+	}
+	if err := d.provable(cur, answers); err != nil {
+		return d, err
 	}
 	var err error
 	for _, a := range answers {
@@ -93,10 +99,11 @@ func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskA
 	if cur, err = d.checkForm(cur, answers); err != nil {
 		return d, err
 	}
-	return d, d.press(isSubmit, false, "Enter")
+	if !d.fields.Answered(cur) {
+		return d, &AskError{notProved}
+	}
+	return d, d.press(d.fields.Answered, false, "Enter")
 }
-
-func isSubmit(f detect.Form) bool { return f.Stop == detect.FormSubmit && f.Fix == 0 }
 
 func samePromptExact(a, b string) bool { return strings.EqualFold(normalise(a), normalise(b)) }
 
@@ -133,9 +140,10 @@ type formDriver struct {
 	ctx    context.Context
 	target string
 	id     string
-	gen    uint64 // the pane's stop generation when the answer began
-	sent   *bool  // set once a key may have gone out
-	lost   *bool  // set once a read failed after a key
+	gen    uint64           // the pane's stop generation when the answer began
+	sent   *bool            // set once a key may have gone out
+	lost   *bool            // set once a read failed after a key
+	fields detect.OMPFields // what the form must hold, and show on Submit
 }
 
 // lostRead notes a read that failed after a key (doubtAfterKeys).
@@ -168,7 +176,7 @@ func (d formDriver) press(expect func(detect.Form) bool, literal bool, keys ...s
 	if err != nil || !found {
 		return &AskError{"The form left the screen; nothing more was sent"}
 	}
-	if !dialogShown(d.ctx, screen) {
+	if !d.fields.Shown(f) || !dialogShown(d.ctx, screen) {
 		return &AskError{otherDialog}
 	}
 	if !expect(f) {
@@ -186,8 +194,13 @@ func (d formDriver) press(expect func(detect.Form) bool, literal bool, keys ...s
 	return nil
 }
 
-// await waits for the form to show what ok wants.
+// await waits for the form to show what ok wants, and to be the answer's
+// form still: a row found in one read has its place in the next only then.
 func (d formDriver) await(ok func(detect.Form) bool) (detect.Form, bool) {
+	return d.awaitAny(func(f detect.Form) bool { return d.fields.Shown(f) && ok(f) })
+}
+
+func (d formDriver) awaitAny(ok func(detect.Form) bool) (detect.Form, bool) {
 	deadline := time.Now().Add(askWait)
 	for {
 		f, found := d.read()
@@ -205,7 +218,7 @@ func (d formDriver) await(ok func(detect.Form) bool) (detect.Form, bool) {
 // keys, and reads it again.
 func (d formDriver) settled() (detect.Form, bool) {
 	any := func(f detect.Form) bool { return f.Stop != detect.FormNone }
-	if _, ok := d.await(any); !ok {
+	if _, ok := d.awaitAny(any); !ok {
 		return detect.Form{}, false
 	}
 	if askSettle > 0 {
@@ -215,7 +228,7 @@ func (d formDriver) settled() (detect.Form, bool) {
 		case <-time.After(askSettle):
 		}
 	}
-	return d.await(any)
+	return d.awaitAny(any)
 }
 
 // same reports that two reads show the focus on the same row.
@@ -259,7 +272,19 @@ func (d formDriver) seek(cur detect.Form, want func(detect.Form) bool) (detect.F
 // leave moves past the field cur is on with key (Tab, or Enter on an Other
 // row) and waits for the focus to leave it.
 func (d formDriver) leave(cur detect.Form, key string) (detect.Form, error) {
-	if err := d.press(at(cur), false, key); err != nil {
+	return d.leaveWith(cur, key, at(cur))
+}
+
+// leaveAnswered is leave for a question that must show answer a as the key
+// goes: every choice whole, as in the record, and a's the ones ticked. It
+// is the last look at the whole of a pick longer than its folded cells
+// (detect.OMPFields).
+func (d formDriver) leaveAnswered(cur detect.Form, key string, a AskAnswer) (detect.Form, error) {
+	return d.leaveWith(cur, key, func(f detect.Form) bool { return same(f, cur) && fieldShows(f, a) })
+}
+
+func (d formDriver) leaveWith(cur detect.Form, key string, expect func(detect.Form) bool) (detect.Form, error) {
+	if err := d.press(expect, false, key); err != nil {
 		return cur, err
 	}
 	next, ok := d.await(func(f detect.Form) bool { return f.Stop == detect.FormSubmit || f.Prompt != cur.Prompt })
@@ -323,7 +348,7 @@ func (d formDriver) dropdown(cur detect.Form, a AskAnswer) (detect.Form, error) 
 	if normalise(cur.Value) != want {
 		return cur, &AskError{"The terminal does not offer " + a.Labels[0]}
 	}
-	return d.leave(cur, "Tab")
+	return d.leaveAnswered(cur, "Tab", a)
 }
 
 // text answers a text field or text area.

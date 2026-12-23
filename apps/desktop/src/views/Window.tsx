@@ -179,7 +179,7 @@ export function Window(p: WindowProps) {
   useWindowKeys({
     toggleLayout: () => setLayout((l) => (l === "split" ? "focus" : "split")),
     layout: setLayout,
-    find: () => { setLayout("split"); setFinding(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".find input")?.focus()); },
+    find: () => { setLayout("split"); setFinding(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".find:not(.ghost) input")?.focus()); },
     // Command-J goes to the question on purpose; it never takes the focus by itself.
     // Going there again from the question itself counts as going there on purpose too.
     question: () => {

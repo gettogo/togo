@@ -314,7 +314,7 @@ import UIKit
 
     /// One pass of the loop: describe if needed, follow the feed, wait before the next pass.
     /// False when the loop should end.
-    func step(delay: inout Duration, reopenDelay: inout Duration) async -> Bool {
+    func step(delay: inout Duration, reopenDelay: inout Duration, refusals: inout FeedRefusals) async -> Bool {
         guard subject.available else {
             endNative(nil)
             return false
@@ -337,7 +337,7 @@ import UIKit
             return false
         }
         let began = ContinuousClock.now
-        switch await follow() {
+        switch await follow(&refusals) {
         case .reopen:
             // A gap storm must not open a channel per gap: wait a little, longer each time,
             // unless the feed had been live a good while.
@@ -367,13 +367,8 @@ import UIKit
         waitTask?.cancel()
         waitTask = nil
     }
-    private enum FollowEnd {
-        case reopen
-        case dropped(opened: Bool)
-        case refused
-    }
 
-    private func follow() async -> FollowEnd {
+    private func follow(_ refusals: inout FeedRefusals) async -> FollowEnd {
         phase = .opening
         var opened = false
         do {
@@ -397,6 +392,7 @@ import UIKit
                     changed(arrivals: false)
                     chatScroll.finishReload(ids: Set(rows.map(\.id)))
                     hasLoaded = true
+                    refusals.opened()
                     if outcome == .reopen { return .reopen }
                 case .note(let note):
                     if apply(note) == .reopen {
@@ -407,12 +403,8 @@ import UIKit
                 }
             }
             return .dropped(opened: opened)
-        } catch let error as HelperError where error.isFallback {
-            return .refused
-        } catch HelperError.unsupported {
-            return .refused
         } catch {
-            return .dropped(opened: opened)
+            return refusals.end(for: error, opened: opened, hasLoaded: hasLoaded)
         }
     }
 

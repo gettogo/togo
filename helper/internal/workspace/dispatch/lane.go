@@ -110,7 +110,13 @@ type Ledger interface {
 }
 
 type Lane struct {
-	wake       chan struct{}
+	wake chan struct{}
+	// look asks the reader of a sent prompt to look for its proof now
+	// rather than at the end of its pause.
+	look chan struct{}
+	// readers counts the readers between looks. A prompt sent before a
+	// restart has one and no projection.
+	readers    atomic.Int32
 	recheck    atomic.Bool
 	ledger     Ledger
 	bind       Binder
@@ -168,7 +174,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	if err != nil || b.ConversationID != conversation || !b.usable() {
 		return nil, ErrUnavailable
 	}
-	l := &Lane{wake: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
+	l := &Lane{wake: make(chan struct{}, 1), look: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
 	l.target, err = e.BindPrompt(ctx, b.SessionID, b.Agent, l)
 	if err != nil {
 		return nil, err
@@ -333,6 +339,11 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 		l.admit.Lock()
 	}
 	defer l.admit.Unlock()
+	// Waiting for the lock can outlast the caller. A ledger call with its
+	// ended context would read as a storage fault and retire the lane.
+	if err := ctx.Err(); err != nil {
+		return workspace.Receipt{}, nil, err
+	}
 	if !l.current() {
 		return workspace.Receipt{}, nil, ErrUnavailable
 	}
@@ -354,7 +365,14 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 		return workspace.Receipt{}, nil, err
 	}
 	b, ok := l.binding(ctx)
-	if !ok || mode == "queue" && !b.Actions["queue"].Available {
+	refuse := false
+	if mode == "now" {
+		b, ok, refuse = l.settle(ctx, b, ok)
+	}
+	if err := ctx.Err(); err != nil {
+		return workspace.Receipt{}, nil, err
+	}
+	if !ok && !refuse || mode == "queue" && !b.Actions["queue"].Available {
 		return workspace.Receipt{}, nil, ErrUnavailable
 	}
 	l.mu.Lock()
@@ -363,7 +381,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	if l.held(ctx) {
 		return workspace.Receipt{}, nil, ErrUncertain
 	}
-	if n >= engine.MaxQueued || mode == "now" && (n > 0 || !b.idle()) {
+	if n >= engine.MaxQueued || mode == "now" && (n > 0 || refuse || !b.idle()) {
 		return workspace.Receipt{}, nil, harness.ErrBusy
 	}
 	if mode == "queue" && len(images) == 0 {

@@ -70,7 +70,11 @@
 .plate .cmd { margin-top: 16px; }
 /* In the work pane the question keeps the measure it has beside the list, so its words keep their lines when the list folds away; its rules and rows still reach the pane's edge. */
 .work .plate-in > :is(h2, .slot, .cmd) { max-width: calc(var(--work-w, 100%) - 40px); }
-/* The choices are read, not pressed, while this window cannot answer: plain lines, a hairline between. */
+.terminal-choices { margin-top: 10px; font-size: var(--t-row); line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.terminal-choices strong { font-weight: 600; }
+.terminal-choices p + p { color: var(--ink-2); }
+.terminal-choices ul { margin-top: 6px; padding-left: 1.25em; list-style: disc; }
+.terminal-choices li::marker { color: var(--ink-3); }
 .choices { margin-top: 12px; counter-reset: choice; }
 .choices li { display: flex; gap: 10px; padding: 7px 0; font-size: var(--t-why); overflow-wrap: anywhere; counter-increment: choice; }
 .choices li + li { box-shadow: inset 0 1px 0 var(--hair); }

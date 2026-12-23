@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,11 +49,14 @@ func TestStopEndsALaunchAClientWaitsFor(t *testing.T) {
 					Finish:    func() { finish(nil) }})
 			}()
 			t.Cleanup(func() { cancel(); <-stopped })
-			waitFor(t, func() bool { _, err := os.Stat(SocketPath(home)); return err == nil })
-			conn, err := sockd.Dial(t.Context(), SocketPath(home))
-			if err != nil {
-				t.Fatal(err)
-			}
+			// The socket's file is there before the helper listens on it,
+			// so the wait is for a connection, not for the file.
+			var conn net.Conn
+			waitFor(t, func() bool {
+				var err error
+				conn, err = sockd.Dial(t.Context(), SocketPath(home))
+				return err == nil
+			})
 			defer conn.Close()
 			for _, frame := range []string{string(helloFrame),
 				`{"jsonrpc":"2.0","id":2,"method":"session.create","params":{"agent":"opencode","cwd":"` + env.home + `/proj"}}`} {

@@ -133,7 +133,12 @@ export function List(p: ListProps) {
   return (
     <nav className="list" aria-label="Jobs">
       <div className="bar" data-tauri-drag-region>
-        <button tabIndex={0} className="tool" onClick={() => p.onFinding(!showFind)} aria-pressed={showFind} aria-label="Find a job" title="Find a job (⌘F)" aria-keyshortcuts="Meta+F">
+        <button tabIndex={0} className="tool"
+          // Keep focus until click. Otherwise blur closes an empty field
+          // on mouse down and the same click opens it again.
+          onMouseDown={(e) => { if (e.button === 0 && document.activeElement === findRef.current) e.preventDefault(); }}
+          onClick={() => { if (showFind) p.onFind(""); p.onFinding(!showFind); }}
+          aria-pressed={showFind} aria-label="Find a job" title="Find a job (⌘F)" aria-keyshortcuts="Meta+F">
           <Icon name="search" />
         </button>
       </div>

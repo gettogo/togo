@@ -10,12 +10,9 @@ import { stepState } from "./StepRows";
 import { useAnswerShield, type ShieldOptions } from "./useAnswerShield";
 import { givenWords, lasting, questionStatus, questionWords } from "./words";
 
-// The question, attached at the foot of the work pane: what is asked, the
-// exact command or the choices, and where it runs. This window does not
-// answer yet, so in place of buttons it says where to answer; the sample
-// build alone shows stand-in buttons that send nothing. Once the
-// record says it was answered, and the command it allowed has run, it folds
-// into one row that leads to that run.
+// The question at the foot of the pane offers only answers the helper can
+// take here. Once the command it allowed has run, it folds into one row
+// that leads to that run.
 
 export interface PlateProps {
   readonly q: Question;
@@ -170,10 +167,27 @@ function AnswerKeys({ q, pick }: { q: Question; pick: readonly string[] }) {
 /** A question whose choices stand as a list of their own, not beside a command or a form. */
 const listed = (q: Question): boolean => !q.action.command && !q.form && q.choices.length > 0;
 
+// Keep a short pair in the sentence. Longer options keep their own lines
+// without the numbers and dividers used by the interactive list.
+function TerminalAnswer({ q }: { q: Question }) {
+  const choices = listed(q) ? q.choices : [];
+  const [a, b] = choices;
+  const pair = choices.length === 2 && a && b && [a, b].every((c) => /^[\p{L}\p{N}]{1,16}$/u.test(c.label));
+  const instruction = q.form ? "Fill out the form" : pair ? <>Choose {a.label} or {b.label}</> : "Answer";
+  return (
+    <div className="terminal-choices">
+      <p>{instruction} in the <strong>terminal on {q.machine}</strong>.</p>
+      <p>{q.agent ? `Togo can’t send this answer to ${q.agent}.` : "Togo can’t send this answer."}</p>
+      {!pair && choices.length > 0 && <ul aria-label="Choices">{choices.map((c) => <li key={c.id}>{c.label}</li>)}</ul>}
+    </div>
+  );
+}
+
 // What a question holds, the same for the one that stands open and for the others:
 // the exact command or every choice, where it points and where to answer.
 function Details({ q, runningFor, atId, pick = null }: { q: Question; runningFor: string | null; atId?: string; pick?: readonly string[] | null }) {
   const where = whereOf(q);
+  const terminal = q.state === "open" && !pick && !q.answerable && !q.given;
   return (
     <>
       {q.action.command ? (
@@ -181,7 +195,7 @@ function Details({ q, runningFor, atId, pick = null }: { q: Question; runningFor
       ) : q.form ? (
         <Form fields={q.form} />
       ) : (
-        q.choices.length > 0 && (
+        !terminal && q.choices.length > 0 && (
           <ol className="choices" aria-label="Choices">
             {q.choices.map((c) => (
               // Where the window can answer, the line itself is the control; no second row of buttons repeats it.
@@ -190,6 +204,7 @@ function Details({ q, runningFor, atId, pick = null }: { q: Question; runningFor
           </ol>
         )
       )}
+      {terminal && <div id={atId}><TerminalAnswer q={q} /></div>}
       {runningFor !== null ? (
         <p className="running">
           <i className="spin" aria-hidden="true" />
@@ -197,10 +212,10 @@ function Details({ q, runningFor, atId, pick = null }: { q: Question; runningFor
           <span>{runningFor}</span>
         </p>
       ) : (
-        <div className="keys" id={atId}>
+        <div className="keys" id={terminal ? undefined : atId}>
           {where && <span className="where"><Icon name={where.icon} /><span>{where.text}</span></span>}
           {q.state === "open" && q.given && <span className="given" role="status">{givenWords(q)}</span>}
-          {q.state === "open" && !pick && !(q.given && q.given.phase !== "refused") && (
+          {q.state === "open" && !pick && !terminal && !(q.given && q.given.phase !== "refused") && (
             <span className="answer-at"><Icon name="term" />{q.form ? "Fill out the form" : "Answer"} in the terminal on {q.machine}</span>
           )}
         </div>

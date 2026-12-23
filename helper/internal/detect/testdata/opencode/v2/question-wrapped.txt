@@ -1,0 +1,34 @@
+ ? ok                            +
+     Build · Stub · 1m 5s · interrupted
+
+  ┃
+  ┃  ask-multi
+  ┃
+
+     → Asked 2 questions
+
+     Build · Stub · 1m 15s · interrupted
+
+  ┃
+  ┃  ask-wrap
+  ┃
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which plan?
+  ┃
+  ┃  Both are ready.
+  ┃  1. is quick
+  ┃  2. is slow
+  ┃
+  ┃  1. Deploy the north region first and then the south region tomorrow morning at nine
+  ┃     Safer, but it takes a day longer than doing both of the regions at once today
+  ┃  2. Both
+  ┃  3. Type your own answer
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃
+

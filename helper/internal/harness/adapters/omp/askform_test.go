@@ -65,6 +65,9 @@ func TestRealFormAsksAreAnswerable(t *testing.T) {
 		if it.Question.Answerable != nil {
 			t.Errorf("%s: not answerable from the phone", id)
 		}
+		if drops := map[string][]string{"targets": {"region"}}[fields[0].id]; !reflect.DeepEqual(it.Question.Dropdowns, drops) {
+			t.Errorf("%s: dropdowns %q, want %q", id, it.Question.Dropdowns, drops)
+		}
 		if len(it.Question.Questions) != len(fields) {
 			t.Fatalf("%s: %d questions", id, len(it.Question.Questions))
 		}
@@ -100,7 +103,7 @@ func TestFormsThePhoneCannotFill(t *testing.T) {
 		{"radios with no legend", `<form><label><input type="radio" name="p" value="a">A</label><label><input type="radio" name="p" value="b">B</label></form>`},
 		{"multiple select", `<form><label>Tags <select name="t" multiple><option>a</option><option>b</option></select></label></form>`},
 	} {
-		qs, drivable := formQuestions(c.html)
+		qs, _, drivable := formQuestions(c.html)
 		if len(qs) == 0 || drivable {
 			t.Errorf("%s: %d questions, drivable %v", c.name, len(qs), drivable)
 		}
@@ -111,7 +114,7 @@ func TestFormsThePhoneCannotFill(t *testing.T) {
 	}
 	// An option labelled Other is the group's own: omp adds no Other row,
 	// so the question takes no typed words.
-	qs, drivable := formQuestions(`<form><fieldset><legend>Pick</legend><label><input type="radio" name="p" value="a">A</label><label><input type="radio" name="p" value="o">Other (say which)</label></fieldset></form>`)
+	qs, _, drivable := formQuestions(`<form><fieldset><legend>Pick</legend><label><input type="radio" name="p" value="a">A</label><label><input type="radio" name="p" value="o">Other (say which)</label></fieldset></form>`)
 	if !drivable || qs[0].AllowText {
 		t.Errorf("own Other row: %+v drivable %v", qs, drivable)
 	}

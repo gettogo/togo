@@ -25,7 +25,21 @@ func TestExclusiveUnheldResumeToDroppedFile(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &collector{}
-	go func() { _ = File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	ended := make(chan error, 1)
+	go func() { ended <- File{kind: "jsonl"}.Watch(ctx, exclusiveSpec(), env, c.emit) }()
+	// A wait that runs out says whether the watch gave up and what it followed.
+	defer func() {
+		if !t.Failed() {
+			return
+		}
+		select {
+		case err := <-ended:
+			t.Logf("the watch ended: %v", err)
+		default:
+			t.Log("the watch still ran")
+		}
+		t.Logf("it followed %q", FollowedFile(env))
+	}()
 	c.wait(t, 1)
 	time.Sleep(60 * time.Millisecond)
 	writeLine(t, second, `{"f":"b1"}`) // the /new

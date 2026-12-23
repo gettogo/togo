@@ -1,0 +1,34 @@
+ ? ok                            +
+  ┃  The user declined this tool call
+  ┃
+
+     Build · Stub · 3.9s · interrupted
+
+  ┃
+  ┃  ask-long
+  ┃
+
+     → Asked 1 question
+
+     Build · Stub · 47.4s · interrupted
+
+  ┃
+  ┃  ask-desk
+  ┃
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which color?
+  ┃
+  ┃  1. Red
+  ┃     Red side
+  ┃  2. Blue
+  ┃     Blue side
+  ┃  3. Gr2✓
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃
+

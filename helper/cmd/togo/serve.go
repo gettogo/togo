@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/gettogo/togo/helper/internal/logfile"
 	"io"
@@ -28,23 +29,31 @@ var capabilities = []string{"session.v1", "agents.v1", "fs.v1", "capture.v1"}
 // daemonCapabilities are what `togo daemon` offers.
 var daemonCapabilities = daemon.Capabilities
 
+// serveWait bounds the wait for a restarting daemon. A variable so tests
+// can shorten it.
+var serveWait = daemon.ServeWait
+
 // startDaemon starts a daemon for home. Tests replace it so they never start
 // a real one by accident.
-var startDaemon = func(home string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+var startDaemon = func(ctx context.Context, home string) (daemon.Started, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return startDaemonVia(ctx, home, managedService(ctx), detachDaemon,
+	svc := managedService(ctx)
+	if err := ctx.Err(); err != nil {
+		// Out of time, not an answer that no service owns the daemon.
+		return daemon.Started{}, err
+	}
+	return startDaemonVia(ctx, home, svc, detachDaemon,
 		func(f string, a ...any) { logDaemonLine(home, f, a...) })
 }
 
 // detachDaemon launches a detached daemon, outside any service manager.
-func detachDaemon(home string) error {
+func detachDaemon(home string) (daemon.Started, error) {
 	exe, err := executable()
 	if err != nil {
-		return err
+		return daemon.Started{}, err
 	}
-	_, err = daemon.Start(exe, home)
-	return err
+	return daemon.Start(exe, home)
 }
 
 // managedService returns the user service when the service manager owns the
@@ -65,14 +74,17 @@ func managedService(ctx context.Context) *daemon.Service {
 // certain to be needed: the service file names a binary that is not there
 // (launchd accepts the start and cannot run it), or the manager refuses the
 // start. A manager that is merely slow is not second-guessed.
-func startDaemonVia(ctx context.Context, home string, svc *daemon.Service, detach func(home string) error, logf func(string, ...any)) error {
+func startDaemonVia(ctx context.Context, home string, svc *daemon.Service, detach func(home string) (daemon.Started, error), logf func(string, ...any)) (daemon.Started, error) {
 	if svc != nil {
 		if f, err := svc.BinaryFinding(); err == nil && f.Kind == daemon.BinaryMissing {
 			logf("service file %s runs %s, which is not there; the daemon runs outside the service. Run: togo service install", svc.Path(), f.Program)
 			return detach(home)
 		}
 		if err := svc.Start(ctx); err == nil {
-			return nil
+			return daemon.Started{Service: true}, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return daemon.Started{}, err
 		}
 		logf("the service manager could not start the daemon; it runs outside the service. Run: togo service status")
 	}
@@ -95,10 +107,13 @@ func logDaemonLine(home, format string, args ...any) {
 }
 
 // runServe answers protocol requests on stdin and stdout until stdin ends.
-// It proxies to the daemon, starting one when none answers, and serves in
-// process when that fails. stdout carries frames only, so diagnostics go to
-// the log file when --log is given and are dropped otherwise; stderr is for
-// failures that stop the helper.
+// It proxies to the daemon, starting one when none answers and waiting for
+// one that is restarting. When none can run, one hangs, or one that is due
+// does not come back in time, it serves in process without the chat, so the
+// terminal can always be reached. stdout carries frames only, so diagnostics
+// go to the log file when --log is given and are dropped otherwise; stderr
+// is for failures that stop the helper and for a daemon that did not come
+// back.
 func runServe(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlagSet("serve")
 	stdio := fs.Bool("stdio", false, "serve over stdin and stdout")
@@ -129,7 +144,9 @@ func runServe(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	}
 
 	socket := daemon.SocketPath(home)
-	conn, daemonVersion, err := daemon.ConnectVersion(ctx, socket, func() error { return startDaemon(home) }, daemon.StartWait)
+	conn, daemonVersion, err := daemon.Await(ctx, home, func(ctx context.Context) (daemon.Started, error) {
+		return startDaemon(ctx, home)
+	}, serveWait)
 	if err == nil {
 		installed := version.Current()
 		switch {
@@ -153,6 +170,12 @@ func runServe(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 			return fail(stderr, err)
 		}
 		return exitOK
+	}
+	if ctx.Err() != nil {
+		return exitOK
+	}
+	if errors.Is(err, daemon.ErrNotBack) {
+		fmt.Fprintf(stderr, "togo: %v\n", daemon.ErrNotBack)
 	}
 	logf("serve: daemon unavailable, serving in process without events: %v", err)
 	return serveInProcess(ctx, home, logf, stdin, stdout, stderr)

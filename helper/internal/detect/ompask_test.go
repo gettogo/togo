@@ -134,6 +134,10 @@ func TestOMPChoicesThatFoldAlikeAreNotTold(t *testing.T) {
 	if _, told := past.folded(56); told {
 		t.Error("a choice past the edge was told")
 	}
+	// Its check shows in 80 cells, but not all of its words.
+	if _, told := past.folded(80); told {
+		t.Error("a choice cut by the edge was told")
+	}
 	if _, told := past.folded(96); !told {
 		t.Error("a choice inside the edge was not told")
 	}

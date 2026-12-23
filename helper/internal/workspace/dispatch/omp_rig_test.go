@@ -45,6 +45,7 @@ type ompRig struct {
 	mu   sync.Mutex
 	at   string // the recorded screen shown
 	keys []string
+	held bool // the ask's opening is kept from the engine: no link to wait for
 	// react runs before a key takes effect; true drops the key's effect.
 	react func(key string) bool
 }
@@ -124,6 +125,13 @@ var ompSteps = map[string]string{
 	"v19/ask-open Down": "v19/ask-moved", "v19/ask-moved Space": "v19/ask-picked", "v19/ask-picked Tab": "v19/ask-submit",
 	"v19/ask-submit BTab": "v19/ask-picked", "v19/ask-picked BTab": "v19/ask-picked", "v19/ask-submit Enter": "v19/ask-gone",
 	"v19/ask-moved Up": "v19/ask-open",
+	// From Submit, with a required question left out: an answer of No.
+	"v19/ask-flagged BTab": "v19/flag-back", "v19/flag-back Down": "v19/flag-moved", "v19/flag-moved Space": "v19/flag-picked",
+	"v19/flag-picked Tab": "v19/flag-submit", "v19/flag-submit BTab": "v19/flag-picked", "v19/flag-picked BTab": "v19/flag-picked",
+	"v19/flag-submit Enter": "v19/ask-gone",
+	// Under a paragraph, with No checked: an answer of Yes.
+	"v19/ask-intro Up": "v19/intro-moved", "v19/intro-moved Space": "v19/intro-picked", "v19/intro-picked Tab": "v19/intro-submit",
+	"v19/intro-submit BTab": "v19/intro-picked", "v19/intro-picked BTab": "v19/intro-picked", "v19/intro-submit Enter": "v19/ask-gone",
 }
 
 // workspace opens the record and the reader that writes it, as a helper
@@ -183,7 +191,8 @@ func (r *ompRig) restart(t *testing.T) {
 	r.serve(t)
 }
 
-func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string) *ompRig {
+// newOMPRig shows screen and records call; before runs ahead of both.
+func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string, before ...func(*ompRig)) *ompRig {
 	t.Helper()
 	l, err := sessiongen.Write(env.Home, &sessiongen.OMP{TTY: strings.TrimPrefix(tty, "/dev/")}, sessiongen.Script{Seed: int64(tty[len(tty)-1]), Start: env.Start, Cwd: env.Cwd,
 		Turns: []sessiongen.Turn{{Say: 10}}})
@@ -214,11 +223,14 @@ func newOMPRig(t *testing.T, env support.Env, id, tty, call, screen string) *omp
 			return true
 		}
 		if next == "v19/ask-gone" {
-			_, result := ompRecords(t, "one")
-			r.write(t, result, "one", "call_1")
+			_, result := ompRecords(t, call)
+			r.write(t, result, call, "call_1")
 		}
 		r.show(next)
 		return true
+	}
+	for _, f := range before {
+		f(r)
 	}
 	r.show(screen)
 	ask, _ := ompRecords(t, call)
@@ -259,8 +271,9 @@ func (r *ompRig) request(t *testing.T, offered bool) *workspace.Request {
 			}
 		}
 		// The engine links the question to the ask it offers the phone a
-		// moment later, which makes it a changed question for an answer.
-		if offered && len(r.Pending()) == 0 {
+		// moment later, which makes it a changed question for an answer: this
+		// very request must name that ask.
+		if offered && !r.held && (q == nil || !r.linked(t, q.ID)) {
 			continue
 		}
 		if q != nil && can == offered && (q.ResponseMode == "live") == offered {
@@ -269,6 +282,21 @@ func (r *ompRig) request(t *testing.T, offered bool) *workspace.Request {
 	}
 	t.Fatalf("no question with offered=%v", offered)
 	return nil
+}
+
+// linked reports whether the stored request names the ask pending now.
+func (r *ompRig) linked(t *testing.T, request string) bool {
+	t.Helper()
+	open, err := r.db.OpenRequests(t.Context(), r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range open {
+		if o.ID == request {
+			return slices.ContainsFunc(r.Pending(), func(a wire.Approval) bool { return a.RequestID == o.Linked })
+		}
+	}
+	return false
 }
 
 func ompAnswer(q *workspace.Request, field, option string) store.Answer {
@@ -290,6 +318,7 @@ func (r *ompRig) submit(t *testing.T, id string, in store.Answer) workspace.Rece
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("%s: %s/%s after keys %q", id, res.State, res.Reason, r.typed())
 	return res
 }
 

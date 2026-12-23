@@ -36,7 +36,7 @@ func TestStartDaemonVia(t *testing.T) {
 			}
 			detached := false
 			var logs []string
-			err := startDaemonVia(ctx, "/h", svc, func(string) error { detached = true; return nil },
+			_, err := startDaemonVia(ctx, "/h", svc, func(string) (daemon.Started, error) { detached = true; return daemon.Started{}, nil },
 				func(f string, a ...any) { logs = append(logs, f) })
 			if err != nil {
 				t.Fatal(err)
@@ -68,7 +68,7 @@ func TestStartDaemonViaRemovedBinary(t *testing.T) {
 	svc.Run = func(_ context.Context, a []string) error { calls = append(calls, slices.Clone(a)); return nil }
 	detached := false
 	var logged string
-	err := startDaemonVia(context.Background(), "/h", &svc, func(string) error { detached = true; return nil },
+	_, err := startDaemonVia(context.Background(), "/h", &svc, func(string) (daemon.Started, error) { detached = true; return daemon.Started{}, nil },
 		func(f string, a ...any) { logged = f })
 	if err != nil || !detached {
 		t.Fatalf("err %v detached %v", err, detached)
