@@ -32,8 +32,8 @@ func (e *Engine) Send(ctx context.Context, req harness.SendRequest) (harness.Sen
 		}
 		return selected.target.route.Send(ctx, req)
 	}
-	if selected.fenced || selected.checkLine && !s.emptyAfterHandback(ctx, selected) {
-		return harness.SendResult{}, harness.ErrBusy
+	if err := s.handbackBlock(ctx, selected); err != nil {
+		return harness.SendResult{}, err
 	}
 	images := harness.ImageRefs(req.Images)
 	// The prompt belongs to the conversation the chat showed when it was

@@ -26,6 +26,7 @@ const MapperEvents2 = "opencode2.events"
 // the child sessions it starts.
 type Events2 struct {
 	progress harness.SourceProgress
+	begun    promptTurns
 	commands shellCalls
 	env      harness.Env
 
@@ -275,6 +276,7 @@ func (e *Events2) setMain(id string) {
 		}
 		clear(e.commands)
 		delete(e.state, "title")
+		e.begun = promptTurns{}
 		e.pasts = nil
 		e.ctx.reset()
 		e.stepModel = stepModel2{}
@@ -351,6 +353,10 @@ func (e *Events2) enqueued(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 	}
 	if d.SessionID == e.main {
 		e.progress = harness.SourceProgress{Conversation: e.main, Native: d.InboxID}
+		e.begun.came(d.InboxID)
+		if e.turnOf[d.SessionID] != "" && !e.lost {
+			e.begun.turn() // it joins the turn that runs
+		}
 	}
 	turn := e.turnOf[d.SessionID]
 	if turn == "" {
@@ -382,6 +388,7 @@ func (e *Events2) ended(sess, state string, at time.Time) ([]harness.Item, []har
 	if sess == e.main {
 		e.lost, e.lostPrompt = false, harness.Item{}
 		e.state["working"], e.state["idle"] = "false", "true"
+		e.begun.turn() // one the provider refused at once has no start
 	}
 	items := e.flushTexts(sess)
 	var ops []harness.Op
@@ -475,16 +482,6 @@ func (e *Events2) lostTrack() {
 		e.state["working"], e.state["idle"] = "false", "true"
 	}
 	e.lost, e.lostPrompt = true, harness.Item{}
-}
-
-// running notes a step, text or tool update of a turn that is still going:
-// after a reconnect it is the first sign the turn kept running while the
-// stream was down, so the session is working again.
-func (e *Events2) running(sess string) {
-	if e.lost && sess == e.main {
-		e.state["working"], e.state["idle"] = "true", "false"
-		e.lost, e.lostPrompt = false, harness.Item{}
-	}
 }
 
 func firstNonEmptyString(values ...string) string {

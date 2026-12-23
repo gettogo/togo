@@ -235,7 +235,7 @@ func TestMissingMarkWithdrawsInsteadOfSpinning(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _, err := r.lane.Submit(ctx, "person", "q", "queue", "ask")
-	if err == nil || got.State != "withdrawn" || got.Reason != "not_sent" {
+	if err == nil || got.State != "withdrawn" || got.Reason != store.RecordMissing || r.notice(t, got.Reason) != got.Reason+" ask" {
 		t.Fatal(err, got.State, got.Reason)
 	}
 	if pending, err := r.db.PendingPrompts(ctx, "chat"); err != nil || len(pending) != 0 {

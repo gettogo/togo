@@ -96,6 +96,9 @@ func newRig(t *testing.T, first bool, wrap func(Ledger) Ledger) *rig {
 			if err := os.WriteFile(path, head, 0600); err != nil {
 				t.Error(err)
 			}
+			// Append dates the file by the last generated record. Backdating
+			// it on macOS can also move its birth before the send's anchor.
+			support.Now(log)
 			first = false
 		}
 		if err := log.Append(sessiongen.Turn{Prompt: text, Say: 30}); err != nil {
@@ -139,6 +142,11 @@ func TestPiOnce(t *testing.T) {
 	for _, name := range []string{"named", "first"} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, name == "first", nil)
+			if name == "first" {
+				// Model a pause between opening the terminal and the first
+				// real Enter, longer than a generated turn. No wall-clock sleep.
+				r.log.Skip(-time.Minute)
+			}
 			for range 2 {
 				receipt, _, err := r.lane.Submit(t.Context(), "person", "one", "now", "hello")
 				if err != nil || receipt.State != "applied" {

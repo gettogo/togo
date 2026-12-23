@@ -199,8 +199,8 @@ func (t *PromptTarget) Uncertain(id, text string) {
 		it.User = &u
 		s.publishLocked([]harness.Item{it}, nil)
 	}
-	s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(),
-		Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: "The agent may already have this prompt. Check the terminal before sending it again. " + clipNotice(text)}}}, nil)
+	s.publishLocked([]harness.Item{{ID: unsentNotice + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(),
+		Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: "The agent may already have this prompt. Check the terminal before sending it again. " + text}}}, nil)
 }
 
 func (t *PromptTarget) Withdraw(it harness.Item) {
@@ -216,12 +216,24 @@ func (t *PromptTarget) Withdraw(it harness.Item) {
 	s.publishLocked([]harness.Item{it}, nil)
 }
 
-// NotSent explains a withdrawal to a legacy caller.
+// NotSent explains a withdrawal to a legacy caller. The withdrawn prompt
+// itself is not shown there, so the notice keeps all of its text
+// (unsentNotice).
 func (t *PromptTarget) NotSent(reason, text string) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if t.Current() {
-		s.publishLocked([]harness.Item{{ID: "unsent-" + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: reason + " " + clipNotice(text)}}}, nil)
+		s.publishLocked([]harness.Item{{ID: unsentNotice + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: reason + " " + text}}}, nil)
+	}
+}
+
+// Notice tells a legacy reader something about its prompts.
+func (t *PromptTarget) Notice(text string) {
+	s := t.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t.Current() {
+		s.publishLocked([]harness.Item{{ID: unsentNotice + s.e.newID(), Kind: harness.KindNotice, At: s.e.cfg.Now(), Notice: &harness.NoticeBody{Level: "error", Code: harness.NoticeError, Reason: "refused", Text: text}}}, nil)
 	}
 }

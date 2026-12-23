@@ -26,6 +26,8 @@ type sess struct {
 	once   sync.Once
 
 	mu sync.Mutex
+	// unread is the last proven prompt until the chat has read its turn.
+	unread *unreadPrompt
 	// restoring suppresses intermediate history notifications under mu.
 	restoring bool
 	// restoreMark shares a lazy pane reading across one history snapshot.

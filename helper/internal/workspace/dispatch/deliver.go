@@ -17,7 +17,7 @@ var errEditor = errors.New(store.EditorFailure)
 
 const (
 	noEditor   = "The terminal input is not ready yet."
-	unsentText = "There is unsent text in the terminal."
+	unsentText = "There is unsent text in the terminal. Clear it or send it there first."
 )
 
 func (l *Lane) editorBlock(ctx context.Context) string {
@@ -148,7 +148,7 @@ func (l *Lane) run(ctx context.Context, s *Service, row Ready) error {
 		switch err := l.Step(ctx); {
 		case err == nil, errors.Is(err, ErrUncertain):
 			// Proof or a manual decision releases the next prompt.
-		case errors.Is(err, harness.ErrBusy), errors.Is(err, source.ErrNoEnd), errors.Is(err, errEditor):
+		case errors.Is(err, harness.ErrBusy), errors.Is(err, source.ErrNoEnd), errors.Is(err, errEditor), errors.Is(err, errNotRead):
 			// The binding or pane may lag the terminal's idle hint.
 			delay = min(delay, time.Second)
 		default:
@@ -179,7 +179,7 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 	}
 	defer l.writing.Unlock()
 	if l.held(ctx) {
-		return none, ErrUncertain
+		return none, l.heldBack(ctx)
 	}
 	b, ok := l.binding(ctx)
 	if atWork(b) {
@@ -218,6 +218,12 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 		if w.Mode == "now" && moved(p, b) {
 			return none, errMoved
 		}
+		if err := l.settled(ctx, p, w.Text); err != nil {
+			return none, err
+		}
+		if requested != nil && l.target.Leftover(ctx) {
+			return none, l.refuse(ctx, p, w.Text, engine.LeftoverText, errEditor)
+		}
 		return l.write(ctx, b, p, w)
 	}
 	return none, fmt.Errorf("%w: the send is no longer queued here", harness.ErrBusy)
@@ -236,8 +242,10 @@ func (l *Lane) proofFeed() string {
 
 func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work) (harness.SendResult, error) {
 	process := b.process()
+	ran := false
 	valid := func() bool {
 		next, ok := l.binding(ctx)
+		ran = ran || next.ActiveRun != ""
 		// A "now" send holds only while no turn or question came and went
 		// since it was admitted, up to the claim and before every key.
 		return ok && next.idle() && next.process() == process && !p.stopped.Load() && (w.Mode == "now" || next.Actions["queue"].Available) &&
@@ -290,10 +298,10 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			if !valid() {
 				return out.Result, harness.ErrBusy
 			}
-			if ok, _, cancelErr := l.withdraw(context.WithoutCancel(ctx), p); cancelErr != nil {
+			if ok, _, cancelErr := l.withdrawAs(context.WithoutCancel(ctx), p, store.RecordMissing); cancelErr != nil {
 				return out.Result, cancelErr
 			} else if ok {
-				l.target.NotSent("The chat record was unavailable. Nothing was sent.", w.Text)
+				l.target.NotSent(store.RecordMissing, w.Text)
 			}
 		}
 		return out.Result, err
@@ -302,14 +310,27 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if !out.Attempted && (out.Staged || !terminal && !l.current()) {
-		if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, store.EditorFailed); saveErr != nil {
+		working := out.Working || ran
+		if out.Staged {
+			r := reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation}
+			// Someone at the desk may have pressed Enter on it, unless it
+			// is still there. A different draft can follow a quick Enter.
+			if out.Draft == engine.DraftUnknown || !terminal && l.recorded(finish, r) {
+				return l.maybeEntered(finish, p, r, terminal, out.Result)
+			}
+		}
+		outcome, reason := store.EditorFailed, store.EditorFailure
+		if working && out.Staged {
+			outcome, reason = store.WorkingLeft, store.WorkingTextLeft
+		}
+		if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, outcome); saveErr != nil {
 			l.storageFailure(saveErr)
 			return out.Result, saveErr
 		}
 		l.forget(p.item.ID)
 		l.target.Withdraw(p.item)
-		l.target.NotSent(errEditor.Error(), w.Text)
-		return out.Result, errEditor
+		l.target.NotSent(reason, w.Text)
+		return out.Result, &refusal{reason, errEditor}
 	}
 	if !l.current() {
 		return out.Result, ErrUncertain
@@ -326,6 +347,9 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		if out.Released {
 			outcome = store.TerminalSent
 		}
+	}
+	if outcome == store.Ambiguous {
+		l.unproven(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation})
 	}
 	if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, outcome); saveErr != nil {
 		l.storageFailure(saveErr)
@@ -349,7 +373,6 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		return out.Result, err
 	}
 	if !out.Released {
-		l.unproven(w.CommandID, p.item.ID, w.Text)
 		return out.Result, ErrUncertain
 	}
 	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation})

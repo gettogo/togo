@@ -15,7 +15,8 @@ import (
 // the agent's process or record could not finish, the input line is not
 // drawn yet. None of these says the agent is gone or at work, so none
 // ends the send at once. It stays below laneSafety and well inside the
-// writer's 30 seconds.
+// writer's 30 seconds. What the send waited to be admitted (settle)
+// counts towards it.
 const nowPatience = 5 * time.Second
 
 var (
@@ -54,7 +55,7 @@ func moved(p *projection, b Binding) bool {
 // a turn or a question that came and went since the send was admitted, ends the
 // wait. What is left is withdrawn by the caller as not sent, which is then true.
 func (l *Lane) retryNow(ctx context.Context, p *projection, out harness.SendResult, err error) (harness.SendResult, error) {
-	deadline := time.Now().Add(nowPatience)
+	deadline := time.Now().Add(nowPatience - p.gated)
 	for wait := 50 * time.Millisecond; momentary(err) && time.Now().Before(deadline); wait = min(2*wait, 500*time.Millisecond) {
 		if !l.current() || p.stopped.Load() || l.lookup(p.item.ID) != p {
 			return out, err
