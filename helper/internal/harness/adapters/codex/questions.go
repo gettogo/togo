@@ -34,15 +34,6 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 		if json.Unmarshal(m.Params, &p) != nil {
 			return nil, nil
 		}
-		// A decision is a name, or an object for the amendment kinds
-		// ({"acceptWithExecpolicyAmendment": {...}}); only names are offered.
-		var decisions []string
-		for _, raw := range p.AvailableDecisions {
-			var d string
-			if json.Unmarshal(raw, &d) == nil {
-				decisions = append(decisions, d)
-			}
-		}
 		var items []harness.Item
 		x, ok := a.tools[p.ItemID]
 		if ok && x.Tool != nil && x.TurnID == p.TurnID {
@@ -60,10 +51,9 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 			return items, nil
 		}
 		target := a.targetFor(p.ThreadID, p.TurnID, p.ItemID, m.Method, m.Params)
-		if q, ok := a.approval(key, m.Method, x, ok && x.Tool != nil && x.TurnID == p.TurnID && target != nil, p.ThreadID, p.TurnID, p.Reason, decisions, at, occurrence); ok {
-			q.Question.Inspection = target
-			items = append(items, q)
-		}
+		q := a.approval(key, m.Method, x, ok && x.Tool != nil && x.TurnID == p.TurnID && target != nil, p.ThreadID, p.TurnID, p.Reason, p.AvailableDecisions, at, occurrence)
+		q.Question.Inspection = target
+		items = append(items, q)
 		return items, nil
 	case "mcpServer/elicitation/request":
 		var p struct {
@@ -150,20 +140,39 @@ func (a *AppServer) question(key string, params json.RawMessage, at time.Time, o
 	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: &row}}
 }
 
-// Approval decisions the app-server takes (CommandExecutionApprovalDecision
-// and FileChangeApprovalDecision, 0.167): the request may list the ones
-// available; without the list these three are offered.
-var approvalDecisions = []struct{ id, label string }{
-	{"accept", "Yes, proceed"},
-	{"acceptForSession", "Yes, and don't ask again this session"},
-	{"decline", "No, and tell Codex what to do differently"},
+// The app-server defaults apply only to an absent or null list. Object
+// decisions require an amendment we cannot supply. Both the display and
+// the final reply use the supported names from the original request.
+func approvalOptions(available []json.RawMessage) []harness.Choice {
+	allowed := map[string]bool{}
+	if available == nil {
+		allowed["accept"], allowed["acceptForSession"], allowed["decline"] = true, true, true
+	}
+	for _, raw := range available {
+		var name string
+		if json.Unmarshal(raw, &name) == nil {
+			allowed[name] = true
+		}
+	}
+	var options []harness.Choice
+	for _, d := range []harness.Choice{
+		{ID: "accept", Label: "Yes, proceed"},
+		{ID: "acceptForSession", Label: "Yes, and don't ask again this session"},
+		{ID: "decline", Label: "No, and tell Codex what to do differently"},
+		{ID: "cancel", Label: "Cancel the turn"},
+	} {
+		if allowed[d.ID] {
+			options = append(options, d)
+		}
+	}
+	return options
 }
 
 // approval turns a command or file-change approval request into a
 // question item: one question whose options are the decisions, answered
 // over the same request (rpc_reply) with {"decision": id}. Approve is
 // accept, deny is decline, so the engine offers it on the Lock Screen too.
-func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool, threadID, turnID, reason string, available []string, at time.Time, occurrence string) (harness.Item, bool) {
+func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool, threadID, turnID, reason string, available []json.RawMessage, at time.Time, occurrence string) harness.Item {
 	prompt := "Would you like to run the following command?"
 	header := "Command"
 	if method == "item/fileChange/requestApproval" {
@@ -172,24 +181,16 @@ func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool
 	if reason != "" {
 		prompt = truncate(reason, harness.MaxTitle)
 	}
-	allowed := map[string]bool{}
-	for _, d := range available {
-		allowed[d] = true
-	}
-	q := harness.Question{ID: "decision", Header: header, Prompt: prompt}
-	for _, d := range approvalDecisions {
-		if len(allowed) > 0 && !allowed[d.id] {
-			continue
-		}
-		q.Options = append(q.Options, harness.Choice{ID: d.id, Label: d.label})
-	}
-	if len(q.Options) < 2 {
-		return harness.Item{}, false
-	}
-	if hasTool && tool.Tool != nil && tool.Tool.Subject != nil {
+	q := harness.Question{ID: "decision", Header: header, Prompt: prompt, Options: approvalOptions(available)}
+	body := &harness.QuestionBody{}
+	if len(q.Options) == 0 {
+		body.Answerable = ptr(false)
+		q.Prompt = "Codex offered no decisions Togo can send. Answer in the terminal. " + prompt
+		q.Prompt = truncate(q.Prompt, harness.MaxTitle)
+	} else if hasTool && tool.Tool != nil && tool.Tool.Subject != nil {
 		q.Options[0].Detail = tool.Tool.Subject.Text
 	}
-	body := &harness.QuestionBody{Questions: []harness.Question{q}}
+	body.Questions = []harness.Question{q}
 	for _, o := range q.Options {
 		switch o.ID {
 		case "accept":
@@ -201,7 +202,7 @@ func (a *AppServer) approval(key, method string, tool harness.Item, hasTool bool
 	x := harness.Item{ID: key, TurnID: turnID, Parent: a.parentOf(threadID), Kind: harness.KindQuestion, At: at, Question: body}
 	x.Question.Occurrence = occurrence
 	a.tools[key] = x // kept until resolved
-	return x, true
+	return x
 }
 
 // permissionDecisions are the answers to a permissions request

@@ -94,10 +94,10 @@ func TestLateCloseCannotDiscardTheNewConnectionRequest(t *testing.T) {
 
 func TestQueuedReplacementInvalidatesBeforeTheMapperCatchesUp(t *testing.T) {
 	const method = "item/tool/requestUserInput"
+	isolateAnswer(t, method)
 	RegisterAnswer(method, func(json.RawMessage, map[string]json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage("true"), nil
 	})
-	defer func() { answers.Lock(); delete(answers.m, method); answers.Unlock() }()
 	sock := filepath.Join(socketDir(t), "s.sock")
 	f := startFake(t, sock)
 	env := harness.Env{Endpoint: "unix://" + sock}

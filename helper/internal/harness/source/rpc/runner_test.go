@@ -254,7 +254,9 @@ func TestWatchAttachesStreamsAndAnswers(t *testing.T) {
 		t.Fatal("listed notification missing")
 	}
 
-	// Answer through the registered shape.
+	// First no answerer, then one that echoes the submitted answers.
+	const method = "item/tool/requestUserInput"
+	isolateAnswer(t, method)
 	rec.mu.Lock()
 	marker := rec.occurrence
 	rec.mu.Unlock()
@@ -265,12 +267,9 @@ func TestWatchAttachesStreamsAndAnswers(t *testing.T) {
 	if !errors.Is(err, ErrNoAnswerer) {
 		t.Fatalf("answer without a shape: %v", err)
 	}
-	answers.Lock()
-	answers.m["item/tool/requestUserInput"] = func(_ json.RawMessage, args map[string]json.RawMessage) (json.RawMessage, error) {
+	RegisterAnswer(method, func(_ json.RawMessage, args map[string]json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"answers":` + string(args["answers"]) + `}`), nil
-	}
-	answers.Unlock()
-	defer func() { answers.Lock(); delete(answers.m, "item/tool/requestUserInput"); answers.Unlock() }()
+	})
 	if !r.QuestionPending(env.Endpoint, "rq-0", marker) || r.QuestionPending(env.Endpoint, "rq-0", "other") ||
 		r.QuestionPending("other", "rq-0", marker) || r.QuestionPending(env.Endpoint, "rq-1", marker) {
 		t.Fatal("availability must match the occurrence, endpoint and request")
