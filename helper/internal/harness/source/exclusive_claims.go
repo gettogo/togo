@@ -287,3 +287,23 @@ func arrivals(dir string) int {
 	defer claims.Unlock()
 	return claims.arrived[dir]
 }
+
+// listAlone lists the folder for session id, told just now that it is alone
+// there, when counted sessions had ever begun to look. It lists again for
+// each that began meanwhile, so none came between its last count and that
+// listing, and returns the count; alone is false when another looks now.
+func listAlone(dir, id, pattern string, env harness.Env, counted int) (all []match, n int, alone bool, err error) {
+	for {
+		if all, err = globAll(pattern, env); err != nil {
+			return nil, counted, false, err
+		}
+		n = arrivals(dir)
+		if othersLook(dir, id) {
+			return all, n, false, nil
+		}
+		if n == counted {
+			return all, n, true, nil
+		}
+		counted = n
+	}
+}

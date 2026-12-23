@@ -212,15 +212,6 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 				return err
 			}
 			seen.gone(all)
-			// The cap is for guesses: the file followed, the launch path and
-			// the remembered one are looked at wherever they are.
-			ms := all[:min(len(all), MaxGlobFiles)]
-			for _, m := range all[len(ms):] {
-				if cur != nil && m.path == cur.path || launched && samePath(m.path, launch) ||
-					cur == nil && remembered != "" && samePath(m.path, remembered) {
-					ms = append(ms[:len(ms):len(ms)], m)
-				}
-			}
 			// Alone: no other session looks at the folder and, with a
 			// process view, no other agent of the kind works in it. A look
 			// without process data is not alone. One that arrived and left
@@ -241,6 +232,28 @@ func watchGlobExclusive(ctx context.Context, name, pattern, header string, env h
 			}
 			prev := sizes
 			wasAlone := alone && prev != nil
+			// A look that finds the session alone anew says so only of the
+			// time after it asked. What was written since it listed the
+			// folder may be another's, so the folder as it is now is what
+			// later looks compare with, and what the session writes next is
+			// told from that.
+			if nowAlone && !wasAlone {
+				if all, n, nowAlone, err = listAlone(dir, id, pattern, env, n); err != nil {
+					return err
+				}
+				if n != seenArrivals {
+					seenArrivals, before = n, nil // a neighbour was seen
+				}
+			}
+			// The cap is for guesses: the file followed, the launch path and
+			// the remembered one are looked at wherever they are.
+			ms := all[:min(len(all), MaxGlobFiles)]
+			for _, m := range all[len(ms):] {
+				if cur != nil && m.path == cur.path || launched && samePath(m.path, launch) ||
+					cur == nil && remembered != "" && samePath(m.path, remembered) {
+					ms = append(ms[:len(ms):len(ms)], m)
+				}
+			}
 			alone, sizes = nowAlone, nil
 			if alone {
 				sizes = make(map[string]match, len(all))
