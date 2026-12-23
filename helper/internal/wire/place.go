@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 )
@@ -15,6 +16,23 @@ const CapCallPlace = "callplace.v1"
 type CallVar struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+// UnmarshalJSON takes what the schema does: a name and a value, both
+// strings, and nothing else. An empty value is one; a missing one is not.
+func (v *CallVar) UnmarshalJSON(b []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return err
+	}
+	name, value := bytes.TrimSpace(fields["name"]), bytes.TrimSpace(fields["value"])
+	if len(fields) != 2 || len(name) == 0 || name[0] != '"' || len(value) == 0 || value[0] != '"' {
+		return errors.New("a variable is not a name and a value")
+	}
+	if err := json.Unmarshal(name, &v.Name); err != nil {
+		return err
+	}
+	return json.Unmarshal(value, &v.Value)
 }
 
 // CallEnv is an ordered list of variables as its JSON, "" for none: a
@@ -46,19 +64,25 @@ func (e CallEnv) MarshalJSON() ([]byte, error) {
 	return []byte(e), nil
 }
 
+// UnmarshalJSON takes what the schema does: a list of variables.
 func (e *CallEnv) UnmarshalJSON(b []byte) error {
-	var vars []*CallVar
-	if err := json.Unmarshal(b, &vars); err != nil {
+	if b = bytes.TrimSpace(b); len(b) == 0 || b[0] != '[' {
+		return errors.New("variables are not a list")
+	}
+	var vars []CallVar
+	var raw []json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
 	}
-	out := make([]CallVar, len(vars))
-	for i, v := range vars {
-		if v == nil {
-			return errors.New("a variable is null")
+	for _, r := range raw {
+		var v CallVar
+		// By hand: a null in a list never reaches CallVar's own method.
+		if err := v.UnmarshalJSON(r); err != nil {
+			return err
 		}
-		out[i] = *v
+		vars = append(vars, v)
 	}
-	*e = NewCallEnv(out)
+	*e = NewCallEnv(vars)
 	return nil
 }
 

@@ -67,8 +67,13 @@ func TestABashCallCarriesWhereItRuns(t *testing.T) {
 		`{"command":"ls","env":{"N":5,"A":"1"}}`: {Command: "ls", Env: []wire.CallVar{{Name: "A", Value: "1"}}, Odd: true},
 		`{"command":"ls","env":{"N":null}}`:      {Command: "ls", Odd: true},
 		`{"command":"ls","env":["A=1"]}`:         {Command: "ls", Odd: true},
-		`{"command":"ls","cwd":{"path":"/etc"}}`: {Command: "ls", Odd: true},
-		`{"command":["ls"]}`:                     {Odd: true},
+		// Shapes the schema's own list has, which are not the record's.
+		`{"command":"ls","env":[{"name":"A"}]}`:                   {Command: "ls", Odd: true},
+		`{"command":"ls","env":[{"name":"A","value":null}]}`:      {Command: "ls", Odd: true},
+		`{"command":"ls","env":[{"name":"A","value":"1","x":1}]}`: {Command: "ls", Odd: true},
+		`{"command":"ls","env":{"A":{"value":"1"}}}`:              {Command: "ls", Odd: true},
+		`{"command":"ls","cwd":{"path":"/etc"}}`:                  {Command: "ls", Odd: true},
+		`{"command":["ls"]}`:                                      {Odd: true},
 		// The engine takes a secret out before the call is read.
 		`{"command":"ls","env":{"API_KEY":null}}`: {Command: "ls", Env: []wire.CallVar{{Name: "API_KEY", Value: "[redacted]"}}},
 	} {
