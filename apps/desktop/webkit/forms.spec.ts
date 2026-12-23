@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { answers, ask, open, settle, shown } from "./guard";
 
+// These tests exercise the form after arrival. Match the stationary
+// keyboard and pointer tests even when a runner delivers frames slowly.
+test.use({ reducedMotion: "reduce" });
+
 const action = { kind: "question", target: "atlas" };
 const form = { questions: [
   { id: "q1", prompt: "Which machines?", options: [
@@ -39,7 +43,7 @@ test("a whole reply waits for the active fields and a deliberate submit", async 
   expect(await answers(page)).toEqual(["form"]);
 });
 
-test("a revision between pressing Send and releasing it cannot submit either draft", async ({ page }) => {
+test("a revision between pressing Send and releasing it cannot submit either draft", { tag: ["@restart"] }, async ({ page }) => {
   await open(page);
   const { id, shownAt } = await ask(page, {
     question: "Which branch?", action, choices: [{ id: "other", label: "Branch name", acceptsText: true }],
@@ -79,7 +83,7 @@ test("a typed choice after a long list keeps the question visible", async ({ pag
   expect(await answers(page)).toEqual(["other"]);
 });
 
-test("a long command can be inspected and answered with its first line back in view", async ({ page }) => {
+test("a long command can be inspected and answered with its first line back in view", { tag: ["@evidence"] }, async ({ page }) => {
   await open(page);
   const { shownAt } = await ask(page, {
     action: { kind: "command", target: "atlas", command: "echo line\n".repeat(80) },

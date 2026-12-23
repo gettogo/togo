@@ -55,6 +55,23 @@ describe("answers in the question", () => {
     expect(c.querySelector("[data-stand-in]")).toBeNull();
   });
 
+  it("keeps the scope on the button and resets the evidence when the command changes", () => {
+    const label = "Always allow · in this project only";
+    const first = { ...base, choices: [{ id: "always", label }], answerable: ["always"] };
+    const plate = (q: Question) =>
+      <Plate q={q} run={null} arrive={false} inPane now={0} onShowStep={() => {}} onAnswer={() => {}} />;
+    const view = render(plate(first));
+    const button = view.getByRole("button", { name: label });
+    const panel = view.container.querySelector<HTMLElement>(".plate")!;
+    const command = panel.querySelector("pre")!;
+    panel.scrollTop = 100;
+    command.scrollTop = 50;
+    view.rerender(plate({ ...first, rev: "2", action: { ...first.action, command: "make build" } }));
+    expect(view.getByRole("button", { name: label })).toBe(button);
+    expect(panel.scrollTop).toBe(0);
+    expect(panel.querySelector("pre")!.scrollTop).toBe(0);
+  });
+
   it("makes the lines of a list the controls, and leaves a line that needs typed text as words", () => {
     const c = draw({ ...list, answerable: ["a", "b"] });
     expect(choices(c)).toEqual(["a", "b"]);

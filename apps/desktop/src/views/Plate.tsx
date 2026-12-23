@@ -116,6 +116,11 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
   };
   // The sample answers every choice with its stand-in; the app only what the record allows.
   const pick: readonly string[] | null = q.state !== "open" ? null : sample ? q.choices.map((c) => c.id) : onAnswer && q.answerable ? q.answerable : null;
+  // Reset the decision and its scroll position. Keep the buttons mounted:
+  // WebKit must deliver the previous press's trailing click to the shield.
+  useLayoutEffect(() => {
+    if (el.current) el.current.scrollTop = 0;
+  }, [stream, q.id, q.rev]);
   useAnswerShield(el, shield);
 
   const setRef = (n: HTMLElement | null) => {
@@ -136,12 +141,12 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
   const allowed = q.state === "answered" && q.outcome?.decision === "allowed";
   return (
     <section ref={setRef} className="plate" tabIndex={0} role="group" aria-labelledby={titleId} aria-describedby={`${titleId}-at`} data-request={q.id}>
-      <div className="plate-in" key={JSON.stringify([stream, q.id, q.rev])}>
+      <div className="plate-in">
         <h2 id={titleId}>{q.question}</h2>
         {q.state !== "open" && (
           <p className="slot">{allowed ? "Allowed" : questionStatus(q)}{words.how && q.state === "uncertain" ? `. ${words.how}` : ""}</p>
         )}
-        <Details q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} pick={pick} editor={editor} />
+        <Details key={JSON.stringify([stream, q.id, q.rev])} q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} pick={pick} editor={editor} />
         {pick && !listed(q) && (sample ? <StandInChoices q={q} pick={pick} /> : <AnswerKeys q={q} pick={pick} />)}
         {others.length > 0 && <Others qs={others} />}
       </div>
