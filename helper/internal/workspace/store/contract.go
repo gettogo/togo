@@ -358,9 +358,14 @@ func loadMessage(q querier, ctx context.Context, id string, inline int) (workspa
 	var m workspace.Message
 	var n, position, at int64
 	var body, item, attachments string
-	err := q.QueryRowContext(ctx, `SELECT conversation, position, author, body, item, request, state, run, command,
-		attachments, at, rev FROM message WHERE id = ?`, id).Scan(&m.ConversationID, &position, &m.Author, &body,
-		&item, &m.RequestID, &m.State, &m.RunID, &m.CommandID, &attachments, &at, &n)
+	// A retry shares the original message. Only the command that owns a
+	// withdrawn prompt can explain why it was withdrawn.
+	err := q.QueryRowContext(ctx, `SELECT m.conversation, m.position, m.author, m.body, m.item, m.request, m.state,
+		m.run, m.command, m.attachments, m.at, m.rev, COALESCE(c.reason, '')
+		FROM message m LEFT JOIN command c ON m.author = 'user' AND m.state = 'withdrawn'
+		AND c.id = m.command AND c.message = m.id AND c.state = 'withdrawn'
+		WHERE m.id = ?`, id).Scan(&m.ConversationID, &position, &m.Author, &body,
+		&item, &m.RequestID, &m.State, &m.RunID, &m.CommandID, &attachments, &at, &n, &m.Reason)
 	if err != nil {
 		return nil, notFound(err)
 	}

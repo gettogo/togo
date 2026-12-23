@@ -1,6 +1,77 @@
 package store
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+)
+
+func TestWithdrawnPromptKeepsItsReasonOnFollowSnapshotAndHistory(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	text := strings.Repeat("First line Δ\n", 200) + "Last line. "
+	r := send(t, s, "k1", text)
+	before, cursor, _ := readAll(t, s, SnapshotRequest{})
+	k := "message/" + r.MessageID
+	if m := before[k].(*workspace.Message); m.State != "queued" || m.Reason != "" {
+		t.Fatalf("queued prompt: %+v", m)
+	}
+	id := effectOf(t, s, "k1")
+	if !claim(t, s, id, newFeed(s, "c1"), "prompt").Claimed {
+		t.Fatal("prompt not claimed")
+	}
+	if err := s.RecordDispatch(ctx, id, EditorFailed); err != nil {
+		t.Fatal(err)
+	}
+	check := func(item workspace.Item) {
+		t.Helper()
+		m, ok := item.(*workspace.Message)
+		if !ok || m.ID != r.MessageID || m.CommandID != r.ID || m.State != "withdrawn" ||
+			m.Reason != EditorFailure || m.Body == nil || *m.Body != text {
+			t.Fatalf("withdrawn prompt: %+v", item)
+		}
+	}
+	ev := must[*Event](t)(s.Follow(ctx, FollowRequest{After: cursor}))
+	if ev == nil {
+		t.Fatal("missing withdrawal")
+	}
+	fl := follower{records: before}
+	fl.apply(ev.Put)
+	check(fl.records[k])
+
+	s = reopen(t, s)
+	recovered(t, s)
+	after, _, _ := readAll(t, s, SnapshotRequest{})
+	check(after[k])
+	if after["receipt/k1"] != nil {
+		t.Fatal("snapshot included the finished receipt")
+	}
+	req := HistoryRequest{ConversationID: "c1", Direction: "before"}
+	check(must[workspace.Page](t)(s.History(ctx, req)).Items[0])
+	req.Inline = 64
+	m := must[workspace.Page](t)(s.History(ctx, req)).Items[0].(*workspace.Message)
+	if m.BodyRef != r.MessageID || m.Reason != EditorFailure {
+		t.Fatalf("withdrawn prompt with a body reference: %+v", m)
+	}
+	body := must[workspace.Page](t)(s.Body(ctx, BodyRequest{MessageID: m.ID, MessageRev: m.Rev}))
+	if body.Items[0].(*workspace.Chunk).Text != text {
+		t.Fatal("the prompt text changed")
+	}
+}
+
+func TestWithdrawnRetryDoesNotLabelTheOriginalPrompt(t *testing.T) {
+	s, _, original := uncertainSend(t)
+	if !must[bool](t)(s.WithdrawPrompt(ctx, effectOf(t, s, "k7"))) {
+		t.Fatal("retry was not withdrawn")
+	}
+	items, _, _ := readAll(t, s, SnapshotRequest{})
+	m := items["message/"+original.MessageID].(*workspace.Message)
+	if m.State != "uncertain" || m.CommandID != original.ID || m.Reason != "" {
+		t.Fatalf("withdrew the retry, original now %+v", m)
+	}
+}
 
 func TestUnclaimedNowEndsAtRestart(t *testing.T) {
 	s, _ := openTest(t)
