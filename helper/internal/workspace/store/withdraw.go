@@ -42,7 +42,13 @@ func (s *Store) LeaveUnconfirmed(ctx context.Context, effectID string) (bool, er
 		if err := tx.row(`SELECT resolution FROM command WHERE id = ?`, e.Command).Scan(&resolution); err != nil || resolution != "" {
 			return err
 		}
-		if _, err := tx.exec(`UPDATE effect SET stale = 1, rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
+		// Until now, proof of an earlier attempt could still settle this
+		// message. Retire every uncertain attempt together so none competes
+		// with a new message that happens to have the same text.
+		if _, err := tx.exec(`UPDATE effect SET stale = 1, rev = rev + 1
+			WHERE conversation = ? AND state = 'uncertain' AND kind = 'prompt' AND stale = 0
+			AND EXISTS (SELECT 1 FROM command WHERE id = effect.command AND message = ?)`,
+			e.Conversation, e.Message); err != nil {
 			return err
 		}
 		if err := tx.setCommand(e.Command, stateUncertain, Unconfirmed); err != nil {
