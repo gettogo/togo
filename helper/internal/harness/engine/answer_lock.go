@@ -98,6 +98,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	it, found := e.log.Get(s.id, req.Target)
 	it = harness.Clone(it)
 	_, open := s.needs.open[req.Target]
+	phone := s.phoneTargetLocked(req.Target)
 	print := ""
 	if found {
 		print = s.answerPrintLocked(it)
@@ -166,13 +167,14 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	// What the answer goes to is taken before it goes: a question asked
 	// anew, or another endpoint, while the call is under way is not the
 	// one it answered.
+	phone.sent = sentAnswers(req.Args["answers"])
 	s.mu.Lock()
 	if s.answering == nil {
 		s.answering = map[string]bool{}
 	}
 	s.answering[req.Target] = false
+	s.phoneBeginsLocked(req.Target, phone)
 	s.mu.Unlock()
-	phone := s.phoneBegins(req.Target, sentAnswers(req.Args["answers"]))
 	res, err := e.Act(ctx, req)
 	s.phoneReturned(req.Target, phone, res, err)
 	s.mu.Lock()

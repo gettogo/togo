@@ -70,6 +70,9 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 			store.QuestionClosed(s.id, questionIdentity(*it))
 		}
 		delete(n.open, it.ID)
+		if p != nil {
+			s.detachReplacementLocked(it, p)
+		}
 		ops = []harness.Op{{Op: harness.OpRemove, Section: harness.SectionNeeds, ID: it.ID}}
 	} else {
 		n.open[it.ID] = *it.Question
@@ -101,6 +104,24 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		}
 	}
 	return ops
+}
+
+// Once the agent records the answer, an external request that took the
+// original link must stand on its own. Leaving its owner set hides it
+// both from the phone's Needs list and from the workspace.
+func (s *sess) detachReplacementLocked(it *harness.Item, p *phoneAnswer) {
+	req := s.needs.request[it.ID]
+	if req == "" || req == p.linked || s.e.cfg.Approvals == nil {
+		return
+	}
+	for _, a := range s.e.cfg.Approvals.Pending(s.id) {
+		if a.RequestID == req && a.OfferID == "" {
+			delete(s.needs.request, it.ID)
+			it.Question.RequestID = p.linked
+			s.publishApprovalLocked(a, "")
+			return
+		}
+	}
 }
 
 // questionRow is the Needs row of an open question item: its first

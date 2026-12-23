@@ -297,6 +297,10 @@ func (e *Engine) addApproval(s *sess, a wire.Approval) {
 	if a.Source != wire.SourceAsk {
 		s.screenPromptOpenedLocked()
 	}
+	s.publishApprovalLocked(a, owner)
+}
+
+func (s *sess) publishApprovalLocked(a wire.Approval, owner string) {
 	item := harness.Item{ID: "approval-" + a.RequestID, TurnID: s.turn, Kind: harness.KindApproval, At: a.CreatedAt,
 		Approval: &harness.ApprovalBody{RequestID: a.RequestID, Owner: owner}}
 	if owner != "" {

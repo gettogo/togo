@@ -29,11 +29,13 @@ type phoneAnswer struct {
 	// delivered: the answer went out, confirmed or not (doubt: not seen
 	// taken).
 	delivered, doubt bool
-	// record is the agent's record of the question once answered; offer
-	// and linked the requests it settles: the ask the engine offered and
-	// the request found on screen.
-	record        *harness.QuestionBody
-	offer, linked string
+	// The request and reservation at the same read as the answer pin.
+	// The reservation can still be waiting for its own request ID.
+	linked      string
+	reservation *offerReservation
+	// The agent's answer record and the offer it settles.
+	record *harness.QuestionBody
+	offer  string
 }
 
 // sentAnswers reads the answers an answer action carries.
@@ -45,16 +47,17 @@ func sentAnswers(raw json.RawMessage) map[string][]string {
 	return answerArgs(map[string]any{"answers": v})
 }
 
-// phoneBegins notes an answer about to go to question target.
-func (s *sess) phoneBegins(target string, sent map[string][]string) *phoneAnswer {
-	p := &phoneAnswer{sent: sent, going: true}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *sess) phoneTargetLocked(target string) *phoneAnswer {
+	return &phoneAnswer{linked: s.needs.request[target], reservation: s.needs.offers[target]}
+}
+
+// Register only once the answer has passed its checks.
+func (s *sess) phoneBeginsLocked(target string, p *phoneAnswer) {
 	if s.needs.phone == nil {
 		s.needs.phone = map[string]*phoneAnswer{}
 	}
+	p.going = true
 	s.needs.phone[target] = p
-	return p
 }
 
 // phoneReturned notes how far answer p went, and settles its question if
@@ -113,9 +116,21 @@ func (s *sess) answeredLocked(it harness.Item, offer string) {
 		return
 	}
 	q := *it.Question
-	p.record, p.linked = &q, s.needs.request[it.ID]
-	if offer != "" {
-		p.offer = offer
+	p.record = &q
+	// A matching screen or hook can take over after Enter. Never read the
+	// current link here. Only our original reservation can gain an ID.
+	if current := s.needs.offers[it.ID]; current != nil {
+		if offer == "" {
+			offer = current.linked // the open event beat OpenAsk's return
+		}
+		if current == p.reservation {
+			p.offer = offer
+			current.settling = offer != ""
+		} else if offer != "" {
+			// The agent recorded an answer. Its newer reminder is obsolete,
+			// but nobody answered that reminder.
+			go s.e.closeGone(offer, "")
+		}
 	}
 	if p.going {
 		return
@@ -132,7 +147,7 @@ func (e *Engine) settle(p *phoneAnswer) {
 	if p.offer != "" {
 		e.closeAs(p.offer, how)
 	}
-	if c, ok := e.cfg.Approvals.(phoneCloser); ok && p.linked != "" && how == wire.ResolutionPhone {
+	if c, ok := e.cfg.Approvals.(phoneCloser); ok && p.linked != "" && p.linked != p.offer && how == wire.ResolutionPhone {
 		c.ClosePhone(p.linked)
 	}
 }
@@ -241,14 +256,13 @@ func (e *Engine) closeGone(id, replacedBy string) {
 func (s *sess) dropPhoneLocked() {
 	for id, p := range s.needs.phone {
 		delete(s.needs.phone, id)
-		if p.offer == "" {
-			continue
-		}
-		how := wire.ResolutionGone
 		if p.record != nil {
-			how = p.verdict()
+			// A screen request can be the only link. It also needs the
+			// recorded verdict when reset beats the answer's return.
+			go s.e.settle(p)
+		} else if p.offer != "" {
+			go s.e.closeGone(p.offer, "")
 		}
-		go s.e.closeAs(p.offer, how)
 	}
 	s.needs.phone = nil
 }

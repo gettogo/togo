@@ -42,7 +42,11 @@ func TestOfferedAskIsKeptOnlyWhileItsQuestionIsOpen(t *testing.T) {
 			s.publishLocked([]harness.Item{permission("Allow shell: npm test", map[string][]string{"0": {"once"}})}, nil)
 		},
 		"answered on the phone": func(_ *Engine, s *sess) {
-			p := s.phoneBegins("per_1~ses_1", map[string][]string{"0": {"once"}})
+			s.mu.Lock()
+			p := s.phoneTargetLocked("per_1~ses_1")
+			p.sent = map[string][]string{"0": {"once"}}
+			s.phoneBeginsLocked("per_1~ses_1", p)
+			s.mu.Unlock()
 			s.phoneReturned("per_1~ses_1", p, harness.ActionResult{Result: harness.ResultApplied}, nil)
 			s.mu.Lock()
 			defer s.mu.Unlock()
