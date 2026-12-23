@@ -12,6 +12,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // sendGoesTo sends a prompt from the phone and checks the agent was given
@@ -137,6 +139,55 @@ func apiNeeds(t *testing.T, agent string) {
 	st := s.r.SettleUntil(support.Quick, func(st enginetest.State) bool { return !st.Mission.Summary.Working && support.HasPrompt(3)(st) })
 	support.NothingRuns(t, st)
 	support.CheckEdge(t, "after the answers", st, s.l)
+	s.tooLongToAllow(t)
+}
+
+// tooLongToAllow: a permission that covers more than can be shown reaches
+// the phone as cut. Allowing it is refused with the reason and nothing goes
+// to the agent; denying it does.
+func (s *apiSession) tooLongToAllow(t *testing.T) {
+	t.Helper()
+	s.mu.Lock()
+	support.Now(s.l)
+	s.p.Patterns = []string{"/etc/*", "/" + strings.Repeat("a", wire.MaxInspectionBytes)}
+	id, err := s.p.Ask(s.l, false)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := s.r.SettleUntil(support.Quick, func(st enginetest.State) bool { return st.Mission.Summary.NeedsYou > 0 })
+	var item harness.Item
+	for _, it := range support.Items(st, support.OfKind(harness.KindQuestion)) {
+		if strings.Contains(it.ID, id) {
+			item = it
+		}
+	}
+	if item.Question == nil || item.Question.Inspection == nil || item.Question.Inspection.OmittedBytes == 0 {
+		t.Fatalf("a permission too long to show is not cut: %+v", item.Question)
+	}
+	answer := func(choice string) harness.ActionResult {
+		res, err := s.r.Act("answer", item.ID, map[string]any{"answers": map[string][]string{"0": {choice}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for _, choice := range []string{"once", "always"} {
+		if res := answer(choice); res.Result != harness.ResultFailed || res.Message != inspection.NotWhole {
+			t.Errorf("%s: %+v", choice, res)
+		}
+	}
+	for _, c := range s.api.Posts() {
+		if strings.Contains(c.Path, id) {
+			t.Fatalf("a refused answer reached the agent: %+v", c)
+		}
+	}
+	if res := answer("reject"); res.Result == harness.ResultFailed {
+		t.Fatalf("not denied: %+v", res)
+	}
+	if c := s.waitPost(t, id+"/reply"); !strings.Contains(strings.ReplaceAll(c.Body, " ", ""), `"reply":"reject"`) {
+		t.Errorf("denied with %s", c.Body)
+	}
 }
 
 // apiSettings: model, mode, a / command, compact and a provider key from
