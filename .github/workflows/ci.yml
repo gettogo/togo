@@ -137,6 +137,11 @@ jobs:
           cache: npm
           cache-dependency-path: relay/package-lock.json
 
+      - name: Validate the protocol schemas and fixtures
+        env:
+          npm_config_ignore_scripts: "true"
+        run: protocol/validate.sh
+
       - name: Relay test
         run: make relay-test
 

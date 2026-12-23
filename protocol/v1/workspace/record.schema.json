@@ -241,6 +241,7 @@
         },
         "author": {"type": "string", "minLength": 1},
         "state": {"enum": ["queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"]},
+        "reason": {"type": "string", "minLength": 1},
         "body": {"type": "string"},
         "bodyRef": {"type": "string", "minLength": 1},
         "item": {"$ref": "urn:togo:protocol:v1:schema#/$defs/HarnessItem"},
@@ -263,6 +264,13 @@
             "required": ["item"]
           },
           "then": {"properties": {"requestId": true}, "required": ["requestId"]}
+        },
+        {
+          "if": {"properties": {"reason": true}, "required": ["reason"]},
+          "then": {
+            "properties": {"author": {"const": "user"}, "state": {"const": "withdrawn"}, "commandId": true},
+            "required": ["commandId"]
+          }
         }
       ]
     },

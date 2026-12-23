@@ -8,10 +8,10 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// Words go into no approval dialog from away: for none were the empty
-// field, its own row and cursor, and how words look in it all recorded.
+// Words go into no approval dialog whose empty field, its own row and
+// cursor, and how words look in it were not all recorded (screenwords.go).
 // Goose's line field as recorded, and a sign-in's secret, get no key.
-func TestNoWordsIntoAnApprovalDialog(t *testing.T) {
+func TestNoWordsIntoAnUnrecordedField(t *testing.T) {
 	for _, screen := range []string{recordedScreen(t, "goose/real-elicit-text"),
 		"Please visit the following URL to authorize the application:\n" +
 			"https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=https%3A%2F%2Fcodeassist.google.com%2Fauthcode&client_id=x\n" +

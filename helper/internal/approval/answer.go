@@ -158,6 +158,7 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		shows: func(_ detect.Prompt, screen string) bool { return same(screen) },
 		still: func() bool { return s.stillPinned(e, nil) },
 		opt:   opt, words: d.Kind == wire.DecisionText, text: d.Text})
+	var there *onlyThere
 	switch {
 	case end == TypedTaken:
 		// Typed keys and a dialog gone from the screen prove no choice:
@@ -177,6 +178,8 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		return false, invalid(errRunNotPrivate.Error())
 	case errors.Is(err, errNotKept):
 		return false, invalid("Could not save the question before answering. Nothing was typed")
+	case errors.As(err, &there):
+		return false, invalid(there.msg)
 	case errors.Is(err, errNoCapture):
 		return false, err
 	}

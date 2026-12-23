@@ -33,6 +33,7 @@ type Events2 struct {
 	state       map[string]string
 	main        string
 	lost        bool                // the stream came back: the next sign of a running turn says so
+	lostPrompt  harness.Item        // a prompt seen since, put in the turn that ran before (turns2.go)
 	retries     map[string]int      // turn id -> attempts of its retry notice
 	children    map[string]*session // child session id -> its agent
 	texts       map[string]*part    // streamed text and reasoning by item id
@@ -357,6 +358,9 @@ func (e *Events2) enqueued(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 		e.inbox[d.SessionID] = turn
 	}
 	x := textItem(d.InboxID, turn, e.parent(d.SessionID), harness.KindUser, at, d.Item.Payload.Text, false)
+	if e.lost && d.SessionID == e.main && e.turnOf[d.SessionID] != "" {
+		e.lostPrompt = x
+	}
 	return append(e.prompted(d, at), x), nil
 }
 
@@ -376,6 +380,7 @@ func (e *Events2) ended(sess, state string, at time.Time) ([]harness.Item, []har
 		return nil, nil
 	}
 	if sess == e.main {
+		e.lost, e.lostPrompt = false, harness.Item{}
 		e.state["working"], e.state["idle"] = "false", "true"
 	}
 	items := e.flushTexts(sess)
@@ -469,7 +474,7 @@ func (e *Events2) lostTrack() {
 	if e.state["working"] == "true" {
 		e.state["working"], e.state["idle"] = "false", "true"
 	}
-	e.lost = true
+	e.lost, e.lostPrompt = true, harness.Item{}
 }
 
 // running notes a step, text or tool update of a turn that is still going:
@@ -478,7 +483,7 @@ func (e *Events2) lostTrack() {
 func (e *Events2) running(sess string) {
 	if e.lost && sess == e.main {
 		e.state["working"], e.state["idle"] = "true", "false"
-		e.lost = false
+		e.lost, e.lostPrompt = false, harness.Item{}
 	}
 }
 

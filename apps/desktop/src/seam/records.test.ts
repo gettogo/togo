@@ -83,12 +83,23 @@ describe("records", () => {
     position: "9223372036854775807", author: "agent", state: "complete", body: "x",
   }
 
-  it("checks the closed shape and the conditions between fields", () => {
+  it("accepts new optional message fields but still checks the known ones", () => {
+    const withdrawn = { ...message, author: "user", state: "withdrawn", commandId: "send", reason: "The agent stopped." }
+    expect(isRow({ ...withdrawn, future: { value: true } })).toBe(true)
+    expect(isRow({ ...withdrawn, reason: 7 })).toBe(false)
+    expect(isRow({ ...withdrawn, reason: "" })).toBe(false)
+    expect(isRow({ ...withdrawn, author: "agent" })).toBe(false)
+    expect(isRow({ ...withdrawn, state: "complete" })).toBe(false)
+    const { commandId: _, ...unowned } = withdrawn
+    expect(isRow(unowned)).toBe(false)
+  })
+
+  it("checks the conditions between fields", () => {
     expect(isRow(message)).toBe(true)
     expect(isRow({ ...message, position: "9223372036854775808" })).toBe(false)
     expect(isRow({ ...message, position: "0" })).toBe(false)
     expect(isRow({ ...message, bodyRef: "r" })).toBe(false)
-    expect(isRow({ ...message, extra: 1 })).toBe(false)
+    expect(isRow({ ...message, extra: 1 })).toBe(true)
     const { body: _, ...bare } = message
     expect(isRow(bare)).toBe(false)
     expect(isRow({ ...bare, item: { id: "i", seq: 1, at: message.at, kind: "approval", approval: { requestId: "r_abcdefghij" } } })).toBe(false)

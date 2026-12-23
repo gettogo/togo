@@ -218,12 +218,16 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	if p.SignIn != nil {
 		in := *p.SignIn
 		a.SignIn = &in
-		a.AllowText = in.Secret
+		if in.Secret {
+			// Its field was not recorded: the page is shown, and the code
+			// or key is typed in the terminal.
+			a.Answerable = notAnswerable()
+		}
 	}
-	if p.TextKeys != nil {
-		a.AllowText = true // typed words: a reason, a form field
+	if takesWords(p) {
+		a.AllowText = true // typed words: a reason
 	}
-	if p.ReadOnly {
+	if p.ReadOnly || buttonsUnread(a.Agent, p) {
 		a.Answerable = notAnswerable()
 	}
 	withSubject(&a, p.Subject)

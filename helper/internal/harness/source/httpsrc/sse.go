@@ -197,6 +197,14 @@ func WithAnswered(ctx context.Context, fn func(status int)) context.Context {
 	return context.WithValue(ctx, answeredKey{}, fn)
 }
 
+// Answered tells the function WithAnswered put in ctx of an answer another
+// watch of the same stream was given.
+func Answered(ctx context.Context, status int) {
+	if fn, ok := ctx.Value(answeredKey{}).(func(int)); ok {
+		fn(status)
+	}
+}
+
 // Watch emits one record per event until ctx ends. A record's Data is the
 // event's data when it is JSON (scrubbed), else a JSON object {"event",
 // "data"} with the scrubbed text.
@@ -264,9 +272,7 @@ func stream(ctx context.Context, url, auth string, lastID *string, name string, 
 		return 0, err
 	}
 	defer resp.Body.Close()
-	if fn, ok := ctx.Value(answeredKey{}).(func(int)); ok {
-		fn(resp.StatusCode)
-	}
+	Answered(ctx, resp.StatusCode)
 	if resp.StatusCode != http.StatusOK {
 		return 0, &StatusError{Code: resp.StatusCode}
 	}

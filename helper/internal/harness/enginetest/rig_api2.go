@@ -63,7 +63,7 @@ func (r *Rig) setupAPI2() {
 		if port, err = freeLoopbackPort(); err != nil {
 			continue
 		}
-		if err = s.Start(port, pw, true); err == nil {
+		if err = s.Start(port, pw, !r.Opt.Unopened); err == nil {
 			break
 		}
 	}

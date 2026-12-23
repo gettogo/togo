@@ -29,6 +29,7 @@ func (s *sess) stateLocked() map[string]string {
 		s.feedEndedAt = now
 	}
 	if known {
+		s.turnSeenLocked(out["turn"], s.feedWorking, working)
 		s.feedWorking = working
 	}
 	// The hub follows the pane and settles seconds after the feed saw the
