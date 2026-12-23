@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness/adapters/hookstyle"
 )
 
@@ -86,7 +87,8 @@ func TestAskBatch(t *testing.T) {
 		t.Fatalf("question %+v %v", q, ok)
 	}
 	p, b, n := q.Questions[0], q.Questions[1], q.Questions[2]
-	if p.ID != "platforms" || !p.Multi || len(p.Options) != 3 || p.Header != "Platforms" {
+	if p.ID != "platforms" || !p.Multi || len(p.Options) != 3 || p.Prompt != "Platforms" ||
+		p.Header != "Please fill in the project details." || !q.TextAbove {
 		t.Errorf("platforms %+v", p)
 	}
 	if b.ID != "caching" || b.Multi || len(b.Options) != 2 || b.Options[0].ID != "Yes" || b.Options[1].ID != "No" {
@@ -98,6 +100,37 @@ func TestAskBatch(t *testing.T) {
 	want := map[string][]string{"platforms": {"iOS", "Web"}, "caching": {"No"}, "name": {"demo-app"}}
 	if a := askAnswered(c.tool, c.input, c.response); !reflect.DeepEqual(a, want) {
 		t.Fatalf("answered %v, want %v", a, want)
+	}
+}
+
+// Every field of a form of several asks under the label its screen shows,
+// so a key reaches the first one as it does the others.
+func TestAskBatchPromptsAreTheirScreens(t *testing.T) {
+	c := askCalls(t)["toolu_012KgCZbyeYHRFRxuryPZ2db"]
+	q, _ := askQuestion(c.tool, c.input)
+	for i, file := range []string{"real-ask-batch-multi", "real-ask-batch-boolean"} {
+		b, err := os.ReadFile("testdata/screens/" + file + ".txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown, ok := detect.ParseChoice(string(b))
+		if !ok || shown.Prompt != q.Questions[i].Prompt {
+			t.Errorf("%s: the screen asks %q, the record %q", file, shown.Prompt, q.Questions[i].Prompt)
+		}
+		for j, o := range q.Questions[i].Options {
+			if shown.Options[j].Label != o.ID {
+				t.Errorf("%s: row %d reads %q, not %q", file, j, shown.Options[j].Label, o.ID)
+			}
+		}
+		// The next field's screen is never taken for this one's.
+		if shown.Prompt == q.Questions[i+1].Prompt {
+			t.Errorf("%s: two fields read alike", file)
+		}
+	}
+	// One field alone still asks under the message.
+	one := askCalls(t)["toolu_013rgKASZj8Na7YNFsZELRnr"]
+	if q, _ := askQuestion(one.tool, one.input); q.TextAbove || q.Questions[0].Prompt != "Which color should I use for the README title?" {
+		t.Errorf("a form of one field changed: %+v", q)
 	}
 }
 

@@ -168,10 +168,10 @@ func askQuestion(tool string, input json.RawMessage) (*harness.QuestionBody, boo
 		return nil, false
 	}
 	msg := strings.TrimSpace(in.Message)
-	var qs []harness.Question
+	body := &harness.QuestionBody{}
 	for i, f := range fields {
 		title := firstOf(f.Title, f.key)
-		prompt := title
+		header, prompt := title, title
 		if f.Desc != "" {
 			prompt += "\n" + f.Desc
 		}
@@ -181,20 +181,20 @@ func askQuestion(tool string, input json.RawMessage) (*harness.QuestionBody, boo
 				prompt += "\n" + f.Desc
 			}
 		} else if i == 0 && msg != "" {
-			// The screen shows the field's label as the question (the
-			// screen_answer driver matches it); the message follows.
-			prompt += "\n\n" + msg
+			// The screen asks each field under its label (the screen_answer
+			// driver matches it) and draws the message above them all.
+			header, body.TextAbove = msg, true
 		}
-		q := harness.Question{ID: f.key, Header: title, Prompt: prompt, Multi: f.multi,
+		q := harness.Question{ID: f.key, Header: header, Prompt: prompt, Multi: f.multi,
 			// Every choice field has an "Other (type your answer)" row; a
 			// field without choices is typed.
 			AllowText: true}
 		for _, c := range f.choices {
 			q.Options = append(q.Options, harness.Choice{ID: c.label, Label: c.label})
 		}
-		qs = append(qs, q)
+		body.Questions = append(body.Questions, q)
 	}
-	return &harness.QuestionBody{Questions: qs}, true
+	return body, true
 }
 
 // planText is the summary an exit_plan_mode call carries, drawn as the
