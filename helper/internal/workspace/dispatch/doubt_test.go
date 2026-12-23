@@ -80,7 +80,7 @@ func TestDoubtEndsWithoutADecision(t *testing.T) {
 			}
 			r.notice(t, uncertainText)
 			var want []string
-			why, within := earlierText, 10*time.Second
+			why := earlierText
 			switch c {
 			case "edited and sent":
 				if told := r.phoneSend(t, "next"); told != engine.LeftoverText {
@@ -102,17 +102,16 @@ func TestDoubtEndsWithoutADecision(t *testing.T) {
 				}
 				r.deskClears()
 			case "handed back":
-				// The real time, and a lane that finds the doubt in the store.
+				// The new lane finds the doubt in the store.
 				r.lane.Handback()
-				lane, err := Attach(ctx, true, r.Engine, r.db, r.bind, "chat")
+				lane, err := attach(ctx, true, r.Engine, r.db, r.bind, "chat", quiet)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer lane.Handback()
 				r.lane = lane
-				within = doubtQuiet + 5*time.Second
 			}
-			r.phoneGoes(t, "next", why, within)
+			r.phoneGoes(t, "next", why, 10*time.Second)
 			want = append(want, "next")
 			r.wantReceipt(t, "x", "uncertain", store.Unconfirmed)
 			r.notice(t, store.Unconfirmed)
@@ -139,15 +138,16 @@ func TestDoubtEndsWithoutADecision(t *testing.T) {
 func TestDoubtOverACommandEndsAfterAHandback(t *testing.T) {
 	ctx := t.Context()
 	r := newRig(t, false, nil)
+	const quiet = 600 * time.Millisecond
 	r.inDoubt(t, "x", "/help")
 	r.lane.Handback()
-	lane, err := Attach(ctx, true, r.Engine, r.db, r.bind, "chat")
+	lane, err := attach(ctx, true, r.Engine, r.db, r.bind, "chat", quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lane.Handback()
 	r.lane = lane
-	r.phoneGoes(t, "next", earlierText, doubtQuiet+5*time.Second)
+	r.phoneGoes(t, "next", earlierText, 10*time.Second)
 }
 
 // While the agent does anything at all the doubt stays: it may be at work

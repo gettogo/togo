@@ -178,6 +178,11 @@ var (
 // Attach follows store recovery. A waiting prompt must still belong to
 // this exact agent process and conversation before we may take it back.
 func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Binder, conversation string) (*Lane, error) {
+	return attach(ctx, on, e, db, binder, conversation, doubtQuiet)
+}
+
+// Set the quiet interval before a restored hold starts its reader.
+func attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Binder, conversation string, quiet time.Duration) (*Lane, error) {
 	if !on || db == nil || binder == nil || e == nil || conversation == "" {
 		return nil, ErrUnavailable
 	}
@@ -185,7 +190,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	if err != nil || b.ConversationID != conversation || !b.usable() {
 		return nil, ErrUnavailable
 	}
-	l := &Lane{wake: make(chan struct{}, 1), look: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, patience: unreadPatience, quiet: doubtQuiet, items: make(map[string]*projection)}
+	l := &Lane{wake: make(chan struct{}, 1), look: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, patience: unreadPatience, quiet: quiet, items: make(map[string]*projection)}
 	l.target, err = e.BindPrompt(ctx, b.SessionID, b.Agent, l)
 	if err != nil {
 		return nil, err
