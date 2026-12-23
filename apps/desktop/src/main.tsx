@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { openStore } from "./data/open";
 import { listenToShell } from "./shell";
+import { Failed } from "./views/Failed";
 import { inTauri } from "./seam/port";
 import "./styles/tokens.css";
 import "./styles/list.css";
@@ -31,6 +32,8 @@ const { store } = await open()
 listenToShell(store)
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App store={store} />
+    <Failed>
+      <App store={store} />
+    </Failed>
   </StrictMode>,
 )

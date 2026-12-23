@@ -24,11 +24,10 @@ const MIN: (f64, f64) = (760.0, 600.0);
 const FIRST: (f64, f64) = (1180.0, 780.0);
 const CASCADE: f64 = 24.0;
 const FRAME_FILE: &str = "window.json";
-// The lights stand on the window's top line, with the list's button and
-// the head of the sheet: 8 points of desk, then a 52 point row. macOS puts
-// their centre about 7 points below y.
+// Centre the lights on the sidebar button, 34 pt from the top of the
+// window (8 pt of desk and half of the 52 pt header).
 #[cfg(target_os = "macos")]
-const LIGHTS: (f64, f64) = (18.0, 27.0);
+const LIGHTS: (f64, f64) = (18.0, 36.0);
 // Matches the page's --desk, so nothing else shows before it paints.
 const LIGHT_BG: Color = Color(0xeb, 0xeb, 0xeb, 0xff);
 const DARK_BG: Color = Color(0x14, 0x14, 0x14, 0xff);
