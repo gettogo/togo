@@ -138,6 +138,9 @@ func (s *sess) resumeHistory() {
 func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	ctx, cancel := context.WithTimeout(s.ctx, historyTimeout)
 	events, partial, err := e.readHistory(ctx, s, s.ad.Feeds[feed].History, conv)
+	if err == nil {
+		events = append(events, s.pendingOpenCode(ctx, feed, conv)...)
+	}
 	cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -26,7 +26,7 @@ var readOpenCode2 = []string{
 	"data.id", "data.name", "data.input.*", "data.content[text].text", "data.metadata.*",
 	"data.error.type", "data.error.message", "data.error.status",
 	"data.inboxID", "data.item.type", "data.item.payload.text",
-	"data.requestID", "data.reply", "data.action", "data.resources[]", "data.source.type", "data.source.id",
+	"data.requestID", "data.reply", "data.action", "data.resources[]", "data.source.type", "data.source.id", "data.source.messageID",
 	"data.form.id", "data.form.sessionID", "data.form.title", "data.form.metadata.*", "data.form.fields[].*",
 	"data.answer.*", "data.location.directory", "data.revert.*",
 	"data.info.id", "data.info.status", "data.info.command", "data.info.metadata.sessionID", "data.info.time.started",

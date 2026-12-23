@@ -139,6 +139,10 @@ func (s *sess) start() {
 func (s *sess) stop() {
 	s.cancel()
 	s.mu.Lock()
+	// The next engine offers a still-pending request under a new id.
+	for id := range s.needs.asked {
+		s.withdrawOfferLocked(id, "")
+	}
 	for _, q := range s.subs {
 		q.close()
 	}

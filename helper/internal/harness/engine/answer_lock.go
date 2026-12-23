@@ -97,7 +97,14 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	s.mu.Lock()
 	it, found := e.log.Get(s.id, req.Target)
 	it = harness.Clone(it)
+	_, open := s.needs.open[req.Target]
 	s.mu.Unlock()
+	// A phone may still have a question from before the helper restarted.
+	// OpenCode 2 routes by the native ids in the target, so only a request
+	// the session itself still reports can choose a reply path.
+	if s.openCode2() && (!found || it.Question == nil || !open && len(it.Question.Answered) == 0) {
+		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
+	}
 	print := ""
 	if found {
 		print = printOf(it)

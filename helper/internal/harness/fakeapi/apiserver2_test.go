@@ -1,6 +1,7 @@
 package fakeapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -12,6 +13,62 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 )
+
+func TestServer2ListsPendingRequestsOfOneSession(t *testing.T) {
+	s := New("opencode", t.TempDir())
+	s.v2 = newV2State()
+	if err := os.MkdirAll(filepath.Dir(s.Journal()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"ses_main", "ses_other"} {
+		s.Append(event2{Type: "session.created", Data: map[string]any{"sessionID": owner}})
+	}
+	list := func(owner, kind string, want ...map[string]any) {
+		t.Helper()
+		status, body := s.route2("GET", &url.URL{Path: "/api/session/" + owner + "/" + kind}, nil)
+		expected := jsonOf(map[string]any{"data": append([]map[string]any{}, want...)})
+		if status != 200 || !bytes.Equal(body, expected) {
+			t.Fatalf("%s %s: got %d %s, want 200 %s", owner, kind, status, body, expected)
+		}
+	}
+	add := func(owner, id string) map[string]any {
+		form := map[string]any{"id": id, "sessionID": owner, "title": "Choose a name",
+			"fields": []any{map[string]any{"key": "name", "type": "string", "title": "Name"}}}
+		s.Append(event2{Type: "form.created", Data: map[string]any{"form": form}})
+		return form
+	}
+	list("ses_main", "form")
+	list("ses_main", "permission")
+	first := add("ses_main", "frm_z")
+	other := add("ses_other", "frm_x")
+	permission := map[string]any{"id": "per_a", "sessionID": "ses_main", "action": "shell", "resources": []string{"pwd"}}
+	s.Append(event2{Type: "permission.asked", Data: permission})
+	second := add("ses_main", "frm_a")
+	add("ses_main", "frm_z") // A repeated event still names one pending form.
+	list("ses_main", "form", first, second)
+	list("ses_main", "permission", permission)
+	list("ses_other", "permission")
+	if status, _ := s.route2("POST", &url.URL{Path: "/api/session/ses_main/form/frm_z/reply"}, []byte(`{"answer":{"name":"Ada"}}`)); status != 204 {
+		t.Fatalf("reply status %d", status)
+	}
+	list("ses_main", "form", second)
+	list("ses_main", "permission", permission)
+	reply := &url.URL{Path: "/api/session/ses_main/permission/per_a/reply"}
+	for _, want := range []int{204, 404} {
+		if status, _ := s.route2("POST", reply, []byte(`{"decision":"once"}`)); status != want {
+			t.Fatalf("permission reply status %d, want %d", status, want)
+		}
+		list("ses_main", "permission")
+	}
+	list("ses_main", "form", second)
+	s.Append(event2{Type: "form.cancelled", Data: map[string]any{"sessionID": "ses_main", "id": "frm_a"}})
+	list("ses_main", "form")
+	list("ses_other", "form", other)
+	s.Lose("ses_other")
+	if status, _ := s.route2("GET", &url.URL{Path: "/api/session/ses_other/form"}, nil); status != 404 {
+		t.Fatalf("lost session status %d", status)
+	}
+}
 
 // keysOf flattens a JSON value to its object paths, list elements named
 // "[]" and a message's content parts by their type.
