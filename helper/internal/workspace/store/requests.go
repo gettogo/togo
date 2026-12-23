@@ -102,7 +102,10 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if state != "open" && state != "claimed" && state != stateUncertain {
 		return nil
 	}
-	if question != u.Question || oldAction != action || !u.sameChoices(oldChoices) || oldForm != form || expires != u.ExpiresAt {
+	if u.nothingLeft() && question == u.Question && oldAction == action {
+		choices = oldChoices
+	}
+	if question != u.Question || oldAction != action || choices != oldChoices && !u.sameChoices(oldChoices) || oldForm != form || expires != u.ExpiresAt {
 		return tx.changeRequest(id, u, action, choices, form)
 	}
 	if mode != u.ResponseMode || oldChoices != choices {
@@ -452,6 +455,6 @@ func (tx *wtx) moveRequest(r Reading, generation, run string, u RequestUpdate) (
 		return false, err
 	}
 	// The question itself may have changed in the same update.
-	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Occurrence: u.Occurrence, Question: u.Question,
-		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, Form: u.Form, State: "open"})
+	u.MovedFrom, u.State = "", "open"
+	return true, tx.upsertRequest(r, generation, u)
 }

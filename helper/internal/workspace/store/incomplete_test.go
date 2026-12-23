@@ -75,7 +75,7 @@ func TestSayingMoreOfAChoiceReleasesNoAnswer(t *testing.T) {
 		kept   bool
 	}{
 		"roles and a detail":         {"whole", now, true},
-		"nothing left to choose":     {"missing", []workspace.Choice{{ID: "terminal", Label: "Answer in the terminal"}}, true},
+		"nothing left to choose":     {"missing", []workspace.Choice{TerminalChoice}, true},
 		"only the deny left":         {"missing", now[2:], true},
 		"another label":              {"whole", relabelled, false},
 		"a choice gone from a whole": {"whole", now[1:], false},
@@ -115,11 +115,94 @@ func TestSayingMoreOfAChoiceReleasesNoAnswer(t *testing.T) {
 				}
 				if tc.kept {
 					q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
-					if !slices.Equal(q.Choices, tc.read) {
+					want := tc.read
+					if want[0] == TerminalChoice {
+						want = old // kept, to compare with what is offered next
+					}
+					if !slices.Equal(q.Choices, want) {
 						t.Fatalf("the record still says %+v", q.Choices)
 					}
 				}
 			})
+		}
+	}
+}
+
+// A choice someone picked keeps its meaning: a claim follows its request
+// through a moment in the terminal, but never to another wording.
+func TestAClaimNeverFollowsAChoiceToAnotherWording(t *testing.T) {
+	deny := []workspace.Choice{{ID: "reject", Label: "Deny", Role: workspace.RoleDeny}}
+	reworded := []workspace.Choice{{ID: "reject", Label: "Deny and stop the agent", Role: workspace.RoleDeny}}
+	nothing := []workspace.Choice{TerminalChoice}
+	type reading struct {
+		choices []workspace.Choice
+		why     string
+	}
+	held := "Answer it in the terminal."
+	for name, tc := range map[string]struct {
+		readings []reading
+		kept     bool
+	}{
+		"held and offered again":                 {[]reading{{deny, held}, {deny, ""}}, true},
+		"nothing left, then offered again":       {[]reading{{nothing, held}, {nothing, held}, {deny, ""}}, true},
+		"reworded while held":                    {[]reading{{reworded, held}, {reworded, ""}}, false},
+		"reworded after nothing was left":        {[]reading{{nothing, held}, {reworded, ""}}, false},
+		"reworded, held and offered as it was":   {[]reading{{reworded, held}, {deny, ""}}, false},
+		"reworded without leaving the workspace": {[]reading{{reworded, ""}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openTest(t)
+			recovered(t, s)
+			seedConversation(t, s, "c1")
+			f := newFeed(s, "c1")
+			id := openRequest(t, f, "q")
+			read := func(r reading) {
+				t.Helper()
+				f.read(t, 1, Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: "q", Question: "Allow?", Action: permissions()["cut by one byte"].action,
+					Choices: r.choices, ResponseMode: "live", State: "open", Unanswerable: r.why}}})
+			}
+			read(reading{deny, ""})
+			if r := answer(t, s, "k", id, "reject"); r.State != "accepted" || !claim(t, s, effectOf(t, s, "k"), f, "k").Claimed {
+				t.Fatalf("%+v", r)
+			}
+			for _, r := range tc.readings {
+				read(r)
+			}
+			var stale int
+			if err := s.read.QueryRow(`SELECT stale FROM effect WHERE id = ?`, effectOf(t, s, "k")).Scan(&stale); err != nil {
+				t.Fatal(err)
+			}
+			state, command := requestState(t, s, id)
+			receipt, _ := receipt(t, s, "k")
+			if tc.kept && (stale != 0 || state != "claimed" || command != "k" || receipt != "accepted") ||
+				!tc.kept && (stale != 1 || state != "open" || receipt != "uncertain") {
+				t.Fatalf("request %s of %q, stale %d, receipt %s", state, command, stale, receipt)
+			}
+			if last := tc.readings[len(tc.readings)-1].choices; requestRecord(t, s, id).Choices[0].Label != last[0].Label {
+				t.Fatalf("the record offers %+v", requestRecord(t, s, id).Choices)
+			}
+		})
+	}
+}
+
+// A request that outlives its run keeps the reason it is the terminal's.
+func TestAMovedRequestKeepsItsReason(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	id := openRequest(t, f, "q")
+	u := RequestUpdate{RunNative: "u1", Native: "q", Question: "Allow?", Action: permissions()["only a marker"].action,
+		Choices: []workspace.Choice{TerminalChoice}, ResponseMode: "live", State: "open", Unanswerable: "It holds a secret. Answer it in the terminal."}
+	f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
+	why := u.Unanswerable
+	u.RunNative, u.MovedFrom = "q-run", "u1"
+	for _, given := range []string{why, ""} {
+		u.Unanswerable = given
+		f.read(t, 1, Reading{Runs: []RunUpdate{{Native: "q-run", Phase: "waiting", StartedAt: time2}, {Native: "u1", Phase: "completed", StartedAt: time1, EndedAt: time2}}, Requests: []RequestUpdate{u}})
+		q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+		if q.State != "open" || q.ResponseMode != "terminal" || q.Unanswerable == "" || given != "" && q.Unanswerable != why {
+			t.Fatalf("moved: %s %s %q", q.State, q.ResponseMode, q.Unanswerable)
 		}
 	}
 }

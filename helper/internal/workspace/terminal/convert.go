@@ -124,7 +124,7 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		if !known && prior == nil && ap.Resolved != "" {
 			return request{}, false
 		}
-		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
+		open.Choices = []workspace.Choice{store.TerminalChoice}
 		open.ResponseMode = terminalOnly
 		r.unanswerable = askTerminal
 	}
@@ -253,7 +253,7 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 		r.unanswerable = "The agent does not take an answer to this from here. Answer it in the terminal."
 	}
 	if len(open.Choices) == 0 {
-		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
+		open.Choices = []workspace.Choice{store.TerminalChoice}
 	}
 	if r.unanswerable != "" {
 		// Nothing about it changes on its own: only the terminal answers it.

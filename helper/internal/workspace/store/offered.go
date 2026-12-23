@@ -6,6 +6,9 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
+// TerminalChoice stands in a request that has no choice to offer here.
+var TerminalChoice = workspace.Choice{ID: "terminal", Label: "Answer in the terminal"}
+
 // asOffered keeps live for a request that takes at least one of its
 // choices, or its form, as things are (mayAnswer). Any other is the
 // terminal's and says why, so a client never shows a live request with
@@ -25,15 +28,19 @@ func (u RequestUpdate) asOffered() RequestUpdate {
 	return u
 }
 
+// nothingLeft reports that u, not shown whole, has no choice of the agent's
+// to offer now. The record keeps the ones it holds then: a choice someone
+// picked is compared with its own wording once it is offered again.
+func (u RequestUpdate) nothingLeft() bool {
+	return !u.Action.Whole() && u.ResponseMode == "terminal" && len(u.Choices) == 1 && u.Choices[0] == TerminalChoice
+}
+
 // sameChoices reports whether u offers what was does, told better or held
 // back: a role or a detail the older record lacks, or, for a request not
-// shown whole, only the choices such a request takes, if any. Nothing was
-// asked anew then.
+// shown whole, only the choices such a request takes. Nothing was asked
+// anew then.
 func (u RequestUpdate) sameChoices(was string) bool {
 	now, held := u.Choices, !u.Action.Whole()
-	if held && u.ResponseMode == "terminal" {
-		return true
-	}
 	var old []workspace.Choice
 	if json.Unmarshal([]byte(was), &old) != nil {
 		return false
