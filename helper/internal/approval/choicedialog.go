@@ -210,7 +210,8 @@ func (d dialog) question() string { return strings.Join(d.asks, " ") }
 // the dialog's own, and change.
 func (d dialog) same(o dialog) bool {
 	if d.agent != o.agent || d.Review != o.Review || d.Multi != o.Multi || d.TextRow != o.TextRow || d.Tabs != o.Tabs || !d.sameForm(o) || d.agent != "copilot" && d.Typing != o.Typing ||
-		!sameQuestion(d.question(), o.question()) || !slices.Equal(d.Drawn, o.Drawn) || len(d.Options) != len(o.Options) {
+		!sameQuestion(d.question(), o.question()) || len(d.Options) != len(o.Options) ||
+		d.PermissionCut != o.PermissionCut || d.Width != o.Width || !slices.Equal(d.Drawn, o.Drawn) {
 		return false
 	}
 	for i, x := range d.Options {

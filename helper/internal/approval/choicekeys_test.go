@@ -346,3 +346,14 @@ func TestAnswerChoiceRefusesSeveralChoicesAndTogglesBeforeAnyKey(t *testing.T) {
 		}
 	}
 }
+
+// A resize without any change to the visible rows can leave the box
+// at Vibe's height limit between reading it and pressing the digit.
+func TestAVibePermissionMustStillFitBeforeTheKey(t *testing.T) {
+	screen := recording(t, "vibe/real-long-lines-6-80x24")
+	whole, ok := readDialog("\n" + screen)
+	cut, found := readDialog(screen)
+	if !ok || !found || !clean(whole)(whole, "") || clean(whole)(cut, "") {
+		t.Fatal("the digit needs a dialog that still shows the whole request")
+	}
+}

@@ -310,3 +310,18 @@ func TestSubjectCountsWhatItLeavesOut(t *testing.T) {
 		t.Error("a cut dialog is taken for the hook's command")
 	}
 }
+
+func TestVibePermissionNamesItsKind(t *testing.T) {
+	s := fixture(t, "vibe/real-permission-80")
+	for tool, want := range map[string]string{
+		"file_system.write_file":   wire.SubjectFile,
+		"file_system.read":         wire.SubjectText,
+		"file_system.exec_command": wire.SubjectCommand,
+		"file_system.bash":         wire.SubjectCommand,
+	} {
+		screen := strings.Replace(s, "file_system.bash", tool, 1)
+		if got := mustDetect(t, screen).Subject; got == nil || got.Kind != want || got.Omitted != 0 {
+			t.Errorf("%s: %+v, want %q", tool, got, want)
+		}
+	}
+}

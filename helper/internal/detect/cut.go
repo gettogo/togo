@@ -251,7 +251,7 @@ func cursorSubject(raw []string, title int) (*wire.Subject, string) {
 func vibeMost(rows int) int { return rows * 7 / 10 }
 
 // vibeTitle starts a permission; labels in parentheses follow its tool.
-var vibeTitle = regexp.MustCompile(`^Permission for the \S+ tool$`)
+var vibeTitle = regexp.MustCompile(`^Permission for the (\S+) tool$`)
 
 // vibeLabel is how the labels start: the words a rule would allow, or why
 // it asks. Labels on a row of their own have to read like them, since a
@@ -343,8 +343,15 @@ func vibeSubject(screen string, c Choice) (*wire.Subject, string) {
 	region := strings.Join(rows, "\n")
 	n, known := vibeHead(rows, cells(strings.TrimSpace(pane[top]))-4)
 	known = known && !scrolls && end-top+1 < vibeMost(len(pane))
-	if !strings.Contains(title, "bash") && len(trimRows(rows[n:])) > 1 {
-		known = false // only a shell command's rows are recorded
+	head, _, _ := strings.Cut(strings.Join(rows[:n], " "), " (")
+	kind := wire.SubjectCommand
+	if m := vibeTitle.FindStringSubmatch(head); m == nil {
+		known = false
+	} else if !RunsCommand(m[1]) {
+		kind = SubjectKindForTool(toolName(m[1]))
+		if len(trimRows(rows[n:])) > 1 {
+			known = false // only a shell command's rows are recorded
+		}
 	}
-	return shownSubject(wire.SubjectCommand, title, rows[n:], known), region
+	return shownSubject(kind, title, rows[n:], known), region
 }

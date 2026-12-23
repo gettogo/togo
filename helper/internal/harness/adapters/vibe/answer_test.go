@@ -136,3 +136,36 @@ func TestAPermissionIsComparedLetterForLetter(t *testing.T) {
 		}
 	}
 }
+
+// At Vibe's height limit the six lines of this command could be the
+// first six of eight (real-long-lines-8-80x24). Only Deny is safe, even
+// when the journal matches every visible line.
+func TestAFullPermissionBoxOnlyTakesDeny(t *testing.T) {
+	read := func(ext string) string {
+		t.Helper()
+		b, err := os.ReadFile("../../../detect/testdata/vibe/real-long-lines-6-80x24." + ext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	screen := read("txt")
+	prompt := "Permission for the file_system.bash tool (printf *)\n" + read("cmd")
+	for _, l := range approvalLabels {
+		t.Run(l.label, func(t *testing.T) {
+			t.Parallel()
+			keys, err := answerPermission(prompt, screen, l.label)
+			if l.choice == "deny" {
+				if err != nil || !slices.Equal(keys, []string{"4"}) {
+					t.Errorf("Deny: keys %q, %v", keys, err)
+				}
+			} else if err == nil || len(keys) != 0 || !strings.Contains(err.Error(), "part of the request") {
+				t.Errorf("keys %q, %v", keys, err)
+			}
+		})
+	}
+	keys, err := answerPermission(prompt, "\n"+screen, "Allow once")
+	if err != nil || !slices.Equal(keys, []string{"1"}) {
+		t.Errorf("taller pane: keys %q, %v", keys, err)
+	}
+}
