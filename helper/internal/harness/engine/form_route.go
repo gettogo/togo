@@ -37,7 +37,7 @@ func (s *sess) formAdapterLocked(it harness.Item) string {
 		if len(act.Branch) == 0 && act.Builtin == "rpc_reply" && s.env.Endpoint != "" {
 			return id
 		}
-	case "opencode", "opencode2":
+	case "opencode", "opencode2", "kilo":
 		if _, err := httpsrc.Base(s.env); err != nil {
 			return ""
 		}
@@ -49,7 +49,7 @@ func (s *sess) formAdapterLocked(it harness.Item) string {
 			}
 			path = "/form/"
 		}
-		// Both versions branch on the target alone. A permission
+		// Both versions, and Kilo Code, branch on the target alone. A permission
 		// selects another POST which cannot receive a form reply.
 		for _, branch := range act.Branch {
 			if branch.When != "" {
@@ -103,7 +103,7 @@ func (e *Engine) liveFormAdapter(session, endpoint, adapter string, it harness.I
 		if ok && r.QuestionPending(endpoint, it.ID, it.Question.Occurrence) {
 			return adapter
 		}
-	case "opencode", "opencode2":
+	case "opencode", "opencode2", "kilo":
 		if _, ok := harness.LookupRunner(spec.KindHTTP); ok {
 			return adapter
 		}

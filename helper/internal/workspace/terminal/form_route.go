@@ -39,7 +39,7 @@ func FormAvailable(adapter string, f *workspace.Form) bool {
 			if q.Multi || omittable {
 				return false
 			}
-		case "opencode":
+		case "opencode", "kilo":
 			if i >= engine.MaxSlots || q.ID != strconv.Itoa(i) || omittable {
 				return false
 			}

@@ -86,7 +86,7 @@ const (
 
 // unsure is why a request cannot be answered while what the session
 // waits on cannot be read.
-const unsure = "what the agent waits on cannot be read right now"
+const unsure = "What the agent waits on cannot be read right now. Answer it in the terminal."
 
 // Bind returns the binding of a conversation as this process sees it.
 func (t *Terminal) Bind(ctx context.Context, conversationID string) (Binding, error) {

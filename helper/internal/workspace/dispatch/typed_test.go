@@ -132,7 +132,8 @@ func askedOf(a wire.Approval, run string) store.RequestUpdate {
 		u.Action.Source, u.Action.OmittedBytes, u.Action.Redacted = i.Source, i.OmittedBytes, i.Redacted
 	}
 	for _, o := range a.Options {
-		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
+		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label, Role: map[string]string{wire.RoleApprove: workspace.RoleAllow,
+			wire.RoleApproveAlways: workspace.RoleAllow, wire.RoleDeny: workspace.RoleDeny, wire.RoleOther: workspace.RoleOther}[o.Role]})
 	}
 	return u
 }

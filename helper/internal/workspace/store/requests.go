@@ -38,6 +38,7 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if err := tx.row(`SELECT ended_at FROM run WHERE id = ?`, run).Scan(&runEnded); err != nil {
 		return err
 	}
+	u = u.asOffered()
 	action, err := encodeJSON(u.Action)
 	if err != nil {
 		return err
@@ -58,9 +59,9 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 			return err
 		}
 	}
-	var id, state, question, oldAction, oldChoices, oldForm, mode, expires, occurrence string
-	err = tx.row(`SELECT id, state, question, action, choices, form, mode, expires, occurrence FROM request WHERE run = ? AND native = ?`, run, u.Native).
-		Scan(&id, &state, &question, &oldAction, &oldChoices, &oldForm, &mode, &expires, &occurrence)
+	var id, state, question, oldAction, oldChoices, oldForm, mode, expires, occurrence, unanswerable string
+	err = tx.row(`SELECT id, state, question, action, choices, form, mode, expires, occurrence, unanswerable FROM request WHERE run = ? AND native = ?`, run, u.Native).
+		Scan(&id, &state, &question, &oldAction, &oldChoices, &oldForm, &mode, &expires, &occurrence, &unanswerable)
 	if err == sql.ErrNoRows {
 		if u.State != "open" {
 			return nil
@@ -78,9 +79,9 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 			return err
 		}
 		if _, err := tx.exec(`INSERT INTO request(id, conversation, generation, run, native, question, action, choices,
-			form, state, mode, expires, occurrence, session, start, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID,
+			form, state, mode, expires, occurrence, session, start, unanswerable, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID,
 			generation, run, u.Native, u.Question, action, choices, form, state, u.ResponseMode, u.ExpiresAt, u.Occurrence,
-			session, start); err != nil {
+			session, start, u.Unanswerable); err != nil {
 			return err
 		}
 		tx.touch(kindRequest, id)
@@ -101,17 +102,22 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if state != "open" && state != "claimed" && state != stateUncertain {
 		return nil
 	}
-	if question != u.Question || oldAction != action || oldChoices != choices || oldForm != form || expires != u.ExpiresAt {
+	if u.nothingLeft() && question == u.Question && oldAction == action {
+		choices = oldChoices
+	}
+	if question != u.Question || oldAction != action || choices != oldChoices && !u.sameChoices(oldChoices) || oldForm != form || expires != u.ExpiresAt {
 		return tx.changeRequest(id, u, action, choices, form)
 	}
-	if mode != u.ResponseMode {
-		// A hook can stop waiting as it takes a reply. Change the offer,
-		// but keep the same claim and its evidence through the interval
-		// before acknowledgment. A queued answer still has to withdraw.
-		if u.Action.Kind == "question" && mode != "message" && u.ResponseMode != "message" {
-			n, err := tx.exec(`UPDATE request SET mode=?, rev=rev+1 WHERE id=? AND state IN ('claimed','uncertain')
+	if mode != u.ResponseMode || oldChoices != choices {
+		// A hook can stop waiting as it takes a reply, a dialog can be
+		// unreadable while keys go into it, and a newer helper can say more
+		// of the choices. Change the offer, but keep the same claim and its
+		// evidence, also one in doubt since before a restart. A queued
+		// answer still has to withdraw.
+		if mode != "message" && u.ResponseMode != "message" {
+			n, err := tx.exec(`UPDATE request SET mode=?, unanswerable=?, choices=?, rev=rev+1 WHERE id=? AND state IN ('claimed','uncertain')
                 AND EXISTS (SELECT 1 FROM effect e WHERE e.request=request.id AND e.command=request.command
-                AND e.kind='answer' AND e.stale=0 AND e.state IN ('claimed','uncertain'))`, u.ResponseMode, id)
+                AND e.kind='answer' AND e.stale=0 AND e.state IN ('claimed','uncertain'))`, u.ResponseMode, u.Unanswerable, choices, id)
 			if err != nil {
 				return err
 			}
@@ -120,6 +126,16 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 			}
 		}
 		return tx.changeRequest(id, u, action, choices, form)
+	}
+	if unanswerable != u.Unanswerable {
+		// The question stands; only what is said beside it changed. An
+		// answer on its way is not taken back for that.
+		if _, err := tx.exec(`UPDATE request SET unanswerable=?, rev=rev+1 WHERE id=?`, u.Unanswerable, id); err != nil {
+			return err
+		}
+		if err := tx.requestChanged(id); err != nil {
+			return err
+		}
 	}
 	// A request the store had stopped trusting is open after all.
 	if state == stateUncertain {
@@ -142,8 +158,8 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 // one, can prove it against the new question. The request is open again
 // for a new answer.
 func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices, form string) error {
-	if _, err := tx.exec(`UPDATE request SET question = ?, action = ?, choices = ?, form = ?, mode = ?, expires = ?, rev = rev + 1
-		WHERE id = ?`, u.Question, action, choices, form, u.ResponseMode, u.ExpiresAt, id); err != nil {
+	if _, err := tx.exec(`UPDATE request SET question = ?, action = ?, choices = ?, form = ?, mode = ?, expires = ?, unanswerable = ?, rev = rev + 1
+		WHERE id = ?`, u.Question, action, choices, form, u.ResponseMode, u.ExpiresAt, u.Unanswerable, id); err != nil {
 		return err
 	}
 	return tx.requestRenewed(id)
@@ -439,6 +455,6 @@ func (tx *wtx) moveRequest(r Reading, generation, run string, u RequestUpdate) (
 		return false, err
 	}
 	// The question itself may have changed in the same update.
-	return true, tx.upsertRequest(r, generation, RequestUpdate{RunNative: u.RunNative, Native: u.Native, Occurrence: u.Occurrence, Question: u.Question,
-		ResponseMode: u.ResponseMode, ExpiresAt: u.ExpiresAt, Action: u.Action, Choices: u.Choices, Form: u.Form, State: "open"})
+	u.MovedFrom, u.State = "", "open"
+	return true, tx.upsertRequest(r, generation, u)
 }

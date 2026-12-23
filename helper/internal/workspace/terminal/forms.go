@@ -63,7 +63,7 @@ func displayChoices(first harness.Question) []workspace.Choice {
 		if strings.TrimSpace(label) == "" {
 			return nil
 		}
-		choices = append(choices, workspace.Choice{ID: o.ID, Label: label})
+		choices = append(choices, workspace.Choice{ID: o.ID, Label: label, Detail: o.Detail})
 		if o.ID == textChoice {
 			reply = false
 		}

@@ -64,11 +64,11 @@ type Approvals interface {
 }
 
 // answerServed names the agents whose answers the workspace sends: a hook
-// takes Claude Code's, the agent's own server OpenCode's and Codex's, and
-// keys OMP's questions.
+// takes Claude Code's, the agent's own server OpenCode's, Kilo Code's and
+// Codex's, and keys OMP's questions.
 func answerServed(agent, adapter string) bool {
 	switch agent {
-	case "claude", "codex", "omp":
+	case "claude", "codex", "kilo", "omp":
 		return adapter == agent
 	case "opencode", "opencode2":
 		return adapter == "opencode" || adapter == "opencode2"

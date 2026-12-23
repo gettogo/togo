@@ -26,6 +26,51 @@ func TestFormVectors(t *testing.T) {
 	}
 }
 
+// The permission examples decode, and their receipts agree with Offered.
+func TestPermissionVectors(t *testing.T) {
+	paths, err := filepath.Glob("../../../../protocol/v1/workspace/fixtures/permissions/*.json")
+	if err != nil || len(paths) < 2 {
+		t.Fatalf("got %d permission vectors: %v", len(paths), err)
+	}
+	checkVectors(t, paths)
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var trace struct {
+			Frames []struct {
+				Params struct {
+					Command
+					Put Items
+				}
+				Result struct{ State string }
+			}
+		}
+		if err := json.Unmarshal(raw, &trace); err != nil {
+			t.Fatal(err)
+		}
+		requests := map[string]*Request{}
+		for i, f := range trace.Frames {
+			for _, it := range f.Params.Put {
+				q := it.(*Request)
+				requests[q.ID] = q
+				if q.ResponseMode == "live" && len(q.Action.Offered(q.Choices)) != len(q.Choices) || (q.ResponseMode == "terminal") != (q.Unanswerable != "") {
+					t.Fatalf("%s: request %s", filepath.Base(path), q.ID)
+				}
+			}
+			if f.Params.Op != "answer" {
+				continue
+			}
+			q := requests[f.Params.RequestID]
+			offered := q.Unanswerable == "" && slices.ContainsFunc(q.Choices, func(c Choice) bool { return c.ID == f.Params.ChoiceID })
+			if (trace.Frames[i+1].Result.State == "accepted") != offered {
+				t.Fatalf("%s frame %d: %s", filepath.Base(path), i, trace.Frames[i+1].Result.State)
+			}
+		}
+	}
+}
+
 // These fixtures include accepted and refused commands with the same
 // schema. Check the semantic distinction against the revision displayed.
 func checkFormTrace(t *testing.T, path string) {

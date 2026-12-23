@@ -258,7 +258,7 @@ func TestAnOMPDropdownIsNotOffered(t *testing.T) {
 		t.Fatalf("receipt %+v", got)
 	}
 	b, err := r.term.Bind(t.Context(), in.ConversationID)
-	if err != nil || b.Actions["answer"].Available || !strings.Contains(b.Actions["answer"].Reason, "one choice of one list") {
+	if err != nil || b.Actions["answer"].Available || !strings.Contains(b.Actions["answer"].Reason, "one choice from one list") {
 		t.Fatalf("offered %+v %v", b.Actions["answer"], err)
 	}
 	r.wantKeys(t)
