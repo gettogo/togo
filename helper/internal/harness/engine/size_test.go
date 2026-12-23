@@ -104,8 +104,8 @@ func TestAnchorsOncePerBatchAndNotForReplay(t *testing.T) {
 		{ID: "old", Kind: harness.KindAssistant, At: now.Add(-time.Hour), Assistant: &harness.TextBody{Text: "z"}},
 	}, nil)
 	s.mu.Unlock()
-	if m.n != 1 {
-		t.Fatalf("pane read %d times", m.n)
+	if n := m.n.Load(); n != 1 {
+		t.Fatalf("pane read %d times", n)
 	}
 	a1, _ := e.log.Get(id, "a1")
 	a2, _ := e.log.Get(id, "a2")

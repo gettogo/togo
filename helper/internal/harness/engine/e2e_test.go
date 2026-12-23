@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -195,11 +196,11 @@ func (p *fakePane) Screen(context.Context, string) (string, error) {
 	return paneScreen(p.mode, p.line), nil
 }
 
-type fakeMarker struct{ n int64 }
+// One engine can mark several sessions at once.
+type fakeMarker struct{ n atomic.Int64 }
 
 func (m *fakeMarker) Mark(context.Context, string) (harness.Anchor, error) {
-	m.n++
-	return harness.Anchor{Epoch: "e", Line: m.n}, nil
+	return harness.Anchor{Epoch: "e", Line: m.n.Add(1)}, nil
 }
 
 func (m *fakeMarker) Find(_ context.Context, _ string, a harness.Anchor) (harness.Location, error) {
