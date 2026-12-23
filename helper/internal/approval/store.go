@@ -212,6 +212,11 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	s.mu.Unlock()
 	a := s.base(ctx, sessionID, wire.SourceScreen)
 	a.Title, a.Detail, a.Snippet, a.Options, a.Form = p.Title, p.Detail, p.Snippet, p.Options, p.Form
+	if a.Agent == noAgent && detect.OMPShell(p.Snippet) {
+		// The sessions could not be listed, or this one names no agent.
+		// The dialog says whose it is, and is held to that agent's rules.
+		a.Agent = "omp"
+	}
 	if p.SignIn != nil {
 		in := *p.SignIn
 		a.SignIn = &in
@@ -394,6 +399,10 @@ func (s *Store) CloseDesk(requestID string) {
 	}
 }
 
+// noAgent is the agent of a session that names none, or whose tags could
+// not be read.
+const noAgent = "shell"
+
 // base fills the fields every approval shares. Bib and agent are read from
 // the session's tmux options; a session that cannot be listed keeps nulls.
 func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approval {
@@ -401,7 +410,7 @@ func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approva
 	exp := now.Add(s.cfg.TTL)
 	a := wire.Approval{
 		RequestID: s.cfg.NewID(),
-		Agent:     "shell",
+		Agent:     noAgent,
 		Source:    source,
 		CreatedAt: now,
 		ExpiresAt: &exp,
