@@ -56,7 +56,7 @@ func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, ans
 	}
 	for _, sd := range sends {
 		if err := e.cfg.Approvals.Answer(ctx, sd.id, sd.raw, wire.ByPhone); err != nil {
-			return harness.ActionResult{Result: harness.ResultFailed, Message: "The answer was not accepted"}, nil
+			return refusedByRequest(err), nil
 		}
 	}
 	return harness.ActionResult{Result: harness.ResultApplied}, nil

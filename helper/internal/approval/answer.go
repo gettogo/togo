@@ -120,7 +120,7 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 	}
 	opt, err := pick(e.a, d)
 	if err == nil && !mayDecide(e.a.Inspection, d, opt) {
-		err = invalid(notWhole)
+		err = ErrNotWhole
 	}
 	if err != nil {
 		s.mu.Unlock()

@@ -34,7 +34,7 @@ func TestARequestNotShownWholeTakesOnlyADeny(t *testing.T) {
 				st, a, ch := open(t, i)
 				err := st.Answer(context.Background(), a.RequestID, raw, wire.ByPhone)
 				var bad *session.InvalidParamsError
-				if !errors.As(err, &bad) || bad.Msg != notWhole {
+				if !errors.As(err, &bad) || bad.Msg != inspection.NotWhole || !errors.Is(err, ErrNotWhole) {
 					t.Fatalf("answered with %v", err)
 				}
 				if len(ch) != 0 || len(st.Pending("")) != 1 {
@@ -111,5 +111,18 @@ func TestACutDialogGetsNoApprovingKey(t *testing.T) {
 	_ = st.Answer(context.Background(), id, "deny", wire.ByPhone)
 	if sentKeys(f) != 1 || !slices.Equal(p.Keys[2], []string{"n"}) {
 		t.Errorf("deny sent %d keys", sentKeys(f))
+	}
+}
+
+// The workspace's typed answer follows the same rule in the store.
+func TestATypedAnswerToACutDialogIsOnlyADeny(t *testing.T) {
+	recorded, _ := capture(t, "crush/real-long-tall-47x40.txt")
+	for n, want := range map[int]int{1: 0, 2: 0, 3: 1} {
+		tm := &typedTmux{screen: recorded}
+		st, a := typedOn(t, tm, nil)
+		end, why := st.AnswerTyped(context.Background(), typed(a.RequestID, n))
+		if len(tm.keys()) != want || want == 0 && (end != TypedNone || why != TypedTerminal) {
+			t.Errorf("option %d: %v %q, keys %q", n, end, why, tm.keys())
+		}
 	}
 }
