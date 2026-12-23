@@ -180,7 +180,9 @@ func (l *Lane) observe(r reader) (bool, error) {
 		return l.doubt(ctx, r, false)
 	}
 	// Before the receipt lets the next prompt go, in this lane or another.
-	l.target.Proved(got)
+	if !l.target.Proved(got) {
+		return false, ErrUnavailable
+	}
 	if err := l.record(ctx, r.work, r.Anchor, got, r.correlation); err != nil {
 		if errors.Is(err, store.ErrStaleReading) {
 			return l.doubt(ctx, r, true)

@@ -37,13 +37,32 @@ const (
 	BarrierChanged
 )
 
-// Proved notes a proven prompt before its receipt lets the next one go. A
-// proof that arrives after the agent moved on is of the old conversation.
-func (t *PromptTarget) Proved(got source.PromptIntake) {
-	t.s.mu.Lock()
-	defer t.s.mu.Unlock()
-	if t.s.conv == "" || t.s.conv == got.Native {
-		t.s.unread = &unreadPrompt{proof: got}
+// Proved notes a proven prompt before its receipt lets the next one go.
+// A retired reader must leave both the proof and receipt to its successor.
+func (t *PromptTarget) Proved(got source.PromptIntake) bool {
+	s := t.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !t.Current() {
+		return false
+	}
+	if s.conv == "" || s.conv == got.Native {
+		s.unread = &unreadPrompt{proof: got}
+		s.releaseReadTurnLocked()
+	}
+	return true
+}
+
+// OpenCode names messages, not positions. Clear the hold as soon as both
+// the proof and its turn have arrived, in either order. Many turns at the
+// desk can push the ID out of the mapper before another prompt asks.
+func (s *sess) releaseReadTurnLocked() {
+	if s.unread == nil || !s.openCode2() {
+		return
+	}
+	m, ok := s.mappers[s.ad.Feeds["events"].Mapper].(harness.TurnReader)
+	if ok && m.TurnRead(s.unread.proof.ID) {
+		s.unread = nil
 	}
 }
 
@@ -58,18 +77,23 @@ func (t *PromptTarget) Barrier(ctx context.Context, admitted time.Time, patience
 		s.unread = nil // first named after the proof, as another one
 	}
 	u := s.unread
-	s.mu.Unlock()
 	if u == nil {
+		s.mu.Unlock()
 		return BarrierClear
 	}
-	read, same := t.readPast(ctx, u.proof)
+	if s.openCode2() {
+		defer s.mu.Unlock()
+		return u.wait(admitted, time.Now(), patience)
+	}
+	s.mu.Unlock()
+	end, err := s.e.SourceEnd(ctx, s.id)
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.unread != u {
 		return BarrierWait
 	}
-	if !same && u.changed.IsZero() {
+	if err == nil && end.Identity != u.proof.Identity && u.changed.IsZero() {
 		u.changed = now
 	}
 	if !u.changed.IsZero() {
@@ -78,10 +102,14 @@ func (t *PromptTarget) Barrier(ctx context.Context, admitted time.Time, patience
 		}
 		return BarrierChanged
 	}
-	if read {
+	if err == nil && end.Read.Position >= u.proof.Position {
 		s.unread = nil
 		return BarrierClear
 	}
+	return u.wait(admitted, now, patience)
+}
+
+func (u *unreadPrompt) wait(admitted, now time.Time, patience time.Duration) Barrier {
 	if u.until.IsZero() {
 		u.until = now.Add(patience)
 	}
@@ -92,24 +120,4 @@ func (t *PromptTarget) Barrier(ctx context.Context, admitted time.Time, patience
 		return BarrierClear
 	}
 	return BarrierExpired
-}
-
-// readPast reports whether the chat has read the turn of a proven prompt,
-// at least its start, and whether the record is still the one it was
-// proven in. No answer this time is neither.
-func (t *PromptTarget) readPast(ctx context.Context, got source.PromptIntake) (read, same bool) {
-	s := t.s
-	if s.openCode2() {
-		// The events name messages, not places. Seeing the prompt is not
-		// enough: the turn it starts is an event of its own.
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		m, ok := s.mappers[s.ad.Feeds["events"].Mapper].(harness.TurnReader)
-		return ok && m.TurnRead(got.ID), true
-	}
-	end, err := s.e.SourceEnd(ctx, s.id)
-	if err != nil {
-		return false, true
-	}
-	return end.Read.Position >= got.Position, end.Identity == got.Identity
 }

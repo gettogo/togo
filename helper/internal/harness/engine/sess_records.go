@@ -112,5 +112,6 @@ func (s *sess) afterRecordLocked() {
 		s.turn = t
 	}
 	s.setWorkingLocked(st["working"] == "true")
+	s.releaseReadTurnLocked()
 	s.refreshStatusLocked()
 }
