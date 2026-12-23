@@ -70,24 +70,36 @@ func (e *Engine) claimed(ctx context.Context, s *sess, b *building, want func(s 
 		if s, err = e.built(ctx, s, b); err != nil {
 			return nil, false, err
 		}
-		if s.begun.Load() {
-			return s, false, nil
+		var reached, replaced bool
+		if !s.begun.Load() {
+			reached, replaced = e.readdressed(ctx, s)
 		}
-		reached, replaced := e.readdressed(ctx, s)
-		if !replaced {
-			if want != nil && !want(s, reached) {
-				return s, false, nil
-			}
-			e.mu.Lock()
-			if cur := e.sessions[s.id]; cur == s || cur == nil && s.ctx.Err() == nil {
-				first = !s.begun.Swap(true)
-				e.mu.Unlock()
-				return s, first, nil
-			}
+		take := want == nil || want(s, reached)
+		id := s.id
+		e.mu.Lock()
+		// Waiting for the address may have outlasted the request. A
+		// cancellation is no evidence that the installed version fits.
+		if err := ctx.Err(); err != nil {
 			e.mu.Unlock()
-		}
-		if s, b, err = e.find(ctx, s.id); err != nil {
 			return nil, false, err
+		}
+		if e.sessions[id] == s {
+			first = take && !s.begun.Swap(true)
+			e.mu.Unlock()
+			return s, first, nil
+		}
+		// Removal detaches even a begun session before cancelling it.
+		// Follow a replacement, but only an adapter change asks for a
+		// new lookup when there is no session left.
+		s, b = e.sessions[id], e.builds[id]
+		e.mu.Unlock()
+		if s == nil && b == nil {
+			if !replaced {
+				return nil, false, session.ErrNotFound
+			}
+			if s, b, err = e.find(ctx, id); err != nil {
+				return nil, false, err
+			}
 		}
 	}
 	return nil, false, session.ErrNotFound
@@ -123,10 +135,10 @@ func (e *Engine) readdressed(ctx context.Context, s *sess) (reached, replaced bo
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if ctx.Err() != nil || s.begun.Load() {
+		return false, false
+	}
 	if e.sessions[s.id] == s {
-		if s.begun.Load() {
-			return false, false
-		}
 		delete(e.sessions, s.id)
 		s.cancel()
 	}

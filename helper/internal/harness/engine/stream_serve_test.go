@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -221,6 +222,83 @@ func TestAStreamIsFollowedWithTheAdapterOfTheAgentThatRuns(t *testing.T) {
 			}
 			if s.ctx.Err() == nil {
 				t.Error("the session with the wrong adapter was not ended")
+			}
+		})
+	}
+}
+
+// An app leaves the chat while another look is restoring its address.
+// The cancelled request must not make the installed version permanent.
+func TestCancelledDescribeLeavesTheStreamForTheSweep(t *testing.T) {
+	t.Parallel()
+	const id = "s_streamleft"
+	srv, e := newStreamServer(t), streamEngineOf(t, "fakestrm", "1.4.0", id)
+	e.ServeStream(t.Context(), id) // no address yet
+	func() {
+		defer e.endpointOps.lock(id)()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := e.Describe(ctx, id)
+			done <- err
+		}()
+		waitFor(t, func() bool {
+			e.endpointOps.mu.Lock()
+			defer e.endpointOps.mu.Unlock()
+			return e.endpointOps.byID[id].users == 2
+		})
+		ep := srv.endpoint()
+		ep.adapter, ep.version = "fakestrm2", "2.2.5"
+		e.eps.mu.Lock()
+		e.eps.byID = map[string]endpoint{id: ep}
+		e.eps.mu.Unlock()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) || e.Serving(id) {
+			t.Errorf("cancelled Describe returned %v, serving %v", err, e.Serving(id))
+		}
+	}()
+
+	e.ServeStream(t.Context(), id)
+	d, err := e.Describe(t.Context(), id)
+	if err != nil || d.Adapter == nil || d.Adapter.ID != "fakestrm2" {
+		t.Fatalf("served as %+v (%v), want the running agent's adapter", d.Adapter, err)
+	}
+	waitFor(t, func() bool { return srv.streams.Load() == 1 })
+}
+
+// A lookup has the old pointer when a session is removed. Stop the
+// removal after the engine lets go of it but before its context ends.
+func TestAClaimCannotReturnADetachedSession(t *testing.T) {
+	t.Parallel()
+	for _, claimed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("already claimed %t", claimed), func(t *testing.T) {
+			const id = "s_streamgone"
+			e := streamEngine(t) // no longer in the session list
+			s := e.track(fakeInfo(id))
+			if claimed {
+				if _, first, err := e.claimed(t.Context(), s, nil, nil); err != nil || !first {
+					t.Fatal("could not claim the current session", err)
+				}
+			}
+
+			e.menuMu.Lock()
+			removed := make(chan struct{})
+			defer func() {
+				e.menuMu.Unlock()
+				<-removed
+			}()
+			go func() {
+				e.Forget(id)
+				close(removed)
+			}()
+			waitFor(t, func() bool {
+				e.mu.Lock()
+				defer e.mu.Unlock()
+				return e.sessions[id] == nil
+			})
+			if got, first, err := e.claimed(t.Context(), s, nil, nil); got != nil || first || !errors.Is(err, session.ErrNotFound) {
+				t.Fatalf("returned detached session %t, first %t, err %v", got == s, first, err)
 			}
 		})
 	}
