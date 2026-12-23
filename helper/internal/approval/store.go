@@ -104,6 +104,9 @@ type Store struct {
 	// saver writes the open approvals off the lock (persist.go).
 	pub   wire.Publisher
 	saver *saver
+	// checks are the rechecks of restored approvals still running, all
+	// started in New; Flush waits for them.
+	checks sync.WaitGroup
 }
 
 // New returns an empty Store.

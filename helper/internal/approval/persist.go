@@ -234,7 +234,7 @@ func (s *Store) restore() {
 	s.saveLocked()
 	s.mu.Unlock()
 	for _, p := range kept {
-		go s.recheck(p.Approval.RequestID)
+		s.checks.Go(func() { s.recheck(p.Approval.RequestID) })
 	}
 }
 
