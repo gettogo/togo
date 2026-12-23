@@ -65,12 +65,12 @@ func (e *Events) question(raw json.RawMessage, at time.Time) ([]harness.Item, []
 
 func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, []harness.Op) {
 	var p struct {
-		ID         string         `json:"id"`
-		SessionID  string         `json:"sessionID"`
-		Permission string         `json:"permission"`
-		Patterns   []string       `json:"patterns"`
-		Metadata   map[string]any `json:"metadata"`
-		Tool       *toolRef       `json:"tool"`
+		ID         string          `json:"id"`
+		SessionID  string          `json:"sessionID"`
+		Permission string          `json:"permission"`
+		Patterns   []string        `json:"patterns"`
+		Metadata   json.RawMessage `json:"metadata"`
+		Tool       *toolRef        `json:"tool"`
 	}
 	if json.Unmarshal(raw, &p) != nil || p.ID == "" || !e.follows(p.SessionID) {
 		return nil, nil
@@ -90,6 +90,9 @@ func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, 
 	}}
 	items, ops := e.need(p.ID, p.SessionID, p.Tool, []harness.Question{q}, true, "Allow "+what, q.Prompt, at)
 	asPermission(items)
+	if p.Permission != "bash" && p.Permission != "shell" {
+		items[0].Question.Inspection = permissionTarget(p.Permission, p.Patterns, p.Metadata)
+	}
 	// The tool that asked waits for the answer.
 	if p.Tool != nil {
 		if p.Permission == "bash" || p.Permission == "shell" {

@@ -1,8 +1,13 @@
 package opencode
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -40,6 +45,60 @@ func (calls shellCalls) inspection(id, session, message string, targets []string
 		return nil
 	}
 	return inspection.New(wire.SubjectCommand, targets[0], wire.SourceHook)
+}
+
+// permissionTarget is what a permission that runs no command covers, as
+// the agent names it: its kind, every pattern, and the metadata that names
+// what it touches. testdata/events.sse has one for a folder outside the
+// project. Each is on a line of its own, and text that could be taken for
+// another line is quoted.
+//
+// Metadata can also carry what would be written, such as an edit's diff.
+// Text of several lines, a list or an object is such content and not a
+// name; the last line says that the request carries it.
+func permissionTarget(kind string, patterns []string, metadata json.RawMessage) *wire.Inspection {
+	if kind == "" {
+		return nil
+	}
+	lines := []string{"permission: " + oneLine(kind)}
+	for _, p := range patterns {
+		lines = append(lines, "pattern: "+oneLine(p))
+	}
+	var fields map[string]json.RawMessage
+	var carried []string
+	if json.Unmarshal(metadata, &fields) != nil && len(metadata) > 0 {
+		carried = append(carried, "metadata")
+	}
+	for _, k := range slices.Sorted(maps.Keys(fields)) {
+		raw := bytes.TrimSpace(fields[k])
+		var text string
+		switch {
+		case string(raw) == "null":
+			continue
+		case len(raw) > 0 && (raw[0] == '{' || raw[0] == '['):
+			carried = append(carried, oneLine(k))
+			continue
+		case json.Unmarshal(raw, &text) != nil:
+			text = string(raw) // a number, true or false
+		case strings.Contains(text, "\n"):
+			carried = append(carried, oneLine(k))
+			continue
+		}
+		lines = append(lines, oneLine(k)+": "+oneLine(text))
+	}
+	if len(carried) > 0 {
+		lines = append(lines, "also carries: "+strings.Join(carried, ", "))
+	}
+	return inspection.New(wire.SubjectText, strings.Join(lines, "\n"), wire.SourceHook)
+}
+
+// oneLine is s as it is, or quoted when it holds a line break or starts
+// like quoted text.
+func oneLine(s string) string {
+	if s == "" || s[0] == '"' || strings.ContainsAny(s, "\n\r") {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // OpenCode's saved rule can be broader than the exact command being

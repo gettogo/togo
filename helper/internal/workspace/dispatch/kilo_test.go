@@ -113,8 +113,8 @@ func TestAKiloCommandIsAnsweredOnce(t *testing.T) {
 	}
 }
 
-// A request whose target is not the whole of the call, or that names only
-// a folder, shows part of what it allows: it can only be denied from here.
+// A request whose pattern is not the whole of its command, or that is too
+// long to show, shows part of what it allows: it can only be denied here.
 func TestAKiloRequestShownInPartIsOnlyDenied(t *testing.T) {
 	denyOnly := func(q *workspace.Request, offered bool) bool {
 		return offered && q.ResponseMode == "live" && len(q.Choices) == 1 && q.Choices[0].Role == workspace.RoleDeny
@@ -137,10 +137,31 @@ func TestAKiloRequestShownInPartIsOnlyDenied(t *testing.T) {
 
 	r = newKiloRig(t)
 	support.Now(r.log)
+	r.p.Patterns = []string{"/etc/*", "/" + strings.Repeat("a", wire.MaxInspectionBytes)}
 	if _, err := r.p.Ask(r.log, false); err != nil {
 		t.Fatal(err)
 	}
 	r.open(t, denyOnly)
+}
+
+// A permission for a folder runs no command. The desktop is shown all it
+// covers, so it is allowed from there.
+func TestAKiloFolderIsAllowed(t *testing.T) {
+	r := newKiloRig(t)
+	support.Now(r.log)
+	id, err := r.p.Ask(r.log, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := r.open(t, func(q *workspace.Request, offered bool) bool {
+		return offered && q.ResponseMode == "live" && len(q.Choices) == 3 && strings.Contains(q.Action.Target, "pattern: /etc/*\nfilepath: /etc/hosts")
+	})
+	if got := r.submit(t, "k1", pick(q, "once")); got.State == "refused" || got.State == "withdrawn" {
+		t.Fatalf("receipt %+v", got)
+	}
+	if posts := r.replies(); len(posts) != 1 || !strings.Contains(posts[0].Path, "/permission/"+id+"/") || !strings.Contains(posts[0].Body, `"once"`) {
+		t.Fatalf("calls %+v", posts)
+	}
 }
 
 func TestAKiloQuestionIsAnswered(t *testing.T) {

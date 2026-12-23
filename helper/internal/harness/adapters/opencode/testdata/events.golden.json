@@ -1185,11 +1185,16 @@
    "kind": "question",
    "at": "2026-11-06T12:00:19.15Z",
    "question": {
+    "inspection": {
+     "kind": "text",
+     "text": "permission: external_directory\npattern: /etc/*\nfilepath: /etc/hosts\nparentDir: /etc",
+     "source": "hook"
+    },
     "questions": [
      {
       "id": "0",
       "header": "Permission",
-      "prompt": "Allow external directory: /etc/*",
+      "prompt": "Check the full request in the terminal\nAllow external directory: /etc/*",
       "options": [
        {
         "id": "once",
@@ -1238,11 +1243,16 @@
    "kind": "question",
    "at": "2026-11-06T12:00:19.15Z",
    "question": {
+    "inspection": {
+     "kind": "text",
+     "text": "permission: external_directory\npattern: /etc/*\nfilepath: /etc/hosts\nparentDir: /etc",
+     "source": "hook"
+    },
     "questions": [
      {
       "id": "0",
       "header": "Permission",
-      "prompt": "Allow external directory: /etc/*",
+      "prompt": "Check the full request in the terminal\nAllow external directory: /etc/*",
       "options": [
        {
         "id": "once",

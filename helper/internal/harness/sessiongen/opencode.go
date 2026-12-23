@@ -69,6 +69,9 @@ type OpenCode struct {
 	// Mode, Provider and Model, when set, are the agent and model the
 	// following turns run with, as after a switch.
 	Mode, Provider, Model string
+	// Patterns are what the next permission covers; nil is the recorded
+	// one (events.sse).
+	Patterns []string
 
 	main    string // the session the terminal shows
 	journal string
@@ -443,8 +446,12 @@ func (p *OpenCode) Ask(l *Layout, question bool) (string, error) {
 		err = p.emit(g, g.Tick(), "question.asked", map[string]any{"id": id, "sessionID": p.main, "questions": qs, "tool": tool})
 	} else {
 		id = ocID(g, "per")
+		patterns := p.Patterns
+		if patterns == nil {
+			patterns = []string{"/etc/*"}
+		}
 		err = p.emit(g, g.Tick(), "permission.asked", map[string]any{"id": id, "sessionID": p.main, "permission": "external_directory",
-			"patterns": []string{"/etc/*"}, "metadata": map[string]any{"filepath": "/etc/hosts", "parentDir": "/etc"}, "tool": tool})
+			"patterns": patterns, "metadata": map[string]any{"filepath": "/etc/hosts", "parentDir": "/etc"}, "tool": tool})
 	}
 	if err != nil {
 		return "", err

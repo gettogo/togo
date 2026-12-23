@@ -38,7 +38,6 @@ func TestRecordedShellInspection2(t *testing.T) {
 		{"two resources", func(d *ev2) { d.Resources = []string{"echo hi > a.txt", "echo again"} }},
 		{"pattern", func(d *ev2) { d.Resources = []string{"echo *"} }},
 		{"different message", func(d *ev2) { d.Source = &source2{Type: "tool", ID: d.Source.ID, MessageID: "other"} }},
-		{"other action", func(d *ev2) { d.Action = "edit" }},
 		{"unknown source", func(d *ev2) { d.Source = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
