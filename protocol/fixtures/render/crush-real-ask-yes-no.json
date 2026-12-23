@@ -12,23 +12,12 @@
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Yes",
-        "role": "approve"
-      },
-      {
-        "n": 2,
-        "label": "No",
-        "role": "deny"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Crush",
     "subtitle": "Delete the notes file?",
-    "body": "",
-    "category": "togo.request"
+    "body": "Open to answer",
+    "category": "togo.info"
   }
 }

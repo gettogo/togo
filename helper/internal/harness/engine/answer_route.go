@@ -129,8 +129,9 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	it, ok := e.log.Get(s.id, target)
 	it = harness.Clone(it)
 	endpoint := s.env.Endpoint
-	var adapter string
+	var adapter, print string
 	if ok {
+		print = s.answerPrintLocked(it)
 		adapter = s.formAdapterLocked(it)
 	}
 	s.mu.Unlock()
@@ -141,7 +142,6 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	if afterQuestionRead != nil {
 		afterQuestionRead()
 	}
-	print := printOf(it)
 	first := it.Question.Questions[0]
 	q := Question{Inspection: it.Question.Inspection, Fields: it.Question.Questions, FormAdapter: adapter, First: first.ID, Occurrence: it.Question.Occurrence, Open: len(it.Question.Answered) == 0, Print: print,
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,

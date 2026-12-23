@@ -150,7 +150,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		}
 		for id, e := range other.reqs {
 			question := e.open.Action.Kind == "question"
-			if e.closed || (other == c && live[id]) || (question && !known) || (!question && !known && !read) {
+			if e.closed || (other == c && live[id]) || (question && (!known || w.MissingQuestions)) || (!question && !known && !read) {
 				// Open, or something that cannot be told about now: only a
 				// successful read may close it. The engine knows questions;
 				// approvals the approval store, and the engine through it.

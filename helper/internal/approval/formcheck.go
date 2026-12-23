@@ -40,6 +40,10 @@ func formFields(answers []AskAnswer) detect.OMPFields {
 			}
 			q.Picks = append(q.Picks, p)
 		}
+		if a.Text != "" && len(a.Choices) == 0 {
+			// Words are no pick: what it holds is read by wordsShown.
+			q.Picks, q.Kept = nil, true
+		}
 		fields[i] = q
 	}
 	return fields
@@ -60,6 +64,14 @@ func (d formDriver) provable(cur detect.Form, answers []AskAnswer) error {
 		}
 		if !q.Told(cur.Width) {
 			return &AskError{formAlike}
+		}
+	}
+	if !keptShown(cur, answers) {
+		return &AskError{keptHeld}
+	}
+	for _, a := range answers {
+		if a.Text != "" && !fieldReady(cur, a) {
+			return &AskError{fieldHeld}
 		}
 	}
 	return nil
@@ -94,11 +106,16 @@ func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
 		return cur, err
 	}
 	other := otherIndex(cur)
-	if a.Text != "" && other < 0 {
-		return cur, &AskError{"This question takes no typed answer"}
+	if a.Text != "" {
+		return cur, &AskError{textNotRecorded}
 	}
-	if !cur.Multi && len(a.Labels)+boolInt(a.Text != "") != 1 {
+	if !cur.Multi && len(a.Labels) != 1 {
 		return cur, &AskError{"Pick one answer"}
+	}
+	if cur.Multi && other >= 0 && cur.Options[other].Checked {
+		// Words typed into the boxes' Other at the desk count as an answer
+		// of their own, and are not ours to take out.
+		return cur, &AskError{fieldHeld}
 	}
 	want := wanted(cur, a)
 	var err error
@@ -122,28 +139,28 @@ func (d formDriver) group(cur detect.Form, a AskAnswer) (detect.Form, error) {
 		}
 		cur = next
 	}
-	if other >= 0 && a.Text == "" && cur.Options[other].Checked {
-		// Words typed into a check-box group's Other at the desk count as
-		// an answer of their own: empty the row.
-		if cur, err = d.moveTo(cur, other); err != nil {
-			return cur, err
+	return d.leaveAnswered(cur, "Tab", a)
+}
+
+// wordsShown reports whether form f, on Submit, shows the words of every
+// typed answer whole, folded under its question
+// (detect/testdata/omp/real-form-submit.txt).
+func wordsShown(f detect.Form, answers []AskAnswer) bool {
+	for _, a := range answers {
+		if a.Text == "" {
+			continue
 		}
-		if cur, err = d.typeInto(cur, ""); err != nil {
-			return cur, err
+		found := 0
+		for _, b := range foldedBlocks(f, a.Prompt) {
+			if b.mark == "✓" && b.line == "  "+a.Text {
+				found++
+			}
+		}
+		if found != 1 {
+			return false
 		}
 	}
-	if a.Text == "" {
-		return d.leaveAnswered(cur, "Tab", a)
-	}
-	if cur, err = d.moveTo(cur, other); err != nil {
-		return cur, err
-	}
-	if cur, err = d.typeInto(cur, a.Text); err != nil {
-		return cur, err
-	}
-	// Enter takes the typed words as the answer, dropping a radio's pick;
-	// checkForm reads back that it did.
-	return d.leave(cur, "Enter")
+	return true
 }
 
 // fieldShows reports that the open field f shows exactly answer a.
@@ -159,13 +176,7 @@ func fieldShows(f detect.Form, a AskAnswer) bool {
 				return false
 			}
 			if o.Text && want[i] {
-				shown := o.Detail
-				if i == f.Cursor {
-					shown = shownText(f)
-				}
-				if shown != a.Text {
-					return false
-				}
+				return false // words are not typed into it from away
 			}
 		}
 		return true
@@ -173,17 +184,107 @@ func fieldShows(f detect.Form, a AskAnswer) bool {
 		return len(a.Labels) == 1 && a.Text == "" && normalise(f.Value) == normalise(a.Labels[0])
 	case detect.FormText:
 		t, ok := textOf(a)
-		if !ok || len(f.Values) == 0 || f.Values[0] != t {
+		return ok && fieldHolds(f, t)
+	}
+	return false
+}
+
+// keptHeld is why a form is not sent with what the person never saw in it.
+const keptHeld = "A question left unanswered holds something else in the terminal; nothing was submitted. Finish in the terminal"
+
+// formAsksWords is the line under a folded text field that is empty
+// (omp/real-form-open.txt).
+const formAsksWords = "  type your answer"
+
+// folded is a question as the form folds it: its mark, ✓ once it holds an
+// answer and ○ before, and the line of what it holds.
+type folded struct{ mark, line string }
+
+// foldedBlocks are the folded questions of f that read prompt.
+func foldedBlocks(f detect.Form, prompt string) (all []folded) {
+	for i := 0; i < len(f.Lines); i++ {
+		top := i
+		for i < len(f.Lines) && strings.TrimSpace(f.Lines[i]) != "" {
+			i++
+		}
+		if i-top < 2 {
+			continue
+		}
+		mark, asks, _ := strings.Cut(normalise(strings.Join(f.Lines[top:i-1], " ")), " ")
+		if (mark == "✓" || mark == "○") && samePromptExact(asks, prompt) {
+			all = append(all, folded{mark, strings.TrimRight(f.Lines[i-1], " ")})
+		}
+	}
+	return all
+}
+
+// fieldReady reports whether the text field of a typed answer shows empty,
+// or the very words, before any key.
+func fieldReady(f detect.Form, a AskAnswer) bool {
+	if f.Stop != detect.FormSubmit && samePromptExact(f.Prompt, a.Prompt) {
+		return fieldHolds(f, "") || fieldHolds(f, a.Text)
+	}
+	b := foldedBlocks(f, a.Prompt)
+	return len(b) == 1 && (b[0] == folded{"○", formAsksWords} || b[0] == folded{"✓", "  " + a.Text})
+}
+
+// keptShown reports whether every question the person left unanswered
+// shows what its record starts with, or that it holds nothing: they were
+// shown no other words or choices, which would go out as theirs.
+func keptShown(f detect.Form, answers []AskAnswer) bool {
+	return !slices.ContainsFunc(answers, func(a AskAnswer) bool { return a.Keep && !startsAs(f, a) })
+}
+
+func startsAs(f detect.Form, a AskAnswer) bool {
+	words := strings.Join(a.Default, "")
+	on := make([]bool, len(a.Choices))
+	for _, l := range a.Default {
+		if i := slices.IndexFunc(a.Choices, func(c string) bool { return normalise(c) == normalise(l) }); i >= 0 {
+			on[i] = true
+		} else if len(a.Choices) > 0 {
 			return false
 		}
-		for _, v := range f.Values[1:] {
-			if strings.TrimSpace(v) != "" {
+	}
+	if f.Stop != detect.FormSubmit && samePromptExact(f.Prompt, a.Prompt) {
+		switch f.Stop {
+		case detect.FormText:
+			return len(a.Choices) == 0 && fieldHolds(f, words)
+		case detect.FormSelect:
+			return f.At >= 1 && f.At <= len(on) && on[f.At-1]
+		}
+		for i, o := range f.Options {
+			if o.Text && (o.Checked || o.Detail != "") || !o.Text && (i >= len(on) || o.Checked != on[i]) {
 				return false
 			}
 		}
 		return true
 	}
-	return false
+	b := foldedBlocks(f, a.Prompt)
+	if len(b) != 1 {
+		return false
+	}
+	if len(a.Choices) == 0 {
+		if words == "" {
+			return b[0] == folded{"○", formAsksWords}
+		}
+		return b[0] == folded{"✓", "  " + words}
+	}
+	pills := make([]string, len(a.Choices))
+	for i, c := range a.Choices {
+		r := []rune(normalise(c))
+		if len(r) > 20 { // as detect.OMPFields draws them
+			r = append(r[:19:19], '…')
+		}
+		pills[i] = string(r)
+		if on[i] {
+			pills[i] = "✓ " + pills[i]
+		}
+	}
+	mark := "○"
+	if slices.Contains(on, true) {
+		mark = "✓"
+	}
+	return b[0] == folded{mark, "   " + strings.Join(pills, "   ")}
 }
 
 // checkForm reads the whole form back before Submit: from its first
@@ -210,7 +311,15 @@ func (d formDriver) checkForm(cur detect.Form, answers []AskAnswer) (detect.Form
 		}
 		expect := at(cur)
 		for i, a := range answers {
-			if a.Keep || !samePromptExact(cur.Prompt, a.Prompt) {
+			if !samePromptExact(cur.Prompt, a.Prompt) {
+				continue
+			}
+			if a.Keep {
+				was := cur
+				expect = func(f detect.Form) bool { return same(f, was) && keptShown(f, answers) }
+				if !expect(cur) {
+					return cur, &AskError{keptHeld}
+				}
 				continue
 			}
 			if !fieldShows(cur, a) {

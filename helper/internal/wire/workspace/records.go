@@ -120,6 +120,7 @@ type Message struct {
 	Body           *string   `json:"body,omitempty"`
 	BodyRef        string    `json:"bodyRef,omitempty"`
 	State          string    `json:"state"`
+	Reason         string    `json:"reason,omitempty"`
 	RunID          string    `json:"runId,omitempty"`
 	CommandID      string    `json:"commandId,omitempty"`
 	AttachmentIDs  *[]string `json:"attachmentIds,omitempty"`

@@ -160,6 +160,7 @@ func (e *Engine) readChildren(ctx context.Context, s *sess, h *spec.History, con
 // the mapper, after the conversation's own past is shown: a chat that is
 // slow to read them is not slow to open.
 func (e *Engine) hydrateChildren(s *sess, mapper, feed, conv string, gen uint64) {
+	defer e.historySlot(s)()
 	ctx, cancel := context.WithTimeout(s.ctx, historyChildTime)
 	events := e.readChildren(ctx, s, s.ad.Feeds[feed].History, conv)
 	cancel()

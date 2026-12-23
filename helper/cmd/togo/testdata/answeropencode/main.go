@@ -59,6 +59,16 @@ func main() {
 	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: addr.String()})
 	proxy.FlushInterval = -1
 	front := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/form") {
+			// While restarting, fail the first two reads of just the form
+			// list. The permission list still succeeds.
+			for _, step := range []string{"first", "second"} {
+				if os.Remove(filepath.Join(home, ".fail-form-"+step)) == nil {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+			}
+		}
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reply") {
 			if err := record(home, r); err != nil {
 				log.Fatal(err)
