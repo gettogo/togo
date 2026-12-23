@@ -62,12 +62,13 @@ func kept(ctx context.Context, q querier, seq, h int64) (bool, error) {
 
 // FollowRequest asks for everything after a cursor. MaxBytes, when set,
 // bounds the encoded records of the batch. Cursors name shared revisions.
-// A change to Forms requires a fresh snapshot before following again.
+// A change to Forms or Place requires a fresh snapshot before following again.
 type FollowRequest struct {
 	After    string
 	MaxBytes int
 	Inline   int
 	Forms    bool
+	Place    bool
 }
 
 // Follow returns one batch that brings a follower from its cursor to the
@@ -111,7 +112,7 @@ func (s *Store) Follow(ctx context.Context, req FollowRequest) (*workspace.Event
 		if r.Rev != "" {
 			ev.Remove = append(ev.Remove, r)
 		} else {
-			item, err := loadProjectedItem(tx, ctx, r.Kind, r.ID, inlineOr(req.Inline), req.Forms)
+			item, err := loadProjectedItem(tx, ctx, r.Kind, r.ID, inlineOr(req.Inline), req.Forms, req.Place)
 			if err == ErrNotFound {
 				continue
 			}
@@ -186,6 +187,8 @@ func (s *Store) ReadReceipt(ctx context.Context, commandID string) (workspace.Re
 // HistoryRequest pages through a conversation's messages. Before and after
 // exclude the anchor; without one they start at the newest or the oldest end.
 type HistoryRequest struct {
+	// Place selects the callplace.v1 view (FollowRequest).
+	Place          bool
 	ConversationID string
 	Direction      string
 	MessageID      string
@@ -238,7 +241,7 @@ func (s *Store) History(ctx context.Context, req HistoryRequest) (workspace.Page
 	}
 	page := workspace.Page{Items: workspace.Items{}, Cursor: s.cursor(h)}
 	for _, id := range ids {
-		item, err := loadItem(tx, ctx, kindMessage, id, inlineOr(req.Inline))
+		item, err := loadProjectedItem(tx, ctx, kindMessage, id, inlineOr(req.Inline), false, req.Place)
 		if err != nil {
 			return workspace.Page{}, err
 		}

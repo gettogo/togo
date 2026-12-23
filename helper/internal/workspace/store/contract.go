@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -216,11 +217,11 @@ func loadReceipt(q querier, ctx context.Context, id string) (workspace.Receipt, 
 // loadItem reads the current complete record. A message body longer than
 // inline bytes is replaced by a reference to read in pages.
 func loadItem(q querier, ctx context.Context, kind, id string, inline int) (workspace.Item, error) {
-	return loadProjectedItem(q, ctx, kind, id, inline, false)
+	return loadProjectedItem(q, ctx, kind, id, inline, false, false)
 }
 
 // Snapshots and replay read the same projection before measuring records.
-func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline int, forms bool) (workspace.Item, error) {
+func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline int, forms, place bool) (workspace.Item, error) {
 	switch kind {
 	case kindChange:
 		return loadChange(q, ctx, id)
@@ -268,6 +269,11 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		if err := json.Unmarshal([]byte(row.Action), &r.Action); err != nil {
 			return nil, err
 		}
+		unseen := r.Action.Elsewhere && !place
+		if !place {
+			r.Action = r.Action.WithoutPlace()
+		}
+		r.Action.Elsewhere = false
 		if row.Form != "" {
 			if forms {
 				if r.Outcome != nil {
@@ -285,12 +291,20 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		if err := json.Unmarshal([]byte(row.Choices), &r.Choices); err != nil {
 			return nil, err
 		}
+		if unseen && r.State == "open" && r.ResponseMode == "live" {
+			if r.Choices = r.Action.Offered(r.Choices); len(r.Choices) == 0 {
+				r.Choices, r.ResponseMode = []workspace.Choice{TerminalChoice}, "terminal"
+				if forms {
+					r.Unanswerable = inspection.NotShownPlace
+				}
+			}
+		}
 		if !forms {
 			r.Choices = withoutNewFields(r.Choices)
 		}
 		return &r, nil
 	case kindMessage:
-		return loadMessage(q, ctx, id, inline)
+		return loadMessage(q, ctx, id, inline, place)
 	}
 	return nil, invalid("record kind")
 }
@@ -374,7 +388,7 @@ func loadProjectedConversation(q querier, ctx context.Context, id string, forms 
 	return &c, nil
 }
 
-func loadMessage(q querier, ctx context.Context, id string, inline int) (workspace.Item, error) {
+func loadMessage(q querier, ctx context.Context, id string, inline int, place bool) (workspace.Item, error) {
 	var m workspace.Message
 	var n, position, at int64
 	var body, item, attachments string
@@ -393,6 +407,10 @@ func loadMessage(q querier, ctx context.Context, id string, inline int) (workspa
 		m.Item = &harness.Item{}
 		if err := json.Unmarshal([]byte(item), m.Item); err != nil {
 			return nil, err
+		}
+		if t := m.Item.Tool; t != nil && !place {
+			// A reader refuses a record with a field it does not know.
+			t.Cwd, t.Env, t.PlaceCut = "", nil, false
 		}
 	case len(body) > inline:
 		m.BodyRef = id

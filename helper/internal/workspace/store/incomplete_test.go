@@ -114,7 +114,7 @@ func TestSayingMoreOfAChoiceReleasesNoAnswer(t *testing.T) {
 					t.Fatalf("request %s, effect %s, was %s; a second answer %s/%s", state, effectState(t, s, "k"), before, again.State, again.Reason)
 				}
 				if tc.kept {
-					q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+					q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, true)).(*workspace.Request)
 					want := tc.read
 					if want[0] == TerminalChoice {
 						want = old // kept, to compare with what is offered next
@@ -200,7 +200,7 @@ func TestAMovedRequestKeepsItsReason(t *testing.T) {
 	for _, given := range []string{why, ""} {
 		u.Unanswerable = given
 		f.read(t, 1, Reading{Runs: []RunUpdate{{Native: "q-run", Phase: "waiting", StartedAt: time2}, {Native: "u1", Phase: "completed", StartedAt: time1, EndedAt: time2}}, Requests: []RequestUpdate{u}})
-		q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+		q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, true)).(*workspace.Request)
 		if q.State != "open" || q.ResponseMode != "terminal" || q.Unanswerable == "" || given != "" && q.Unanswerable != why {
 			t.Fatalf("moved: %s %s %q", q.State, q.ResponseMode, q.Unanswerable)
 		}
@@ -217,7 +217,7 @@ func TestAFormNotShownWholeIsNeverLive(t *testing.T) {
 			ask.Action.SubjectKind, ask.Action.Target, ask.Action.Command = wire.SubjectText, ask.Action.Command, ""
 		}
 		f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
-		q := must[workspace.Item](t)(loadProjectedItem(f.s.read, ctx, kindRequest, in.RequestID, 0, true)).(*workspace.Request)
+		q := must[workspace.Item](t)(loadProjectedItem(f.s.read, ctx, kindRequest, in.RequestID, 0, true, true)).(*workspace.Request)
 		in.RequestRev = q.Rev
 		r := must[Receipt](t)(f.s.Accept(ctx, "phone", "k", in))
 		if (q.ResponseMode == "live") != tc.whole || (r.State == "accepted") != tc.whole || (q.Unanswerable == "") != tc.whole {
@@ -234,7 +234,7 @@ func TestAnOlderReadersPicksHaveNoNewFields(t *testing.T) {
 		ask.Choices[i].Role, ask.Choices[i].Detail = workspace.RoleOther, "More."
 	}
 	f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
-	q := must[workspace.Item](t)(loadProjectedItem(f.s.read, ctx, kindRequest, in.RequestID, 0, false)).(*workspace.Request)
+	q := must[workspace.Item](t)(loadProjectedItem(f.s.read, ctx, kindRequest, in.RequestID, 0, false, true)).(*workspace.Request)
 	if q.ResponseMode != "live" || len(q.Choices) != 2 {
 		t.Fatalf("%+v", q)
 	}
@@ -296,7 +296,7 @@ func TestALiveRequestTakesAChoiceItLists(t *testing.T) {
 				id := openRequest(t, f, "q")
 				u := RequestUpdate{RunNative: "u1", Native: "q", Question: "Allow?", Action: tc.action, Choices: choices, ResponseMode: "live", State: "open", Unanswerable: why}
 				f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
-				q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+				q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, true)).(*workspace.Request)
 				taken := 0
 				for _, c := range q.Choices {
 					row := must[requestRow](t)(scanRequest(s.read.QueryRow(`SELECT `+requestCols+` FROM request WHERE id = ?`, id)))
@@ -311,7 +311,7 @@ func TestALiveRequestTakesAChoiceItLists(t *testing.T) {
 					// It can be answered after all: live again, without a reason.
 					u.Unanswerable = ""
 					f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
-					q = must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+					q = must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, true)).(*workspace.Request)
 					if (q.Unanswerable == "") != (q.ResponseMode == "live") || (q.ResponseMode == "live") != (tc.whole || !tc.action.Hidden() && choices[len(choices)-1].ID == "reject") {
 						t.Fatalf("%s: %s %q", name, q.ResponseMode, q.Unanswerable)
 					}

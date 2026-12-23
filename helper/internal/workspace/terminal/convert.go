@@ -176,7 +176,8 @@ func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
 
 func approvalAction(a wire.Approval, cwd string) workspace.Action {
 	if i := a.Inspection; i != nil {
-		action := workspace.Action{Kind: i.Kind, Source: i.Source, OmittedBytes: i.OmittedBytes, Redacted: i.Redacted}
+		action := workspace.Action{Kind: i.Kind, Source: i.Source, OmittedBytes: i.OmittedBytes, Redacted: i.Redacted,
+			Place: i.Place, Elsewhere: i.Elsewhere}
 		switch i.Kind {
 		case wire.SubjectCommand:
 			action.Target, action.Command = folder(cwd), i.Text

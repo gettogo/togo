@@ -169,7 +169,7 @@ func (s *Server) Handle(ctx context.Context, method string, params json.RawMessa
 	case wire.MethodWorkspaceFollow:
 		return s.follow(ctx, st, db, params)
 	default:
-		return s.command(ctx, db, params, st.forms)
+		return s.command(ctx, db, params, st.forms, st.place)
 	}
 }
 

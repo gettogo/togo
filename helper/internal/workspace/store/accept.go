@@ -313,7 +313,7 @@ func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 	case r.Mode == "terminal":
 		return tx.refuse(c, reasonTerminalOnly, rev)
 	case !r.mayAnswer(in):
-		return tx.refuse(c, reasonIncomplete, rev)
+		return tx.refuse(c, r.refusedFor(in), rev)
 	case r.Form != "" && in.Legacy:
 		picks := r.legacyPicks()
 		if len(picks) == 0 {

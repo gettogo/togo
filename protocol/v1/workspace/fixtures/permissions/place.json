@@ -1,0 +1,14 @@
+{
+  "description": "A stream with callplace.v1 is sent where a command runs and what it sets. A masked value beside its name can be agreed to; a place that is cut takes only a deny.",
+  "frames": [
+    {"jsonrpc":"2.0","id":1,"method":"workspace.open","params":{"features":["forms.v1","callplace.v1"],"maxFrame":1048576}},
+    {"jsonrpc":"2.0","id":1,"result":{"hostId":"h1","epoch":"e1","features":["forms.v1","callplace.v1"],"maxFrame":1048576,"routes":[{"agent":"omp","route":"terminal"}]}},
+    {"jsonrpc":"2.0","id":2,"method":"workspace.follow","params":{"after":"s0"}},
+    {"jsonrpc":"2.0","id":2,"result":{"after":"s0"}},
+    {"jsonrpc":"2.0","method":"workspace.event","params":{"previous":"s0","cursor":"s1","put":[{"kind":"request","id":"q1","rev":"1","conversationId":"c1","generation":"g1","runId":"r1","question":"Allow bash?","action":{"kind":"command","target":"shop","command":"make deploy","source":"dialog","cwd":"/srv/shop","env":[{"name":"EMPTY","value":""},{"name":"TOKEN","value":"[redacted]"}],"placeRedacted":true},"choices":[{"id":"1","label":"Approve","role":"allow"},{"id":"3","label":"Deny","role":"deny"}],"state":"open","responseMode":"live"},{"kind":"request","id":"q2","rev":"1","conversationId":"c1","generation":"g1","runId":"r1","question":"Allow bash?","action":{"kind":"command","target":"shop","command":"make deploy","source":"dialog","cwd":"[redacted]","env":[{"name":"A","value":"1"}],"placeCut":true,"placeRedacted":true},"choices":[{"id":"3","label":"Deny","role":"deny"}],"state":"open","responseMode":"live"}],"remove":[]}},
+    {"jsonrpc":"2.0","id":3,"method":"workspace.command","params":{"commandId":"k3","op":"answer","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q2","requestRev":"1","choiceId":"1"}},
+    {"jsonrpc":"2.0","id":3,"result":{"kind":"receipt","id":"k3","rev":"1","state":"refused","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q2","reason":"Part of this request is not shown here, so it can only be denied here. Answer it in the terminal to allow it.","currentRev":"1"}},
+    {"jsonrpc":"2.0","id":4,"method":"workspace.command","params":{"commandId":"k4","op":"answer","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1","requestRev":"1","choiceId":"1"}},
+    {"jsonrpc":"2.0","id":4,"result":{"kind":"receipt","id":"k4","rev":"1","state":"accepted","conversationId":"c1","generation":"g1","runId":"r1","requestId":"q1"}}
+  ]
+}

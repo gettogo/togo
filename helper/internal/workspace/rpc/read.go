@@ -47,11 +47,11 @@ func (s *Server) read(ctx context.Context, st *stream, db *store.Store, params j
 	slim := false
 	switch p.View {
 	case "snapshot":
-		out, err = snapshot(ctx, db, p.Page, limit, &slim, st.forms)
+		out, err = snapshot(ctx, db, p.Page, limit, &slim, st.forms, st.place)
 	case "messages":
-		out, err = history(ctx, db, p, limit, &slim)
+		out, err = history(ctx, db, p, limit, &slim, st.place)
 	case "message":
-		out, err = message(ctx, db, p, limit, &slim)
+		out, err = message(ctx, db, p, limit, &slim, st.place)
 	case "body", "patch":
 		out, err = body(ctx, db, p, limit)
 	case "receipt":
@@ -134,8 +134,8 @@ func fitting(v any, limit int) (json.RawMessage, error) {
 
 // snapshot reads one page, asking the store for less until it fits. The
 // store sizes items as it encodes them, so the first try is close.
-func snapshot(ctx context.Context, db *store.Store, page string, limit int, slim *bool, forms bool) (json.RawMessage, error) {
-	req := store.SnapshotRequest{Page: page, Forms: forms, MaxBytes: limit - pageSlack}
+func snapshot(ctx context.Context, db *store.Store, page string, limit int, slim *bool, forms, place bool) (json.RawMessage, error) {
+	req := store.SnapshotRequest{Page: page, Forms: forms, Place: place, MaxBytes: limit - pageSlack}
 	for range fitTries {
 		if req.MaxBytes < 1 {
 			break
@@ -169,7 +169,7 @@ type historyToken struct {
 // one is added here whenever the page may have stopped short, including
 // when it was read smaller to fit, and nothing is skipped without a way
 // to fetch it.
-func history(ctx context.Context, db *store.Store, p workspace.Read, limit int, slim *bool) (json.RawMessage, error) {
+func history(ctx context.Context, db *store.Store, p workspace.Read, limit int, slim *bool, place bool) (json.RawMessage, error) {
 	anchor := p.MessageID
 	if p.Page != "" {
 		var tok historyToken
@@ -180,7 +180,7 @@ func history(ctx context.Context, db *store.Store, p workspace.Read, limit int, 
 		anchor = tok.Anchor
 	}
 	for n := historyPage; n >= 1; n /= 2 {
-		got, err := db.History(ctx, store.HistoryRequest{ConversationID: p.ConversationID, Direction: p.Direction, MessageID: anchor, Limit: n})
+		got, err := db.History(ctx, store.HistoryRequest{ConversationID: p.ConversationID, Direction: p.Direction, MessageID: anchor, Limit: n, Place: place})
 		if errors.Is(err, store.ErrNotFound) && p.Page != "" {
 			return nil, store.ErrPageExpired
 		}
@@ -239,12 +239,12 @@ func slimmed(page workspace.Page, limit int, slim *bool) (json.RawMessage, error
 // message reads one current record. The store has no point read, so it is
 // the one message after its predecessor in the same conversation, checked
 // by ID: a race with a new message can only miss, never return another.
-func message(ctx context.Context, db *store.Store, p workspace.Read, limit int, slim *bool) (json.RawMessage, error) {
+func message(ctx context.Context, db *store.Store, p workspace.Read, limit int, slim *bool, place bool) (json.RawMessage, error) {
 	prev, err := db.History(ctx, store.HistoryRequest{ConversationID: p.ConversationID, Direction: "before", MessageID: p.MessageID, Limit: 1})
 	if err != nil {
 		return nil, err
 	}
-	req := store.HistoryRequest{ConversationID: p.ConversationID, Direction: "after", Limit: 1}
+	req := store.HistoryRequest{ConversationID: p.ConversationID, Direction: "after", Limit: 1, Place: place}
 	if len(prev.Items) == 1 {
 		m, ok := prev.Items[0].(*workspace.Message)
 		if !ok {

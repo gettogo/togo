@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -128,12 +129,24 @@ func (r requestRow) mayAnswer(in Answer) bool {
 	if json.Unmarshal([]byte(r.Action), &action) != nil {
 		return false
 	}
+	if in.PlaceUnseen {
+		action = action.WithoutPlace()
+	}
 	if action.Whole() {
 		return true
 	}
 	var choices []workspace.Choice
 	return in.Answers == nil && in.Text == "" && json.Unmarshal([]byte(r.Choices), &choices) == nil &&
 		slices.ContainsFunc(action.Offered(choices), func(c workspace.Choice) bool { return c.ID == in.ChoiceID })
+}
+
+// refusedFor is why mayAnswer took no answer.
+func (r requestRow) refusedFor(in Answer) string {
+	var action workspace.Action
+	if in.PlaceUnseen && json.Unmarshal([]byte(r.Action), &action) == nil && action.Elsewhere {
+		return inspection.NotShownPlace
+	}
+	return reasonIncomplete
 }
 
 func (r requestRow) hasChoice(id string) bool {

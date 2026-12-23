@@ -104,3 +104,16 @@ func placeValue(v wire.CallVar) string {
 	}
 	return redact.String(*out[v.Name])
 }
+
+// PlaceFits reports a place within the limits.
+func PlaceFits(p wire.Place) bool {
+	vars := p.Env.Vars()
+	size := len(p.Cwd)
+	for _, v := range vars {
+		if len(v.Name) > MaxPlaceName || len(v.Value) > MaxPlaceText {
+			return false
+		}
+		size += len(v.Name) + len(v.Value)
+	}
+	return len(p.Cwd) <= MaxPlaceText && len(vars) <= MaxPlaceVars && size <= MaxPlace
+}

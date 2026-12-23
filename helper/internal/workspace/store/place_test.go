@@ -1,0 +1,100 @@
+package store
+
+import (
+	"testing"
+
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+)
+
+func placeAction(change func(*wire.ShellCall)) workspace.Action {
+	c := wire.ShellCall{Command: "make", Folder: "/w/shop"}
+	change(&c)
+	return workspace.Action{Kind: "command", Target: "shop", Command: "make", Source: wire.SourceDialog,
+		Place: inspection.PlaceOf(c), Elsewhere: inspection.Elsewhere(c)}
+}
+
+var placeChoices = []workspace.Choice{{ID: "once", Label: "Allow once", Role: workspace.RoleAllow}, {ID: "reject", Label: "Deny", Role: workspace.RoleDeny}}
+
+func placeRequest(a workspace.Action) Reading {
+	return Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: "q", Question: "Allow?", Action: a, Choices: placeChoices, ResponseMode: "live", State: "open"}}}
+}
+
+// What each client may answer, whatever it sends, and what it is told.
+func TestWhereACommandRunsDecidesWhoMayAllowIt(t *testing.T) {
+	set := func(v ...wire.CallVar) func(*wire.ShellCall) { return func(c *wire.ShellCall) { c.Env = v } }
+	for name, tc := range map[string]struct {
+		action     workspace.Action
+		old, shown string // why an approval is refused
+	}{
+		"nothing set":     {placeAction(func(*wire.ShellCall) {}), "", ""},
+		"its own folder":  {placeAction(func(c *wire.ShellCall) { c.Cwd = "/w/shop" }), "", ""},
+		"another folder":  {placeAction(func(c *wire.ShellCall) { c.Cwd = "/etc" }), inspection.NotShownPlace, ""},
+		"a variable":      {placeAction(set(wire.CallVar{Name: "A", Value: "1"})), inspection.NotShownPlace, ""},
+		"a hidden value":  {placeAction(set(wire.CallVar{Name: "TOKEN", Value: "abc"})), inspection.NotShownPlace, ""},
+		"a hidden name":   {placeAction(set(wire.CallVar{Name: "A", Value: "1"}, wire.CallVar{Name: "[redacted]", Value: "1"})), inspection.NotShownPlace, inspection.NotWhole},
+		"a hidden folder": {placeAction(func(c *wire.ShellCall) { c.Cwd = "[redacted]" }), inspection.NotShownPlace, inspection.NotWhole},
+		"an odd value":    {placeAction(func(c *wire.ShellCall) { c.Odd = true }), inspection.NotShownPlace, inspection.NotWhole},
+	} {
+		for _, unseen := range []bool{true, false} {
+			for _, choice := range placeChoices {
+				s, _ := openTest(t)
+				recovered(t, s)
+				seedConversation(t, s, "c1")
+				f := newFeed(s, "c1")
+				id := openRequest(t, f, "q")
+				f.read(t, 1, placeRequest(tc.action))
+				q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, !unseen)).(*workspace.Request)
+				r, err := s.Accept(ctx, "desk", "k", Answer{ConversationID: "c1", Generation: "g1", RunID: q.RunID, RequestID: id, RequestRev: q.Rev, ChoiceID: choice.ID, PlaceUnseen: unseen})
+				if err != nil {
+					t.Fatal(err)
+				}
+				why := tc.shown
+				if unseen {
+					why = tc.old
+				}
+				if choice.Role == workspace.RoleDeny {
+					why = ""
+				}
+				if (r.State == "accepted") != (why == "") || r.Reason != why {
+					t.Errorf("%s, unseen %v, %s: %s %q, want %q", name, unseen, choice.ID, r.State, r.Reason, why)
+				}
+			}
+		}
+	}
+}
+
+// The place is part of the revision: an answer to the one before is refused.
+func TestAnotherPlaceIsAnotherRevision(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	id := openRequest(t, f, "q")
+	last := ""
+	for i, change := range []func(*wire.ShellCall){
+		func(*wire.ShellCall) {},
+		func(c *wire.ShellCall) { c.Cwd = "/etc" },
+		func(c *wire.ShellCall) { c.Cwd = "/etc"; c.Env = []wire.CallVar{{Name: "A", Value: "1"}} },
+		func(c *wire.ShellCall) { c.Cwd = "/etc"; c.Env = []wire.CallVar{{Name: "A", Value: "2"}} },
+		func(c *wire.ShellCall) { c.Cwd = "/etc"; c.Env = []wire.CallVar{{Name: "A", Value: "[redacted]"}} },
+		func(c *wire.ShellCall) {
+			c.Cwd = "/etc"
+			c.Env, c.Odd = []wire.CallVar{{Name: "A", Value: "[redacted]"}}, true
+		},
+	} {
+		f.read(t, 1, placeRequest(placeAction(change)))
+		q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, true)).(*workspace.Request)
+		if q.Rev == last {
+			t.Fatalf("change %d kept the revision", i)
+		}
+		if last != "" {
+			r, err := s.Accept(ctx, "desk", "k"+q.Rev, Answer{ConversationID: "c1", Generation: "g1", RunID: q.RunID, RequestID: id, RequestRev: last, ChoiceID: "once"})
+			if err != nil || r.State != "refused" || r.Reason != reasonConflict {
+				t.Fatalf("change %d: an answer to the one before: %s %s %v", i, r.State, r.Reason, err)
+			}
+		}
+		last = q.Rev
+	}
+}

@@ -40,6 +40,12 @@ type Action struct {
 	Source       string `json:"source,omitempty"`
 	OmittedBytes int    `json:"omittedBytes,omitempty"`
 	Redacted     bool   `json:"redacted,omitempty"`
+	// Place is where a command runs and what it sets, sent only on a
+	// stream with callplace.v1.
+	wire.Place
+	// Elsewhere says that is not the conversation's own folder with
+	// nothing set. The store keeps it, and never sends it.
+	Elsewhere bool `json:"elsewhere,omitempty"`
 }
 
 type Choice struct {

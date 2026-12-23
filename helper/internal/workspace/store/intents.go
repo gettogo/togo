@@ -57,8 +57,11 @@ type Answer struct {
 	ConversationID, Generation, RunID, RequestID, RequestRev, ChoiceID string
 	Text                                                               string
 	// Legacy selects the first-question projection. It is not part of the intent.
-	Legacy  bool                     `json:"-"`
-	Answers *[]workspace.FieldAnswer `json:"answers,omitempty"`
+	Legacy bool `json:"-"`
+	// PlaceUnseen says the client does not show where a command runs. It
+	// is not part of the intent either.
+	PlaceUnseen bool                     `json:"-"`
+	Answers     *[]workspace.FieldAnswer `json:"answers,omitempty"`
 }
 
 // Resolve records the person's word on an uncertain delivery: "arrived",

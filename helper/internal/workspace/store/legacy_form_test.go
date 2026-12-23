@@ -63,7 +63,7 @@ func checkPickViews(t *testing.T, s *Store, after string, ask RequestUpdate, pic
 			if items[key] != nil {
 				t.Fatal("a closed question stayed in the snapshot")
 			}
-			items[key] = must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, pick.RequestID, 1<<20, forms))
+			items[key] = must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, pick.RequestID, 1<<20, forms, true))
 		}
 		q := items[key].(*workspace.Request)
 		c := items["conversation/"+pick.ConversationID].(*workspace.Conversation)

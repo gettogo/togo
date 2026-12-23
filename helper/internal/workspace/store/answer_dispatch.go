@@ -1,13 +1,17 @@
 package store
 
-import "context"
+import (
+	"context"
+
+	"github.com/gettogo/togo/helper/internal/inspection"
+)
 
 const (
 	reasonAnsweredElsewhere = "answered_elsewhere"
 	reasonTerminalOnly      = "terminal_only"
 	// reasonIncomplete goes to a person: only a deny is taken for a
 	// request that is not shown whole.
-	reasonIncomplete = "Part of this request is not shown here, so it can only be denied here. Answer it in the terminal to allow it."
+	reasonIncomplete = inspection.NotWhole
 )
 
 // AnswerOutcome is what the dispatcher knows after trying to answer.
