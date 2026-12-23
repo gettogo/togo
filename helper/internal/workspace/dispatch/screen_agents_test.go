@@ -29,6 +29,8 @@ type screenAgent struct {
 var screenAgents = []screenAgent{
 	{agent: "copilot", screen: "real-run-command-80x24", command: "touch probe.txt", allow: "1", deny: "3", allowKey: "1", denyKey: "3",
 		row: "│ │ touch probe.txt                                                          │ │\n", more: "│ │ && rm -rf ~/work                                                         │ │\n"},
+	{agent: "cursor", screen: "real-run-command", command: "npm test -- test/users.test.ts", allow: "1", deny: "4", allowKey: "y", denyKey: "n",
+		row: " $  npm test -- test/users.test.ts in .\n", more: "    && rm -rf ~/work\n"},
 }
 
 func (a screenAgent) recorded(t *testing.T) string {

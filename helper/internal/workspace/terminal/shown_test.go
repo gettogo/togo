@@ -32,7 +32,7 @@ type dialogCase struct {
 type dialogChange struct{ from, to, why string }
 
 func dialogCases() []dialogCase {
-	return []dialogCase{copilotCase}
+	return []dialogCase{copilotCase, cursorCase}
 }
 
 var copilotCase = dialogCase{agent: "copilot",
@@ -47,6 +47,16 @@ var copilotCase = dialogCase{agent: "copilot",
 		"no box of its own": {"│ ╭──────────────────────────────────────────────────────────────────────────╮ │\n", "", typedLayout},
 	},
 	others: []string{"real-url-access", "real-path-access-80x40"}}
+
+var cursorCase = dialogCase{agent: "cursor", folder: ".",
+	shown: []string{"real-run-command", "real-run-command-47"},
+	changed: map[string]dialogChange{
+		"a second row":      {" $  npm test -- test/users.test.ts in .\n", " $  npm test -- test/users.test.ts\n    && rm -rf ~/work in .\n", typedLines},
+		"the end not drawn": {" $  npm test -- test/users.test.ts in .\n", " $  npm test -- test/users.test.ts\n", typedLayout},
+		"cut with a mark":   {" $  npm test -- test/users.test.ts in .\n", " $  npm test -- test/users.t… in .\n", typedCut},
+		"over the pane":     {" $  npm test -- test/users.test.ts in .\n", " $  npm test " + strings.Repeat("a", 70) + " in .\n", typedCut},
+	},
+	others: []string{"real-plan-ready", "real-workspace-trust", "real-ask-single"}}
 
 func recordedDialog(t *testing.T, agent, name string) string {
 	t.Helper()

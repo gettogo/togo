@@ -25,6 +25,7 @@ type hookedCommand struct {
 
 var hookedCommands = []hookedCommand{
 	{"copilot", "hooks-ask.jsonl", "real-run-command-repo-80x24", "touch x.txt", "1", []string{"sessionStart", "userPromptSubmitted", "preToolUse", "permissionRequest"}},
+	{"cursor", "hooks-real-shell.jsonl", "real-run-command-47", "touch x.txt", "y", []string{"sessionStart", "beforeSubmitPrompt", "preToolUse"}},
 }
 
 // events are the last recorded payload of each of the hooks before the
