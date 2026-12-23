@@ -195,7 +195,7 @@ func (r Request) readable(data []byte) bool {
 }
 
 type actionFields struct {
-	SubjectKind, Command, Source, OmittedBytes, Redacted, Cwd, Env, PlaceCut, PlaceRedacted json.RawMessage
+	SubjectKind, Command, Source, OmittedBytes, Redacted, OmittedUnknown, Cwd, Env, PlaceCut, PlaceRedacted json.RawMessage
 }
 
 // An inspection names exactly one piece of text. A missing source is a
@@ -209,6 +209,9 @@ func (a Action) readable(raw actionFields) bool {
 		if f != nil && (string(f) == "null" || a.Command == "" || raw.Source == nil) {
 			return false
 		}
+	}
+	if raw.OmittedUnknown != nil && (string(raw.OmittedUnknown) == "null" || raw.Source == nil || a.OmittedUnknown && a.OmittedBytes == 0) {
+		return false
 	}
 	if !inspection.PlaceFits(a.Place) {
 		return false

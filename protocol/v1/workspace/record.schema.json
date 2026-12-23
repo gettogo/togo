@@ -122,6 +122,7 @@
             "subjectKind": {"type": "string", "minLength": 1},
             "source": {"enum": ["hook", "dialog", "screen", "missing"]},
             "omittedBytes": {"type": "integer", "minimum": 0},
+            "omittedUnknown": {"type": "boolean"},
             "redacted": {"type": "boolean"},
             "cwd": {"type": "string", "maxLength": 4096},
             "env": {"$ref": "urn:togo:protocol:v1:schema#/$defs/CallEnv"},
@@ -129,7 +130,7 @@
             "placeRedacted": {"type": "boolean"}
           },
           "required": ["kind", "target"],
-          "dependentRequired": {"subjectKind": ["source"], "omittedBytes": ["source"], "redacted": ["source"], "cwd": ["source", "command"], "env": ["source", "command"], "placeCut": ["source", "command"], "placeRedacted": ["source", "command"]},
+          "dependentRequired": {"subjectKind": ["source"], "omittedBytes": ["source"], "omittedUnknown": ["source", "omittedBytes"], "redacted": ["source"], "cwd": ["source", "command"], "env": ["source", "command"], "placeCut": ["source", "command"], "placeRedacted": ["source", "command"]},
           "additionalProperties": false,
           "allOf": [
             {

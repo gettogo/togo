@@ -121,3 +121,23 @@ func TestAnotherPlaceIsAnotherRevision(t *testing.T) {
 		last = q.Rev
 	}
 }
+
+// How much of a command is missing is said to be unknown only where that is
+// understood. Any other stream finds the one byte it reads as a cut.
+func TestAnUnknownCutIsNegotiated(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	id := openRequest(t, f, "q")
+	a := workspace.Action{SubjectKind: "command", Kind: "command", Target: "shop", Command: "make one", Source: wire.SourceScreen, OmittedBytes: 1, OmittedUnknown: true}
+	r := placeRequest(a)
+	r.Requests[0].Choices = a.Offered(placeChoices) // as the reader does
+	f.read(t, 1, r)
+	for _, place := range []bool{true, false} {
+		q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, place)).(*workspace.Request)
+		if q.Action.OmittedUnknown != place || q.Action.OmittedBytes != 1 || len(q.Choices) != 1 || q.Choices[0].ID != "reject" {
+			t.Errorf("place %v: %+v, %+v", place, q.Action, q.Choices)
+		}
+	}
+}

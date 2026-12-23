@@ -40,6 +40,9 @@ type Action struct {
 	Source       string `json:"source,omitempty"`
 	OmittedBytes int    `json:"omittedBytes,omitempty"`
 	Redacted     bool   `json:"redacted,omitempty"`
+	// OmittedUnknown says OmittedBytes is only a mark that something is
+	// missing, not a size. Sent only on a stream with callplace.v1.
+	OmittedUnknown bool `json:"omittedUnknown,omitempty"`
 	// Place is where a command runs and what it sets, sent only on a
 	// stream with callplace.v1.
 	wire.Place

@@ -38,3 +38,16 @@ func TestAnOMPCommandStaysInTheTerminalThoughItsPlaceIsKnown(t *testing.T) {
 		}
 	}
 }
+
+// A command its dialog left rows of out is cut by an unknown amount on the
+// request too, not by the one byte that marks it.
+func TestARequestSaysThatItsCutIsUnknown(t *testing.T) {
+	a := wire.Approval{Inspection: &wire.Inspection{Kind: wire.SubjectCommand, Text: "make one", Source: wire.SourceScreen, OmittedBytes: 1, OmittedUnknown: true}}
+	if u := askedBy(a, "/w"); !u.Action.OmittedUnknown || u.Action.OmittedBytes != 1 || u.Action.Whole() {
+		t.Errorf("%+v", u.Action)
+	}
+	a.Inspection.OmittedBytes, a.Inspection.OmittedUnknown = 30, false
+	if u := askedBy(a, "/w"); u.Action.OmittedUnknown || u.Action.OmittedBytes != 30 {
+		t.Errorf("%+v", u.Action)
+	}
+}
