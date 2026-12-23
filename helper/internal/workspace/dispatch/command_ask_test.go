@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -23,12 +24,17 @@ type recordedAsk struct {
 	screenAgent
 	labels []string // of the record, whose ids they are
 	keys   map[string][]string
+	// moved is the recording after the arrow keys to a choice, which was
+	// taken of the command movedOf.
+	moved, movedOf string
 }
 
 var recordedAsks = []recordedAsk{
 	{screenAgent{agent: "kimi", screen: "real-run-command", command: "make", row: "   $ make\n", more: "     rm -rf ~/work\n"},
 		[]string{"Approve once", "Approve for this session", "Reject", "Reject with feedback"},
-		map[string][]string{"Approve once": {"1"}, "Reject": {"3"}}},
+		map[string][]string{"Approve once": {"1"}, "Reject": {"3"}}, "", ""},
+	{screenAgent{agent: "goose", screen: "real-permission", command: "make", row: "        \"command\": \"make\"\n", more: "        \"cwd\": \"/etc\"\n"},
+		[]string{"Allow", "Always Allow", "Deny", "Cancel"}, map[string][]string{"Allow": {"Enter"}, "Deny": {"Down Down", "Enter"}}, "real-permission-moved", "make clean"},
 }
 
 type recordedRig struct {
@@ -41,6 +47,16 @@ type recordedRig struct {
 func (k recordedAsk) rig(t *testing.T) *recordedRig {
 	t.Helper()
 	r := &recordedRig{answerRig: newAnswerRig(t, "live"), pane: &paneTmux{screen: k.recorded(t), agent: k.agent}}
+	if k.moved != "" {
+		r.pane.react = func(keys []string) string {
+			if keys[0] == "Down" {
+				moved := k.screenAgent
+				moved.screen = k.moved
+				return strings.ReplaceAll(moved.recorded(t), k.movedOf, k.command)
+			}
+			return ""
+		}
+	}
 	r.apr = approval.New(approval.Config{Tmux: r.pane, Pub: quietPub{}})
 	p, ok := detect.Detect(r.pane.screen)
 	if !ok {
@@ -128,6 +144,19 @@ func TestARecordedCommandPromptThatMustNotBeAnswered(t *testing.T) {
 			}
 			wantTyped(t, r.pane.keys())
 		})
+		if k.moved != "" {
+			t.Run(k.agent+"/another command once the arrow keys went", func(t *testing.T) {
+				r := k.rig(t)
+				moved := k.screenAgent
+				moved.screen = k.moved
+				r.pane.react = func([]string) string { return moved.recorded(t) }
+				r.answer(t, "k1", "Deny")
+				if got := r.receipt(t, "k1"); got.State == "accepted" || got.State == "applied" {
+					t.Fatalf("%+v", got)
+				}
+				wantTyped(t, r.pane.keys(), k.keys["Deny"][0])
+			})
+		}
 		t.Run(k.agent+"/two devices", func(t *testing.T) {
 			r := k.rig(t)
 			var wg sync.WaitGroup

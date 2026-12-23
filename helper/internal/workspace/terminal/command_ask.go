@@ -24,11 +24,21 @@ func CommandAsk(agent string, action workspace.Action) bool {
 // wordsRow is a choice that opens a field for words instead of answering.
 var wordsRow = regexp.MustCompile(`(?i)\bfeedback\b`)
 
-// typable are the choices of a command prompt one key answers: never
-// words, nor the row that asks for them.
-func typable(choices []workspace.Choice) []string {
+// onlyTaken are the choices taken of an agent whose others cannot be
+// told or said here. Goose's dialog was recorded with the cursor on these
+// two and no other, so no key is seen to reach the rest.
+var onlyTaken = map[string][]string{
+	"goose": {"Allow", "Deny"},
+}
+
+// typable are the choices of agent's command prompt that its dialog takes
+// from here: never words, nor the row that asks for them.
+func typable(agent string, choices []workspace.Choice) []string {
 	var ids []string
 	for _, c := range choices {
+		if only := onlyTaken[agent]; only != nil && !slices.Contains(only, c.Label) {
+			continue
+		}
 		if (c.AcceptsText == nil || !*c.AcceptsText) && !wordsRow.MatchString(c.Label) {
 			ids = append(ids, c.ID)
 		}

@@ -328,7 +328,7 @@ func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 			r.unanswerable = typedOMPApart
 		}
 	case CommandAsk(agent, r.updates[0].Action) && r.updates[0].Form == nil:
-		r.pick(typable(r.updates[0].Choices))
+		r.pick(typable(agent, r.updates[0].Choices))
 		return r, ok
 	case answeredWithKeys(agent) && !FormAvailable(agent, QuestionForm(q.Questions)):
 		r.unanswerable = cmp.Or(refusedAsks[agent], typedKeyedAsk)

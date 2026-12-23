@@ -148,6 +148,68 @@ func drawFolder(t *testing.T, screen, from, to string) string {
 	return ""
 }
 
+// recordedPrompt is an agent that records its command prompt as a request
+// of its own, written here by its generator, and its recorded dialog.
+type recordedPrompt struct {
+	agent, screen, command string
+	profile                func() sessiongen.Profile
+	choice, key            string
+}
+
+var recordedPrompts = []recordedPrompt{
+	{"goose", "real-permission", "make", func() sessiongen.Profile { return &sessiongen.Goose{} }, "Allow", "Enter"},
+}
+
+// From the agent's record of the prompt and its dialog to the key; none
+// for a dialog that draws another command.
+func TestAPromptIsAnsweredFromItsRecord(t *testing.T) {
+	for _, a := range recordedPrompts {
+		for _, live := range []bool{true, false} {
+			t.Run(a.agent+map[bool]string{true: "/the same", false: "/another command"}[live], func(t *testing.T) {
+				env := support.NewEnv(t, 10*time.Minute)
+				if _, err := sessiongen.Write(env.Home, a.profile(), sessiongen.Script{Seed: 41, Start: env.Start, Cwd: env.Cwd,
+					Turns: []sessiongen.Turn{{Say: 20}, {Tools: 1, Hook: &sessiongen.HookTurn{Approve: 1, Pending: true}}}}); err != nil {
+					t.Fatal(err)
+				}
+				r := newServedRig(t, env, a.agent)
+				command := ""
+				r.SettleUntil(support.Quick, func(st enginetest.State) bool {
+					for _, it := range support.Items(st, support.OfKind(harness.KindQuestion)) {
+						if i := it.Question.Inspection; i != nil {
+							command = i.Text
+						}
+					}
+					return command != ""
+				})
+				drawn := command
+				if !live {
+					drawn += " > b"
+				}
+				rows := strings.Split(r.recorded(a.agent, a.screen), "\n")
+				for i, row := range rows {
+					// The chat above the dialog tells of the recorded command.
+					if strings.HasPrefix(row, "│") || strings.Contains(row, "command") && !strings.HasPrefix(row, ">") {
+						if strings.Contains(row, a.command) {
+							rows[i] = redraw(t, row, a.command, drawn)
+						}
+					}
+				}
+				r.showDialog(strings.Join(rows, "\n"))
+				q := r.open(t, func(q *workspace.Request, offered bool) bool {
+					return q.Action.Command == command && (q.ResponseMode == "live") == live && offered == live && (live || q.Unanswerable == wantUnknown)
+				})
+				got := r.submit(t, "k1", pick(q, a.choice))
+				if keys := r.Term.KeysSent(); live && (got.State == "refused" || got.State == "withdrawn" || !slices.Equal(keys, []string{a.key})) || !live && (got.State != "refused" || len(keys) != 0) {
+					t.Fatalf("%+v, keys %q", got, keys)
+				}
+			})
+		}
+	}
+}
+
+// wantUnknown is what a request says whose dialog draws something else.
+const wantUnknown = "The whole command is not known for certain here. Look at it and answer it in the terminal."
+
 // Kimi records its approval as a request of its own, with the command. It
 // is answered in the dialog the watcher read, and only while both name the
 // same command in this folder.

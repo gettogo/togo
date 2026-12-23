@@ -67,7 +67,7 @@ type Approvals interface {
 // Codex's, and keys the rest's, as far as their dialogs can be checked.
 func answerServed(agent, adapter string) bool {
 	switch agent {
-	case "claude", "codex", "copilot", "crush", "cursor", "kilo", "kimi", "omp":
+	case "claude", "codex", "copilot", "crush", "cursor", "goose", "kilo", "kimi", "omp":
 		return adapter == agent
 	case "opencode", "opencode2":
 		return adapter == "opencode" || adapter == "opencode2"

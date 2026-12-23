@@ -48,3 +48,11 @@ var crushCase = dialogCase{agent: "crush", folder: "/private/tmp/togo-conformanc
 		"another tool":    {"│ Tool bash                                                │", "│ Tool edit                                                │", typedKind},
 	},
 	others: []string{"real-init-question", "real-ask-single-80"}}
+
+var gooseCase = dialogCase{agent: "goose", shown: []string{"real-permission", "real-permission-moved"},
+	changed: map[string]dialogChange{
+		"another argument": {"        \"command\": \"make\"\n", "        \"command\": \"make\",\n        \"cwd\": \"/etc\"\n", typedLayout},
+		"more in the call": {"        \"command\": \"make\"\n", "        \"command\": \"make\\nrm -rf ~/work\"\n", typedLayout},
+		"cut in the row":   {"    command: make\n", "    command: mak...\n", typedLayout},
+	},
+	others: []string{"real-elicit-confirm"}}

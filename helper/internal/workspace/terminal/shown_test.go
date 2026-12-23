@@ -32,7 +32,7 @@ type dialogCase struct {
 type dialogChange struct{ from, to, why string }
 
 func dialogCases() []dialogCase {
-	return []dialogCase{copilotCase, cursorCase, kimiCase, crushCase}
+	return []dialogCase{copilotCase, cursorCase, kimiCase, crushCase, gooseCase}
 }
 
 func recordedDialog(t *testing.T, agent, name string) string {
@@ -212,8 +212,10 @@ func TestCallsOfAnEndedTurnNameNothing(t *testing.T) {
 // A command prompt the agent records itself is offered once its dialog is
 // read and draws the recorded command, with the choices one key answers.
 func TestARecordedCommandPromptNeedsItsDialog(t *testing.T) {
-	labels := map[string][]string{"kimi": {"Approve once", "Approve for this session", "Reject", "Reject with feedback"}}
-	for _, tc := range []dialogCase{kimiCase} {
+	labels := map[string][]string{"kimi": {"Approve once", "Approve for this session", "Reject", "Reject with feedback"},
+		"goose": {"Allow", "Always Allow", "Deny", "Cancel"}}
+	takes := map[string][]string{"kimi": {"Approve once", "Approve for this session", "Reject"}, "goose": {"Allow", "Deny"}}
+	for _, tc := range []dialogCase{kimiCase, gooseCase} {
 		a, _ := screenApproval(t, tc.agent, recordedDialog(t, tc.agent, tc.shown[0]))
 		d, _ := readDialog(tc.agent, a.Snippet)
 		cwd := d.folder
@@ -258,13 +260,8 @@ func TestARecordedCommandPromptNeedsItsDialog(t *testing.T) {
 			if u.Unanswerable != c.want || (u.ResponseMode == "live") != (c.want == "") {
 				t.Errorf("%s: %s: %s %q, want %q", tc.agent, name, u.ResponseMode, u.Unanswerable, c.want)
 			}
-			for _, id := range u.Picks {
-				if strings.Contains(id, "feedback") || id == textChoice {
-					t.Errorf("%s: %s: takes %q", tc.agent, name, id)
-				}
-			}
-			if name == "drawn" && len(u.Picks) < 3 {
-				t.Errorf("%s takes only %q", tc.agent, u.Picks)
+			if c.want == "" && !slices.Equal(u.Picks, takes[tc.agent]) {
+				t.Errorf("%s takes %q, want %q", tc.agent, u.Picks, takes[tc.agent])
 			}
 		}
 	}

@@ -28,6 +28,7 @@ var commandDialogs = map[string]commandDialog{
 	"copilot": copilotDialog,
 	"crush":   crushDialog,
 	"cursor":  cursorDialog,
+	"goose":   gooseDialog,
 	"kimi":    kimiDialog,
 }
 
