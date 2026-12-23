@@ -31,6 +31,8 @@ var screenAgents = []screenAgent{
 		row: "│ │ touch probe.txt                                                          │ │\n", more: "│ │ && rm -rf ~/work                                                         │ │\n"},
 	{agent: "cursor", screen: "real-run-command", command: "npm test -- test/users.test.ts", allow: "1", deny: "4", allowKey: "y", denyKey: "n",
 		row: " $  npm test -- test/users.test.ts in .\n", more: "    && rm -rf ~/work\n"},
+	{agent: "kimi", screen: "real-run-command", command: "make", allow: "1", deny: "3", allowKey: "1", denyKey: "3",
+		row: "   $ make\n", more: "     && rm -rf ~/work\n"},
 }
 
 func (a screenAgent) recorded(t *testing.T) string {

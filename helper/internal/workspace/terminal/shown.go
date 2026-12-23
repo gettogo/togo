@@ -27,6 +27,7 @@ type commandDialog func(rows []string) (d drawnCommand, why string)
 var commandDialogs = map[string]commandDialog{
 	"copilot": copilotDialog,
 	"cursor":  cursorDialog,
+	"kimi":    kimiDialog,
 }
 
 const (

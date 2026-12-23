@@ -32,31 +32,8 @@ type dialogCase struct {
 type dialogChange struct{ from, to, why string }
 
 func dialogCases() []dialogCase {
-	return []dialogCase{copilotCase, cursorCase}
+	return []dialogCase{copilotCase, cursorCase, kimiCase}
 }
-
-var copilotCase = dialogCase{agent: "copilot",
-	shown: []string{"real-run-command-80x24", "real-run-command-47col", "real-run-command-repo-80x24", "real-run-command-repo-47col"},
-	changed: map[string]dialogChange{
-		"a second row": {"│ │ touch probe.txt                                                          │ │\n",
-			"│ │ touch probe.txt                                                          │ │\n│ │ rm -rf ~/work                                                            │ │\n", typedLines},
-		"up to the edge":    {"│ │ touch probe.txt                                                          │ │", "│ │ touch probe.txt " + strings.Repeat("a", 56) + "  │ │", ""},
-		"at the edge":       {"│ │ touch probe.txt                                                          │ │", "│ │ touch probe.txt " + strings.Repeat("a", 57) + " │ │", typedCut},
-		"cut with a mark":   {"│ │ touch probe.txt                                                          │ │", "│ │ touch probe.txt…                                                         │ │", typedCut},
-		"another alphabet":  {"│ │ touch probe.txt                                                          │ │", "│ │ touch prоbe.txt                                                          │ │", typedLayout},
-		"no box of its own": {"│ ╭──────────────────────────────────────────────────────────────────────────╮ │\n", "", typedLayout},
-	},
-	others: []string{"real-url-access", "real-path-access-80x40"}}
-
-var cursorCase = dialogCase{agent: "cursor", folder: ".",
-	shown: []string{"real-run-command", "real-run-command-47"},
-	changed: map[string]dialogChange{
-		"a second row":      {" $  npm test -- test/users.test.ts in .\n", " $  npm test -- test/users.test.ts\n    && rm -rf ~/work in .\n", typedLines},
-		"the end not drawn": {" $  npm test -- test/users.test.ts in .\n", " $  npm test -- test/users.test.ts\n", typedLayout},
-		"cut with a mark":   {" $  npm test -- test/users.test.ts in .\n", " $  npm test -- test/users.t… in .\n", typedCut},
-		"over the pane":     {" $  npm test -- test/users.test.ts in .\n", " $  npm test " + strings.Repeat("a", 70) + " in .\n", typedCut},
-	},
-	others: []string{"real-plan-ready", "real-workspace-trust", "real-ask-single"}}
 
 func recordedDialog(t *testing.T, agent, name string) string {
 	t.Helper()
@@ -229,5 +206,66 @@ func TestCallsOfAnEndedTurnNameNothing(t *testing.T) {
 	calls.turnEnded("t")
 	if calls.one("make") {
 		t.Fatal("it outlived its turn")
+	}
+}
+
+// A command prompt the agent records itself is offered once its dialog is
+// read and draws the recorded command, with the choices one key answers.
+func TestARecordedCommandPromptNeedsItsDialog(t *testing.T) {
+	labels := map[string][]string{"kimi": {"Approve once", "Approve for this session", "Reject", "Reject with feedback"}}
+	for _, tc := range []dialogCase{kimiCase} {
+		a, _ := screenApproval(t, tc.agent, recordedDialog(t, tc.agent, tc.shown[0]))
+		d, _ := readDialog(tc.agent, a.Snippet)
+		cwd := d.folder
+		if cwd == "" {
+			cwd = "/w"
+		}
+		ask := func(command string) harness.Item {
+			q := harness.Question{ID: "0", Prompt: "Allow it?", AllowText: tc.agent == "kimi"}
+			for _, l := range labels[tc.agent] {
+				q.Options = append(q.Options, harness.Choice{ID: l, Label: l})
+			}
+			return harness.Item{ID: "ask", Kind: harness.KindQuestion, At: time.Unix(1, 0), Question: &harness.QuestionBody{RequestID: "r1", Approve: q.Options[0].ID,
+				Deny: q.Options[2].ID, Inspection: inspection.New(wire.SubjectCommand, command, wire.SourceHook), Questions: []harness.Question{q}}}
+		}
+		offered := a
+		offered.Source = wire.SourceAsk
+		other := ask(d.command)
+		other.Question.Inspection = inspection.Missing()
+		for name, c := range map[string]struct {
+			it   harness.Item
+			a    *wire.Approval
+			cwd  string
+			want string
+		}{
+			"drawn":               {ask(d.command), &a, cwd, ""},
+			"another one drawn":   {ask(d.command + " -f"), &a, cwd, typedUnknown},
+			"more lines recorded": {ask(d.command + "\nrm -rf ~/work"), &a, cwd, typedUnknown},
+			"not read yet":        {ask(d.command), nil, cwd, typedUnread},
+			"only offered":        {ask(d.command), &offered, cwd, typedUnread},
+			"not a command":       {other, &a, cwd, typedKind},
+		} {
+			term := &Terminal{opt: Options{Logf: t.Logf, Approval: func(string, string) (wire.Approval, bool) {
+				if c.a == nil {
+					return wire.Approval{}, false
+				}
+				return *c.a, true
+			}}}
+			cv := newConv("c", "s", "n", "f")
+			cv.agent, cv.cwd = tc.agent, c.cwd
+			term.keepOpen(cv, &sessionState{}, engine.WaitingRequest{ID: "ask", Item: c.it})
+			u := cv.reqs["ask"].updates[0]
+			if u.Unanswerable != c.want || (u.ResponseMode == "live") != (c.want == "") {
+				t.Errorf("%s: %s: %s %q, want %q", tc.agent, name, u.ResponseMode, u.Unanswerable, c.want)
+			}
+			for _, id := range u.Picks {
+				if strings.Contains(id, "feedback") || id == textChoice {
+					t.Errorf("%s: %s: takes %q", tc.agent, name, id)
+				}
+			}
+			if name == "drawn" && len(u.Picks) < 3 {
+				t.Errorf("%s takes only %q", tc.agent, u.Picks)
+			}
+		}
 	}
 }

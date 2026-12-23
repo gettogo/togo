@@ -345,7 +345,7 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 	ok := false
 	switch {
 	case it.Kind == harness.KindQuestion:
-		r, ok = keysRequest(c.agent, it, c.cwd)
+		r, ok = c.questionRequest(it, t)
 	case q.Approval != nil:
 		r, ok = c.approvalRequest(it, *q.Approval, true, nil)
 	}

@@ -38,6 +38,8 @@ type keyedAsk struct {
 var keyedAsks = []keyedAsk{
 	{"copilot", "Which color should I use for the README title?", "README title color", []string{"Red", "Green", "Blue"},
 		[]string{"copilot/real-ask-single", "copilot/real-ask-single-moved"}, "Green", []string{"Down", "Enter"}},
+	{"kimi", "Which colour should the banner use?", "", []string{"Red", "Green", "Blue"},
+		[]string{"kimi/real-ask-single", "../../harness/adapters/kimi/testdata/screens/real-q1-after-2"}, "Green", []string{"2", "Enter"}},
 }
 
 func (k keyedAsk) screen(t *testing.T, i int) string {
@@ -100,6 +102,11 @@ func (k keyedAsk) rig(t *testing.T) *keyedRig {
 	r.field = harness.Question{ID: "0", Header: k.above, Prompt: k.prompt, AllowText: true}
 	for _, l := range k.labels {
 		r.field.Options = append(r.field.Options, harness.Choice{ID: l, Label: l})
+	}
+	if k.agent == "kimi" {
+		for i, d := range []string{"Bold and attention-grabbing; good for high-contrast emphasis.", "Calming and natural; suggests growth, success, or eco themes.", "Trusted and professional; widely used in corporate and tech contexts."} {
+			r.field.Options[i].Detail = d
+		}
 	}
 	apr := approval.New(approval.Config{Tmux: r.pane, Pub: quietPub{}})
 	r.eng = &keyedEngine{apr: apr}

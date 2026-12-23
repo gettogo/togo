@@ -117,7 +117,7 @@ func (t target) values(choice, text string, answers *[]workspace.FieldAnswer) te
 // send gives the answer the way version 1 does and says what came of it.
 func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answerer) (store.AnswerOutcome, string) {
 	if t.typed {
-		return sendTyped(ctx, t, w, apr)
+		return sendTyped(ctx, t, w, apr, eng)
 	}
 	if t.approval {
 		taken, err := apr.AnswerTaken(ctx, t.native, "option:"+w.ChoiceID, wire.ByPhone)

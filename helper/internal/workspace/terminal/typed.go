@@ -198,7 +198,7 @@ func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen strin
 // would submit it, that option is the one picked.
 func ShowsQuestion(agent string, q harness.Question, option, screen string) bool {
 	if keyedAsks[agent] {
-		return !q.Multi && showsAsk(q, screen)
+		return !q.Multi && showsAsk(agent, q, option, screen)
 	}
 	return agent == "omp" && !q.Multi && ompAsk(q, option).AsksOnly(screen)
 }

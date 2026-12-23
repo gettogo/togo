@@ -10,7 +10,6 @@ import (
 
 	"github.com/gettogo/togo/helper/internal/api"
 	"github.com/gettogo/togo/helper/internal/approval"
-	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/panelock"
@@ -68,7 +67,7 @@ type Approvals interface {
 // Codex's, and keys the rest's, as far as their dialogs can be checked.
 func answerServed(agent, adapter string) bool {
 	switch agent {
-	case "claude", "codex", "copilot", "cursor", "kilo", "omp":
+	case "claude", "codex", "copilot", "cursor", "kilo", "kimi", "omp":
 		return adapter == agent
 	case "opencode", "opencode2":
 		return adapter == "opencode" || adapter == "opencode2"
@@ -102,6 +101,11 @@ type target struct {
 	// approval is set for a request the approval store holds itself;
 	// typed for one of those answered with keys in its dialog.
 	approval, typed bool
+	// dialog is set for a question typed into the dialog that draws it
+	// (terminal.CommandAsk): the approval linked names, as seen, and pick
+	// the option in it.
+	dialog bool
+	pick   int
 	// keys is set for a question item answered with keys (keys.go), and
 	// field is the one question it asks.
 	keys    bool
@@ -239,6 +243,16 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 	}
 	t := target{session: b.SessionID, generation: b.Generation, native: o.Native, linked: o.Linked, expires: o.ExpiresAt,
 		conversation: in.ConversationID, agent: b.Agent, asked: *o, incarnation: b.Incarnation}
+	if terminal.CommandAsk(b.Agent, o.Action) {
+		if _, ok := apr.Waiting(o.Linked); !ok {
+			if why := ended(apr, o.Linked); why == answeredElsewhere {
+				return target{}, why
+			}
+			return target{}, terminal.NotRead
+		}
+		t.typed, t.dialog = true, true
+		return t, ""
+	}
 	if a, ok := apr.Waiting(o.Native); ok && o.Form == nil && in.Text == "" {
 		t.approval = true
 		if a.Source == wire.SourceAsk {
@@ -353,6 +367,14 @@ func pin(ctx context.Context, t *target, apr Approvals, eng Answerer, in store.A
 		return requestChanged
 	}
 	t.first, t.print = q.First, q.Print
+	if t.dialog {
+		var ok bool
+		if t.seen, ok = apr.Waiting(t.linked); !ok {
+			return requestChanged
+		}
+		t.pick, why = terminal.DialogAnswer(t.asked, t.seen, in.ChoiceID)
+		return why
+	}
 	if t.keys {
 		if why := t.pinKeys(q, in); why != "" {
 			return why
@@ -406,6 +428,8 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 		return why
 	case t.approval && !reflect.DeepEqual(a, t.seen):
 		return requestChanged
+	case t.dialog && !t.dialogStands(apr):
+		return requestChanged
 	case !t.approval && (q.Print != t.print || q.First != t.first):
 		return requestChanged
 	case t.form != nil && (t.adapter != q.FormAdapter || !q.Answerable || !reflect.DeepEqual(t.form, terminal.QuestionForm(q.Fields))):
@@ -435,46 +459,6 @@ func expiresAt(a wire.Approval) string {
 		return ""
 	}
 	return a.ExpiresAt.UTC().Format(time.RFC3339Nano)
-}
-
-// typedWait bounds a typed answer from its claim: the pane lease, the
-// look, the keys and the wait for the dialog to go.
-const typedWait = 15 * time.Second
-
-// sendTyped types the chosen option into the approval's dialog, which
-// must still be the one pinned (seen) and draw what the person was shown
-// before each key. Once its claim is committed it is not cut short by the
-// caller going away: keys stopped halfway leave a menu moved and nothing
-// confirmed.
-func sendTyped(ctx context.Context, t target, w store.Work, apr Approvals) (store.AnswerOutcome, string) {
-	n, err := strconv.Atoi(w.ChoiceID)
-	if err != nil {
-		return store.AnswerNotSent, requestChanged
-	}
-	typing, cancel := context.WithTimeout(context.WithoutCancel(ctx), typedWait)
-	defer cancel()
-	end, why := apr.AnswerTyped(typing, approval.Typed{RequestID: t.native, N: n, Asks: asksAsSeen(t),
-		Shows: func(p detect.Prompt, screen string) bool {
-			return terminal.ShowsAsked(t.agent, t.asked, p, screen) && terminal.SameDialog(t.seen, p)
-		}})
-	switch {
-	case end == approval.TypedTaken:
-		// The dialog left the screen after our keys. That proves nothing
-		// about who answered it: the record settles it.
-		return store.AnswerSent, ""
-	case end == approval.TypedDoubt:
-		return store.AnswerAmbiguous, ""
-	case why == approval.TypedElsewhere:
-		return store.AnswerElsewhere, ""
-	}
-	return store.AnswerNotSent, why
-}
-
-// asksAsSeen is what an approval must be at each key of a typed answer:
-// the whole approval the look before it pinned, every field of it, and
-// the request the person saw. A field is never left out of it by name.
-func asksAsSeen(t target) func(wire.Approval) bool {
-	return func(a wire.Approval) bool { return reflect.DeepEqual(a, t.seen) && terminal.SameApproval(t.asked, a) }
 }
 
 // failed reads an error from a version 1 answer path: refusals that sent

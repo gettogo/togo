@@ -11,7 +11,7 @@ import (
 // from these agents. The agent's record holds the question and its
 // choices whole; before every key the dialog must draw exactly those, so
 // a question or a choice that is wrapped, cut or another one gets none.
-var keyedAsks = map[string]bool{"copilot": true}
+var keyedAsks = map[string]bool{"copilot": true, "kimi": true}
 
 // KeyedAsk reports whether agent's questions are answered with keys here.
 func KeyedAsk(agent string) bool { return agent == "omp" || keyedAsks[agent] }
@@ -23,10 +23,18 @@ func drawnWhole(text string) bool {
 }
 
 // showsAsk reports whether screen draws question q and nothing else to
-// answer: its words, its choices in order and what is said of each.
-func showsAsk(q harness.Question, screen string) bool {
+// answer: its words, its choices in order and what is said of each. On
+// Kimi's last page, which a single question has too, it must show q with
+// option as the one answer given.
+func showsAsk(agent string, q harness.Question, option, screen string) bool {
 	c, ok := detect.ParseChoice(screen)
-	if !ok || c.Review || c.Multi || c.Toggle || c.Typing || c.Tabs > 1 || !sameWords(c.Prompt, q.Prompt) {
+	if !ok || c.Multi || c.Toggle || c.Typing || c.Tabs > 1 {
+		return false
+	}
+	if c.Review {
+		return agent == "kimi" && kimiReviews(q, option, screen)
+	}
+	if !sameWords(c.Prompt, q.Prompt) {
 		return false
 	}
 	i := 0
@@ -40,4 +48,29 @@ func showsAsk(q harness.Question, screen string) bool {
 		i++
 	}
 	return i == len(q.Options)
+}
+
+// kimiReviews reads the page Kimi 2.5.3 ends every question on: "Q" and
+// the question, "→" and its answer, then Submit under the cursor.
+func kimiReviews(q harness.Question, option, screen string) bool {
+	label := ""
+	for _, o := range q.Options {
+		if o.ID == option {
+			label = o.Label
+		}
+	}
+	var rows []string
+	for l := range strings.SplitSeq(screen, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			rows = append(rows, l)
+		}
+	}
+	at := lastRow(rows, "Review your answer before submit")
+	if at < 0 || at+5 >= len(rows) || label == "" {
+		return false
+	}
+	asked, ok := strings.CutPrefix(rows[at+1], "Q ")
+	given, answered := strings.CutPrefix(rows[at+2], "→ ")
+	return ok && answered && sameWords(asked, q.Prompt) && sameWords(given, label) &&
+		rows[at+3] == "Ready to submit your answers?" && sameWords(rows[at+4], "→ [1] Submit") && sameWords(rows[at+5], "[2] Cancel")
 }

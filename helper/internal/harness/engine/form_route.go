@@ -33,6 +33,11 @@ func (s *sess) formAdapterLocked(it harness.Item) string {
 		if len(act.Branch) == 0 && act.Builtin == "screen_answer" {
 			return id
 		}
+	case "kimi":
+		// Its approvals, told by their id, go another way.
+		if n := len(act.Branch); n > 0 && act.Branch[n-1].When == "" && act.Branch[n-1].Builtin == "screen_answer" && !strings.HasPrefix(it.ID, "approval_") {
+			return id
+		}
 	case "codex":
 		if len(act.Branch) == 0 && act.Builtin == "rpc_reply" && s.env.Endpoint != "" {
 			return id
@@ -89,7 +94,7 @@ func (e *Engine) liveFormAdapter(session, endpoint, adapter string, it harness.I
 				return adapter
 			}
 		}
-	case "omp", "copilot":
+	case "omp", "copilot", "kimi":
 		// Keys: the screen is read when they are typed, before each one.
 		if _, ok := e.cfg.Approvals.(openChoiceKeyer); ok {
 			return adapter

@@ -327,13 +327,13 @@ func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 			// One list, but not every choice of it can be told.
 			r.unanswerable = typedOMPApart
 		}
+	case CommandAsk(agent, r.updates[0].Action) && r.updates[0].Form == nil:
+		r.pick(typable(r.updates[0].Choices))
+		return r, ok
 	case answeredWithKeys(agent) && !FormAvailable(agent, QuestionForm(q.Questions)):
 		r.unanswerable = typedKeyedAsk
 	default:
-		picks := onePicks(agent, QuestionForm(q.Questions))
-		for i := range r.updates {
-			r.updates[i].Picks = picks
-		}
+		r.pick(onePicks(agent, QuestionForm(q.Questions)))
 		return r, ok
 	}
 	for i := range r.updates {
