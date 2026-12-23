@@ -133,3 +133,33 @@ func TestACopilotQuestionIsAnsweredFromItsHook(t *testing.T) {
 		t.Fatalf("%+v, keys %q", got, keys)
 	}
 }
+
+// Copilot CLI's plan, from its recorded hook and dialog: the request says
+// only that a plan is ready, so it is the terminal's.
+func TestACopilotPlanIsLeftToTheTerminal(t *testing.T) {
+	h := hookedCommand{agent: "copilot", file: "hooks-ask.jsonl", command: `"exit_plan_mode"`, hooks: []string{"sessionStart", "userPromptSubmitted", "preToolUse"}}
+	env := support.NewEnv(t, 10*time.Minute)
+	r := newServedRig(t, env, h.agent)
+	d, _ := hookstyle.For(h.agent)
+	events := h.events(t)
+	for _, name := range h.hooks {
+		f, err := hookstyle.Reduce(d, name, bytes.ReplaceAll(events[name], []byte("/Users/jamie/proj"), []byte(env.Cwd)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Hook(f); err != nil {
+			t.Fatal(err)
+		}
+		r.WaitHooksIdle(support.Quick)
+	}
+	r.Term.Open(&enginetest.Dialog{Screen: r.Term.MustCapture("detect/testdata/copilot/real-plan-review.txt")})
+	r.Look()
+	q := r.open(t, func(q *workspace.Request, offered bool) bool { return strings.Contains(q.Question, "Plan Ready") })
+	if q.ResponseMode == "live" || q.Unanswerable == "" {
+		t.Fatalf("offered %+v", q)
+	}
+	got := r.submit(t, "k1", pick(q, q.Choices[0].ID))
+	if keys := r.Term.KeysSent(); got.State != "refused" || len(keys) != 0 {
+		t.Fatalf("%+v, keys %q", got, keys)
+	}
+}

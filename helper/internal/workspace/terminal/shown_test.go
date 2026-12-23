@@ -277,3 +277,15 @@ func TestQuestionsThatCannotBeCheckedAreTheTerminals(t *testing.T) {
 		}
 	}
 }
+
+// An approval of anything but a command is no question to pick an answer
+// to: what it allows is on its dialog only.
+func TestAnApprovalOfSomethingElseIsTheTerminals(t *testing.T) {
+	for agent := range commandDialogs {
+		it := harness.Item{ID: "ask", TurnID: "t", Kind: harness.KindQuestion, At: time.Unix(1, 0), Question: &harness.QuestionBody{Approve: "Allow once", Deny: "Deny",
+			Questions: []harness.Question{{ID: "0", Prompt: "Allow edit: a.txt?", Options: []harness.Choice{{ID: "Allow once", Label: "Allow once"}, {ID: "Deny", Label: "Deny"}}}}}}
+		if r, ok := keysRequest(agent, it, "/w"); !ok || r.unanswerable == "" || r.updates[0].ResponseMode != terminalOnly {
+			t.Errorf("%s: offered as %s, %q", agent, r.updates[0].ResponseMode, r.unanswerable)
+		}
+	}
+}

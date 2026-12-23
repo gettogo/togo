@@ -330,6 +330,10 @@ func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 	case CommandAsk(agent, r.updates[0].Action) && r.updates[0].Form == nil:
 		r.pick(typable(agent, r.updates[0].Choices))
 		return r, ok
+	case answeredWithKeys(agent) && (q.Approve != "" || q.Deny != ""):
+		// A plan or a change to a file: its question alone does not say
+		// what is allowed.
+		r.unanswerable = typedKind
 	case answeredWithKeys(agent) && !FormAvailable(agent, QuestionForm(q.Questions)):
 		r.unanswerable = cmp.Or(refusedAsks[agent], typedKeyedAsk)
 	default:
