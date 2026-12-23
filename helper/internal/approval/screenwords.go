@@ -30,15 +30,35 @@ func takesWords(p detect.Prompt) bool {
 // which request it is for: only what stands above it can, and it must be
 // what stood above the request (ampAbove).
 func ampNamed(p detect.Prompt, screen string) bool {
-	if p.Subject == nil || normalise(p.Subject.Text) == "" {
+	if p.Subject == nil || p.Subject.Kind != wire.SubjectCommand || strings.TrimSpace(p.Subject.Text) == "" {
 		return false
 	}
 	above, ok := ampAbove(screen, ampAskTop)
-	return ok && strings.Contains(normalise(strings.Join(above, " ")), normalise(p.Subject.Text))
+	return ok && ampCommand(above, p.Subject.Text)
+}
+
+// The recorded request has one command in backticks in the user's message
+// just above the spinner. At 47 columns it wraps between words. Join those
+// rows with one space, preserving every space within a row.
+func ampCommand(above []string, command string) bool {
+	end := len(above) - 2 // spinner and queue
+	if end < 1 || above[end] != "Running 1 command ▸" {
+		return false
+	}
+	start := end
+	for start > 0 && strings.HasPrefix(above[start-1], "┃ ") {
+		start--
+	}
+	var rows []string
+	for _, row := range above[start:end] {
+		rows = append(rows, strings.TrimPrefix(row, "┃ "))
+	}
+	parts := strings.Split(strings.Join(rows, " "), "`")
+	return len(parts) == 3 && parts[1] == command
 }
 
 // ampAbove is the transcript above the one box whose top matches, without
-// its bars and the spinner's frame, then the count of the queue below it.
+// the spinner's frame, then the count of the queue below it.
 func ampAbove(screen string, top *regexp.Regexp) ([]string, bool) {
 	var lines []string
 	at, queue := -1, ""
@@ -53,7 +73,6 @@ func ampAbove(screen string, top *regexp.Regexp) ([]string, bool) {
 		case at >= 0 && strings.HasPrefix(l, "Up next ("):
 			queue = l
 		case at < 0 && l != "":
-			l = strings.TrimSpace(strings.TrimPrefix(l, "┃"))
 			if r := []rune(l); len(r) > 1 && r[0] >= 0x2800 && r[0] <= 0x28ff {
 				l = strings.TrimSpace(string(r[1:]))
 			}
@@ -202,7 +221,8 @@ func (t *typist) ampWords(screen string, p detect.Prompt) error {
 		return func(screen string) bool {
 			now, ok := ampAbove(screen, ampBoxTop)
 			got, read := ampBox(screen)
-			return ok && read && got == words && len(now) >= len(above) && slices.Equal(now[len(now)-len(above):], above)
+			return ok && read && got == words && len(now) >= len(above) &&
+				slices.Equal(now[len(now)-len(above):], above) && ampCommand(now, p.Subject.Text)
 		}
 	}
 	if err := t.until(answerSelect, errFieldDiffers, holds("")); err != nil {

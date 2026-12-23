@@ -101,6 +101,31 @@ func TestAmpFeedbackTakesWords(t *testing.T) {
 	}
 }
 
+func TestAmpFeedbackRequiresOneWholeCommand(t *testing.T) {
+	fastKeys(t)
+	const quoted = "`echo hello-from-amp`"
+	for _, tc := range []struct{ name, from, to string }{
+		{"prefix", "│   echo hello-from-amp", "│   echo hello         "},
+		{"different spacing", quoted, "`echo  hello-from-amp`"},
+		{"two commands", quoted, quoted + " and `pwd`"},
+		{"twice", quoted, quoted + " then " + quoted},
+		{"no closing mark", quoted, "`echo hello-from-amp"},
+		{"prose", quoted, "echo hello-from-amp"},
+		{"not the user message", "┃ Run the shell", "  Run the shell"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newAmpAsk(t)
+			draw := c.draw
+			c.draw = func() string { return swapped(t, draw(), tc.from, tc.to) }
+			st, a := ask(t, &c.panePlay)
+			err := st.Answer(context.Background(), a.RequestID, "text:skip", wire.ByPhone)
+			if err == nil || len(c.calls) != 0 || a.AllowText {
+				t.Fatalf("answer %v, allows words %v, keys %q", err, a.AllowText, c.calls)
+			}
+		})
+	}
+}
+
 func TestAmpFeedbackProbe(t *testing.T) {
 	fastKeys(t)
 	at := func(n int, do func(c *ampAsk)) func(*ampAsk) {
@@ -134,6 +159,12 @@ func TestAmpFeedbackProbe(t *testing.T) {
 		{"another command above the words", 3, at(3, func(c *ampAsk) {
 			was := c.draw
 			c.draw = func() string { return strings.ReplaceAll(was(), "echo hello-from-amp", "rm -rf build") }
+		})},
+		{"second command revealed above the open box", 2, at(2, func(c *ampAsk) {
+			was := c.draw
+			c.draw = func() string {
+				return swapped(t, was(), "┃ Run the shell", "┃ First run `pwd`\n ┃ Run the shell")
+			}
 		})},
 		{"closed at the desk", 2, at(2, func(c *ampAsk) { c.gone = true })},
 		{"desk words in the box", 2, at(2, func(c *ampAsk) { c.words = "mine" })},
