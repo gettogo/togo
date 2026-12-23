@@ -1,10 +1,10 @@
 // Workspace records as the helper sends them, unchanged. Mirrors the union in
 // protocol/v1/workspace/record.schema.json, optional fields included.
 
-import type { HarnessItem, HarnessStatus, Inspection, Timestamp } from "./harness";
+import type { HarnessItem, HarnessQuestion, HarnessStatus, Inspection, Timestamp } from "./harness";
 import {
   array, bool, has, harnessItem, harnessStatus, id, int, nullable, object, oneOf, pattern, position,
-  timestamp, inspectionSource, inspectedText, subjectKind, type Check,
+  timestamp, requestForm, inspectionSource, inspectedText, subjectKind, type Check,
 } from "./check";
 
 export type { HarnessItem, HarnessStatus, Timestamp } from "./harness";
@@ -44,7 +44,7 @@ export type Run = {
 }
 
 export type RequestState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain"
-export type Choice = { id: string, label: string, acceptsText?: boolean }
+export type Choice = { id: string, label: string, acceptsText?: boolean, role?: "allow" | "deny" | "other" }
 export type Outcome = { decision: "allowed" | "denied" | "answered", choiceId?: string }
 
 export type Request = {
@@ -55,8 +55,9 @@ export type Request = {
     // A kind this version does not know is shown as an unproven summary.
     subjectKind?: Inspection["kind"] | (string & {}), source?: Inspection["source"], omittedBytes?: number, redacted?: boolean,
   },
-  choices: Choice[], state: RequestState, responseMode: "live" | "message" | "terminal",
-  expiresAt?: string, commandId?: string, outcome?: Outcome,
+  choices?: Choice[], form?: { questions: HarnessQuestion[] },
+  state: RequestState, responseMode: "live" | "message" | "terminal",
+  unanswerable?: string, expiresAt?: string, commandId?: string, outcome?: Outcome,
 }
 
 type MessageBase = {
@@ -145,14 +146,15 @@ const checks: Record<RowKind, Check> = {
   request: object({
     kind: oneOf("request"), ...base, conversationId: id, generation: id, runId: id, question: id,
     action: requestAction,
-    choices: array(object({ id, label: id }, { acceptsText: bool }), { min: 1, unique: true }),
     state: oneOf("open", "claimed", "answered", "expired", "cancelled", "uncertain"),
     responseMode: oneOf("live", "message", "terminal"),
   }, {
+    choices: array(object({ id, label: id }, { acceptsText: bool, role: oneOf("allow", "deny", "other") }), { min: 1 }),
+    form: requestForm, unanswerable: id,
     expiresAt: pattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/),
     commandId: id,
     outcome: object({ decision: oneOf("allowed", "denied", "answered") }, { choiceId: id }),
-  }, (o) => !has(o, "outcome") || o.state === "answered"),
+  }, requestRules),
 
   message: object({
     kind: oneOf("message"), ...base, conversationId: id, at: timestamp, position, author: id,
@@ -185,6 +187,16 @@ const checks: Record<RowKind, Check> = {
     holdReason: oneOf("request_pending", "delivery_unknown", "busy", "input_unavailable"),
     blockingRequestId: id, supersededBy: id,
   }, receiptRules),
+}
+
+function requestRules(o: Record<string, unknown>): boolean {
+  const { form, choices, state, outcome, action, responseMode } = o as Request
+  if (has(o, "unanswerable") && state !== "open") return false
+  if (outcome && state !== "answered") return false
+  if (choices) return !form && new Set(choices.map((c) => c.id)).size === choices.length
+  if (!form || action.kind !== "question" || action.command || responseMode === "message") return false
+  if (outcome && (outcome.decision !== "answered" || outcome.choiceId)) return false
+  return responseMode === "terminal" || !form.questions.some((q) => q.secret)
 }
 
 function receiptRules(o: Record<string, unknown>): boolean {

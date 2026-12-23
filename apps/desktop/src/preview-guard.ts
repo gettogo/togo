@@ -40,6 +40,7 @@ export function installDriver(port: SamplePort): void {
         choices: [{ id: "allow_once", label: "Allow once" }, { id: "deny", label: "Deny" }], state: "open", responseMode: "live",
         ...changes,
       };
+      if (r.form) delete r.choices;
       const said: Message = {
         kind: "message", id: `${id}-m`, rev: "1", conversationId: CONVERSATION, at: at(), position: String(100_000 + n),
         author: "agent", state: "complete", body: "Asks to run the queue tests.", requestId: id,

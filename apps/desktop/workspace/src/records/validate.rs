@@ -181,6 +181,9 @@ fn request(v: &Value) -> bool {
             timestamp(at).is_some() && at.as_str().is_some_and(|s| s.ends_with('Z'))
         })
         && references(v, &["commandId"])
+        && optional(v, "unanswerable", |reason| {
+            v["state"] == "open" && nonempty(reason).is_some()
+        })
         && if v.get("form").is_some() {
             super::forms::valid(v)
         } else {
@@ -198,6 +201,9 @@ fn scalar(v: &Value) -> bool {
             nonempty(&choice["id"]).is_some_and(|id| offered.insert(id))
                 && nonempty(&choice["label"]).is_some()
                 && optional(choice, "acceptsText", Value::is_boolean)
+                && optional(choice, "role", |role| {
+                    member(role, &["allow", "deny", "other"])
+                })
         })
         && optional(v, "outcome", |outcome| {
             v["state"] == "answered"

@@ -47,8 +47,8 @@ describe("sample port", () => {
     }
     expect(runs.find((r) => r.kind === "run" && r.phase === "failed" && r.reason)).toBeDefined()
     const requests = entries.filter((e) => e.kind === "request")
-    expect(requests.some((r) => r.kind === "request" && r.choices.length === 3)).toBe(true)
-    expect(requests.some((r) => r.kind === "request" && r.responseMode === "message" && r.choices[0]!.acceptsText)).toBe(true)
+    expect(requests.some((r) => r.kind === "request" && r.choices?.length === 3)).toBe(true)
+    expect(requests.some((r) => r.kind === "request" && r.responseMode === "message" && r.choices?.[0]?.acceptsText)).toBe(true)
   })
 
   it("is the same on every run", async () => {

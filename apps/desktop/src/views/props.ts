@@ -2,7 +2,8 @@
 // into these shapes; views never see a raw record, a socket or a path they
 // could act on. Every string here is terminal text: shown, never run.
 
-import type { ProjectMark } from "../seam/records";
+import type { Choice, ProjectMark, Request } from "../seam/records";
+import type { HarnessQuestion } from "../seam/harness";
 import type { State } from "../seam/types";
 
 export type { ProjectMark };
@@ -128,6 +129,11 @@ export interface FormField {
 export type QuestionState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain" | "gone" | "old";
 
 export interface Question {
+  readonly agentId?: string;
+  readonly fields?: HarnessQuestion[];
+  readonly recorded?: readonly string[];
+  readonly unanswerable?: string;
+  readonly generation?: string;
   readonly id: string;
   readonly rev: string;
   readonly conversationId: string;
@@ -137,8 +143,8 @@ export interface Question {
   readonly agent: string;
   readonly projectName: string | null;
   readonly machine: string;
-  readonly action: { readonly kind: string; readonly target: string; readonly command?: string };
-  readonly choices: readonly { readonly id: string; readonly label: string }[];
+  readonly action: Request["action"];
+  readonly choices: readonly Choice[];
   /** The questions of a form, as the conversation recorded them; present only for a form of several. */
   readonly form?: readonly FormField[];
   readonly responseMode: "live" | "message" | "terminal";
@@ -149,7 +155,7 @@ export interface Question {
   /** The choices this window may send now, by id; absent while it cannot answer. */
   readonly answerable?: readonly string[];
   /** An answer given from this window, until the record changes. */
-  readonly given?: { readonly choiceId: string; readonly phase: "sending" | "sent" | "refused" | "unknown"; readonly reason?: string };
+  readonly given?: { readonly choiceId?: string; readonly phase: "sending" | "sent" | "refused" | "unknown"; readonly reason?: string };
 }
 
 export interface Draft {

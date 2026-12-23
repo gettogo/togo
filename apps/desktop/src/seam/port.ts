@@ -4,7 +4,8 @@
 
 import type { Ask, Event, Reply } from "./types";
 
-type Without<O extends Ask["op"]> = Omit<Extract<Ask, { op: O }>, "op">
+// Omit the operation from each variant so scalar and form answers stay distinct.
+type Without<O extends Ask["op"], A = Ask> = A extends { op: O } ? Omit<A, "op"> : never
 export type AckAsk = Without<"ack">
 export type OlderAsk = Without<"older">
 export type BodyAsk = Without<"body">

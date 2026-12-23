@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSnapshot } from "./data/react";
 import { answerable, anchorFor, changeFor, draft as draftOf, jobs, line as lineOf, question, redirect } from "./data/select";
 import type { Store } from "./data/store";
-import { formsOf, toDraft, toGroups, toHead, toItems, toMachine, toQuestion, toRun } from "./views/adapt";
+import { formsOf, recordedAnswers, toDraft, toGroups, toHead, toItems, toMachine, toQuestion, toRun } from "./views/adapt";
 import type { Layout, Question } from "./views/props";
 import { useFirstJob, useScope } from "./views/firstJob";
+import { ReplyMemory } from "./views/ReplyMemory";
 import { Window, type OpenConversation } from "./views/Window";
 
 // Read when the window mounts, so the preview can name a job to open first.
@@ -42,18 +43,21 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
     const items = toItems(line.entries, line.conversation?.agent ?? "");
     const questions = new Map<string, Question>();
     const forms = formsOf(line.entries);
+    const answers = recordedAnswers(line.entries);
     const ids = new Set(job.requests.map((r) => r.id));
     for (const it of items) if (it.kind === "question") ids.add(it.requestId);
     for (const id of ids) {
       const v = question(s, id);
-      const form = forms.get(id);
-      // A form is filled out in the terminal; only single questions are answered from here.
+      const form = v?.request.form ? undefined : forms.get(id);
+      // Only a live request can offer a form. An older transcript is display-only.
       const can = form ? null : answerable(s, id);
       const given = s.answers.get(id);
+      const recorded = answers.get(id);
       if (v) questions.set(id, {
-        ...toQuestion(v, machine.name), agent: head.agent, projectName: head.projectName, ...(form ? { form } : {}),
+        ...toQuestion(v, machine.name), agent: head.agent, agentId: job.conversation.agent, projectName: head.projectName, ...(form ? { form } : {}),
+        ...(recorded ? { recorded } : {}),
         ...(can ? { answerable: can.choices } : {}),
-        ...(given && given.rev === v.request.rev ? { given: { choiceId: given.choiceId, phase: given.phase, ...(given.reason ? { reason: given.reason } : {}) } } : {}),
+        ...(given && given.rev === v.request.rev ? { given: { phase: given.phase, ...(given.reason ? { reason: given.reason } : {}) } } : {}),
       });
     }
     const run = job.activeRun ?? job.lastRun;
@@ -105,28 +109,30 @@ function Scoped({ store, scope }: { store: Store; scope: string }) {
   const d = view ? toDraft(view) : null;
 
   return (
-    <Window
-      scope={scope}
-      stream={s.stream}
-      groups={groups}
-      machine={machine}
-      openId={openId}
-      conversation={conversation}
-      draft={d?.draft ?? null}
-      conflict={d?.conflict ?? null}
-      onOpen={setPicked}
-      onOlder={(id) => store.loadOlder(id)}
-      onRetry={(id) => store.loadBody(id)}
-      onDraft={(id, t) => store.editDraft(id, t)}
-      // Keeping mine saves it over the other version; using theirs drops mine.
-      onResolve={(id, k) => void (k === "mine" ? store.keepDraft(id) : store.discardDraft(id))}
-      onShowSaved={(id) => store.showSavedDrafts(id)}
-      onAnswer={(shown, choice) => void store.answer(shown, choice)}
-      patchOf={patchOf}
-      onNeedPatch={needPatch}
-      patchKey={patchKey}
-      refind={refind}
-      initialLayout={(params().get("layout") as Layout | null) ?? "split"}
-    />
+    <ReplyMemory snapshot={s}>
+      <Window
+        scope={scope}
+        stream={s.stream}
+        groups={groups}
+        machine={machine}
+        openId={openId}
+        conversation={conversation}
+        draft={d?.draft ?? null}
+        conflict={d?.conflict ?? null}
+        onOpen={setPicked}
+        onOlder={(id) => store.loadOlder(id)}
+        onRetry={(id) => store.loadBody(id)}
+        onDraft={(id, t) => store.editDraft(id, t)}
+        // Keeping mine saves it over the other version; using theirs drops mine.
+        onResolve={(id, k) => void (k === "mine" ? store.keepDraft(id) : store.discardDraft(id))}
+        onShowSaved={(id) => store.showSavedDrafts(id)}
+        onAnswer={(shown, choice) => void store.answer(shown, choice)}
+        patchOf={patchOf}
+        onNeedPatch={needPatch}
+        patchKey={patchKey}
+        refind={refind}
+        initialLayout={(params().get("layout") as Layout | null) ?? "split"}
+      />
+    </ReplyMemory>
   );
 }

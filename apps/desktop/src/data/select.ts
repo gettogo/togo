@@ -2,6 +2,7 @@
 // always gives equal results.
 
 import type { Change, Conversation, Message, Receipt, Request, Run } from "../seam/records";
+import { denyOnly } from "./inspection";
 import { projectMarkOf } from "../seam/records";
 import { byPosition, isMessage } from "./text";
 import type {
@@ -225,16 +226,22 @@ export function openQuestion(s: Snapshot, conversationId: string): QuestionView 
 }
 
 // The request as this window may answer it now, or null: its revision and
-// the choices that need no typed text. Anything in doubt keeps it off.
+// the answer IDs the helper offers. Anything in doubt keeps it off.
 export function answerable(s: Snapshot, requestId: string): { rev: string, choices: string[] } | null {
   if (!s.answering || s.connection?.phase !== "following" || decisionsBlocked(s, requestId)) return null
   const r = s.rows.get(`request\u0000${requestId}`)
   if (r?.kind !== "request" || r.state !== "open" || r.responseMode !== "live") return null
   const c = s.rows.get(`conversation\u0000${r.conversationId}`)
   if (c?.kind !== "conversation" || !current(c, r) || !c.actions.includes("answer")) return null
+  if (c.activeRunId && c.activeRunId !== r.runId) return null
   const a = s.answers.get(requestId)
   if (a && a.rev === r.rev && (a.phase === "sending" || a.phase === "sent" || a.phase === "unknown")) return null
-  const choices = r.choices.filter((x) => !x.acceptsText).map((x) => x.id)
+  if (denyOnly(r.action)) {
+    const choices = (r.choices ?? []).filter((x) => x.role === "deny" && !x.acceptsText).map((x) => x.id)
+    return choices.length ? { rev: r.rev, choices } : null
+  }
+  if (r.form) return r.form.questions.some((q) => q.secret) ? null : { rev: r.rev, choices: [] }
+  const choices = (r.choices ?? []).filter((x) => !x.acceptsText || r.action.kind === "question").map((x) => x.id)
   return choices.length ? { rev: r.rev, choices } : null
 }
 

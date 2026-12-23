@@ -3,7 +3,8 @@
 // never go out twice for the question as it was shown.
 
 import type { Port } from "../seam/port";
-import type { Reply } from "../seam/types";
+import { matches, wordsIssue } from "./form";
+import type { Answer, Reply } from "../seam/types";
 import type { AnswerState, Snapshot } from "./view";
 import { answerable } from "./select";
 
@@ -24,20 +25,34 @@ export class Answers {
    * and the revision that were on screen. A press that outlived either sends
    * nothing. Resolves when the answer's fate is known here.
    */
-  async send(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void> {
+  async send(shown: { stream: string | null, requestId: string, rev: string }, input: string | Answer): Promise<void> {
     const { requestId, rev } = shown
     const s = this.host.snapshot()
     const stream = this.host.stream()
     const can = answerable(s, requestId)
-    if (!stream || stream !== shown.stream || !can || can.rev !== rev || !can.choices.includes(choiceId)) return
-    const mine: AnswerState = { rev, choiceId, phase: "sending" }
+    if (!stream || stream !== shown.stream || !can || can.rev !== rev) return
+    const r = s.rows.get(`request\u0000${requestId}`)
+    if (r?.kind !== "request") return
+    const c = s.rows.get(`conversation\u0000${r.conversationId}`)
+    if (c?.kind !== "conversation") return
+    const answer = typeof input === "string" ? { choiceId: input } : input
+    if (answer.answers) {
+      if (!r.form || !matches(r.form.questions, answer.answers, c.agent)) return
+    } else {
+      const choices = r.choices ?? []
+      const pick = choices.find((x) => x.id === answer.choiceId)
+      if (!pick || !can.choices.includes(pick.id)) return
+      if (pick.acceptsText ? wordsIssue(c.agent, choices.filter((x) => !x.acceptsText), answer.text ?? "") : answer.text !== undefined) return
+    }
+    // Never put typed answers in the snapshot or in a receipt.
+    const mine: AnswerState = { rev, ...(answer.choiceId ? { choiceId: answer.choiceId } : {}), phase: "sending" }
     this.set(requestId, mine)
     let reply: Reply | null = null
-    try { reply = await this.port.answer({ stream, requestId, requestRev: rev, choiceId }) } catch { reply = null }
+    try { reply = await this.port.answer({ ...answer, stream, requestId, requestRev: rev }) } catch { reply = null }
     // Only this very send may be completed: the record may have moved on, or
     // the scope was lost and another answer for the same revision went out since.
     if (this.host.snapshot().answers.get(requestId) !== mine) return
-    this.set(requestId, { rev, choiceId, ...this.fate(reply) })
+    this.set(requestId, { ...mine, ...this.fate(reply) })
     if (reply && "error" in reply && reply.error === "unsupported") this.host.update({ answering: false })
   }
 

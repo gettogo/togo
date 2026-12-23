@@ -99,6 +99,7 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
       return (
         <div className="step" data-request={q.id}>
           <p className="step-h"><Icon name="ask" /><span>{q.question}</span><em>{questionStatus(q)}</em></p>
+          {q.recorded?.map((answer, i) => <p key={i} className="say notice">{answer}</p>)}
         </div>
       );
     }

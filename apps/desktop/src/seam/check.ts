@@ -2,6 +2,8 @@
 // JSON schemas closely enough to refuse a damaged record, without bringing a
 // schema library into the app.
 
+import type { HarnessItemQuestion, HarnessQuestion } from "./harness";
+
 export type Check = (v: unknown) => boolean
 
 const plain = (v: unknown): v is Record<string, unknown> =>
@@ -88,8 +90,48 @@ const inspection = object({ kind: subjectKind, text: inspectedText, source: insp
 
 const question = object(
   { id: str(), prompt: str(), options: array(choice), multi: bool, allowText: bool },
-  { header: str(), required: bool, default: array(str()), when: object({ question: str(), equals: array(str()) }) },
+  { header: str(), required: bool, secret: bool, default: array(str()), when: object({ question: str(), equals: array(str()) }) },
 )
+
+// Submitted option IDs and typed answers, including defaults, share the
+// helper's byte limit. Reject lone surrogates before encoding replaces them.
+export const answerValue = (value: string): boolean =>
+  value.length > 0 && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ud800-\udfff]/u.test(value) &&
+  new TextEncoder().encode(value).length <= 4096
+
+// Conditions refer to earlier questions by ID. Each default is an option
+// ID, except for at most one custom value where text is allowed.
+function validForm(fields: HarnessQuestion[]): boolean {
+  if (fields.length < 1 || fields.length > 64) return false
+  const secret = fields.some((q) => q.secret)
+  const seen = new Set<string>()
+  for (const q of fields) {
+    if (!q.id || seen.has(q.id) || (q.secret && q.options.length) || (secret && q.default)) return false
+    const w = q.when
+    if (w && (!seen.has(w.question) || !w.equals.length || new Set(w.equals).size !== w.equals.length)) return false
+    seen.add(q.id)
+    const options = new Set(q.options.map((o) => o.id))
+    if (options.has("") || options.size !== q.options.length) return false
+    const values = q.default ?? []
+    if (!q.multi && values.length > 1 || new Set(values).size !== values.length || !values.every(answerValue)) return false
+    if (values.filter((v) => !options.has(v)).length > (q.allowText ? 1 : 0)) return false
+  }
+  return true
+}
+
+export const requestForm = object({ questions: array(question) }, {},
+  (form) => validForm(form.questions as HarnessQuestion[]))
+
+const itemQuestion = object({ questions: array(question, { min: 1 }) }, {
+  answered: record(array(str())), answeredInWords: array(id, { unique: true }),
+  answerable: bool, requestId: str(), inspection,
+}, (o) => {
+  const item = o as HarnessItemQuestion
+  if (!item.questions.some((q) => q.secret)) return true
+  // Empty lists can mark closure, but no part of a private answer travels.
+  return item.answerable === false && validForm(item.questions) && !item.answeredInWords?.length &&
+    Object.values(item.answered ?? {}).every((picks) => picks.length === 0)
+})
 
 const bodies: Record<string, Check> = {
   user: object({ text: str(), queued: bool, source: oneOf("phone", "desk", "unknown") },
@@ -107,8 +149,7 @@ const bodies: Record<string, Check> = {
   turn: object({ state, startedAt: timestamp, endedAt, steps: int(0), filesChanged: int(0) }),
   approval: object({ requestId: pattern(/^r_[a-z2-7]{10}$/) },
     { resolved: oneOf("phone", "desk", "expired", "gone"), owner: str() }),
-  question: object({ questions: array(question) },
-    { answered: record(array(str())), answerable: bool, requestId: str(), inspection }),
+  question: itemQuestion,
   plan: object({ done: int(0), total: int(0) }, { current: str() }),
   agent: object({ agentId: str(), name: str(), state, startedAt: timestamp, endedAt },
     { role: str(), summary: str() }),

@@ -4,8 +4,10 @@ import { isRow, projectMarkOf, recoverKey, type Conversation } from "./records";
 type Frame = { params?: unknown, result?: unknown }
 type Fixture = { description: string, frames: Frame[] }
 
-const fixtures = import.meta.glob<Fixture>(
-  "../../../../protocol/v1/workspace/fixtures/*.json", { eager: true, import: "default" })
+const fixtures = import.meta.glob<Fixture>([
+  "../../../../protocol/v1/workspace/fixtures/*.json",
+  "../../../../protocol/v1/workspace/fixtures/forms/*.json",
+], { eager: true, import: "default" })
 const mixed = import.meta.glob<{ params: { put: unknown[] } }>(
   "../../../../protocol/v1/workspace/receive/mixed.json", { eager: true, import: "default" })
 
@@ -31,6 +33,7 @@ describe("records", () => {
   it("finds the fixtures", () => {
     expect(Object.keys(fixtures).length).toBeGreaterThanOrEqual(31)
     expect(all.length).toBeGreaterThanOrEqual(112)
+    expect(all.some(([file, row]) => file === "whole.json" && obj(row).form)).toBe(true)
   })
 
   it("accepts every record in the fixtures", () => {

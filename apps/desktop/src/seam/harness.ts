@@ -39,7 +39,7 @@ export type HarnessItemApproval = {
 export type HarnessChoice = { id: string, label: string, detail?: string }
 export type HarnessQuestion = {
   id: string, header?: string, prompt: string, options: HarnessChoice[],
-  multi: boolean, allowText: boolean, required?: boolean, default?: string[],
+  multi: boolean, allowText: boolean, required?: boolean, secret?: boolean, default?: string[],
   when?: { question: string, equals: string[] },
 }
 export type Inspection = {
@@ -48,7 +48,7 @@ export type Inspection = {
 }
 export type HarnessItemQuestion = {
   inspection?: Inspection,
-  questions: HarnessQuestion[], answered?: Record<string, string[]>,
+  questions: HarnessQuestion[], answered?: Record<string, string[]>, answeredInWords?: string[],
   answerable?: boolean, requestId?: string,
 }
 export type HarnessItemPlan = { done: number, total: number, current?: string }

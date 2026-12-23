@@ -37,13 +37,20 @@ pub(super) struct Ask {
 
 impl Ask {
     fn offered(&self, request: &Value, negotiated: bool) -> bool {
+        // The helper rechecks the same boundary. Never infer a refusal
+        // from an option's spelling, position or translated label.
+        let action = &request["action"];
+        let text = action.get("command").unwrap_or(&action["target"]);
+        let deny_only = action["source"] == "missing"
+            || action["omittedBytes"].as_u64().is_some_and(|n| n > 0)
+            || (action["redacted"] == true && text == "[redacted]");
         match (
             self.choice_id.as_ref(),
             self.answers.as_deref(),
             request.get("form"),
         ) {
             (None, Some(fields), Some(form)) => {
-                negotiated && self.text.is_none() && forms::accepts(form, fields)
+                !deny_only && negotiated && self.text.is_none() && forms::accepts(form, fields)
             }
             (Some(id), None, None) => {
                 self.text
@@ -52,6 +59,7 @@ impl Ask {
                     && request["choices"].as_array().is_some_and(|choices| {
                         choices.iter().any(|choice| {
                             choice["id"] == id.as_str()
+                                && (!deny_only || choice["role"] == "deny" && self.text.is_none())
                                 && (choice["acceptsText"] == true) == self.text.is_some()
                         })
                     })
@@ -153,6 +161,7 @@ impl Core {
         let conversation = q["conversationId"].as_str().ok_or("closed")?;
         let c = row("conversation", conversation)?;
         if c["generation"] != q["generation"]
+            || c.get("activeRunId").is_some_and(|id| id != &q["runId"])
             || !c["actions"]
                 .as_array()
                 .is_some_and(|actions| actions.iter().any(|a| a == "answer"))
@@ -311,5 +320,37 @@ pub(super) fn serve(
                 _ => Err(e),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod inspection_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_declared_denial_can_answer_an_incomplete_permission() {
+        let pick = |id: &str| {
+            serde_json::from_value::<Ask>(json!({
+                "stream":"s", "requestId":"q", "requestRev":"r", "choiceId":id
+            }))
+            .unwrap()
+        };
+        let mut row = json!({"choices":[
+            {"id":"deny", "role":"allow"},
+            {"id":"always", "role":"other"},
+            {"id":"reject", "role":"deny"}
+        ]});
+        for action in [
+            json!({"source":"missing"}),
+            json!({"source":"screen","omittedBytes":1}),
+            json!({"source":"hook","redacted":true,"command":"[redacted]"}),
+        ] {
+            row["action"] = action;
+            assert!(!pick("deny").offered(&row, true));
+            assert!(!pick("always").offered(&row, true));
+            assert!(pick("reject").offered(&row, true));
+        }
+        row["action"] = json!({"source":"hook","redacted":true,"command":"show [redacted]"});
+        assert!(pick("deny").offered(&row, true));
     }
 }

@@ -1,3 +1,4 @@
+import type { Answer } from "../seam/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFileTrace, useImprint } from "./trace";
 import { Composer } from "./Composer";
@@ -44,7 +45,7 @@ export interface WindowProps {
   readonly onNeedPatch?: NeedPatch | undefined;
   readonly patchKey?: PatchKey | undefined;
   /** Sends one answer; the window calls it only for a press its guard let through. */
-  readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string) => void;
+  readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string | Answer) => void;
   /** Finds the message that took the place of one that left the line. */
   readonly refind?: (id: string) => string | null;
   /** Start with the list hidden instead of shown. */
