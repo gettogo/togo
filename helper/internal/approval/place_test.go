@@ -219,6 +219,7 @@ func TestAPlaceIsKeptOverARestart(t *testing.T) {
 			a := only(t, st)
 			st.Flush()
 			again := New(Config{Tmux: tm, Pub: &fakePub{}, Path: path})
+			t.Cleanup(again.Flush) // before its folder goes
 			b := only(t, again)
 			if b.RequestID != a.RequestID || b.Inspection.Place != a.Inspection.Place || b.Inspection.Elsewhere != a.Inspection.Elsewhere {
 				t.Fatalf("kept %+v, was %+v", b.Inspection, a.Inspection)
