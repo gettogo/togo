@@ -206,6 +206,9 @@ func (t *typist) run() error {
 		return errFieldUnknown
 	}
 	if err := t.s.keyingOn(t.ctx, t.k.e); err != nil {
+		if errors.Is(err, errRunNotPrivate) {
+			t.s.logf("approval: %v", errRunNotPrivate)
+		}
 		return fmt.Errorf("%w: %w", errNotKept, err)
 	}
 	if err := startAnswer(t.ctx); err != nil {

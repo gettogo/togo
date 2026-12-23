@@ -15,6 +15,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+var errRunNotPrivate = errors.New("The helper's run folder must belong to you and be private (mode 0700). Nothing was typed")
+
 // A redacted prompt's fingerprint can contain the very words we must
 // leave out of the approvals file. Keep only a keyed digest, scoped to
 // this session. A reader restoring an old mark must never mint a new key.
@@ -69,7 +71,10 @@ func checkScreenFile(f *os.File, mode os.FileMode) error {
 	}
 	st, _ := fi.Sys().(*syscall.Stat_t)
 	if fi.Mode() != mode || st == nil || st.Uid != uint32(os.Geteuid()) {
-		return errors.New("approval: screen key or folder is not private")
+		if mode.IsDir() {
+			return errRunNotPrivate
+		}
+		return errors.New("approval: screen key is not private")
 	}
 	return nil
 }

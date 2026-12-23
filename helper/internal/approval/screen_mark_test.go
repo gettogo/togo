@@ -2,7 +2,9 @@ package approval
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -146,4 +148,38 @@ func TestMissingScreenKeyCannotBeReplacedFromAnotherSession(t *testing.T) {
 	wantUnconfirmed(t, after.Answer(t.Context(), same.a.RequestID, "option:1", wire.ByPhone))
 	wantKeys(t, tm.keys())
 	wantOnlyScreenMark(t, after, p)
+}
+
+func TestMaskedScreenExplainsAPublicRunFolder(t *testing.T) {
+	screen, p := maskedOMP(t, " ")
+	tm := &typedTmux{screen: screen}
+	path := keptPath(t)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	s := kept(t, Config{Tmux: tm, Pub: &fakePub{}, Path: path, Logf: func(format string, args ...any) { fmt.Fprintf(&log, format, args...) }})
+	e := openScreenEntry(t, s, typedSession, p)
+	id := e.a.RequestID
+	if end, why := s.AnswerTyped(t.Context(), typed(id, 1)); end != TypedNone || why != TypedUnavailable {
+		t.Fatalf("desktop: %v, %q", end, why)
+	}
+	if !strings.Contains(log.String(), "0700") || strings.Contains(log.String(), dir) {
+		t.Fatal("expected a path-free diagnostic in the helper log")
+	}
+	if err := s.Answer(t.Context(), id, "option:1", wire.ByPhone); err == nil || !strings.Contains(err.Error(), "0700") || strings.Contains(err.Error(), dir) {
+		t.Fatal("expected a private-folder hint on the phone")
+	}
+	wantKeys(t, tm.keys())
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answer(t.Context(), id, "option:1", wire.ByPhone); err != nil {
+		t.Fatal(err)
+	}
+	wantKeys(t, tm.keys(), []string{"Enter"})
 }
