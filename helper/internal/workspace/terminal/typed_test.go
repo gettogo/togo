@@ -84,7 +84,7 @@ func TestWhichClaudeDialogsAreTyped(t *testing.T) {
 	if why, lasting := TypedOffer(unnamed); why != typedUnknown || lasting {
 		t.Fatalf("no command named: %q %v", why, lasting)
 	}
-	if o := openOf(t, unnamed); o.Action.Command != "touch a.txt" || o.ResponseMode != "live" {
+	if o := openOf(t, unnamed); o.Action.Command != "touch a.txt" || o.ResponseMode != terminalOnly {
 		t.Fatalf("no command named: %+v", o)
 	}
 
@@ -257,7 +257,7 @@ func TestOnlyOMPQuestionsThatCanBeProvedAreOffered(t *testing.T) {
 		"a form":                           {form("Red", "Blue"), true},
 		"a list":                           {list("Red", "Blue"), true},
 		"cyrillic":                         {form("Да", "Нет"), true},
-		"one choice folds alone":           {form("Delete the build folder now", "Delete the build folder later", "No"), true},
+		"one choice folds alone":           {form("Delete the build folder now", "Delete the build folder later", "No"), false},
 		"wide choices in a list":           {list("红", "绿", "蓝"), true},
 		"wide choices":                     {form("红", "绿", "蓝"), false},
 		"one wide choice":                  {form("Red", "绿"), false},

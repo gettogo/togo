@@ -8,6 +8,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/panelock"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // seqAgent is the engine whose question item reads differently from one
@@ -152,5 +154,29 @@ func TestTheCallFollowsOnlyAReadThatFoundTheQuestionOpen(t *testing.T) {
 		if !open {
 			t.Fatal("the call followed a read that found the question closed")
 		}
+	}
+}
+
+// The route stops taking the choice after its answer was claimed, the
+// question itself unchanged: the claim stands in the record, and the last
+// look keeps the answer from going.
+func TestAChoiceNoLongerTakenGetsNoAnswer(t *testing.T) {
+	r := newAnswerRig(t, "live")
+	read := func(picks ...string) {
+		t.Helper()
+		yes := true
+		if err := r.db.RecordReading(t.Context(), store.Reading{ConversationID: "chat", Requests: []store.RequestUpdate{{RunNative: "u1", Native: "q1",
+			Question: "Run the tests?", ResponseMode: "live", State: "open", Action: workspace.Action{Kind: "question", Target: "shop"}, Picks: picks,
+			Choices: []workspace.Choice{{ID: "once", Label: "Once"}, {ID: "deny", Label: "Deny"}, {ID: "text", Label: "Reply", AcceptsText: &yes}}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read("once", "deny")
+	r.request = r.find(t, "q1")
+	r.svc.beforeCall = func() { read("deny") }
+	r.answer(t, "k1", "once")
+	wantState(t, r.receipt(t, "k1"), "withdrawn", requestChanged)
+	if n := r.agent.sent(); n != 0 {
+		t.Fatalf("%d answers went out", n)
 	}
 }

@@ -51,19 +51,63 @@ func TestATerminalOnlyRequestSaysSo(t *testing.T) {
 	}
 }
 
-// An approval answered with keys is not answered from the workspace yet;
-// an ask a hook waits on is.
+// An approval whose dialog cannot be answered from here is the terminal's
+// in the record too; an ask a hook waits on is live.
 func TestOnlyAnAskIsAnsweredFromHere(t *testing.T) {
 	it := harness.Item{ID: "approval-r1", TurnID: "t", Kind: harness.KindApproval, At: time.Unix(1, 0), Approval: &harness.ApprovalBody{RequestID: "r1"}}
 	options := []wire.Option{{N: 1, Label: "Yes", Role: wire.RoleApprove}, {N: 2, Label: "No", Role: wire.RoleDeny}}
 	typed, _ := approvalRequest(it, wire.Approval{RequestID: "r1", Title: "Run?", Source: wire.SourceScreen, Options: options}, true, nil, "")
 	asked, _ := approvalRequest(it, wire.Approval{RequestID: "r1", Title: "Run?", Source: wire.SourceAsk, Options: options}, true, nil, "")
-	if typed.unanswerable == "" || typed.updates[0].ResponseMode != "live" {
+	if typed.unanswerable == "" || typed.updates[0].ResponseMode != terminalOnly {
 		t.Fatalf("typed: %+v", typed)
 	}
-	if asked.unanswerable != "" {
+	if asked.unanswerable != "" || asked.updates[0].ResponseMode != "live" {
 		t.Fatalf("ask: %+v", asked)
 	}
+}
+
+// Each request is published as the dispatcher would take it, whatever else
+// waits in the conversation: live only when its answer is not refused.
+func TestARequestThatWouldBeRefusedIsNeverLive(t *testing.T) {
+	options := []wire.Option{{N: 1, Label: "Yes", Role: wire.RoleApprove}, {N: 2, Label: "No", Role: wire.RoleDeny}}
+	approval := func(id, source string) engine.WaitingRequest {
+		return engine.WaitingRequest{ID: id, Approval: &wire.Approval{RequestID: id, Title: "Run?", Source: source, Options: options},
+			Item: harness.Item{ID: "approval-" + id, Kind: harness.KindApproval, At: time.Unix(1, 0), Approval: &harness.ApprovalBody{RequestID: id}}}
+	}
+	question := engine.WaitingRequest{ID: "q", Item: harness.Item{ID: "q", Kind: harness.KindQuestion, At: time.Unix(1, 0),
+		Question: &harness.QuestionBody{Questions: []harness.Question{{ID: "0", Prompt: "Pick", Options: []harness.Choice{{ID: "a", Label: "A"}}}}}}}
+	c := newConv("c", "s", "n", "f")
+	c.agent = "codex"
+	s := &sessionState{id: "s"}
+	term := &Terminal{opt: Options{Logf: t.Logf}, convs: map[string]*conv{"c": c}, sessions: map[string]*sessionState{"s": s}}
+	check := func(want map[string]bool) {
+		t.Helper()
+		b := term.bindingOf(c)
+		if len(b.OpenRequests) != len(want) {
+			t.Fatalf("open %v", b.OpenRequests)
+		}
+		for id, live := range want {
+			u := c.reqs[id].updates[0]
+			if (u.ResponseMode == "live") != live || (b.Unanswerable[id] == "") != live || u.Unanswerable != b.Unanswerable[id] {
+				t.Errorf("%s: %s, %q; the dispatcher says %q", id, u.ResponseMode, u.Unanswerable, b.Unanswerable[id])
+			}
+		}
+	}
+	keep := func() {
+		for _, q := range []engine.WaitingRequest{approval("screen", wire.SourceScreen), approval("ask", wire.SourceAsk), question} {
+			term.keepOpen(c, s, q)
+		}
+	}
+	keep()
+	check(map[string]bool{"screen": false, "ask": true, "q": true})
+	// What the agent waits on cannot be read: its questions are not
+	// answered meanwhile, though the ask still is.
+	s.unknown = true
+	term.holdQuestions(s)
+	check(map[string]bool{"screen": false, "ask": true, "q": false})
+	s.unknown = false
+	keep()
+	check(map[string]bool{"screen": false, "ask": true, "q": true})
 }
 
 type endedApprovals struct{ decision, choice string }
