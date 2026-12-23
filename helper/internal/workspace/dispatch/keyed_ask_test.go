@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +24,10 @@ import (
 
 type keyedAsk struct {
 	agent, prompt string
-	labels        []string
+	// above is the name the record gives the question, which Copilot CLI
+	// draws over its choices.
+	above  string
+	labels []string
 	// screens are the recordings after each key of an answer of pick; the
 	// last key takes the dialog away.
 	screens []string
@@ -32,7 +36,7 @@ type keyedAsk struct {
 }
 
 var keyedAsks = []keyedAsk{
-	{"copilot", "Which color should I use for the README title?", []string{"Red", "Green", "Blue"},
+	{"copilot", "Which color should I use for the README title?", "README title color", []string{"Red", "Green", "Blue"},
 		[]string{"copilot/real-ask-single", "copilot/real-ask-single-moved"}, "Green", []string{"Down", "Enter"}},
 }
 
@@ -62,7 +66,15 @@ func (e *keyedEngine) Act(ctx context.Context, req harness.ActionRequest) (harne
 	e.calls = append(e.calls, req)
 	e.mu.Unlock()
 	open := func() bool { q, _ := e.QuestionAt(ctx, req.Session, req.Target); return q.Open }
-	if err := e.apr.AnswerChoiceOpen(ctx, req.Session, []approval.AskAnswer{{Prompt: f.Prompt, Labels: answers[f.ID]}}, open); err != nil {
+	// What the engine hands the driver (harness/engine keyedAnswers).
+	a := approval.AskAnswer{Above: f.Header, Prompt: f.Prompt, Labels: answers[f.ID]}
+	for i, o := range f.Options {
+		a.Choices = append(a.Choices, o.Label)
+		if slices.Contains(a.Labels, o.ID) {
+			a.Picks = append(a.Picks, i+1)
+		}
+	}
+	if err := e.apr.AnswerChoiceOpen(ctx, req.Session, []approval.AskAnswer{a}, open); err != nil {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: err.Error(), Reason: map[bool]string{true: harness.ReasonDoubt}[strings.Contains(err.Error(), "may have")]}, nil
 	}
 	return harness.ActionResult{Result: harness.ResultApplied}, nil
@@ -85,7 +97,7 @@ func (k keyedAsk) rig(t *testing.T) *keyedRig {
 		}
 		return "❯ "
 	}
-	r.field = harness.Question{ID: "0", Prompt: k.prompt, AllowText: true}
+	r.field = harness.Question{ID: "0", Header: k.above, Prompt: k.prompt, AllowText: true}
 	for _, l := range k.labels {
 		r.field.Options = append(r.field.Options, harness.Choice{ID: l, Label: l})
 	}
@@ -139,6 +151,9 @@ func TestAKeyedAnswerThatMustNotGo(t *testing.T) {
 			"a question cut short":  swap(t, screen, last, "…"),
 			"a choice worded anew":  swap(t, screen, k.labels[2], "Everything"),
 			"the agent has gone on": "❯ ",
+		}
+		if k.above != "" {
+			cases["another field"] = swap(t, screen, k.above, "Footer color")
 		}
 		for name, now := range cases {
 			t.Run(k.screens[0]+"/"+name, func(t *testing.T) {
