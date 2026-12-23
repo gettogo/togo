@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
-	"strconv"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
@@ -47,19 +46,10 @@ func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 
 // shownApproval is shownQuestion for an approval the approval store holds.
 func shownApproval(a wire.Approval, asked store.OpenRequest) bool {
-	question := a.Title
-	if a.Detail != nil && *a.Detail != "" {
-		question += "\n" + *a.Detail
-	}
-	if a.Change != "" {
-		// A file's change, as its request shows it (terminal.askedBy).
-		question = a.Title + "\n\n" + a.Change
-	}
-	var want []workspace.Choice
-	for _, o := range a.Options {
-		want = append(want, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
-	}
-	return cmp.Or(question, "Approval") == asked.Question && sameChoices(want, a.AllowText, asked)
+	u := terminal.Asked(a, "")
+	return cmp.Or(u.Question, "Approval") == asked.Question && slices.EqualFunc(u.Choices, asked.Choices, func(x, y workspace.Choice) bool {
+		return x.ID == y.ID && x.Label == y.Label && (x.AcceptsText != nil && *x.AcceptsText) == (y.AcceptsText != nil && *y.AcceptsText)
+	})
 }
 
 // sameChoices compares offered choices, and whether a typed reply is one,

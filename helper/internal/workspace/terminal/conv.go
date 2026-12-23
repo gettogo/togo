@@ -85,8 +85,10 @@ type conv struct {
 	// unanswerable says, by request, why a person cannot answer it here;
 	// missing when an open request was first found no longer waited on.
 	unanswerable map[string]string
-	missing      map[string]time.Time
-	dropped      int
+	// calls are the commands the agent asked to run and has not finished.
+	calls   openCalls
+	missing map[string]time.Time
+	dropped int
 
 	// The source the readings come from: the engine's chat for this
 	// conversation, read by this process. A replay of the agent's records
@@ -204,6 +206,7 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 	}
 	for _, it := range p.Items {
 		c.takeSubject(it)
+		c.calls.take(it)
 		if it.Kind == harness.KindUser && it.Parent == "" && it.TurnID != "" {
 			c.notePrompt(it.TurnID, it.ID)
 		}
@@ -230,7 +233,7 @@ func (c *conv) apply(p engine.Published, src approvals, max int, logf func(strin
 				// it: an item alone could record one prompt twice.
 				continue
 			}
-			r, ok := approvalRequest(it, a, known, prior, c.cwd)
+			r, ok := c.approvalRequest(it, a, known, prior)
 			if ok {
 				r = c.fenceRequest(r)
 			}
@@ -296,6 +299,7 @@ func (c *conv) setRun(u store.RunUpdate) {
 	e.u, e.dirty, e.madeUp, e.held = u, true, false, nil
 	if !u.EndedAt.IsZero() {
 		c.runEnded(u.Native)
+		c.calls.turnEnded(u.Native)
 	}
 }
 

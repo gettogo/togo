@@ -347,7 +347,7 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 	case it.Kind == harness.KindQuestion:
 		r, ok = keysRequest(c.agent, it, c.cwd)
 	case q.Approval != nil:
-		r, ok = approvalRequest(it, *q.Approval, true, nil, c.cwd)
+		r, ok = c.approvalRequest(it, *q.Approval, true, nil)
 	}
 	if !ok || c.fence.has(r.updates[0]) || c.fence.hasRun(q.Item.TurnID) {
 		return // a fenced one was asked before the session was restored

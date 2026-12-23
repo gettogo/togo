@@ -32,6 +32,27 @@ func TestAnswerIsOfferedOnlyForAnAnswerableRequest(t *testing.T) {
 	}
 }
 
+// An agent whose records do not name the conversation takes an answer in
+// its dialog all the same, and nothing else; with no session known, or for
+// an agent answered another way, nothing.
+func TestAnAnswerInADialogNeedsNoNamedConversation(t *testing.T) {
+	for _, tc := range []struct {
+		agent, identity string
+		want            bool
+	}{{"copilot", "session", true}, {"copilot", "none", false}, {"codex", "session", false}, {"copilot", "agent", true}} {
+		d := harness.Descriptor{Adapter: &harness.AdapterInfo{ID: tc.agent}, Capabilities: []string{harness.CapChat, harness.CapNeedsApprovals}}
+		b := Binding{Agent: tc.agent, Availability: "online", Identity: tc.identity, OpenRequests: []string{"q"}, Unanswerable: map[string]string{}}
+		a := actions(d, b)
+		if a["answer"].Available != tc.want || a["send"].Available != (tc.identity == "agent") {
+			t.Errorf("%s, %s: %+v", tc.agent, tc.identity, a)
+		}
+		b.Availability = "offline"
+		if actions(d, b)["answer"].Available {
+			t.Errorf("%s offline takes an answer", tc.agent)
+		}
+	}
+}
+
 // A request only the terminal can answer says so in its response mode.
 func TestATerminalOnlyRequestSaysSo(t *testing.T) {
 	multi := harness.Item{ID: "q", TurnID: "t", Kind: harness.KindQuestion, At: time.Unix(1, 0), Question: &harness.QuestionBody{

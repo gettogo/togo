@@ -1,0 +1,223 @@
+package terminal
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
+)
+
+// dialogCase is one agent's recorded command dialogs, and ways its screen
+// can show less, more or something else than its request.
+type dialogCase struct {
+	agent string
+	// shown are the recordings that show the command whole.
+	shown []string
+	// folder is what the dialog says of where, "" when it does not.
+	folder string
+	// changed are edits of the first recording and why each is refused.
+	changed map[string]dialogChange
+	// others are recordings of the agent's other prompts.
+	others []string
+}
+
+type dialogChange struct{ from, to, why string }
+
+func dialogCases() []dialogCase {
+	return []dialogCase{copilotCase}
+}
+
+var copilotCase = dialogCase{agent: "copilot",
+	shown: []string{"real-run-command-80x24", "real-run-command-47col", "real-run-command-repo-80x24", "real-run-command-repo-47col"},
+	changed: map[string]dialogChange{
+		"a second row": {"│ │ touch probe.txt                                                          │ │\n",
+			"│ │ touch probe.txt                                                          │ │\n│ │ rm -rf ~/work                                                            │ │\n", typedLines},
+		"up to the edge":    {"│ │ touch probe.txt                                                          │ │", "│ │ touch probe.txt " + strings.Repeat("a", 56) + "  │ │", ""},
+		"at the edge":       {"│ │ touch probe.txt                                                          │ │", "│ │ touch probe.txt " + strings.Repeat("a", 57) + " │ │", typedCut},
+		"cut with a mark":   {"│ │ touch probe.txt                                                          │ │", "│ │ touch probe.txt…                                                         │ │", typedCut},
+		"another alphabet":  {"│ │ touch probe.txt                                                          │ │", "│ │ touch prоbe.txt                                                          │ │", typedLayout},
+		"no box of its own": {"│ ╭──────────────────────────────────────────────────────────────────────────╮ │\n", "", typedLayout},
+	},
+	others: []string{"real-url-access", "real-path-access-80x40"}}
+
+func recordedDialog(t *testing.T, agent, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "detect", "testdata", agent, name+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// screenApproval is the approval agent's dialog on screen opens.
+func screenApproval(t *testing.T, agent, screen string) (wire.Approval, detect.Prompt) {
+	t.Helper()
+	p, ok := detect.Detect(screen)
+	if !ok {
+		t.Fatalf("%s: no dialog", agent)
+	}
+	exp := time.Unix(1000, 0)
+	a := wire.Approval{RequestID: "r1", Agent: agent, Source: wire.SourceScreen, Title: p.Title, Options: p.Options, Snippet: p.Snippet, Subject: p.Subject, ExpiresAt: &exp}
+	if p.Subject != nil {
+		a.Inspection = inspection.New(p.Subject.Kind, p.Subject.Text, wire.SourceScreen)
+	}
+	return a, p
+}
+
+func commandCall(id, command string) harness.Item {
+	return harness.Item{ID: id, TurnID: "t", Kind: harness.KindTool, At: time.Unix(1, 0), Tool: &harness.ToolBody{CallID: id, Name: "shell",
+		State: harness.StateRunning, Subject: &wire.Subject{Kind: wire.SubjectCommand, Text: command}}}
+}
+
+// A recorded dialog that shows one whole command is offered, with that
+// command in its request, and only while it draws the same.
+func TestRecordedCommandDialogsAreOffered(t *testing.T) {
+	for _, tc := range dialogCases() {
+		for _, name := range tc.shown {
+			screen := recordedDialog(t, tc.agent, name)
+			a, p := screenApproval(t, tc.agent, screen)
+			if why, _ := TypedOffer(a); why != "" {
+				t.Errorf("%s/%s: %s", tc.agent, name, why)
+				continue
+			}
+			d, _ := readDialog(tc.agent, a.Snippet)
+			o := openOf(t, a)
+			if d.command == "" || o.Action.Command != d.command || !o.Action.Whole() || !strings.HasSuffix(o.Question, "\n"+d.command) {
+				t.Errorf("%s/%s: reads %+v, the request shows %+v %q", tc.agent, name, d, o.Action, o.Question)
+			}
+			if !SameApproval(o, a) || !ShowsAsked(tc.agent, o, p, screen) || !SameDialog(a, p) {
+				t.Errorf("%s/%s: the screen does not show its request", tc.agent, name)
+			}
+			other := strings.ReplaceAll(screen, d.command, strings.Replace(d.command, " ", "  ", 1))
+			if d.command == strings.Replace(d.command, " ", "  ", 1) {
+				other = strings.ReplaceAll(screen, d.command, d.command+"x")
+			}
+			if q, ok := detect.Detect(other); ok && (ShowsAsked(tc.agent, o, q, other) || SameDialog(a, q)) {
+				t.Errorf("%s/%s: another command shown as the request", tc.agent, name)
+			}
+		}
+	}
+}
+
+// A choice whose words the dialog cut does not say how far it goes: it is
+// not one of those taken.
+func TestAChoiceReadInPartIsNotTaken(t *testing.T) {
+	a, _ := screenApproval(t, "copilot", recordedDialog(t, "copilot", "real-run-command-80x24"))
+	if u := Asked(a, "/w"); !slices.Equal(u.Picks, []string{"1", "3"}) || len(u.Choices) != 3 {
+		t.Fatalf("takes %q of %+v", u.Picks, u.Choices)
+	}
+	a.Options[1].Label = "Yes, and don't ask again for `touch` in this repo (/w)"
+	if u := Asked(a, "/w"); u.Picks != nil {
+		t.Fatalf("takes only %q", u.Picks)
+	}
+}
+
+// What the screen cuts, wraps or draws otherwise is refused, saying what
+// is in the way.
+func TestCommandDialogsShownInPartAreRefused(t *testing.T) {
+	for _, tc := range dialogCases() {
+		screen := recordedDialog(t, tc.agent, tc.shown[0])
+		for name, c := range tc.changed {
+			at := strings.LastIndex(screen, c.from)
+			if at < 0 {
+				t.Fatalf("%s: %s: not on the recorded screen", tc.agent, name)
+			}
+			changed := screen[:at] + c.to + screen[at+len(c.from):]
+			p, ok := detect.Detect(changed)
+			if !ok {
+				if c.why == "" {
+					t.Errorf("%s: %s: no prompt", tc.agent, name)
+				}
+				continue
+			}
+			a, _ := screenApproval(t, tc.agent, changed)
+			if why, _ := TypedOffer(a); why != c.why {
+				t.Errorf("%s: %s: %q, want %q", tc.agent, name, why, c.why)
+			}
+			if o := openOf(t, a); (o.ResponseMode == "live") != (c.why == "") {
+				t.Errorf("%s: %s: %s", tc.agent, name, o.ResponseMode)
+			}
+			was, _ := screenApproval(t, tc.agent, screen)
+			if ShowsAsked(tc.agent, openOf(t, was), p, changed) {
+				t.Errorf("%s: %s: taken for the request", tc.agent, name)
+			}
+		}
+		for _, name := range tc.others {
+			a, _ := screenApproval(t, tc.agent, recordedDialog(t, tc.agent, name))
+			if why, _ := TypedOffer(a); why == "" {
+				t.Errorf("%s/%s offered", tc.agent, name)
+			}
+		}
+	}
+}
+
+// The dialog alone is not enough: the agent's hook or record names the
+// very command, and nothing else it asked could be drawn the same.
+func TestACommandDialogNeedsTheAgentsWord(t *testing.T) {
+	for _, tc := range dialogCases() {
+		screen := recordedDialog(t, tc.agent, tc.shown[0])
+		a, _ := screenApproval(t, tc.agent, screen)
+		d, _ := readDialog(tc.agent, a.Snippet)
+		cwd := d.folder
+		if cwd == "" || cwd == "." {
+			cwd = "/w"
+		}
+		hook := inspection.New(wire.SubjectCommand, d.command, wire.SourceHook)
+		done := commandCall("c1", d.command)
+		done.Tool.State = harness.StateOK
+		for name, c := range map[string]struct {
+			items []harness.Item
+			i     *wire.Inspection
+			cwd   string
+			why   string
+		}{
+			"named by the record":           {items: []harness.Item{commandCall("c1", d.command)}, cwd: cwd},
+			"named by a hook":               {i: hook, cwd: cwd},
+			"not named":                     {cwd: cwd, why: typedUnnamed},
+			"finished already":              {items: []harness.Item{commandCall("c1", d.command), done}, cwd: cwd, why: typedUnnamed},
+			"named with more lines":         {items: []harness.Item{commandCall("c1", d.command+"\nrm -rf ~/work")}, cwd: cwd, why: typedUnnamed},
+			"one of two that read the same": {items: []harness.Item{commandCall("c1", d.command), commandCall("c2", d.command+"\nrm -rf ~/work")}, cwd: cwd, why: typedUnnamed},
+			"beside an unrelated one":       {items: []harness.Item{commandCall("c1", d.command), commandCall("c2", "sleep 100")}, cwd: cwd},
+			"the hook names another":        {i: inspection.New(wire.SubjectCommand, d.command+" -f", wire.SourceHook), cwd: cwd, why: typedUnknown},
+			"another folder":                {items: []harness.Item{commandCall("c1", d.command)}, cwd: "/elsewhere", why: typedFolder},
+		} {
+			if name == "another folder" && (d.folder == "" || d.folder == ".") {
+				continue
+			}
+			b := a
+			if c.i != nil {
+				b.Inspection = c.i
+			}
+			cv := newConv("c", "s", "n", "f")
+			cv.agent, cv.cwd = tc.agent, c.cwd
+			cv.apply(engine.Published{Items: c.items}, endedApprovals{}, 100, t.Logf)
+			(&Terminal{opt: Options{Logf: t.Logf}}).keepOpen(cv, &sessionState{}, engine.WaitingRequest{ID: "r1", Approval: &b,
+				Item: harness.Item{ID: "approval-r1", Kind: harness.KindApproval, At: time.Unix(1, 0), Approval: &harness.ApprovalBody{RequestID: "r1"}}})
+			u := cv.reqs["r1"].updates[0]
+			if u.Unanswerable != c.why || (u.ResponseMode == "live") != (c.why == "") || cv.unanswerable["r1"] != c.why {
+				t.Errorf("%s: %s: %s %q, want %q", tc.agent, name, u.ResponseMode, u.Unanswerable, c.why)
+			}
+		}
+	}
+}
+
+// A turn that ended leaves no command behind to vouch for a later dialog.
+func TestCallsOfAnEndedTurnNameNothing(t *testing.T) {
+	var calls openCalls
+	calls.take(commandCall("c1", "make"))
+	if !calls.one("make") {
+		t.Fatal("the open call is not known")
+	}
+	calls.turnEnded("t")
+	if calls.one("make") {
+		t.Fatal("it outlived its turn")
+	}
+}

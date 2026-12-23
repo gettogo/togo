@@ -274,7 +274,7 @@ func complete(b Binding) (bool, string) {
 // its gate saw. When unsure, an action is unavailable with a reason.
 func actions(d harness.Descriptor, b Binding) map[string]Action {
 	out := map[string]Action{}
-	block := ""
+	block, answerBlock := "", ""
 	switch {
 	case b.Availability == "ended":
 		block = "the agent has ended"
@@ -284,6 +284,12 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 		block = "no adapter reads this agent"
 	case b.Identity != "agent" && b.Identity != "launch":
 		block = "the conversation the terminal shows is not known for certain"
+	}
+	if answerBlock = block; b.Identity == "session" && b.Availability == "online" && d.Adapter != nil && answeredWithKeys(b.Agent) {
+		// A prompt goes to a conversation; an answer goes to the dialog in
+		// this very pane, which must draw what was asked before every key.
+		// Which of the agent's sessions the chat follows does not decide it.
+		answerBlock = ""
 	}
 	has := func(c string) (bool, string) {
 		if !harness.Has(d.Capabilities, c) {
@@ -304,8 +310,8 @@ func actions(d harness.Descriptor, b Binding) map[string]Action {
 		out[a.name] = Action{Available: ok, Reason: why}
 	}
 	switch {
-	case block != "":
-		out["answer"] = Action{Reason: block}
+	case answerBlock != "":
+		out["answer"] = Action{Reason: answerBlock}
 	default:
 		okA, _ := has(harness.CapNeedsApprovals)
 		okQ, _ := has(harness.CapNeedsQuestions)

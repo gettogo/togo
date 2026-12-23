@@ -65,10 +65,11 @@ type Approvals interface {
 
 // answerServed names the agents whose answers the workspace sends: a hook
 // takes Claude Code's, the agent's own server OpenCode's, Kilo Code's and
-// Codex's, and keys OMP's questions.
+// Codex's, and keys OMP's questions, and Copilot CLI's
+// commands and questions.
 func answerServed(agent, adapter string) bool {
 	switch agent {
-	case "claude", "codex", "kilo", "omp":
+	case "claude", "codex", "copilot", "kilo", "omp":
 		return adapter == agent
 	case "opencode", "opencode2":
 		return adapter == "opencode" || adapter == "opencode2"
@@ -262,7 +263,7 @@ func (s *Service) target(ctx context.Context, in store.Answer, apr Approvals, en
 	switch way {
 	case engine.AnswerByHook, engine.AnswerByCall:
 	case engine.AnswerByKeys:
-		if b.Agent != "omp" {
+		if !terminal.KeyedAsk(b.Agent) {
 			return target{}, answerTyped
 		}
 		t.keys = true
@@ -455,7 +456,7 @@ func sendTyped(ctx context.Context, t target, w store.Work, apr Approvals) (stor
 	defer cancel()
 	end, why := apr.AnswerTyped(typing, approval.Typed{RequestID: t.native, N: n, Asks: asksAsSeen(t),
 		Shows: func(p detect.Prompt, screen string) bool {
-			return terminal.ShowsAsked(t.agent, t.asked, p, screen)
+			return terminal.ShowsAsked(t.agent, t.asked, p, screen) && terminal.SameDialog(t.seen, p)
 		}})
 	switch {
 	case end == approval.TypedTaken:
