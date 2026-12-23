@@ -28,6 +28,8 @@ export type HarnessItemTool = {
   startedAt: Timestamp, endedAt: Timestamp | null,
   output?: string, exitCode?: number | null,
   files?: HarnessFileChange[], images?: HarnessImage[],
+  // Where a shell call runs and what it sets, when it names either.
+  cwd?: string, env?: { name: string, value: string }[], placeCut?: boolean,
 }
 export type HarnessItemTurn = {
   state: HarnessItemState, startedAt: Timestamp, endedAt: Timestamp | null,

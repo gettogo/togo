@@ -345,11 +345,7 @@ func (s *sess) prepareLocked(it *harness.Item, mark func() (harness.Anchor, bool
 		}
 	case harness.KindTool:
 		if t := it.Tool; t != nil {
-			t.Title = clipRunes(red.String(t.Title), harness.MaxTitle)
-			t.Output = tailBytes(red.String(t.Output), harness.MaxToolOutput)
-			if t.Subject != nil {
-				t.Subject = sendableSubject(*t.Subject, red.String(t.Subject.Text))
-			}
+			sendableTool(red, t)
 		}
 	case harness.KindShell:
 		if sh := it.Shell; sh != nil {

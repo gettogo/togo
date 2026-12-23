@@ -103,6 +103,7 @@ const bodies: Record<string, Check> = {
   }, {
     subject: nullable(subject), output: str(), exitCode: nullable(int()),
     files: array(object({ path: str(), added: int(0), removed: int(0) })), images,
+    cwd: str(800), env: array(object({ name: str(200), value: str(800) }), { max: 16 }), placeCut: bool,
   }),
   turn: object({ state, startedAt: timestamp, endedAt, steps: int(0), filesChanged: int(0) }),
   approval: object({ requestId: pattern(/^r_[a-z2-7]{10}$/) },

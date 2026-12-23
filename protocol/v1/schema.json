@@ -3046,6 +3046,19 @@
         "title": { "type": "string", "maxLength": 800 },
         "category": { "enum": ["read", "edit", "write", "search", "shell", "web", "agent", "mcp", "other"] },
         "subject": { "anyOf": [{ "$ref": "#/$defs/Subject" }, { "type": "null" }] },
+        "cwd": { "description": "The folder the call names for its command, secrets removed. The agent's own approval may not show it.", "type": "string", "maxLength": 800 },
+        "env": {
+          "description": "The variables the call sets for its command, by name, secrets removed.",
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": { "name": { "type": "string", "maxLength": 200 }, "value": { "type": "string", "maxLength": 800 } },
+            "required": ["name", "value"],
+            "additionalProperties": false
+          }
+        },
+        "placeCut": { "description": "Some of cwd or env is missing or was cut.", "type": "boolean" },
         "state": { "enum": ["running", "waiting", "ok", "failed", "denied", "cancelled", "interrupted", "idle", "pending", "active", "done", "skipped"] },
         "startedAt": { "$ref": "#/$defs/Timestamp" },
         "endedAt": { "anyOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }] },

@@ -22,6 +22,9 @@ func (s *session) toolCall(blk map[string]any, parent, tid string, at time.Time)
 	it := &harness.Item{ID: callID, TurnID: tid, Parent: parent, Kind: harness.KindTool, At: at, Tool: &harness.ToolBody{
 		CallID: callID, Name: name, Title: info.title, Category: info.category, Subject: info.subject,
 		State: harness.StateRunning, Started: at}}
+	if info.category == harness.ToolShell {
+		callPlace(it.Tool, args)
+	}
 	if info.file != "" {
 		it.Tool.Files = []harness.FileChange{{Path: info.file}}
 	}

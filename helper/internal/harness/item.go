@@ -68,6 +68,8 @@ const (
 	MaxToolOutput = 4 << 10  // tail of a tool's output, in bytes
 	MaxNeedle     = 120      // anchor needle, in runes
 	MaxTitle      = 200      // titles and labels, in runes
+	MaxCallPlace  = 800      // a call's folder, or a variable's value, in runes
+	MaxCallVars   = 16       // variables of one call
 )
 
 // Item is one entry in a session's conversation. ID is stable: when a tool
@@ -155,9 +157,15 @@ type ToolBody struct {
 	Title    string        `json:"title"`
 	Category string        `json:"category"`
 	Subject  *wire.Subject `json:"subject,omitempty"`
-	State    string        `json:"state"`
-	Started  time.Time     `json:"startedAt"`
-	Ended    *time.Time    `json:"endedAt"`
+	// Cwd is the folder the call names for its command, and Env the
+	// variables it sets, in order of their names. An agent's approval can
+	// leave both out. PlaceCut says some of either is not here in full.
+	Cwd      string     `json:"cwd,omitempty"`
+	Env      []CallVar  `json:"env,omitempty"`
+	PlaceCut bool       `json:"placeCut,omitempty"`
+	State    string     `json:"state"`
+	Started  time.Time  `json:"startedAt"`
+	Ended    *time.Time `json:"endedAt"`
 	// Output is the tail of what the tool printed, at most MaxToolOutput
 	// bytes, redacted.
 	Output   string       `json:"output,omitempty"`
@@ -165,6 +173,13 @@ type ToolBody struct {
 	Files    []FileChange `json:"files,omitempty"`
 	// Images are pictures the tool read or produced.
 	Images []ImageRef `json:"images,omitempty"`
+}
+
+// CallVar is an environment variable a tool call sets for its command. A
+// secret's value is the redaction marker.
+type CallVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // FileChange is a file a tool or turn changed.
