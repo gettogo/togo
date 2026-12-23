@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/detect"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Words typed for an approval read off the screen. One dialog was recorded
@@ -162,5 +163,14 @@ func (t *typist) ampWords(screen string, p detect.Prompt) error {
 	}
 	return t.until(answerConfirm, errUnconfirmed, func(screen string) bool {
 		return !slices.ContainsFunc(strings.Split(screen, "\n"), func(l string) bool { return ampBoxTop.MatchString(strings.TrimSpace(l)) })
+	})
+}
+
+// buttonsUnread reports Crush's yes/no question, two buttons whose
+// highlight a capture does not show (crush/real-ask-yes-no.txt): Left would
+// move it, and which one Enter then takes cannot be told.
+func buttonsUnread(agent string, p detect.Prompt) bool {
+	return agent == "crush" && len(p.Options) == 2 && slices.ContainsFunc(p.Options, func(o wire.Option) bool {
+		return slices.Equal(p.Keys[o.N], []string{"Left", "Enter"})
 	})
 }

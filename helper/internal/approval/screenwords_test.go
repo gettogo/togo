@@ -179,3 +179,26 @@ func TestRequestsOfferWordsOnlyWhereTheyAreTyped(t *testing.T) {
 		}
 	}
 }
+
+// Crush's yes/no shows no highlight: the card says so, and neither answer
+// types a key.
+func TestCrushYesNoIsAnsweredInTheTerminal(t *testing.T) {
+	fastKeys(t)
+	fastAsk(t)
+	s := recording(t, "crush/real-ask-yes-no")
+	for _, agent := range []string{"crush", "shell"} {
+		p := &crushPane{panePlay{draw: func() string { return s }, key: func(bool, string) {}}, agent}
+		d, _ := detect.Detect(s)
+		st := New(Config{Tmux: p, Pub: &fakePub{}})
+		st.PromptSeen(context.Background(), typedSession, d)
+		a := st.Pending(typedSession)[0]
+		if agent == "crush" && (a.Answerable == nil || *a.Answerable) {
+			t.Error("the card can be answered")
+		}
+		for _, raw := range []string{"option:1", "option:2"} {
+			if err := st.Answer(context.Background(), a.RequestID, raw, wire.ByPhone); err == nil || len(p.calls) != 0 {
+				t.Errorf("%s %s: %v, keys %q", agent, raw, err, p.calls)
+			}
+		}
+	}
+}

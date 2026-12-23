@@ -90,3 +90,13 @@ func stopped(t *testing.T, name string, p *panePlay, err error, why string) {
 		t.Errorf("%s: err %#v after %d key calls", name, err, len(p.calls))
 	}
 }
+
+// crushPane is a panePlay in a session of the agent named.
+type crushPane struct {
+	panePlay
+	agent string
+}
+
+func (p *crushPane) ListSessions(context.Context) ([]tmux.SessionInfo, error) {
+	return []tmux.SessionInfo{{Name: typedSession, Agent: p.agent}}, nil
+}

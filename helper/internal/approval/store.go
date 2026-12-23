@@ -219,7 +219,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	if takesWords(p) {
 		a.AllowText = true // typed words: a reason
 	}
-	if p.ReadOnly {
+	if p.ReadOnly || buttonsUnread(a.Agent, p) {
 		a.Answerable = notAnswerable()
 	}
 	withSubject(&a, p.Subject)

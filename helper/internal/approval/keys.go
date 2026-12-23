@@ -206,6 +206,11 @@ func (t *typist) run() error {
 // choose types the keys of the option picked: moves first, the confirm
 // key only once a capture shows the cursor on it.
 func (t *typist) choose(screen string) error {
+	if c, ok := detect.ParseChoice(screen); ok && c.Toggle {
+		// Two buttons whose highlight a capture does not show: neither a
+		// key to the other one nor Enter can be told to take the one meant.
+		return &onlyThere{yesNoUnread}
+	}
 	o := t.k.opt
 	keys, ok := detect.KeysForOption(screen, t.k.fp, o.N, o.Label)
 	if !ok || len(keys) == 0 {

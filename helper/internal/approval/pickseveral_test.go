@@ -152,6 +152,24 @@ func ompAreas(t *testing.T) *pickPlay {
 	}}).start()
 }
 
+// crushFeatures is the recorded batch of four cut to its first two: the
+// other two are answered in the terminal.
+func crushFeatures(t *testing.T) *pickPlay {
+	return (&pickPlay{next: "]", pages: []pickPage{
+		{screen: recording(t, "crush/testdata/screens/real-q2-tab1"), rows: []string{"PostgreSQL", "MongoDB"},
+			mark: func(r string, cursor, _ bool) string { return tickMark(" ┃ ", "   ", cursor) + r }},
+		{screen: recording(t, "crush/testdata/screens/real-q2-tab2"), rows: []string{"Auth", "Billing", "Search"}, multi: true,
+			mark: func(r string, cursor, tick bool) string {
+				return tickMark(" ┃ ", "   ", cursor) + tickMark("◉ ", "○ ", tick) + r
+			}},
+	}, review: func(picks [][]string) string {
+		s := recording(t, "crush/testdata/screens/real-q2-confirm")
+		s = swapped(t, s, " • Caching: No\n • Notes: Keep it small\n", "")
+		s = swapped(t, s, "Database: PostgreSQL", "Database: "+strings.Join(picks[0], ", "))
+		return swapped(t, s, "Features: Auth, Search; Export", "Features: "+strings.Join(picks[1], ", "))
+	}}).start()
+}
+
 // copilotPlatforms is the recorded form of three cut to its pick-any
 // field, after its yes or no when both is set.
 func copilotPlatforms(t *testing.T, both bool) *pickPlay {
@@ -188,6 +206,10 @@ func severalCases() []severalCase {
 			{Above: "Areas", Prompt: "Which areas should the new feature touch?", Multi: true, Choices: []string{"Backend", "Frontend", "Database"}, Labels: []string{"Backend", "Database"}, Picks: []int{1, 3}},
 			{Above: "Rollout", Prompt: "How should the feature ship?", Choices: []string{"Feature flag", "Direct release"}, Labels: []string{"Direct release"}, Picks: []int{2}},
 		}, [][]string{{"Backend", "Database"}, {"Direct release"}}},
+		{"crush", crushFeatures, 1, []AskAnswer{
+			{Above: "Database", Prompt: "Which database?", Choices: []string{"PostgreSQL", "MongoDB"}, Labels: []string{"MongoDB"}, Picks: []int{2}},
+			{Above: "Features", Prompt: "Which features?", Multi: true, Choices: []string{"Auth", "Billing", "Search"}, Labels: []string{"Auth", "Billing"}, Picks: []int{1, 2}},
+		}, [][]string{{"MongoDB"}, {"Auth", "Billing"}}},
 		{"copilot", func(t *testing.T) *pickPlay { return copilotPlatforms(t, true) }, 1, []AskAnswer{
 			{Above: "Caching", Prompt: "Caching\n\nPlease fill in the project details.", Choices: []string{"Yes", "No"}, Labels: []string{"No"}, Picks: []int{2}},
 			{Above: "Platforms", Prompt: "Platforms", Multi: true, Choices: []string{"iOS", "Android", "Web"}, Labels: []string{"iOS", "Web"}, Picks: []int{1, 3}},
@@ -279,3 +301,4 @@ func TestCopilotTakesSeveralChoices(t *testing.T) {
 }
 func TestKimiTakesSeveralChoices(t *testing.T)    { testSeveral(t, "kimi") }
 func TestOMPListTakesSeveralChoices(t *testing.T) { testSeveral(t, "omp") }
+func TestCrushTakesSeveralChoices(t *testing.T)   { testSeveral(t, "crush") }

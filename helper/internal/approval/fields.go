@@ -80,7 +80,9 @@ func questionAtTerminal(agent string, q AskShape, i, of int) (words, all string)
 		switch {
 		case !q.Multi && len(q.Options) == 2 && q.Options[0] == "Yes" && q.Options[1] == "No":
 			all = yesNoUnread
-		case q.Multi:
+		case q.Multi && of < 2:
+			// Alone it has no page that lists the picks before they go,
+			// and the key that sends them is cut from its hints.
 			all = severalUnread
 		}
 	}
