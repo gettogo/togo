@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,16 +43,17 @@ func newV2State() *v2State {
 
 // journal2 is what the journal says of the agent's sessions.
 type journal2 struct {
-	sessions map[string]map[string]any // id -> info, as the session routes give it
-	order    []string
-	parent   map[string]string
-	busy     map[string]int64  // session -> when its running execution started
-	step     map[string]string // session -> the running execution's last step
-	forms    map[string]string // open form id -> its session
-	asks     map[string]string // permission or form id -> its session
-	shells   map[string]map[string]any
-	shellIDs []string
-	msgs     map[string][]map[string]any // session -> its messages, oldest first
+	sessions    map[string]map[string]any // id -> info, as the session routes give it
+	order       []string
+	parent      map[string]string
+	busy        map[string]int64  // session -> when its running execution started
+	step        map[string]string // session -> the running execution's last step
+	forms       pending2
+	permissions pending2
+	asks        map[string]string // permission or form id -> its session
+	shells      map[string]map[string]any
+	shellIDs    []string
+	msgs        map[string][]map[string]any // session -> its messages, oldest first
 }
 
 type event2 struct {
@@ -63,8 +65,35 @@ type event2 struct {
 
 func str(m map[string]any, k string) string { v, _ := m[k].(string); return v }
 
+// pending2 keeps each session's open requests in journal order. The list
+// routes return the request itself, without its event envelope.
+type pending2 map[string][]map[string]any
+
+func (j *journal2) openAsk(list pending2, item map[string]any) {
+	id, owner := str(item, "id"), str(item, "sessionID")
+	if id != "" && owner != "" && j.asks[id] == "" {
+		j.asks[id] = owner
+		list[owner] = append(list[owner], item)
+	}
+}
+
+func (j *journal2) closeAsk(list pending2, owner, id string) {
+	if j.asks[id] == owner {
+		list[owner] = slices.DeleteFunc(list[owner], func(item map[string]any) bool { return str(item, "id") == id })
+		delete(j.asks, id)
+	}
+}
+
+func (list pending2) response(owner string) []byte {
+	items := list[owner]
+	if items == nil {
+		items = []map[string]any{}
+	}
+	return jsonOf(map[string]any{"data": items})
+}
+
 func (s *APIServer) journal2() journal2 {
-	j := journal2{forms: map[string]string{}, sessions: map[string]map[string]any{}, parent: map[string]string{}, busy: map[string]int64{},
+	j := journal2{forms: pending2{}, permissions: pending2{}, sessions: map[string]map[string]any{}, parent: map[string]string{}, busy: map[string]int64{},
 		step: map[string]string{}, asks: map[string]string{}, shells: map[string]map[string]any{}, msgs: map[string][]map[string]any{}}
 	lines, _ := s.read(0)
 	h := history2{j: &j}
@@ -101,15 +130,15 @@ func (s *APIServer) journal2() journal2 {
 			delete(j.busy, sess)
 			delete(j.step, sess)
 		case "permission.asked":
-			j.asks[str(d, "id")] = sess
+			j.openAsk(j.permissions, d)
+		case "permission.replied":
+			j.closeAsk(j.permissions, sess, str(d, "requestID"))
 		case "form.created":
 			if f, ok := d["form"].(map[string]any); ok {
-				j.asks[str(f, "id")] = str(f, "sessionID")
-				j.forms[str(f, "id")] = str(f, "sessionID")
+				j.openAsk(j.forms, f)
 			}
 		case "form.cancelled", "form.replied":
-			delete(j.forms, str(d, "id"))
-			delete(j.asks, str(d, "id"))
+			j.closeAsk(j.forms, sess, str(d, "id"))
 		case "shell.created":
 			if in, ok := d["info"].(map[string]any); ok {
 				j.shells[str(in, "id")] = in
@@ -137,6 +166,14 @@ func (s *APIServer) route2(method string, u *url.URL, body []byte) (int, []byte)
 	if len(parts) >= 3 && parts[0] == "api" && parts[1] == "session" {
 		if _, ok := j.sessions[parts[2]]; !ok || lost[parts[2]] {
 			return http.StatusNotFound, nil
+		}
+		if method == http.MethodGet && len(parts) == 4 {
+			switch parts[3] {
+			case "form":
+				return http.StatusOK, j.forms.response(parts[2])
+			case "permission":
+				return http.StatusOK, j.permissions.response(parts[2])
+			}
 		}
 	}
 	fx := s.v2.fixtures
@@ -274,11 +311,10 @@ func (s *APIServer) sessionCall2(j journal2, sess, call string, body []byte) (in
 		if j.busy[sess] > 0 {
 			// Closing the execution without cancelling its form leaves
 			// a question on screen that no process can answer.
-			for id, owner := range j.forms {
-				if owner == sess {
-					s.Append(map[string]any{"id": evID + "-" + id, "created": now, "type": "form.cancelled",
-						"data": map[string]any{"sessionID": sess, "id": id}})
-				}
+			for _, f := range j.forms[sess] {
+				id := str(f, "id")
+				s.Append(map[string]any{"id": evID + "-" + id, "created": now, "type": "form.cancelled",
+					"data": map[string]any{"sessionID": sess, "id": id}})
 			}
 			s.Append(map[string]any{"id": evID + "a", "created": now, "type": "session.step.failed",
 				"data": map[string]any{"sessionID": sess, "assistantMessageID": j.step[sess], "error": map[string]any{"type": "aborted", "message": "Step interrupted"}}},

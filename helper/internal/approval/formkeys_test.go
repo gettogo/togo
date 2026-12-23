@@ -34,8 +34,8 @@ func answerErr(t *testing.T, err error) *AskError {
 	return ae
 }
 
-// Words go into no form from away: a field left as it is cannot be read
-// back as unchanged, so nothing of an answer with words is typed.
+// Every field is answered, words into the text field that was empty, and
+// read back; Submit is taken once it shows the answer.
 func TestAnswerFormDrivesEveryFieldReadsItBackAndSubmits(t *testing.T) {
 	fastAsk(t)
 	sim := colorForm()
@@ -44,11 +44,14 @@ func TestAnswerFormDrivesEveryFieldReadsItBackAndSubmits(t *testing.T) {
 		colorPick("Green"),
 		{Form: true, Prompt: "Button text", Text: "Ship it"},
 	})
-	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
+	if err != nil || !sim.closed || !sim.fields[0].checked[1] || sim.fields[1].value != "Ship it" {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
+	noComposerKeys(t, sim)
 }
 
+// Words for a form's Other row are refused before any key: the row was not
+// recorded open and empty.
 func TestAnswerFormCheckBoxesDropdownOtherAndSkippedField(t *testing.T) {
 	fastAsk(t)
 	sim := &formSim{fields: []*simField{
@@ -57,8 +60,8 @@ func TestAnswerFormCheckBoxesDropdownOtherAndSkippedField(t *testing.T) {
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which platforms?", Multi: true, Labels: []string{"Linux"}, Text: "watchOS"},
-		{Prompt: "Which database?", Text: "CockroachDB, 3 nodes"},
+		{Form: true, Other: true, Prompt: "Which platforms?", Multi: true, Choices: []string{"iOS", "macOS", "Linux"}, Labels: []string{"Linux"}, Text: "watchOS"},
+		{Form: true, Other: true, Prompt: "Which database?", Choices: []string{"Postgres", "SQLite"}, Text: "CockroachDB, 3 nodes"},
 	})
 	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
@@ -97,42 +100,45 @@ func TestAnswerFormTypesUnlessTheFieldHoldsExactlyTheAnswer(t *testing.T) {
 	fastAsk(t)
 	sim := &formSim{fields: []*simField{
 		{prompt: "Version", kind: "text", value: "v1.2beta"},
-		{prompt: "Tag", kind: "text", placeholder: "latest"},
+		{prompt: "Tag", kind: "text"},
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Prompt: "Version", Text: "v1.2 beta"}, {Prompt: "Tag", Text: "latest"}})
-	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
+	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Form: true, Prompt: "Version", Text: "v1.2 beta"}, {Form: true, Prompt: "Tag", Text: "latest"}})
+	if ae := answerErr(t, err); ae.Msg != fieldHeld || len(sim.sent) != 0 || sim.closed || sim.fields[0].value != "v1.2beta" {
+		t.Fatalf("err %v, keys %v", err, sim.sent)
+	}
+	sim.fields[0].value = "v1.2 beta" // what the answer says already
+	err = st.AnswerChoice(context.Background(), sess, []AskAnswer{{Form: true, Prompt: "Version", Text: "v1.2 beta"}, {Form: true, Prompt: "Tag", Text: "latest"}})
+	if err != nil || !sim.closed || sim.fields[0].value != "v1.2 beta" || sim.fields[1].value != "latest" {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
 }
 
-// Item 2: words typed into a check-box group's Other at the desk count as
-// an answer: they are emptied. A radio's pick that Enter on Other did not
-// drop is caught by the read-back and nothing is submitted.
-func TestAnswerFormClearsOtherAndReadsBackTheRadio(t *testing.T) {
+// Words typed into a check-box group's Other at the desk count as an
+// answer: they are left there, and the answer stops short of them.
+func TestAnswerFormLeavesDeskWordsInOther(t *testing.T) {
 	fastAsk(t)
 	sim := &formSim{fields: []*simField{
 		{prompt: "Which platforms?", kind: "checkbox", opts: []string{"iOS", "macOS"}, checked: map[int]bool{}, other: "desk words"},
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	if err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Form: true, Other: true, Prompt: "Which platforms?", Multi: true, Labels: []string{"iOS"}, Choices: []string{"iOS", "macOS"}}}); err != nil {
-		t.Fatalf("%v (keys %v)", err, sim.sent)
-	}
-	if sim.fields[0].other != "" || !sim.fields[0].checked[0] || !sim.closed {
-		t.Fatalf("%+v", sim.fields[0])
+	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Form: true, Other: true, Prompt: "Which platforms?", Multi: true, Labels: []string{"iOS"}, Choices: []string{"iOS", "macOS"}}})
+	if ae := answerErr(t, err); ae.Msg != fieldHeld || sim.fields[0].other != "desk words" || sim.closed {
+		t.Fatalf("%v, %+v", err, sim.fields[0])
 	}
 	noComposerKeys(t, sim)
 }
 
-func TestAnswerFormRemovesTypingThatDidNotShow(t *testing.T) {
+func TestAnswerFormStopsWhenTypingDidNotShow(t *testing.T) {
 	fastAsk(t)
 	sim := colorForm()
+	sim.deaf = true
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		colorPick("Red"),
 		{Form: true, Prompt: "Button text", Text: "Go"},
 	})
-	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
+	if ae := answerErr(t, err); ae.Msg != fieldOther || sim.closed || !reflect.DeepEqual(sim.sent[len(sim.sent)-1], []string{"true", "Go"}) {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
 	}
 }
@@ -208,7 +214,7 @@ func TestAnswerFormGoesBackToAnEarlierField(t *testing.T) {
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
 		colorPick("Red"),
-		{Prompt: "Button text", Keep: true},
+		{Prompt: "Button text", Keep: true, Default: []string{"old words"}},
 	})
 	if err != nil || !sim.closed || sim.fields[1].value != "old words" {
 		t.Fatalf("err %v closed %v value %q keys %v", err, sim.closed, sim.fields[1].value, sim.sent)

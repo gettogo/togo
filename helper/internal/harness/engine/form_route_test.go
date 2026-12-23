@@ -83,6 +83,8 @@ func TestWaitingFormRequiresAnAvailableServerRoute(t *testing.T) {
 	for _, tc := range []struct{ adapter, target, want string }{
 		{"opencode", "que_1", "opencode"},
 		{"opencode", "per_1", ""},
+		{"kilo", "que_1", "kilo"},
+		{"kilo", "per_1", ""},
 		{"opencode2", "frm_1~ses_1", "opencode2"},
 		{"opencode2", "frm_1~global", "opencode2"},
 		{"opencode2", "frm_1", ""},

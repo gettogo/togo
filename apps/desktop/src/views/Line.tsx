@@ -67,8 +67,11 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
     case "prompt":
       return (
         <>
-          <p className="me">{it.text}</p>
-          <State state={it.state} />
+          <p className="me">
+            {it.failed ? <>This message could not be read. {onRetry && <button className="hist" onClick={() => onRetry(it.id)}>Try again</button>}</>
+              : it.pending ? "Reading this message…" : it.text}
+          </p>
+          <State state={it.state} reason={it.reason} />
         </>
       );
     case "text":
@@ -123,13 +126,13 @@ function Stop({ it, agent, questions, onPlate, onRetry }: { it: LineItem; agent:
   }
 }
 
-function State({ state }: { state: MessageState }) {
+function State({ state, reason }: { state: MessageState; reason?: string | undefined }) {
   const word =
     state === "queued" ? "Queued" :
     state === "interrupted" ? "Interrupted" :
     state === "withdrawn" ? "Withdrawn" :
     state === "uncertain" ? "Not confirmed" : null;
-  return word ? <p className={`tag ${state}`}>{word}</p> : null;
+  return word ? <p className={`tag ${state}`}>{word}{reason && <span>{reason}</span>}</p> : null;
 }
 
 // Output pasted into a message reads as output, not prose: monospace,

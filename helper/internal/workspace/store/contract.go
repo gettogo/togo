@@ -93,9 +93,14 @@ type RequestUpdate struct {
 	RunNative, Native, Question, ResponseMode, ExpiresAt string
 	Action                                               workspace.Action
 	Choices                                              []workspace.Choice
+	// Unanswerable is why an open request cannot be answered from here.
+	Unanswerable string
 	// Form holds the full ask. Choices keeps the first question for
 	// clients that did not negotiate forms.
 	Form *workspace.Form
+	// Picks are the only choices the route to the agent takes, when it takes
+	// less than the question allows.
+	Picks []string
 	// Answers is set only for a complete, unambiguous closure. An empty
 	// submission is distinct from a closure with no evidence.
 	Answers *[]workspace.FieldAnswer
@@ -257,6 +262,9 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		r := workspace.Request{Identity: workspace.Identity{Kind: kindRequest, ID: id, Rev: rev(row.Rev)},
 			ConversationID: row.Conversation, Generation: row.Generation, RunID: row.Run, Question: row.Question,
 			State: row.State, ResponseMode: row.Mode, ExpiresAt: row.Expires, CommandID: row.Command}
+		if forms && row.State == "open" {
+			r.Unanswerable = row.Unanswerable
+		}
 		if row.Decision != "" {
 			r.Outcome = &workspace.Outcome{Decision: row.Decision, ChoiceID: row.Choice}
 		}
@@ -269,19 +277,41 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 					r.Outcome.ChoiceID = ""
 				}
 				r.Form = &workspace.Form{}
-				return &r, json.Unmarshal([]byte(row.Form), r.Form)
+				if err := json.Unmarshal([]byte(row.Form), r.Form); err != nil {
+					return nil, err
+				}
+				if ids := row.picks(); ids != nil {
+					r.Form = r.Form.OnePick(ids)
+				}
+				return &r, nil
 			}
 			if picks := row.legacyPicks(); len(picks) > 0 {
-				r.Choices = picks
+				r.Choices = withoutNewFields(row.pickable(picks))
 				return &r, nil
 			}
 			r.ResponseMode = "terminal"
 		}
-		return &r, json.Unmarshal([]byte(row.Choices), &r.Choices)
+		if err := json.Unmarshal([]byte(row.Choices), &r.Choices); err != nil {
+			return nil, err
+		}
+		r.Choices = row.pickable(r.Choices)
+		if !forms {
+			r.Choices = withoutNewFields(r.Choices)
+		}
+		return &r, nil
 	case kindMessage:
 		return loadMessage(q, ctx, id, inline)
 	}
 	return nil, invalid("record kind")
+}
+
+// withoutNewFields is choices for a reader that did not agree to forms.v1:
+// it refuses a record with a field it does not know.
+func withoutNewFields(choices []workspace.Choice) []workspace.Choice {
+	for i := range choices {
+		choices[i].Role, choices[i].Detail = "", ""
+	}
+	return choices
 }
 
 func notFound(err error) error {
@@ -358,9 +388,14 @@ func loadMessage(q querier, ctx context.Context, id string, inline int) (workspa
 	var m workspace.Message
 	var n, position, at int64
 	var body, item, attachments string
-	err := q.QueryRowContext(ctx, `SELECT conversation, position, author, body, item, request, state, run, command,
-		attachments, at, rev FROM message WHERE id = ?`, id).Scan(&m.ConversationID, &position, &m.Author, &body,
-		&item, &m.RequestID, &m.State, &m.RunID, &m.CommandID, &attachments, &at, &n)
+	// A retry shares the original message. Only the command that owns a
+	// withdrawn prompt can explain why it was withdrawn.
+	err := q.QueryRowContext(ctx, `SELECT m.conversation, m.position, m.author, m.body, m.item, m.request, m.state,
+		m.run, m.command, m.attachments, m.at, m.rev, COALESCE(c.reason, '')
+		FROM message m LEFT JOIN command c ON m.author = 'user' AND m.state = 'withdrawn'
+		AND c.id = m.command AND c.message = m.id AND c.state = 'withdrawn'
+		WHERE m.id = ?`, id).Scan(&m.ConversationID, &position, &m.Author, &body,
+		&item, &m.RequestID, &m.State, &m.RunID, &m.CommandID, &attachments, &at, &n, &m.Reason)
 	if err != nil {
 		return nil, notFound(err)
 	}

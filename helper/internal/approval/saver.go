@@ -121,4 +121,11 @@ func (v *saver) flush() {
 }
 
 // Flush waits until the open approvals are on disk, for a clean shutdown.
-func (s *Store) Flush() { s.saver.flush() }
+// The checks of restored approvals begun in New can change them, so it
+// waits for those too. What is known now is written first: a check can
+// wait for its pane, and the caller may not wait that long.
+func (s *Store) Flush() {
+	s.saver.flush()
+	s.checks.Wait()
+	s.saver.flush()
+}

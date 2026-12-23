@@ -1,10 +1,6 @@
 package approval
 
-import (
-	"context"
-
-	"github.com/gettogo/togo/helper/internal/detect"
-)
+import "context"
 
 // A person in the workspace answers a question's record, not the screen.
 // So its answer carries one more check than version 1's: what a capture
@@ -46,23 +42,4 @@ func WithDialog(ctx context.Context, shows func(screen string) bool) context.Con
 func dialogShown(ctx context.Context, screen string) bool {
 	shows, ok := ctx.Value(dialogKey{}).(func(string) bool)
 	return !ok || shows(screen)
-}
-
-// still looks once more before a key, when the answer is held to a
-// dialog: the dialog is that one and, with cur, the cursor is where the
-// key was chosen from.
-func (d choiceDriver) still(cur *detect.Choice) error {
-	if d.ctx.Value(dialogKey{}) == nil {
-		return nil
-	}
-	screen, err := d.s.cfg.Tmux.CapturePane(d.ctx, d.target)
-	if err != nil {
-		d.lostRead()
-		return &AskError{"The terminal could not be read; nothing more was typed"}
-	}
-	c, ok := detect.ParseChoice(screen)
-	if !ok || !dialogShown(d.ctx, screen) || cur != nil && c.Cursor != cur.Cursor {
-		return &AskError{otherDialog}
-	}
-	return nil
 }

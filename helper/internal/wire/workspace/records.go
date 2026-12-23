@@ -46,7 +46,22 @@ type Choice struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	AcceptsText *bool  `json:"acceptsText,omitempty"`
+	// Detail is what the agent says of the choice beside its label, such as
+	// a saved rule that covers more than this request. Absent when it says
+	// nothing, and from a stream without forms.v1.
+	Detail string `json:"detail,omitempty"`
+	// Role says what the choice does to a permission: RoleAllow, RoleDeny,
+	// or RoleOther for one that may do either. Absent when the request
+	// asks no permission, and from a stream without forms.v1.
+	Role string `json:"role,omitempty"`
 }
+
+// The roles of a permission's choices.
+const (
+	RoleAllow = "allow"
+	RoleDeny  = "deny"
+	RoleOther = "other"
+)
 
 type Conversation struct {
 	UpdatedAt time.Time            `json:"updatedAt"`
@@ -105,6 +120,7 @@ type Message struct {
 	Body           *string   `json:"body,omitempty"`
 	BodyRef        string    `json:"bodyRef,omitempty"`
 	State          string    `json:"state"`
+	Reason         string    `json:"reason,omitempty"`
 	RunID          string    `json:"runId,omitempty"`
 	CommandID      string    `json:"commandId,omitempty"`
 	AttachmentIDs  *[]string `json:"attachmentIds,omitempty"`
@@ -132,8 +148,13 @@ type Request struct {
 	Form           *Form    `json:"form,omitempty"`
 	State          string   `json:"state"`
 	ResponseMode   string   `json:"responseMode"`
-	ExpiresAt      string   `json:"expiresAt,omitempty"`
-	CommandID      string   `json:"commandId,omitempty"`
+	// Unanswerable says, in a sentence for a person, why an open request
+	// cannot be answered from here now and where it can. Absent when it
+	// can, and from a stream without forms.v1. ResponseMode is then
+	// terminal, never live.
+	Unanswerable string `json:"unanswerable,omitempty"`
+	ExpiresAt    string `json:"expiresAt,omitempty"`
+	CommandID    string `json:"commandId,omitempty"`
 	// Outcome says how an answered request ended, only as far as the
 	// agent's record or an acknowledgement says. Nil when nothing is known.
 	Outcome *Outcome `json:"outcome,omitempty"`

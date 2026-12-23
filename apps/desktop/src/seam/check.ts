@@ -40,17 +40,20 @@ export const array = (c: Check, opts: { unique?: boolean, min?: number, max?: nu
 export const record = (c: Check, maxProps = Infinity): Check => (v) =>
   plain(v) && Object.keys(v).length <= maxProps && Object.values(v).every(c)
 
-// A closed object: required keys present, every key known, every value valid.
+// Objects are closed unless the reader accepts future optional fields.
 export const object = (
   required: Record<string, Check>,
   optional: Record<string, Check> = {},
   rule: (o: Record<string, unknown>) => boolean = () => true,
+  fields: "closed" | "extensible" = "closed",
 ): Check => (v) => {
   if (!plain(v)) return false
-  for (const [k, c] of Object.entries(required)) if (!(k in v) || !c(v[k])) return false
+  for (const [k, c] of Object.entries(required)) if (!Object.hasOwn(v, k) || !c(v[k])) return false
   for (const [k, x] of Object.entries(v)) {
-    const c = required[k] ?? optional[k]
-    if (c === undefined || !c(x)) return false
+    if (Object.hasOwn(required, k)) continue
+    if (Object.hasOwn(optional, k)) {
+      if (!optional[k]!(x)) return false
+    } else if (fields === "closed") return false
   }
   return rule(v)
 }

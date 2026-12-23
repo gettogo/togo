@@ -11,6 +11,13 @@ import (
 // protocol. Keep the adapter's prompt untouched: the terminal, hook
 // reply and question matching can all depend on its exact words.
 func (q QuestionBody) displayQuestions() []Question {
+	if len(q.WordsAtTerminal) > 0 {
+		q.Questions = slices.Clone(q.Questions)
+		for i := range q.Questions {
+			f := &q.Questions[i]
+			f.AllowText = f.AllowText && !slices.Contains(q.WordsAtTerminal, f.ID)
+		}
+	}
 	if q.Inspection == nil || len(q.Questions) == 0 {
 		return q.Questions
 	}

@@ -58,5 +58,5 @@ func (s *sess) pinOffer(ctx context.Context, o permissionOffer) (context.Context
 		it.Question.Answerable != nil && !*it.Question.Answerable {
 		return ctx, false
 	}
-	return WithQuestion(ctx, printOf(it)), true
+	return WithQuestion(ctx, s.answerPrintLocked(it)), true
 }

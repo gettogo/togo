@@ -15,7 +15,16 @@ func (e *Events2) started(evID string, d ev2, at time.Time) ([]harness.Item, []h
 		}
 		e.setMain(d.SessionID)
 	}
-	if id := e.turnOf[d.SessionID]; id != "" && e.turns[id] != nil {
+	open := e.turnOf[d.SessionID]
+	if e.lost && d.SessionID == e.main {
+		e.lost = false
+		// A session read may already have closed the old turn after
+		// the stream put a new prompt in it.
+		if e.turns[open] != nil || e.lostPrompt.ID != "" {
+			return e.startedAfterLoss(evID, d, at)
+		}
+	}
+	if e.turns[open] != nil {
 		// A turn read from the past is running: this start is its own, seen
 		// again (a restart in the middle of it). It is that turn, not a second.
 		delete(e.inbox, d.SessionID)
@@ -34,4 +43,30 @@ func (e *Events2) started(evID string, d ev2, at time.Time) ([]harness.Item, []h
 		e.state["working"], e.state["idle"] = "true", "false"
 	}
 	return []harness.Item{e.turnItem(id, tu, nil)}, nil
+}
+
+// startedAfterLoss opens the turn of an execution that starts while an earlier
+// turn still looks open because the stream was down at its end: a session runs
+// one execution at a time, so the earlier one is over. The prompt that came
+// before the start was put in that turn, as one typed into a running turn is;
+// it is the new turn's.
+func (e *Events2) startedAfterLoss(evID string, d ev2, at time.Time) ([]harness.Item, []harness.Op) {
+	prompt := e.lostPrompt
+	e.lostPrompt = harness.Item{}
+	var items []harness.Item
+	var ops []harness.Op
+	if e.turnOf[d.SessionID] != "" {
+		// Its result is unknown. Only an observed success can say that
+		// an earlier retry recovered.
+		items, ops = e.ended(d.SessionID, harness.StateIdle, at)
+	}
+	if prompt.ID != "" {
+		e.inbox[d.SessionID] = "turn-" + prompt.ID
+	}
+	next, more := e.started(evID, d, at)
+	if prompt.ID != "" {
+		prompt.TurnID = e.turnOf[d.SessionID]
+		next = append(next, prompt)
+	}
+	return append(items, next...), append(ops, more...)
 }

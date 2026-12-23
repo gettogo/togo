@@ -64,11 +64,11 @@ type Approvals interface {
 }
 
 // answerServed names the agents whose answers the workspace sends: a hook
-// takes Claude Code's, the agent's own server OpenCode's and Codex's, and
-// keys OMP's questions.
+// takes Claude Code's, the agent's own server OpenCode's, Kilo Code's and
+// Codex's, and keys OMP's questions.
 func answerServed(agent, adapter string) bool {
 	switch agent {
-	case "claude", "codex", "omp":
+	case "claude", "codex", "kilo", "omp":
 		return adapter == agent
 	case "opencode", "opencode2":
 		return adapter == "opencode" || adapter == "opencode2"
@@ -415,10 +415,11 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 }
 
 // sameRequest compares what a person sees of a request: its question,
-// target, choices and their labels, deadline and how it is answered.
+// target, choices and their labels, which of them are taken, deadline and
+// how it is answered.
 func sameRequest(a, b store.OpenRequest) bool {
 	return a.Occurrence == b.Occurrence && a.Native == b.Native && a.RunNative == b.RunNative && a.Generation == b.Generation && a.Question == b.Question &&
-		a.ResponseMode == b.ResponseMode && a.ExpiresAt == b.ExpiresAt && a.Linked == b.Linked &&
+		a.ResponseMode == b.ResponseMode && a.ExpiresAt == b.ExpiresAt && a.Linked == b.Linked && slices.Equal(a.Picks, b.Picks) &&
 		reflect.DeepEqual(a.Form, b.Form) && reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
 }
 

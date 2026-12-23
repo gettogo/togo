@@ -64,7 +64,7 @@ type MessageBase = {
   kind: "message", id: string, rev: string, conversationId: string, at: Timestamp,
   position: string, author: string,
   state: "queued" | "streaming" | "complete" | "withdrawn" | "interrupted" | "uncertain",
-  requestId?: string, runId?: string, commandId?: string, attachmentIds?: string[],
+  requestId?: string, runId?: string, commandId?: string, attachmentIds?: string[], reason?: string,
 }
 // Exactly one of the three representations is present.
 export type Message = MessageBase & (
@@ -161,13 +161,14 @@ const checks: Record<RowKind, Check> = {
     state: oneOf("queued", "streaming", "complete", "withdrawn", "interrupted", "uncertain"),
   }, {
     body: (v) => typeof v === "string", bodyRef: id, item: harnessItem,
-    requestId: id, runId: id, commandId: id, attachmentIds: ids,
+    requestId: id, runId: id, commandId: id, attachmentIds: ids, reason: id,
   }, (o) => {
+    if (has(o, "reason") && (o.author !== "user" || o.state !== "withdrawn" || !has(o, "commandId"))) return false
     const forms = ["body", "bodyRef", "item"].filter((k) => has(o, k)).length
     const item = o.item as { kind?: string } | undefined
     const asks = item?.kind === "approval" || item?.kind === "question"
     return forms === 1 && (!asks || has(o, "requestId"))
-  }),
+  }, "extensible"),
 
   change: object({
     kind: oneOf("change"), ...base, conversationId: id, runId: id, base: id, head: id, path: id, patchRef: id,

@@ -19,10 +19,10 @@ func formValues(adapter string, f *workspace.Form, answers []workspace.FieldAnsw
 
 func TestFormRoutesKeepTheWholeAnswer(t *testing.T) {
 	const text = "  more\n\twords  "
-	for _, adapter := range []string{"claude", "codex", "opencode", "opencode2"} {
+	for _, adapter := range []string{"claude", "codex", "opencode", "kilo", "opencode2"} {
 		t.Run(adapter, func(t *testing.T) {
 			first, second := "q1", "q2"
-			if adapter == "opencode" {
+			if adapter == "opencode" || adapter == "kilo" {
 				first, second = "0", "1"
 			}
 			multi := adapter != "codex"
@@ -69,14 +69,14 @@ func TestFormRoutesKeepTheWholeAnswer(t *testing.T) {
 }
 
 func TestFormRoutesRejectLossyScalarText(t *testing.T) {
-	for _, adapter := range []string{"claude", "codex", "opencode", "opencode2"} {
+	for _, adapter := range []string{"claude", "codex", "opencode", "kilo", "opencode2"} {
 		t.Run(adapter, func(t *testing.T) {
 			q := harness.Question{ID: "0", Prompt: "Which?", AllowText: true,
 				Options: []harness.Choice{{ID: "opt1", Label: "Blue"}}}
 			f := &workspace.Form{Questions: []harness.Question{q}}
 			for text, want := range map[string]bool{
 				"opt1": false, "Blue": adapter != "claude", " Blue ": adapter != "claude",
-				"\t ": adapter == "opencode" || adapter == "opencode2", " text ": true,
+				"\t ": adapter == "opencode" || adapter == "kilo" || adapter == "opencode2", " text ": true,
 			} {
 				got, ok := formValues(adapter, f, []workspace.FieldAnswer{{QuestionID: "0", Text: text}})
 				if ok != want || ok && !reflect.DeepEqual(got["0"], []string{text}) || !ok && got != nil {

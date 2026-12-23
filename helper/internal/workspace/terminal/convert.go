@@ -71,6 +71,9 @@ func runOf(it harness.Item) (store.RunUpdate, bool) {
 	return u, true
 }
 
+// askTerminal is said of a request with nothing here to answer it with.
+const askTerminal = "This can only be answered in the terminal."
+
 // request is a question or approval read from an item, with what the
 // workspace can not do with it.
 type request struct {
@@ -105,14 +108,10 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		open.Question, open.Action, open.Choices, open.ExpiresAt = asked.Question, asked.Action, asked.Choices, asked.ExpiresAt
 		switch {
 		case a.Answerable != nil && !*a.Answerable:
-			r.unanswerable = "the terminal does not take an answer from here yet"
+			r.unanswerable = typedNotTaken
 		case a.Source != wire.SourceAsk:
 			// Answered with keys typed into the agent's dialog.
-			why, lasting := TypedOffer(a)
-			r.unanswerable = why
-			if lasting {
-				open.ResponseMode = terminalOnly
-			}
+			r.unanswerable, _ = TypedOffer(a)
 		}
 	}
 	if open.Question == "" {
@@ -125,9 +124,13 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		if !known && prior == nil && ap.Resolved != "" {
 			return request{}, false
 		}
-		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
+		open.Choices = []workspace.Choice{store.TerminalChoice}
 		open.ResponseMode = terminalOnly
-		r.unanswerable = "it can only be answered in the terminal"
+		r.unanswerable = askTerminal
+	}
+	if r.unanswerable != "" {
+		// Nothing sent from here would be taken as things are.
+		open.ResponseMode = terminalOnly
 	}
 	r.updates = []store.RequestUpdate{open}
 	if ap.Resolved != "" {
@@ -158,12 +161,13 @@ func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
 		u.Question = a.Title + "\n\n" + a.Change
 	}
 	for _, o := range a.Options {
-		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
+		u.Choices = append(u.Choices, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label, Role: choiceRole(o.Role)})
 	}
 	if a.AllowText {
 		yes := true
 		u.Choices = append(u.Choices, workspace.Choice{ID: textChoice, Label: "Reply", AcceptsText: &yes})
 	}
+	u.Choices = u.Action.Offered(u.Choices)
 	if a.ExpiresAt != nil {
 		u.ExpiresAt = a.ExpiresAt.UTC().Format(time.RFC3339Nano)
 	}
@@ -224,20 +228,32 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 			open.Form = form
 		}
 	}
+	permission := q.Approve != "" || q.Deny != ""
+	if permission && open.Form == nil {
+		for i := range open.Choices {
+			open.Choices[i].Role = permissionRole(q, open.Choices[i].ID)
+		}
+	}
+	open.Choices = open.Action.Offered(open.Choices)
 	var r request
 	switch {
 	case form == nil:
-		r.unanswerable = "this question must be answered in the terminal"
+		r.unanswerable = askTerminal
+	case open.Action.Hidden():
+		r.unanswerable = "This request is hidden because it holds a secret. Look at it and answer it in the terminal."
+	case !open.Action.Whole() && (open.Form != nil || len(open.Choices) == 0):
+		// Neither a form nor words can be only a deny.
+		r.unanswerable = "Part of this request is not shown here. Look at it and answer it in the terminal."
 	case open.Form != nil || first.AllowText && len(first.Options) == 0:
 		r.route = form
-		r.unanswerable = "answer this question in the terminal"
+		r.unanswerable = askTerminal
 	case len(open.Choices) == 0:
-		r.unanswerable = "the agent offered no choice to answer with"
+		r.unanswerable = "The agent offered no choice to answer with. Answer it in the terminal."
 	case q.Answerable != nil && !*q.Answerable:
-		r.unanswerable = "the agent takes no answer to it from here"
+		r.unanswerable = "The agent does not take an answer to this from here. Answer it in the terminal."
 	}
 	if len(open.Choices) == 0 {
-		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
+		open.Choices = []workspace.Choice{store.TerminalChoice}
 	}
 	if r.unanswerable != "" {
 		// Nothing about it changes on its own: only the terminal answers it.
@@ -263,14 +279,51 @@ func questionRequest(it harness.Item, cwd string) (request, bool) {
 	return r, true
 }
 
+// permissionRole is what choice id of permission q does.
+func permissionRole(q *harness.QuestionBody, id string) string {
+	switch id {
+	case q.Approve:
+		return workspace.RoleAllow
+	case q.Deny:
+		return workspace.RoleDeny
+	}
+	return workspace.RoleOther
+}
+
+func choiceRole(role string) string {
+	switch role {
+	case wire.RoleApprove, wire.RoleApproveAlways:
+		return workspace.RoleAllow
+	case wire.RoleDeny:
+		return workspace.RoleDeny
+	}
+	return workspace.RoleOther
+}
+
 // keysRequest is questionRequest for the agent: a question OMP's keys
-// cannot answer says so, and is never offered to be refused later.
+// cannot answer, or a plan of Claude Code's, says so, and is never offered
+// to be refused later.
 func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 	r, ok := questionRequest(it, cwd)
-	if !ok || agent != "omp" || FormAvailable(agent, QuestionForm(it.Question.Questions)) {
+	switch q := it.Question; {
+	case !ok:
+		return r, ok
+	case agent == "claude" && (q.Approve != "" || q.Deny != "") && !q.Questions[0].AllowText:
+		// The menu of ExitPlanMode: no hook takes its answer.
+		r.unanswerable = typedPlan
+	case agent == "omp" && !FormAvailable(agent, QuestionForm(q.Questions)):
+		r.unanswerable = typedOMPOne
+		if len(q.Questions) == 1 && q.Questions[0].AllowText && oneList(q.Questions[0]) {
+			// One list, but not every choice of it can be told.
+			r.unanswerable = typedOMPApart
+		}
+	default:
+		picks := onePicks(agent, QuestionForm(q.Questions))
+		for i := range r.updates {
+			r.updates[i].Picks = picks
+		}
 		return r, ok
 	}
-	r.unanswerable = typedOMPOne
 	for i := range r.updates {
 		r.updates[i].ResponseMode = terminalOnly
 	}

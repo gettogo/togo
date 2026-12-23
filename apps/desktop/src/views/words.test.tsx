@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { conv, itemMsg, req, run } from "../data/rows";
-import { jobs, question } from "../data/select";
+import { conv, itemMsg, msg, refMsg, req, run } from "../data/rows";
+import { jobs, line, question } from "../data/select";
 import type { Snapshot, Stored } from "../data/view";
 import { rowKey } from "../data/store";
 import type { RequestState, Row } from "../seam/records";
@@ -30,6 +30,62 @@ const lineText = (q: Question) => {
   return document.querySelector("[data-request] em")!.textContent;
 };
 const row = (s: Snapshot): JobRow => toGroups(jobs(s))[0]!.rows[0] as JobRow;
+
+describe("prompt delivery", () => {
+  const prompt = { author: "user", commandId: "send", state: "withdrawn" } as const;
+  const receipt = { kind: "receipt", id: "send", rev: "3", conversationId: "c1", messageId: "m", state: "withdrawn" } as const;
+  const items = (s: Snapshot) => toItems(line(s, "c1").entries);
+  const show = (s: Snapshot) => render(<Line items={items(s)} questions={new Map()} agent="Pi" shown={null} covered={new Set()} paned onPlate={new Set()} now={0} onPick={() => {}} />);
+
+  it("keeps the original prompt and the helper's complete explanation on a fresh copy without receipts", () => {
+    const body = "draft\n".repeat(800) + "end of draft";
+    const reason = "Check the input.\n" + "x".repeat(1500) + "<strong>still there</strong>";
+    const { container } = show(snap([msg("m", "1", { ...prompt, body, reason })]));
+    expect(container.querySelector(".me")?.textContent).toBe(body);
+    expect(container.querySelector(".tag")?.textContent).toContain(reason);
+    expect(container.querySelector("strong")).toBeNull();
+  });
+
+  it("uses only the receipt that owns the message, even when a retry shares its ID", () => {
+    const m = msg("m", "1", prompt);
+    const r = { ...receipt, reason: "Check the input." };
+    expect(items(snap([m, r]))[0]).toMatchObject({ reason: r.reason });
+    for (const stale of [{ id: "retry" }, { messageId: "other" }, { state: "applied" as const }]) {
+      expect(items(snap([m, { ...r, ...stale }]))[0]).not.toHaveProperty("reason");
+    }
+  });
+
+  it("updates a hold from a receipt alone without suggesting that this prompt was sent", () => {
+    const m = msg("m", "1", { ...prompt, state: "queued" });
+    const r = { ...receipt, state: "accepted" as const };
+    const held = items(snap([m, { ...r, holdReason: "delivery_unknown" }]));
+    expect(held[0]).toMatchObject({ state: "queued", reason: expect.stringContaining("earlier") });
+    expect(items(snap([m, { ...r, rev: "4" }]))[0]).not.toHaveProperty("reason");
+  });
+
+  it("keeps a possible duplicate distinct from a withdrawal and clears it once confirmed", () => {
+    const m = msg("m", "1", { ...prompt, state: "uncertain" });
+    const r = { ...receipt, state: "uncertain", reason: "possible_duplicate" } as const;
+    expect(items(snap([m, r]))[0]).toMatchObject({ state: "uncertain", reason: expect.stringContaining("twice") });
+    expect(items(snap([{ ...m, state: "complete" }, r]))[0]).not.toHaveProperty("reason");
+  });
+
+  it("keeps the reason with a history message after its receipt leaves the live copy", () => {
+    const m = msg("m", "1", { ...prompt, reason: "The record changed." });
+    const history = { entries: new Map([[m.id, m]]), anchor: "m2", next: null, loading: false, refreshing: false, done: true, error: null };
+    const s = snap([msg("m2", "2")], { history: new Map([["c1", history]]) });
+    expect(items(s)[0]).toMatchObject({ id: "m", text: "text m", reason: m.reason });
+  });
+
+  it("shows the reason while a referenced prompt loads and when its text arrives", () => {
+    const m = refMsg("m", "1", "ref", { ...prompt, reason: "Check the input." });
+    expect(show(snap([m])).container.textContent).toContain(m.reason);
+    cleanup();
+    const { container } = show(snap([m], { bodies: new Map([["m", { state: "ready", rev: "1", text: "full prompt" }]]) }));
+    expect(container.textContent).toContain("full prompt");
+    expect(container.textContent).toContain(m.reason);
+  });
+});
 
 describe("question words", () => {
   it("keeps a live request in doubt pending, in the same words on the index and the line", () => {

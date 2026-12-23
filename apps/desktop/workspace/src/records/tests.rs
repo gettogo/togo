@@ -23,6 +23,28 @@ fn no_read(_: &str, _: &str) -> Option<Value> {
 }
 
 #[test]
+fn only_a_withdrawn_prompt_has_a_refusal_reason() {
+    let mut prompt = json!({
+        "kind":"message","id":"m","rev":"2","conversationId":"c","position":"1",
+        "at":"2026-12-16T10:00:00Z","author":"user","commandId":"k","body":"hello",
+        "state":"withdrawn","reason":"Check the input.","future":true
+    });
+    assert_eq!(decode(prompt.clone()).1, prompt);
+    for (field, value) in [
+        ("reason", json!("")),
+        ("reason", json!(false)),
+        ("state", json!("complete")),
+        ("author", json!("agent")),
+    ] {
+        let mut bad = prompt.clone();
+        bad[field] = value;
+        assert_eq!(decode(bad).1["kind"], "unreadable");
+    }
+    prompt.as_object_mut().unwrap().remove("commandId");
+    assert_eq!(decode(prompt).1["kind"], "unreadable");
+}
+
+#[test]
 fn append_counts_wire_bytes_and_window_utf16_units_separately() {
     let mut row = sample();
     row["item"]["assistant"]["text"] = json!("😺e");

@@ -16,13 +16,13 @@ func TestKeyedAnswersKeepOptionalQuestions(t *testing.T) {
 	yes, no := true, false
 	q := &harness.QuestionBody{Questions: []harness.Question{
 		{ID: "color", Prompt: "Which color?", Options: []harness.Choice{{ID: "Red", Label: "Red"}, {ID: "Green", Label: "Green"}}, Required: &yes},
-		{ID: "notes", Prompt: "Notes", AllowText: true, Required: &no},
+		{ID: "notes", Prompt: "Notes", AllowText: true, Required: &no, Default: []string{"none"}},
 	}}
 	keyed, _, _, err := keyedAnswers(q, map[string][]string{"color": {"Green"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []approval.AskAnswer{{Form: true, Prompt: "Which color?", Labels: []string{"Green"}, Choices: []string{"Red", "Green"}, Picks: []int{2}}, {Form: true, Other: true, Prompt: "Notes", Keep: true}}
+	want := []approval.AskAnswer{{Form: true, Prompt: "Which color?", Labels: []string{"Green"}, Choices: []string{"Red", "Green"}, Picks: []int{2}}, {Form: true, Other: true, Prompt: "Notes", Keep: true, Default: []string{"none"}}}
 	if !reflect.DeepEqual(keyed, want) {
 		t.Fatalf("keyed %+v\nwant %+v", keyed, want)
 	}

@@ -40,6 +40,21 @@ func TestMixedBatch(t *testing.T) {
 	}
 }
 
+func TestWithdrawalReasonBelongsToACommand(t *testing.T) {
+	const good = `{"kind":"message","id":"m","rev":"2","conversationId":"c","author":"user","position":"1","at":"2026-12-16T10:00:00Z","commandId":"k","state":"withdrawn","body":"hello","reason":"Check the input."}`
+	for _, raw := range []string{good, strings.Replace(good, "withdrawn", "complete", 1),
+		strings.Replace(good, "user", "agent", 1), strings.Replace(good, `"commandId":"k",`, "", 1)} {
+		var items Items
+		if err := json.Unmarshal([]byte("["+raw+"]"), &items); err != nil {
+			t.Fatal(err)
+		}
+		m, ok := items[0].(*Message)
+		if ok != (raw == good) || ok && m.Reason != "Check the input." {
+			t.Fatalf("unexpected message: %#v", items[0])
+		}
+	}
+}
+
 func TestAppendText(t *testing.T) {
 	m := Message{Identity: Identity{"message", "a", "1"}, State: "streaming", Item: &harness.Item{Kind: "assistant", Assistant: &harness.TextBody{Text: "Δ", Partial: true}}}
 	a := Append{ID: "a", PreviousRev: "1", Rev: "2", Offset: 2, Text: "abc"}

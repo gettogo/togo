@@ -157,6 +157,7 @@ func (e *Engine) Unload(id string) {
 }
 
 func (e *Engine) unload(id string) *sess {
+	e.dropLaunchStream(id)
 	e.forgetEntered(id)
 	e.mu.Lock()
 	s, ok := e.sessions[id]

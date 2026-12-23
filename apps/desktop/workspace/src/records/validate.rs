@@ -145,7 +145,9 @@ fn message(v: &Value) -> bool {
                 "uncertain",
             ],
         )
-        && references(v, &["requestId", "runId", "commandId", "bodyRef"])
+        && references(v, &["requestId", "runId", "commandId", "bodyRef", "reason"])
+        && (v.get("reason").is_none()
+            || (v["state"] == "withdrawn" && v["author"] == "user" && v.get("commandId").is_some()))
         && optional(v, "attachmentIds", ids)
         && representations
             .iter()
