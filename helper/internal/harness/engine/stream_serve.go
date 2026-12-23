@@ -102,7 +102,7 @@ func (e *Engine) claimed(ctx context.Context, s *sess, b *building, want func(s 
 // names the right one, and an unclaimed session is then let go of: replaced
 // says the caller has to look the session up again, which builds it anew.
 func (e *Engine) readdressed(ctx context.Context, s *sess) (reached, replaced bool) {
-	if s.ad == nil || s.ad.Endpoint == nil {
+	if s.ad == nil || s.ad.Adapter == nil || s.ad.Endpoint == nil {
 		return false, false
 	}
 	s.mu.Lock()

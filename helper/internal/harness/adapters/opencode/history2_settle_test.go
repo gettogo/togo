@@ -163,3 +163,30 @@ func TestAnIdleSessionEndsTheTurnTheStreamLostNotThePastsOne(t *testing.T) {
 		t.Errorf("the turn the stream lost is %+v", tu.Turn)
 	}
 }
+
+// The stream was down at the end of a turn, and the next prompt and its start
+// are the first it tells after it came back. The next turn runs, holds its
+// prompt, and ends on its own; the one before is over.
+func TestAStartAfterAMissedEndIsANewTurn(t *testing.T) {
+	m := NewEvents2(harness.Env{Cwd: "/w"})
+	got := latest{}
+	feed := func(r harness.Record) { items, _ := m.Map(r); got.add(items) }
+	start := rec2(t, "session.execution.started", map[string]any{"sessionID": "ses_x"})
+	feed(rec2(t, "session.created", map[string]any{"sessionID": "ses_x"}))
+	feed(enqueue(t, "ses_x", "msg_a"))
+	feed(start)
+	feed(harness.Record{Source: "events", Data: json.RawMessage(`{"type":"` + httpsrc.Reconnected + `"}`)})
+	feed(enqueue(t, "ses_x", "msg_b"))
+	feed(start)
+	st := m.State()
+	if n, open := turnsOf(got); n != 2 || open != 1 || st["working"] != "true" || st["turn"] != "turn-msg_b" {
+		t.Fatalf("%d turns, %d running, state %v", n, open, st)
+	}
+	if got["turn-msg_a"].Turn.State == harness.StateRunning || got["msg_b"].TurnID != "turn-msg_b" || got["msg_a"].TurnID != "turn-msg_a" {
+		t.Errorf("the turn before %+v, the prompts in %q and %q", got["turn-msg_a"].Turn, got["msg_a"].TurnID, got["msg_b"].TurnID)
+	}
+	feed(rec2(t, "session.execution.succeeded", map[string]any{"sessionID": "ses_x"}))
+	if n, open := turnsOf(got); n != 2 || open != 0 || m.State()["working"] != "false" {
+		t.Errorf("after the end: %d turns, %d running, state %v", n, open, m.State())
+	}
+}
