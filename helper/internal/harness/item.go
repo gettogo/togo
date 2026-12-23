@@ -273,6 +273,9 @@ type Question struct {
 	Options   []Choice `json:"options"`
 	Multi     bool     `json:"multi"`
 	AllowText bool     `json:"allowText"`
+	// WordsAtTerminal says the dialog has a row for words, but they are
+	// typed there: the question goes out as taking none. Never sent itself.
+	WordsAtTerminal bool `json:"-"`
 	// Required says whether the form can be submitted without an answer
 	// to this question. Nil is a question from a source that does not say:
 	// an app then keeps its old rule, which asks for an answer to every
@@ -319,6 +322,7 @@ func (q Question) MarshalJSON() ([]byte, error) {
 	if q.Options == nil {
 		q.Options = []Choice{}
 	}
+	q.AllowText = q.AllowText && !q.WordsAtTerminal
 	return json.Marshal(plain(q))
 }
 

@@ -59,6 +59,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		q.Answerable = &f
 		it.Question = &q
 	}
+	s.atTerminalLocked(it)
 	var ops []harness.Op
 	if len(it.Question.Answered) > 0 {
 		if store, ok := s.e.cfg.Approvals.(questionKeeper); ok {
