@@ -37,7 +37,8 @@ func TestRestoredQuestionBlocksBothAnswerPaths(t *testing.T) {
 	}{
 		{"claude", "claude/ask-single", "claude_ask", "Which color do you prefer?", []string{"Red", "Blue"}},
 		{"list", "omp/real-ask-single", "screen_answer", "What should I work on next?", []string{"Bug fixes", "New feature", "Refactoring"}},
-		{"form", "omp/real-form-open", "screen_answer", "Which color should the button be?", []string{"Red", "Green", "Blue"}},
+		// A form of this one question; its record says so by Required.
+		{"form", "omp/v19/ask-open", "screen_answer", "Which color should the button be?", []string{"Red", "Green", "Blue"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			screen, err := os.ReadFile("../../detect/testdata/" + tc.fixture + ".txt")
@@ -52,6 +53,10 @@ func TestRestoredQuestionBlocksBothAnswerPaths(t *testing.T) {
 				it.Question.RequestID = link
 				q := &it.Question.Questions[0]
 				q.Prompt, q.Options = tc.prompt, nil
+				if tc.name == "form" {
+					optional := false
+					q.Required, q.AllowText = &optional, true
+				}
 				if link == "relinked" {
 					q.Header = "New heading after update"
 					q.Prompt += " (expanded)"

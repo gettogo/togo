@@ -308,6 +308,24 @@ func TestServiceManaged(t *testing.T) {
 	}
 }
 
+// Between a daemon's exit and its restart a systemd unit is not active. It
+// still owns the daemon.
+func TestServiceManagedWhileSystemdRestarts(t *testing.T) {
+	ctx := context.Background()
+	s, r := newTestService(t, Systemd)
+	r.loaded = false
+	if s.Managed(ctx) {
+		t.Error("managed with nothing installed")
+	}
+	if err := s.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.loaded = false
+	if !s.Managed(ctx) {
+		t.Error("not managed while the unit restarts its daemon")
+	}
+}
+
 // A unit written by an older helper is replaced, and systemd told to read
 // it again, without restarting the service; a current unit, a service that
 // is not installed and launchd are left alone.

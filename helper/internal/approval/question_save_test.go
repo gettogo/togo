@@ -36,7 +36,7 @@ func questionPane(driver string) (Tmux, []AskAnswer) {
 		return newChoiceSim(q), []AskAnswer{a}
 	default:
 		return colorFormKept(), []AskAnswer{
-			{Prompt: "Which color should the button be?", Labels: []string{"Green"}},
+			colorPick("Green"),
 			{Prompt: "Button text", Keep: true},
 		}
 	}

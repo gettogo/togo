@@ -181,6 +181,9 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 			s.takeCommandLocked(cur)
 			s.republishLocked(cur, cur.a.Inspection)
 		}
+		if e := s.pendingForSession(sessionID); e != nil && e.a.Form == nil {
+			e.a.Form = p.Form // not kept on disk either
+		}
 		s.mu.Unlock()
 		return
 	case cur != nil && cur.fingerprint == "" && cur.a.Source == wire.SourceHook && hookOwns(cur.hookSubject, cur.a.Agent, p.Subject):
@@ -207,7 +210,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	}
 	s.mu.Unlock()
 	a := s.base(ctx, sessionID, wire.SourceScreen)
-	a.Title, a.Detail, a.Snippet, a.Options = p.Title, p.Detail, p.Snippet, p.Options
+	a.Title, a.Detail, a.Snippet, a.Options, a.Form = p.Title, p.Detail, p.Snippet, p.Options, p.Form
 	if p.SignIn != nil {
 		in := *p.SignIn
 		a.SignIn = &in

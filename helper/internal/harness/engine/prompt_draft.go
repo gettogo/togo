@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gettogo/togo/helper/internal/harness"
 )
@@ -57,6 +56,7 @@ func (s *sess) draftNow(ctx context.Context, text string, proof pasteProof) Draf
 	if want == "" {
 		want = editorText(agent, text)
 	}
+	// However the editor wrapped it.
 	if strings.Contains(unspaced(body), unspaced(want)) {
 		return DraftThere
 	}
@@ -75,16 +75,6 @@ func (s *sess) inputBody(ctx context.Context) (agent, body string, ok bool) {
 	}
 	ed, ok := s.piEditor(ctx)
 	return "pi", strings.Join(ed.rows, "\n"), ok && !ed.scrolled
-}
-
-// unspaced ignores how the editor wrapped the text.
-func unspaced(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return -1
-		}
-		return r
-	}, text)
 }
 
 // Leftover reports whether text this helper pasted and did not enter may

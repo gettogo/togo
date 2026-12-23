@@ -75,12 +75,15 @@ func (l *Lane) watch(r reader) error {
 
 // follow keeps looking for a prompt's record.
 func (l *Lane) follow(r reader) {
+	l.readers.Add(1)
 	go func() {
+		defer l.readers.Add(-1)
 		delay := 100 * time.Millisecond
 		for l.enabled.Load() {
 			select {
 			case <-l.closed:
 				return
+			case <-l.look:
 			case <-time.After(delay):
 			}
 			// Applying the receipt opens the queue in SQLite before

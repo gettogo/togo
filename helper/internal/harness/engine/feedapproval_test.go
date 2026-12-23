@@ -269,6 +269,21 @@ func TestBatchesAndMultiSelectsAreOfferedWithoutChoices(t *testing.T) {
 	}
 }
 
+// Text a form shows above its question is not in the ask, so the ask
+// offers no choice; a short name above a question takes none away.
+func TestAQuestionUnderTextIsOfferedWithoutChoices(t *testing.T) {
+	t.Parallel()
+	for _, above := range []bool{false, true} {
+		it := pickColor()
+		it.Question = &harness.QuestionBody{TextAbove: above, Questions: []harness.Question{{ID: "ok", Header: "The build folder holds 3 GB.",
+			Prompt: "Delete the build folder?", Options: []harness.Choice{{ID: "Yes", Label: "Yes"}, {ID: "No", Label: "No"}}}}}
+		o := askOffer(it)
+		if (len(o.options) == 0) != above || above && (o.approve != "" || o.deny != "") {
+			t.Errorf("text above %v: offered %q, approve %q, deny %q", above, o.options, o.approve, o.deny)
+		}
+	}
+}
+
 // An open question is a Needs row of its own, so the roster and the
 // summary say needs-you for an adapter that emits no row and declares no
 // needs capability; the answer takes the row away.

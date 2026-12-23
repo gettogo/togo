@@ -156,7 +156,7 @@ func TestFormAskBecomesAQuestion(t *testing.T) {
 }
 
 func TestFormFieldsOfEveryKind(t *testing.T) {
-	qs, drivable := formQuestions(`<form>
+	qs, _, drivable := formQuestions(`<form>
 	  <label>Project name <input type="text" name="name" placeholder="my-app"></label>
 	  <fieldset><legend>Targets &amp; platforms</legend>
 	    <label><input type="checkbox" name="targets" value="ios">iOS</label>
@@ -180,7 +180,7 @@ func TestFormFieldsOfEveryKind(t *testing.T) {
 	if !drivable {
 		t.Error("a form of labelled fields is not offered to the phone")
 	}
-	if qs, _ := formQuestions("not a form <<<"); len(qs) != 0 {
+	if qs, _, _ := formQuestions("not a form <<<"); len(qs) != 0 {
 		t.Errorf("unreadable form gave %d questions", len(qs))
 	}
 }

@@ -286,7 +286,14 @@ func (e *Engine) addApproval(s *sess, a wire.Approval) {
 	if s.droppedOfferLocked(a) {
 		return
 	}
-	owner := s.ownerLocked(a)
+	owner := ""
+	if !s.formAsks(a) {
+		owner = s.ownerLocked(a)
+	} else if s.formOpenLocked(a.Form) {
+		// The question arrived while the watcher opened its dialog.
+		go e.closeGone(a.RequestID, "")
+		return
+	}
 	if a.Source != wire.SourceAsk {
 		s.screenPromptOpenedLocked()
 	}

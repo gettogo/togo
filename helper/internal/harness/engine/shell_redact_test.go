@@ -30,3 +30,16 @@ func TestShellItemsAreRedacted(t *testing.T) {
 		t.Errorf("output = %q", it2.Shell.Output)
 	}
 }
+
+// The text a form shows above a question goes out like the question does.
+func TestTheTextAboveAQuestionIsRedacted(t *testing.T) {
+	t.Parallel()
+	s := &sess{e: &Engine{red: redact.Redactor{}}, anchors: map[string]*harness.Anchor{"q1": nil}}
+	it := harness.Item{ID: "q1", Kind: harness.KindQuestion, Question: &harness.QuestionBody{Questions: []harness.Question{
+		{ID: "a", Header: "OPENAI_API_KEY=plainsecret1 " + strings.Repeat("x", 5*harness.MaxTitle), Prompt: "OPENAI_API_KEY=plainsecret2"}}}}
+	s.prepareLocked(&it, nil)
+	q := it.Question.Questions[0]
+	if strings.Contains(q.Header+q.Prompt, "plainsecret") || len([]rune(q.Header)) > 4*harness.MaxTitle {
+		t.Errorf("header %q, prompt %q", q.Header, q.Prompt)
+	}
+}

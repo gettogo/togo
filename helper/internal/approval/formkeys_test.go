@@ -41,8 +41,8 @@ func TestAnswerFormDrivesEveryFieldReadsItBackAndSubmits(t *testing.T) {
 	sim := colorForm()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Green"}},
-		{Prompt: "Button text", Text: "Ship it"},
+		colorPick("Green"),
+		{Form: true, Prompt: "Button text", Text: "Ship it"},
 	})
 	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
@@ -71,12 +71,12 @@ func TestAnswerFormRefusesBeforeAnyKey(t *testing.T) {
 		name    string
 		answers []AskAnswer
 	}{
-		{"line break", []AskAnswer{{Prompt: "Button text", Text: "two\nlines"}}},
-		{"tab", []AskAnswer{{Prompt: "Button text", Text: "a\tb"}}},
-		{"edge space", []AskAnswer{{Prompt: "Button text", Text: "trailing "}}},
+		{"line break", []AskAnswer{{Form: true, Prompt: "Button text", Text: "two\nlines"}}},
+		{"tab", []AskAnswer{{Form: true, Prompt: "Button text", Text: "a\tb"}}},
+		{"edge space", []AskAnswer{{Form: true, Prompt: "Button text", Text: "trailing "}}},
 		// Longer than its row: the input would show only its end.
-		{"too long to read back", []AskAnswer{{Prompt: "Button text", Text: strings.Repeat("x", 80)}}},
-		{"another question", []AskAnswer{{Prompt: "Which size?", Labels: []string{"L"}}}},
+		{"too long to read back", []AskAnswer{{Form: true, Prompt: "Button text", Text: strings.Repeat("x", 80)}}},
+		{"another question", []AskAnswer{{Form: true, Prompt: "Which size?", Labels: []string{"L"}}}},
 	} {
 		sim := colorForm()
 		st := New(Config{Tmux: sim, Pub: &fakePub{}})
@@ -87,7 +87,7 @@ func TestAnswerFormRefusesBeforeAnyKey(t *testing.T) {
 	}
 	sim := colorForm()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Purple"}}})
+	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{colorPick("Purple"), {Prompt: "Button text", Keep: true}})
 	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "does not offer") || len(sim.sent) != 0 {
 		t.Errorf("an option it lacks: err %v, keys %v", err, sim.sent)
 	}
@@ -115,7 +115,7 @@ func TestAnswerFormClearsOtherAndReadsBackTheRadio(t *testing.T) {
 		{prompt: "Which platforms?", kind: "checkbox", opts: []string{"iOS", "macOS"}, checked: map[int]bool{}, other: "desk words"},
 	}}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	if err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Prompt: "Which platforms?", Multi: true, Labels: []string{"iOS"}}}); err != nil {
+	if err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Form: true, Other: true, Prompt: "Which platforms?", Multi: true, Labels: []string{"iOS"}, Choices: []string{"iOS", "macOS"}}}); err != nil {
 		t.Fatalf("%v (keys %v)", err, sim.sent)
 	}
 	if sim.fields[0].other != "" || !sim.fields[0].checked[0] || !sim.closed {
@@ -129,8 +129,8 @@ func TestAnswerFormRemovesTypingThatDidNotShow(t *testing.T) {
 	sim := colorForm()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Red"}},
-		{Prompt: "Button text", Text: "Go"},
+		colorPick("Red"),
+		{Form: true, Prompt: "Button text", Text: "Go"},
 	})
 	if ae := answerErr(t, err); ae.Msg != textNotRecorded || len(sim.sent) != 0 || sim.closed {
 		t.Fatalf("err %v, keys %v", err, sim.sent)
@@ -146,7 +146,7 @@ func TestAnswerFormSendsNothingOnceTheDialogCloses(t *testing.T) {
 		sim.closeAt = n
 		st := New(Config{Tmux: sim, Pub: &fakePub{}})
 		err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-			{Prompt: "Which color should the button be?", Labels: []string{"Blue"}},
+			colorPick("Blue"),
 			{Prompt: "Button text", Keep: true},
 		})
 		answerErr(t, err)
@@ -160,7 +160,7 @@ func TestAnswerFormSaysWhenOmpKeepsTheFormOpen(t *testing.T) {
 	fastAsk(t)
 	sim := colorForm()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Blue"}}})
+	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{colorPick("Blue"), {Prompt: "Button text", Keep: true}})
 	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "Required") || sim.closed {
 		t.Fatalf("err %v closed %v", err, sim.closed)
 	}
@@ -173,7 +173,7 @@ func TestAnswerFormWaitsForTheRecord(t *testing.T) {
 	fastAsk(t)
 	sim := colorFormKept()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	answers := []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Keep: true}}
+	answers := []AskAnswer{colorPick("Red"), {Prompt: "Button text", Keep: true}}
 	checks := 0
 	err := st.AnswerChoiceOpen(context.Background(), sess, answers, func() bool { checks++; return true })
 	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "not recorded") || !sim.closed {
@@ -193,7 +193,7 @@ func TestAnswerFormChecksTheQuestionIsStillOpen(t *testing.T) {
 	fastAsk(t)
 	sim := colorForm()
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
-	err := st.AnswerChoiceOpen(context.Background(), sess, []AskAnswer{{Prompt: "Which color should the button be?", Labels: []string{"Red"}}}, func() bool { return false })
+	err := st.AnswerChoiceOpen(context.Background(), sess, []AskAnswer{colorPick("Red")}, func() bool { return false })
 	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "already answered") || len(sim.sent) != 0 {
 		t.Fatalf("err %v keys %v", err, sim.sent)
 	}
@@ -207,7 +207,7 @@ func TestAnswerFormGoesBackToAnEarlierField(t *testing.T) {
 	sim.fields[1].value = "old words"
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Red"}},
+		colorPick("Red"),
 		{Prompt: "Button text", Keep: true},
 	})
 	if err != nil || !sim.closed || sim.fields[1].value != "old words" {
@@ -247,7 +247,7 @@ func TestAnswerFormAndAPromptDoNotInterleave(t *testing.T) {
 	}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Red"}}, {Prompt: "Button text", Keep: true},
+		colorPick("Red"), {Prompt: "Button text", Keep: true},
 	})
 	<-prompted
 	if err != nil {
@@ -277,7 +277,7 @@ func TestAnswerFormSendsNothingAfterAStop(t *testing.T) {
 	}
 	st := New(Config{Tmux: sim, Pub: &fakePub{}})
 	err := st.AnswerChoice(context.Background(), sess, []AskAnswer{
-		{Prompt: "Which color should the button be?", Labels: []string{"Blue"}}, {Prompt: "Button text", Keep: true},
+		colorPick("Blue"), {Prompt: "Button text", Keep: true},
 	})
 	if ae := answerErr(t, err); !strings.Contains(ae.Msg, "stop") || len(sim.sent) != stopAt || sim.closed {
 		t.Fatalf("err %v, keys %v after the stop at %d", err, sim.sent, stopAt)

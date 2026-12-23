@@ -371,8 +371,8 @@ func (s *sess) prepareLocked(it *harness.Item, mark func() (harness.Anchor, bool
 		}
 	case harness.KindQuestion:
 		if q := it.Question; q != nil {
-			for i := range q.Questions {
-				q.Questions[i].Prompt = clipRunes(red.String(q.Questions[i].Prompt), 4*harness.MaxTitle)
+			for i, f := range q.Questions {
+				q.Questions[i].Header, q.Questions[i].Prompt = clipRunes(red.String(f.Header), 4*harness.MaxTitle), clipRunes(red.String(f.Prompt), 4*harness.MaxTitle)
 			}
 		}
 	}

@@ -222,6 +222,13 @@ type QuestionBody struct {
 	// RequestID is the pending approval that is this question at the
 	// terminal, once linked.
 	RequestID string `json:"requestId,omitempty"`
+	// TextAbove says a question's header is text its form shows, not a
+	// short name: a surface that shows only the question must not offer its
+	// choices. Never sent.
+	TextAbove bool `json:"-"`
+	// Dropdowns are the ids of the questions a form draws as dropdowns,
+	// not as rows: which keys answer one, and what must show. Never sent.
+	Dropdowns []string `json:"-"`
 	// Approve and Deny are set by an adapter on a permission it answers
 	// through its own API: the option ids a notification's Approve and Deny
 	// pick. The engine offers such a question as an approval, so it can be
@@ -257,8 +264,10 @@ func (q QuestionBody) MarshalJSON() ([]byte, error) {
 // Question is one question of a Confirm, in an item or a screen.
 type Question struct {
 	// Secret leaves every field of the containing request at the terminal.
-	Secret    bool     `json:"secret,omitempty"`
-	ID        string   `json:"id"`
+	Secret bool   `json:"secret,omitempty"`
+	ID     string `json:"id"`
+	// Header is a short name for the question, or the text a form shows
+	// above it.
 	Header    string   `json:"header,omitempty"`
 	Prompt    string   `json:"prompt"`
 	Options   []Choice `json:"options"`

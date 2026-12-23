@@ -115,6 +115,9 @@ func runListener(ctx context.Context, cfg Config, ln net.Listener) error {
 	go func() {
 		h, err := cfg.Build(ctx)
 		if err == nil {
+			// The daemon is back: a serve that waits during a later
+			// restart begins its own wait.
+			os.Remove(waitPath(cfg.Home))
 			pending.set(h)
 		} else {
 			pending.fail()

@@ -61,6 +61,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 	gate := store.Admission{ConversationID: conversation, Generation: generation}
 	var admitted *Binding
 	came := time.Now()
+	var gated time.Duration
 	l := s.ready(ctx, conversation, generation)
 	if l == nil || l.initial.Generation != generation {
 		gate.Refuse = notReady
@@ -71,17 +72,31 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 			l.admit.Lock()
 		}
 		defer l.admit.Unlock()
+		// Waiting for the lock can outlast the caller. A ledger call with
+		// its ended context would read as a storage fault and retire the lane.
+		if err := ctx.Err(); err != nil {
+			return workspace.Receipt{}, err
+		}
 		b, ok := l.admissionBinding(ctx, mode)
+		refuse := false
+		if mode == "now" {
+			gate := time.Now()
+			b, ok, refuse = l.settle(ctx, b, ok)
+			gated = time.Since(gate)
+		}
+		if err := ctx.Err(); err != nil {
+			return workspace.Receipt{}, err
+		}
 		admitted = &b
 		l.mu.Lock()
 		n := len(l.items)
 		l.mu.Unlock()
 		var block string
-		if ok && mode == "now" && n == 0 && b.idle() {
+		if ok && mode == "now" && n == 0 && !refuse && b.idle() {
 			block = l.editorBlock(ctx)
 		}
 		switch {
-		case !ok:
+		case !ok && !refuse:
 			gate.Refuse = notReady
 		case mode != "" && l.held(ctx):
 			gate.Refuse = ErrUncertain.Error()
@@ -95,7 +110,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 				in = send
 			}
 			gate.CheckPrompt = func(m, text string, attachments []string) string {
-				if m == "now" && (n > 0 || !b.idle()) {
+				if m == "now" && (n > 0 || refuse || !b.idle()) {
 					return busy
 				}
 				if m == "queue" && !b.Actions["queue"].Available {
@@ -119,7 +134,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		return r, nil
 	}
 	now := w.Mode == "now"
-	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, admitted: came, seen: admitted, ownPrompt: l.ownPrompt(*admitted)}
+	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, admitted: came, gated: gated, seen: admitted, ownPrompt: l.ownPrompt(*admitted)}
 	l.mu.Lock()
 	l.items[r.MessageID] = p
 	l.mu.Unlock()
