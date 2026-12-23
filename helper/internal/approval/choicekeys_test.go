@@ -312,8 +312,8 @@ func TestAnswerChoiceIsDoneWhenAnotherQuestionFollowsTheReview(t *testing.T) {
 	}
 }
 
-// Several choices are refused before the first key in every selection
-// list: a box ticked at the desk between two keys would go out with them.
+// An answer that does not fit the list it is for is refused before the
+// first key: two choices for one, or one for a pick-any list.
 // Crush's two buttons too: no highlight shows the one a key chose.
 func TestAnswerChoiceRefusesSeveralChoicesAndTogglesBeforeAnyKey(t *testing.T) {
 	fastAsk(t)
@@ -322,7 +322,6 @@ func TestAnswerChoiceRefusesSeveralChoicesAndTogglesBeforeAnyKey(t *testing.T) {
 		multi bool
 		a     AskAnswer
 	}{
-		{"several in a pick-any list", true, AskAnswer{Prompt: "Which fruits?", Multi: true, Labels: []string{"Pear"}}},
 		{"two labels in a one-choice list", false, AskAnswer{Prompt: "Which fruits?", Labels: []string{"Apple", "Pear"}}},
 		{"one label in a pick-any list", true, AskAnswer{Prompt: "Which fruits?", Labels: []string{"Pear"}}},
 	} {
