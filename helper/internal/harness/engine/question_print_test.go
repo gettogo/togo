@@ -104,6 +104,8 @@ func change(v reflect.Value) {
 		} else {
 			v.Set(reflect.Zero(v.Type()))
 		}
+	case reflect.Struct:
+		change(v.Field(0))
 	case reflect.Slice:
 		v.Set(reflect.Append(v, reflect.Zero(v.Type().Elem())))
 	case reflect.Map:

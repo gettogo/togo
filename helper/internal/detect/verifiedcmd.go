@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -38,6 +39,47 @@ func VerifiedDialogCommand(agent, screen string) string {
 		return command
 	}
 	return ""
+}
+
+// GooseAsks reports the title of Goose's question about a tool call. It
+// names neither the tool nor what it would run: the rows above it do.
+func GooseAsks(title string) bool {
+	return title == strings.TrimPrefix(gooseQuestion, "◆  ") || title == "Do you allow this tool call?"
+}
+
+// GooseTool is the tool that Goose's dialog in screen asks about, when all
+// of the call is there: from its heading to its last brace. A long line of
+// it goes on in the next row, which takes nothing from the call but spaces.
+func GooseTool(screen string) (string, bool) {
+	screen = "\n" + screen
+	at := strings.LastIndex(screen, "\n  Tool approval request\n")
+	if at < 0 || len(screen) > maxScreenBytes {
+		return "", false
+	}
+	_, call, _ := strings.Cut(screen[at+1:], "\n")
+	end := strings.Index(call, "◆  ")
+	if end < 0 {
+		return "", false
+	}
+	var asked struct {
+		Tool      string          `json:"tool_name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if json.Unmarshal([]byte(strings.ReplaceAll(call[:end], "\n", "")), &asked) != nil || asked.Tool == "" || asked.Arguments == nil {
+		return "", false
+	}
+	return asked.Tool, true
+}
+
+// gooseTop is where the call starts in lines, the rows above Goose's
+// question: at its heading, or at the top when that has scrolled away.
+func gooseTop(lines []string) int {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.TrimSpace(lines[i]) == "Tool approval request" {
+			return i
+		}
+	}
+	return 0
 }
 
 // Goose 1.57.0, testdata/goose/real-permission{,-moved}.txt. The quoted

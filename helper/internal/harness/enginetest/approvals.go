@@ -51,6 +51,14 @@ func (a approvals) AnswerChoiceOpen(ctx context.Context, sessionID string, answe
 	return a.store().AnswerChoiceOpen(ctx, sessionID, answers, open)
 }
 
+// ShellCalls takes the open calls of the agent's record, which say where a
+// command on screen runs.
+func (a approvals) ShellCalls(sessionID string, calls []wire.ShellCall) {
+	if s := a.store(); s != nil {
+		s.ShellCalls(sessionID, calls)
+	}
+}
+
 func (a approvals) QuestionInDoubt(sessionID, print string) bool {
 	return a.store().QuestionInDoubt(sessionID, print)
 }

@@ -1,27 +1,44 @@
 package workspace
 
 import (
-	"github.com/gettogo/togo/helper/internal/harness/redact"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // Whole reports whether a person shown a was shown enough to agree to it:
-// its target is named, none of it is cut off and it is not hidden
-// altogether. Text with only a part of it hidden is still whole; Redacted
-// says so beside it. An action without a source comes from a reader that
-// does not inspect targets, and is judged elsewhere.
+// its target is named, none of it is cut off, it is not hidden
+// altogether, and where a command runs can be agreed to. Text with only a
+// part of it hidden is still whole; Redacted says so beside it. An action
+// without a source comes from a reader that does not inspect targets, and
+// is judged elsewhere.
 func (a Action) Whole() bool {
-	return a.Source != wire.SourceMissing && a.OmittedBytes == 0 && !a.Hidden()
+	return inspection.Whole(a.inspected())
+}
+
+// inspected is a's target as the rule every answer follows reads it.
+func (a Action) inspected() *wire.Inspection {
+	text := a.Target
+	if a.Command != "" {
+		text = a.Command
+	}
+	return &wire.Inspection{Text: text, Source: a.Source, OmittedBytes: a.OmittedBytes, Redacted: a.Redacted, Place: a.Place}
+}
+
+// WithoutPlace is a as a client that does not show where a command runs is
+// sent it, and without the mark that came with it: one whose place it
+// would have to show comes as cut, and takes a deny.
+func (a Action) WithoutPlace() Action {
+	if a.Place.Unseen(a.Elsewhere) {
+		a.OmittedBytes = max(1, a.OmittedBytes)
+	}
+	a.Place, a.OmittedUnknown = wire.Place{}, false
+	return a
 }
 
 // Hidden reports a target of which nothing but the marker is left. The
 // engine takes such a request back from every device.
 func (a Action) Hidden() bool {
-	text := a.Target
-	if a.Command != "" {
-		text = a.Command
-	}
-	return a.Redacted && text == redact.Marker
+	return inspection.TerminalOnly(a.inspected())
 }
 
 // Offered is what of choices an answer to a may pick: all of them, only a

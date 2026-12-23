@@ -1,0 +1,40 @@
+
+╭─────────────────────────────────────────────╮
+│  Permission Required ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  │
+│                                             │
+│ Tool bash                                   │
+│ Path ~/proj                                 │
+│ Desc Print words                            │
+│                                             │
+│                                             │
+│   tee /dev/null <<'EOF'                     │
+│   first line                                │
+│                                             │
+│     indented line                           │
+│   last line                                 │
+│   EOF                                       │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│                                             │
+│   Allow      Allow for Session      Deny    │
+│                                             │
+│ ←/→ choose • enter confirm • esc exit       │
+╰─────────────────────────────────────────────╯

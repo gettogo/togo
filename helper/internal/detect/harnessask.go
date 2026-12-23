@@ -190,27 +190,35 @@ func vibeChoice(raw, lines []string) (Choice, bool) {
 	if len(rows) == 0 {
 		return Choice{}, false
 	}
-	boxTop := boxTopAbove(raw, top)
+	boxTop := vibeTop(raw, top)
 	if boxTop < 0 {
 		return Choice{}, false
 	}
 	c := Choice{Cursor: -1, TextRow: -1, Digits: true}
 	c.Typing = strings.Contains(strings.ToLower(lines[foot]), "newline")
+	// Every row over the choices is the prompt: a permission's holds what
+	// it would run, and an answer goes only to the whole of it.
+	var prompt []string
 	for i := boxTop + 1; i < top; i++ {
 		t := strings.TrimSpace(lines[i])
-		if t == "" || isBorder(t) {
+		if t == "" {
 			continue
 		}
-		if n := tabStrip(t); n > 0 && c.Prompt == "" {
+		if n := tabStrip(t); n > 0 && len(prompt) == 0 && c.Tabs == 0 {
 			c.Tabs = n
 			continue
 		}
-		if c.Prompt == "" {
-			c.Prompt = t
-		}
+		prompt = append(prompt, t)
 	}
-	if c.Prompt == "" {
+	if c.Prompt = strings.Join(prompt, "\n"); c.Prompt == "" {
 		return Choice{}, false
+	}
+	if strings.HasPrefix(c.Prompt, "Permission for the ") {
+		c.Drawn = []string{}
+		for _, l := range raw[boxTop+1 : top] {
+			c.Drawn = append(c.Drawn, strings.TrimRight(strings.TrimPrefix(unbox(l), " "), " "))
+		}
+		c.Width = cells(strings.TrimSpace(raw[boxTop])) - 4
 	}
 	for i, o := range rows {
 		box := o.Detail == "box"

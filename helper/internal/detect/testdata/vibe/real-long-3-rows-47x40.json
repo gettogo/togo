@@ -1,0 +1,44 @@
+{
+  "agentVersion": "3.1.0",
+  "keys": {
+    "1": [
+      "1"
+    ],
+    "2": [
+      "2"
+    ],
+    "3": [
+      "3"
+    ],
+    "4": [
+      "4"
+    ]
+  },
+  "kind": "permission",
+  "match": true,
+  "options": [
+    {
+      "n": 1,
+      "label": "Allow once",
+      "role": "approve"
+    },
+    {
+      "n": 2,
+      "label": "Allow for remainder of this session",
+      "role": "approve_always"
+    },
+    {
+      "n": 3,
+      "label": "Always allow",
+      "role": "approve_always"
+    },
+    {
+      "n": 4,
+      "label": "Deny",
+      "role": "deny"
+    }
+  ],
+  "source": "real",
+  "title": "Permission for the file_system.bash tool",
+  "subject": {"kind":"command","text":"printf %s word00 word01 word02 word03\nword04 word05 word06 word07 word08 word09\nword10 word11 word12 word end"}
+}

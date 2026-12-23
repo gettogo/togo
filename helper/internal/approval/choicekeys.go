@@ -284,6 +284,9 @@ func (d choiceDriver) moveTo(cur dialog, idx int) (dialog, error) {
 }
 
 func (d choiceDriver) answer(cur dialog, a AskAnswer) error {
+	if cur.PermissionCut && (a.Text != "" || a.Multi || !slices.Equal(a.Labels, []string{"Deny"})) {
+		return &AskError{"Vibe may be hiding part of the request. Deny it or check the terminal"}
+	}
 	if cur.draft {
 		return &AskError{fieldHeld}
 	}

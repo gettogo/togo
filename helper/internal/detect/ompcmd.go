@@ -17,16 +17,26 @@ import "strings"
 // ompBashTitle is the title of OMP's box for a shell command.
 const ompBashTitle = "Allow tool: bash"
 
-// OMPCommand returns the command OMP's dialog on screen asks about, and
-// how far the screen shows it.
-func OMPCommand(screen string) (string, Shown) {
-	lines := window(screen)
+// OMPShell reports OMP's dialog for a shell command on screen, whole or
+// cut: no other agent draws a box with that title.
+func OMPShell(screen string) bool { return ompShellAt(window(screen)) >= 0 }
+
+// ompShellAt is the line of the dialog's title, the lowest one, or -1.
+func ompShellAt(lines []string) int {
 	at := -1
 	for i, l := range lines {
 		if strings.HasPrefix(strings.TrimSpace(l), "╭─ "+ompBashTitle+" ") {
 			at = i
 		}
 	}
+	return at
+}
+
+// OMPCommand returns the command OMP's dialog on screen asks about, and
+// how far the screen shows it.
+func OMPCommand(screen string) (string, Shown) {
+	lines := window(screen)
+	at := ompShellAt(lines)
 	if at < 0 || at+2 >= len(lines) {
 		return "", ShownUnread
 	}

@@ -1,0 +1,23 @@
+{
+  "name": "crush/real-long-tall-47x40",
+  "plaintext": {
+    "v": 1,
+    "kind": "needs_you",
+    "sessionId": "s_aaaaaaaaaa",
+    "bib": "03",
+    "agent": "crush",
+    "title": "Check the full request in the terminal",
+    "body": "Part of this command is not shown · printf line01 printf line02 printf line03 printf line04 printf line05 printf line06 printf line07 printf line08 printf line09 printf line10 printf line11 printf line12 printf line13",
+    "requestId": "r_render0001",
+    "ts": 1793871000000,
+    "host": "studio",
+    "expires": 1793874600,
+    "options": []
+  },
+  "expect": {
+    "title": "03 Crush",
+    "subtitle": "Check the full request in the terminal",
+    "body": "Part of this command is not shown · printf line01 printf line02 printf line03 printf line04 printf line05 printf line06 printf line07 printf line08 printf line09 printf line10 printf line11 printf line12 printf line13",
+    "category": "togo.info"
+  }
+}

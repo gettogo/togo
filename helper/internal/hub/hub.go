@@ -250,7 +250,7 @@ func (h *Hub) SubscribeDevice(ctx context.Context, conn *rpc.Conn, foreground bo
 	return Snapshot{
 		Seq:       seq,
 		Sessions:  h.decorateLocked(sessions),
-		Approvals: h.pendingLocked(),
+		Approvals: approvalsFor(h.pendingLocked(), conn),
 		sent:      s.open,
 	}, nil
 }
@@ -314,6 +314,27 @@ func (s *subscriber) enqueue(ev wire.Event) {
 	}
 }
 
+// forClient is ev as conn's client is sent it (wire.Approval.ForClient).
+func forClient(ev wire.Event, conn *rpc.Conn) wire.Event {
+	switch p := ev.Payload.(type) {
+	case wire.ApprovalOpenEvent:
+		p.Approval = p.Approval.ForClient(conn.Negotiated(wire.CapCallPlace))
+		ev.Payload = p
+	case *wire.ApprovalOpenEvent:
+		seen := *p
+		seen.Approval = p.Approval.ForClient(conn.Negotiated(wire.CapCallPlace))
+		ev.Payload = &seen
+	}
+	return ev
+}
+
+func approvalsFor(open []wire.Approval, conn *rpc.Conn) []wire.Approval {
+	for i, a := range open {
+		open[i] = a.ForClient(conn.Negotiated(wire.CapCallPlace))
+	}
+	return open
+}
+
 func (s *subscriber) run(h *Hub) {
 	defer close(s.finished)
 	defer h.remove(s)
@@ -331,7 +352,7 @@ func (s *subscriber) run(h *Hub) {
 	for {
 		select {
 		case ev := <-s.queue:
-			err := s.conn.Notify(wire.NotificationMethod, ev)
+			err := s.conn.Notify(wire.NotificationMethod, forClient(ev, s.conn))
 			// An event too large for a frame is skipped; the gap it
 			// leaves makes the client resubscribe.
 			if err != nil && !errors.Is(err, rpc.ErrFrameTooLarge) {

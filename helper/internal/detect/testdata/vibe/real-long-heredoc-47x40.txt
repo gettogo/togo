@@ -1,0 +1,40 @@
+
+
+> CASE:multi: please
+──────────────────────────────────────────────
+
+⏵ Ran printf one printf two printf three
+
+  ok
+
+
+> CASE:heredoc: please
+──────────────────────────────────────────────▅
+
+□ Running tee /dev/null <<'EOF'
+          first line
+
+            indented line
+          last line
+          EOF
+
+⣆  Running command… (0s Esc/Ctrl+C to interrupt
+┌─────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool    │
+│ (shell syntax requiring approval:           │
+│ redirection)                                │
+│ tee /dev/null <<'EOF'                       │
+│ first line                                  │
+│                                             │
+│   indented line                             │
+│ last line                                   │
+│ EOF                                         │
+│                                             │
+│   1. Allow once                             │
+│   2. Allow for remainder of this session    │
+│   3. Always allow                           │
+│   4. Deny                                   │
+│                                             │
+│ ↑↓/jk navigate  Enter select  Esc reject    │
+└─────────────────────────────────────────────┘
+~/proj ⧉                      ctx ▏      15/68k

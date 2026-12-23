@@ -1,0 +1,23 @@
+{
+  "name": "cline/real-long-heredoc-120x40",
+  "plaintext": {
+    "v": 1,
+    "kind": "needs_you",
+    "sessionId": "s_aaaaaaaaaa",
+    "bib": "03",
+    "agent": "cline",
+    "title": "Check the full request in the terminal",
+    "body": "Part of this command is not shown · tee /dev/null \u003c\u003c'EOF' first line indented line last line",
+    "requestId": "r_render0001",
+    "ts": 1793871000000,
+    "host": "studio",
+    "expires": 1793874600,
+    "options": []
+  },
+  "expect": {
+    "title": "03 Cline",
+    "subtitle": "Check the full request in the terminal",
+    "body": "Part of this command is not shown · tee /dev/null <<'EOF' first line indented line last line",
+    "category": "togo.info"
+  }
+}

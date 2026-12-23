@@ -19,7 +19,7 @@ type Delivery interface {
 	Command(context.Context, string, string, store.Intent) (workspace.Receipt, error)
 }
 
-func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMessage, forms bool) (any, *jsonrpc.Error) {
+func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMessage, forms, place bool) (any, *jsonrpc.Error) {
 	check := checkCommand
 	if forms {
 		check = validateFormCommand
@@ -39,7 +39,7 @@ func (s *Server) command(ctx context.Context, db *store.Store, params json.RawMe
 		return nil, s.storeError("command", err)
 	}
 	if a, ok := in.(store.Answer); ok {
-		a.Legacy = !forms
+		a.Legacy, a.PlaceUnseen = !forms, !place
 		in = a
 	}
 	if c.Op == "start" && !s.offers(c.Agent, c.Route) {

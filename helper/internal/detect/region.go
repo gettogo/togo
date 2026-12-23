@@ -12,6 +12,8 @@ import (
 // the same to it. The region from the question, or from the rule a
 // dialog draws above it, down to the first choice is kept as drawn
 // instead (Drawn), every space as it is, and compared before each key.
+// Goose draws the call above a question that is always the same, as many
+// rows as it needs (gooseTop).
 
 // regionAbove is how far above its question a rule may start a dialog.
 const regionAbove = 8
@@ -58,10 +60,14 @@ func promptRegion(screen string, p Prompt) string {
 		return lines[h]
 	}
 	top := h
-	for i := h - 1; i >= 0 && i >= h-regionAbove; i-- {
-		if isBorder(lines[i]) {
-			top = i + 1
-			break
+	if GooseAsks(p.Title) {
+		top = gooseTop(lines[:h])
+	} else {
+		for i := h - 1; i >= 0 && i >= h-regionAbove; i-- {
+			if isBorder(lines[i]) {
+				top = i + 1
+				break
+			}
 		}
 	}
 	var out []string

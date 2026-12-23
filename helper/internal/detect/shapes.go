@@ -583,7 +583,7 @@ func findHeader(lines []string, start int) (int, bool) {
 		if isFiller(lines[i]) {
 			continue
 		}
-		if leadQuestion(strings.TrimSpace(lines[i])) != "" {
+		if t := strings.TrimSpace(lines[i]); t == kimiCommandTitle || leadQuestion(t) != "" {
 			return i, true
 		}
 		gap++

@@ -1,0 +1,40 @@
+
+
+> CASE:multi: please
+───────────────────────────────────────────────────────────────────────────────
+
+⏵ Ran printf one printf two printf three
+
+  ok
+
+
+> CASE:heredoc: please
+───────────────────────────────────────────────────────────────────────────────
+
+⏵ Ran tee /dev/null <<'EOF' first line indented line last line EOF             ▇
+
+  ok
+
+
+> CASE:multiwrap: please
+───────────────────────────────────────────────────────────────────────────────
+
+■ Running printf %s word00 word01 word02 word03 word04 word05 word06 word07
+          word08 word09 word10 word11 word12 word13 word14 word15 word16 w end
+          printf two
+
+⠹  Running command… (0s Esc/Ctrl+C to interrupt)
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool (printf *)                          │
+│ printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08     │
+│ word09 word10 word11 word12 word13 word14 word15 word16 w end                │
+│ printf two                                                                   │
+│                                                                              │
+│   1. Allow once                                                              │
+│   2. Allow for remainder of this session                                     │
+│   3. Always allow                                                            │
+│   4. Deny                                                                    │
+│                                                                              │
+│ ↑↓/jk navigate  Enter select  Esc reject                                     │
+└──────────────────────────────────────────────────────────────────────────────┘
+~/proj ⧉                                                       ctx ▏      15/68k

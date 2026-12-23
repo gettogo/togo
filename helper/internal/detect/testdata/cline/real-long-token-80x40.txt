@@ -1,0 +1,40 @@
+
+ ❯ CASE:token: please
+
+ ⠙ Thinking... (esc to cancel)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Cline needs permission
+
+ Approve tool call?
+
+ run_commands
+
+   $ printf
+ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx end
+
+  [y] Approve   [n] Deny
+
+
+ standin (10) $0.00                                          ○ Plan ● Act (Tab)
+ proj
+ Auto-approve all disabled (Shift+Tab)

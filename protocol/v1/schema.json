@@ -360,7 +360,7 @@
       "additionalProperties": false
     },
     "HelloResult": {
-      "description": "Base helper capabilities: [\"session.v1\", \"agents.v1\", \"fs.v1\", \"capture.v1\"]; capture.v1 adds session.capture. A helper adds, only when the running process serves them: \"events.v1\" (events.subscribe, events.keepalive and the event notification), \"approvals.v1\" (approval.list, approval.answer), \"mute.v1\" (session.setMute), \"push.v1\" (push.pair, push.unpair), \"git.v1\" (git.status, git.diff, git.log, git.branches, fs.read, fs.listDir with ref), \"gitwrite.v1\" (git.stage, git.unstage, git.discard, git.commit and git.diff with commit; only alongside git.v1), \"gitfiles.v1\" (git.files, git.log graph and commit parents; only alongside git.v1), \"ports.v1\" (ports.list), \"upload.v1\" (fs.upload), \"image.v1\" (fs.image), \"awake.v1\" (awake.status, awake.set and the awake event), \"launch.v1\" (session.create program and args, agents.check, session.relaunch, Session.command), \"lifecycle.v1\" (Session statuses ended and failed with Session.exit, push kinds ended and failed, local.signal kind exit), \"restore.v1\" (session.restorable, session.restore, session.dismiss), \"notify.v1\" (notify.get, notify.set), \"reply.v1\" (session.sendText), \"authkeys.v1\" (authkeys.remove), \"hostinfo.v1\" (host.info), \"browser.v1\" (browser.openOnMac and the browser.open event), \"harness.v1\" (harness.describe, harness.open, harness.close, harness.history, harness.screen, harness.action, harness.send, harness.interrupt, harness.complete, harness.locate, the harness notification and Session.mission), \"integrations.v1\" (integrations.status, integrations.install, integrations.uninstall), \"recent.v1\" (fs.forgetRecentDir). surface.v1 adds surface.open, surface.read, surface.input, surface.ack and surface.close for original-runtime native documents. local.* methods are never advertised.",
+      "description": "Base helper capabilities: [\"session.v1\", \"agents.v1\", \"fs.v1\", \"capture.v1\"]; capture.v1 adds session.capture. A helper adds, only when the running process serves them: \"events.v1\" (events.subscribe, events.keepalive and the event notification), \"approvals.v1\" (approval.list, approval.answer), \"mute.v1\" (session.setMute), \"push.v1\" (push.pair, push.unpair), \"git.v1\" (git.status, git.diff, git.log, git.branches, fs.read, fs.listDir with ref), \"gitwrite.v1\" (git.stage, git.unstage, git.discard, git.commit and git.diff with commit; only alongside git.v1), \"gitfiles.v1\" (git.files, git.log graph and commit parents; only alongside git.v1), \"ports.v1\" (ports.list), \"upload.v1\" (fs.upload), \"image.v1\" (fs.image), \"awake.v1\" (awake.status, awake.set and the awake event), \"launch.v1\" (session.create program and args, agents.check, session.relaunch, Session.command), \"lifecycle.v1\" (Session statuses ended and failed with Session.exit, push kinds ended and failed, local.signal kind exit), \"restore.v1\" (session.restorable, session.restore, session.dismiss), \"notify.v1\" (notify.get, notify.set), \"reply.v1\" (session.sendText), \"authkeys.v1\" (authkeys.remove), \"hostinfo.v1\" (host.info), \"browser.v1\" (browser.openOnMac and the browser.open event), \"harness.v1\" (harness.describe, harness.open, harness.close, harness.history, harness.screen, harness.action, harness.send, harness.interrupt, harness.complete, harness.locate, the harness notification and Session.mission), \"integrations.v1\" (integrations.status, integrations.install, integrations.uninstall), \"recent.v1\" (fs.forgetRecentDir). surface.v1 adds surface.open, surface.read, surface.input, surface.ack and surface.close for original-runtime native documents. A client that names callplace.v1 in hello shows where a command runs: it is sent cwd, env, placeCut and placeRedacted on an Inspection, and the result names it back. To any other client a command that runs in another folder, or with its own variables, comes as cut, and its approval is refused. local.* methods are never advertised.",
       "type": "object",
       "properties": {
         "protocol": { "const": 1 },
@@ -872,6 +872,17 @@
       ],
       "additionalProperties": false
     },
+    "CallEnv": {
+      "description": "The variables a call sets for its command, in order, secrets removed. An empty value is one.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": { "name": { "description": "At most 256 bytes.", "type": "string", "maxLength": 256 }, "value": { "description": "At most 4096 bytes.", "type": "string", "maxLength": 4096 } },
+        "required": ["name", "value"],
+        "additionalProperties": false
+      }
+    },
     "Inspection": {
       "description": "The target of a permission request. Preserve raw whitespace and show control, zero-width and direction marks as visible escapes. At most 16384 UTF-8 bytes, ending at a scalar boundary. Hook input and a command proven whole in the dialog are distinct from a screen preview or missing target. Missing inspection means an older summary, never proof of completeness.",
       "type": "object",
@@ -879,8 +890,13 @@
         "kind": { "enum": ["command", "file", "url", "text"] },
         "text": { "type": "string", "minLength": 1, "maxLength": 16384 },
         "source": { "enum": ["hook", "dialog", "screen", "missing"] },
-        "omittedBytes": { "description": "Bytes missing from the end of the masked input.", "type": "integer", "minimum": 0 },
-        "redacted": { "description": "Some text was hidden for privacy.", "type": "boolean" }
+        "omittedBytes": { "description": "Bytes missing from the end of the masked input. With omittedUnknown it is at least 1 and not a size to show.", "type": "integer", "minimum": 0 },
+        "omittedUnknown": { "description": "More is missing than was counted: the dialog on screen leaves some out. Say so in words, without a number.", "type": "boolean" },
+        "redacted": { "description": "Some text was hidden for privacy.", "type": "boolean" },
+        "cwd": { "description": "The folder the call names for its command, secrets removed. This field and the three after it are sent only on a stream whose hello named callplace.v1, and belong to what a person agrees to.", "type": "string", "maxLength": 4096 },
+        "env": { "$ref": "#/$defs/CallEnv" },
+        "placeCut": { "description": "The place cannot be agreed to, so the request can only be denied: cwd or env was cut or is not known, a value was not a string, or cwd or a name is masked altogether. The helper decides it; a client does not work it out.", "type": "boolean" },
+        "placeRedacted": { "description": "Some of cwd, a name or a value was masked, such as TOKEN=[redacted]. The request can still be answered; say so beside it.", "type": "boolean" }
       },
       "required": ["kind", "text", "source"],
       "additionalProperties": false
@@ -3043,9 +3059,12 @@
       "properties": {
         "callId": { "type": "string" },
         "name": { "type": "string" },
-        "title": { "type": "string", "maxLength": 800 },
+        "title": { "type": "string", "maxLength": 4096 },
         "category": { "enum": ["read", "edit", "write", "search", "shell", "web", "agent", "mcp", "other"] },
         "subject": { "anyOf": [{ "$ref": "#/$defs/Subject" }, { "type": "null" }] },
+        "cwd": { "description": "The folder the call names for its command, secrets removed. The agent's own approval may not show it.", "type": "string", "maxLength": 4096 },
+        "env": { "$ref": "#/$defs/CallEnv" },
+        "placeCut": { "description": "Some of cwd or env is missing or was cut.", "type": "boolean" },
         "state": { "enum": ["running", "waiting", "ok", "failed", "denied", "cancelled", "interrupted", "idle", "pending", "active", "done", "skipped"] },
         "startedAt": { "$ref": "#/$defs/Timestamp" },
         "endedAt": { "anyOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }] },

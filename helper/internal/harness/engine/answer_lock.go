@@ -11,6 +11,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source/rpc"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/panelock"
 )
 
@@ -97,6 +98,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	s.mu.Lock()
 	it, found := e.log.Get(s.id, req.Target)
 	it = harness.Clone(it)
+	reused := s.asksSeen[req.Target].reused
 	_, open := s.needs.open[req.Target]
 	print := ""
 	if found {
@@ -142,17 +144,23 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
 	}
-	if pin := pinnedTo(ctx); pin != "" && pin != print {
+	if pin := pinnedTo(ctx); pin != "" && pin != print || pin == "" && reused {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
-	if found && it.Question != nil {
-		if q := it.Question; q.Answerable != nil && !*q.Answerable {
-			return harness.ActionResult{Result: harness.ResultFallback, Message: "Answer this question in the terminal"}, nil
-		}
-		if it.Question.Occurrence != "" {
-			// The runner can see the next request before the mapper does.
-			ctx = rpc.WithRequestOccurrence(ctx, it.Question.Occurrence)
-		}
+	if !found || it.Question == nil {
+		// What it asks is not known here, so nobody was shown it. The hook
+		// and keys ways refuse it inside; a call would go out.
+		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
+	}
+	if q := it.Question; q.Answerable != nil && !*q.Answerable {
+		return harness.ActionResult{Result: harness.ResultFallback, Message: "Answer this question in the terminal"}, nil
+	}
+	if !mayAnswer(it.Question, sentAnswers(req.Args["answers"])) {
+		return harness.ActionResult{Result: harness.ResultFailed, Message: inspection.NotWhole}, nil
+	}
+	if it.Question.Occurrence != "" {
+		// The runner can see the next request before the mapper does.
+		ctx = rpc.WithRequestOccurrence(ctx, it.Question.Occurrence)
 	}
 	// What the answer goes to is taken before it goes: a question asked
 	// anew, or another endpoint, while the call is under way is not the

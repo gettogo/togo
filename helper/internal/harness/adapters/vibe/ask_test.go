@@ -214,4 +214,7 @@ func TestApprovalWithUnknownShellInputIsNotInspected(t *testing.T) {
 	if ask(`{"command":"touch x.txt","cwd":"/etc"}`).Inspection != nil {
 		t.Fatal("an input field outside the command looked whole")
 	}
+	if ask(`{"command":"touch x.txt","cwd":"/etc"}`).NotCommand != "" {
+		t.Fatal("a shell call counts as running no command")
+	}
 }

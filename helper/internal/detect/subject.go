@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,11 @@ var displayANSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]?|\x1b\\][^\x07\x1
 // most three lines kept. It is the twin of the app's PromptText.clean;
 // protocol/fixtures/render/clean.json is the table both are tested on.
 func CleanLine(s string) string {
+	return strings.Join(cleanRows(s, 3), "\n")
+}
+
+// cleanRows is CleanLine's lines, at most n of them, all for 0.
+func cleanRows(s string, n int) []string {
 	var lines []string
 	s = displayANSI.ReplaceAllString(strings.ToValidUTF8(s, ""), "")
 	for line := range strings.SplitSeq(s, "\n") {
@@ -48,22 +54,25 @@ func CleanLine(s string) string {
 		if line = strings.Join(strings.Fields(line), " "); line == "" {
 			continue
 		}
-		if lines = append(lines, line); len(lines) == 3 {
+		if lines = append(lines, line); len(lines) == n {
 			break
 		}
 	}
-	return strings.Join(lines, "\n")
+	return lines
 }
 
 // NewSubject cleans text with CleanLine and caps it to the schema's length,
-// so the result always passes wire.Subject.Validate. It returns nil when
-// nothing readable is left or kind is unknown.
+// so the result always passes wire.Subject.Validate. What the lines and
+// the length leave out is counted in Omitted. It returns nil when nothing
+// readable is left or kind is unknown.
 func NewSubject(kind, text string) *wire.Subject {
 	if kind != wire.SubjectCommand {
 		// A key-hint footer read off the screen is never what is asked about.
 		text = DropKeyHints(text)
 	}
+	whole := strings.Join(cleanRows(text, 0), "\n")
 	s := wire.Subject{Kind: kind, Text: truncate(CleanLine(text), wire.MaxSubjectText)}
+	s.Omitted = len(whole) - len(s.Text)
 	if s.Text == "" || s.Validate() != nil {
 		return nil
 	}
@@ -86,6 +95,22 @@ func SubjectKindForTool(tool string) string {
 		return wire.SubjectURL
 	}
 	return wire.SubjectText
+}
+
+// RunsCommand reports whether tool is a shell tool, whatever server or
+// group its name starts with ("file_system.bash", "developer__shell"). A
+// tool without a name could be one.
+func RunsCommand(tool string) bool {
+	name := toolName(tool)
+	return name == "" || SubjectKindForTool(name) == wire.SubjectCommand
+}
+
+// A single underscore belongs to the tool itself, as in run_command.
+func toolName(tool string) string {
+	if i := strings.LastIndex(tool, "__"); i >= 0 {
+		tool = tool[i+2:]
+	}
+	return tool[strings.LastIndexByte(tool, '.')+1:]
 }
 
 // labelKinds are dialog headings whose next line is the subject.
@@ -117,11 +142,34 @@ var inline = []struct {
 	{regexp.MustCompile(`^https?://\S+$`), wire.SubjectURL},
 }
 
+const kimiCommandTitle = "▶ Run this command?"
+
+// Kimi 2.5.3 draws the working directory, then "$ " and its command.
+// Keep spaces inside the command exactly as drawn. Only one short row
+// is known: another row may be a wrap or a second command.
+func kimiCommand(lines []string, header, start int) *wire.Subject {
+	rows := lines[header+1 : start]
+	if len(rows) < 2 || !strings.HasPrefix(strings.TrimSpace(rows[0]), "cwd: ") {
+		return shownSubject(wire.SubjectText, kimiCommandTitle, nil, false)
+	}
+	command, ok := strings.CutPrefix(strings.TrimLeft(rows[1], " "), "$ ")
+	if !ok {
+		return shownSubject(wire.SubjectText, kimiCommandTitle, nil, false)
+	}
+	known := len(rows) == 2 && header > 0 && isBorder(lines[header-1]) &&
+		cells(lines[header-1])-cells(rows[1]) > edgeRoom &&
+		!strings.Contains(command, "…") && !cutDots.MatchString(command)
+	return shownSubject(wire.SubjectCommand, kimiCommandTitle, append([]string{command}, rows[2:]...), known)
+}
+
 // subjectOf finds the command, file or URL a menu prompt asks about: first
 // in the lines between the question (header) and the options (start), then
 // upwards from the question, nearest first. The search above stays inside
 // the question's box, or within maxAbove lines when it has none.
 func subjectOf(lines []string, boxed []bool, header, start int) *wire.Subject {
+	if strings.TrimSpace(lines[header]) == kimiCommandTitle {
+		return kimiCommand(lines, header, start)
+	}
 	below := cleaned(lines[header+1 : start])
 	if s := scan(below, false); s != nil {
 		return s
@@ -224,12 +272,13 @@ func scan(lines []string, bottomUp bool) *wire.Subject {
 // another width moves the line breaks, never the words). The screen may
 // add the folder a command runs in ("<command> in <folder>", Cursor) and
 // may show a file relative to the session's folder. Anything cut short on
-// screen ("…", "...") is not taken as the same: when unsure, it is not.
+// screen ("…", "...", or more rows than were read) is not taken as the
+// same: when unsure, it is not.
 func SameSubject(hook, screen *wire.Subject) bool {
-	if hook == nil || screen == nil {
+	if hook == nil || screen == nil || screen.Omitted != 0 {
 		return false
 	}
-	h, s := strings.Fields(hook.Text), strings.Fields(screen.Text)
+	h, s := strings.Fields(hook.Text), strings.Fields(cmp.Or(screen.Whole, screen.Text))
 	if len(h) == 0 || len(s) == 0 {
 		return false
 	}

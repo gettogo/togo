@@ -1,0 +1,40 @@
+
+   Charm™ CRUSH ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱ ~/proj • 0% • ctrl+d open
+
+     first line
+
+       indented line
+     last line
+     EOF
+
+    WARN  User denied permission
+
+   ◇ Stand-in via Stand-in in 2s ─────────────────────────────────────────────
+
+ │ CASE:multiwra╭──────────────────────────────────────────────╮
+                │  Permission Required ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  │
+   × Bash Print │                                              │
+                │ Tool bash                                    │
+     printf %s w│ Path ~/proj                                  │word07
+     word08 word│ Desc Print words                             │d16 w end
+     printf two │                                              │
+                │                                              │
+    WARN  User d│   printf a    b   'c     d'                  │
+                │                                              │
+   ◇ Stand-in vi│                                              │──────────────
+                │     Allow      Allow for Session      Deny   │
+ │ CASE:spaces: │                                              │
+                │ ←/→ choose • enter confirm • esc exit        │
+   ● Bash Print ╰──────────────────────────────────────────────╯
+
+     printf a    b   'c     d'
+
+   Requesting permission...
+
+
+   > Thinking...
+ :::
+ :::
+
+ esc cancel • tab focus chat • shift+tab mode • / or ctrl+p commands …
+

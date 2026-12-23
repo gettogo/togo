@@ -20,7 +20,10 @@ func (s *Store) Methods() map[string]api.Method {
 	}
 }
 
-func (s *Store) list(_ context.Context, raw json.RawMessage) (any, error) {
+// placed reports a client that shows where a command runs.
+func placed(ctx context.Context) bool { return rpc.ConnFrom(ctx).Negotiated(wire.CapCallPlace) }
+
+func (s *Store) list(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p struct {
 		SessionID *string `json:"sessionId"`
 	}
@@ -34,7 +37,11 @@ func (s *Store) list(_ context.Context, raw json.RawMessage) (any, error) {
 		}
 		id = *p.SessionID
 	}
-	return map[string]any{"approvals": s.Pending(id)}, nil
+	open := s.Pending(id)
+	for i, a := range open {
+		open[i] = a.ForClient(placed(ctx))
+	}
+	return map[string]any{"approvals": open}, nil
 }
 
 func (s *Store) answer(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -48,7 +55,7 @@ func (s *Store) answer(ctx context.Context, raw json.RawMessage) (any, error) {
 	if p.RequestID == nil || p.Decision == nil {
 		return nil, invalid("requestId and decision are required")
 	}
-	err := s.Answer(ctx, *p.RequestID, *p.Decision, wire.ByPhone)
+	err := s.Answer(WithPlaceShown(ctx, placed(ctx)), *p.RequestID, *p.Decision, wire.ByPhone)
 	if errors.Is(err, ErrUnknown) {
 		return nil, &api.CodeError{Code: rpc.CodeNotFound}
 	}

@@ -79,11 +79,12 @@ func OldFingerprint(p Prompt) string {
 // Drawn is what prompt p on screen asks about, exactly as drawn: the lines
 // between the rules of a dialog that draws its command between dashed
 // rules, otherwise the span of its line that holds the subject, spaces
-// and all; for a prompt with no subject, what it draws from its question
-// to its first choice (region.go). A subject whose words are not found
-// on one line comes back as DrawnUnread, which no screen matches.
+// and all; for a prompt with no subject, or one of several rows, what it
+// draws from its question to its first choice (region.go). A subject whose
+// words are not found on one line comes back as DrawnUnread, which no
+// screen matches.
 func Drawn(screen string, p Prompt) string {
-	if p.Subject == nil {
+	if p.Subject == nil || p.region != "" && (p.Subject.Omitted != 0 || p.Subject.Whole != "" || strings.Contains(p.Subject.Text, "\n")) {
 		// Read from the whole screen when the prompt was detected.
 		return p.region
 	}

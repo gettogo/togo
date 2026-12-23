@@ -85,6 +85,24 @@ type persistOf struct {
 	Path    string         `json:"path,omitempty"`
 	Change  string         `json:"change,omitempty"`
 	Edit    *wire.FileEdit `json:"edit,omitempty"`
+	// Place is whether the command runs in the session's own folder with
+	// nothing set, placeOwn, or placeElsewhere; "" when nothing is said.
+	Place string `json:"place,omitempty"`
+}
+
+const (
+	placeOwn       = "own"
+	placeElsewhere = "elsewhere"
+)
+
+func keptPlace(a wire.Approval) string {
+	switch {
+	case a.Elsewhere:
+		return placeElsewhere
+	case a.Agent == "omp" && a.Title == ompShell:
+		return placeOwn
+	}
+	return ""
 }
 
 // keepable reports whether e is kept across a restart.
@@ -115,7 +133,7 @@ func (s *Store) keptLocked() ([]byte, bool) {
 		a := e.a
 		a.Snippet = ""
 		out.Approvals = append(out.Approvals, persistOf{Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
-			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
+			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit, Place: keptPlace(e.a)})
 	}
 	var b []byte
 	if len(out.Approvals) > 0 || len(out.Questions) > 0 {
@@ -224,6 +242,16 @@ func (s *Store) restore() {
 		}
 		e := &entry{a: p.Approval, retired: p.Retired, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
 		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
+		switch i := e.a.Inspection; {
+		case i == nil || p.Place == "" && (e.a.Agent != "omp" || e.a.Title != ompShell):
+		case p.Place == "":
+			// Kept before a request said where it runs.
+			e.a.Place, e.a.Elsewhere = wire.Place{PlaceCut: true}, true
+			i.Place, i.Elsewhere = e.a.Place, true
+		default:
+			i.Elsewhere = p.Place == placeElsewhere
+			e.a.Place, e.a.Elsewhere = i.Place, i.Elsewhere
+		}
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e
 		s.expireAfterLocked(e.a.RequestID, e, 0)

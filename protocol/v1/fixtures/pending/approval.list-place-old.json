@@ -1,0 +1,74 @@
+{
+  "description": "The same request to a stream that named nothing: it comes as cut, so it can only be denied.",
+  "setup": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "hello",
+      "params": {
+        "protocol": 1,
+        "client": {
+          "name": "togo-test",
+          "version": "0.0.0-test"
+        },
+        "capabilities": []
+      }
+    }
+  ],
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "approval.list",
+    "params": {}
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "approvals": [
+        {
+          "requestId": "r_abcdefghij",
+          "sessionId": "s_abcdefghij",
+          "bib": "01",
+          "agent": "omp",
+          "source": "screen",
+          "title": "Allow tool: bash",
+          "detail": "Runs in another folder or with its own variables · touch b.txt\nCheck the full request in the terminal",
+          "subject": {
+            "kind": "command",
+            "text": "touch b.txt"
+          },
+          "snippet": "Command: touch b.txt",
+          "options": [
+            {
+              "n": 1,
+              "label": "Approve",
+              "role": "approve"
+            },
+            {
+              "n": 2,
+              "label": "Approve bash for this session",
+              "role": "approve_always"
+            },
+            {
+              "n": 3,
+              "label": "Deny",
+              "role": "deny"
+            }
+          ],
+          "allowText": false,
+          "createdAt": "2026-11-03T12:00:00Z",
+          "expiresAt": null,
+          "state": "pending",
+          "inspection": {
+            "kind": "command",
+            "text": "touch b.txt",
+            "source": "dialog",
+            "omittedBytes": 1,
+            "omittedUnknown": true
+          }
+        }
+      ]
+    }
+  }
+}

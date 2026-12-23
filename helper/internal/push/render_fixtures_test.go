@@ -83,6 +83,10 @@ func renderCapture(t *testing.T, screen, agent string) (wire.PushPlaintext, bool
 		Clock: func() time.Time { return now }, TTL: time.Hour,
 		NewID: func() string { return "r_render0001" },
 	})
+	if command, _ := detect.OMPCommand(screen); agent == "omp" {
+		// The agent's record names the call: it sets nothing of its own.
+		st.ShellCalls(renderSession, []wire.ShellCall{{Command: command}})
+	}
 	st.PromptSeen(context.Background(), renderSession, p)
 	if len(pub.open) != 1 {
 		t.Fatalf("approval.open events = %d, want 1", len(pub.open))

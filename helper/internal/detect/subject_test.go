@@ -17,6 +17,8 @@ type subjectExpectation struct {
 	Source  string          `json:"source"`
 	Match   bool            `json:"match"`
 	Subject json.RawMessage `json:"subject"`
+	// Cut is set where the dialog shows, or may show, only part of it.
+	Cut bool `json:"cut"`
 }
 
 // TestRealFixturesSubjects checks every capture, real or synthetic: a
@@ -66,8 +68,8 @@ func TestRealFixturesSubjects(t *testing.T) {
 				t.Errorf("subject = %+v, want none", *p.Subject)
 			case ws != nil && p.Subject == nil:
 				t.Errorf("no subject, want %+v", *ws)
-			case ws != nil && *p.Subject != *ws:
-				t.Errorf("subject = %+v, want %+v", *p.Subject, *ws)
+			case ws != nil && (p.Subject.Kind != ws.Kind || p.Subject.Text != ws.Text || (p.Subject.Omitted != 0) != want.Cut):
+				t.Errorf("subject = %+v, want %+v, cut %v", *p.Subject, *ws, want.Cut)
 			}
 		})
 	}
@@ -242,4 +244,22 @@ func FuzzNewSubjectValid(f *testing.F) {
 			t.Fatalf("NewSubject(%q) = %q: %v", text, s.Text, err)
 		}
 	})
+}
+
+// Kimi's approval asks about the command after the working directory. A
+// line break may be a wrap or a newline in the command.
+func TestKimiCommandRows(t *testing.T) {
+	screen := fixture(t, "kimi/real-run-command")
+	for _, cmd := range []string{"make", "echo 'a  b'", "printf '100%%  foo'"} {
+		p := mustDetect(t, strings.Replace(screen, "   $ make", "   $ "+cmd, 1))
+		if s := p.Subject; s == nil || s.Kind != wire.SubjectCommand || s.Omitted != 0 || shownWhole(s) != cmd {
+			t.Errorf("%q: read %+v", cmd, s)
+		}
+	}
+	for _, cmd := range []string{"make\n  echo test", "make\n   $ make clean", "make\n   ---", "make\n  echo OK?", "make…", "make...", strings.Repeat("x", 114)} {
+		p := mustDetect(t, strings.Replace(screen, "   $ make", "   $ "+cmd, 1))
+		if s := p.Subject; s == nil || s.Omitted == 0 {
+			t.Errorf("%q: read as whole %+v", cmd, s)
+		}
+	}
 }

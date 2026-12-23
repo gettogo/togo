@@ -168,7 +168,7 @@ func askQuestion(tool string, input json.RawMessage) (*harness.QuestionBody, boo
 		return nil, false
 	}
 	msg := strings.TrimSpace(in.Message)
-	var qs []harness.Question
+	body := &harness.QuestionBody{}
 	for i, f := range fields {
 		title := firstOf(f.Title, f.key)
 		prompt := title
@@ -181,8 +181,8 @@ func askQuestion(tool string, input json.RawMessage) (*harness.QuestionBody, boo
 				prompt += "\n" + f.Desc
 			}
 		} else if i == 0 && msg != "" {
-			// The screen shows the field's label as the question (the
-			// screen_answer driver matches it); the message follows.
+			// The driver checks the tab name against the header, and
+			// the first prompt against both the field and the form's message.
 			prompt += "\n\n" + msg
 		}
 		q := harness.Question{ID: f.key, Header: title, Prompt: prompt, Multi: f.multi,
@@ -192,9 +192,9 @@ func askQuestion(tool string, input json.RawMessage) (*harness.QuestionBody, boo
 		for _, c := range f.choices {
 			q.Options = append(q.Options, harness.Choice{ID: c.label, Label: c.label})
 		}
-		qs = append(qs, q)
+		body.Questions = append(body.Questions, q)
 	}
-	return &harness.QuestionBody{Questions: qs}, true
+	return body, true
 }
 
 // planText is the summary an exit_plan_mode call carries, drawn as the
@@ -229,7 +229,7 @@ func planQuestion(input json.RawMessage) (*harness.QuestionBody, bool) {
 		Questions: []harness.Question{{ID: "0", Header: "Plan", Prompt: prompt, Options: opts}},
 		// From the Lock Screen: run with approvals, or leave plan mode
 		// without running; autopilot stays an in-app choice.
-		Approve: planActions[1].ID, Deny: planActions[2].ID,
+		Approve: planActions[1].ID, Deny: planActions[2].ID, NotCommand: "exit_plan_mode",
 	}, true
 }
 

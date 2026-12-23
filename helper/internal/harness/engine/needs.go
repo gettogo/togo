@@ -50,6 +50,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 	if n.open == nil {
 		n.open, n.request = map[string]harness.QuestionBody{}, map[string]string{}
 	}
+	s.askSeenLocked(*it)
 	s.inspectPermissionLocked(it)
 	// During the POST the mark protects against a crash. Do not let a
 	// refresh change the question's own pin while the answer is in flight.
@@ -277,9 +278,10 @@ func (s *sess) relinkLocked() {
 }
 
 // sameQuestion reports whether request a is one of q's questions at the
-// terminal: it shows the question's prompt, or offers all its options.
+// terminal: it shows the question's prompt, or offers all its options, and
+// is not known to be about another command.
 func sameQuestion(q harness.QuestionBody, a wire.Approval) bool {
-	if a.OfferID != "" {
+	if a.OfferID != "" || otherCommand(q.Inspection, a) || q.NotCommand != "" && !sameTool(q.NotCommand, a) {
 		return false
 	}
 	for _, qu := range q.Questions {
@@ -374,6 +376,8 @@ func (s *sess) unansweredLocked() []harness.Item {
 // exited as needing the user and takes their Needs rows away. Left open,
 // they kept the session at "needs you" and held back every later done.
 func (s *sess) forgetQuestionsLocked() {
+	s.forgetCallsLocked()
+	s.asksGoneLocked()
 	s.dropPhoneLocked()
 	if len(s.needs.open) == 0 {
 		return

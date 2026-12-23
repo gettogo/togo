@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -197,13 +198,25 @@ func (r Request) readable(data []byte) bool {
 }
 
 type actionFields struct {
-	SubjectKind, Command, Source, OmittedBytes, Redacted json.RawMessage
+	SubjectKind, Command, Source, OmittedBytes, Redacted, OmittedUnknown, Cwd, Env, PlaceCut, PlaceRedacted json.RawMessage
 }
 
 // An inspection names exactly one piece of text. A missing source is a
 // legacy summary, never evidence that a command is shown whole.
 func (a Action) readable(raw actionFields) bool {
 	if a.Kind == "" || a.Target == "" || a.OmittedBytes < 0 {
+		return false
+	}
+	for _, f := range []json.RawMessage{raw.Cwd, raw.Env, raw.PlaceCut, raw.PlaceRedacted} {
+		// Where a command runs says nothing of anything else.
+		if f != nil && (string(f) == "null" || a.Command == "" || raw.Source == nil) {
+			return false
+		}
+	}
+	if raw.OmittedUnknown != nil && (string(raw.OmittedUnknown) == "null" || raw.Source == nil || a.OmittedUnknown && a.OmittedBytes == 0) {
+		return false
+	}
+	if !inspection.PlaceFits(a.Place) {
 		return false
 	}
 	if raw.SubjectKind != nil {

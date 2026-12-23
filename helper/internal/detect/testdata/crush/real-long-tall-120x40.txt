@@ -1,0 +1,40 @@
+
+     printf line32                                                                      ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱
+     printf line33                                                                      ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱
+     printf line34                                                                       Charm™              v0.100.0
+     printf line35                                                                      ▄▀▀▀▀ █▀▀▀▄ █   █ ▄▀▀▀▀ █   █
+     printf line36                                                                      █     █▀▀▀▄ █   █ ▀▀▀▀█ █▀▀▀█
+     printf line37                                                                       ▀▀▀▀ ▀   ▀  ▀▀▀  ▀▀▀▀  ▀   ▀
+     printf line38                                                                      ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱
+     printf line39
+     printf line40                                                                      ok
+     printf line41
+     printf line42      ╭──────────────────────────────────────────────────────────────────────╮
+     printf line43      │  Permission Required ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  │
+     printf line44      │                                                                      │in via Stand-in
+     printf line45      │ Tool bash                                                            │) $0.00
+     printf line46      │ Path ~/proj                                                          │
+     printf line47      │ Desc Print words                                                     │ Files ──────────────
+     printf line48      │                                                                      │
+     printf line49      │                                                                    ┃ │
+     printf line50      │   printf line01                                                    │ │
+     printf line51      │   printf line02                                                    │ │─────────────────────
+     printf line52      │   printf line03                                                    │ │
+     printf line53      │   printf line04                                                    │ │
+     printf line54      │   printf line05                                                    │ │
+     printf line55      │   printf line06                                                    │ │─────────────────────
+     printf line56      │                                                                      │
+     printf line57      │                             Allow      Allow for Session      Deny   │
+     printf line58      │                                                                      │
+     printf line59      │ ←/→ choose • enter confirm • esc exit • shift+←↓↑→ scroll            │─────────────────────
+     printf line60      ╰──────────────────────────────────────────────────────────────────────╯
+                                                                                        ● crush-config
+   Requesting permission...                                                             ● crush-hooks
+                                                                                        ● jq
+
+   > Processing...
+ :::
+ :::
+
+ esc cancel • tab focus chat • shift+tab mode • / or ctrl+p commands • ctrl+l models •
+

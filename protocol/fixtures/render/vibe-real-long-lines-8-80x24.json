@@ -1,0 +1,23 @@
+{
+  "name": "vibe/real-long-lines-8-80x24",
+  "plaintext": {
+    "v": 1,
+    "kind": "needs_you",
+    "sessionId": "s_aaaaaaaaaa",
+    "bib": "03",
+    "agent": "vibe",
+    "title": "Check the full request in the terminal",
+    "body": "Part of this command is not shown · printf line01 printf line02 printf line03 printf line04 printf line05 printf line06",
+    "requestId": "r_render0001",
+    "ts": 1793871000000,
+    "host": "studio",
+    "expires": 1793874600,
+    "options": []
+  },
+  "expect": {
+    "title": "03 Mistral Vibe",
+    "subtitle": "Check the full request in the terminal",
+    "body": "Part of this command is not shown · printf line01 printf line02 printf line03 printf line04 printf line05 printf line06",
+    "category": "togo.info"
+  }
+}

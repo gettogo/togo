@@ -1,0 +1,40 @@
+
+  ok
+
+
+> CASE:multiwrap: please
+──────────────────────────────────────────────
+
+⏵ Ran printf %s word00 word01 word02 word03 w…
+
+  ok
+
+
+> CASE:spaces: please
+──────────────────────────────────────────────
+
+⏵ Ran printf a b 'c d'                        ▅
+
+  ok
+
+
+> CASE:paren: please
+──────────────────────────────────────────────
+
+□ Running (cd /tmp && printf hi)
+
+⣄  Running command… (0s Esc/Ctrl+C to interrupt
+┌─────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool    │
+│ (cd *, printf *, outside workdir            │
+│ (/private/tmp))                             │
+│ (cd /tmp && printf hi)                      │
+│                                             │
+│   1. Allow once                             │
+│   2. Allow for remainder of this session    │
+│   3. Always allow                           │
+│   4. Deny                                   │
+│                                             │
+│ ↑↓/jk navigate  Enter select  Esc reject    │
+└─────────────────────────────────────────────┘
+~/proj ⧉                      ctx ▏      15/68k

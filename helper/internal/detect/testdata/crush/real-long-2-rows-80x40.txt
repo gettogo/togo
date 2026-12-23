@@ -1,0 +1,40 @@
+
+   Charm™ CRUSH ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱ ~/proj • 0% • ctrl+d open
+
+ │ CASE:short: please
+
+   × Bash Print words
+
+     printf one
+
+    WARN  User denied permission
+
+   ◇ Stand-in vi╭──────────────────────────────────────────────╮──────────────
+                │  Permission Required ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  │
+ │ CASE:w2-80: p│                                              │
+                │ Tool bash                                    │
+   ● Bash Print │ Path ~/proj                                  │
+                │ Desc Print words                             │
+     printf %s w│                                              │word07
+     word08 word│                                              │
+                │   printf %s word00 word01 word02 word03      │
+   Requesting pe│   word04 word05 word06 word07 word08         │
+                │   word09 word10 word11 word12 word13 wo      │
+                │   end                                        │
+                │                                              │
+                │                                              │
+                │     Allow      Allow for Session      Deny   │
+                │                                              │
+                │ ←/→ choose • enter confirm • esc exit        │
+                ╰──────────────────────────────────────────────╯
+
+
+
+
+
+   > Thinking...
+ :::
+ :::
+
+ esc cancel • tab focus chat • shift+tab mode • / or ctrl+p commands …
+

@@ -12,7 +12,15 @@ type Inspection struct {
 	Text         string `json:"text"`
 	Source       string `json:"source"`
 	OmittedBytes int    `json:"omittedBytes,omitempty"`
-	Redacted     bool   `json:"redacted,omitempty"`
+	// OmittedUnknown says more is missing than was counted. OmittedBytes is
+	// then at least 1, which an app that does not know this field reads as
+	// cut, and is not a size to show.
+	OmittedUnknown bool `json:"omittedUnknown,omitempty"`
+	Redacted       bool `json:"redacted,omitempty"`
+	Place
+	// Elsewhere says the command runs in another folder than the session's,
+	// or with variables of its own, or that neither is known.
+	Elsewhere bool `json:"-"`
 }
 
 const MaxInspectionBytes = 16 << 10

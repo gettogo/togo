@@ -50,6 +50,11 @@ var configs = map[string]map[string]string{
 // dialogFor finds a real captured permission prompt of the agent in the
 // detector's testdata, preferring the 80-column captures; "" when none.
 func dialogFor(agent string) string {
+	if agent == "cline" {
+		// Its permission captures are of short panes, where a command never
+		// shows whole (TestClineInAShortPaneIsOnlyDenied).
+		return filepath.Join("detect", "testdata", "cline", "real-long-short-80x40.txt")
+	}
 	dir := filepath.Join("..", "..", "..", "detect", "testdata", agent)
 	files, _ := filepath.Glob(filepath.Join(dir, "*.txt"))
 	sort.Strings(files)

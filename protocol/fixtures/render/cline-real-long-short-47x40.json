@@ -1,0 +1,23 @@
+{
+  "name": "cline/real-long-short-47x40",
+  "plaintext": {
+    "v": 1,
+    "kind": "needs_you",
+    "sessionId": "s_aaaaaaaaaa",
+    "bib": "03",
+    "agent": "cline",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · printf one",
+    "requestId": "r_render0001",
+    "ts": 1793871000000,
+    "host": "studio",
+    "expires": 1793874600,
+    "options": []
+  },
+  "expect": {
+    "title": "03 Cline",
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · printf one",
+    "category": "togo.info"
+  }
+}

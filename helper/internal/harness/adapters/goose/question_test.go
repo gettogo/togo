@@ -169,4 +169,9 @@ func TestConfirmationInspectsOnlyShellCommands(t *testing.T) {
 	if ask("plugin", args).Inspection != nil || ask("shell", `{"command":["echo","a"]}`).Inspection != nil {
 		t.Fatal("an unknown tool or input shape became a command")
 	}
+	for tool, want := range map[string]string{"shell": "", "developer__shell": "", "": "", "plugin": "plugin", "developer__write": "developer__write"} {
+		if got := ask(tool, `{"command":["echo","a"]}`).NotCommand; got != want {
+			t.Errorf("%q counts as %q", tool, got)
+		}
+	}
 }

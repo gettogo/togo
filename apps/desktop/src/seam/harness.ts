@@ -28,6 +28,8 @@ export type HarnessItemTool = {
   startedAt: Timestamp, endedAt: Timestamp | null,
   output?: string, exitCode?: number | null,
   files?: HarnessFileChange[], images?: HarnessImage[],
+  // Where a shell call runs and what it sets, when it names either.
+  cwd?: string, env?: { name: string, value: string }[], placeCut?: boolean,
 }
 export type HarnessItemTurn = {
   state: HarnessItemState, startedAt: Timestamp, endedAt: Timestamp | null,
@@ -45,6 +47,12 @@ export type HarnessQuestion = {
 export type Inspection = {
   kind: "command" | "file" | "url" | "text", text: string,
   source: "hook" | "dialog" | "screen" | "missing", omittedBytes?: number, redacted?: boolean,
+  // More is missing than omittedBytes counts: words, not a number.
+  omittedUnknown?: boolean,
+} & CallPlace
+// Where a command runs and what it sets, sent with callplace.v1.
+export type CallPlace = {
+  cwd?: string, env?: { name: string, value: string }[], placeCut?: boolean, placeRedacted?: boolean,
 }
 export type HarnessItemQuestion = {
   inspection?: Inspection,

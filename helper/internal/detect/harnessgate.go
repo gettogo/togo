@@ -45,8 +45,11 @@ var (
 
 // matchHarness reads the prompts above.
 func matchHarness(screen string, raw, lines []string) (Prompt, bool) {
+	if p, ok := clinePermission(screen); ok {
+		return p, true
+	}
 	for _, f := range []func(raw, lines []string) (Prompt, bool){
-		clinePermission, cursorAsk, cursorKeyed, droidPermission, droidTrust, copilotField,
+		cursorAsk, cursorKeyed, droidPermission, droidTrust, copilotField,
 	} {
 		if p, ok := f(raw, lines); ok {
 			return p, true
@@ -73,23 +76,24 @@ func matchHarness(screen string, raw, lines []string) (Prompt, bool) {
 		return Prompt{}, false
 	}
 	if c.Typing || c.Review {
-		return Prompt{Kind: KindWaiting, Title: c.Prompt, Keys: map[int][]string{}, ReadOnly: true}, true
+		return Prompt{Kind: KindWaiting, Title: normalise(c.Prompt), Keys: map[int][]string{}, ReadOnly: true}, true
 	}
 	kind := KindQuestion
 	if strings.HasPrefix(c.Prompt, "Permission for the ") {
 		kind = KindPermission
 	}
 	p := digitPrompt(c, kind)
+	p.Title = normalise(c.Prompt)
 	switch {
 	case kind == KindPermission:
+		// Its other rows are the subject.
+		p.Title, _, _ = strings.Cut(c.Prompt, "\n")
 		for i := range p.Options {
 			if strings.HasPrefix(p.Options[i].Label, "Allow for remainder") {
 				p.Options[i].Role = wire.RoleApproveAlways
 			}
 		}
-		if d := lineAboveRows(lines, c); d != "" && d != c.Prompt {
-			p.Subject = NewSubject(wire.SubjectCommand, d)
-		}
+		p.Subject, p.region = vibeSubject(screen, c)
 	case strings.HasPrefix(c.Prompt, "Propose Specification"):
 		for i := range p.Options {
 			p.Options[i].Role = wire.RoleOther
@@ -123,26 +127,6 @@ func digitPrompt(c Choice, kind string) Prompt {
 		p.Keys[n] = []string{strconv.Itoa(i + 1)}
 	}
 	return p
-}
-
-// lineAboveRows is the content line right above the first of c's rows:
-// the command Vibe's permission is about.
-func lineAboveRows(lines []string, c Choice) string {
-	if len(c.Options) == 0 {
-		return ""
-	}
-	for i, l := range lines {
-		m := numberedRow.FindStringSubmatch(l)
-		if m == nil || m[3] != "1" || !strings.HasPrefix(strings.TrimSpace(m[5]), c.Options[0].Label) {
-			continue
-		}
-		for j := i - 1; j >= 0; j-- {
-			if t := strings.TrimSpace(lines[j]); t != "" && !isBorder(t) {
-				return t
-			}
-		}
-	}
-	return ""
 }
 
 // copilotPlanChoice reads Copilot's plan review: digits pick an action;
@@ -204,47 +188,6 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
-}
-
-// clinePermission reads Cline's tool approval; y approves, n denies.
-func clinePermission(raw, lines []string) (Prompt, bool) {
-	n := len(lines)
-	btn := -1
-	for i := n - 1; i >= 0 && i >= n-6; i-- {
-		if clineButtons.MatchString(lines[i]) {
-			btn = i
-			break
-		}
-	}
-	if btn < 0 {
-		return Prompt{}, false
-	}
-	head := -1
-	for i := btn - 1; i >= 0 && i >= btn-20; i-- {
-		if strings.TrimSpace(lines[i]) == "Cline needs permission" {
-			head = i
-			break
-		}
-	}
-	if head < 0 || head+1 >= btn {
-		return Prompt{}, false
-	}
-	p := Prompt{Kind: KindPermission, Title: strings.TrimSpace(lines[head+1]),
-		Options: []wire.Option{{N: 1, Label: "Approve", Role: wire.RoleApprove}, {N: 2, Label: "Deny", Role: wire.RoleDeny}},
-		Keys:    map[int][]string{1: {"y"}, 2: {"n"}}}
-	tool := ""
-	if head+2 < btn {
-		tool = strings.TrimSpace(lines[head+2])
-	}
-	for i := head + 3; i < btn; i++ {
-		if t := strings.TrimSpace(lines[i]); strings.HasPrefix(t, "$ ") {
-			p.Subject = NewSubject(wire.SubjectCommand, strings.TrimPrefix(t, "$ "))
-			break
-		} else if t != "" && p.Subject == nil {
-			p.Subject = NewSubject(SubjectKindForTool(tool), t)
-		}
-	}
-	return p, true
 }
 
 // cursorAsk reads Cursor's AskQuestion box: a row is checked with Space
@@ -354,12 +297,7 @@ func cursorKeyed(raw, lines []string) (Prompt, bool) {
 		return Prompt{}, false
 	}
 	if p.Kind == KindPermission {
-		for i := title - 1; i >= 0 && i >= title-3; i-- {
-			if l := strings.TrimSpace(lines[i]); strings.HasPrefix(l, "$") {
-				p.Subject = NewSubject(wire.SubjectCommand, strings.TrimSpace(strings.TrimPrefix(l, "$")))
-				break
-			}
-		}
+		p.Subject, p.region = cursorSubject(raw, title)
 	}
 	return p, true
 }

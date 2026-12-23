@@ -61,22 +61,27 @@ func answerPermissions(params json.RawMessage, args map[string]json.RawMessage) 
 
 // answerApproval builds {"decision": d} for a command or file-change
 // approval from the question's one answer, which is the decision id.
-func answerApproval(_ json.RawMessage, args map[string]json.RawMessage) (json.RawMessage, error) {
+func answerApproval(params json.RawMessage, args map[string]json.RawMessage) (json.RawMessage, error) {
 	given, err := answersArg(args)
 	if err != nil {
 		return nil, err
 	}
 	vals := given["decision"]
-	if len(vals) != 1 {
+	if len(given) != 1 || len(vals) != 1 {
 		return nil, errAnswer
 	}
-	d := strings.TrimSpace(vals[0])
-	switch d {
-	case "accept", "acceptForSession", "decline", "cancel":
-	default:
+	var p struct {
+		AvailableDecisions []json.RawMessage `json:"availableDecisions"`
+	}
+	if len(params) != 0 && json.Unmarshal(params, &p) != nil {
 		return nil, errAnswer
 	}
-	return json.Marshal(map[string]string{"decision": d})
+	for _, option := range approvalOptions(p.AvailableDecisions) {
+		if vals[0] == option.ID {
+			return json.Marshal(map[string]string{"decision": option.ID})
+		}
+	}
+	return nil, errAnswer
 }
 
 func answersArg(args map[string]json.RawMessage) (map[string][]string, error) {

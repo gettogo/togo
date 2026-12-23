@@ -8,11 +8,15 @@ import (
 	"sync"
 
 	jsonrpc "github.com/gettogo/togo/helper/internal/rpc"
+	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 const formsFeature = "forms.v1"
+
+// placeFeature is where a command runs, on a request that asks about one.
+const placeFeature = wire.CapCallPlace
 
 // stream is one negotiated connection's workspace state.
 type stream struct {
@@ -21,6 +25,7 @@ type stream struct {
 	mu       sync.Mutex
 	opened   bool
 	forms    bool // immutable after open, read only after bound succeeds
+	place    bool // the same
 	db       *store.Store
 	epoch    string
 	maxFrame int
@@ -65,6 +70,10 @@ func (s *Server) open(st *stream, params json.RawMessage) (any, *jsonrpc.Error) 
 	if slices.Contains(p.Features, formsFeature) {
 		st.forms = true
 		features = append(features, formsFeature)
+	}
+	if slices.Contains(p.Features, placeFeature) {
+		st.place = true
+		features = append(features, placeFeature)
 	}
 	st.conn.LimitFrames(maxFrame)
 	st.conn.SetWriteStall(writeStall)

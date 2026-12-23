@@ -41,6 +41,7 @@ func (s *Store) EndStart(sessionID string) (announce func()) {
 	}
 	s.removeMarksLocked(sessionID, "", time.Time{})
 	delete(s.commands, sessionID)
+	delete(s.calls, sessionID)
 	s.mu.Unlock()
 	return func() {
 		// Under s.mu, as closeLocked publishes: the publisher keeps the

@@ -102,6 +102,7 @@ func (s *sess) publishLocked(items []harness.Item, ops []harness.Op) {
 	}
 	// Whole items, as the log keeps them, not the tails subscribers get.
 	s.observeLocked(appended, status, mapped, approvals, notice)
+	s.noteCallsLocked(appended)
 	if d := s.mission.apply(s.unshadowLocked(ops)); d != nil {
 		s.missionDeltaLocked(d)
 	}
@@ -344,11 +345,7 @@ func (s *sess) prepareLocked(it *harness.Item, mark func() (harness.Anchor, bool
 		}
 	case harness.KindTool:
 		if t := it.Tool; t != nil {
-			t.Title = clipRunes(red.String(t.Title), harness.MaxTitle)
-			t.Output = tailBytes(red.String(t.Output), harness.MaxToolOutput)
-			if t.Subject != nil {
-				t.Subject = sendableSubject(*t.Subject, red.String(t.Subject.Text))
-			}
+			sendableTool(red, t)
 		}
 	case harness.KindShell:
 		if sh := it.Shell; sh != nil {

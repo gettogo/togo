@@ -155,9 +155,18 @@ type ToolBody struct {
 	Title    string        `json:"title"`
 	Category string        `json:"category"`
 	Subject  *wire.Subject `json:"subject,omitempty"`
-	State    string        `json:"state"`
-	Started  time.Time     `json:"startedAt"`
-	Ended    *time.Time    `json:"endedAt"`
+	// Cwd is the folder the call names for its command, and Env the
+	// variables it sets, in order of their names. An agent's approval can
+	// leave both out. PlaceCut says some of either is not here in full.
+	Cwd      string    `json:"cwd,omitempty"`
+	Env      []CallVar `json:"env,omitempty"`
+	PlaceCut bool      `json:"placeCut,omitempty"`
+	// Call is the shell call as the agent will run it, set by an adapter
+	// whose approval dialog does not show all of it. Never sent.
+	Call    *wire.ShellCall `json:"-"`
+	State   string          `json:"state"`
+	Started time.Time       `json:"startedAt"`
+	Ended   *time.Time      `json:"endedAt"`
 	// Output is the tail of what the tool printed, at most MaxToolOutput
 	// bytes, redacted.
 	Output   string       `json:"output,omitempty"`
@@ -166,6 +175,9 @@ type ToolBody struct {
 	// Images are pictures the tool read or produced.
 	Images []ImageRef `json:"images,omitempty"`
 }
+
+// CallVar is an environment variable a tool call sets for its command.
+type CallVar = wire.CallVar
 
 // FileChange is a file a tool or turn changed.
 type FileChange struct {
@@ -207,6 +219,11 @@ type QuestionBody struct {
 	// changes on replay. Only the item id identifies this ask then.
 	UnrecordedTime bool       `json:"-"`
 	Questions      []Question `json:"questions"`
+	// NotCommand is the tool of a permission that runs no command and whose
+	// record gives no target to show. It is answered by what its dialog
+	// shows, which the way to the dialog checks. Empty for any other: a
+	// permission without a target then only takes a deny. Never sent.
+	NotCommand string `json:"-"`
 	// Answered holds the chosen option ids or text per question id once the
 	// questions were answered, from the phone or the desk.
 	Answered map[string][]string `json:"answered,omitempty"`

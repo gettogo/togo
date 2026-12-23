@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	jsonrpc "github.com/gettogo/togo/helper/internal/rpc"
+	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
@@ -38,13 +40,32 @@ func largestRecord() *workspace.Message {
 		CommandID: id, AttachmentIDs: &ids}
 }
 
-func largestReply() int {
-	page := workspace.Page{Items: workspace.Items{largestRecord()}, Cursor: strings.Repeat("c", 128), Next: strings.Repeat("n", 512)}
-	b, err := json.Marshal(page)
-	if err != nil {
-		panic(err)
+// largestRequest is a request at the bounds of what it asks about: a
+// command, and where it runs with all it sets, every byte escaped to six.
+func largestRequest() *workspace.Request {
+	id := strings.Repeat("i", 64)
+	vars := make([]wire.CallVar, inspection.MaxPlaceVars)
+	for i := range vars {
+		vars[i] = wire.CallVar{Name: strings.Repeat("<", inspection.MaxPlaceName), Value: strings.Repeat("<", inspection.MaxPlaceText)}
 	}
-	return len(b) + replyWrap + idAllowance
+	place := inspection.PlaceOf(wire.ShellCall{Cwd: strings.Repeat("<", inspection.MaxPlaceText), Env: vars})
+	text := strings.Repeat("<", wire.MaxInspectionBytes)
+	return &workspace.Request{Identity: workspace.Identity{Kind: "request", ID: id, Rev: strings.Repeat("9", 19)},
+		ConversationID: id, Generation: id, RunID: id, Question: text, State: "open", ResponseMode: "live", ExpiresAt: id, CommandID: id,
+		Action:  workspace.Action{Kind: wire.SubjectCommand, Target: strings.Repeat("<", 255), Command: text, Source: wire.SourceDialog, Redacted: true, Place: place},
+		Choices: []workspace.Choice{{ID: id, Label: strings.Repeat("<", wire.MaxOptionLabel)}}}
+}
+
+func largestReply() int {
+	most := 0
+	for _, record := range []workspace.Item{largestRecord(), largestRequest()} {
+		b, err := json.Marshal(workspace.Page{Items: workspace.Items{record}, Cursor: strings.Repeat("c", 128), Next: strings.Repeat("n", 512)})
+		if err != nil {
+			panic(err)
+		}
+		most = max(most, len(b))
+	}
+	return most + replyWrap + idAllowance
 }
 
 // withoutPictures returns page with the inline picture data of its

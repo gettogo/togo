@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
 	x "github.com/gettogo/togo/helper/internal/harness/adapters/internal/itemtext"
 	"github.com/gettogo/togo/helper/internal/inspection"
@@ -118,6 +119,9 @@ func (m *db) confirmation(d actionData, at time.Time) harness.Item {
 	}
 	it := harness.Item{ID: id, TurnID: m.b.TurnID(), Kind: harness.KindQuestion, At: at,
 		Question: &harness.QuestionBody{Questions: []harness.Question{q}, Approve: "Allow", Deny: "Deny", Inspection: target}}
+	if target == nil && !detect.RunsCommand(d.ToolName) {
+		it.Question.NotCommand = d.ToolName
+	}
 	m.asks[id] = it
 	return it
 }

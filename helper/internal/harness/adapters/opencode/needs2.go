@@ -130,9 +130,12 @@ func (e *Events2) permission2(d ev2, at time.Time) ([]harness.Item, []harness.Op
 	}}
 	items, ops := e.need2(needID(d.ID, d.SessionID), d.SessionID, []harness.Question{q}, true, "Allow "+what, q.Prompt, at)
 	asPermission(items)
+	if d.Action != "shell" {
+		items[0].Question.Inspection = permissionTarget(d.Action, d.Resources, d.Metadata)
+	}
 	if d.Source != nil && d.Source.Type == "tool" {
 		if d.Action == "shell" {
-			items[0].Question.Inspection = e.commands.inspection(d.Source.ID, d.SessionID, d.Source.MessageID, d.Resources)
+			items[0].Question.Inspection = e.commands.inspection(d.Source.ID, d.SessionID, d.Source.MessageID, d.Action, d.Resources, d.Metadata, d.Save)
 		}
 		if x, ok := e.tools[d.Source.ID]; ok {
 			b := *x.Tool

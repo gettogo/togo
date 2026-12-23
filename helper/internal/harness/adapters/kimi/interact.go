@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/harness"
 	x "github.com/gettogo/togo/helper/internal/harness/adapters/internal/itemtext"
 	"github.com/gettogo/togo/helper/internal/inspection"
@@ -139,6 +140,7 @@ func (w *Wire) approval(r record, req interaction, at time.Time) []harness.Item 
 		q.Options = append(q.Options, harness.Choice{ID: planRejectLabel, Label: planRejectLabel},
 			harness.Choice{ID: planRevise, Label: planRevise, Detail: "Type what to change"})
 		body.Approve, body.Deny = q.Options[0].ID, planRejectLabel
+		body.NotCommand = firstNonEmpty(req.ToolName, "ExitPlanMode")
 	} else {
 		q.Options = []harness.Choice{{ID: approveOnce, Label: approveOnce}, {ID: approveSession, Label: approveSession},
 			{ID: reject, Label: reject}, {ID: rejectFeedback, Label: rejectFeedback, Detail: "Type why"}}
@@ -147,6 +149,8 @@ func (w *Wire) approval(r record, req interaction, at time.Time) []harness.Item 
 		// the structured approval request, independent of its title.
 		if req.ToolName == "Bash" && req.Display.Kind == "command" {
 			body.Inspection = inspection.New(wire.SubjectCommand, req.Display.Command, wire.SourceHook)
+		} else if req.Display.Kind != "command" && !detect.RunsCommand(req.ToolName) {
+			body.NotCommand = req.ToolName
 		}
 	}
 	body.Questions = []harness.Question{q}

@@ -119,6 +119,9 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		return false, invalid("this request can only be answered in the terminal")
 	}
 	opt, err := pick(e.a, d)
+	if err == nil {
+		err = refusal(e.a.Inspection, d, opt, placeShown(ctx))
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return false, err

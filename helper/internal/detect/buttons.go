@@ -3,7 +3,6 @@ package detect
 import (
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -76,38 +75,41 @@ func matchWordButtons(lines []string) (Prompt, bool) {
 // not show.
 var crushButtons = regexp.MustCompile(`│\s*Allow\s{2,}Allow for Session\s{2,}Deny\s*│`)
 
+// crushBar is the scroll bar Crush draws one column inside the box beside
+// rows that do not all fit.
+var crushBar = regexp.MustCompile(`[┃│]$`)
+
 // crushField is a labelled row of the dialog ("Tool bash", "Path …").
 var crushField = regexp.MustCompile(`^ (Tool|Path|Desc|File|URL|Command) `)
 
-// crushSpan is how far above its buttons the dialog's title may sit.
-const crushSpan = 16
+// crushLines is how much of the screen's end is searched: on a narrow pane
+// the dialog takes all of it, blank rows and all.
+const crushLines = 200
 
 // matchCrushPermission recognises Crush's permission dialog near the bottom
 // of the screen. Only the text inside the box is read.
-func matchCrushPermission(raw []string) (Prompt, bool) {
-	start := max(0, len(raw)-crushSpan-maxFooter*3)
+func matchCrushPermission(screen string) (Prompt, bool) {
+	raw := lastLines(screen, crushLines)
+	start := max(0, len(raw)-windowLines)
 	for i := len(raw) - 1; i >= start; i-- {
 		loc := crushButtons.FindStringIndex(raw[i])
 		if loc == nil {
 			continue
 		}
-		col := utf8.RuneCountInString(raw[i][:loc[0]])
+		// The box's edges, in columns: the chat beside it can hold
+		// characters two columns wide, and a command its own "│".
+		col := cells(raw[i][:loc[0]])
+		right := col + cells(raw[i][loc[0]:loc[1]]) - 1
 		// inside is a row's text between the box's edges, untrimmed.
 		inside := func(l string) (string, bool) {
-			r := []rune(l)
-			if col >= len(r) || r[col] != '│' {
+			from, to := cellAt(l, col), cellAt(l, right)
+			if from < 0 || to < 0 || !strings.HasPrefix(l[from:], "│") || !strings.HasPrefix(l[to:], "│") {
 				return "", false
 			}
-			rest := r[col+1:]
-			for j, c := range rest {
-				if c == '│' {
-					return strings.TrimRight(string(rest[:j]), " "), true
-				}
-			}
-			return "", false
+			return l[from+len("│") : to], true
 		}
 		top := -1
-		for j := i - 1; j >= max(0, i-crushSpan) && top < 0; j-- {
+		for j := i - 1; j >= 0 && top < 0; j-- {
 			if strings.Contains(raw[j], "Permission Required") {
 				top = j
 			}
@@ -117,21 +119,27 @@ func matchCrushPermission(raw []string) (Prompt, bool) {
 		}
 		// Labelled fields ("Tool bash", "Path …" and its wrapped
 		// lines, "Desc …"), then after a blank row the command itself.
-		var tool, command string
-		fields, blank := false, false
+		var tool string
+		var rows []string
+		fields, blank, known := false, false, true
 		for j := top + 1; j < i; j++ {
 			t, ok := inside(raw[j])
+			if bar := strings.TrimRight(t, " "); crushBar.MatchString(bar) && cells(bar) == cells(t)-1 {
+				known = false // the rows scroll: some are not on screen
+				t = strings.TrimRight(crushBar.ReplaceAllString(bar, ""), " ")
+			}
 			switch {
 			case !ok:
-			case strings.TrimSpace(t) == "":
+				known = false // a row of the dialog that cannot be read
+			case strings.TrimSpace(t) == "" && len(rows) == 0:
 				blank = fields
-			case crushField.MatchString(t):
+			case len(rows) == 0 && crushField.MatchString(t):
 				fields, blank = true, false
 				if strings.HasPrefix(t, " Tool ") {
 					tool = strings.TrimSpace(strings.TrimPrefix(t, " Tool "))
 				}
-			case blank && command == "":
-				command = strings.TrimSpace(t)
+			case blank || len(rows) > 0:
+				rows = append(rows, strings.TrimRight(strings.TrimPrefix(t, "   "), " "))
 			}
 		}
 		title := "Permission Required"
@@ -148,9 +156,11 @@ func matchCrushPermission(raw []string) (Prompt, bool) {
 			},
 			Keys: map[int][]string{1: {"a"}, 2: {"s"}, 3: {"d"}},
 		}
-		if command != "" {
-			p.Subject = NewSubject(SubjectKindForTool(tool), command)
+		kind := SubjectKindForTool(tool)
+		if kind != wire.SubjectCommand && len(trimRows(rows)) > 1 {
+			known = false // a change scrolls sideways too
 		}
+		p.Subject, p.region = shownSubject(kind, title, rows, known), strings.Join(rows, "\n")
 		return p, true
 	}
 	return Prompt{}, false

@@ -99,7 +99,8 @@ type Store struct {
 	questions map[uint64]*questionWait
 	marks     []questionMark
 	nextWait  uint64
-	commands  map[string][]asked // what each agent is about to run (commands.go)
+	commands  map[string][]asked          // what each agent is about to run (commands.go)
+	calls     map[string][]wire.ShellCall // shell calls without a result (place.go)
 	// pub is Config.Pub without the write that follows each change;
 	// saver writes the open approvals off the lock (persist.go).
 	pub   wire.Publisher
@@ -118,7 +119,7 @@ func New(cfg Config) *Store {
 	if cfg.NewID == nil {
 		cfg.NewID = wire.NewRequestID
 	}
-	s := &Store{cfg: cfg, entries: map[string]*entry{}, questions: map[uint64]*questionWait{}, commands: map[string][]asked{}}
+	s := &Store{cfg: cfg, entries: map[string]*entry{}, questions: map[uint64]*questionWait{}, commands: map[string][]asked{}, calls: map[string][]wire.ShellCall{}}
 	s.pub = cfg.Pub
 	if cfg.Path != "" {
 		s.saver = newSaver(s.logf)
@@ -214,6 +215,11 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	s.mu.Unlock()
 	a := s.base(ctx, sessionID, wire.SourceScreen)
 	a.Title, a.Detail, a.Snippet, a.Options, a.Form = p.Title, p.Detail, p.Snippet, p.Options, p.Form
+	if a.Agent == noAgent && detect.OMPShell(p.Snippet) {
+		// The sessions could not be listed, or this one names no agent.
+		// The dialog says whose it is, and is held to that agent's rules.
+		a.Agent = "omp"
+	}
 	if p.SignIn != nil {
 		in := *p.SignIn
 		a.SignIn = &in
@@ -400,6 +406,10 @@ func (s *Store) CloseDesk(requestID string) {
 	}
 }
 
+// noAgent is the agent of a session that names none, or whose tags could
+// not be read.
+const noAgent = "shell"
+
 // base fills the fields every approval shares. Bib and agent are read from
 // the session's tmux options; a session that cannot be listed keeps nulls.
 func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approval {
@@ -407,7 +417,7 @@ func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approva
 	exp := now.Add(s.cfg.TTL)
 	a := wire.Approval{
 		RequestID: s.cfg.NewID(),
-		Agent:     "shell",
+		Agent:     noAgent,
 		Source:    source,
 		CreatedAt: now,
 		ExpiresAt: &exp,
@@ -434,9 +444,10 @@ func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approva
 }
 
 func (s *Store) open(a wire.Approval, fingerprint string, ask chan string, labels map[int]string) wire.Approval {
+	s.mu.Lock()
+	s.placeLocked(&a)
 	inspect(&a)
 	e := &entry{a: a, fingerprint: fingerprint, ask: ask, labels: labels}
-	s.mu.Lock()
 	s.entries[a.RequestID] = e
 	s.expireAfterLocked(a.RequestID, e, s.cfg.TTL)
 	s.cfg.Pub.Publish(wire.EventApprovalOpen, a.SessionID, wire.ApprovalOpenEvent{Approval: a})

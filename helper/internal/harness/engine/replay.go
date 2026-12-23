@@ -51,6 +51,7 @@ func (s *sess) restoreLocked(ctx context.Context, mapper string, rec harness.Rec
 	defer func() {
 		s.restoreMark = nil
 		s.restoring = false
+		s.tellHeldCallsLocked()
 	}()
 	for i := 0; i < len(rec.Replay); i++ {
 		if ctx.Err() != nil {

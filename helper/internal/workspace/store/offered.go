@@ -9,6 +9,10 @@ import (
 // TerminalChoice stands in a request that has no choice to offer here.
 var TerminalChoice = workspace.Choice{ID: "terminal", Label: "Answer in the terminal"}
 
+// notShown is why a request not shown whole, with no deny to offer, is
+// answered in the terminal.
+const notShown = "Part of this request is not shown here. Look at it and answer it in the terminal."
+
 // asOffered keeps live for a request that takes at least one of its
 // choices, or its form, as things are (mayAnswer). Any other is the
 // terminal's and says why, so a client never shows a live request with
@@ -23,7 +27,7 @@ func (u RequestUpdate) asOffered() RequestUpdate {
 	}
 	u.ResponseMode = "terminal"
 	if u.Unanswerable == "" {
-		u.Unanswerable = "Part of this request is not shown here. Look at it and answer it in the terminal."
+		u.Unanswerable = notShown
 	}
 	return u
 }

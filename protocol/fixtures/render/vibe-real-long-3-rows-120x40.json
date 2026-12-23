@@ -1,0 +1,23 @@
+{
+  "name": "vibe/real-long-3-rows-120x40",
+  "plaintext": {
+    "v": 1,
+    "kind": "needs_you",
+    "sessionId": "s_aaaaaaaaaa",
+    "bib": "03",
+    "agent": "vibe",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 w",
+    "requestId": "r_render0001",
+    "ts": 1793871000000,
+    "host": "studio",
+    "expires": 1793874600,
+    "options": []
+  },
+  "expect": {
+    "title": "03 Mistral Vibe",
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 w",
+    "category": "togo.info"
+  }
+}

@@ -51,6 +51,14 @@ type Choice struct {
 	Next string
 	// Typing: the text row's field is open and takes the words.
 	Typing bool
+
+	// Drawn is what a permission of Vibe draws above its choices, row by
+	// row with its spaces, in a box Width cells wide inside; nil for any
+	// other dialog (Shows).
+	Drawn []string
+	Width int
+	// PermissionCut means Vibe may have left rows out of this permission.
+	PermissionCut bool
 }
 
 // ChoiceOption is one row of the list.
@@ -95,6 +103,10 @@ func choiceFooter(l string) bool {
 // ParseChoice reads a selection dialog at the bottom of screen.
 func ParseChoice(screen string) (Choice, bool) {
 	if c, ok := parseAgentChoice(screen); ok {
+		if c.Drawn != nil {
+			s, _ := vibeSubject(screen, c)
+			c.PermissionCut = s == nil || s.Omitted != 0
+		}
 		return c, true
 	}
 	raw := window(screen)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 func rigFor(t *testing.T, agent string) *Rig {
@@ -107,6 +108,8 @@ func TestRigApprovalFromScreenAnsweredFromPhone(t *testing.T) {
 	r := rigFor(t, "omp")
 	r.Term.Show(r.Term.MustCapture("harness/engine/testdata/input/omp-idle.txt"))
 	r.Term.Open(&Dialog{Screen: r.Term.MustCapture("detect/testdata/omp/real-allow-tool-80x24.txt")})
+	// OMP's dialog does not say where the command runs; its record does.
+	r.Approvals.ShellCalls(r.Opt.ID, []wire.ShellCall{{Command: "ls -la", Folder: r.Opt.Cwd}})
 	r.Look()
 	p := r.WaitPending(1, 2*time.Second)
 	if err := r.Answer(p[0].RequestID, "approve"); err != nil {

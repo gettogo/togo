@@ -1,0 +1,24 @@
+
+   Charm™ CRUSH ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱ ~/proj • 0% • ctrl+d open
+
+ │ CASE:n2: please
+
+   ● Bash Print ╭──────────────────────────────────────────────╮
+                │  Permission Required ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  │
+     printf line│                                              │
+     printf line│ Tool bash                                    │
+                │ Path ~/proj                                  │
+   Requesting pe│ Desc Print words                             │
+                │                                              │
+                │                                            ┃ │
+                │   printf line01                            ┃ │
+                │   printf line02                            │ │
+                │                                              │
+                │     Allow      Allow for Session      Deny   │
+                │                                              │
+   > Brrrrr...  │ ←/→ choose • enter confirm • esc exit …      │
+ :::            ╰──────────────────────────────────────────────╯
+ :::
+
+ esc cancel • tab focus chat • shift+tab mode • / or ctrl+p commands …
+

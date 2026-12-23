@@ -27,5 +27,6 @@
     "kind": "command",
     "text": "touch x.txt"
   },
-  "title": "Approve tool call?"
+  "title": "Approve tool call?",
+  "cut": true
 }

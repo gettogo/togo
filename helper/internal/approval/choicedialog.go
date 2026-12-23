@@ -129,8 +129,13 @@ func readDialog(screen string) (dialog, bool) {
 }
 
 // asksFor reports whether d asks a's question: every word of it, over
-// however many lines, and no other.
+// however many lines, and no other. A permission names a command, where a
+// capital or a second space makes another one: it is compared as it is
+// drawn, letter for letter.
 func (d dialog) asksFor(a AskAnswer) bool {
+	if d.Drawn != nil {
+		return d.Shows(a.Prompt)
+	}
 	if d.agent != "copilot" || a.Above == "" {
 		return sameQuestion(d.question(), a.Prompt)
 	}
@@ -200,11 +205,13 @@ func (d dialog) formOf(answers []AskAnswer) bool {
 func (d dialog) question() string { return strings.Join(d.asks, " ") }
 
 // same reports whether d is the dialog o was, whatever its cursor is on:
-// the same question whole, the same rows and, where several are picked,
-// the same ticks. The text row's words are the dialog's own, and change.
+// the same question whole, a permission's as it is drawn, the same rows
+// and, where several are picked, the same ticks. The text row's words are
+// the dialog's own, and change.
 func (d dialog) same(o dialog) bool {
 	if d.agent != o.agent || d.Review != o.Review || d.Multi != o.Multi || d.TextRow != o.TextRow || d.Tabs != o.Tabs || !d.sameForm(o) || d.agent != "copilot" && d.Typing != o.Typing ||
-		!sameQuestion(d.question(), o.question()) || len(d.Options) != len(o.Options) {
+		!sameQuestion(d.question(), o.question()) || len(d.Options) != len(o.Options) ||
+		d.PermissionCut != o.PermissionCut || d.Width != o.Width || !slices.Equal(d.Drawn, o.Drawn) {
 		return false
 	}
 	for i, x := range d.Options {

@@ -79,6 +79,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			(*f)(id)
 		}
 	}})
+	info.Optional = append(info.Optional, rpc.Optional{Name: wire.CapCallPlace})
 	if workspaceOn() {
 		info.Optional = append(info.Optional, workspace.Optional())
 	}
