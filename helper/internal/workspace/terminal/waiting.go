@@ -60,9 +60,11 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 	}
 	if !known && !read {
 		s.unknown = true
+		t.holdQuestions(s)
 		return
 	}
 	s.unknown = !known
+	t.holdQuestions(s)
 	if known {
 		// The engine says which approvals are the same prompt as a
 		// question it holds; that stays true while it cannot be read.
@@ -300,6 +302,27 @@ func (t *Terminal) stillOnline(s *sessionState) []store.Online {
 		}
 	}
 	return out
+}
+
+// holdQuestions publishes the open questions of a session whose waiting
+// set cannot be read as the binding treats them: not answered from here
+// until it can. keepOpen offers them again.
+func (t *Terminal) holdQuestions(s *sessionState) {
+	if !s.unknown {
+		return
+	}
+	for _, c := range t.convs {
+		if c.session != s.id {
+			continue
+		}
+		for _, e := range c.reqs {
+			if e.closed || e.open.Action.Kind != "question" || e.open.ResponseMode != "live" {
+				continue
+			}
+			e.open.ResponseMode, e.open.Unanswerable = terminalOnly, unsure
+			e.updates, e.dirty = []store.RequestUpdate{e.open}, true
+		}
+	}
 }
 
 // keepOpen makes sure a live request is open in c, on a run that is still

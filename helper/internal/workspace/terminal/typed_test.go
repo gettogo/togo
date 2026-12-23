@@ -84,7 +84,7 @@ func TestWhichClaudeDialogsAreTyped(t *testing.T) {
 	if why, lasting := TypedOffer(unnamed); why != typedUnknown || lasting {
 		t.Fatalf("no command named: %q %v", why, lasting)
 	}
-	if o := openOf(t, unnamed); o.Action.Command != "touch a.txt" || o.ResponseMode != "live" {
+	if o := openOf(t, unnamed); o.Action.Command != "touch a.txt" || o.ResponseMode != terminalOnly {
 		t.Fatalf("no command named: %+v", o)
 	}
 

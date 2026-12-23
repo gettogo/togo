@@ -214,7 +214,7 @@
         },
         {
           "if": {"properties": {"unanswerable": true}, "required": ["unanswerable"]},
-          "then": {"properties": {"state": {"const": "open"}}}
+          "then": {"properties": {"state": {"const": "open"}, "responseMode": {"const": "terminal"}}}
         }
       ]
     },

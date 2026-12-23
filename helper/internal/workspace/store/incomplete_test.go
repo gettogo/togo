@@ -95,3 +95,64 @@ func TestOnlyANegotiatedStreamGetsRolesAndReasons(t *testing.T) {
 		t.Fatalf("got %+v", next)
 	}
 }
+
+// A live request always takes at least one choice it lists. One that takes
+// none, for whatever reason, is the terminal's, also for a moment only.
+func TestALiveRequestTakesAChoiceItLists(t *testing.T) {
+	deny := workspace.Choice{ID: "reject", Label: "Deny", Role: workspace.RoleDeny}
+	allow := workspace.Choice{ID: "once", Label: "Allow once", Role: workspace.RoleAllow}
+	for name, tc := range permissions() {
+		for _, why := range []string{"", "Answer it in the terminal."} {
+			for _, choices := range [][]workspace.Choice{{allow}, {allow, deny}, {deny}} {
+				s, _ := openTest(t)
+				recovered(t, s)
+				seedConversation(t, s, "c1")
+				f := newFeed(s, "c1")
+				id := openRequest(t, f, "q")
+				u := RequestUpdate{RunNative: "u1", Native: "q", Question: "Allow?", Action: tc.action, Choices: choices, ResponseMode: "live", State: "open", Unanswerable: why}
+				f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
+				q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+				taken := 0
+				for _, c := range q.Choices {
+					row := must[requestRow](t)(scanRequest(s.read.QueryRow(`SELECT `+requestCols+` FROM request WHERE id = ?`, id)))
+					if row.Mode == "live" && row.mayAnswer(Answer{ChoiceID: c.ID}) {
+						taken++
+					}
+				}
+				if want := why == "" && (tc.whole || choices[len(choices)-1].ID == "reject"); (q.ResponseMode == "live") != want || (taken > 0) != want || want && q.Unanswerable != "" {
+					t.Fatalf("%s, %q, %d choices: %s, %d taken, %q", name, why, len(choices), q.ResponseMode, taken, q.Unanswerable)
+				}
+				if why != "" {
+					// It can be answered after all: live again, without a reason.
+					u.Unanswerable = ""
+					f.read(t, 1, Reading{Requests: []RequestUpdate{u}})
+					q = must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true)).(*workspace.Request)
+					if q.Unanswerable != "" || (q.ResponseMode == "live") != (tc.whole || choices[len(choices)-1].ID == "reject") {
+						t.Fatalf("%s: %s %q", name, q.ResponseMode, q.Unanswerable)
+					}
+				}
+			}
+		}
+	}
+}
+
+// An answer on its way keeps its claim when the request stops being
+// offered, whichever kind it is: nothing asked anew.
+func TestAClaimSurvivesTheOfferEnding(t *testing.T) {
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	f := newFeed(s, "c1")
+	id := openRequest(t, f, "q")
+	if r := answer(t, s, "k", id, "once"); r.State != "accepted" {
+		t.Fatalf("%+v", r)
+	}
+	if res := claim(t, s, effectOf(t, s, "k"), f, "k"); !res.Claimed {
+		t.Fatalf("%+v", res)
+	}
+	f.read(t, 1, Reading{Requests: []RequestUpdate{{RunNative: "u1", Native: "q", Question: "Run the tests?", ResponseMode: "live", State: "open",
+		Action: actionFor(), Choices: choicesFor(), Unanswerable: "Answer it in the terminal."}}})
+	if state, _ := receipt(t, s, "k"); state != "accepted" || effectState(t, s, "k") != "claimed" {
+		t.Fatalf("receipt %s, effect %s", state, effectState(t, s, "k"))
+	}
+}

@@ -145,7 +145,8 @@ type Request struct {
 	ResponseMode   string   `json:"responseMode"`
 	// Unanswerable says, in a sentence for a person, why an open request
 	// cannot be answered from here now and where it can. Absent when it
-	// can, and from a stream without forms.v1.
+	// can, and from a stream without forms.v1. ResponseMode is then
+	// terminal, never live.
 	Unanswerable string `json:"unanswerable,omitempty"`
 	ExpiresAt    string `json:"expiresAt,omitempty"`
 	CommandID    string `json:"commandId,omitempty"`

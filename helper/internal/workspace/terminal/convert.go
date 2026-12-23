@@ -111,11 +111,7 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 			r.unanswerable = typedNotTaken
 		case a.Source != wire.SourceAsk:
 			// Answered with keys typed into the agent's dialog.
-			why, lasting := TypedOffer(a)
-			r.unanswerable = why
-			if lasting {
-				open.ResponseMode = terminalOnly
-			}
+			r.unanswerable, _ = TypedOffer(a)
 		}
 	}
 	if open.Question == "" {
@@ -131,6 +127,10 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		open.Choices = []workspace.Choice{{ID: terminalChoice, Label: "Answer in the terminal"}}
 		open.ResponseMode = terminalOnly
 		r.unanswerable = askTerminal
+	}
+	if r.unanswerable != "" {
+		// Nothing sent from here would be taken as things are.
+		open.ResponseMode = terminalOnly
 	}
 	r.updates = []store.RequestUpdate{open}
 	if ap.Resolved != "" {

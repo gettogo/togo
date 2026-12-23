@@ -20,6 +20,17 @@ func (tx *wtx) requestByNative(conversation, generation, runNative, native strin
 	return id, notFound(err)
 }
 
+// offeredMode keeps live for a request that takes at least one of its
+// choices, or its form, as things are. Any other is the terminal's, so a
+// client never shows a live request with nothing to press.
+func (u RequestUpdate) offeredMode() string {
+	if u.State == "open" && u.ResponseMode == "live" &&
+		(u.Unanswerable != "" || u.Form == nil && len(u.Action.Offered(u.Choices)) == 0) {
+		return "terminal"
+	}
+	return u.ResponseMode
+}
+
 // upsertRequest opens, changes or closes a request named by its run.
 func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) error {
 	run, err := tx.runID(r.ConversationID, generation, u.RunNative)
@@ -38,6 +49,7 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if err := tx.row(`SELECT ended_at FROM run WHERE id = ?`, run).Scan(&runEnded); err != nil {
 		return err
 	}
+	u.ResponseMode = u.offeredMode()
 	action, err := encodeJSON(u.Action)
 	if err != nil {
 		return err
@@ -105,13 +117,14 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 		return tx.changeRequest(id, u, action, choices, form)
 	}
 	if mode != u.ResponseMode {
-		// A hook can stop waiting as it takes a reply. Change the offer,
+		// A hook can stop waiting as it takes a reply, and a dialog can be
+		// unreadable while keys go into it. Change the offer,
 		// but keep the same claim and its evidence through the interval
 		// before acknowledgment. A queued answer still has to withdraw.
-		if u.Action.Kind == "question" && mode != "message" && u.ResponseMode != "message" {
-			n, err := tx.exec(`UPDATE request SET mode=?, rev=rev+1 WHERE id=? AND state IN ('claimed','uncertain')
+		if mode != "message" && u.ResponseMode != "message" {
+			n, err := tx.exec(`UPDATE request SET mode=?, unanswerable=?, rev=rev+1 WHERE id=? AND state IN ('claimed','uncertain')
                 AND EXISTS (SELECT 1 FROM effect e WHERE e.request=request.id AND e.command=request.command
-                AND e.kind='answer' AND e.stale=0 AND e.state IN ('claimed','uncertain'))`, u.ResponseMode, id)
+                AND e.kind='answer' AND e.stale=0 AND e.state IN ('claimed','uncertain'))`, u.ResponseMode, u.Unanswerable, id)
 			if err != nil {
 				return err
 			}
