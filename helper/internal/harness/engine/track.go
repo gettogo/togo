@@ -81,7 +81,7 @@ func (e *Engine) find(ctx context.Context, id string) (*sess, *building, error) 
 // begun waits for the build b, when there is one, and starts the session
 // unless ctx ended.
 func (e *Engine) begun(ctx context.Context, s *sess, b *building) (*sess, error) {
-	s, err := e.built(ctx, s, b)
+	s, _, err := e.claimed(ctx, s, b, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -81,8 +81,10 @@ func (e *Events2) settle(sess string, c child2) ([]harness.Item, []harness.Op) {
 		return nil, nil
 	}
 	p := e.pastOf(sess)
-	if e.lost && p.turn == "" {
-		p.turn = e.turnOf[sess] // its end was told while the stream was down
+	if e.lost && e.turns[p.turn] == nil {
+		// The past was read long ago and its open turn, if any, has ended
+		// since. The one that runs now ended while the stream was down.
+		p.turn = e.turnOf[sess]
 	}
 	at := p.last
 	if end := max(c.Time.Idle, c.Time.Updated); end > 0 {

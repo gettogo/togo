@@ -144,24 +144,25 @@ func TestALostStreamDoesNotRepeatItsLastDone(t *testing.T) {
 // The stream breaks off and comes back while the agent thinks and the pane is
 // quiet for longer than the idle window. Nothing is done yet. The turn goes on
 // or ends, and is called done then, once: also when its end is the first word
-// of it, when the end was told while the stream was down, and when the server
-// cannot say whether the turn runs.
+// of it, when the end was told while the stream was down (at the first loss,
+// or at a second after the server could not answer at the first), and when the
+// server never says whether the turn runs.
 func TestATurnTheStreamLostTrackOfIsDoneOnceAtItsEnd(t *testing.T) {
 	for _, tt := range []struct {
 		name string
-		deaf bool // the server does not say whether the session runs
-		lost func(d *doneRig)
-		rest func(d *doneRig)
+		// thinks: the stream is lost once while the agent thinks on, and
+		// the server fails the next fails requests about the session.
+		thinks bool
+		fails  int
+		// skip: only the end of the turn is told of what is left of it.
+		// gap: what is left is told while the stream is down.
+		skip, gap bool
 	}{
-		{"it goes on", false, func(d *doneRig) {}, func(d *doneRig) { d.turn() }},
-		{"it goes on, unasked", true, func(d *doneRig) {}, func(d *doneRig) { d.turn() }},
-		{"its end comes first, unasked", true, func(d *doneRig) {}, func(d *doneRig) {
-			for !bytes.Contains(d.lines[0], []byte("session.execution.succeeded")) {
-				d.lines = d.lines[1:]
-			}
-			d.turn()
-		}},
-		{"it ended meanwhile", false, nil, func(*doneRig) {}},
+		{name: "it goes on", thinks: true},
+		{name: "it goes on, unasked", thinks: true, fails: 1000},
+		{name: "its end comes first, unasked", thinks: true, fails: 1000, skip: true},
+		{name: "it ended meanwhile", gap: true},
+		{name: "it ended at a second loss, the first unanswered", thinks: true, fails: 1, gap: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -171,20 +172,25 @@ func TestATurnTheStreamLostTrackOfIsDoneOnceAtItsEnd(t *testing.T) {
 			if !d.r.Engine.TurnRunning(d.r.ID) {
 				t.Fatal("the turn does not run, so the test proves nothing")
 			}
-			if tt.deaf {
-				d.r.API().Fail("/api/session/", 500, 1000)
-			}
-			if tt.lost == nil {
-				d.r.API().HoldStreams()
-				d.r.API().DropStreams()
-				d.turn()
-				d.r.API().ReleaseStreams()
-			} else {
+			if tt.thinks {
+				if tt.fails > 0 {
+					d.r.API().Fail("/api/session/", 500, tt.fails)
+				}
 				d.r.API().DropStreams()
 				d.pane(0, 100*time.Second)
 				d.want("while the agent thinks", 0, 0)
 			}
-			tt.rest(d)
+			for tt.skip && !bytes.Contains(d.lines[0], []byte("session.execution.succeeded")) {
+				d.lines = d.lines[1:]
+			}
+			if tt.gap {
+				d.r.API().HoldStreams()
+				d.r.API().DropStreams()
+			}
+			d.turn()
+			if tt.gap {
+				d.r.API().ReleaseStreams()
+			}
 			d.pane(5*time.Second, 2*time.Minute)
 			d.want("after the end", 1, 0)
 		})

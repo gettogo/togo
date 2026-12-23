@@ -94,9 +94,12 @@ func (s *sess) followTurnLocked(mapper string, rec harness.Record, was bool, ite
 		return
 	}
 	if isReconnected(rec) {
-		if was && !s.feedWorking {
+		// A turn adrift already is asked for again: the answer before may
+		// have failed, and the turn can have ended in this gap.
+		if s.said.adrift || was && !s.feedWorking {
 			s.said.adrift = true
-			go s.e.settleAdrift(s, mapper, rec.Source, s.conv, s.convGen)
+			s.drifts++
+			go s.e.settleAdrift(s, mapper, rec.Source, s.conv, s.drifts)
 		}
 		return
 	}
@@ -118,8 +121,10 @@ func (s *sess) followTurnLocked(mapper string, rec harness.Record, was bool, ite
 }
 
 // settleAdrift asks the agent's server whether the conversation still runs
-// and gives the mapper the answer, unless something settled it meanwhile.
-func (e *Engine) settleAdrift(s *sess, mapper, feed, conv string, gen uint64) {
+// and gives the mapper the answer. drift names the loss it asks for: an
+// answer that comes after something else settled the turn, or after a later
+// loss (of this turn or a newer one), says nothing about the turn now.
+func (e *Engine) settleAdrift(s *sess, mapper, feed, conv string, drift uint64) {
 	h := s.ad.Feeds[feed].History
 	if h == nil || h.Settle == nil || !conversationID.MatchString(conv) {
 		return
@@ -129,7 +134,7 @@ func (e *Engine) settleAdrift(s *sess, mapper, feed, conv string, gen uint64) {
 	cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil || s.convGen != gen || !s.said.adrift {
+	if s.ctx.Err() != nil || s.conv != conv || !s.said.adrift || s.drifts != drift {
 		return
 	}
 	for _, raw := range recs {

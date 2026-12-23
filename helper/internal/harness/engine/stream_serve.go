@@ -43,12 +43,10 @@ func (e *Engine) ServeStream(ctx context.Context, id string) {
 	if err != nil {
 		return
 	}
-	s, err = e.built(ctx, s, b)
-	if err != nil || s.ad == nil {
-		return
-	}
-	s, ok := e.reached(ctx, s)
-	if !ok || s.ad == nil || !s.ad.ownStream() {
+	s, first, err := e.claimed(ctx, s, b, func(s *sess, reached bool) bool {
+		return reached && s.ad != nil && s.ad.ownStream()
+	})
+	if err != nil || !first {
 		return
 	}
 	s.background.Store(true)
@@ -56,47 +54,83 @@ func (e *Engine) ServeStream(ctx context.Context, id string) {
 	s.waitReady(ctx)
 }
 
-// reached reports whether the session's agent has an address, and gives the
-// session to serve. An address that could not be restored while the session
-// was built (a list that failed, a server slow to answer) is looked for again
-// on each call; the version check at the session's start then puts it into
-// the environment (checkGate). Built without it, the session took its adapter
-// from the program installed now, which can be of another major version than
-// the agent that runs: the address names the right one, and a session not
-// served yet is then built again.
-func (e *Engine) reached(ctx context.Context, s *sess) (*sess, bool) {
-	hasAddress := func(s *sess) bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.env.Endpoint != ""
+// claimTries bounds how often a claim starts over on a session replaced
+// meanwhile.
+const claimTries = 5
+
+// claimed waits for the session's build and claims it for being served: the
+// one way to it, for a client and for ServeStream. Both may come at once, and
+// the session may be replaced under them, so what is claimed is checked under
+// the engine's lock to be the one the engine has. From the claim on it is
+// never built again (readdressed). want, when set, is asked before the claim
+// and told whether the agent has an address; when it says no, nothing is
+// claimed. first is whether this call claimed it.
+func (e *Engine) claimed(ctx context.Context, s *sess, b *building, want func(s *sess, reached bool) bool) (_ *sess, first bool, err error) {
+	for range claimTries {
+		if s, err = e.built(ctx, s, b); err != nil {
+			return nil, false, err
+		}
+		if s.begun.Load() {
+			return s, false, nil
+		}
+		reached, replaced := e.readdressed(ctx, s)
+		if !replaced {
+			if want != nil && !want(s, reached) {
+				return s, false, nil
+			}
+			e.mu.Lock()
+			if cur := e.sessions[s.id]; cur == s || cur == nil && s.ctx.Err() == nil {
+				first = !s.begun.Swap(true)
+				e.mu.Unlock()
+				return s, first, nil
+			}
+			e.mu.Unlock()
+		}
+		if s, b, err = e.find(ctx, s.id); err != nil {
+			return nil, false, err
+		}
 	}
-	if hasAddress(s) {
-		return s, true
+	return nil, false, session.ErrNotFound
+}
+
+// readdressed reports whether the session's agent has an address. One that
+// could not be restored while the session was built (a list that failed, a
+// server slow to answer) is looked for again; the version check at the
+// session's start then puts it into the environment (checkGate). Built
+// without it, the session took its adapter from the program installed now,
+// which can be of another major version than the agent that runs. The address
+// names the right one, and an unclaimed session is then let go of: replaced
+// says the caller has to look the session up again, which builds it anew.
+func (e *Engine) readdressed(ctx context.Context, s *sess) (reached, replaced bool) {
+	if s.ad == nil || s.ad.Endpoint == nil {
+		return false, false
+	}
+	s.mu.Lock()
+	known := s.env.Endpoint != ""
+	s.mu.Unlock()
+	if known {
+		return true, false
 	}
 	ep, ok := e.endpointFor(ctx, s.id)
 	if !ok || !ep.recovered {
-		return s, false
+		return false, false
 	}
 	if ep.adapter == s.ad.Adapter.Adapter {
-		return s, true
+		return true, false
 	}
 	if a := e.adapters[ep.adapter]; a == nil || !a.matches(s.info.Agent, s.info.Command) {
-		return s, false
+		return false, false
 	}
 	e.mu.Lock()
-	if e.sessions[s.id] != s || s.begun.Load() {
-		e.mu.Unlock()
-		return s, false // another call was first, or a client is served by it
+	defer e.mu.Unlock()
+	if e.sessions[s.id] == s {
+		if s.begun.Load() {
+			return false, false
+		}
+		delete(e.sessions, s.id)
+		s.cancel()
 	}
-	delete(e.sessions, s.id)
-	e.mu.Unlock()
-	s.cancel()
-	next, b := e.tracked(s.info)
-	next, err := e.built(ctx, next, b)
-	if err != nil {
-		return s, false
-	}
-	return next, next.ad != nil && hasAddress(next)
+	return false, true
 }
 
 // historiesAtOnce bounds the histories read together for sessions no client

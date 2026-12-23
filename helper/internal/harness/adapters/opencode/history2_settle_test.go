@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/source/httpsrc"
 )
 
 // What a restart can leave open in the past, and how the stream and the
@@ -134,5 +135,31 @@ func TestADoneSubagentWithNoIdleMarkerHasNoTurnRunning(t *testing.T) {
 	feed(pastRec(t, historyChild, "ses_x", kid))
 	if a := got["agent-ses_c"]; a.Agent == nil || a.Agent.State == harness.StateRunning {
 		t.Errorf("the subagent the stream showed running is %+v", a.Agent)
+	}
+}
+
+// The past was read in the middle of a turn, which then ended on the stream.
+// The stream breaks off across the end of the next one: the server says the
+// session is idle, and that turn is the one that ended.
+func TestAnIdleSessionEndsTheTurnTheStreamLostNotThePastsOne(t *testing.T) {
+	m := NewEvents2(harness.Env{Cwd: "/w"})
+	got := latest{}
+	feed := func(r harness.Record) { items, _ := m.Map(r); got.add(items) }
+	feed(pastRec(t, historyMessage, "ses_x", json.RawMessage(heldPrompt)))
+	feed(pastRec(t, historyInfo, "ses_x", map[string]any{"id": "ses_x", "time": map[string]any{"created": 1795000000000, "busy": 1795000000100}}))
+	feed(rec2(t, "session.execution.succeeded", map[string]any{"sessionID": "ses_x"}))
+	feed(enqueue(t, "ses_x", "msg_b"))
+	feed(rec2(t, "session.execution.started", map[string]any{"sessionID": "ses_x"}))
+	if n, open := turnsOf(got); n != 2 || open != 1 {
+		t.Fatalf("before the loss: %d turns, %d running", n, open)
+	}
+	feed(harness.Record{Source: "events", Data: json.RawMessage(`{"type":"` + httpsrc.Reconnected + `"}`)})
+	feed(pastRec(t, historyInfo, "ses_x", map[string]any{"id": "ses_x", "outcome": "succeeded",
+		"time": map[string]any{"created": 1795000000000, "busy": 1795000000500, "idle": 1795000000900}}))
+	if n, open := turnsOf(got); n != 2 || open != 0 {
+		t.Errorf("after it: %d turns, %d running", n, open)
+	}
+	if tu := got["turn-msg_b"]; tu.Turn == nil || tu.Turn.State != harness.StateOK {
+		t.Errorf("the turn the stream lost is %+v", tu.Turn)
 	}
 }

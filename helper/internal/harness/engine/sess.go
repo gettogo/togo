@@ -119,6 +119,8 @@ type sess struct {
 	// said is the turn last called done from the agent's own event stream
 	// (turn_said.go).
 	said saidTurn
+	// drifts counts the losses of the stream in the middle of a turn.
+	drifts uint64
 	// awaitReply is set when a prompt from the phone was typed and
 	// nothing the agent said has arrived since (see replyMissingLocked).
 	awaitReply bool

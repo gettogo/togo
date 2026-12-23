@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -106,6 +107,10 @@ func streamEngineOf(t *testing.T, agent, version string, ids ...string) *Engine 
 	return e
 }
 
+func fakeInfo(id string) session.Session {
+	return session.Session{ID: id, Agent: "fakestream", Managed: true, Command: []string{"fakestream"}}
+}
+
 // The agent's address could not be restored while its session was built. A
 // later look finds it, and the session is followed from then on.
 func TestAStreamIsFollowedOnceItsEndpointIsRestored(t *testing.T) {
@@ -169,31 +174,55 @@ func TestHistoriesOfFollowedStreamsAreReadAFewAtATime(t *testing.T) {
 // The agent that runs is of another major version than the program installed
 // now, and its address could not be restored while its session was built, so
 // the session took the installed one's adapter. Once the address is found the
-// session is built again with the adapter it names.
+// session is built again with the adapter it names, whoever comes first: the
+// sweep that follows streams, a client that opens the chat before it, or
+// several of both at once.
 func TestAStreamIsFollowedWithTheAdapterOfTheAgentThatRuns(t *testing.T) {
 	t.Parallel()
-	const id = "s_streamadap"
-	srv, e := newStreamServer(t), streamEngineOf(t, "fakestrm", "1.4.0", id)
-	e.ServeStream(t.Context(), id)
-	e.mu.Lock()
-	s := e.sessions[id]
-	e.mu.Unlock()
-	if s == nil || s.ad == nil || s.ad.Adapter.Adapter != "fakestrm1" {
-		t.Fatalf("built as %+v, want the installed version's adapter", s)
-	}
-	ep := srv.endpoint()
-	ep.adapter, ep.version = "fakestrm2", "2.2.5"
-	e.eps.mu.Lock()
-	e.eps.byID = map[string]endpoint{id: ep}
-	e.eps.mu.Unlock()
-	e.ServeStream(t.Context(), id)
-	waitFor(t, func() bool { return srv.streams.Load() == 1 })
-	d, err := e.Describe(t.Context(), id)
-	if err != nil || d.Adapter == nil || d.Adapter.ID != "fakestrm2" || d.Adapter.HarnessVersion != "2.2.5" {
-		t.Fatalf("served as %+v (%v), want fakestrm2 2.2.5", d.Adapter, err)
-	}
-	if s.ctx.Err() == nil {
-		t.Error("the session with the wrong adapter was not ended")
+	for name, tt := range map[string]struct {
+		id              string
+		sweeps, clients int
+	}{"the sweep": {"s_streamadaa", 1, 0}, "a client": {"s_streamadab", 0, 1}, "both at once": {"s_streamadac", 8, 8}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			id := tt.id
+			srv, e := newStreamServer(t), streamEngineOf(t, "fakestrm", "1.4.0", id)
+			e.ServeStream(t.Context(), id)
+			e.mu.Lock()
+			s := e.sessions[id]
+			e.mu.Unlock()
+			if s == nil || s.ad == nil || s.ad.Adapter.Adapter != "fakestrm1" {
+				t.Fatalf("built as %+v, want the installed version's adapter", s)
+			}
+			ep := srv.endpoint()
+			ep.adapter, ep.version = "fakestrm2", "2.2.5"
+			e.eps.mu.Lock()
+			e.eps.byID = map[string]endpoint{id: ep}
+			e.eps.mu.Unlock()
+			served := func(d harness.Descriptor, err error) {
+				if err != nil || d.Adapter == nil || d.Adapter.ID != "fakestrm2" || d.Adapter.HarnessVersion != "2.2.5" {
+					t.Errorf("served as %+v (%v), want fakestrm2 2.2.5", d.Adapter, err)
+				}
+			}
+			var all sync.WaitGroup
+			for range tt.sweeps {
+				all.Go(func() { e.ServeStream(t.Context(), id) })
+			}
+			for range tt.clients {
+				all.Go(func() { served(e.Describe(t.Context(), id)) })
+			}
+			all.Wait()
+			waitFor(t, func() bool { return srv.streams.Load() >= 1 })
+			served(e.Describe(t.Context(), id))
+			e.ServeStream(t.Context(), id)
+			time.Sleep(100 * time.Millisecond) // time for a second stream
+			if n := srv.streams.Load(); n != 1 {
+				t.Errorf("%d streams were opened, want one", n)
+			}
+			if s.ctx.Err() == nil {
+				t.Error("the session with the wrong adapter was not ended")
+			}
+		})
 	}
 }
 
