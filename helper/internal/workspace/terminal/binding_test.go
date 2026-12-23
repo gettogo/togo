@@ -40,7 +40,7 @@ func TestBindingSaysWhatEachAgentGives(t *testing.T) {
 		"claude":    {"agent", reasonEnd, true},
 		"droid":     {"session", "names its session, not the conversation", false},
 		"codex":     {"agent", reasonEnd, true},
-		"crush":     {"session", "names its session, not the conversation", false},
+		"crush":     {"session", "names its session, not the conversation", true},
 	}
 	for _, tc := range agentCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,7 +67,7 @@ func TestBindingSaysWhatEachAgentGives(t *testing.T) {
 			}
 			// Nothing waits for an answer: none is offered, and an agent
 			// that could answer says that is why.
-			if a := b.Actions["answer"]; a.Available || a.Reason == "" || (w.answer && w.identity == "agent") != (a.Reason == "nothing waits for an answer") {
+			if a := b.Actions["answer"]; a.Available || a.Reason == "" || w.answer != (a.Reason == "nothing waits for an answer") {
 				t.Fatalf("answer %+v", a)
 			}
 		})

@@ -59,7 +59,11 @@ func FormAvailable(adapter string, f *workspace.Form) bool {
 				return false
 			}
 		default:
-			return false
+			// Keys pick one choice of the only question here too. What the
+			// dialog adds for other words is not offered.
+			if !keyedAsks[adapter] || len(f.Questions) != 1 || !oneList(q) || !eachProvable(adapter, q) {
+				return false
+			}
 		}
 	}
 	return true
@@ -165,7 +169,7 @@ type FormReply struct {
 	HookProofOnly bool
 }
 
-// pickOne is why an answer to OMP that is not one of its choices is not
+// pickOne is why an answer given with keys that is not one of its choices is not
 // typed: words go into no field by keys, and leaving the question out
 // would submit whatever the dialog holds.
 const pickOne = store.PickOne
@@ -173,7 +177,7 @@ const pickOne = store.PickOne
 // onePicks are the choices of f that can be typed for agent, whose keys
 // pick one choice of one question; nil for any other route.
 func onePicks(agent string, f *workspace.Form) []string {
-	if agent != "omp" || !FormAvailable(agent, f) {
+	if !KeyedAsk(agent) || !FormAvailable(agent, f) {
 		return nil
 	}
 	var ids []string
@@ -190,7 +194,7 @@ func FormValues(adapter string, f *workspace.Form, answers []workspace.FieldAnsw
 	if !FormAvailable(adapter, f) || !f.Accepts(answers) {
 		return FormReply{Refuse: "invalid_form"}
 	}
-	if adapter == "omp" && (len(answers) != 1 || len(answers[0].OptionIDs) != 1 || answers[0].Text != "") {
+	if KeyedAsk(adapter) && (len(answers) != 1 || len(answers[0].OptionIDs) != 1 || answers[0].Text != "") {
 		return FormReply{Refuse: pickOne}
 	}
 	reply := FormReply{Values: make(map[string][]string, len(answers))}

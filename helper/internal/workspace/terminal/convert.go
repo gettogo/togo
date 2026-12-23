@@ -104,7 +104,7 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 		open = *prior
 		open.State = "open"
 	case known:
-		asked := askedBy(a, cwd)
+		asked := Asked(a, cwd)
 		open.Question, open.Action, open.Choices, open.ExpiresAt = asked.Question, asked.Action, asked.Choices, asked.ExpiresAt
 		switch {
 		case a.Answerable != nil && !*a.Answerable:
@@ -148,14 +148,24 @@ func approvalRequest(it harness.Item, a wire.Approval, known bool, prior *store.
 	return r, true
 }
 
-// askedBy is what an approval asks, as its request records it.
-func askedBy(a wire.Approval, cwd string) store.RequestUpdate {
+// Asked is what an approval asks, as its request records it.
+func Asked(a wire.Approval, cwd string) store.RequestUpdate {
 	var u store.RequestUpdate
 	u.Question = a.Title
 	if a.Detail != nil && *a.Detail != "" {
 		u.Question += "\n" + *a.Detail
 	}
 	u.Action = approvalAction(a, cwd)
+	if d, ok := provenCommand(a); ok {
+		// Read whole off the dialog: not the preview the subject is.
+		source := wire.SourceDialog
+		if named(a.Inspection, d.command) {
+			source = wire.SourceHook
+		}
+		u.Question = a.Title + "\n" + d.command
+		u.Action = workspace.Action{Kind: wire.SubjectCommand, Target: folder(cwd), Command: d.command, Source: source}
+		u.Picks = wholeOptions(a.Options)
+	}
 	if a.Change != "" {
 		// A file's change, as drawn in the dialog, named by the agent.
 		u.Question = a.Title + "\n\n" + a.Change
@@ -317,11 +327,17 @@ func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 			// One list, but not every choice of it can be told.
 			r.unanswerable = typedOMPApart
 		}
+	case CommandAsk(agent, r.updates[0].Action) && r.updates[0].Form == nil:
+		r.pick(typable(agent, r.updates[0].Choices))
+		return r, ok
+	case answeredWithKeys(agent) && (q.Approve != "" || q.Deny != ""):
+		// A plan or a change to a file: its question alone does not say
+		// what is allowed.
+		r.unanswerable = typedKind
+	case answeredWithKeys(agent) && !FormAvailable(agent, QuestionForm(q.Questions)):
+		r.unanswerable = cmp.Or(refusedAsks[agent], typedKeyedAsk)
 	default:
-		picks := onePicks(agent, QuestionForm(q.Questions))
-		for i := range r.updates {
-			r.updates[i].Picks = picks
-		}
+		r.pick(onePicks(agent, QuestionForm(q.Questions)))
 		return r, ok
 	}
 	for i := range r.updates {

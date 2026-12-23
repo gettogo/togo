@@ -58,7 +58,7 @@ func TypedOffer(a wire.Approval) (why string, lasting bool) {
 	case a.Agent == "omp":
 		return ompOffer(a)
 	case a.Agent != "claude":
-		return typedNotYet, false
+		return dialogOffer(a)
 	case len(a.Options) == 0:
 		return typedKind, true
 	case a.Snippet == "":
@@ -138,14 +138,15 @@ func inspectionMatches(a wire.Approval) bool {
 // expiry, which a renewal moves. The folder a command runs in is the
 // conversation's, which does not change.
 func SameApproval(o store.OpenRequest, a wire.Approval) bool {
-	u := askedBy(a, "")
+	u := Asked(a, "")
 	if u.Question == "" {
 		u.Question = "Approval"
 	}
 	if u.Action.Kind == "command" || u.Action.Kind == "approval" {
 		u.Action.Target = o.Action.Target
 	}
-	return inspectionMatches(a) && o.Question == u.Question && o.ExpiresAt == u.ExpiresAt &&
+	_, proven := provenCommand(a)
+	return (proven || inspectionMatches(a)) && o.Question == u.Question && o.ExpiresAt == u.ExpiresAt &&
 		reflect.DeepEqual(o.Choices, u.Choices) && o.Action == u.Action
 }
 
@@ -159,6 +160,10 @@ func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen strin
 		return false
 	case agent == "omp" && o.Action.Kind == "command":
 		if command, shown := detect.OMPCommand(screen); shown != detect.ShownWhole || command != o.Action.Command {
+			return false
+		}
+	case commandDialogs[agent] != nil:
+		if d, why := readDialog(agent, p.Snippet); why != "" || o.Action.Kind != "command" || d.command != o.Action.Command {
 			return false
 		}
 	case agent != "claude":
@@ -192,12 +197,26 @@ func ShowsAsked(agent string, o store.OpenRequest, p detect.Prompt, screen strin
 // dialog for question q of its record and nothing besides, and where a key
 // would submit it, that option is the one picked.
 func ShowsQuestion(agent string, q harness.Question, option, screen string) bool {
+	if keyedAsks[agent] {
+		return !q.Multi && showsAsk(agent, q, option, screen)
+	}
 	return agent == "omp" && !q.Multi && ompAsk(q, option).AsksOnly(screen)
 }
 
 // ProvableChoice says why option of q could never be told on the agent's
 // screen, or "" when it can.
 func ProvableChoice(agent string, q harness.Question, option string) string {
+	if keyedAsks[agent] {
+		for _, o := range q.Options {
+			if !drawnWhole(o.Label) {
+				return typedOMPAlike
+			}
+		}
+		if !drawnWhole(q.Prompt) {
+			return typedOMPAlike
+		}
+		return ""
+	}
 	if agent != "omp" || !ompAsk(q, option).Provable() {
 		return typedOMPAlike
 	}

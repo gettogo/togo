@@ -118,6 +118,11 @@ func claudeDialog(t *testing.T) string {
 
 // askedOf records an approval the way the terminal reader does.
 func askedOf(a wire.Approval, run string) store.RequestUpdate {
+	if a.Agent != "claude" && a.Agent != "omp" {
+		u := terminal.Asked(a, "/home/shop")
+		u.RunNative, u.Native, u.ResponseMode, u.State = run, a.RequestID, "live", "open"
+		return u
+	}
 	detail := ""
 	if a.Detail != nil {
 		detail = "\n" + *a.Detail

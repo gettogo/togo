@@ -60,7 +60,13 @@ func newServedRig(t *testing.T, env support.Env, agent string) *servedRig {
 			return session.Session{ID: s, Name: s, Agent: agent, Cwd: env.Cwd, Status: "running", Managed: true}, nil
 		},
 		Incarnation: func(context.Context, string) (terminal.Incarnation, error) { return answerProcess, nil },
-		SourceEnd:   func(ctx context.Context, s string) error { _, err := eng.Load().SourceEnd(ctx, s); return err },
+		Approval: func(_, id string) (wire.Approval, bool) {
+			if eng.Load() == nil {
+				return wire.Approval{}, false
+			}
+			return r.Approvals.Waiting(id)
+		},
+		SourceEnd: func(ctx context.Context, s string) error { _, err := eng.Load().SourceEnd(ctx, s); return err },
 	})
 	r.term.Attach(db)
 	t.Cleanup(func() { r.term.Close(); db.Close() })
@@ -82,6 +88,7 @@ func newServedRig(t *testing.T, env support.Env, agent string) *servedRig {
 func (r *servedRig) open(t *testing.T, ok func(q *workspace.Request, offered bool) bool) *workspace.Request {
 	t.Helper()
 	var last *workspace.Request
+	var can, linked bool
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if err := r.term.Flush(t.Context()); err != nil {
 			t.Fatal(err)
@@ -103,15 +110,15 @@ func (r *servedRig) open(t *testing.T, ok func(q *workspace.Request, offered boo
 			}
 		}
 		for _, q := range open {
-			last = q
+			last, can, linked = q, offered, r.linked(t, q)
 			// The engine links a question to the request it offers the
 			// phone a moment later, which changes it for an answer.
-			if ok(q, offered) && r.linked(t, q) {
+			if ok(q, offered) && linked {
 				return q
 			}
 		}
 	}
-	t.Fatalf("no such request; the last one open was %+v", last)
+	t.Fatalf("no such request; the last one open was %+v, offered %v, linked %v", last, can, linked)
 	return nil
 }
 
