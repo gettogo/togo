@@ -32,7 +32,7 @@ type dialogCase struct {
 type dialogChange struct{ from, to, why string }
 
 func dialogCases() []dialogCase {
-	return []dialogCase{copilotCase, cursorCase, kimiCase}
+	return []dialogCase{copilotCase, cursorCase, kimiCase, crushCase}
 }
 
 func recordedDialog(t *testing.T, agent, name string) string {
@@ -266,6 +266,17 @@ func TestARecordedCommandPromptNeedsItsDialog(t *testing.T) {
 			if name == "drawn" && len(u.Picks) < 3 {
 				t.Errorf("%s takes only %q", tc.agent, u.Picks)
 			}
+		}
+	}
+}
+
+// A question of an agent whose dialog cannot be checked for one says why.
+func TestQuestionsThatCannotBeCheckedAreTheTerminals(t *testing.T) {
+	for agent := range refusedAsks {
+		it := harness.Item{ID: "q", TurnID: "t", Kind: harness.KindQuestion, At: time.Unix(1, 0), Question: &harness.QuestionBody{Questions: []harness.Question{
+			{ID: "0", Prompt: "Which?", AllowText: true, Options: []harness.Choice{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}}}}}
+		if r, ok := keysRequest(agent, it, "/w"); !ok || r.unanswerable != refusedAsks[agent] || r.updates[0].ResponseMode != terminalOnly {
+			t.Errorf("%s: %+v %q", agent, r.updates, r.unanswerable)
 		}
 	}
 }

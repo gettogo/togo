@@ -35,3 +35,16 @@ var kimiCase = dialogCase{agent: "kimi", folder: "/tmp/w/proj", shown: []string{
 		"over the pane":   {"   $ make\n", "   $ make " + strings.Repeat("a", 115) + "\n", typedCut},
 	},
 	others: []string{"real-plan-review", "real-ask-single"}}
+
+var crushCase = dialogCase{agent: "crush", folder: "/private/tmp/togo-conformance-tcr03f739f5/tcr03f739f5-w-crush",
+	shown: []string{"real-permission"},
+	changed: map[string]dialogChange{
+		"a second row": {"│   touch conformance-approval.txt                         │\n",
+			"│   touch conformance-approval.txt                         │\n                    │   rm -rf ~/work                                          │\n", typedLines},
+		"a second row after a blank one": {"│   touch conformance-approval.txt                         │\n                    │                                                          │\n",
+			"│   touch conformance-approval.txt                         │\n                    │                                                          │\n                    │   rm -rf ~/work                                          │\n", typedLines},
+		"at the edge":     {"│   touch conformance-approval.txt                         │", "│   touch conformance-approval.txt" + strings.Repeat("a", 24) + " │", typedCut},
+		"cut with a mark": {"│   touch conformance-approval.txt                         │", "│   touch conformance-approval.t…                          │", typedCut},
+		"another tool":    {"│ Tool bash                                                │", "│ Tool edit                                                │", typedKind},
+	},
+	others: []string{"real-init-question", "real-ask-single-80"}}

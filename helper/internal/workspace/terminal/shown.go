@@ -26,6 +26,7 @@ type commandDialog func(rows []string) (d drawnCommand, why string)
 // commandDialogs are the agents whose dialog has been recorded whole.
 var commandDialogs = map[string]commandDialog{
 	"copilot": copilotDialog,
+	"crush":   crushDialog,
 	"cursor":  cursorDialog,
 	"kimi":    kimiDialog,
 }

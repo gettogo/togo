@@ -13,6 +13,13 @@ import (
 // a question or a choice that is wrapped, cut or another one gets none.
 var keyedAsks = map[string]bool{"copilot": true, "kimi": true}
 
+// refusedAsks say why the questions of an agent whose commands are
+// answered are not.
+var refusedAsks = map[string]string{
+	"crush":  "The agent's dialog says more about the question than its record does, and that is not shown here. Answer it in the terminal.",
+	"cursor": "A choice of this question takes several keys in the terminal, which cannot be checked one by one from here. Answer it in the terminal.",
+}
+
 // KeyedAsk reports whether agent's questions are answered with keys here.
 func KeyedAsk(agent string) bool { return agent == "omp" || keyedAsks[agent] }
 

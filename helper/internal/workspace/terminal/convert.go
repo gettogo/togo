@@ -331,7 +331,7 @@ func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 		r.pick(typable(r.updates[0].Choices))
 		return r, ok
 	case answeredWithKeys(agent) && !FormAvailable(agent, QuestionForm(q.Questions)):
-		r.unanswerable = typedKeyedAsk
+		r.unanswerable = cmp.Or(refusedAsks[agent], typedKeyedAsk)
 	default:
 		r.pick(onePicks(agent, QuestionForm(q.Questions)))
 		return r, ok
