@@ -172,6 +172,11 @@ func screenInspection(a *wire.Approval) {
 		a.Inspection = inspection.New(wire.SubjectText, *a.Detail, wire.SourceScreen)
 	} else {
 		a.Inspection = inspection.New(wire.SubjectText, a.Title, wire.SourceScreen)
+		if i := a.Inspection; i != nil && detect.GooseAsks(a.Title) {
+			// The question says nothing of the call it is about. One that
+			// can be read whole takes the place of this (inspect).
+			i.OmittedBytes, i.OmittedUnknown = 1, true
+		}
 	}
 }
 

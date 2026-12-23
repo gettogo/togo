@@ -40,6 +40,23 @@ func VerifiedDialogCommand(agent, screen string) string {
 	return ""
 }
 
+// GooseAsks reports the title of Goose's question about a tool call. It
+// names neither the tool nor what it would run: the rows above it do.
+func GooseAsks(title string) bool {
+	return title == strings.TrimPrefix(gooseQuestion, "◆  ") || title == "Do you allow this tool call?"
+}
+
+// gooseTop is where the call starts in lines, the rows above Goose's
+// question: at its heading, or at the top when that has scrolled away.
+func gooseTop(lines []string) int {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.TrimSpace(lines[i]) == "Tool approval request" {
+			return i
+		}
+	}
+	return 0
+}
+
 // Goose 1.57.0, testdata/goose/real-permission{,-moved}.txt. The quoted
 // value, both closing braces and the live menu must all be present. A
 // completed request has a hollow diamond. Moving the selection to Deny

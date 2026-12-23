@@ -263,9 +263,10 @@ func (s *sess) relinkLocked() {
 }
 
 // sameQuestion reports whether request a is one of q's questions at the
-// terminal: it shows the question's prompt, or offers all its options.
+// terminal: it shows the question's prompt, or offers all its options, and
+// is not known to be about another command.
 func sameQuestion(q harness.QuestionBody, a wire.Approval) bool {
-	if a.OfferID != "" {
+	if a.OfferID != "" || otherCommand(q.Inspection, a) {
 		return false
 	}
 	for _, qu := range q.Questions {

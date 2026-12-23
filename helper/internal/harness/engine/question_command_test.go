@@ -1,0 +1,69 @@
+package engine
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
+	"github.com/gettogo/togo/helper/internal/wire"
+)
+
+// The agent's record and the dialog in the terminal have the same choices
+// whatever they ask about. Allow goes only to a dialog that shows the very
+// command the record names, which is the one the person was shown.
+func TestAnAllowNeedsTheCommandOnScreen(t *testing.T) {
+	const id = "s_samecmd01"
+	request := func(rid string, i *wire.Inspection) wire.Approval {
+		return wire.Approval{RequestID: rid, SessionID: ptrStr(id), Source: wire.SourceScreen, Title: "Goose would like to call the above tool, do you allow?", Inspection: i,
+			Options: []wire.Option{{N: 1, Label: "Allow"}, {N: 2, Label: "Deny"}}}
+	}
+	dialog := func(c string) *wire.Inspection { return inspection.New(wire.SubjectCommand, c, wire.SourceDialog) }
+	cut := inspection.New(wire.SubjectCommand, "make test", wire.SourceScreen)
+	cut.OmittedBytes, cut.OmittedUnknown = 1, true
+	for name, tc := range map[string]struct {
+		pending     []wire.Approval
+		allow, deny string // what goes out
+		why         string // of a refused allow
+	}{
+		"the same":         {[]wire.Approval{request("a", dialog("make test"))}, "a option:1", "a option:2", ""},
+		"another":          {[]wire.Approval{request("a", dialog("make"))}, "", "", otherAsked},
+		"only a case":      {[]wire.Approval{request("a", dialog("make Test"))}, "", "", otherAsked},
+		"labels alone":     {[]wire.Approval{request("a", nil)}, "", "a option:2", inspection.NotWhole},
+		"the question":     {[]wire.Approval{request("a", inspection.New(wire.SubjectText, "Goose would like", wire.SourceScreen))}, "", "a option:2", inspection.NotWhole},
+		"cut":              {[]wire.Approval{request("a", cut)}, "", "a option:2", inspection.NotWhole},
+		"another, then it": {[]wire.Approval{request("a", dialog("make")), request("b", dialog("make test"))}, "b option:1", "b option:2", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, chosen := range []string{"Allow", "Deny"} {
+				q := &harness.QuestionBody{Inspection: inspection.New(wire.SubjectCommand, "make test", wire.SourceHook), Approve: "Allow", Deny: "Deny",
+					Questions: []harness.Question{{ID: "0", Prompt: "Allow shell: make test?", Options: []harness.Choice{{ID: "Allow", Label: "Allow"}, {ID: "Deny", Label: "Deny"}}}}}
+				ap := &fakeApprovals{pending: slices.Clone(tc.pending)}
+				e, s := questionEngine(t, id, ap)
+				s.mu.Lock()
+				s.publishLocked([]harness.Item{{ID: "confirm-1", Kind: harness.KindQuestion, Question: q}}, nil)
+				linked := s.needs.request["confirm-1"]
+				s.mu.Unlock()
+				if name == "another" && linked != "" {
+					t.Errorf("shown as request %s", linked)
+				}
+				res, err := e.answerQuestion(t.Context(), s, "confirm-1", map[string][]string{"0": {chosen}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]string{"Allow": tc.allow, "Deny": tc.deny}[chosen]
+				var got string
+				if len(ap.answers) > 0 {
+					got = ap.answers[0]
+				}
+				if got != want || (res.Result == harness.ResultApplied) != (want != "") {
+					t.Errorf("%s: sent %q, %+v", chosen, got, res)
+				}
+				if chosen == "Allow" && res.Message != tc.why {
+					t.Errorf("why: %q", res.Message)
+				}
+				e.Forget(id)
+			}
+		})
+	}
+}

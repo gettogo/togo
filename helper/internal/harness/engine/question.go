@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/inspection"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
@@ -44,13 +45,20 @@ func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, ans
 	var sends []send
 	pending := e.cfg.Approvals.Pending(s.id)
 	for _, st := range steps {
-		a, ok := requestFor(pending, st.q)
+		a, other, ok := requestFor(pending, st.q, item.Inspection)
+		if !ok && other {
+			return harness.ActionResult{Result: harness.ResultFailed, Message: otherAsked, Reason: harness.ReasonChanged}, nil
+		}
 		if !ok {
 			return harness.ActionResult{Result: harness.ResultFailed, Message: "The question is not waiting at the terminal", Reason: harness.ReasonClosed}, nil
 		}
 		raw, ok := decisionFor(st.q, st.chosen, a)
 		if !ok {
 			return harness.ActionResult{}, invalidArgs("the answer is not one of the question's options")
+		}
+		if !sameCommand(item.Inspection, a) && !denies(item, answers) {
+			// Only its choices say that it is this question.
+			return harness.ActionResult{Result: harness.ResultFailed, Message: inspection.NotWhole}, nil
 		}
 		sends = append(sends, send{a.RequestID, raw})
 	}
@@ -66,12 +74,18 @@ func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, ans
 // request fits when it offers every option label of q (a text-only
 // question needs a request that takes text and shows its prompt). Among
 // fitting requests, those that show q's prompt are preferred; more than
-// one left is ambiguous.
-func requestFor(pending []wire.Approval, q harness.Question) (wire.Approval, bool) {
+// one left is ambiguous. When the agent's record names a command, about, a
+// request for another one never fits; other says that there was one.
+func requestFor(pending []wire.Approval, q harness.Question, about *wire.Inspection) (_ wire.Approval, other, ok bool) {
 	var fit, named []wire.Approval
 	for _, a := range pending {
+		if otherCommand(about, a) {
+			other = other || offersAll(a, q.Options)
+			continue
+		}
 		shows := q.Prompt != "" && (strings.Contains(a.Title, q.Prompt) || strings.Contains(a.Snippet, q.Prompt) ||
-			(a.Detail != nil && strings.Contains(*a.Detail, q.Prompt)))
+			(a.Detail != nil && strings.Contains(*a.Detail, q.Prompt))) ||
+			aboutCommand(about) && sameCommand(about, a)
 		if len(q.Options) == 0 {
 			if a.AllowText && shows {
 				fit = append(fit, a)
@@ -90,9 +104,31 @@ func requestFor(pending []wire.Approval, q harness.Question) (wire.Approval, boo
 		fit = named
 	}
 	if len(fit) != 1 {
-		return wire.Approval{}, false
+		return wire.Approval{}, other, false
 	}
-	return fit[0], true
+	return fit[0], other, true
+}
+
+// otherAsked goes to a person whose answer is for a command that the
+// dialog in the terminal does not ask about.
+const otherAsked = "The terminal asks about another command. Answer it in the terminal."
+
+func aboutCommand(i *wire.Inspection) bool { return i != nil && i.Kind == wire.SubjectCommand }
+
+// sameCommand reports whether request a shows the command about names, all
+// of it. A question about no command has none to compare.
+func sameCommand(about *wire.Inspection, a wire.Approval) bool {
+	if !aboutCommand(about) {
+		return true
+	}
+	return aboutCommand(a.Inspection) && inspection.Whole(a.Inspection) && a.Inspection.Text == about.Text
+}
+
+// otherCommand reports whether a's own dialog or hook names a command, all
+// of it, that is not the one about names.
+func otherCommand(about *wire.Inspection, a wire.Approval) bool {
+	return aboutCommand(about) && aboutCommand(a.Inspection) && a.Inspection.CompleteSource() &&
+		inspection.Whole(a.Inspection) && a.Inspection.Text != about.Text
 }
 
 func offersAll(a wire.Approval, choices []harness.Choice) bool {
