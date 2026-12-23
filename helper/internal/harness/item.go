@@ -241,6 +241,10 @@ type QuestionBody struct {
 	// record says it: a rejection may carry any text as its answer, even
 	// one that reads like an option. Empty when it does not say. Never sent.
 	Decided string `json:"-"`
+	// WordsAtTerminal are the ids of the questions whose dialog has a row
+	// for words that are typed there: a phone is sent them as taking none
+	// (displayQuestions). Never sent itself.
+	WordsAtTerminal []string `json:"-"`
 }
 
 // What became of a permission (QuestionBody.Decided).

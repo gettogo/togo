@@ -29,9 +29,11 @@ type AskAnswer struct {
 	Choices []string
 	Picks   []int
 	Text    string
-	// Keep leaves an optional question as the dialog holds it: only omp's
-	// form takes it (answerForm); the other drivers refuse it.
-	Keep bool
+	// Keep leaves an optional question unanswered: only omp's form takes it
+	// (answerForm), and only while the form shows it empty or with Default,
+	// the words or choices its record starts with; other drivers refuse it.
+	Keep    bool
+	Default []string
 }
 
 // AskError says why the key driver stopped; Msg is shown to the user.

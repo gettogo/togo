@@ -109,7 +109,7 @@ func (s *formSim) CapturePane(context.Context, string) (string, error) {
 			// Folded: a mark for an answer, and a group's choices with the
 			// checked ones marked, each cut at 20 cells.
 			mark, value := "○ ", s.shown(f)
-			if value != "" && value != f.placeholder {
+			if f.value != "" || f.kind == "select" || value != "" && value != f.placeholder {
 				mark = "✓ "
 			}
 			if f.kind == "text" || f.kind == "textarea" {
