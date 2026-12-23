@@ -1,3 +1,4 @@
+import { choiceWords } from "./words";
 import { isRule, type Rule } from "./answerGuard";
 import type { Question } from "./props";
 import type { ShieldEntry, Via } from "./useAnswerShield";
@@ -52,7 +53,7 @@ export function StandInChoices({ q, pick }: { q: Question; pick: readonly string
     <div className="keys" data-stand-in="">
       {choices.map((c) => (
         // No transform on press: the guard would read a pressed button as one that moves.
-        <button key={c.id} type="button" tabIndex={0} className="btn" style={{ transform: "none" }} data-choice={c.id}>{c.label}</button>
+        <button key={c.id} type="button" tabIndex={0} className="btn" style={{ transform: "none" }} data-choice={c.id}>{choiceWords(c)}</button>
       ))}
     </div>
   );

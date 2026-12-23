@@ -2,7 +2,7 @@
 // always gives equal results.
 
 import type { Change, Conversation, Message, Receipt, Request, Run } from "../seam/records";
-import { denyOnly } from "./inspection";
+import { denyOnly, hiddenTarget } from "./inspection";
 import { projectMarkOf } from "../seam/records";
 import { byPosition, isMessage } from "./text";
 import type {
@@ -236,6 +236,7 @@ export function answerable(s: Snapshot, requestId: string): { rev: string, choic
   if (c.activeRunId && c.activeRunId !== r.runId) return null
   const a = s.answers.get(requestId)
   if (a && a.rev === r.rev && (a.phase === "sending" || a.phase === "sent" || a.phase === "unknown")) return null
+  if (hiddenTarget(r.action)) return null
   if (denyOnly(r.action)) {
     const choices = (r.choices ?? []).filter((x) => x.role === "deny" && !x.acceptsText).map((x) => x.id)
     return choices.length ? { rev: r.rev, choices } : null

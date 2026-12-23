@@ -285,3 +285,19 @@ fn a_project_mark_is_kept_and_an_unknown_one_is_no_damage() {
     without.as_object_mut().unwrap().remove("projectMark");
     assert_eq!(decode(without).1["kind"], "conversation");
 }
+
+#[test]
+fn choice_detail_keeps_the_scope_and_rejects_malformed_values() {
+    let mut row = json!({
+        "kind":"request","id":"q","rev":"1","conversationId":"c","generation":"g",
+        "runId":"u","state":"open","responseMode":"live","question":"Run it?",
+        "action":{"kind":"command","target":"atlas","command":"make test"},
+        "choices":[{"id":"always","label":"Always allow","role":"other",
+            "detail":"All commands in this project"}]
+    });
+    assert_eq!(decode(row.clone()).1, row);
+    for invalid in [json!(""), json!(null), json!(42)] {
+        row["choices"][0]["detail"] = invalid;
+        assert_eq!(decode(row.clone()).1["kind"], "unreadable");
+    }
+}

@@ -11,7 +11,7 @@ import { isLive, isRunning } from "./steps";
 import { StandInChoices, standIn } from "./StandIn";
 import { stepState } from "./StepRows";
 import { useAnswerShield, type ShieldOptions } from "./useAnswerShield";
-import { givenWords, lasting, questionStatus, questionWords } from "./words";
+import { choiceWords, givenWords, lasting, questionStatus, questionWords } from "./words";
 
 // The question at the foot of the pane offers only answers the helper can
 // take here. Once the command it allowed has run, it folds into one row
@@ -171,7 +171,7 @@ function AnswerKeys({ q, pick }: { q: Question; pick: readonly string[] }) {
     <div className="keys">
       {choices.map((c) => (
         // No transform on press: the guard reads a pressed button that changes shape as one that moves.
-        <button key={c.id} type="button" tabIndex={0} className="btn" style={{ transform: "none" }} data-choice={c.id}>{c.label}</button>
+        <button key={c.id} type="button" tabIndex={0} className="btn" style={{ transform: "none" }} data-choice={c.id}>{choiceWords(c)}</button>
       ))}
     </div>
   );
@@ -185,7 +185,7 @@ const listed = (q: Question): boolean => !q.action.command && !q.form && q.choic
 function TerminalAnswer({ q }: { q: Question }) {
   const choices = listed(q) ? q.choices : [];
   const [a, b] = choices;
-  const pair = choices.length === 2 && a && b && [a, b].every((c) => /^[\p{L}\p{N}]{1,16}$/u.test(c.label));
+  const pair = choices.length === 2 && a && b && [a, b].every((c) => /^[\p{L}\p{N}]{1,16}$/u.test(choiceWords(c)));
   const instruction = q.form || q.fields ? "Fill out the form" : pair ? <>Choose {a.label} or {b.label}</> : "Answer";
   return (
     <div className="terminal-choices">
@@ -193,7 +193,7 @@ function TerminalAnswer({ q }: { q: Question }) {
         <p>{instruction} in the <strong>terminal on {q.machine}</strong>.</p>
         <p>{q.agent ? `Togo can’t send this answer to ${q.agent}.` : "Togo can’t send this answer."}</p>
       </>}
-      {!pair && choices.length > 0 && <ul aria-label="Choices">{choices.map((c) => <li key={c.id}>{c.label}</li>)}</ul>}
+      {!pair && choices.length > 0 && <ul aria-label="Choices">{choices.map((c) => <li key={c.id}>{choiceWords(c)}</li>)}</ul>}
     </div>
   );
 }
@@ -224,8 +224,8 @@ function Details({ q, runningFor, atId, pick = null, editor }: { editor?: Editor
             {q.choices.map((c) => (
               // Where the window can answer, the line itself is the control; no second row of buttons repeats it.
               <li key={c.id}>{pick?.includes(c.id) && c.acceptsText && editor
-                ? <TypedReply id={c.id} label={c.label} editor={editor} />
-                : pick?.includes(c.id) ? <button type="button" tabIndex={0} className="pick" data-choice={c.id}>{c.label}</button> : c.label}</li>
+                ? <TypedReply id={c.id} label={choiceWords(c)} editor={editor} />
+                : pick?.includes(c.id) ? <button type="button" tabIndex={0} className="pick" data-choice={c.id}>{choiceWords(c)}</button> : choiceWords(c)}</li>
             ))}
           </ol>
         )

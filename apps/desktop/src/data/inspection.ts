@@ -2,15 +2,20 @@ import type { Request } from "../seam/records";
 
 type Action = Request["action"]
 
-// Match the phone. A partial mask leaves readable text, a single marker
-// does not. A screen preview can be answered but must be identified.
+// A single marker withdraws every answer, including Deny. A partial
+// mask still leaves readable text, which the person can inspect.
+export function hiddenTarget(a: Action): boolean {
+  return a.redacted === true && (a.command || a.target) === "[redacted]"
+}
+
 export function denyOnly(a: Action): boolean {
   if (!a.source) return false
   const text = a.command ?? a.target
-  return a.source === "missing" || !!a.omittedBytes || !text || (a.redacted === true && text === "[redacted]")
+  return a.source === "missing" || !!a.omittedBytes || !text
 }
 
 export function inspectionNotes(a: Action): string[] {
+  if (hiddenTarget(a)) return ["The entire request is hidden. Check the terminal."]
   const notes: string[] = []
   if (a.source === "missing") notes.push("No request text supplied. Check the terminal.")
   if (a.source === "screen") notes.push("This preview comes from the terminal screen and may be incomplete.")

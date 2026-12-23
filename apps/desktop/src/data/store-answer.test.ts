@@ -280,7 +280,7 @@ describe("an incomplete target can only be denied", () => {
     { id: "stop", label: "No", role: "deny" as const },
   ]
   const action = { kind: "question", subjectKind: "text", target: "part", source: "hook" as const }
-  for (const change of [{source:"missing" as const}, {omittedBytes: 1}, {redacted:true, target:"[redacted]"}]) {
+  for (const change of [{source:"missing" as const}, {omittedBytes: 1}]) {
     it("uses the declared role even when the ID looks like a denial", async () => {
       await open([can[0], req("q1", { action: {...action, ...change}, choices })])
       expect(answerable(store.getSnapshot(), "q1")?.choices).toEqual(["stop"])
@@ -291,6 +291,12 @@ describe("an incomplete target can only be denied", () => {
       expect(sent()).toHaveLength(1)
     })
   }
+  it("cannot even deny a fully hidden target", async () => {
+    await open([can[0], req("q1", { action: {...action, redacted:true, target:"[redacted]"}, choices })])
+    expect(answerable(store.getSnapshot(), "q1")).toBeNull()
+    await store.answer(shown(), "stop")
+    expect(sent()).toEqual([])
+  })
   it("leaves a partly hidden but uncut request available", async () => {
     await open([can[0], req("q1", { action: {...action, redacted:true, target:"send [redacted]"}, choices })])
     expect(answerable(store.getSnapshot(), "q1")?.choices).toEqual(["deny","always","stop"])

@@ -10,6 +10,7 @@
 .reply-fields input { accent-color: var(--ring); flex-shrink: 0; }
 .reply-fields .written, .typed-reply label { display: grid; gap: 5px; }
 .reply-fields textarea, .typed-reply textarea { width: 100%; min-width: 0; font: inherit; resize: vertical; color: var(--ink); background: var(--fill); padding: 8px; border: 1px solid var(--hair); border-radius: var(--r3); }
+.plate .keys .btn { max-width: 100%; overflow-wrap: anywhere; padding-block: 5px; }
 .plate .send-answer { justify-self: end; }
 .plate .send-answer:disabled { opacity: .55; cursor: default; }
 .plate .clear-option { color: var(--ink-2); text-decoration: underline; }

@@ -81,6 +81,19 @@ describe("records", () => {
     expect(recoverKey(put[2])).toEqual({ kind: "request", id: "q2" })
   })
 
+  it("keeps a choice’s scope and rejects an unreadable scope", () => {
+    const request = {
+      kind: "request", id: "q", rev: "1", conversationId: "c", generation: "g", runId: "r",
+      question: "Run?", action: { kind: "command", target: "atlas", command: "make" },
+      state: "open", responseMode: "live",
+    }
+    const row = (detail: unknown) => ({
+      ...request, choices: [{ id: "always", label: "Always allow", role: "other", detail }],
+    })
+    expect(isRow(row("Allows future requests too."))).toBe(true)
+    for (const bad of [false, null, ""]) expect(isRow(row(bad))).toBe(false)
+  })
+
   const message = {
     kind: "message", id: "m", rev: "1", conversationId: "c", at: "2026-12-16T10:00:00Z",
     position: "9223372036854775807", author: "agent", state: "complete", body: "x",

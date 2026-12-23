@@ -2,6 +2,7 @@
 // props the views take. Only wording and shape happen here; every decision
 // about what is open, waiting or gone was made by the selectors.
 
+import { choiceWords } from "./words";
 import type { DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot } from "../data/view";
 import { projectMarkOf, type HarnessItem, type Message, type Run } from "../seam/records";
 import type { Attention, ConversationHead, Draft, DraftConflict, FormField, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
@@ -62,7 +63,8 @@ export function toMachine(s: Pick<Snapshot, "connection" | "helperChange" | "syn
 
 export function toQuestion(v: QuestionView, machine: string): Question {
   const r = v.request;
-  const label = v.outcome?.choiceId ? r.choices?.find((c) => c.id === v.outcome!.choiceId)?.label : undefined;
+  const taken = v.outcome?.choiceId ? r.choices?.find((c) => c.id === v.outcome!.choiceId) : undefined;
+  const label = taken && choiceWords(taken);
   // Gone from the live set: how it ended is unknown. Pending in a record that
   // is no longer current: not what is asked now.
   const pending = r.state === "open" || r.state === "claimed" || r.state === "uncertain";

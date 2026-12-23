@@ -56,8 +56,9 @@ describe("answers in the question", () => {
   });
 
   it("keeps the scope on the button and resets the evidence when the command changes", () => {
-    const label = "Always allow · in this project only";
-    const first = { ...base, choices: [{ id: "always", label }], answerable: ["always"] };
+    const detail = "Allows future requests too. The saved rule may cover more than this request.";
+    const label = "Always allow · " + detail;
+    const first = { ...base, choices: [{ id: "always", label: "Always allow", detail }], answerable: ["always"] };
     const plate = (q: Question) =>
       <Plate q={q} run={null} arrive={false} inPane now={0} onShowStep={() => {}} onAnswer={() => {}} />;
     const view = render(plate(first));

@@ -44,7 +44,7 @@ export type Run = {
 }
 
 export type RequestState = "open" | "claimed" | "answered" | "expired" | "cancelled" | "uncertain"
-export type Choice = { id: string, label: string, acceptsText?: boolean, role?: "allow" | "deny" | "other" }
+export type Choice = { id: string, label: string, detail?: string, acceptsText?: boolean, role?: "allow" | "deny" | "other" }
 export type Outcome = { decision: "allowed" | "denied" | "answered", choiceId?: string }
 
 export type Request = {
@@ -149,7 +149,7 @@ const checks: Record<RowKind, Check> = {
     state: oneOf("open", "claimed", "answered", "expired", "cancelled", "uncertain"),
     responseMode: oneOf("live", "message", "terminal"),
   }, {
-    choices: array(object({ id, label: id }, { acceptsText: bool, role: oneOf("allow", "deny", "other") }), { min: 1 }),
+    choices: array(object({ id, label: id }, { detail: id, acceptsText: bool, role: oneOf("allow", "deny", "other") }), { min: 1 }),
     form: requestForm, unanswerable: id,
     expiresAt: pattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/),
     commandId: id,

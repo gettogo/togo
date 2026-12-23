@@ -41,9 +41,12 @@ impl Ask {
         // from an option's spelling, position or translated label.
         let action = &request["action"];
         let text = action.get("command").unwrap_or(&action["target"]);
-        let deny_only = action["source"] == "missing"
-            || action["omittedBytes"].as_u64().is_some_and(|n| n > 0)
-            || (action["redacted"] == true && text == "[redacted]");
+        // The agent withdrew a fully hidden target from every device.
+        if action["redacted"] == true && text == "[redacted]" {
+            return false;
+        }
+        let deny_only =
+            action["source"] == "missing" || action["omittedBytes"].as_u64().is_some_and(|n| n > 0);
         match (
             self.choice_id.as_ref(),
             self.answers.as_deref(),
@@ -343,14 +346,42 @@ mod inspection_tests {
         for action in [
             json!({"source":"missing"}),
             json!({"source":"screen","omittedBytes":1}),
-            json!({"source":"hook","redacted":true,"command":"[redacted]"}),
         ] {
             row["action"] = action;
             assert!(!pick("deny").offered(&row, true));
             assert!(!pick("always").offered(&row, true));
             assert!(pick("reject").offered(&row, true));
         }
+        for action in [
+            json!({"source":"hook","redacted":true,"command":"[redacted]","target":"atlas"}),
+            json!({"source":"hook","redacted":true,"target":"[redacted]","omittedBytes":1}),
+        ] {
+            row["action"] = action;
+            assert!(!pick("deny").offered(&row, true));
+            assert!(!pick("reject").offered(&row, true));
+        }
         row["action"] = json!({"source":"hook","redacted":true,"command":"show [redacted]"});
         assert!(pick("deny").offered(&row, true));
+    }
+
+    #[test]
+    fn a_form_needs_the_entire_target_even_when_the_answer_says_no() {
+        let ask = serde_json::from_value::<Ask>(json!({
+            "stream":"s", "requestId":"q", "requestRev":"r",
+            "answers":[{"questionId":"confirm","optionIds":["deny"]}]
+        }))
+        .unwrap();
+        let mut row = json!({
+            "action":{"kind":"question","subjectKind":"text","source":"hook","target":"atlas"},
+            "form":{"questions":[{"id":"confirm","prompt":"Proceed?","multi":false,
+                "allowText":false,"options":[{"id":"deny","label":"No"}]}]}
+        });
+        assert!(ask.offered(&row, true));
+        row["action"]["omittedBytes"] = json!(1);
+        assert!(!ask.offered(&row, true));
+        row["action"] = json!({"source":"missing","target":"atlas"});
+        assert!(!ask.offered(&row, true));
+        row["action"] = json!({"source":"hook","redacted":true,"target":"[redacted]"});
+        assert!(!ask.offered(&row, true));
     }
 }

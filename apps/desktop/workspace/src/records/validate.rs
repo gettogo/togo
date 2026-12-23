@@ -200,6 +200,7 @@ fn scalar(v: &Value) -> bool {
         && choices.iter().all(|choice| {
             nonempty(&choice["id"]).is_some_and(|id| offered.insert(id))
                 && nonempty(&choice["label"]).is_some()
+                && optional(choice, "detail", |detail| nonempty(detail).is_some())
                 && optional(choice, "acceptsText", Value::is_boolean)
                 && optional(choice, "role", |role| {
                     member(role, &["allow", "deny", "other"])
