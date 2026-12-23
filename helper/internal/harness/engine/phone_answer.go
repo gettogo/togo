@@ -70,6 +70,9 @@ func (s *sess) phoneReturned(target string, p *phoneAnswer, res harness.ActionRe
 	p.going, p.delivered, p.doubt = false, applied || maybe, !applied
 	if p.record == nil && p.delivered {
 		// The record will say what was answered.
+		if p.doubt && s.openCode2() {
+			s.withdrawDoubtfulAnswerLocked(target)
+		}
 		s.mu.Unlock()
 		return
 	}
@@ -77,6 +80,24 @@ func (s *sess) phoneReturned(target string, p *phoneAnswer, res harness.ActionRe
 	s.mu.Unlock()
 	if p.record != nil {
 		s.e.settle(p)
+	}
+}
+
+// An HTTP response can be lost while the helper stays up. Invalidate
+// even a pending offer timer and show the same terminal-only item a
+// restart would restore, without closing the question.
+func (s *sess) withdrawDoubtfulAnswerLocked(target string) {
+	if _, open := s.needs.open[target]; !open {
+		return
+	}
+	if s.needs.offers[target] != nil {
+		s.withdrawOfferLocked(target, "")
+		delete(s.needs.request, target)
+	}
+	if it, ok := s.e.log.Get(s.id, target); ok && it.Question != nil {
+		it = harness.Clone(it)
+		it.Question.RequestID = s.needs.request[target]
+		s.publishMappedLocked([]harness.Item{it}, nil)
 	}
 }
 

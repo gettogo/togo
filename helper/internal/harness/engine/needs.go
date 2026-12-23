@@ -51,7 +51,12 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		n.open, n.request = map[string]harness.QuestionBody{}, map[string]string{}
 	}
 	s.inspectPermissionLocked(it)
-	if _, ok := s.ad.Actions[harness.ActionAnswer]; !ok {
+	// During the POST the mark protects against a crash. Do not let a
+	// refresh change the question's own pin while the answer is in flight.
+	p := n.phone[it.ID]
+	inDoubt := s.openCode2() && len(it.Question.Answered) == 0 &&
+		(p != nil && !p.going && p.doubt || p == nil && s.e.questionInDoubt(s.id, questionIdentity(*it)))
+	if _, ok := s.ad.Actions[harness.ActionAnswer]; !ok || inDoubt {
 		// On a copy: the body is shared with whoever published the item
 		// (a mapper may keep it), which must not see the engine's mark.
 		f := false

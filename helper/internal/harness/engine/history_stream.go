@@ -26,6 +26,7 @@ const historyHold = 4 * time.Second
 // historyGate is the read of the past waiting for its stream.
 type historyGate struct {
 	waiting *pastRead
+	pending *pendingRetry
 	// early: the read began before the stream connected, after historyHold
 	// or because a dial was refused; it is made again once when the stream
 	// connects.

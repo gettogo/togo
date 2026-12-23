@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/fakeapi"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/standin/answers"
 	"github.com/gettogo/togo/helper/internal/wire"
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
 func TestKillAnswerOpenCode(t *testing.T) {
@@ -66,14 +68,54 @@ func killOpenCodeAnswer(t *testing.T, bin string, hold bool) {
 	} else {
 		waitPiReceipt(observer, cmd.CommandID, "applied")
 	}
+	if hold {
+		for _, step := range []string{"first", "second"} {
+			if err := os.WriteFile(filepath.Join(root, ".fail-form-"+step), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	w2, started := killAndRecover(t, home)
 	state, reason := "applied", ""
 	if hold {
-		// The run is still busy, but /api/event has no history. Recovery
-		// first marks the claim uncertain. Once the engine reports no
-		// pending form, the store closes it without crediting our answer.
+		// The proxy held the POST before the agent saw it. The pending
+		// list still includes this form. Recovery cannot know the answer
+		// was lost, so neither replay nor a new command may send it again.
+		c, run := openCodeChat(w2, "queue", true)
+		// Neither a failed form read nor the other, empty permission list
+		// proves that this request went away. Wait past the close grace.
+		phone := legacyClient(t, home)
+		restored := openCodePhoneForm(phone, sess.ID, id)
+		if a := restored.Question.Answerable; a == nil || *a {
+			t.Fatal("phone offers another answer after the desktop POST")
+		}
+		var result harness.ActionResult
+		phone.must(harness.MethodAction, openCodePhoneAnswer(sess.ID, restored.ID), &result)
+		if result.Result != harness.ResultFailed || result.Message != "An earlier answer may have reached this question. Check the terminal" {
+			t.Fatalf("phone after interrupted desktop answer: %+v", result)
+		}
+		r := readPiReceipt(t, w2, cmd.CommandID)
+		if r.State != "uncertain" || r.Reason != "delivery_unknown" || r.RequestID != q.ID {
+			t.Fatalf("pending after restart: %+v", r)
+		}
+		if got := commandPi(w2, cmd); got != r {
+			t.Fatalf("pending replay: %+v, want %+v", got, r)
+		}
+		pending := requestNow(w2, q.ID)
+		if pending == nil || pending.State != "uncertain" || pending.RunID != q.RunID {
+			t.Fatalf("form before restart: %+v, after: %+v", q, pending)
+		}
+		retry := answerFor(c, pending, "another-answer")
+		if got := commandPi(w2, retry); got.State != "refused" || got.Reason != "answer_uncertain" {
+			t.Fatalf("another answer while in doubt: %+v", got)
+		}
+		// A real cancellation closes the form without crediting our answer.
+		stop := workspace.Command{Op: "stop", CommandID: "interrupt", ConversationID: c.ID, Generation: c.Generation, RunID: run.ID, RunRev: run.Rev}
+		if got := commandPi(w2, stop); got.State != "accepted" {
+			t.Fatalf("interrupt: %+v", got)
+		}
+		waitPiReceipt(w2, stop.CommandID, "applied")
 		state, reason = "settled", "closed_unknown"
-		openCodeChat(w2, "queue", true)
 	} else {
 		openCodeChat(w2, "send", false)
 	}

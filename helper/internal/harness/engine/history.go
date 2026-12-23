@@ -138,8 +138,13 @@ func (s *sess) resumeHistory() {
 func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	ctx, cancel := context.WithTimeout(s.ctx, historyTimeout)
 	events, partial, err := e.readHistory(ctx, s, s.ad.Feeds[feed].History, conv)
+	var missing []pendingList
 	if err == nil {
-		events = append(events, s.pendingOpenCode(ctx, feed, conv)...)
+		var pending []json.RawMessage
+		pending, missing = s.pendingOpenCode(ctx, feed, conv, openCodeLists)
+		events = append(events, pending...)
+	} else if s.openCode2() {
+		missing = openCodeLists
 	}
 	cancel()
 	s.mu.Lock()
@@ -210,8 +215,12 @@ func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
 	for _, rec := range heldOf(held) {
 		s.recordLocked(mapper, rec)
 	}
-	if err == nil && !moved && s.readAgainLocked(held, mapper, feed, conv, gen) {
+	s.histGate.pending = nil
+	if !moved && (err == nil || s.openCode2()) && s.readAgainLocked(held, mapper, feed, conv, gen) {
 		return
+	}
+	if !moved && len(missing) > 0 && !s.histGate.early {
+		s.retryPendingLocked(mapper, feed, conv, gen, missing, time.Second)
 	}
 	if err == nil && !moved {
 		e.refreshMissionSources(s)
