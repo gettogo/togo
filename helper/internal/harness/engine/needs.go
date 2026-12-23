@@ -50,6 +50,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 	if n.open == nil {
 		n.open, n.request = map[string]harness.QuestionBody{}, map[string]string{}
 	}
+	s.askSeenLocked(*it)
 	s.inspectPermissionLocked(it)
 	if _, ok := s.ad.Actions[harness.ActionAnswer]; !ok {
 		// On a copy: the body is shared with whoever published the item
@@ -360,6 +361,7 @@ func (s *sess) unansweredLocked() []harness.Item {
 // they kept the session at "needs you" and held back every later done.
 func (s *sess) forgetQuestionsLocked() {
 	s.forgetCallsLocked()
+	s.asksGoneLocked()
 	s.dropPhoneLocked()
 	if len(s.needs.open) == 0 {
 		return

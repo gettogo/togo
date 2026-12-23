@@ -146,6 +146,8 @@ type sess struct {
 	// answered are the answers this process sent and the agent has not
 	// recorded yet (answer_lock.go). Guarded by mu.
 	answered map[string]sentAnswer
+	// asksSeen outlives the conversation: an answer can too (reused_ask.go).
+	asksSeen map[string]askSeen
 	// answering marks the items an answer is going to, true once one
 	// closed meanwhile. Guarded by mu.
 	answering map[string]bool

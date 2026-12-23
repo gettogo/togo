@@ -194,6 +194,7 @@ func (s *sess) startOverLocked(mapper string) harness.Mapper {
 	// Dropping the reservations closes any ask still opening when it returns.
 	s.dropPhoneLocked()
 	s.needs = needsState{}
+	s.asksGoneLocked()
 	s.forgetCallsLocked()
 	s.turn, s.working, s.feedWorking = "", false, false
 	s.stoppedAt, s.feedEndedAt = time.Time{}, time.Time{}

@@ -98,6 +98,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	s.mu.Lock()
 	it, found := e.log.Get(s.id, req.Target)
 	it = harness.Clone(it)
+	reused := s.asksSeen[req.Target].reused
 	s.mu.Unlock()
 	print := ""
 	if found {
@@ -136,7 +137,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
 	}
-	if pin := pinnedTo(ctx); pin != "" && pin != print {
+	if pin := pinnedTo(ctx); pin != "" && pin != print || pin == "" && reused {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	if !found || it.Question == nil {
