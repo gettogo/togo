@@ -140,7 +140,8 @@ describe("several questions", () => {
     const file: Question = { ...q, action: { kind: "edit", target: "src/money.ts" }, choices: [{ id: "ok", label: "Allow this edit" }] };
     const { container } = render(win(conv(true, file)));
     expect(container.querySelector(".plate .where")!.textContent).toBe("src/money.ts");
-    expect([...container.querySelectorAll(".plate .choices li")].map((l) => l.textContent)).toEqual(["Allow this edit"]);
+    expect([...container.querySelectorAll(".plate [aria-label='Choices'] li")].map((l) => l.textContent)).toEqual(["Allow this edit"]);
+    expect(container.querySelector(".plate [data-choice]")).toBeNull();
   });
 });
 
@@ -167,7 +168,8 @@ describe("a form", () => {
     expect(container.querySelector(".plate .form-note")!.textContent).toBe("A form with 3 questions.");
     expect([...container.querySelectorAll(".plate .form li span")].map((x) => x.textContent)).toEqual(["Which port?", "Load the sample data?", "Which email?"]);
     expect(container.querySelector(".plate .choices")).toBeNull();
-    expect(container.querySelector(".plate .answer-at")!.textContent).toBe("Fill out the form in the terminal on Sample machine");
+    expect(container.querySelector(".plate")!.textContent).toContain("Fill out the form in the terminal on Sample machine.");
+    expect(container.querySelector(".plate [aria-label='Choices']")).toBeNull();
   });
 });
 

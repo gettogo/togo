@@ -232,7 +232,8 @@ function Files({ works, onFile, patchOf, onNeedPatch, patchKey, inStep = false }
               <small className="del">{f.del > 0 ? `−${f.del}` : ""}</small>
             </>
           );
-          const said = `${f.path}, ${f.add} added, ${f.del} removed`;
+          // Some agents report only the path. The folder's diff cannot tell us the step's counts.
+          const said = f.add || f.del ? `${f.path}, ${f.add} added, ${f.del} removed` : f.path;
           return (
             <li data-file-step={f.work} className={f.patch ? (shown ? "has open" : "has") : undefined} key={f.key}>
               {f.patch ? (

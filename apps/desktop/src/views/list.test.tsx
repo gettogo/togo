@@ -14,6 +14,24 @@ const list = (needs: boolean, finding = false, onOpen = () => {}) => (
 );
 
 describe("the list under the keyboard", () => {
+  it("animates the new Find field when the previous one is still leaving", () => {
+    const fields: Element[] = [];
+    const style = document.documentElement.style;
+    const animate = Element.prototype.animate;
+    try {
+      style.setProperty("--m-move", "220ms");
+      Element.prototype.animate = function () { fields.push(this); return {} as Animation; };
+      const r = render(list(false, true));
+      r.rerender(list(false, false));
+      expect(r.container.querySelector(".find.ghost")).not.toBeNull();
+      r.rerender(list(false, true));
+      expect(fields.at(-1)).toBe(r.getByRole("searchbox").parentElement);
+    } finally {
+      style.removeProperty("--m-move");
+      Element.prototype.animate = animate;
+    }
+  });
+
   it("keeps the focus on a running job when it moves up to Needs you", () => {
     const r = render(list(false));
     const row = r.container.querySelector<HTMLElement>("[data-row]")!;
