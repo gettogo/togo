@@ -114,3 +114,39 @@ func TestAPermissionShowsAllItCovers2(t *testing.T) {
 		t.Errorf("too long: %+v", i)
 	}
 }
+
+// A call that runs several commands asks for each: all of them are shown,
+// and they do not pass for one command.
+func TestAShellPermissionShowsEveryCommand(t *testing.T) {
+	m := NewEvents(harness.Env{})
+	m.setMain("s")
+	send := func(raw string) []harness.Item {
+		items, _ := m.Map(harness.Record{Data: json.RawMessage(raw)})
+		return items
+	}
+	send(`{"type":"message.part.updated","properties":{"part":{"sessionID":"s","messageID":"m","id":"p","callID":"c","type":"tool","tool":"bash","state":{"status":"running","input":{"command":"make && rm -rf build"}}}}}`)
+	ask := func(patterns ...string) *wire.Inspection {
+		b, _ := json.Marshal(patterns)
+		return send(`{"type":"permission.asked","properties":{"id":"per","sessionID":"s","permission":"bash","patterns":` + string(b) + `,"metadata":{},"tool":{"messageID":"m","callID":"c"}}}`)[0].Question.Inspection
+	}
+	if i := ask("make", "rm -rf build"); i == nil || i.Text != "permission: bash\npattern: make\npattern: rm -rf build" || i.Kind != wire.SubjectText || !inspection.MayAnswer(i, false) {
+		t.Errorf("%+v", i)
+	}
+	if i := ask("make", strings.Repeat("x", wire.MaxInspectionBytes)); i == nil || i.OmittedBytes == 0 || inspection.MayAnswer(i, false) {
+		t.Errorf("too long: %+v", i)
+	}
+	recs := recorded2(t)
+	at := indexOf(t, recs, "permission.asked", "7C4NfP4bD3rgmwKGOjO35KqdloGPUsVV")
+	var event event2
+	var d ev2
+	if json.Unmarshal(recs[at].Data, &event) != nil || json.Unmarshal(event.Data, &d) != nil {
+		t.Fatal("no permission is recorded")
+	}
+	m2 := NewEvents2(harness.Env{SessionID: "s_oc2", Cwd: "/tmp/work"})
+	run(m2, recs[:at])
+	d.Resources = append(d.Resources, "echo again")
+	items, _ := m2.permission2(d, recs[at].At)
+	if i := items[0].Question.Inspection; i == nil || i.Text != "permission: shell\npattern: echo hi > a.txt\npattern: echo again" {
+		t.Errorf("2.x: %+v", i)
+	}
+}

@@ -35,7 +35,9 @@ func TestRecordedShellInspection2(t *testing.T) {
 		name   string
 		change func(*ev2)
 	}{
-		{"two resources", func(d *ev2) { d.Resources = []string{"echo hi > a.txt", "echo again"} }},
+		{"two resources of another call", func(d *ev2) {
+			d.Resources, d.Source = []string{"echo hi > a.txt", "echo again"}, &source2{Type: "tool", ID: "other", MessageID: d.Source.MessageID}
+		}},
 		{"pattern", func(d *ev2) { d.Resources = []string{"echo *"} }},
 		{"different message", func(d *ev2) { d.Source = &source2{Type: "tool", ID: d.Source.ID, MessageID: "other"} }},
 		{"unknown source", func(d *ev2) { d.Source = nil }},
@@ -77,8 +79,8 @@ func TestShellPatternMustMatchTheLiveInput(t *testing.T) {
 	if i := ask(cmd); i == nil || i.Text != cmd || i.Source != wire.SourceHook || i.Kind != wire.SubjectCommand {
 		t.Fatal("missing untrimmed shell command")
 	}
-	if ask(strings.TrimSpace(cmd)) != nil || ask(cmd, "echo more") != nil {
-		t.Fatal("ambiguous patterns looked exact")
+	if ask(strings.TrimSpace(cmd)) != nil {
+		t.Fatal("an ambiguous pattern looked exact")
 	}
 	send(strings.Replace(call, "running", "completed", 1))
 	if ask(cmd) != nil {

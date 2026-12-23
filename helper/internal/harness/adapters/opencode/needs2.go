@@ -135,7 +135,7 @@ func (e *Events2) permission2(d ev2, at time.Time) ([]harness.Item, []harness.Op
 	}
 	if d.Source != nil && d.Source.Type == "tool" {
 		if d.Action == "shell" {
-			items[0].Question.Inspection = e.commands.inspection(d.Source.ID, d.SessionID, d.Source.MessageID, d.Resources)
+			items[0].Question.Inspection = e.commands.inspection(d.Source.ID, d.SessionID, d.Source.MessageID, d.Action, d.Resources, d.Metadata)
 		}
 		if x, ok := e.tools[d.Source.ID]; ok {
 			b := *x.Tool

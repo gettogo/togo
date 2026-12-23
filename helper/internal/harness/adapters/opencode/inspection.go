@@ -13,8 +13,8 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// A pattern or resource can describe only part of a command. Require
-// the one target to equal the original input of this same shell call.
+// A pattern or resource can describe only part of a command. Require a
+// lone target to equal the original input of this same shell call.
 // Keep only a digest alongside the live tools, never a second raw input.
 type shellCalls map[string]shellCall
 
@@ -38,16 +38,23 @@ func (calls *shellCalls) remember(id, session, message, name string, raw json.Ra
 	(*calls)[id] = shellCall{session, message, sha256.Sum256([]byte(input.Command))}
 }
 
-func (calls shellCalls) inspection(id, session, message string, targets []string) *wire.Inspection {
+func (calls shellCalls) inspection(id, session, message, kind string, targets []string, metadata json.RawMessage) *wire.Inspection {
 	call, ok := calls[id]
-	if !ok || session != call.session || message != call.message || len(targets) != 1 ||
-		sha256.Sum256([]byte(targets[0])) != call.digest {
+	if !ok || session != call.session || message != call.message {
+		return nil
+	}
+	if len(targets) > 1 {
+		// Each is a command in the call's own, which they do not repeat
+		// as it was written: they are what is allowed, not that command.
+		return permissionTarget(kind, targets, metadata)
+	}
+	if len(targets) != 1 || sha256.Sum256([]byte(targets[0])) != call.digest {
 		return nil
 	}
 	return inspection.New(wire.SubjectCommand, targets[0], wire.SourceHook)
 }
 
-// permissionTarget is what a permission that runs no command covers, as
+// permissionTarget is what a permission other than for one command covers, as
 // the agent names it: its kind, every pattern, and the metadata that names
 // what it touches. testdata/events.sse has one for a folder outside the
 // project. Each is on a line of its own, and text that could be taken for
