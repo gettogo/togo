@@ -27,7 +27,7 @@ fn seeded(home: &Path) -> Cache {
     cache
 }
 
-fn offline(cache: Cache) -> Workspace {
+pub(super) fn offline(cache: Cache) -> Workspace {
     let (jobs, _) = mpsc::sync_channel(1);
     Workspace {
         jobs,

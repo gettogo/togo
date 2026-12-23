@@ -109,6 +109,10 @@ pub(crate) struct Field {
 }
 
 impl Field {
+    pub(crate) fn one_option(&self) -> bool {
+        self.text.is_none() && matches!(self.option_ids.as_deref(), Some([_]))
+    }
+
     fn matches(&self, q: &Value) -> bool {
         let picks = self.option_ids.as_deref().unwrap_or_default();
         if self.option_ids.is_some() && picks.is_empty()

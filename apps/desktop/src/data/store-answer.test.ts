@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Receipt } from "../seam/records";
 import { FakeNative, flush, ManualTimers } from "./fake-native";
 import { conv, req, state } from "./rows";
-import { answerable } from "./select";
+import { answerable, question } from "./select";
 import { createStore, type Store } from "./store";
 
 let native: FakeNative
@@ -243,6 +243,38 @@ describe("forms and typed replies", () => {
   const conversation = conv("c1", { agent: "claude", actions: ["answer"] })
   const field = { id: "q", prompt: "Branch?", options: [{ id: "one", label: "Main" }], multi: false, allowText: true }
   const { choices: _choices, ...whole } = req("q1", { action, form: { questions: [field] } })
+  const omp = conv("c1", { agent: "omp", actions: ["answer"] })
+  const colors = [{ id: "r", label: "Red" }, { id: "g", label: "Green" }]
+  it("offers only fixed choices on an older OMP list", async () => {
+    await open([omp, req("q1", { action, choices: [...colors, { id: "reply", label: "Reply", acceptsText: true }] })])
+    expect(question(store.getSnapshot(), "q1")?.request.choices).toEqual(colors)
+    expect(answerable(store.getSnapshot(), "q1")?.choices).toEqual(["r", "g"])
+    await store.answer(shown(), { choiceId: "reply", text: "purple" })
+    expect(sent()).toEqual([])
+    void store.answer(shown(), "g")
+    expect(sent()).toMatchObject([{ choiceId: "g" }])
+  })
+  it("requires one fixed OMP answer even if an older helper advertises optional text", async () => {
+    const old = { ...field, options: colors, required: false }
+    await open([omp, { ...whole, form: { questions: [old] } }])
+    expect(question(store.getSnapshot(), "q1")?.request.form?.questions).toEqual([
+      { ...old, required: true, allowText: false },
+    ])
+    await store.answer(shown(), { answers: [] })
+    await store.answer(shown(), { answers: [{ questionId: "q", text: "purple" }] })
+    expect(sent()).toEqual([])
+    const answers = [{ questionId: "q", optionIds: ["g"] }]
+    void store.answer(shown(), { answers })
+    expect(sent()).toMatchObject([{ answers }])
+  })
+  it("leaves OMP forms outside the single choice route in the terminal", async () => {
+    const multi = { ...field, options: colors, multi: true }
+    await open([omp, { ...whole, form: { questions: [multi] } }])
+    expect(question(store.getSnapshot(), "q1")?.terminalOnly).toBe(true)
+    expect(answerable(store.getSnapshot(), "q1")).toBeNull()
+    await store.answer(shown(), { answers: [{ questionId: "q", optionIds: ["r"] }] })
+    expect(sent()).toEqual([])
+  })
   it("sends a form once and keeps the answer out of the snapshot", async () => {
     await open([conversation,whole])
     await store.answer(shown(), "one")

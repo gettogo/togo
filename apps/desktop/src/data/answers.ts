@@ -6,7 +6,7 @@ import type { Port } from "../seam/port";
 import { matches, wordsIssue } from "./form";
 import type { Answer, Reply } from "../seam/types";
 import type { AnswerState, Snapshot } from "./view";
-import { answerable } from "./select";
+import { answerable, offeredRequest } from "./select";
 
 type Host = {
   snapshot(): Snapshot
@@ -37,7 +37,8 @@ export class Answers {
     if (c?.kind !== "conversation") return
     const answer = typeof input === "string" ? { choiceId: input } : input
     if (answer.answers) {
-      if (!r.form || !matches(r.form.questions, answer.answers, c.agent)) return
+      const { form } = offeredRequest(r, c.agent)
+      if (!form || !matches(form.questions, answer.answers, c.agent)) return
     } else {
       const choices = r.choices ?? []
       const pick = choices.find((x) => x.id === answer.choiceId)

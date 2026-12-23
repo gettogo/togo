@@ -36,6 +36,30 @@ pub(super) struct Ask {
 }
 
 impl Ask {
+    // Older helpers advertised text and optional answers on OMP questions.
+    // Once offered() has checked the IDs, its key driver needs one fixed pick.
+    fn one_fixed_pick(&self, request: &Value) -> bool {
+        match self.answers.as_deref() {
+            None => self.choice_id.is_some() && self.text.is_none(),
+            Some([field]) => {
+                field.one_option()
+                    && request["form"]["questions"]
+                        .as_array()
+                        .is_some_and(|questions| match questions.as_slice() {
+                            [q] => {
+                                q["multi"] == false
+                                    && q.get("when").is_none()
+                                    && q["options"]
+                                        .as_array()
+                                        .is_some_and(|options| options.len() >= 2)
+                            }
+                            _ => false,
+                        })
+            }
+            _ => false,
+        }
+    }
+
     fn offered(&self, request: &Value, negotiated: bool) -> bool {
         // The helper rechecks the same boundary. Never infer a refusal
         // from an option's spelling, position or translated label.
@@ -163,6 +187,9 @@ impl Core {
         }
         let conversation = q["conversationId"].as_str().ok_or("closed")?;
         let c = row("conversation", conversation)?;
+        if c["agent"] == "omp" && q["action"]["kind"] == "question" && !ask.one_fixed_pick(q) {
+            return Err("closed");
+        }
         if c["generation"] != q["generation"]
             || c.get("activeRunId").is_some_and(|id| id != &q["runId"])
             || !c["actions"]
@@ -383,5 +410,76 @@ mod inspection_tests {
         assert!(!ask.offered(&row, true));
         row["action"] = json!({"source":"hook","redacted":true,"target":"[redacted]"});
         assert!(!ask.offered(&row, true));
+    }
+
+    #[test]
+    fn an_old_omp_question_accepts_only_one_fixed_pick() {
+        let workspace = crate::tests::offline(Default::default());
+        let mut core = workspace.lock();
+        core.phase = "following";
+        core.cache.forms = true;
+        let mut accepts = |agent: &str, request: &Value, answer: Value| {
+            let mut ask = json!({"stream":"s", "requestId":"q", "requestRev":"r"});
+            ask.as_object_mut()
+                .unwrap()
+                .extend(answer.as_object().unwrap().clone());
+            for row in [
+                json!({"kind":"conversation", "id":"c", "generation":"g", "agent":agent, "actions":["answer"]}),
+                request.clone(),
+            ] {
+                core.cache.rows.insert(
+                    Key {
+                        kind: row["kind"].as_str().unwrap().into(),
+                        id: row["id"].as_str().unwrap().into(),
+                    },
+                    row,
+                );
+            }
+            core.answer_target(&serde_json::from_value(ask).unwrap())
+                .is_ok()
+        };
+        let mut request = json!({
+            "kind":"request","id":"q","rev":"r","conversationId":"c","generation":"g","runId":"u",
+            "state":"open","responseMode":"live","action":{"kind":"question","target":"atlas"},
+            "choices":[{"id":"one","label":"One"},{"id":"reply","label":"Reply","acceptsText":true}]
+        });
+        let typed = json!({"choiceId":"reply","text":"custom"});
+        assert!(accepts("omp", &request, json!({"choiceId":"one"})));
+        assert!(!accepts("omp", &request, typed.clone()));
+        assert!(accepts("pi", &request, typed));
+
+        request.as_object_mut().unwrap().remove("choices");
+        request["form"] = json!({"questions":[{
+            "id":"a","prompt":"Pick","required":false,"allowText":true,"multi":false,
+            "options":[{"id":"one","label":"One"},{"id":"two","label":"Two"}]
+        }]});
+        let pick = json!({"answers":[{"questionId":"a","optionIds":["one"]}]});
+        assert!(accepts("omp", &request, pick.clone()));
+        for answers in [json!([]), json!([{"questionId":"a","text":"custom"}])] {
+            let answer = json!({"answers":answers});
+            assert!(!accepts("omp", &request, answer.clone()));
+            assert!(accepts("pi", &request, answer));
+        }
+        request["form"]["questions"][0]["multi"] = json!(true);
+        assert!(!accepts("omp", &request, pick.clone()));
+        for options in [
+            json!({"optionIds":["one"],"text":"custom"}),
+            json!({"optionIds":["one","two"]}),
+        ] {
+            let mut field = options;
+            field["questionId"] = json!("a");
+            let answer = json!({"answers":[field]});
+            assert!(!accepts("omp", &request, answer.clone()));
+            assert!(accepts("pi", &request, answer));
+        }
+        request["form"]["questions"][0]["multi"] = json!(false);
+        let mut second = request["form"]["questions"][0].clone();
+        second["id"] = json!("b");
+        request["form"]["questions"]
+            .as_array_mut()
+            .unwrap()
+            .push(second);
+        assert!(!accepts("omp", &request, pick.clone()));
+        assert!(accepts("pi", &request, pick));
     }
 }

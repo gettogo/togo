@@ -5,6 +5,7 @@ import { answers, ask, open, settle, shown } from "./guard";
 // keyboard and pointer tests even when a runner delivers frames slowly.
 test.use({ reducedMotion: "reduce" });
 
+// c02 is Claude Code. The default job, c05, is OMP and only takes a fixed choice.
 const action = { kind: "question", target: "atlas" };
 const form = { questions: [
   { id: "q1", prompt: "Which machines?", options: [
@@ -16,7 +17,7 @@ const form = { questions: [
 ] };
 
 test("a whole reply waits for the active fields and a deliberate submit", async ({ page }) => {
-  await open(page);
+  await open(page, { open: "c02" });
   const { shownAt } = await ask(page, { question: "Choose test machines", action, form });
   await settle(page, shownAt, 1250);
   const send = page.getByRole("button", { name: "Send answer" });
@@ -44,7 +45,7 @@ test("a whole reply waits for the active fields and a deliberate submit", async 
 });
 
 test("a revision between pressing Send and releasing it cannot submit either draft", { tag: ["@restart"] }, async ({ page }) => {
-  await open(page);
+  await open(page, { open: "c02" });
   const { id, shownAt } = await ask(page, {
     question: "Which branch?", action, choices: [{ id: "other", label: "Branch name", acceptsText: true }],
   });
@@ -69,7 +70,7 @@ test("a revision between pressing Send and releasing it cannot submit either dra
 });
 
 test("a typed choice after a long list keeps the question visible", async ({ page }) => {
-  await open(page);
+  await open(page, { open: "c02" });
   const choices = Array.from({ length: 32 }, (_, i) => ({ id: String(i), label: "Release " + i }));
   const { shownAt } = await ask(page, {
     question: "Which release?", action, choices: [...choices, { id: "other", label: "Different release", acceptsText: true }],
@@ -100,4 +101,24 @@ test("a long command can be inspected and answered with its first line back in v
   await page.waitForTimeout(150);
   await deny.click();
   expect(await answers(page)).toEqual(["deny"]);
+});
+
+test("an older OMP form requires one choice and has no Other field", async ({ page }) => {
+  await open(page);
+  const { shownAt } = await ask(page, {
+    question: "Which color?", action, form: { questions: [{
+      id: "color", prompt: "Which color?", allowText: true, required: false, multi: false,
+      options: [{ id: "r", label: "Red" }, { id: "g", label: "Green" }],
+    }] },
+  });
+  await settle(page, shownAt, 1250);
+  const send = page.getByRole("button", { name: "Send answer" });
+  await expect(page.locator(".plate textarea")).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await page.getByLabel("Green").check();
+  await expect(send).toBeEnabled();
+  await send.focus();
+  await page.waitForTimeout(150);
+  await send.press("Enter");
+  expect(await answers(page)).toEqual(["form"]);
 });
