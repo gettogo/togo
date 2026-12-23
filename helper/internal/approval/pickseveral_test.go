@@ -123,6 +123,17 @@ func tickMark(on, off string, tick bool) string {
 	return off
 }
 
+func kimiFeatures(t *testing.T) *pickPlay {
+	return (&pickPlay{digits: true, next: "Tab", pages: []pickPage{
+		{screen: recording(t, "kimi/testdata/screens/real-q2-tab1"), rows: []string{"Auth", "Billing", "Search"}, multi: true,
+			mark: func(r string, _, tick bool) string { return "   [" + tickMark("✓", " ", tick) + "] " + r }},
+		{screen: recording(t, "kimi/testdata/screens/real-q2-tab2"), rows: []string{"PostgreSQL", "MongoDB"}},
+	}, review: func(picks [][]string) string {
+		s := swapped(t, recording(t, "kimi/testdata/screens/real-q2-submit"), "→  Auth, Search", "→  "+strings.Join(picks[0], ", "))
+		return swapped(t, s, "→  MongoDB", "→  "+strings.Join(picks[1], ", "))
+	}}).start()
+}
+
 func ompAreas(t *testing.T) *pickPlay {
 	return (&pickPlay{next: "Enter", pages: []pickPage{
 		{screen: recording(t, "omp/real-ask-multi"), rows: []string{"Backend", "Frontend", "Database"}, multi: true,
@@ -169,6 +180,10 @@ type severalCase struct {
 
 func severalCases() []severalCase {
 	return []severalCase{
+		{"kimi", kimiFeatures, 0, []AskAnswer{
+			{Above: "Features", Prompt: "Which features?", Multi: true, Choices: []string{"Auth", "Billing", "Search"}, Labels: []string{"Search", "Auth"}, Picks: []int{3, 1}},
+			{Above: "Database", Prompt: "Which database?", Choices: []string{"PostgreSQL", "MongoDB"}, Labels: []string{"MongoDB"}, Picks: []int{2}},
+		}, [][]string{{"Auth", "Search"}, {"MongoDB"}}},
 		{"omp", ompAreas, 0, []AskAnswer{
 			{Above: "Areas", Prompt: "Which areas should the new feature touch?", Multi: true, Choices: []string{"Backend", "Frontend", "Database"}, Labels: []string{"Backend", "Database"}, Picks: []int{1, 3}},
 			{Above: "Rollout", Prompt: "How should the feature ship?", Choices: []string{"Feature flag", "Direct release"}, Labels: []string{"Direct release"}, Picks: []int{2}},
@@ -205,6 +220,7 @@ func TestPlayedPicksAreTheRecordedOnes(t *testing.T) {
 		cursor      int
 		ticks       []bool
 	}{
+		{"kimi", "kimi/testdata/screens/real-q2-tab1-toggled", 0, []bool{true, false, true}},
 		{"omp", "omp/real-ask-multi-toggled", 1, []bool{true, true, false}},
 		{"copilot", "copilot/testdata/screens/real-ask-batch-multi-toggled", 2, []bool{true, false, true}},
 	} {
@@ -261,4 +277,5 @@ func TestCopilotTakesSeveralChoices(t *testing.T) {
 	testSeveral(t, "copilot")
 	testSeveral(t, "copilot, one field")
 }
+func TestKimiTakesSeveralChoices(t *testing.T)    { testSeveral(t, "kimi") }
 func TestOMPListTakesSeveralChoices(t *testing.T) { testSeveral(t, "omp") }

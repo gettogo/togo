@@ -67,9 +67,9 @@ func questionAtTerminal(agent string, q AskShape, i, of int) (words, all string)
 		if !q.Form || !typed {
 			words = rowUnread
 		}
-	case "cline":
+	case "cline", "kimi":
 		words = rowUnread
-	case "vibe", "droid", "kimi":
+	case "vibe", "droid":
 		words = rowUnread
 		if q.Multi {
 			// How a pick-any question is left, and sent, was not recorded.
