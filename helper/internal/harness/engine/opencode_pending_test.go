@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+
+	"github.com/gettogo/togo/helper/internal/harness"
 )
 
 func TestOpenCodePendingNeedsALiveStreamAndAnExactOwner(t *testing.T) {
@@ -49,5 +51,26 @@ func TestOpenCodePendingNeedsALiveStreamAndAnExactOwner(t *testing.T) {
 	}
 	if err := json.Unmarshal(got[0], &event); err != nil || event.Type != "form.created" || event.Data.Form.ID != "frm_own" {
 		t.Fatal(string(got[0]), err)
+	}
+}
+
+// After the stream records a reply, a second tap is an answered question.
+// A target retired without a reply is instead a changed question.
+func TestOpenCodeClosedQuestionKeepsItsAnswerReason(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		const target = "frm_1~ses_1"
+		s, _ := formRouteSession(t, "opencode2", question(target, asked, answered), nil)
+		delete(s.needs.open, target)
+		res, err := s.e.answerLocked(t.Context(), s, harness.ActionRequest{
+			Session: s.id, Action: harness.ActionAnswer, Target: target,
+			Args: map[string]json.RawMessage{"answers": json.RawMessage(`{"a":["y"]}`)},
+		})
+		want := harness.ReasonChanged
+		if answered {
+			want = harness.ReasonAnswered
+		}
+		if err != nil || res.Result != harness.ResultFailed || res.Reason != want {
+			t.Fatalf("answered=%v: got %+v, %v, want %s", answered, res, err, want)
+		}
 	}
 }
