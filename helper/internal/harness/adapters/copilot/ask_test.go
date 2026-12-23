@@ -87,8 +87,8 @@ func TestAskBatch(t *testing.T) {
 		t.Fatalf("question %+v %v", q, ok)
 	}
 	p, b, n := q.Questions[0], q.Questions[1], q.Questions[2]
-	if p.ID != "platforms" || !p.Multi || len(p.Options) != 3 || p.Prompt != "Platforms" ||
-		p.Header != "Please fill in the project details." || !q.TextAbove {
+	if p.ID != "platforms" || !p.Multi || len(p.Options) != 3 || p.Header != "Platforms" ||
+		p.Prompt != "Platforms\n\nPlease fill in the project details." {
 		t.Errorf("platforms %+v", p)
 	}
 	if b.ID != "caching" || b.Multi || len(b.Options) != 2 || b.Options[0].ID != "Yes" || b.Options[1].ID != "No" {
@@ -103,9 +103,9 @@ func TestAskBatch(t *testing.T) {
 	}
 }
 
-// Every field of a form of several asks under the label its screen shows,
-// so a key reaches the first one as it does the others.
-func TestAskBatchPromptsAreTheirScreens(t *testing.T) {
+// The screen names each field by its header. The first prompt also holds
+// the message above the tabs, which ParseChoice does not include.
+func TestAskBatchHeadersMatchTheirFields(t *testing.T) {
 	c := askCalls(t)["toolu_012KgCZbyeYHRFRxuryPZ2db"]
 	q, _ := askQuestion(c.tool, c.input)
 	for i, file := range []string{"real-ask-batch-multi", "real-ask-batch-boolean"} {
@@ -114,8 +114,8 @@ func TestAskBatchPromptsAreTheirScreens(t *testing.T) {
 			t.Fatal(err)
 		}
 		shown, ok := detect.ParseChoice(string(b))
-		if !ok || shown.Prompt != q.Questions[i].Prompt {
-			t.Errorf("%s: the screen asks %q, the record %q", file, shown.Prompt, q.Questions[i].Prompt)
+		if !ok || shown.Prompt != q.Questions[i].Header {
+			t.Errorf("%s: the screen asks %q, the record %q", file, shown.Prompt, q.Questions[i].Header)
 		}
 		for j, o := range q.Questions[i].Options {
 			if shown.Options[j].Label != o.ID {
@@ -123,7 +123,7 @@ func TestAskBatchPromptsAreTheirScreens(t *testing.T) {
 			}
 		}
 		// The next field's screen is never taken for this one's.
-		if shown.Prompt == q.Questions[i+1].Prompt {
+		if shown.Prompt == q.Questions[i+1].Header {
 			t.Errorf("%s: two fields read alike", file)
 		}
 	}

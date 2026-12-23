@@ -171,7 +171,7 @@ func askQuestion(tool string, input json.RawMessage) (*harness.QuestionBody, boo
 	body := &harness.QuestionBody{}
 	for i, f := range fields {
 		title := firstOf(f.Title, f.key)
-		header, prompt := title, title
+		prompt := title
 		if f.Desc != "" {
 			prompt += "\n" + f.Desc
 		}
@@ -181,11 +181,11 @@ func askQuestion(tool string, input json.RawMessage) (*harness.QuestionBody, boo
 				prompt += "\n" + f.Desc
 			}
 		} else if i == 0 && msg != "" {
-			// The screen asks each field under its label (the screen_answer
-			// driver matches it) and draws the message above them all.
-			header, body.TextAbove = msg, true
+			// The driver checks the tab name against the header, and
+			// the first prompt against both the field and the form's message.
+			prompt += "\n\n" + msg
 		}
-		q := harness.Question{ID: f.key, Header: header, Prompt: prompt, Multi: f.multi,
+		q := harness.Question{ID: f.key, Header: title, Prompt: prompt, Multi: f.multi,
 			// Every choice field has an "Other (type your answer)" row; a
 			// field without choices is typed.
 			AllowText: true}
