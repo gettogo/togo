@@ -40,7 +40,9 @@ type Service struct {
 	approvals Approvals
 	answerer  Answerer
 	// beforeCall runs between an answer's claim and its call, in tests.
-	beforeCall func()
+	beforeCall  func()
+	afterRecord func() // stop between withdrawal and release, in tests
+	beforeStart func() // stop after the durable mark, in tests
 }
 
 type entry struct {

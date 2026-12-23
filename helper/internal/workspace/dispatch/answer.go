@@ -43,10 +43,6 @@ const (
 	answerUntied      = "The question waiting cannot be told apart from another one. Answer it in the terminal."
 )
 
-// answerFeed marks an answer's claim. Its proof is the hook taking it or
-// the server affirming it, or the agent's record closing the request.
-const answerFeed = "answer"
-
 // Answerer is the engine as an answer uses it.
 type Answerer interface {
 	AnswerRoute(ctx context.Context, session string) (way string, affirms bool)
@@ -157,10 +153,9 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		return r, err
 	}
 	res, err := s.db.Claim(locked, store.ClaimRequest{EffectID: w.EffectID, Correlation: id,
-		Mark: store.Mark{Feed: answerFeed, Identity: t.generation}})
+		Mark: store.Mark{Feed: store.PreparingAnswer, Identity: t.generation}})
 	if err != nil {
-		// The claim may have committed: nothing is sent, and a restart
-		// finds it uncertain.
+		// No send yet. Recovery can withdraw a claim without a mark.
 		return r, err
 	}
 	if !res.Claimed {
@@ -173,29 +168,14 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		s.beforeCall()
 	}
 	// The last look, after the claim and right before the reply goes.
-	if why := s.unchanged(locked, t, w.EffectID, apr, eng); why != "" {
+	if why := s.unchanged(locked, &t, w.EffectID, apr, eng); why != "" {
 		outcome := store.AnswerNotSent
 		if why == answeredElsewhere {
 			outcome = store.AnswerElsewhere
 		}
 		return r, s.record(ctx, w.EffectID, outcome, why)
 	}
-	outcome, why := send(locked, t, w, apr, eng)
-	if (outcome == store.AnswerAcknowledged || outcome == store.AnswerSent) && t.linked != "" {
-		// The Lock Screen's copy of the question: answered from here, so
-		// a late answer there learns that it lost.
-		apr.ClosePhone(t.linked)
-	}
-	return r, s.record(ctx, w.EffectID, outcome, why)
-}
-
-// record writes what came of an answer. Its time starts here, not before
-// the call: an acknowledgement that took long must still be written, even
-// when the client that sent the command has gone.
-func (s *Service) record(ctx context.Context, effect string, outcome store.AnswerOutcome, why string) error {
-	finish, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer done()
-	return s.db.RecordAnswer(finish, effect, outcome, why)
+	return r, s.sendClaimed(ctx, locked, t, w, apr, eng)
 }
 
 // target finds what the request is in the agent and the approval store,
@@ -374,7 +354,7 @@ func askedThen(q engine.Question, asked store.OpenRequest) bool {
 // stands, the agent process, the request in the store, the approval and the
 // question item are what was pinned. Anything else is another question,
 // which this answer never reaches.
-func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Approvals, eng Answerer) string {
+func (s *Service) unchanged(ctx context.Context, t *target, effect string, apr Approvals, eng Answerer) string {
 	if held, err := s.db.AnswerHeld(ctx, effect); err != nil || !held {
 		return requestChanged
 	}
@@ -400,7 +380,7 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 	}
 	// Last, one look at the request itself, right before the call: open,
 	// unanswered and the very one pinned, all from the same read.
-	why, q, a := observe(ctx, t, apr, eng)
+	why, q, a := observe(ctx, *t, apr, eng)
 	switch {
 	case why != "":
 		return why
@@ -411,15 +391,7 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 	case t.form != nil && (t.adapter != q.FormAdapter || !q.Answerable || !reflect.DeepEqual(t.form, terminal.QuestionForm(q.Fields))):
 		return requestChanged
 	}
-	return ""
-}
-
-// sameRequest compares what a person sees of a request: its question,
-// target, choices and their labels, deadline and how it is answered.
-func sameRequest(a, b store.OpenRequest) bool {
-	return a.Occurrence == b.Occurrence && a.Native == b.Native && a.RunNative == b.RunNative && a.Generation == b.Generation && a.Question == b.Question &&
-		a.ResponseMode == b.ResponseMode && a.ExpiresAt == b.ExpiresAt && a.Linked == b.Linked &&
-		reflect.DeepEqual(a.Form, b.Form) && reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
+	return t.checkLink(open[i].Linked, q, apr)
 }
 
 func ended(apr Approvals, id string) string {

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/wire"
@@ -162,6 +163,8 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 		return store.AnswerNotSent, ""
 	}
 	switch res.Reason {
+	case harness.ReasonNotSent:
+		return store.AnswerNotSent, approval.TypedUnavailable
 	case harness.ReasonAnswered:
 		return store.AnswerElsewhere, ""
 	case harness.ReasonClosed:
@@ -171,6 +174,6 @@ func send(ctx context.Context, t target, w store.Work, apr Approvals, eng Answer
 	case harness.ReasonChanged:
 		return store.AnswerNotSent, requestChanged
 	}
-	// A server that refused, or a call that timed out: it cannot be told.
+	// A timeout or failure without proof of refusal may follow a write.
 	return store.AnswerAmbiguous, ""
 }

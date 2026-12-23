@@ -11,6 +11,22 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/source/rpc"
 )
 
+// replyIDs names the native ask across connections. A replay can have a
+// new RPC id, occurrence and arrival time. Multiple approvals of one item
+// can have separate approval ids. Without an item or approval id, keep
+// the same kind of ask in that turn behind the same fence.
+type replyIDs struct {
+	ThreadID   string `json:"threadId"`
+	TurnID     string `json:"turnId"`
+	ItemID     string `json:"itemId"`
+	ApprovalID string `json:"approvalId"`
+}
+
+func (p replyIDs) identity(method string) string {
+	b, _ := json.Marshal([5]string{method, p.ThreadID, p.TurnID, p.ItemID, p.ApprovalID})
+	return string(b)
+}
+
 // request handles a server request: questions become question items and
 // needs rows; approval requests mark their tool waiting (the approval
 // itself reaches the phone through the PermissionRequest hook).
@@ -25,9 +41,7 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 		return a.question(key, m.Params, at, occurrence)
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval":
 		var p struct {
-			ItemID             string            `json:"itemId"`
-			ThreadID           string            `json:"threadId"`
-			TurnID             string            `json:"turnId"`
+			replyIDs
 			Reason             string            `json:"reason"`
 			AvailableDecisions []json.RawMessage `json:"availableDecisions"`
 		}
@@ -54,6 +68,7 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 		}
 		if m.Method == "item/permissions/requestApproval" {
 			if q, ok := a.permissions(key, m.Params, at, occurrence); ok {
+				q.Question.ReplyIdentity = p.identity(m.Method)
 				q.Question.Inspection = profileInspection(m.Params)
 				items = append(items, q)
 			}
@@ -61,6 +76,7 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 		}
 		target := a.targetFor(p.ThreadID, p.TurnID, p.ItemID, m.Method, m.Params)
 		if q, ok := a.approval(key, m.Method, x, ok && x.Tool != nil && x.TurnID == p.TurnID && target != nil, p.ThreadID, p.TurnID, p.Reason, decisions, at, occurrence); ok {
+			q.Question.ReplyIdentity = p.identity(m.Method)
 			q.Question.Inspection = target
 			items = append(items, q)
 		}
@@ -82,8 +98,7 @@ func (a *AppServer) request(m msg, at time.Time, occurrence string) ([]harness.I
 }
 
 type userInput struct {
-	ThreadID  string `json:"threadId"`
-	TurnID    string `json:"turnId"`
+	replyIDs
 	Questions []struct {
 		ID       string `json:"id"`
 		Header   string `json:"header"`
@@ -132,7 +147,7 @@ func (a *AppServer) question(key string, params json.RawMessage, at time.Time, o
 		qs = append(qs, hq)
 	}
 	x := harness.Item{ID: key, TurnID: p.TurnID, Parent: a.parentOf(p.ThreadID), Kind: harness.KindQuestion, At: at,
-		Question: &harness.QuestionBody{Questions: qs}}
+		Question: &harness.QuestionBody{Questions: qs, ReplyIdentity: p.identity("item/tool/requestUserInput")}}
 	title := qs[0].Header
 	if title == "" {
 		title = qs[0].Prompt
@@ -314,6 +329,9 @@ func (a *AppServer) dropTurnQuestions(turn string) ([]harness.Item, []harness.Op
 		}
 		delete(a.tools, key)
 		body := *x.Question
+		// Losing the connection ends the live reply route, but only the
+		// server resolving the request or ending its turn proves it closed.
+		body.ReplyDisconnected = turn == ""
 		body.Answered = map[string][]string{}
 		for _, q := range body.Questions {
 			body.Answered[q.ID] = []string{}

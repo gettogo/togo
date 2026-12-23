@@ -59,10 +59,12 @@ const (
 )
 
 type entry struct {
+	claim       string   // opaque id of the workspace effect whose keys may have gone out
 	retired     []string // earlier answer ids whose alerts can still open this prompt
 	a           wire.Approval
 	state       lifecycle
 	resolution  string // wire.Resolution*, set when closed
+	screen      bool   // only a keyed digest of this dialog may be kept
 	fingerprint string // empty for ask approvals and hooks with no prompt on screen
 	ask         chan string
 	labels      map[int]string // an ask's option labels as given, by option number
@@ -91,7 +93,8 @@ func notAnswerable() *bool { f := false; return &f }
 
 // Store holds approvals. It implements the watch package's PromptSink.
 type Store struct {
-	cfg Config
+	restoredClaims map[string]bool // immutable after New
+	cfg            Config
 
 	mu      sync.Mutex
 	entries map[string]*entry
@@ -189,6 +192,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	case cur != nil && cur.fingerprint == "" && cur.a.Source == wire.SourceHook && hookOwns(cur.hookSubject, cur.a.Agent, p.Subject):
 		before := cur.a.Inspection
 		cur.fingerprint, cur.shown, cur.drawn = p.Fingerprint, p.Subject, detect.Drawn(p.Snippet, p)
+		s.matchScreenLocked(cur)
 		cur.a.Options = p.Options
 		cur.a.Snippet = p.Snippet
 		cur.a.Answerable = nil
@@ -231,8 +235,8 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		screenInspection(&a)
 	}
 	edit := s.shownFor(sessionID, &a)
-	opened := s.open(a, p.Fingerprint, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit, e.drawn = p.Subject, edit, detect.Drawn(p.Snippet, p) })
+	opened := s.open(ctx, a, p.Fingerprint, detect.Drawn(p.Snippet, p), nil, nil)
+	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit = p.Subject, edit })
 }
 
 // PromptGone records that the prompt on a session's screen went away, which
@@ -245,6 +249,9 @@ func (s *Store) PromptGone(ctx context.Context, sessionID string) {
 	defer s.mu.Unlock()
 	if cur := s.pendingForSession(sessionID); cur != nil {
 		s.closeLocked(cur, wire.ResolutionDesk)
+	}
+	if s.clearScreenLocked(sessionID) {
+		s.saveLocked()
 	}
 }
 
@@ -347,8 +354,8 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 		s.closeLocked(cur, wire.ResolutionDesk)
 	}
 	s.mu.Unlock()
-	opened := s.open(a, fp, nil, nil)
-	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown, e.edit, e.drawn = ev.Data.Subject, shown, edit, drawn })
+	opened := s.open(ctx, a, fp, drawn, nil, nil)
+	s.withEntry(opened.RequestID, func(e *entry) { e.hookSubject, e.shown, e.edit = ev.Data.Subject, shown, edit })
 	return opened
 }
 
@@ -385,7 +392,7 @@ func (s *Store) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval, <
 	for i, label := range p.Options {
 		full[i+1] = label
 	}
-	return s.open(a, "", ch, full), ch
+	return s.open(ctx, a, "", "", ch, full), ch
 }
 
 // CloseDesk closes a pending approval as answered at the desk.
@@ -430,10 +437,13 @@ func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approva
 	return a
 }
 
-func (s *Store) open(a wire.Approval, fingerprint string, ask chan string, labels map[int]string) wire.Approval {
+func (s *Store) open(ctx context.Context, a wire.Approval, fingerprint, drawn string, ask chan string, labels map[int]string) wire.Approval {
 	inspect(&a)
-	e := &entry{a: a, fingerprint: fingerprint, ask: ask, labels: labels}
+	e := &entry{a: a, fingerprint: fingerprint, drawn: drawn, ask: ask, labels: labels}
 	s.mu.Lock()
+	s.matchScreenLocked(e)
+	s.bindOfferLocked(ctx, e)
+	a = e.a
 	s.entries[a.RequestID] = e
 	s.expireAfterLocked(a.RequestID, e, s.cfg.TTL)
 	s.cfg.Pub.Publish(wire.EventApprovalOpen, a.SessionID, wire.ApprovalOpenEvent{Approval: a})
@@ -467,6 +477,9 @@ func (s *Store) closeLocked(e *entry, resolution string) {
 }
 
 func (s *Store) closeEventLocked(e *entry, event wire.ApprovalClosedEvent) {
+	if !event.Replaced && e.screen {
+		s.clearScreenLocked(*e.a.SessionID)
+	}
 	setClosedLocked(e, event.Resolution)
 	event.RequestID, event.Retired = e.a.RequestID, e.retired
 	s.cfg.Pub.Publish(wire.EventApprovalClosed, e.a.SessionID, event)

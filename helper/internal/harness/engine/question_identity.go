@@ -16,6 +16,9 @@ type questionKeeper interface {
 // recorded time here. An update can render the same question differently.
 // The live pin still compares the entire question with printOf.
 func questionIdentity(it harness.Item) string {
+	if it.Question.ReplyIdentity != "" {
+		return "rpc:" + it.Question.ReplyIdentity
+	}
 	id := strconv.Quote(it.ID)
 	if it.Question.UnrecordedTime || it.At.IsZero() {
 		return id

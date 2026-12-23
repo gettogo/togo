@@ -1,12 +1,14 @@
 package approval
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"syscall"
 	"time"
 
@@ -43,9 +45,9 @@ import (
 // Set and cleared: written whenever the open set changes (open, adopt,
 // extend, close); an approval leaves the file when it is answered by the
 // phone or at the desk, expires, its prompt leaves the screen, or its
-// session is removed. On load, expired ones are dropped, and each one is
-// checked against its pane: a prompt that is gone was answered at the desk
-// while the helper was down. Agent exits and relaunches close approvals
+// session is removed. On load, expired approvals in doubt survive until
+// the pane proves the prompt is gone. Other expired approvals are dropped.
+// Agent exits and relaunches close approvals
 // through PromptGone and SessionGone as before; turn ends, interrupts and
 // reconnects do not touch them.
 const (
@@ -64,6 +66,7 @@ type persisted struct {
 }
 
 type persistOf struct {
+	Claim       string        `json:"claim,omitempty"`
 	Retired     []string      `json:"retired,omitempty"`
 	Approval    wire.Approval `json:"approval"`
 	Fingerprint string        `json:"fingerprint,omitempty"`
@@ -89,7 +92,7 @@ type persistOf struct {
 
 // keepable reports whether e is kept across a restart.
 func keepable(e *entry) bool {
-	return e.state == statePending && e.a.Source != wire.SourceAsk && e.a.SessionID != nil && e.a.SignIn == nil && e.fingerprint != "" &&
+	return !e.screen && e.state == statePending && e.a.Source != wire.SourceAsk && e.a.SessionID != nil && e.a.SignIn == nil && e.fingerprint != "" &&
 		(e.a.Inspection == nil || !e.a.Inspection.Redacted)
 }
 
@@ -109,23 +112,77 @@ func (s *Store) keptLocked() ([]byte, bool) {
 	}
 	out := persisted{Inspected: true, V: persistVersion, Approvals: []persistOf{}, Questions: s.marks}
 	for _, e := range s.entries {
-		if !keepable(e) || len(out.Approvals) == persistMax {
-			continue
-		}
-		a := e.a
-		a.Snippet = ""
-		out.Approvals = append(out.Approvals, persistOf{Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
-			Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit})
-	}
-	var b []byte
-	if len(out.Approvals) > 0 || len(out.Questions) > 0 {
-		var err error
-		if b, err = json.Marshal(out); err != nil {
-			s.logf("approval: the open requests could not be kept for a restart: %v", err)
+		if e.state == statePending && e.doubt && !e.screen && e.a.Inspection != nil && e.a.Inspection.Redacted {
+			// A failed migration must not overwrite the last durable doubt.
 			return nil, false
 		}
+		if keepable(e) {
+			out.Approvals = append(out.Approvals, savedEntry(e))
+		}
 	}
-	return b, true
+	return s.fitSnapshot(out, persistBytes)
+}
+
+func savedEntry(e *entry) persistOf {
+	a := e.a
+	a.Snippet = ""
+	return persistOf{Claim: e.claim, Approval: a, Retired: e.retired, Fingerprint: e.fingerprint, Drawn: e.drawn, Doubt: e.doubt || e.keying, Alike: e.alike,
+		Command: e.a.Command, Path: e.a.Path, Change: e.a.Change, Edit: e.edit}
+}
+
+// Doubts always come first. A busy helper can lose an old notification
+// across restart rather than refuse every new answer on every pane.
+func (s *Store) fitSnapshot(out persisted, limit int) ([]byte, bool) {
+	rows := out.Approvals
+	slices.SortFunc(rows, func(a, b persistOf) int {
+		if a.Doubt != b.Doubt {
+			if a.Doubt {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(b.Approval.CreatedAt.Compare(a.Approval.CreatedAt), cmp.Compare(a.Approval.RequestID, b.Approval.RequestID))
+	})
+	if len(rows) > persistMax {
+		if rows[persistMax].Doubt {
+			return nil, false
+		}
+		out.Approvals = rows[:persistMax]
+	}
+	if len(out.Approvals) == 0 && len(out.Questions) == 0 {
+		return nil, true
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		s.logf("approval: the open requests could not be kept for a restart: %v", err)
+		return nil, false
+	}
+	if len(b) <= limit {
+		return b, true
+	}
+
+	// Count the exact JSON bytes (including escaping and the separating
+	// comma) of each discarded row. Encode the whole snapshot only once more.
+	for size := len(b); size > limit; {
+		n := len(out.Approvals)
+		if n == 0 || out.Approvals[n-1].Doubt {
+			return nil, false
+		}
+		row, err := json.Marshal(out.Approvals[n-1])
+		if err != nil {
+			return nil, false
+		}
+		size -= len(row)
+		if n > 1 {
+			size--
+		}
+		out.Approvals = out.Approvals[:n-1]
+		if n == 1 && len(out.Questions) == 0 {
+			return nil, true
+		}
+	}
+	b, err = json.Marshal(out)
+	return b, err == nil && len(b) <= limit
 }
 
 // writeKept replaces path with b, 0600 in a 0700 folder, by a synced
@@ -185,6 +242,7 @@ func (s *Store) load() []persistOf {
 	// still be open long after the screen approval has expired.
 	for _, m := range in.Questions {
 		if m.Session != "" && len(m.Digest) == 64 && len(s.marks) < persistMax {
+			s.rememberClaim(m.Claim)
 			m.restored = true
 			s.marks = append(s.marks, m)
 		}
@@ -192,10 +250,22 @@ func (s *Store) load() []persistOf {
 	now := s.cfg.Clock()
 	var out []persistOf
 	for _, p := range in.Approvals {
+		if p.Doubt {
+			s.rememberClaim(p.Claim)
+		}
 		a := p.Approval
-		if a.RequestID == "" || a.SessionID == nil || a.ExpiresAt == nil || !now.Before(*a.ExpiresAt) ||
+		if a.RequestID == "" || a.SessionID == nil || a.ExpiresAt == nil ||
 			a.Source == wire.SourceAsk || a.SignIn != nil || p.Fingerprint == "" || len(out) == persistMax {
 			continue
+		}
+		if !now.Before(*a.ExpiresAt) {
+			if !p.Doubt {
+				continue
+			}
+			// The helper was away at renewal. Keep the original id and
+			// the block on both answer paths through the pane recheck.
+			exp := wire.Stamp(now).Add(s.cfg.TTL)
+			a.ExpiresAt = &exp
 		}
 		// A legacy file does not distinguish a plain question from a
 		// permission without a subject. Retire its old notification before
@@ -222,7 +292,7 @@ func (s *Store) restore() {
 		if _, dup := s.entries[p.Approval.RequestID]; dup {
 			continue
 		}
-		e := &entry{a: p.Approval, retired: p.Retired, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
+		e := &entry{claim: p.Claim, a: p.Approval, retired: p.Retired, fingerprint: p.Fingerprint, restored: true, drawn: p.Drawn, doubt: p.Doubt, alike: p.Alike, edit: p.Edit}
 		e.a.Command, e.a.Path, e.a.Change = p.Command, p.Path, p.Change
 		drawnLost(e)
 		s.entries[e.a.RequestID] = e
@@ -279,6 +349,10 @@ func (s *Store) recheck(requestID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok = s.entries[requestID]; ok && e.state == statePending {
+		if err != nil && e.doubt {
+			// Leave the next check to the watcher or renewal timer.
+			return
+		}
 		s.closeLocked(e, resolution)
 	}
 }
@@ -318,6 +392,11 @@ type persistPub struct {
 
 func (p persistPub) Publish(kind string, id *string, payload any) {
 	p.inner.Publish(kind, id, payload)
+	// A change of inspection retires the old id and immediately opens
+	// its replacement under the same lock. Save only the complete change.
+	if closed, ok := payload.(wire.ApprovalClosedEvent); ok && closed.Replaced {
+		return
+	}
 	if kind == wire.EventApprovalOpen || kind == wire.EventApprovalClosed {
 		p.s.saveLocked()
 	}

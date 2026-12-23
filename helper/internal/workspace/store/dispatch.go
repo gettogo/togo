@@ -365,6 +365,14 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 // not have been typed, and only evidence or the person can say which.
 // Only work explicitly queued for later survives to be checked again.
 func (s *Store) Recover(ctx context.Context) (int, error) {
+	return s.RecoverAnswers(ctx, nil)
+}
+
+// RecoverAnswers runs Recover with the shared answer marks available.
+// Only a preparing answer with a known absent mark can be withdrawn.
+// With no checker, or once transport could have started, keep the doubt.
+// The checker runs under the store writer lock and must not reenter it.
+func (s *Store) RecoverAnswers(ctx context.Context, marked func(effectID string) bool) (int, error) {
 	n := 0
 	err := s.write(ctx, func(tx *wtx) error {
 		// A confirmed editor release resumes only the evidence reader.
@@ -379,7 +387,7 @@ func (s *Store) Recover(ctx context.Context) (int, error) {
 			return err
 		}
 		for _, id := range ids {
-			if err := tx.markUncertain(id, reasonDeliveryUnknown); err != nil {
+			if err := tx.recoverClaim(id, marked); err != nil {
 				return err
 			}
 		}
@@ -390,4 +398,21 @@ func (s *Store) Recover(ctx context.Context) (int, error) {
 		s.recovered.Store(true)
 	}
 	return n, err
+}
+
+func (tx *wtx) recoverClaim(id string, marked func(string) bool) error {
+	if marked == nil {
+		return tx.markUncertain(id, reasonDeliveryUnknown)
+	}
+	e, err := tx.effect(id)
+	if err != nil {
+		return err
+	}
+	if e.Kind != kindAnswer || e.MarkFeed != PreparingAnswer || marked(id) {
+		return tx.markUncertain(id, reasonDeliveryUnknown)
+	}
+	if err := tx.unclaim(e); err != nil {
+		return err
+	}
+	return tx.withdrawEffect(id, reasonNotSent)
 }

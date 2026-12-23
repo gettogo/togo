@@ -12,6 +12,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/e2e/support"
 	"github.com/gettogo/togo/helper/internal/harness/enginetest"
+	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -288,36 +289,79 @@ func TestAnOMPChoiceThatFoldsLikeAnotherIsRefused(t *testing.T) {
 	t.Fatal("the second ask was not recorded")
 }
 
-// The ask the engine offers for the question opens between the claim and
-// the call: the question is another one for this answer, which types
-// nothing. That is why request waits for the link.
-func TestAnOMPQuestionLinkedAfterTheClaimIsRefused(t *testing.T) {
+// The engine can settle its own offer when OMP records the answer. Check
+// that dispatch also closes the right phone request when it sends the keys.
+type ompApprovals struct {
+	Approvals
+	closed string
+}
+
+func (a *ompApprovals) ClosePhone(id string) {
+	a.closed = id
+	a.Approvals.ClosePhone(id)
+}
+
+// Hold the phone link until after dispatch claims the answer. The original
+// offer can still take it. An independent togo ask with identical words
+// can take over the link but must never receive this answer.
+func TestAnOMPQuestionLinkedAfterTheClaim(t *testing.T) {
+	t.Run("own offer", func(t *testing.T) { answerBeforeOMPLink(t, false) })
+	t.Run("another offer", func(t *testing.T) { answerBeforeOMPLink(t, true) })
+}
+
+func answerBeforeOMPLink(t *testing.T, takeover bool) {
 	var release func()
 	r := newOMPRig(t, support.NewEnv(t, 10*time.Minute), enginetest.NewID(), ompTTY, "one", "v19/ask-open", func(r *ompRig) {
 		r.held, release = true, r.HoldApprovalOpens()
 	})
 	q := r.request(t, true)
-	for deadline := time.Now().Add(20 * time.Second); len(r.Pending()) == 0; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("no ask was offered")
-		}
+	offer := r.WaitPending(1, 20*time.Second)[0]
+	if offer.OfferID == "" || r.linked(t, q.ID) {
+		t.Fatal("expected the engine's unlinked offer")
 	}
-	if r.linked(t, q.ID) {
-		t.Fatal("linked before the engine saw the ask")
-	}
+	apr := &ompApprovals{Approvals: r.Approvals}
+	r.svc.SetAnswers(apr, r.Engine)
+	want := offer.RequestID
 	r.svc.beforeCall = func() {
-		release()
-		for deadline := time.Now().Add(10 * time.Second); !r.linked(t, q.ID); time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Error("never linked")
-				return
+		if takeover {
+			p := wire.AskParams{SessionID: &r.ID, Title: offer.Title, Plain: true}
+			for _, opt := range offer.Options {
+				p.Options = append(p.Options, opt.Label)
 			}
+			other, _ := r.Approvals.OpenAsk(t.Context(), p)
+			want = other.RequestID
+		}
+		release()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			if err := r.term.Flush(t.Context()); err != nil {
-				t.Error(err)
-				return
+				t.Fatal(err)
+			}
+			open, err := r.db.OpenRequests(t.Context(), r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range open {
+				if o.ID == q.ID && o.Linked == want {
+					return
+				}
 			}
 		}
+		t.Fatalf("request never linked to %s", want)
 	}
-	wantState(t, r.submit(t, "k1", ompAnswer(q, "color", "Green")), "withdrawn", requestChanged)
-	r.wantKeys(t)
+	got := r.submit(t, "k1", ompAnswer(q, "color", "Green"))
+	if takeover {
+		wantState(t, got, "withdrawn", requestChanged)
+		r.wantKeys(t)
+		if _, ok := r.Approvals.Waiting(want); !ok || apr.closed != "" {
+			t.Fatal("dispatch closed another offer")
+		}
+		return
+	}
+	if got.State != "accepted" && got.State != "settled" {
+		t.Fatalf("receipt %+v", got)
+	}
+	r.wantKeys(t, "Down", "Space", "Tab", "BTab", "BTab", "Tab", "Enter")
+	if end, ok := r.Approvals.Ended(want); !ok || end.Resolution != wire.ResolutionPhone || apr.closed != want {
+		t.Fatalf("dispatch closed %q, want %q answered on phone, got %+v", apr.closed, want, end)
+	}
 }

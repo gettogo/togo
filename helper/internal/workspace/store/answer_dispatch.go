@@ -7,6 +7,35 @@ const (
 	reasonTerminalOnly      = "terminal_only"
 )
 
+// PreparingAnswer marks a claim whose transport must wait for StartAnswer.
+// Recovery can withdraw it only when neither the shared mark nor the
+// transition to a started answer was recorded.
+const PreparingAnswer = "answer-preparing"
+
+// StartAnswer durably records that this answer may leave the helper.
+// Check ownership again in the same transaction. Even a repeated call
+// must still own the request and flush the record before returning.
+func (s *Store) StartAnswer(ctx context.Context, effect string) error {
+	if !s.recovered.Load() {
+		return ErrNotRecovered
+	}
+	return s.write(ctx, func(tx *wtx) error {
+		tx.flush = true
+		n, err := tx.exec(`UPDATE effect SET mark_feed = 'answer', rev = rev + CASE WHEN mark_feed = ? THEN 1 ELSE 0 END
+			WHERE id = ? AND kind = 'answer' AND state = 'claimed' AND stale = 0 AND incarnation = ?
+			AND mark_feed IN (?, 'answer') AND EXISTS (SELECT 1 FROM request r
+				WHERE r.id = effect.request AND r.state = 'claimed' AND r.command = effect.command
+				AND r.generation = effect.generation AND r.run = effect.run)`, PreparingAnswer, effect, s.incarnation, PreparingAnswer)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrStaleRevision
+		}
+		return nil
+	})
+}
+
 // AnswerOutcome is what the dispatcher knows after trying to answer.
 type AnswerOutcome int
 
@@ -47,6 +76,7 @@ func (s *Store) RecordAnswer(ctx context.Context, effectID string, outcome Answe
 		case AnswerAmbiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
 		case AnswerNotSent:
+			tx.flush = true
 			if reason == "" {
 				reason = reasonNotSent
 			}
@@ -122,4 +152,12 @@ func (s *Store) AnswerHeld(ctx context.Context, effectID string) (bool, error) {
 	err := s.read.QueryRowContext(ctx, `SELECT state = 'claimed' AND stale = 0 AND incarnation = ? FROM effect WHERE id = ? AND kind = 'answer'`,
 		s.incarnation, effectID).Scan(&held)
 	return held, notFound(err)
+}
+
+// AnswerWithdrawn identifies an exact non-send persisted before a crash
+// could release the matching approval. Missing rows are not evidence.
+func (s *Store) AnswerWithdrawn(ctx context.Context, id string) (bool, error) {
+	var withdrawn bool
+	err := s.read.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM effect WHERE id=? AND kind='answer' AND state='withdrawn')`, id).Scan(&withdrawn)
+	return withdrawn, err
 }

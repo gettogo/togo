@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/daemon"
 	"github.com/gettogo/togo/helper/internal/doctor"
 	"github.com/gettogo/togo/helper/internal/rpc"
@@ -36,6 +37,10 @@ func workspaceDir(home string) string { return filepath.Join(home, "workspace") 
 // openWorkspace opens the store for the daemon. IDs are random so they
 // never repeat across restarts of the same file.
 func openWorkspace(ctx context.Context, home string) (*store.Store, error) {
+	return openWorkspaceWithAnswers(ctx, home, nil)
+}
+
+func openWorkspaceWithAnswers(ctx context.Context, home string, approvals *approval.Store) (*store.Store, error) {
 	st, err := store.Open(ctx, store.Options{
 		Dir: workspaceDir(home),
 		Now: time.Now,
@@ -50,7 +55,15 @@ func openWorkspace(ctx context.Context, home string) (*store.Store, error) {
 	}
 	// The daemon holds the lock. Reconcile prior claims before serving
 	// commands, exposing the store or attaching a writer.
-	if _, err = st.Recover(ctx); err != nil {
+	var marked func(string) bool
+	if approvals != nil {
+		marked = approvals.AnswerMarked
+	}
+	_, err = st.RecoverAnswers(ctx, marked)
+	if err == nil && approvals != nil {
+		err = approvals.ReconcileWithdrawals(ctx, st.AnswerWithdrawn)
+	}
+	if err != nil {
 		st.Close()
 		return nil, err
 	}

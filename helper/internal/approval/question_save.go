@@ -13,7 +13,10 @@ import (
 // A form need not have a screen approval. Its durable identity comes from
 // the agent's question item, never a watcher id or the answer being sent.
 type questionMark struct {
-	restored bool      // only marks read at startup can predate the first session list
+	Screen   bool   `json:"screen,omitempty"`
+	Claim    string `json:"claim,omitempty"`
+	restored bool   // only marks read at startup can predate the first session list
+	handoff  bool
 	attempt  *byte     // distinguish live calls even when the clock repeats
 	Session  string    `json:"session"`
 	Digest   string    `json:"digest"`
@@ -65,6 +68,13 @@ func (s *Store) QuestionClosed(session, print string) {
 func (s *Store) PruneQuestionMarks(live map[string]bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A failed pane read could mean a transient outage. The first
+	// successful session list can retire a vanished pane's doubt.
+	for _, e := range s.entries {
+		if e.restored && e.doubt && e.state == statePending && e.a.SessionID != nil && !live[*e.a.SessionID] {
+			s.closeLocked(e, wire.ResolutionGone)
+		}
+	}
 	n := len(s.marks)
 	s.marks = slices.DeleteFunc(s.marks, func(m questionMark) bool {
 		return m.restored && !live[m.Session]
@@ -92,7 +102,7 @@ func (s *Store) saveQuestion(ctx context.Context, m questionMark) error {
 		return &DoubtError{&AskError{"An earlier answer may have reached this question. Check the terminal"}}
 	}
 	failed := &AskError{"Could not save the question before answering. Nothing was typed"}
-	if m.Scope != "" {
+	if m.Scope != "" || m.handoff {
 		failed.Msg = "Could not save the question before answering. Nothing was sent"
 	}
 	if len(s.marks) >= persistMax {
@@ -109,7 +119,7 @@ func (s *Store) saveQuestion(ctx context.Context, m questionMark) error {
 	ver := s.saver.queue(s.cfg.Path, b)
 	s.mu.Unlock()
 	if err := s.saver.wait(ctx, ver); err != nil {
-		s.finishQuestion(m, "")
+		s.releaseQuestion(ctx, m)
 		return failed
 	}
 	return nil
@@ -119,17 +129,34 @@ func (s *Store) saveQuestion(ctx context.Context, m questionMark) error {
 // Release the mark on acknowledgement, definite refusal or a failure before sending.
 // Otherwise a recorded closure or a pending list after restart settles it.
 func (s *Store) BeginHTTPAnswer(ctx context.Context, session, scope string) (func(), error) {
+	if scope == "" {
+		return nil, &AskError{"Could not identify the question. Nothing was sent"}
+	}
+	return s.beginReply(ctx, session, digestOf(scope))
+}
+
+// BeginHandoff guards a hook or server reply until the agent records it.
+// The caller releases only when it knows nothing was handed off.
+func (s *Store) BeginHandoff(ctx context.Context, session string) (func(), error) {
+	return s.beginReply(ctx, session, "")
+}
+
+func (s *Store) beginReply(ctx context.Context, session, scope string) (func(), error) {
 	q, ok := ctx.Value(questionKey{}).(pinnedQuestion)
 	release := func() {}
 	if s.saver != nil {
-		if !ok || session == "" || scope == "" {
+		if !ok || session == "" {
 			return nil, &AskError{"Could not identify the question. Nothing was sent"}
 		}
-		m := questionMark{Session: session, Scope: digestOf(scope), Digest: q.digest, Started: s.cfg.Clock(), attempt: new(byte)}
+		m := questionMark{Claim: claimOf(ctx).id, Session: session, handoff: true, Scope: scope, Digest: q.digest, Started: s.cfg.Clock(), attempt: new(byte)}
 		if err := s.saveQuestion(ctx, m); err != nil {
 			return nil, err
 		}
-		release = func() { s.finishQuestion(m, "") }
+		release = func() { s.releaseQuestion(ctx, m) }
+	}
+	if err := startAnswer(ctx); err != nil {
+		release()
+		return nil, &AskError{"Could not confirm the answer claim. Nothing was sent"}
 	}
 	if q.open != nil && !q.open() {
 		release()
@@ -158,6 +185,14 @@ func (s *Store) ReconcileHTTPAnswers(session, scope string, pending []string) {
 	}
 }
 
+func (s *Store) releaseQuestion(ctx context.Context, m questionMark) {
+	afterReceipt(ctx, func(recorded bool) {
+		if recorded {
+			s.finishQuestion(m, "")
+		}
+	})
+}
+
 // Remove the mark and close the matching request in the same snapshot.
 // The watcher may already have moved on while a form awaited its record.
 func (s *Store) finishQuestion(m questionMark, req string) {
@@ -179,14 +214,18 @@ func (s *Store) driveQuestion(ctx context.Context, session string, drive func(se
 	if !ok && s.saver != nil {
 		return &AskError{"Could not identify the question. Nothing was typed"}
 	}
-	m := questionMark{Session: session, Digest: q.digest, Started: s.cfg.Clock()}
+	m := questionMark{Claim: claimOf(ctx).id, Session: session, Digest: q.digest, Started: s.cfg.Clock(), attempt: new(byte)}
 	if s.saver != nil {
 		if err := s.saveQuestion(ctx, m); err != nil {
 			return err
 		}
 	}
+	if err := startAnswer(ctx); err != nil {
+		s.releaseQuestion(ctx, m)
+		return &AskError{"Could not confirm the answer claim. Nothing was typed"}
+	}
 	if q.open != nil && !q.open() {
-		s.finishQuestion(m, "")
+		s.releaseQuestion(ctx, m)
 		return &AskError{"The question changed. Nothing was typed"}
 	}
 	req := s.screenRequestFor(ctx, session)
@@ -197,7 +236,7 @@ func (s *Store) driveQuestion(ctx context.Context, session string, drive func(se
 	case err == nil:
 		s.finishQuestion(m, req)
 	case !sent:
-		s.finishQuestion(m, "")
+		s.releaseQuestion(ctx, m)
 	}
 	return err
 }

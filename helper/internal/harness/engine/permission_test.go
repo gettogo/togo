@@ -35,7 +35,7 @@ func TestPermissionInspectionFollowsTheOfferAndRejectsAChangedCommand(t *testing
 		t.Fatal("permission missing")
 	}
 	o := askOffer(first)
-	if ctx, ok := s.pinOffer(t.Context(), o); !ok || pinnedTo(ctx) != printOf(first) {
+	if ctx, ok := s.pinOffer(t.Context(), o); !ok || pinnedTo(ctx) != e.questionPrint(s, x.ID) {
 		t.Fatal("offer not pinned to the current permission")
 	}
 	raw, err := json.Marshal(first.Question)

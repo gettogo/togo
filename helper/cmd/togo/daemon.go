@@ -132,7 +132,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			built, finish = c, stop
 			mu.Unlock()
 			if workspaceOn() {
-				if st, err := openWorkspace(ctx, home); err != nil {
+				if st, err := openWorkspaceWithAnswers(ctx, home, c.Approvals); err != nil {
 					logger.Printf("daemon: workspace unavailable: %s", workspaceProblem(err))
 					c.StopWatchingTerminals(term)
 				} else {

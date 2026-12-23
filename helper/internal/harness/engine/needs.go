@@ -51,11 +51,13 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		n.open, n.request = map[string]harness.QuestionBody{}, map[string]string{}
 	}
 	s.inspectPermissionLocked(it)
-	// During the POST the mark protects against a crash. Do not let a
-	// refresh change the question's own pin while the answer is in flight.
+	// Restore a marked question as terminal-only. During the call the
+	// mark protects against a crash, but a refresh must not change the
+	// question's own pin. Live key replies keep their offer for settlement.
 	p := n.phone[it.ID]
-	inDoubt := s.openCode2() && len(it.Question.Answered) == 0 &&
-		(p != nil && !p.going && p.doubt || p == nil && s.e.questionInDoubt(s.id, questionIdentity(*it)))
+	inDoubt := len(it.Question.Answered) == 0 &&
+		(p == nil && s.e.questionInDoubt(s.id, questionIdentity(*it)) ||
+			p != nil && !p.going && p.doubt && s.openCode2())
 	if _, ok := s.ad.Actions[harness.ActionAnswer]; !ok || inDoubt {
 		// On a copy: the body is shared with whoever published the item
 		// (a mapper may keep it), which must not see the engine's mark.
@@ -67,10 +69,13 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 	s.atTerminalLocked(it)
 	var ops []harness.Op
 	if len(it.Question.Answered) > 0 {
-		if store, ok := s.e.cfg.Approvals.(questionKeeper); ok {
+		if store, ok := s.e.cfg.Approvals.(questionKeeper); ok && !it.Question.ReplyDisconnected {
 			store.QuestionClosed(s.id, questionIdentity(*it))
 		}
 		delete(n.open, it.ID)
+		if p != nil {
+			s.detachReplacementLocked(it, p)
+		}
 		ops = []harness.Op{{Op: harness.OpRemove, Section: harness.SectionNeeds, ID: it.ID}}
 	} else {
 		n.open[it.ID] = *it.Question
@@ -102,6 +107,24 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 		}
 	}
 	return ops
+}
+
+// Once the agent records the answer, an external request that took the
+// original link must stand on its own. Leaving its owner set hides it
+// both from the phone's Needs list and from the workspace.
+func (s *sess) detachReplacementLocked(it *harness.Item, p *phoneAnswer) {
+	req := s.needs.request[it.ID]
+	if req == "" || req == p.linked || s.e.cfg.Approvals == nil {
+		return
+	}
+	for _, a := range s.e.cfg.Approvals.Pending(s.id) {
+		if a.RequestID == req && a.OfferID == "" {
+			delete(s.needs.request, it.ID)
+			it.Question.RequestID = p.linked
+			s.publishApprovalLocked(a, "")
+			return
+		}
+	}
 }
 
 // questionRow is the Needs row of an open question item: its first

@@ -2,6 +2,7 @@ package approval
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -98,6 +99,26 @@ func TestAmpFeedbackTakesWords(t *testing.T) {
 		if want := [][]string{{"Down"}, {"Enter"}, {words}, {"Enter"}}; !c.gone || c.words != words || !reflect.DeepEqual(c.calls, want) {
 			t.Fatalf("%q: words %q, keys %q", words, c.words, c.calls)
 		}
+	}
+}
+
+// Even opening the feedback box would send keys to the terminal. Save
+// the mark before the first move, just as for a numbered choice.
+func TestAmpFeedbackSendsNoKeyWhenTheMarkCannotBeSaved(t *testing.T) {
+	fastKeys(t)
+	c := newAmpAsk(t)
+	p, ok := detect.Detect(c.draw())
+	if !ok {
+		t.Fatal("no Amp prompt")
+	}
+	st := New(Config{Tmux: &c.panePlay, Pub: &fakePub{}, Path: keptPath(t)})
+	defer st.Flush()
+	a := openScreenEntry(t, st, typedSession, p).a
+	st.Flush()
+	st.saver.write = func(string, []byte) error { return errors.New("disk full") }
+	err := st.Answer(t.Context(), a.RequestID, "text:use echo hi instead", wire.ByPhone)
+	if err == nil || err.Error() != "Could not save the question before answering. Nothing was typed" || len(c.calls) != 0 {
+		t.Fatalf("answer: %v, keys %q", err, c.calls)
 	}
 }
 

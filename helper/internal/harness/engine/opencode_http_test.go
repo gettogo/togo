@@ -22,6 +22,7 @@ func TestOpenCodeHTTPAnswer(t *testing.T) {
 		doubt  bool
 	}{
 		{"refused", http.StatusBadRequest, false},
+		{"correctable", http.StatusUnprocessableEntity, false},
 		{"lost response", 0, true},
 		{"server error", http.StatusInternalServerError, true},
 	} {
@@ -71,7 +72,7 @@ func TestOpenCodeHTTPAnswer(t *testing.T) {
 			waitFor(t, func() bool { return offer() != "" })
 			first := offer()
 			defer ap.CloseGone(first, "")
-			if got := r.answer(t); got.Result != harness.ResultFailed || (got.Reason == harness.ReasonDoubt) != tc.doubt {
+			if got := r.answer(t); got.Result != harness.ResultFailed || (got.Reason == harness.ReasonDoubt) != tc.doubt || !tc.doubt && got.Reason != harness.ReasonNotSent {
 				t.Fatalf("first answer: %+v", got)
 			}
 			if ap.QuestionInDoubt(s.id, questionIdentity(it)) != tc.doubt {
