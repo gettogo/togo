@@ -248,9 +248,10 @@ func (e *Engine) restart(id string) {
 }
 
 type carriedChat struct {
-	subs  []harness.Subscriber
-	queue []queued
-	conv  string
+	asksSeen map[string]askSeen
+	subs     []harness.Subscriber
+	queue    []queued
+	conv     string
 }
 
 // Move the subscribers and queue in the same step that removes the old
@@ -270,6 +271,15 @@ func (e *Engine) replaceEndpoint(s *sess) {
 	}
 	delete(e.sessions, id)
 	chat := carriedChat{queue: s.queue}
+	// The new endpoint can start numbering its requests at one again.
+	// Keep the numbers even when no chat is open. Only the new session
+	// writes this map, and it needs no text from the old requests.
+	if len(s.asksSeen) > 0 {
+		chat.asksSeen = make(map[string]askSeen, len(s.asksSeen))
+		for id := range s.asksSeen {
+			chat.asksSeen[id] = askSeen{closed: true, reused: true}
+		}
+	}
 	for sub := range s.subs {
 		chat.subs = append(chat.subs, sub)
 	}
@@ -283,7 +293,7 @@ func (e *Engine) replaceEndpoint(s *sess) {
 	}
 	e.convCarry.put(id, conv)
 	keep := len(chat.subs) > 0 || len(chat.queue) > 0
-	if keep {
+	if keep || len(chat.asksSeen) > 0 {
 		if e.carried == nil {
 			e.carried = map[string]carriedChat{}
 		}

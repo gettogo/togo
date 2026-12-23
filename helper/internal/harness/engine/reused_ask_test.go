@@ -83,3 +83,32 @@ func TestAnAnswerDoesNotOutliveItsRequestNumber(t *testing.T) {
 		})
 	}
 }
+
+// Replacing the endpoint discards the mapper and builds a new session.
+// A delayed reply can still arrive with the old session and request IDs.
+func TestAnAnswerDoesNotOutliveItsEndpoint(t *testing.T) {
+	const id, target = "s_reused055", "frm_9~ses_1"
+	ask := func(command, key string) harness.Item {
+		x := plainQuestion("Run it?")
+		x.Question.Occurrence = key
+		x.Question.Inspection = inspection.New(wire.SubjectCommand, command, wire.SourceHook)
+		return x
+	}
+	e, sent := formEngine(t, id, ask("one", "1"))
+	old, err := e.served(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.replaceEndpoint(old)
+	fresh, err := e.served(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.mu.Lock()
+	fresh.publishLocked([]harness.Item{ask("two", "2")}, nil)
+	fresh.mu.Unlock()
+	res := answerForm(t, e, id, target, "{\"a\":[\"yes\"]}")
+	if res.Result != harness.ResultFailed || res.Reason != harness.ReasonChanged || sent() != "" {
+		t.Fatalf("a stale answer: %+v, sent %q", res, sent())
+	}
+}

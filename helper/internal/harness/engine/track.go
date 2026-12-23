@@ -200,6 +200,7 @@ func (e *Engine) build(ctx context.Context, b *building, info session.Session) {
 	e.sessions[info.ID] = fresh
 	chat := e.carried[info.ID]
 	fresh.queue, fresh.queueConv = chat.queue, chat.conv
+	fresh.asksSeen = chat.asksSeen
 	delete(e.carried, info.ID)
 	e.mu.Unlock()
 	fresh.carry(chat.subs)
