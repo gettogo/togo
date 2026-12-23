@@ -14,8 +14,10 @@ import (
 // the agent's question item, never a watcher id or the answer being sent.
 type questionMark struct {
 	restored bool      // only marks read at startup can predate the first session list
+	attempt  *byte     // distinguish live calls even when the clock repeats
 	Session  string    `json:"session"`
 	Digest   string    `json:"digest"`
+	Scope    string    `json:"scope,omitempty"` // digest of the HTTP list that can prove absence
 	Started  time.Time `json:"started"`
 }
 
@@ -30,8 +32,8 @@ func digestOf(print string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ForQuestion binds the key driver to the item the engine read. Recheck
-// after waiting for the disk, before reading the pane to choose keys.
+// ForQuestion binds the answer to the item the engine read. Recheck
+// after waiting for the disk, before choosing keys or sending a reply.
 func ForQuestion(ctx context.Context, print string, open func() bool) context.Context {
 	return context.WithValue(ctx, questionKey{}, pinnedQuestion{digestOf(print), open})
 }
@@ -90,6 +92,9 @@ func (s *Store) saveQuestion(ctx context.Context, m questionMark) error {
 		return &DoubtError{&AskError{"An earlier answer may have reached this question. Check the terminal"}}
 	}
 	failed := &AskError{"Could not save the question before answering. Nothing was typed"}
+	if m.Scope != "" {
+		failed.Msg = "Could not save the question before answering. Nothing was sent"
+	}
 	if len(s.marks) >= persistMax {
 		s.mu.Unlock()
 		return failed
@@ -108,6 +113,49 @@ func (s *Store) saveQuestion(ctx context.Context, m questionMark) error {
 		return failed
 	}
 	return nil
+}
+
+// BeginHTTPAnswer persists the attempt before a reply can leave the helper.
+// Release the mark on acknowledgement, definite refusal or a failure before sending.
+// Otherwise a recorded closure or a pending list after restart settles it.
+func (s *Store) BeginHTTPAnswer(ctx context.Context, session, scope string) (func(), error) {
+	q, ok := ctx.Value(questionKey{}).(pinnedQuestion)
+	release := func() {}
+	if s.saver != nil {
+		if !ok || session == "" || scope == "" {
+			return nil, &AskError{"Could not identify the question. Nothing was sent"}
+		}
+		m := questionMark{Session: session, Scope: digestOf(scope), Digest: q.digest, Started: s.cfg.Clock(), attempt: new(byte)}
+		if err := s.saveQuestion(ctx, m); err != nil {
+			return nil, err
+		}
+		release = func() { s.finishQuestion(m, "") }
+	}
+	if q.open != nil && !q.open() {
+		release()
+		return nil, &AskError{"The question changed. Nothing was sent"}
+	}
+	return release, nil
+}
+
+// ReconcileHTTPAnswers consumes one complete list of native question identities.
+// A list can prove absence only for its own scope and only for attempts that
+// predate this process. A new answer could be racing the read.
+func (s *Store) ReconcileHTTPAnswers(session, scope string, pending []string) {
+	seen := make(map[string]bool, len(pending))
+	for _, print := range pending {
+		seen[digestOf(print)] = true
+	}
+	digest := digestOf(scope)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.marks)
+	s.marks = slices.DeleteFunc(s.marks, func(m questionMark) bool {
+		return m.restored && m.Session == session && m.Scope == digest && !seen[m.Digest]
+	})
+	if len(s.marks) != n {
+		s.saveLocked()
+	}
 }
 
 // Remove the mark and close the matching request in the same snapshot.
