@@ -51,6 +51,12 @@ type Choice struct {
 	Next string
 	// Typing: the text row's field is open and takes the words.
 	Typing bool
+
+	// Drawn is what a permission of Vibe draws above its choices, row by
+	// row with its spaces, in a box Width cells wide inside; nil for any
+	// other dialog (Shows).
+	Drawn []string
+	Width int
 }
 
 // ChoiceOption is one row of the list.

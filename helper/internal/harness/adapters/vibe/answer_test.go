@@ -110,3 +110,29 @@ func TestAPermissionThatDrawsAnotherCommandGetsNoKey(t *testing.T) {
 		})
 	}
 }
+
+// A capital, or a space inside quotes, makes another command: the dialog of
+// one takes no answer for the other.
+func TestAPermissionIsComparedLetterForLetter(t *testing.T) {
+	prompt, screen := recordedPermission(t), permissionScreen(t, "real-permission-47")
+	const command, row = "touch x.txt", "│ touch x.txt                                 │\n"
+	if !strings.Contains(prompt, command) || !strings.Contains(screen, row) {
+		t.Fatal("the recording lost its command")
+	}
+	for _, tc := range []struct {
+		record, drawn string
+		same          bool
+	}{
+		{"touch x.txt", "touch X.txt", false},
+		{"touch X.txt", "touch x.txt", false},
+		{`echo "a  b"`, `echo "a b"`, false},
+		{`echo "a b"`, `echo "a  b"`, false},
+		{`echo "a  b"`, `echo "a  b"`, true},
+	} {
+		drawn := strings.Replace(screen, row, "│ "+tc.drawn+strings.Repeat(" ", 44-len(tc.drawn))+"│\n", 1)
+		sent, err := answerPermission(strings.Replace(prompt, command, tc.record, 1), drawn, "Allow once")
+		if (err == nil) != tc.same || (len(sent) == 1) != tc.same {
+			t.Errorf("%s on %s: keys %q, %v", tc.record, tc.drawn, sent, err)
+		}
+	}
+}

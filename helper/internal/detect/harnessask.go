@@ -213,6 +213,13 @@ func vibeChoice(raw, lines []string) (Choice, bool) {
 	if c.Prompt = strings.Join(prompt, "\n"); c.Prompt == "" {
 		return Choice{}, false
 	}
+	if strings.HasPrefix(c.Prompt, "Permission for the ") {
+		c.Drawn = []string{}
+		for _, l := range raw[boxTop+1 : top] {
+			c.Drawn = append(c.Drawn, strings.TrimRight(strings.TrimPrefix(unbox(l), " "), " "))
+		}
+		c.Width = cells(strings.TrimSpace(raw[boxTop])) - 4
+	}
 	for i, o := range rows {
 		box := o.Detail == "box"
 		o.Detail = ""

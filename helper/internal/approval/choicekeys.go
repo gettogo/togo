@@ -89,7 +89,7 @@ func (d choiceDriver) answerAll(answers []AskAnswer) error {
 		}
 	}
 	for i, a := range answers {
-		cur, ok := d.settled(func(c detect.Choice) bool { return !c.Review && sameQuestion(c.Prompt, a.Prompt) })
+		cur, ok := d.settled(func(c detect.Choice) bool { return !c.Review && asks(c, a.Prompt) })
 		if !ok {
 			if i == 0 {
 				return &AskError{"The question is not waiting at the terminal"}
@@ -130,6 +130,16 @@ func (d choiceDriver) answerAll(answers []AskAnswer) error {
 func sameQuestion(screen, prompt string) bool {
 	a, b := strings.ToLower(strings.Join(strings.Fields(screen), " ")), strings.ToLower(strings.Join(strings.Fields(prompt), " "))
 	return a != "" && a == b
+}
+
+// asks reports whether dialog c asks prompt. A permission names a command,
+// where a capital or a second space makes another one: it is compared as
+// it is drawn, letter for letter.
+func asks(c detect.Choice, prompt string) bool {
+	if c.Drawn != nil {
+		return c.Shows(prompt)
+	}
+	return sameQuestion(c.Prompt, prompt)
 }
 
 // sameChoiceRows reports whether c lists the rows cur did, in order.
@@ -278,7 +288,7 @@ func (d choiceDriver) moveTo(cur detect.Choice, idx int) (detect.Choice, error) 
 			want = cur.Cursor - 1
 		}
 		next, ok := d.await(func(c detect.Choice) bool {
-			return sameQuestion(c.Prompt, cur.Prompt) && sameChoiceRows(c, cur) && c.Cursor == want
+			return sameQuestion(c.Prompt, cur.Prompt) && slices.Equal(c.Drawn, cur.Drawn) && sameChoiceRows(c, cur) && c.Cursor == want
 		})
 		if !ok {
 			return cur, &AskError{"The cursor did not move; finish in the terminal"}
