@@ -208,6 +208,12 @@ func keyedAnswers(q *harness.QuestionBody, answers map[string][]string) (keyed [
 			// An optional question left unanswered keeps what the dialog
 			// holds (only omp's form says which are optional).
 			a.Keep = true
+			for _, v := range qu.Default {
+				if label, ok := labelOf(qu, v); ok {
+					v = label
+				}
+				a.Default = append(a.Default, v)
+			}
 			keyed = append(keyed, a)
 			continue
 		}

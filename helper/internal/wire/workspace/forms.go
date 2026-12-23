@@ -33,6 +33,24 @@ func (f *Form) AllowsLegacyPick() bool {
 	return true
 }
 
+// OnePick is f, a form of one question, for a route that takes one of the
+// choices ids and nothing else: no words, no blank, no other choice.
+func (f *Form) OnePick(ids []string) *Form {
+	out := &Form{Questions: harness.Clone(f.Questions)}
+	for i := range out.Questions {
+		q := &out.Questions[i]
+		q.AllowText = false
+		if q.Required != nil {
+			*q.Required = true
+		}
+		q.Options = slices.DeleteFunc(q.Options, func(o harness.Choice) bool { return !slices.Contains(ids, o.ID) })
+		if slices.ContainsFunc(q.Default, func(id string) bool { return !slices.Contains(ids, id) }) {
+			q.Default = nil
+		}
+	}
+	return out
+}
+
 // FieldAnswer keeps custom text distinct even when it spells an option ID.
 type FieldAnswer struct {
 	QuestionID string   `json:"questionId"`

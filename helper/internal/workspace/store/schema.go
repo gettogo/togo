@@ -12,7 +12,7 @@ import (
 // migrations[i] moves the schema from version i to i+1. Each runs in its own
 // transaction, after a copy of the file has been taken.
 var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8,
-	schemaTitles, schemaMarks, schemaStarts, schemaChanges, schemaUnanswerable}
+	schemaTitles, schemaMarks, schemaStarts, schemaChanges, schemaUnanswerable, schemaPicks}
 
 // latestVersion is the newest layout this helper understands. A file with a
 // higher PRAGMA user_version belongs to a newer helper and is never edited.
@@ -196,6 +196,12 @@ ALTER TABLE conversation ADD COLUMN history_reason TEXT NOT NULL DEFAULT '';
 const schemaV5 = `
 ALTER TABLE request ADD COLUMN decision TEXT NOT NULL DEFAULT '';
 ALTER TABLE request ADD COLUMN choice TEXT NOT NULL DEFAULT '';
+`
+
+// The only choices the route to the agent takes, a JSON list of their ids,
+// for a request it takes less for than its question allows.
+const schemaPicks = `
+ALTER TABLE request ADD COLUMN picks TEXT NOT NULL DEFAULT '';
 `
 
 // Why an open request cannot be answered from here, for a person to read.

@@ -40,12 +40,13 @@ func TestAFullAnswerOfAnUnpagedRouteSaysOlderMessagesAreNotShown(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name    string
+		id      string // its own: the hook bus is shared by the process
 		records int
 		notice  bool
-	}{{"a full answer", 2, true}, {"a short answer", 1, false}} {
+	}{{"a full answer", "s_fakehistfu", 2, true}, {"a short answer", "s_fakehistsh", 1, false}} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			const id = "s_fakehistfn"
+			id := c.id
 			home, togo := t.TempDir(), t.TempDir()
 			var records []string
 			for i := 1; i <= c.records; i++ {
@@ -89,6 +90,10 @@ func TestAFullAnswerOfAnUnpagedRouteSaysOlderMessagesAreNotShown(t *testing.T) {
 			}
 			deliver(id, json.RawMessage(histEvent("e1", "A", "a1", "said 1")))
 			waitFor(t, func() bool { n, _ := chat(); return n == c.records })
+			// The live record alone can make up the count: the conversation
+			// is saved and its past read in the background.
+			waitFor(t, func() bool { return e.loadConversation(id) == "A" })
+			waitFor(t, func() bool { state, _, ok := e.HistoryRead(id); return ok && state != HistoryLoading })
 			if _, notice := chat(); notice != c.notice {
 				t.Errorf("notice shown = %v, want %v", notice, c.notice)
 			}

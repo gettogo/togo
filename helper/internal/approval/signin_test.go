@@ -8,10 +8,10 @@ import (
 	"github.com/gettogo/togo/helper/internal/wire"
 )
 
-// A secret prompt opens a sign-in approval that takes text; the secret
-// itself is typed in the terminal (keys.go), so a phone answer pastes
-// nothing.
-func TestSecretPromptPastes(t *testing.T) {
+// A secret prompt opens a sign-in approval that shows its page and says it
+// is answered in the terminal: it offers no field, and a phone answer
+// pastes nothing.
+func TestSecretPromptIsAnsweredInTheTerminal(t *testing.T) {
 	const screen = "Please visit the following URL to authorize the application:\n" +
 		"https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=https%3A%2F%2Fcodeassist.google.com%2Fauthcode&client_id=x\n" +
 		"Enter the authorization code: \n"
@@ -28,8 +28,8 @@ func TestSecretPromptPastes(t *testing.T) {
 		t.Fatalf("pending = %d, want 1", len(pending))
 	}
 	a := pending[0]
-	if !a.AllowText || a.SignIn == nil || !a.SignIn.Secret || a.SignIn.URL == "" {
-		t.Fatalf("approval = %+v, want a secret sign-in that takes text", a)
+	if a.AllowText || a.Answerable == nil || *a.Answerable || a.SignIn == nil || !a.SignIn.Secret || a.SignIn.URL == "" {
+		t.Fatalf("approval = %+v, want a secret sign-in for the terminal, with its page", a)
 	}
 	if err := st.Answer(context.Background(), a.RequestID, "text:4/0AbCdEf", wire.ByPhone); err == nil {
 		t.Fatal("pasted")

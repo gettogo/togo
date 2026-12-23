@@ -13,7 +13,8 @@ import (
 // With the workspace on, every managed session is a conversation whether
 // or not an app ever opened it, so the engine serves them all. Version 1
 // started serving a session when a client first asked about it; that
-// stays as it is with the workspace off.
+// stays as it is with the workspace off, but for the sessions followed on
+// their agent's own event stream (ServeStreams).
 //
 // Each conversation is in the workspace at once, its history loading; the
 // engine reads the histories a few at a time, since reading many large
@@ -67,7 +68,7 @@ type servePlan struct {
 // others. Ended and removed sessions are let go as before. serve returns
 // once the session's history is read or the wait for it ends. It returns a
 // function that stops it.
-func (c *Components) serveAll(serve func(context.Context, string)) func() {
+func (c *Components) serveAll(list func(context.Context) ([]session.Session, error), serve func(context.Context, string)) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	kick := make(chan struct{}, 1)
 	c.Hub.OnEvent(func(ev wire.Event) {
@@ -84,12 +85,23 @@ func (c *Components) serveAll(serve func(context.Context, string)) func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		serveLoop(ctx, c.API.Sessions.List, serve, kick, serveAllEvery, plan)
+		serveLoop(ctx, list, serve, kick, serveAllEvery, plan)
 	}()
 	return func() {
 		cancel()
 		<-done
 	}
+}
+
+// ServeStreams has the engine follow, with the workspace off, every running
+// session whose agent is told of only by its own server's event stream, from
+// its launch or the helper's start: the stream does not repeat what it told
+// before an app first opened the chat. It returns a function that stops it.
+func (c *Components) ServeStreams() func() {
+	return c.serveAll(func(ctx context.Context) ([]session.Session, error) {
+		all, err := c.API.Sessions.List(ctx)
+		return slices.DeleteFunc(all, func(s session.Session) bool { return !c.Harness.OwnStream(s) }), err
+	}, c.Harness.ServeStream)
 }
 
 // ServeFirst requests a session ahead of the ordinary history slots.

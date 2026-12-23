@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,54 @@ func TestAnOMPQuestionIsAnsweredWithKeys(t *testing.T) {
 	if n := len(r.typed()); n != 7 {
 		t.Fatalf("the same command typed again: %d keys", n)
 	}
+}
+
+// OMP's question here can be left out and has a row for other words. Its
+// request offers neither, as keys give neither, to a client with forms or
+// without; the choice it does offer is still typed.
+func TestAnOMPQuestionOffersOnlyWhatKeysCanAnswer(t *testing.T) {
+	r := oneOMP(t, "one", "v19/ask-open")
+	q := r.request(t, true)
+	raw, err := r.db.OpenRequests(t.Context(), r.ID)
+	if err != nil || len(raw) != 1 || raw[0].Form == nil || !raw[0].Form.Questions[0].AllowText || *raw[0].Form.Questions[0].Required {
+		t.Fatalf("the question as asked was not kept: %+v %v", raw, err)
+	}
+	if q.Form == nil || len(q.Form.Questions) != 1 {
+		t.Fatalf("%+v", q)
+	}
+	f := q.Form.Questions[0]
+	if f.AllowText || f.Multi || f.Required == nil || !*f.Required || len(f.Options) != 3 {
+		t.Fatalf("offered %+v", f)
+	}
+	page, err := r.db.Snapshot(t.Context(), store.SnapshotRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(page.Items, func(it workspace.Item) bool { x, ok := it.(*workspace.Request); return ok && x.ID == q.ID })
+	if i < 0 {
+		t.Fatal("no request without forms")
+	}
+	plain := page.Items[i].(*workspace.Request)
+	if plain.ResponseMode != "live" || len(plain.Choices) != 3 {
+		t.Fatalf("without forms: %+v", plain)
+	}
+	for _, c := range plain.Choices {
+		if c.AcceptsText != nil {
+			t.Fatalf("without forms: %+v", plain)
+		}
+	}
+	for id, answers := range map[string][]workspace.FieldAnswer{"words": {{QuestionID: "color", Text: "Teal"}}, "blank": {}} {
+		in := ompAnswer(q, "color", "")
+		in.Answers = &answers
+		if got := r.submit(t, id, in); got.State != "refused" {
+			t.Fatalf("%s: %+v", id, got)
+		}
+	}
+	r.wantKeys(t)
+	if got := r.submit(t, "k1", ompAnswer(q, "color", "Green")); got.State != "accepted" && got.State != "settled" {
+		t.Fatalf("receipt %+v", got)
+	}
+	r.wantKeys(t, "Down", "Space", "Tab", "BTab", "BTab", "Tab", "Enter")
 }
 
 // Words, no answer, and an old revision type nothing.
@@ -264,8 +313,9 @@ func TestAnOMPDropdownIsNotOffered(t *testing.T) {
 	r.wantKeys(t)
 }
 
-// Two of the choices fold to the same words on Submit: picking one is
-// refused before the claim, with the reason, and nothing is typed.
+// Two of the choices fold to the same words on Submit: the question is the
+// terminal's, with the reason and all of OMP's choices to read, and an
+// answer sent anyway types nothing.
 func TestAnOMPChoiceThatFoldsLikeAnotherIsRefused(t *testing.T) {
 	r := oneOMP(t, "one", "v19/ask-open")
 	r.request(t, true)
@@ -276,10 +326,14 @@ func TestAnOMPChoiceThatFoldsLikeAnotherIsRefused(t *testing.T) {
 	r.write(t, result, "one", "call_1")
 	r.write(t, ask, "one", "call_2")
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if q := r.request(t, true); q.Form != nil && q.Form.Questions[0].Options[0].ID == "Delete the build folder now" {
-			got := r.submit(t, "k1", ompAnswer(q, "color", "Delete the build folder later"))
-			if got.State != "refused" || !strings.Contains(got.Reason, "reads like another") {
-				t.Fatalf("receipt %+v", got)
+		if q := r.request(t, false); q.Form != nil && q.Form.Questions[0].Options[0].ID == "Delete the build folder now" {
+			if len(q.Form.Questions[0].Options) != 3 || !strings.Contains(q.Unanswerable, "apart from the others") {
+				t.Fatalf("published %+v", q)
+			}
+			for _, option := range []string{"Delete the build folder later", "Blue"} {
+				if got := r.submit(t, option, ompAnswer(q, "color", option)); got.State != "refused" || got.Reason != "terminal_only" {
+					t.Fatalf("%s: %+v", option, got)
+				}
 			}
 			r.wantKeys(t)
 			return

@@ -197,7 +197,7 @@ func (s *sess) startOverLocked(mapper string) harness.Mapper {
 	s.asksGoneLocked()
 	s.forgetCallsLocked()
 	s.turn, s.working, s.feedWorking = "", false, false
-	s.stoppedAt, s.feedEndedAt = time.Time{}, time.Time{}
+	s.stoppedAt, s.feedEndedAt, s.said = time.Time{}, time.Time{}, saidTurn{}
 	s.awaitReply, s.awaitText = false, ""
 	s.failedTurn, s.failedHold = "", false
 	s.planWarned = false

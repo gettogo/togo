@@ -219,6 +219,7 @@ func (e *Engine) EndpointArgs(agentID, sessionID, dir string) []string {
 	}
 	e.eps.byID[sessionID] = ep
 	e.eps.mu.Unlock()
+	e.openLaunchStream(a, sessionID, ep)
 	e.launched(sessionID)
 	e.restart(sessionID)
 	return out

@@ -20,7 +20,7 @@ func platformForm() (*formSim, []AskAnswer) {
 		{Form: true, Other: true, Prompt: "Which platforms?", Multi: true, Labels: []string{"iOS", "Linux"}, Choices: []string{"iOS", "macOS", "Linux"}},
 		{Dropdown: true, Prompt: "Region", Labels: []string{"Asia"}, Choices: []string{"Europe", "Asia"}},
 		{Prompt: "Notes", Keep: true},
-		{Dropdown: true, Prompt: "Stage", Keep: true, Choices: []string{"Beta", "Final"}},
+		{Dropdown: true, Prompt: "Stage", Keep: true, Default: []string{"Beta"}, Choices: []string{"Beta", "Final"}},
 	}
 }
 

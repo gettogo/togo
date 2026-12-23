@@ -44,7 +44,7 @@ func ompStore(t *testing.T, path string) (*Store, *ompTmux) {
 	return st, tm
 }
 
-func only(t *testing.T, st *Store) wire.Approval {
+func onlyOpen(t *testing.T, st *Store) wire.Approval {
 	t.Helper()
 	open := st.Pending(sess)
 	if len(open) != 1 || open[0].Agent != "omp" || open[0].Command != "touch b.txt" {
@@ -108,7 +108,7 @@ func TestWhereACommandRunsIsPartOfItsRequest(t *testing.T) {
 			for _, placed := range []bool{false, true} {
 				st, tm := ompStore(t, "")
 				st.ShellCalls(sess, tc.calls)
-				a := only(t, st)
+				a := onlyOpen(t, st)
 				if a.Inspection == nil || a.Inspection.Place != tc.want {
 					t.Fatalf("inspection %+v, want place %+v", a.Inspection, tc.want)
 				}
@@ -169,9 +169,9 @@ func TestAnotherPlaceIsAnotherRequest(t *testing.T) {
 		}),
 	} {
 		st.ShellCalls(sess, []wire.ShellCall{c})
-		a := only(t, st)
+		a := onlyOpen(t, st)
 		st.ShellCalls(sess, []wire.ShellCall{c}) // told again: the same request
-		if seen[a.RequestID] || only(t, st).RequestID != a.RequestID {
+		if seen[a.RequestID] || onlyOpen(t, st).RequestID != a.RequestID {
 			t.Fatalf("%+v: request %s", c, a.RequestID)
 		}
 		seen[a.RequestID] = true
@@ -187,7 +187,7 @@ func TestAnotherPlaceIsAnotherRequest(t *testing.T) {
 // While keys are on their way the request keeps its id and takes no more.
 func TestAPlaceThatChangesUnderKeysStopsThem(t *testing.T) {
 	st, _ := ompStore(t, "")
-	id := only(t, st).RequestID
+	id := onlyOpen(t, st).RequestID
 	st.mu.Lock()
 	e := st.entries[id]
 	e.keying = true
@@ -196,7 +196,7 @@ func TestAPlaceThatChangesUnderKeysStopsThem(t *testing.T) {
 		t.Fatal("not pinned to begin with")
 	}
 	st.ShellCalls(sess, []wire.ShellCall{with(func(c *wire.ShellCall) { c.Cwd = "/usr/local" })})
-	if only(t, st).RequestID != id || st.stillPinned(e, nil) {
+	if onlyOpen(t, st).RequestID != id || st.stillPinned(e, nil) {
 		t.Error("the keys go on into another place")
 	}
 }
@@ -216,16 +216,16 @@ func TestAPlaceIsKeptOverARestart(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "approvals.json")
 			st, tm := ompStore(t, path)
 			st.ShellCalls(sess, []wire.ShellCall{tc.call})
-			a := only(t, st)
+			a := onlyOpen(t, st)
 			st.Flush()
 			again := New(Config{Tmux: tm, Pub: &fakePub{}, Path: path})
 			t.Cleanup(again.Flush) // before its folder goes
-			b := only(t, again)
+			b := onlyOpen(t, again)
 			if b.RequestID != a.RequestID || b.Inspection.Place != a.Inspection.Place || b.Inspection.Elsewhere != a.Inspection.Elsewhere {
 				t.Fatalf("kept %+v, was %+v", b.Inspection, a.Inspection)
 			}
 			again.ShellCalls(sess, []wire.ShellCall{tc.call})
-			if only(t, again).RequestID != a.RequestID {
+			if onlyOpen(t, again).RequestID != a.RequestID {
 				t.Error("the record read again made another request")
 			}
 			if err := answerAs(again, a.RequestID, "approve", false); reason(err) != tc.old {
@@ -252,7 +252,7 @@ func TestAStreamsHelloDecidesWhatItMayAnswer(t *testing.T) {
 		}{
 			{"hello", map[string]any{"protocol": 1, "client": map[string]string{"name": "t", "version": "0"}, "capabilities": caps}},
 			{wire.MethodApprovalList, map[string]any{}},
-			{wire.MethodApprovalAnswer, map[string]any{"requestId": only(t, st).RequestID, "decision": "approve"}},
+			{wire.MethodApprovalAnswer, map[string]any{"requestId": onlyOpen(t, st).RequestID, "decision": "approve"}},
 		} {
 			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": i + 1, "method": call.method, "params": call.params})
 			if err := rpc.WriteFrame(&in, raw); err != nil {

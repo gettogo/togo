@@ -88,8 +88,11 @@ type Watcher struct {
 	// started still run; see SetAgentsRunning.
 	agentsRunning func(id string) bool
 	needsYou      func(id string) bool
-	home          string
-	now           func() time.Time
+	// doneSaid, when set, reports that the agent's feed told of the end of
+	// the last turn; see SetDoneSaid.
+	doneSaid func(id string) (said bool, lost time.Time)
+	home     string
+	now      func() time.Time
 
 	// Seams for tests; New binds them to tmux and the session service.
 	list    func(context.Context) ([]session.Session, error)
@@ -199,6 +202,29 @@ func (w *Watcher) SetNeedsYou(fn func(id string) bool) {
 	w.mu.Lock()
 	w.needsYou = fn
 	w.mu.Unlock()
+}
+
+// SetDoneSaid installs the reader for whether a session's last turn was
+// already called done from the agent's own event stream. The pane can fall
+// silent long after that (a long idle window, a terminal that goes on
+// drawing), and its silence is then no second done, unless the pane drew
+// after lost, when that stream broke off: a turn may have passed unseen.
+func (w *Watcher) SetDoneSaid(fn func(id string) (said bool, lost time.Time)) {
+	w.mu.Lock()
+	w.doneSaid = fn
+	w.mu.Unlock()
+}
+
+// saidDone reports whether the session's last turn was called done already.
+func (w *Watcher) saidDone(id string, e *entry) bool {
+	w.mu.Lock()
+	fn := w.doneSaid
+	w.mu.Unlock()
+	if fn == nil {
+		return false
+	}
+	said, lost := fn(id)
+	return said && (lost.IsZero() || !e.drew.After(lost))
 }
 
 // waitsOnUser reports whether a question or approval of the session waits.

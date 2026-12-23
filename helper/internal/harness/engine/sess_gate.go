@@ -139,6 +139,13 @@ func (s *sess) start() {
 func (s *sess) stop() {
 	s.cancel()
 	s.mu.Lock()
+	// OpenCode 2 reoffers pending requests from its own server under
+	// fresh ids. Other adapters may rely on the original offer surviving.
+	if s.openCode2() {
+		for id := range s.needs.asked {
+			s.withdrawOfferLocked(id, "")
+		}
+	}
 	for _, q := range s.subs {
 		q.close()
 	}

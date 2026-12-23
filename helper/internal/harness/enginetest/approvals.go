@@ -67,6 +67,14 @@ func (a approvals) QuestionClosed(sessionID, print string) {
 	a.store().QuestionClosed(sessionID, print)
 }
 
+func (a approvals) BeginHTTPAnswer(ctx context.Context, session, scope string) (func(), error) {
+	return a.store().BeginHTTPAnswer(ctx, session, scope)
+}
+
+func (a approvals) ReconcileHTTPAnswers(session, scope string, pending []string) {
+	a.store().ReconcileHTTPAnswers(session, scope, pending)
+}
+
 func (a approvals) AnswerAsk(ctx context.Context, sessionID string, answers []approval.AskAnswer) error {
 	return a.store().AnswerAsk(ctx, sessionID, answers)
 }

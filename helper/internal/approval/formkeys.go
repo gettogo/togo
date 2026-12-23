@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gettogo/togo/helper/internal/detect"
 	"github.com/gettogo/togo/helper/internal/panelock"
@@ -23,12 +22,11 @@ const otherPrefixCells = 11
 //   - Tab (Shift+Tab when the field lies behind) moves to the field whose
 //     question the answer names; fields with no answer keep what they hold;
 //   - on a group, Up and Down move the cursor and Space picks a radio or
-//     flips a check box; typed words go into the Other row, which Enter
-//     takes; a check-box group's Other that holds words it should not is
-//     emptied;
+//     flips a check box; its Other row takes no words from away (fields.go),
+//     and words of the desk's that count there stop the answer;
 //   - on a dropdown, Right and Left step to the option;
-//   - on a text field, the words are typed (a field that holds other text
-//     is emptied first with End and C-u).
+//   - on a text field that is empty, the words are typed; one that holds
+//     other words is left as it is, and the answer stops.
 //
 // Then the whole form is read back, field by field from the first, and
 // every answered field must show exactly the answer (checkForm). On Submit
@@ -41,19 +39,10 @@ const otherPrefixCells = 11
 // Before every key the screen is read: the form must be there, whole and
 // with nothing the answer does not name, and its focus where the driver
 // left it, or nothing is sent. Escape, Ctrl+C and Tab on
-// Submit are never sent: they hand the keys to omp's composer. Typed words
-// that did not show as typed are removed again, only while their field
-// still has the focus. The caller holds the pane lock.
+// Submit are never sent: they hand the keys to omp's composer. No key ever
+// empties a field: words that did not show as typed are left for the desk.
+// The caller holds the pane lock.
 func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskAnswer, sent, lost *bool) (formDriver, error) {
-	for _, a := range answers {
-		t := a.Text
-		if strings.IndexFunc(t, unicode.IsControl) >= 0 {
-			return formDriver{}, &AskError{"A typed answer with a line break or a tab can only be sent from the terminal"}
-		}
-		if t != strings.TrimSpace(t) {
-			return formDriver{}, &AskError{"A typed answer that starts or ends with a space can only be sent from the terminal"}
-		}
-	}
 	d := formDriver{s: s, ctx: ctx, target: target(sessionID), id: sessionID, gen: s.lockFor(sessionID).Gen(), sent: sent, lost: lost, fields: formFields(answers)}
 	cur, ok := d.settled()
 	if !ok {
@@ -99,10 +88,16 @@ func (s *Store) answerForm(ctx context.Context, sessionID string, answers []AskA
 	if cur, err = d.checkForm(cur, answers); err != nil {
 		return d, err
 	}
-	if !d.fields.Answered(cur) {
+	answered := func(f detect.Form) bool {
+		return d.fields.Answered(f) && wordsShown(f, answers) && keptShown(f, answers)
+	}
+	if !keptShown(cur, answers) {
+		return d, &AskError{keptHeld}
+	}
+	if !answered(cur) {
 		return d, &AskError{notProved}
 	}
-	return d, d.press(d.fields.Answered, false, "Enter")
+	return d, d.press(answered, false, "Enter")
 }
 
 func samePromptExact(a, b string) bool { return strings.EqualFold(normalise(a), normalise(b)) }
@@ -269,14 +264,8 @@ func (d formDriver) seek(cur detect.Form, want func(detect.Form) bool) (detect.F
 	return cur, &AskError{"The terminal shows a different question; stopped there"}
 }
 
-// leave moves past the field cur is on with key (Tab, or Enter on an Other
-// row) and waits for the focus to leave it.
-func (d formDriver) leave(cur detect.Form, key string) (detect.Form, error) {
-	return d.leaveWith(cur, key, at(cur))
-}
-
-// leaveAnswered is leave for a question that must show answer a as the key
-// goes: every choice whole, as in the record, and a's the ones ticked. It
+// leaveAnswered moves past the field cur is on with key and waits for the
+// focus to leave it. The question must show answer a as the key goes: every choice whole, as in the record, and a's the ones ticked. It
 // is the last look at the whole of a pick longer than its folded cells
 // (detect.OMPFields).
 func (d formDriver) leaveAnswered(cur detect.Form, key string, a AskAnswer) (detect.Form, error) {
@@ -361,7 +350,7 @@ func (d formDriver) text(cur detect.Form, a AskAnswer) (detect.Form, error) {
 	if cur, err = d.typeInto(cur, t); err != nil {
 		return cur, err
 	}
-	return d.leave(cur, "Tab")
+	return d.leaveAnswered(cur, "Tab", a)
 }
 
 // textOf is the words an answer types into a text field.
@@ -373,64 +362,43 @@ func textOf(a AskAnswer) (string, bool) {
 	return t, t != "" && len(a.Labels) <= 1
 }
 
-// shownText is what the focused input holds: "" for an empty one, which
-// shows its placeholder after the cursor's cell.
-func shownText(f detect.Form) string {
-	if strings.HasPrefix(f.Value, " ") {
-		return ""
+// fieldHolds reports whether the focused text field shows words on its
+// first row and nothing on the others; "" is the row recorded empty
+// (omp/real-form-text-empty.txt). A field with a placeholder of its own,
+// drawn after the cursor's cell, reads like a draft that starts with a
+// space, and is not taken for empty. Spaces alone are a limit: a capture
+// does not show them, and words typed after them do not read back.
+func fieldHolds(f detect.Form, words string) bool {
+	if f.Stop != detect.FormText || len(f.Values) == 0 || f.Values[0] != words {
+		return false
 	}
-	return f.Value
+	for _, v := range f.Values[1:] {
+		if v != "" {
+			return false
+		}
+	}
+	return true
 }
 
-// typeInto types t into the focused input (an Other row or a text field)
-// and waits for it to show exactly t. A field that holds other text is
-// emptied first; a text area of several lines is not touched. t == ""
-// only empties the field.
+// typeInto types t into the focused text field, which must be empty, and
+// waits for it to show exactly t. A field that holds other words is left
+// as it is, whoever typed them.
 func (d formDriver) typeInto(cur detect.Form, t string) (detect.Form, error) {
-	if shownText(cur) == t {
+	if fieldHolds(cur, t) {
 		return cur, nil
 	}
-	here := func(f detect.Form) bool {
-		return f.Stop == cur.Stop && f.Prompt == cur.Prompt && f.Cursor == cur.Cursor
+	here := func(words string) func(detect.Form) bool {
+		return func(f detect.Form) bool { return same(f, cur) && f.Rows == cur.Rows && fieldHolds(f, words) }
 	}
-	if shownText(cur) != "" {
-		lines := 0
-		for _, v := range cur.Values {
-			if strings.TrimSpace(v) != "" {
-				lines++
-			}
-		}
-		if lines > 1 {
-			return cur, &AskError{"This field already holds text; finish in the terminal"}
-		}
-		if err := d.press(here, false, "End", "C-u"); err != nil {
-			return cur, err
-		}
-		next, ok := d.await(func(f detect.Form) bool { return here(f) && shownText(f) == "" })
-		if !ok {
-			return cur, &AskError{"The field could not be emptied; finish in the terminal"}
-		}
-		cur = next
+	if !fieldHolds(cur, "") {
+		return cur, &AskError{fieldHeld}
 	}
-	if t == "" {
-		return cur, nil
-	}
-	if err := d.press(func(f detect.Form) bool { return here(f) && shownText(f) == "" }, true, t); err != nil {
+	if err := d.press(here(""), true, t); err != nil {
 		return cur, err
 	}
-	next, ok := d.await(func(f detect.Form) bool { return here(f) && shownText(f) == t })
+	next, ok := d.await(here(t))
 	if !ok {
-		// Never leave half an answer in the field, and never erase
-		// anything else: only while this field still has the focus.
-		_ = d.press(here, false, "End", "C-u")
-		return cur, &AskError{"The typed answer did not show as sent; finish in the terminal"}
+		return cur, &AskError{fieldOther}
 	}
 	return next, nil
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }

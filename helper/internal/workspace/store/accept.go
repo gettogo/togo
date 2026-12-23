@@ -314,6 +314,8 @@ func (s *Store) answer(tx *wtx, c *command, in Answer, gate *Admission) error {
 		return tx.refuse(c, reasonTerminalOnly, rev)
 	case !r.mayAnswer(in):
 		return tx.refuse(c, r.refusedFor(in), rev)
+	case !r.takesPick(in):
+		return tx.refuse(c, PickOne, rev)
 	case r.Form != "" && in.Legacy:
 		picks := r.legacyPicks()
 		if len(picks) == 0 {

@@ -141,3 +141,36 @@ func TestAnUnknownCutIsNegotiated(t *testing.T) {
 		}
 	}
 }
+
+// A route's own picks and a place that is not sent narrow a request
+// together. When they leave nothing, it is the terminal's and says why.
+func TestPicksOfAnUnseenPlace(t *testing.T) {
+	a := placeAction(func(c *wire.ShellCall) { c.Cwd = "/usr/local" })
+	for name, tc := range map[string]struct {
+		picks []string
+		mode  string
+		left  string
+		why   string
+	}{
+		"both":      {[]string{"once", "reject"}, "live", "reject", ""},
+		"no picks":  {nil, "live", "reject", ""},
+		"no denial": {[]string{"once"}, "terminal", TerminalChoice.ID, inspection.NotShownPlace},
+	} {
+		s, _ := openTest(t)
+		recovered(t, s)
+		seedConversation(t, s, "c1")
+		f := newFeed(s, "c1")
+		id := openRequest(t, f, "q")
+		r := placeRequest(a)
+		r.Requests[0].Picks = tc.picks
+		f.read(t, 1, r)
+		q := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, false)).(*workspace.Request)
+		if len(q.Choices) != 1 || q.Choices[0].ID != tc.left || q.ResponseMode != tc.mode || q.Unanswerable != tc.why {
+			t.Errorf("%s: %+v", name, q)
+		}
+		all := must[workspace.Item](t)(loadProjectedItem(s.read, ctx, kindRequest, id, 0, true, true)).(*workspace.Request)
+		if want := len(tc.picks); want != 0 && len(all.Choices) != want || want == 0 && len(all.Choices) != 2 {
+			t.Errorf("%s: shown the place, offered %+v", name, all.Choices)
+		}
+	}
+}

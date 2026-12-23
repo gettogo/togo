@@ -40,6 +40,7 @@ const (
 	typedOMPAsk   = "The question is not in the agent's record yet. Answer it in the terminal."
 	typedOMPOne   = "Only one choice from one list can be sent from here, and only when the terminal shows each choice apart. Answer it in the terminal."
 	typedOMPAlike = "In the terminal this choice reads like another, or cannot be read for certain. Answer it in the terminal."
+	typedOMPApart = "The agent's dialog does not show every choice of this question apart from the others, so an answer here could not be checked. Answer it in the terminal."
 	typedOMPTool  = "The dialog shows only part of what this tool would do. Answer it in the terminal."
 )
 

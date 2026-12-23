@@ -122,6 +122,9 @@ func readable(item Item, data []byte) bool {
 		if _, err := v.Position.Number(); err != nil || v.At.IsZero() || v.ConversationID == "" || v.Author == "" || v.State == "" {
 			return false
 		}
+		if v.Reason != "" && (v.Author != "user" || v.State != "withdrawn" || v.CommandID == "") {
+			return false
+		}
 		if v.Item != nil {
 			return v.Body == nil && v.BodyRef == "" && readableHarness(v)
 		}

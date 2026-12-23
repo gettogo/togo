@@ -55,6 +55,10 @@ type Engine struct {
 	srv         servers
 	endpointOps endpointOperations
 	starts      *starts.Registry
+	launchStr   launchStreams
+	// histSlots holds a value per history read for a session no client
+	// asked for (historySlot).
+	histSlots chan struct{}
 
 	mu       sync.Mutex
 	sessions map[string]*sess
@@ -127,7 +131,8 @@ func New(cfg Config) *Engine {
 		cfg.Scale = 1
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &Engine{ctx: ctx, cancel: cancel, cfg: cfg, sessions: map[string]*sess{}, log: cfg.Log, red: cfg.Redactor}
+	e := &Engine{ctx: ctx, cancel: cancel, cfg: cfg, sessions: map[string]*sess{}, log: cfg.Log, red: cfg.Redactor,
+		histSlots: make(chan struct{}, historiesAtOnce)}
 	e.launching, e.stopLaunch = context.WithCancel(ctx)
 	if e.log == nil {
 		e.log = &Log{}
@@ -430,7 +435,7 @@ func (e *Engine) TurnRunning(id string) bool {
 		return false
 	}
 	working, known := s.turnLocked()
-	return known && working
+	return known && working || s.said.adrift
 }
 
 // NeedsYou reports whether a question or an approval of the session waits

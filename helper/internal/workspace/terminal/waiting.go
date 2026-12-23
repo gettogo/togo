@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
@@ -149,7 +150,7 @@ func (t *Terminal) reconcile(ctx context.Context, host string, s *sessionState) 
 		}
 		for id, e := range other.reqs {
 			question := e.open.Action.Kind == "question"
-			if e.closed || (other == c && live[id]) || (question && !known) || (!question && !known && !read) {
+			if e.closed || (other == c && live[id]) || (question && (!known || w.MissingQuestions)) || (!question && !known && !read) {
 				// Open, or something that cannot be told about now: only a
 				// successful read may close it. The engine knows questions;
 				// approvals the approval store, and the engine through it.
@@ -371,7 +372,7 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 // a renewal may keep the number of choices and change what they are.
 func sameRequest(a, b store.RequestUpdate, run string) bool {
 	return a.Occurrence == b.Occurrence && a.RunNative == run && a.Question == b.Question && a.ExpiresAt == b.ExpiresAt && a.ResponseMode == b.ResponseMode &&
-		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices) && reflect.DeepEqual(a.Form, b.Form)
+		reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices) && reflect.DeepEqual(a.Form, b.Form) && slices.Equal(a.Picks, b.Picks)
 }
 
 // closeRequest closes a request this process knows, with state, and the
