@@ -74,6 +74,9 @@ type Prompt struct {
 	// one of its questions or its review). The question item the
 	// transcript draws stands for the whole dialog.
 	Ask bool
+	// Unshown marks a prompt that asks about more than it says: the plan
+	// or the file change drawn above it (unshown.go).
+	Unshown bool
 	// Form is set for OpenCode's question dialog (opencodeask.go). The
 	// question item its server reports stands for the dialog.
 	Form *wire.FormDialog
@@ -184,6 +187,7 @@ func Detect(screen string) (Prompt, bool) {
 	}
 	p.Fingerprint = fingerprint(p)
 	p.Ask = isAsk
+	p.Unshown = !isAsk && unshown(p)
 	return p, true
 }
 

@@ -340,11 +340,12 @@ func (h *Hub) decorateLocked(sessions []session.Session) []session.Session {
 	return out
 }
 
-// pendingLocked returns the open approvals, oldest first.
+// pendingLocked returns the open approvals as a phone gets them, oldest
+// first.
 func (h *Hub) pendingLocked() []wire.Approval {
 	out := make([]wire.Approval, 0, len(h.approvals))
 	for _, a := range h.approvals {
-		out = append(out, a)
+		out = append(out, a.ForPhone())
 	}
 	slices.SortFunc(out, func(a, b wire.Approval) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RequestID, b.RequestID))

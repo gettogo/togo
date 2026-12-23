@@ -6,39 +6,18 @@
     "sessionId": "s_aaaaaaaaaa",
     "bib": "03",
     "agent": "copilot",
-    "title": "Plan Ready for Review",
-    "body": "",
+    "title": "Check the full request in the terminal",
+    "body": "No request text supplied",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
     "expires": 1793874600,
-    "options": [
-      {
-        "n": 1,
-        "label": "Accept plan and continue in Autopilot execution mode",
-        "role": "other"
-      },
-      {
-        "n": 2,
-        "label": "Accept plan and continue in Interactive execution mode",
-        "role": "approve"
-      },
-      {
-        "n": 3,
-        "label": "Exit to Interactive execution mode without running the plan",
-        "role": "deny"
-      },
-      {
-        "n": 4,
-        "label": "Suggest changes",
-        "role": "other"
-      }
-    ]
+    "options": []
   },
   "expect": {
     "title": "03 Copilot CLI",
-    "subtitle": "Plan Ready for Review",
-    "body": "",
-    "category": "togo.request"
+    "subtitle": "Check the full request in the terminal",
+    "body": "No request text supplied",
+    "category": "togo.info"
   }
 }

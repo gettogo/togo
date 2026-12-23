@@ -45,7 +45,7 @@ func (s *Sender) observe(ev wire.Event, sid string, info SessionInfo, now time.T
 			}
 			return
 		}
-		a := pl.Approval
+		a := pl.Approval.ForPhone()
 		bib, agent := a.Bib, requestAgent(a.Agent, info)
 		if bib == nil {
 			bib = info.Bib

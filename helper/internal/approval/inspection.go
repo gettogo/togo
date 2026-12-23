@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -130,6 +131,15 @@ func sameInspection(a, b *wire.Inspection) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 
+// unshown marks a as asking about more than p says. A plan's question has
+// no text of its own to show, which is then said.
+func unshown(a *wire.Approval, p detect.Prompt) {
+	a.Unshown = p.Unshown
+	if p.Unshown && a.Inspection == nil && p.Kind != detect.KindPermission {
+		a.Inspection = inspection.Missing()
+	}
+}
+
 // screenInspection labels a permission even if the detector could only
 // recover a title. Do not mistake a question or sign-in for a command.
 func screenInspection(a *wire.Approval) {
@@ -163,3 +173,12 @@ func (s *Store) upgradeLocked(cur *entry, a wire.Approval) wire.Approval {
 	s.takeCommandLocked(cur)
 	return s.republishLocked(cur, before).a
 }
+
+type shownKey struct{}
+
+// WithShown says that the answer in ctx was given to a record of the
+// agent's that shows all of what it allows, where the request read off the
+// screen does not: Claude Code's plan, in the chat.
+func WithShown(ctx context.Context) context.Context { return context.WithValue(ctx, shownKey{}, true) }
+
+func shownWhole(ctx context.Context) bool { return ctx.Value(shownKey{}) != nil }

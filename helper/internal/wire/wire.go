@@ -444,6 +444,7 @@ type AskParams struct {
 	OfferID string `json:"-"` // links a question to its own in-process ask, even while opening
 	// Inspection is present for a blocking permission hook.
 	Inspection *Inspection `json:"inspection,omitempty"`
+	Unshown    bool        `json:"-"` // Approval.Unshown, of the question it stands for
 	SessionID  *string     `json:"sessionId"`
 	Title      string      `json:"title"`
 	Options    []string    `json:"options"`

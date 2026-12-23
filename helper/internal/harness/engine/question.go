@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gettogo/togo/helper/internal/approval"
 	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -53,6 +54,9 @@ func (e *Engine) answerQuestion(ctx context.Context, s *sess, target string, ans
 			return harness.ActionResult{}, invalidArgs("the answer is not one of the question's options")
 		}
 		sends = append(sends, send{a.RequestID, raw})
+	}
+	if item.ShowsWhole() {
+		ctx = approval.WithShown(ctx)
 	}
 	for _, sd := range sends {
 		if err := e.cfg.Approvals.Answer(ctx, sd.id, sd.raw, wire.ByPhone); err != nil {

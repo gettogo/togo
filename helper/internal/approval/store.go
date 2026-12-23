@@ -204,6 +204,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 		if p.Kind == detect.KindPermission {
 			screenInspection(&cur.a)
 		}
+		unshown(&cur.a, p)
 		s.takeCommandLocked(cur)
 		s.republishLocked(cur, before)
 		s.mu.Unlock()
@@ -233,6 +234,7 @@ func (s *Store) PromptSeen(ctx context.Context, sessionID string, p detect.Promp
 	if p.Kind == detect.KindPermission {
 		screenInspection(&a)
 	}
+	unshown(&a, p)
 	edit := s.shownFor(sessionID, &a)
 	opened := s.open(a, p.Fingerprint, nil, nil)
 	s.withEntry(opened.RequestID, func(e *entry) { e.shown, e.edit, e.drawn = p.Subject, edit, detect.Drawn(p.Snippet, p) })
@@ -298,12 +300,13 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	var shown *wire.Subject
 	subject := ev.Data.Subject
 	permission := false
+	var seen detect.Prompt
 	if sessionID != "" {
 		if screen, err := s.cfg.Tmux.CapturePane(ctx, target(sessionID)); err == nil {
 			// The prompt on screen is taken only when it asks about what
 			// the hook asked about; another one opens its own request.
 			if p, ok := detect.Detect(screen); ok && hookOwns(ev.Data.Subject, a.Agent, p.Subject) {
-				permission = p.Kind == detect.KindPermission
+				permission, seen = p.Kind == detect.KindPermission, p
 				fp, a.Options, a.Snippet, shown, drawn = p.Fingerprint, p.Options, p.Snippet, p.Subject, detect.Drawn(p.Snippet, p)
 				if subject == nil {
 					subject = p.Subject
@@ -323,6 +326,7 @@ func (s *Store) OpenFromHook(ctx context.Context, sessionID string, ev wire.Hook
 	if permission || ev.Data.Command != "" {
 		screenInspection(&a)
 	}
+	unshown(&a, seen)
 	s.mu.Lock()
 	edit := s.hookAskedLocked(sessionID, ev, fp, &a)
 	if s.questionWaitingLocked(sessionID) {
@@ -365,7 +369,7 @@ func (s *Store) OpenAsk(ctx context.Context, p wire.AskParams) (wire.Approval, <
 	} else {
 		a = s.base(ctx, "", wire.SourceAsk)
 	}
-	a.OfferID, a.Inspection = p.OfferID, p.Inspection
+	a.OfferID, a.Inspection, a.Unshown = p.OfferID, p.Inspection, p.Unshown
 	a.Title = truncate(p.Title, wire.MaxTitle)
 	a.AllowText = p.AllowText
 	roles := AskRoles(p.Options, p.Approve, p.Deny)

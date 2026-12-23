@@ -146,7 +146,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	if found && it.Question != nil {
-		if q := it.Question; q.Answerable != nil && !*q.Answerable {
+		if q := it.Question; q.Answerable != nil && !*q.Answerable || q.Unshown && !q.Denies(sentAnswers(req.Args["answers"])) {
 			return harness.ActionResult{Result: harness.ResultFallback, Message: "Answer this question in the terminal"}, nil
 		}
 		if it.Question.Occurrence != "" {

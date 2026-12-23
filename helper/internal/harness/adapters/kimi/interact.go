@@ -149,6 +149,7 @@ func (w *Wire) approval(r record, req interaction, at time.Time) []harness.Item 
 			body.Inspection = inspection.New(wire.SubjectCommand, req.Display.Command, wire.SourceHook)
 		}
 	}
+	body.Unshown = body.Inspection == nil
 	body.Questions = []harness.Question{q}
 	it := harness.Item{ID: r.ID, TurnID: w.turnID(), Kind: harness.KindQuestion, At: at, Question: body}
 	w.open[r.ID] = it

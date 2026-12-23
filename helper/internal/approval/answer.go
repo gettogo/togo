@@ -119,6 +119,11 @@ func (s *Store) answerEntry(ctx context.Context, e *entry, d wire.Decision, by s
 		return false, invalid("this request can only be answered in the terminal")
 	}
 	opt, err := pick(e.a, d)
+	if err == nil && d.Kind != wire.DecisionDeny && (opt == nil || opt.Role != wire.RoleDeny) && e.a.Withheld() && !shownWhole(ctx) {
+		// Whichever way it came: a list, a notification sent before, a
+		// Watch, or an app that shows choices it was not given.
+		err = invalid("this request does not show all it asks for; answer it in the terminal")
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return false, err

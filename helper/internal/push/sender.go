@@ -232,7 +232,7 @@ func (s *Sender) message(ev wire.Event, sid string, info SessionInfo) (Message, 
 
 	switch pl := deref(ev.Payload).(type) {
 	case wire.ApprovalOpenEvent:
-		a := pl.Approval
+		a := pl.Approval.ForPhone()
 		if pl.Restored {
 			// Rang before the helper restarted: not again, now or on a
 			// later update of the same request.

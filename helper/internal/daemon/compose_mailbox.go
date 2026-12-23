@@ -91,7 +91,7 @@ func (c *Components) mailboxDevices() []mailbox.Device {
 func (c *Components) pendingOptions(requestID string) ([]wire.Option, bool) {
 	for _, a := range c.Approvals.Pending("") {
 		if a.RequestID == requestID {
-			return a.Options, true
+			return a.ForPhone().Options, true
 		}
 	}
 	return nil, false

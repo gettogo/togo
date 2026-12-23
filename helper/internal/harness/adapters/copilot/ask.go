@@ -229,7 +229,7 @@ func planQuestion(input json.RawMessage) (*harness.QuestionBody, bool) {
 		Questions: []harness.Question{{ID: "0", Header: "Plan", Prompt: prompt, Options: opts}},
 		// From the Lock Screen: run with approvals, or leave plan mode
 		// without running; autopilot stays an in-app choice.
-		Approve: planActions[1].ID, Deny: planActions[2].ID,
+		Approve: planActions[1].ID, Deny: planActions[2].ID, Unshown: true,
 	}, true
 }
 

@@ -34,7 +34,11 @@ func (s *Store) list(_ context.Context, raw json.RawMessage) (any, error) {
 		}
 		id = *p.SessionID
 	}
-	return map[string]any{"approvals": s.Pending(id)}, nil
+	open := s.Pending(id)
+	for i := range open {
+		open[i] = open[i].ForPhone()
+	}
+	return map[string]any{"approvals": open}, nil
 }
 
 func (s *Store) answer(ctx context.Context, raw json.RawMessage) (any, error) {

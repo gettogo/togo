@@ -41,6 +41,9 @@ type Approval struct {
 	Command string `json:"-"`
 	Path    string `json:"-"`
 	Change  string `json:"-"`
+	// Unshown says the prompt on screen asks about more than was read of
+	// it (withheld.go). In-process: a phone gets the request ForPhone.
+	Unshown bool `json:"-"`
 	// Form is the question dialog a request found on screen is, to tell
 	// which question of the agent's own it stands for.
 	Form *FormDialog `json:"-"`
@@ -85,6 +88,13 @@ type ApprovalOpenEvent struct {
 	Restored bool `json:"-"`
 	// Replaces names the retired offer of this same prompt, for push only.
 	Replaces string `json:"-"`
+}
+
+// MarshalJSON writes the request as a phone gets it.
+func (e ApprovalOpenEvent) MarshalJSON() ([]byte, error) {
+	type plain ApprovalOpenEvent
+	e.Approval = e.Approval.ForPhone()
+	return json.Marshal(plain(e))
 }
 
 type ApprovalClosedEvent struct {

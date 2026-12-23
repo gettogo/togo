@@ -39,3 +39,18 @@ func (q QuestionBody) displayQuestions() []Question {
 	fields[0].Prompt = string(r[:min(len(r), 4*MaxTitle)])
 	return fields
 }
+
+// Denies reports whether answers only deny the permission q.
+func (q QuestionBody) Denies(answers map[string][]string) bool {
+	if q.Deny == "" || len(q.Questions) != 1 || len(answers) != 1 {
+		return false
+	}
+	return slices.Equal(answers[q.Questions[0].ID], []string{q.Deny})
+}
+
+// ShowsWhole reports whether the item holds all of what q allows, as the
+// agent recorded it.
+func (q QuestionBody) ShowsWhole() bool {
+	i := q.Inspection
+	return i != nil && i.CompleteSource() && !i.Redacted && i.OmittedBytes == 0
+}
