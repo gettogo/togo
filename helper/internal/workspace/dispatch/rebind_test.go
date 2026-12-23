@@ -115,6 +115,11 @@ func TestReattachQueuedPrompt(t *testing.T) {
 				}
 			}
 			r.waitStatus(t, id, "withdrawn")
+			reason := store.QueueLost
+			if name == "stop" {
+				reason = "not_sent" // the person's own doing
+			}
+			r.wantReceipt(t, id, "withdrawn", reason)
 			if !errors.Is(l.Step(ctx), harness.ErrBusy) || len(r.Term.Submitted()) != 0 {
 				t.Fatal(r.Term.Submitted())
 			}

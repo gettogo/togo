@@ -69,6 +69,12 @@ func (l *Lane) watch(r reader) error {
 		l.signal()
 		return err
 	}
+	l.follow(r)
+	return err
+}
+
+// follow keeps looking for a prompt's record.
+func (l *Lane) follow(r reader) {
 	go func() {
 		delay := 100 * time.Millisecond
 		for l.enabled.Load() {
@@ -95,7 +101,6 @@ func (l *Lane) watch(r reader) error {
 			l.mu.Unlock()
 		}
 	}()
-	return err
 }
 
 // Only positive evidence can retire a reader. A lagging mapper, a failed
@@ -159,6 +164,8 @@ func (l *Lane) observe(r reader) (bool, error) {
 	if after.Native != "" && after.Native != got.Native {
 		return l.doubt(ctx, r, false)
 	}
+	// Before the receipt lets the next prompt go, in this lane or another.
+	l.target.Proved(got)
 	if err := l.record(ctx, r.work, r.Anchor, got, r.correlation); err != nil {
 		if errors.Is(err, store.ErrStaleReading) {
 			return l.doubt(ctx, r, true)
@@ -175,11 +182,6 @@ func (l *Lane) observe(r reader) (bool, error) {
 	}
 	l.mu.Lock()
 	l.native = got.Native
-	l.unread = nil
-	if got.Position > 0 && r.Anchor.Feed != "events" {
-		// OpenCode's proof names a message, not a place in a file.
-		l.unread = &unread{anchor: r.Anchor, proof: got}
-	}
 	delete(l.items, r.itemID)
 	l.mu.Unlock()
 	return false, nil

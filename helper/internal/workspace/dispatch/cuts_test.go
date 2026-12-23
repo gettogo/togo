@@ -21,6 +21,7 @@ type cut struct {
 	claimed   func()
 	proved    func()
 	selecting func()
+	accepted  func()
 }
 
 func (c *cut) wrap(db Ledger) Ledger { c.Ledger = db; return c }
@@ -29,6 +30,9 @@ func (c *cut) Accept(ctx context.Context, user, id string, in store.Intent) (wor
 		return workspace.Receipt{}, store.ErrUnavailable
 	}
 	r, err := c.Ledger.Accept(ctx, user, id, in)
+	if c.accepted != nil {
+		c.accepted()
+	}
 	if c.where == "accept" {
 		return workspace.Receipt{}, store.ErrUnavailable
 	}
@@ -429,13 +433,9 @@ func TestFailedBeforeEnterWithdrawsWithoutRetryingThePaste(t *testing.T) {
 			}
 			r.bind.b.Pending = 0
 			_ = r.lane.Step(ctx)
-			want := ""
-			if extra != "" {
-				want = "mine" + extra
-			} else if !slices.Equal(r.Term.KeysSent(), []string{"C-u"}) {
-				t.Fatal("expected Pi line clear", r.Term.KeysSent())
-			}
-			if len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 1 || r.Term.Line() != want {
+			// Nothing on the line is ever cleared.
+			want := "mine" + extra
+			if len(r.Term.KeysSent()) != 0 || len(r.Term.Submitted()) != 0 || len(r.Term.Pasted()) != 1 || r.Term.Line() != want {
 				t.Fatal(mode, r.Term.Line(), r.Term.Log())
 			}
 		}

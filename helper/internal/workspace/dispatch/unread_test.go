@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/harness/sessiongen"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
@@ -109,40 +110,91 @@ func (r *rig) wantHeld(t *testing.T) {
 	}
 }
 
+// waitSeen waits until the chat has the agent's own record of a prompt.
+func (r *rig) waitSeen(t *testing.T, text string) {
+	t.Helper()
+	for until := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		for _, it := range r.Read().Items {
+			if it.User != nil && it.User.Text == text && it.TurnID != "" {
+				return
+			}
+		}
+		if time.Now().After(until) {
+			t.Fatal("the chat never showed", text)
+		}
+	}
+}
+
 func TestSecondQueuedPromptWaitsForTheFirstTurnToBeRead(t *testing.T) {
-	for agent, end := range map[string]string{"pi": `"role":"assistant"`, "claude": "turn_duration"} {
-		t.Run(agent, func(t *testing.T) {
-			ctx := t.Context()
-			var r *rig
-			if agent == "pi" {
-				r = newRig(t, false, nil)
-			} else {
-				r = claudeRig(t, false)
+	const enqueued, started = "session.inbox.enqueued", "session.execution.started"
+	for name, gates := range map[string][]string{
+		"pi":     {`"first"`, `"role":"assistant"`},
+		"claude": {`"first"`, "turn_duration"},
+		// The prompt and the start of its turn are two events.
+		"opencode": {enqueued, started, "session.execution.succeeded"},
+	} {
+		for _, handback := range []bool{false, true} {
+			if handback {
+				name += "/handed back"
 			}
-			release := r.holdRecords(t, `"first"`, end)
-			// The first turn is read right after the second text is in.
-			r.Term.OnPaste = func(text string) {
-				if text == longPrompt {
-					release[0]()
-					r.waitWorking(t)
+			t.Run(name, func(t *testing.T) {
+				ctx := t.Context()
+				var r *rig
+				switch strings.TrimSuffix(name, "/handed back") {
+				case "pi":
+					r = newRig(t, false, nil)
+				case "claude":
+					r = claudeRig(t, false)
+				default:
+					r = openCodeRig(t, new(cut))
 				}
-			}
-			queueTwo(t, r)
-			r.wantHeld(t)
-			release[0]()
-			r.waitWorking(t)
-			r.wantHeld(t)
-			release[1]()
-			r.waitWork(t, false)
-			r.Term.OnPaste = nil
-			if err := r.lane.Step(ctx); err != nil {
-				t.Fatal(err)
-			}
-			r.waitStatus(t, "two", "applied")
-			if !slices.Equal(r.Term.Submitted(), []string{"first", longPrompt}) || r.enters() != 2 {
-				t.Fatal(r.Term.Submitted(), r.enters())
-			}
-		})
+				release := r.holdRecords(t, gates...)
+				last := len(gates) - 1
+				// The first turn starts for the chat once the second text is in.
+				r.Term.OnPaste = func(text string) {
+					if text == longPrompt {
+						for _, open := range release[:last] {
+							open()
+						}
+						r.waitWorking(t)
+					}
+				}
+				queueTwo(t, r)
+				r.wantHeld(t)
+				if handback {
+					// The same agent process and the same queue.
+					r.lane.Handback()
+					lane, err := Attach(ctx, true, r.Engine, r.db, r.bind, "chat")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer lane.Handback()
+					r.lane = lane
+					r.wantHeld(t)
+				}
+				for i, open := range release {
+					open()
+					switch {
+					case i == last:
+						r.waitWork(t, false)
+						continue
+					case i == last-1:
+						r.waitWorking(t)
+					default:
+						r.waitSeen(t, "first")
+					}
+					r.wantHeld(t)
+				}
+				r.Term.OnPaste = nil
+				if err := r.lane.Step(ctx); err != nil {
+					t.Fatal(err)
+				}
+				r.waitStatus(t, "two", "applied")
+				if !slices.Equal(r.Term.Submitted(), []string{"first", longPrompt}) || r.enters() != 2 {
+					t.Fatal(r.Term.Submitted(), r.enters())
+				}
+			})
+		}
 	}
 }
 
@@ -170,14 +222,14 @@ func TestATurnThatStartsAfterThePasteStopsEnter(t *testing.T) {
 				_, _, err = r.lane.Submit(ctx, "u", "x", mode, longPrompt)
 			}
 			var told *harness.FallbackError
-			if !errors.Is(err, errEditor) || !errors.As(err, &told) || told.Detail != store.WorkingTextCleared {
+			if !errors.Is(err, errEditor) || !errors.As(err, &told) || told.Detail != store.WorkingTextLeft {
 				t.Fatal(err)
 			}
-			r.wantReceipt(t, "x", "withdrawn", store.WorkingTextCleared)
-			if !strings.HasSuffix(r.notice(t, store.WorkingTextCleared), longPrompt) {
+			r.wantReceipt(t, "x", "withdrawn", store.WorkingTextLeft)
+			if !strings.HasSuffix(r.notice(t, store.WorkingTextLeft), longPrompt) {
 				t.Fatal("the notice lost some of the prompt")
 			}
-			if r.Term.Line() != "" || !slices.Equal(r.Term.KeysSent(), []string{"C-u"}) {
+			if r.Term.Line() != longPrompt || len(r.Term.KeysSent()) != 0 {
 				t.Fatal(r.Term.Line(), r.Term.KeysSent())
 			}
 			// It is not tried again by itself. The person's own retry goes once.
@@ -187,6 +239,14 @@ func TestATurnThatStartsAfterThePasteStopsEnter(t *testing.T) {
 			if err := r.lane.Step(ctx); !errors.Is(err, harness.ErrBusy) || r.enters() != 0 {
 				t.Fatal(err, r.Term.Log())
 			}
+			// While the text sits there the next send is told what to do.
+			for _, next := range []string{"now", "queue"} {
+				_, err := r.Engine.Send(ctx, harness.SendRequest{Session: r.ID, Mode: next, Text: "next"})
+				if !errors.As(err, &told) || told.Detail != engine.LeftoverText || len(r.Term.Pasted()) != 1 || r.Term.Line() != longPrompt {
+					t.Fatal(next, err, r.Term.Log())
+				}
+			}
+			r.deskClears()
 			if rec, _, err := r.lane.Submit(ctx, "u", "again", "now", longPrompt); err != nil || rec.State != "applied" {
 				t.Fatal(rec, err)
 			}
@@ -202,16 +262,14 @@ func TestATurnThatStartsAfterThePasteStopsEnter(t *testing.T) {
 func TestTheWaitCountsFromTheFirstLook(t *testing.T) {
 	ctx := t.Context()
 	r := newRig(t, false, nil)
+	r.lane.patience = 100 * time.Millisecond
 	queueTwo(t, r)
-	r.waitTurnEnd(t, "first")
-	if !r.lane.unread.until.IsZero() {
-		t.Fatal("the wait began before anything waited")
-	}
+	r.waitTurnEnd(t, "first") // takes longer than the wait may
 	path := r.log.Main()
 	if err := os.Rename(path, path+".away"); err != nil {
 		t.Fatal(err)
 	}
-	err := r.lane.settled(ctx, &projection{})
+	err := r.lane.settled(ctx, &projection{}, "")
 	if back := os.Rename(path+".away", path); back != nil {
 		t.Fatal(back)
 	}
@@ -239,24 +297,17 @@ func TestAWaitThatEndsUnreadTypesNothing(t *testing.T) {
 			ctx := t.Context()
 			r := newRig(t, false, nil)
 			release := r.holdRecords(t, `"first"`)
+			if how == "time" {
+				r.lane.patience = time.Nanosecond
+			}
 			queueTwo(t, r)
 			r.wantHeld(t)
+			reason := store.TurnUnread
 			process := r.bind.b.Incarnation
 			switch how {
-			case "time":
-				r.lane.unread.until = time.Now()
 			case "file replaced":
-				path := r.log.Main()
-				old, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path+".new", old, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Rename(path+".new", path); err != nil {
-					t.Fatal(err)
-				}
+				r.replaceRecord(t)
+				reason = store.RecordReplaced
 			case "agent replaced":
 				r.bind.b.Incarnation.PID++
 			}
@@ -273,8 +324,8 @@ func TestAWaitThatEndsUnreadTypesNothing(t *testing.T) {
 			if !errors.Is(err, errNotRead) || errors.Is(err, harness.ErrBusy) {
 				t.Fatal(err)
 			}
-			r.wantReceipt(t, "two", "withdrawn", store.TurnUnread)
-			if !strings.HasSuffix(r.notice(t, store.TurnUnread), longPrompt) {
+			r.wantReceipt(t, "two", "withdrawn", reason)
+			if !strings.HasSuffix(r.notice(t, reason), longPrompt) {
 				t.Fatal("the notice lost some of the prompt")
 			}
 			// The turn ends after the wait did.
@@ -294,6 +345,7 @@ func TestAWaitThatEndsUnreadTypesNothing(t *testing.T) {
 func TestNowSendBehindAnUnreadTurnSaysWhy(t *testing.T) {
 	ctx := t.Context()
 	r := newRig(t, false, nil)
+	r.lane.patience = nowPatience + time.Second
 	r.holdRecords(t, `"first"`)
 	if rec, _, err := r.lane.Submit(ctx, "u", "one", "now", "first"); err != nil || rec.State != "applied" {
 		t.Fatal(rec, err)
@@ -307,68 +359,11 @@ func TestNowSendBehindAnUnreadTurnSaysWhy(t *testing.T) {
 		t.Fatal(r.Term.Pasted())
 	}
 	// Once the wait is over for good, a new send is the person's decision.
-	r.lane.unread.until = time.Now()
+	time.Sleep(2 * time.Second)
 	if rec, _, err := r.lane.Submit(ctx, "u", "three", "now", "third"); err != nil || rec.State != "applied" {
 		t.Fatal(rec, err)
 	}
 	if !slices.Equal(r.Term.Submitted(), []string{"first", "third"}) || r.enters() != 2 {
 		t.Fatal(r.Term.Submitted())
-	}
-}
-
-// Someone types at the desk while a turn starts under a pasted prompt.
-func TestDeskTypingWhenATurnStartsUnderThePrompt(t *testing.T) {
-	for _, desk := range []string{"adds", "replaces", "same words", "two lines"} {
-		t.Run(desk, func(t *testing.T) {
-			ctx := t.Context()
-			r := newRig(t, false, nil)
-			r.holdRecords(t, `"role":"assistant"`)
-			text, left := "mine", ""
-			if desk == "two lines" {
-				text, left = "mine\ntoo", "mine\ntoo"
-			}
-			seen := false
-			r.bind.check = func() {
-				if r.Term.Line() != text || seen {
-					return
-				}
-				seen = true
-				if err := r.log.Append(sessiongen.Turn{Prompt: "typed at the desk", Say: 5}); err != nil {
-					t.Error(err)
-				}
-				r.waitWorking(t)
-				var typed string
-				switch desk {
-				case "adds":
-					typed, left = " and more", "mine and more"
-				case "replaces":
-					typed, left = "theirs", "theirs"
-				case "same words":
-					typed = "mine"
-				default:
-					return
-				}
-				if desk != "adds" {
-					if err := r.Term.Keys(ctx, r.ID, "C-u"); err != nil {
-						t.Error(err)
-					}
-				}
-				if err := r.Term.TypeKeys(ctx, r.ID, typed); err != nil {
-					t.Error(err)
-				}
-			}
-			_, _, err := r.lane.Submit(ctx, "u", "x", "now", text)
-			if !seen || !errors.Is(err, errEditor) || r.enters() != 0 || r.Term.Line() != left {
-				t.Fatalf("err=%v line=%q keys=%q", err, r.Term.Line(), r.Term.KeysSent())
-			}
-			want := store.WorkingTextLeft
-			if left == "" {
-				want = store.WorkingTextCleared
-			}
-			r.wantReceipt(t, "x", "withdrawn", want)
-			if !strings.HasSuffix(r.notice(t, want), text) {
-				t.Fatal("the notice lost the prompt")
-			}
-		})
 	}
 }

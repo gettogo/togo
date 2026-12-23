@@ -273,11 +273,13 @@ func (tx *wtx) claimBlock(e effectRow, liveStop bool) (reason string, final bool
 const EditorFailure = "Not sent. The draft could not be confirmed before Enter. Check the input before trying again."
 
 // What a receipt says of a prompt held back because the agent was working
-// once its text was in, or because the turn before it was not read in time.
+// once its text was in, or because of the turn before it.
 const (
-	WorkingTextCleared = "Not sent. The agent was working before Enter was pressed. The text was taken off its input line."
-	WorkingTextLeft    = "Not sent. The agent was working before Enter was pressed. The text may still be on its input line. Clear it there before sending again."
-	TurnUnread         = "Not sent. Togo could not read in time whether the agent had finished the prompt before it. Nothing was typed."
+	WorkingTextLeft = "Not sent. The agent started working before Enter was pressed. The text is on the agent's input line in the terminal. Clear it or send it there before you send anything else."
+	TurnUnread      = "Not sent. Togo could not read in time whether the agent had finished the prompt before it. Nothing was typed."
+	RecordMissing   = "The chat record was unavailable. Nothing was sent."
+	QueueLost       = "The queued prompt could not be restored. Nothing was sent."
+	RecordReplaced  = "Not sent. The agent's chat record was replaced before Togo had read the prompt before this one. Nothing was typed."
 )
 
 // Outcome is what the dispatcher knows after trying to type or call.
@@ -298,9 +300,8 @@ const (
 	// EditorFailed means a claimed prompt stopped before Enter.
 	// Do not paste it a second time, even for a queued send.
 	EditorFailed
-	// WorkingCleared and WorkingLeft are EditorFailed for an agent that was
-	// working by then: the text was taken off its input line, or was not.
-	WorkingCleared
+	// WorkingLeft is EditorFailed for an agent that was working by then,
+	// with the text still on its input line.
 	WorkingLeft
 )
 
@@ -350,7 +351,7 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 			}
 		case Ambiguous:
 			return tx.markUncertain(e.ID, reasonDeliveryUnknown)
-		case NotSent, TerminalFailed, EditorFailed, WorkingCleared, WorkingLeft:
+		case NotSent, TerminalFailed, EditorFailed, WorkingLeft:
 			if _, err := tx.exec(`UPDATE effect SET state = 'queued', incarnation = 0, claimed_at = 0, mark_feed = '', payload=json_remove(payload,'$.proof'),
 				mark_identity = '', mark_position = 0, correlation = '', rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
 				return err
@@ -361,8 +362,6 @@ func (s *Store) RecordDispatch(ctx context.Context, effectID string, outcome Out
 			switch outcome {
 			case EditorFailed:
 				return tx.withdrawEffect(e.ID, EditorFailure)
-			case WorkingCleared:
-				return tx.withdrawEffect(e.ID, WorkingTextCleared)
 			case WorkingLeft:
 				return tx.withdrawEffect(e.ID, WorkingTextLeft)
 			}

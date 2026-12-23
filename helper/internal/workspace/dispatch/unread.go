@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/gettogo/togo/helper/internal/harness"
-	"github.com/gettogo/togo/helper/internal/harness/source"
+	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
@@ -34,65 +34,34 @@ func (r *refusal) Unwrap() []error {
 
 var errNotRead = errors.New(store.TurnUnread)
 
-// unread is the last prompt this lane proved from the agent's record. The
-// proof reads the record itself and can be ahead of the chat, which says
-// whether the agent works. The next prompt touches the input line only
-// once the chat has read past it.
-type unread struct {
-	anchor source.PromptAnchor
-	proof  source.PromptIntake
-	// until ends the wait, and is set when a prompt first has to wait: the
-	// turn itself may run for hours before anything asks. A prompt admitted
-	// before it is refused then; one sent later is a person's new decision.
-	until time.Time
-}
+// uncertainText is what version 1 is told of a prompt in doubt.
+const uncertainText = "The agent may already have this prompt. Check the terminal before sending it again."
 
-// settled lets the next prompt go, or says why it may not. The caller
-// holds the writer, and the binding still names the lane's process.
-func (l *Lane) settled(ctx context.Context, p *projection) error {
-	l.mu.Lock()
-	u := l.unread
-	l.mu.Unlock()
-	if u == nil {
-		return nil
-	}
-	read, same := l.target.ReadPast(ctx, u.anchor, u.proof)
-	if read {
-		l.mu.Lock()
-		if l.unread == u {
-			l.unread = nil
-		}
-		l.mu.Unlock()
-		return nil
-	}
-	now := time.Now()
-	if u.until.IsZero() {
-		u.until = now.Add(unreadPatience)
-	}
-	if !same && now.Before(u.until) {
-		// Another file or conversation: this wait can never be met, and
-		// the prompts behind it were not meant for what is there now.
-		u.until = now
-	}
-	switch {
-	case now.Before(u.until):
+// settled lets the next prompt go once the chat has read the turn before
+// it, so that nothing is typed while it is unknown whether that turn runs.
+// The caller holds the writer and has checked the binding.
+func (l *Lane) settled(ctx context.Context, p *projection, text string) error {
+	switch l.target.Barrier(ctx, p.admitted, l.patience) {
+	case engine.BarrierWait:
 		return errUnread
-	case p.admitted.After(u.until):
-		return nil
+	case engine.BarrierExpired:
+		return l.refuse(ctx, p, text, store.TurnUnread, errNotRead)
+	case engine.BarrierChanged:
+		return l.refuse(ctx, p, text, store.RecordReplaced, errNotRead)
 	}
-	return errNotRead
+	return nil
 }
 
-// refuseUnread takes back a prompt whose wait ended before the paste.
-func (l *Lane) refuseUnread(ctx context.Context, p *projection, text string) error {
-	took, _, err := l.withdrawAs(context.WithoutCancel(ctx), p, store.TurnUnread)
+// refuse takes back a prompt nothing of which was typed, for good.
+func (l *Lane) refuse(ctx context.Context, p *projection, text, reason string, kind error) error {
+	took, _, err := l.withdrawAs(context.WithoutCancel(ctx), p, reason)
 	if err != nil {
 		return err
 	}
 	if took {
-		l.target.NotSent(store.TurnUnread, text)
+		l.target.NotSent(reason, text)
 	}
-	return &refusal{store.TurnUnread, errNotRead}
+	return &refusal{reason, kind}
 }
 
 // giveUp takes back a "now" send that could not go in time.
@@ -103,4 +72,41 @@ func (l *Lane) giveUp(ctx context.Context, p *projection, why error) (untyped bo
 	}
 	_, untyped, err = l.withdrawAs(ctx, p, store.TurnUnread)
 	return untyped, &refusal{store.TurnUnread, errNotRead}, err
+}
+
+// maybeEntered settles a prompt whose text left the input line without
+// this helper pressing Enter. Someone at the desk may have sent it, so it
+// is never called not sent: the agent's record says it arrived, or it
+// stays in doubt while the record is watched.
+func (l *Lane) maybeEntered(ctx context.Context, p *projection, r reader, terminal bool, sent harness.SendResult) (harness.SendResult, error) {
+	outcome := store.Sent
+	if terminal || !l.current() {
+		outcome = store.Ambiguous // no record to look in, or not ours to read
+	}
+	if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, outcome); err != nil {
+		l.storageFailure(err)
+		return sent, ErrUncertain
+	}
+	if outcome == store.Ambiguous {
+		l.unproven(r.work.CommandID, r.itemID, r.work.Text)
+		return sent, ErrUncertain
+	}
+	again, err := l.observe(r)
+	if again && err == nil {
+		again, err = l.doubt(ctx, r, true)
+	}
+	if again {
+		l.follow(r)
+	}
+	if err == nil && sent.Item.ID == "" {
+		// The chat shows the agent's own record of it, or soon will.
+		l.target.Withdraw(p.item)
+		sent.Item = p.item
+		if u := p.item.User; u != nil {
+			own := *u
+			own.Queued = false
+			sent.Item.User = &own
+		}
+	}
+	return sent, err
 }

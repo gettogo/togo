@@ -18,7 +18,6 @@
 504 helper/internal/harness/adapters/omp/omp_test.go
 696 helper/internal/harness/e2e/hookfed/hooks_scenarios_test.go
 580 helper/internal/harness/engine/action.go
-507 helper/internal/harness/engine/publish.go
 715 helper/internal/harness/spec/spec.go
 560 helper/internal/harness/termmenu/highlight.go
 694 helper/internal/harness/termmenu/termmenu.go

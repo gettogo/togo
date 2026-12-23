@@ -60,6 +60,7 @@ func checkText(text string, attachments []string) string {
 func (s *Service) prompt(ctx context.Context, principal, id string, in store.Intent, conversation, generation, mode string) (workspace.Receipt, error) {
 	gate := store.Admission{ConversationID: conversation, Generation: generation}
 	var admitted *Binding
+	came := time.Now()
 	l := s.ready(ctx, conversation, generation)
 	if l == nil || l.initial.Generation != generation {
 		gate.Refuse = notReady
@@ -118,7 +119,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		return r, nil
 	}
 	now := w.Mode == "now"
-	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, admitted: time.Now(), seen: admitted, ownPrompt: l.ownPrompt(*admitted)}
+	p := &projection{item: l.target.Project(r.MessageID, w.Text, nil, !now), effect: w.EffectID, command: id, admitted: came, seen: admitted, ownPrompt: l.ownPrompt(*admitted)}
 	l.mu.Lock()
 	l.items[r.MessageID] = p
 	l.mu.Unlock()

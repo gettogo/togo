@@ -121,6 +121,7 @@ type Lane struct {
 	queueToken string
 	target     *engine.PromptTarget
 	enabled    atomic.Bool
+	patience   time.Duration // unreadPatience; a test shortens it
 	uncertain  string
 	closed     chan struct{}
 	native     string
@@ -131,8 +132,6 @@ type Lane struct {
 	// own is the text prompt this lane last pressed Enter on, with the
 	// look it was written on (Lane.ownPrompt).
 	own ownEntry
-	// unread is the last proven prompt until the chat has read past it.
-	unread *unread
 }
 
 type ownEntry struct {
@@ -147,7 +146,8 @@ type projection struct {
 	// store took it back itself.
 	command string
 	stopped atomic.Bool
-	// admitted is when this lane took the send; zero for a restored one.
+	// admitted is when the send came in, before anything was looked at for
+	// it; zero for a restored one.
 	admitted time.Time
 	// claimed: this lane claimed the send, so Enter may have gone.
 	claimed atomic.Bool
@@ -174,7 +174,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	if err != nil || b.ConversationID != conversation || !b.usable() {
 		return nil, ErrUnavailable
 	}
-	l := &Lane{wake: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, items: make(map[string]*projection)}
+	l := &Lane{wake: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, patience: unreadPatience, items: make(map[string]*projection)}
 	l.target, err = e.BindPrompt(ctx, b.SessionID, b.Agent, l)
 	if err != nil {
 		return nil, err
@@ -213,13 +213,13 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 			l.items[p.MessageID] = &projection{item: item, effect: p.EffectID, command: p.CommandID}
 			continue
 		}
-		ok, err := db.WithdrawPrompt(ctx, p.EffectID)
+		ok, err := db.RefusePrompt(ctx, p.EffectID, store.QueueLost)
 		if err != nil || !ok {
 			l.release(err)
 			return nil, ErrUnavailable
 		}
 		l.target.Reconcile(p.MessageID)
-		l.target.NotSent("The queued prompt could not be restored. Nothing was sent.", p.Text)
+		l.target.NotSent(store.QueueLost, p.Text)
 	}
 	l.enabled.Store(true)
 	for _, p := range pending {
@@ -280,6 +280,9 @@ func (l *Lane) Send(ctx context.Context, r harness.SendRequest) (harness.SendRes
 		return harness.SendResult{}, ErrUnavailable
 	}
 	_, result, err := l.submit(ctx, "phone", rand.Text(), r.Mode, r.Text, r.Images)
+	if errors.Is(err, ErrUncertain) {
+		err = &refusal{uncertainText, err}
+	}
 	return result, err
 }
 
@@ -332,6 +335,7 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 }
 
 func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, images []string) (workspace.Receipt, *projection, error) {
+	admitted := time.Now()
 	if mode == "now" {
 		if !l.admit.TryLock() {
 			return workspace.Receipt{}, nil, harness.ErrBusy
@@ -393,7 +397,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	}
 	for _, q := range pending {
 		if q.CommandID == id && q.State == "queued" {
-			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, admitted: time.Now(), seen: &b, ownPrompt: l.ownPrompt(b)}
+			p := &projection{item: l.target.Project(q.MessageID, text, images, mode == "queue"), images: slices.Clone(images), effect: q.EffectID, command: id, admitted: admitted, seen: &b, ownPrompt: l.ownPrompt(b)}
 			l.mu.Lock()
 			l.items[p.item.ID] = p
 			l.mu.Unlock()
