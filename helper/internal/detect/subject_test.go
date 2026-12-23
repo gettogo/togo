@@ -245,3 +245,21 @@ func FuzzNewSubjectValid(f *testing.F) {
 		}
 	})
 }
+
+// Kimi's approval asks about the command after the working directory. A
+// line break may be a wrap or a newline in the command.
+func TestKimiCommandRows(t *testing.T) {
+	screen := fixture(t, "kimi/real-run-command")
+	for _, cmd := range []string{"make", "echo 'a  b'", "printf '100%%  foo'"} {
+		p := mustDetect(t, strings.Replace(screen, "   $ make", "   $ "+cmd, 1))
+		if s := p.Subject; s == nil || s.Kind != wire.SubjectCommand || s.Omitted != 0 || shownWhole(s) != cmd {
+			t.Errorf("%q: read %+v", cmd, s)
+		}
+	}
+	for _, cmd := range []string{"make\n  echo test", "make\n   $ make clean", "make\n   ---", "make\n  echo OK?", "make…", "make...", strings.Repeat("x", 114)} {
+		p := mustDetect(t, strings.Replace(screen, "   $ make", "   $ "+cmd, 1))
+		if s := p.Subject; s == nil || s.Omitted == 0 {
+			t.Errorf("%q: read as whole %+v", cmd, s)
+		}
+	}
+}

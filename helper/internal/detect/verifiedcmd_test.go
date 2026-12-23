@@ -75,6 +75,7 @@ func TestVerifiedDialogCommandRejectsOtherPreviews(t *testing.T) {
 
 func TestRunsCommandByTheToolsOwnName(t *testing.T) {
 	for tool, want := range map[string]bool{"Bash": true, "shell": true, "developer__shell": true, "file_system.bash": true, "run_command": true, "": true,
+		"developer__run_command": true, "file_system.exec_command": true, "mcp__tools.run_shell_command": true, "a.b__write_file": false,
 		"write": false, "developer__write": false, "file_system.read": false, "exit_plan_mode": false} {
 		if RunsCommand(tool) != want {
 			t.Errorf("%q: %v", tool, !want)

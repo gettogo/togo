@@ -281,7 +281,7 @@ func (s *sess) relinkLocked() {
 // terminal: it shows the question's prompt, or offers all its options, and
 // is not known to be about another command.
 func sameQuestion(q harness.QuestionBody, a wire.Approval) bool {
-	if a.OfferID != "" || otherCommand(q.Inspection, a) {
+	if a.OfferID != "" || otherCommand(q.Inspection, a) || q.NotCommand != "" && !sameTool(q.NotCommand, a) {
 		return false
 	}
 	for _, qu := range q.Questions {

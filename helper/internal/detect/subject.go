@@ -101,10 +101,16 @@ func SubjectKindForTool(tool string) string {
 // group its name starts with ("file_system.bash", "developer__shell"). A
 // tool without a name could be one.
 func RunsCommand(tool string) bool {
-	if i := strings.LastIndexAny(tool, "._"); i > 0 && (tool[i] == '.' || tool[i-1] == '_') {
-		tool = tool[i+1:]
+	name := toolName(tool)
+	return name == "" || SubjectKindForTool(name) == wire.SubjectCommand
+}
+
+// A single underscore belongs to the tool itself, as in run_command.
+func toolName(tool string) string {
+	if i := strings.LastIndex(tool, "__"); i >= 0 {
+		tool = tool[i+2:]
 	}
-	return tool == "" || SubjectKindForTool(tool) == wire.SubjectCommand
+	return tool[strings.LastIndexByte(tool, '.')+1:]
 }
 
 // labelKinds are dialog headings whose next line is the subject.
@@ -136,11 +142,34 @@ var inline = []struct {
 	{regexp.MustCompile(`^https?://\S+$`), wire.SubjectURL},
 }
 
+const kimiCommandTitle = "▶ Run this command?"
+
+// Kimi 2.5.3 draws the working directory, then "$ " and its command.
+// Keep spaces inside the command exactly as drawn. Only one short row
+// is known: another row may be a wrap or a second command.
+func kimiCommand(lines []string, header, start int) *wire.Subject {
+	rows := lines[header+1 : start]
+	if len(rows) < 2 || !strings.HasPrefix(strings.TrimSpace(rows[0]), "cwd: ") {
+		return shownSubject(wire.SubjectText, kimiCommandTitle, nil, false)
+	}
+	command, ok := strings.CutPrefix(strings.TrimLeft(rows[1], " "), "$ ")
+	if !ok {
+		return shownSubject(wire.SubjectText, kimiCommandTitle, nil, false)
+	}
+	known := len(rows) == 2 && header > 0 && isBorder(lines[header-1]) &&
+		cells(lines[header-1])-cells(rows[1]) > edgeRoom &&
+		!strings.Contains(command, "…") && !cutDots.MatchString(command)
+	return shownSubject(wire.SubjectCommand, kimiCommandTitle, append([]string{command}, rows[2:]...), known)
+}
+
 // subjectOf finds the command, file or URL a menu prompt asks about: first
 // in the lines between the question (header) and the options (start), then
 // upwards from the question, nearest first. The search above stays inside
 // the question's box, or within maxAbove lines when it has none.
 func subjectOf(lines []string, boxed []bool, header, start int) *wire.Subject {
+	if strings.TrimSpace(lines[header]) == kimiCommandTitle {
+		return kimiCommand(lines, header, start)
+	}
 	below := cleaned(lines[header+1 : start])
 	if s := scan(below, false); s != nil {
 		return s

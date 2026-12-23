@@ -121,7 +121,7 @@ const otherAsked = "The terminal asks about something else. Answer it in the ter
 // no command: a names none, and Goose's, which has the same words for every
 // call, shows that tool.
 func sameTool(tool string, a wire.Approval) bool {
-	if aboutCommand(a.Inspection) && a.Inspection.CompleteSource() {
+	if aboutCommand(a.Inspection) {
 		return false
 	}
 	shown, whole := detect.GooseTool(a.Snippet)
@@ -139,10 +139,10 @@ func sameCommand(about *wire.Inspection, a wire.Approval) bool {
 	return aboutCommand(a.Inspection) && inspection.Whole(a.Inspection) && a.Inspection.Text == about.Text
 }
 
-// otherCommand reports whether a's own dialog or hook names a command, all
-// of it, that is not the one about names.
+// otherCommand reports whether a shows a whole command different from
+// the one about names. A cut preview can still take a denial.
 func otherCommand(about *wire.Inspection, a wire.Approval) bool {
-	return aboutCommand(about) && aboutCommand(a.Inspection) && a.Inspection.CompleteSource() &&
+	return aboutCommand(about) && aboutCommand(a.Inspection) &&
 		inspection.Whole(a.Inspection) && a.Inspection.Text != about.Text
 }
 
