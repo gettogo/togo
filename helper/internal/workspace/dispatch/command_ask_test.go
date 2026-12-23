@@ -35,6 +35,10 @@ var recordedAsks = []recordedAsk{
 		map[string][]string{"Approve once": {"1"}, "Reject": {"3"}}, "", ""},
 	{screenAgent{agent: "goose", screen: "real-permission", command: "make", row: "        \"command\": \"make\"\n", more: "        \"cwd\": \"/etc\"\n"},
 		[]string{"Allow", "Always Allow", "Deny", "Cancel"}, map[string][]string{"Allow": {"Enter"}, "Deny": {"Down Down", "Enter"}}, "real-permission-moved", "make clean"},
+	{screenAgent{agent: "vibe", screen: "real-permission-80", command: "touch x.txt",
+		row: "│ touch x.txt                                                                  │\n", more: "│ rm -rf ~/work                                                                │\n"},
+		[]string{"Allow once", "Allow for remainder of this session", "Always allow", "Deny"},
+		map[string][]string{"Allow once": {"1"}, "Deny": {"4"}}, "", ""},
 }
 
 type recordedRig struct {

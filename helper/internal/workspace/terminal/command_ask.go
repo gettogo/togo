@@ -26,9 +26,12 @@ var wordsRow = regexp.MustCompile(`(?i)\bfeedback\b`)
 
 // onlyTaken are the choices taken of an agent whose others cannot be
 // told or said here. Goose's dialog was recorded with the cursor on these
-// two and no other, so no key is seen to reach the rest.
+// two and no other, so no key is seen to reach the rest. Vibe's lasting
+// choices allow every command of the pattern in the dialog's title, which
+// is not compared with its record.
 var onlyTaken = map[string][]string{
 	"goose": {"Allow", "Deny"},
+	"vibe":  {"Allow once", "Deny"},
 }
 
 // typable are the choices of agent's command prompt that its dialog takes

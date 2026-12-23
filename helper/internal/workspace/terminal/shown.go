@@ -30,6 +30,7 @@ var commandDialogs = map[string]commandDialog{
 	"cursor":  cursorDialog,
 	"goose":   gooseDialog,
 	"kimi":    kimiDialog,
+	"vibe":    vibeDialog,
 }
 
 const (

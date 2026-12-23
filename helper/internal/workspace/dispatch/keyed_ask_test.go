@@ -40,6 +40,7 @@ var keyedAsks = []keyedAsk{
 		[]string{"copilot/real-ask-single", "copilot/real-ask-single-moved"}, "Green", []string{"Down", "Enter"}},
 	{"kimi", "Which colour should the banner use?", "", []string{"Red", "Green", "Blue"},
 		[]string{"kimi/real-ask-single", "../../harness/adapters/kimi/testdata/screens/real-q1-after-2"}, "Green", []string{"2", "Enter"}},
+	{"vibe", "Which database should we use?", "", []string{"Postgres", "SQLite", "MongoDB"}, []string{"vibe/real-ask-single"}, "SQLite", []string{"2"}},
 }
 
 func (k keyedAsk) screen(t *testing.T, i int) string {
@@ -105,6 +106,11 @@ func (k keyedAsk) rig(t *testing.T) *keyedRig {
 	}
 	if k.agent == "kimi" {
 		for i, d := range []string{"Bold and attention-grabbing; good for high-contrast emphasis.", "Calming and natural; suggests growth, success, or eco themes.", "Trusted and professional; widely used in corporate and tech contexts."} {
+			r.field.Options[i].Detail = d
+		}
+	}
+	if k.agent == "vibe" {
+		for i, d := range []string{"Relational, mature", "Embedded file", "Document store"} {
 			r.field.Options[i].Detail = d
 		}
 	}

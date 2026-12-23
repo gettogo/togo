@@ -56,3 +56,13 @@ var gooseCase = dialogCase{agent: "goose", shown: []string{"real-permission", "r
 		"cut in the row":   {"    command: make\n", "    command: mak...\n", typedLayout},
 	},
 	others: []string{"real-elicit-confirm"}}
+
+var vibeCase = dialogCase{agent: "vibe", shown: []string{"real-permission-80", "real-permission-47"},
+	changed: map[string]dialogChange{
+		"a second row": {"│ touch x.txt                                                                  │\n",
+			"│ touch x.txt                                                                  │\n│ rm -rf ~/work                                                                │\n", typedLines},
+		"at the edge":     {"│ touch x.txt                                                                  │", "│ touch x.txt" + strings.Repeat("a", 66) + " │", typedCut},
+		"cut with a mark": {"│ touch x.txt                                                                  │", "│ touch x.…                                                                    │", typedCut},
+		"another tool":    {"file_system.bash", "file_system.edit", typedLines},
+	},
+	others: []string{"real-ask-single"}}

@@ -157,6 +157,7 @@ type recordedPrompt struct {
 }
 
 var recordedPrompts = []recordedPrompt{
+	{"vibe", "real-permission-80", "touch x.txt", func() sessiongen.Profile { return &sessiongen.Vibe{} }, "Deny", "4"},
 	{"goose", "real-permission", "make", func() sessiongen.Profile { return &sessiongen.Goose{} }, "Allow", "Enter"},
 }
 

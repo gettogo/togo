@@ -29,7 +29,7 @@ func (s *sess) formAdapterLocked(it harness.Item) string {
 		if len(act.Branch) == 0 && act.Builtin == "claude_ask" && takesText(q) {
 			return id
 		}
-	case "omp", "copilot":
+	case "omp", "copilot", "vibe":
 		if len(act.Branch) == 0 && act.Builtin == "screen_answer" {
 			return id
 		}
@@ -94,7 +94,7 @@ func (e *Engine) liveFormAdapter(session, endpoint, adapter string, it harness.I
 				return adapter
 			}
 		}
-	case "omp", "copilot", "kimi":
+	case "omp", "copilot", "kimi", "vibe":
 		// Keys: the screen is read when they are typed, before each one.
 		if _, ok := e.cfg.Approvals.(openChoiceKeyer); ok {
 			return adapter

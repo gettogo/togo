@@ -11,7 +11,7 @@ import (
 // from these agents. The agent's record holds the question and its
 // choices whole; before every key the dialog must draw exactly those, so
 // a question or a choice that is wrapped, cut or another one gets none.
-var keyedAsks = map[string]bool{"copilot": true, "kimi": true}
+var keyedAsks = map[string]bool{"copilot": true, "kimi": true, "vibe": true}
 
 // refusedAsks say why the questions of an agent whose commands are
 // answered are not.

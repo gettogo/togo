@@ -32,7 +32,7 @@ type dialogCase struct {
 type dialogChange struct{ from, to, why string }
 
 func dialogCases() []dialogCase {
-	return []dialogCase{copilotCase, cursorCase, kimiCase, crushCase, gooseCase}
+	return []dialogCase{copilotCase, cursorCase, kimiCase, crushCase, gooseCase, vibeCase}
 }
 
 func recordedDialog(t *testing.T, agent, name string) string {
@@ -213,9 +213,10 @@ func TestCallsOfAnEndedTurnNameNothing(t *testing.T) {
 // read and draws the recorded command, with the choices one key answers.
 func TestARecordedCommandPromptNeedsItsDialog(t *testing.T) {
 	labels := map[string][]string{"kimi": {"Approve once", "Approve for this session", "Reject", "Reject with feedback"},
-		"goose": {"Allow", "Always Allow", "Deny", "Cancel"}}
-	takes := map[string][]string{"kimi": {"Approve once", "Approve for this session", "Reject"}, "goose": {"Allow", "Deny"}}
-	for _, tc := range []dialogCase{kimiCase, gooseCase} {
+		"goose": {"Allow", "Always Allow", "Deny", "Cancel"},
+		"vibe":  {"Allow once", "Allow for remainder of this session", "Always allow", "Deny"}}
+	takes := map[string][]string{"kimi": {"Approve once", "Approve for this session", "Reject"}, "goose": {"Allow", "Deny"}, "vibe": {"Allow once", "Deny"}}
+	for _, tc := range []dialogCase{kimiCase, gooseCase, vibeCase} {
 		a, _ := screenApproval(t, tc.agent, recordedDialog(t, tc.agent, tc.shown[0]))
 		d, _ := readDialog(tc.agent, a.Snippet)
 		cwd := d.folder
