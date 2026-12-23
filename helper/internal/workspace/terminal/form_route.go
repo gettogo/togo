@@ -11,6 +11,7 @@ import (
 	"github.com/gettogo/togo/helper/internal/harness/engine"
 	"github.com/gettogo/togo/helper/internal/wire"
 	"github.com/gettogo/togo/helper/internal/wire/workspace"
+	"github.com/gettogo/togo/helper/internal/workspace/store"
 )
 
 // FormAvailable checks the definition against the agent's reply format.
@@ -161,7 +162,23 @@ type FormReply struct {
 // pickOne is why an answer to OMP that is not one of its choices is not
 // typed: words go into no field by keys, and leaving the question out
 // would submit whatever the dialog holds.
-const pickOne = "Only one of the choices can be sent from here. Anything else is answered in the terminal."
+const pickOne = store.PickOne
+
+// onePicks are the choices of f that can be typed for agent, whose keys
+// pick one choice of one question; nil for any other route.
+func onePicks(agent string, f *workspace.Form) []string {
+	if agent != "omp" || !FormAvailable(agent, f) {
+		return nil
+	}
+	var ids []string
+	for _, o := range f.Questions[0].Options {
+		// One that reads like another in the dialog is listed too, and
+		// refused with that as the reason: left out, it would look as if
+		// the agent had never offered it.
+		ids = append(ids, o.ID)
+	}
+	return ids
+}
 
 const PickOption = "That text matches a choice. Select that choice instead."
 

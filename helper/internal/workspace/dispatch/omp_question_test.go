@@ -38,6 +38,50 @@ func TestAnOMPQuestionIsAnsweredWithKeys(t *testing.T) {
 	}
 }
 
+// OMP's question here can be left out and has a row for other words. Its
+// request offers neither, as keys give neither, to a client with forms or
+// without; the choice it does offer is still typed.
+func TestAnOMPQuestionOffersOnlyWhatKeysCanAnswer(t *testing.T) {
+	r := oneOMP(t, "one", "v19/ask-open")
+	q := r.request(t, true)
+	raw, err := r.db.OpenRequests(t.Context(), r.ID)
+	if err != nil || len(raw) != 1 || raw[0].Form == nil || !raw[0].Form.Questions[0].AllowText || *raw[0].Form.Questions[0].Required {
+		t.Fatalf("the question as asked was not kept: %+v %v", raw, err)
+	}
+	if q.Form == nil || len(q.Form.Questions) != 1 {
+		t.Fatalf("%+v", q)
+	}
+	f := q.Form.Questions[0]
+	if f.AllowText || f.Multi || f.Required == nil || !*f.Required || len(f.Options) != 3 {
+		t.Fatalf("offered %+v", f)
+	}
+	page, err := r.db.Snapshot(t.Context(), store.SnapshotRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range page.Items {
+		if x, ok := it.(*workspace.Request); ok {
+			for _, c := range x.Choices {
+				if c.AcceptsText != nil || x.ResponseMode != "live" || len(x.Choices) != 3 {
+					t.Fatalf("without forms: %+v", x)
+				}
+			}
+		}
+	}
+	for id, answers := range map[string][]workspace.FieldAnswer{"words": {{QuestionID: "color", Text: "Teal"}}, "blank": {}} {
+		in := ompAnswer(q, "color", "")
+		in.Answers = &answers
+		if got := r.submit(t, id, in); got.State != "refused" {
+			t.Fatalf("%s: %+v", id, got)
+		}
+	}
+	r.wantKeys(t)
+	if got := r.submit(t, "k1", ompAnswer(q, "color", "Green")); got.State != "accepted" && got.State != "settled" {
+		t.Fatalf("receipt %+v", got)
+	}
+	r.wantKeys(t, "Down", "Space", "Tab", "BTab", "BTab", "Tab", "Enter")
+}
+
 // Words, no answer, and an old revision type nothing.
 func TestAnOMPQuestionTakesOnlyOneOfItsChoices(t *testing.T) {
 	r := oneOMP(t, "one", "v19/ask-open")

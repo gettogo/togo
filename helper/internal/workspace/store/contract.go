@@ -98,6 +98,9 @@ type RequestUpdate struct {
 	// Form holds the full ask. Choices keeps the first question for
 	// clients that did not negotiate forms.
 	Form *workspace.Form
+	// Picks are the only choices the route to the agent takes, when it takes
+	// less than the question allows.
+	Picks []string
 	// Answers is set only for a complete, unambiguous closure. An empty
 	// submission is distinct from a closure with no evidence.
 	Answers *[]workspace.FieldAnswer
@@ -274,10 +277,16 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 					r.Outcome.ChoiceID = ""
 				}
 				r.Form = &workspace.Form{}
-				return &r, json.Unmarshal([]byte(row.Form), r.Form)
+				if err := json.Unmarshal([]byte(row.Form), r.Form); err != nil {
+					return nil, err
+				}
+				if ids := row.picks(); ids != nil {
+					r.Form = r.Form.OnePick(ids)
+				}
+				return &r, nil
 			}
 			if picks := row.legacyPicks(); len(picks) > 0 {
-				r.Choices = withoutNewFields(picks)
+				r.Choices = withoutNewFields(row.pickable(picks))
 				return &r, nil
 			}
 			r.ResponseMode = "terminal"
@@ -285,6 +294,7 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		if err := json.Unmarshal([]byte(row.Choices), &r.Choices); err != nil {
 			return nil, err
 		}
+		r.Choices = row.pickable(r.Choices)
 		if !forms {
 			r.Choices = withoutNewFields(r.Choices)
 		}

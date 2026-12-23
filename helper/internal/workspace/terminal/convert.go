@@ -314,6 +314,10 @@ func keysRequest(agent string, it harness.Item, cwd string) (request, bool) {
 	case agent == "omp" && !FormAvailable(agent, QuestionForm(q.Questions)):
 		r.unanswerable = typedOMPOne
 	default:
+		picks := onePicks(agent, QuestionForm(q.Questions))
+		for i := range r.updates {
+			r.updates[i].Picks = picks
+		}
 		return r, ok
 	}
 	for i := range r.updates {

@@ -47,6 +47,10 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if err != nil {
 		return err
 	}
+	picks, err := encodePicks(u.Picks)
+	if err != nil {
+		return err
+	}
 	var form string
 	if u.Form != nil {
 		if form, err = encodeJSON(u.Form); err != nil {
@@ -59,9 +63,9 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 			return err
 		}
 	}
-	var id, state, question, oldAction, oldChoices, oldForm, mode, expires, occurrence, unanswerable string
-	err = tx.row(`SELECT id, state, question, action, choices, form, mode, expires, occurrence, unanswerable FROM request WHERE run = ? AND native = ?`, run, u.Native).
-		Scan(&id, &state, &question, &oldAction, &oldChoices, &oldForm, &mode, &expires, &occurrence, &unanswerable)
+	var id, state, question, oldAction, oldChoices, oldForm, mode, expires, occurrence, unanswerable, oldPicks string
+	err = tx.row(`SELECT id, state, question, action, choices, form, mode, expires, occurrence, unanswerable, picks FROM request WHERE run = ? AND native = ?`, run, u.Native).
+		Scan(&id, &state, &question, &oldAction, &oldChoices, &oldForm, &mode, &expires, &occurrence, &unanswerable, &oldPicks)
 	if err == sql.ErrNoRows {
 		if u.State != "open" {
 			return nil
@@ -79,9 +83,9 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 			return err
 		}
 		if _, err := tx.exec(`INSERT INTO request(id, conversation, generation, run, native, question, action, choices,
-			form, state, mode, expires, occurrence, session, start, unanswerable, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID,
+			form, state, mode, expires, occurrence, session, start, unanswerable, picks, rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, id, r.ConversationID,
 			generation, run, u.Native, u.Question, action, choices, form, state, u.ResponseMode, u.ExpiresAt, u.Occurrence,
-			session, start, u.Unanswerable); err != nil {
+			session, start, u.Unanswerable, picks); err != nil {
 			return err
 		}
 		tx.touch(kindRequest, id)
@@ -108,16 +112,16 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 	if question != u.Question || oldAction != action || choices != oldChoices && !u.sameChoices(oldChoices) || oldForm != form || expires != u.ExpiresAt {
 		return tx.changeRequest(id, u, action, choices, form)
 	}
-	if mode != u.ResponseMode || oldChoices != choices {
+	if mode != u.ResponseMode || oldChoices != choices || oldPicks != picks {
 		// A hook can stop waiting as it takes a reply, a dialog can be
 		// unreadable while keys go into it, and a newer helper can say more
 		// of the choices. Change the offer, but keep the same claim and its
 		// evidence, also one in doubt since before a restart. A queued
 		// answer still has to withdraw.
 		if mode != "message" && u.ResponseMode != "message" {
-			n, err := tx.exec(`UPDATE request SET mode=?, unanswerable=?, choices=?, rev=rev+1 WHERE id=? AND state IN ('claimed','uncertain')
+			n, err := tx.exec(`UPDATE request SET mode=?, unanswerable=?, choices=?, picks=?, rev=rev+1 WHERE id=? AND state IN ('claimed','uncertain')
                 AND EXISTS (SELECT 1 FROM effect e WHERE e.request=request.id AND e.command=request.command
-                AND e.kind='answer' AND e.stale=0 AND e.state IN ('claimed','uncertain'))`, u.ResponseMode, u.Unanswerable, choices, id)
+                AND e.kind='answer' AND e.stale=0 AND e.state IN ('claimed','uncertain'))`, u.ResponseMode, u.Unanswerable, choices, picks, id)
 			if err != nil {
 				return err
 			}
@@ -158,8 +162,12 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 // one, can prove it against the new question. The request is open again
 // for a new answer.
 func (tx *wtx) changeRequest(id string, u RequestUpdate, action, choices, form string) error {
-	if _, err := tx.exec(`UPDATE request SET question = ?, action = ?, choices = ?, form = ?, mode = ?, expires = ?, unanswerable = ?, rev = rev + 1
-		WHERE id = ?`, u.Question, action, choices, form, u.ResponseMode, u.ExpiresAt, u.Unanswerable, id); err != nil {
+	picks, err := encodePicks(u.Picks)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.exec(`UPDATE request SET question = ?, action = ?, choices = ?, form = ?, mode = ?, expires = ?, unanswerable = ?, picks = ?, rev = rev + 1
+		WHERE id = ?`, u.Question, action, choices, form, u.ResponseMode, u.ExpiresAt, u.Unanswerable, picks, id); err != nil {
 		return err
 	}
 	return tx.requestRenewed(id)

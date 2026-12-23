@@ -341,3 +341,68 @@ func TestAClaimSurvivesTheOfferEnding(t *testing.T) {
 		t.Fatalf("receipt %s, effect %s", state, effectState(t, s, "k"))
 	}
 }
+
+// A question keeps what was asked beside the choices its route takes. Only
+// those are offered and accepted while it is open; a claim in doubt from
+// before the record said so stays; and one answered in words at the desk
+// closes as it was.
+func TestOnlyTheRoutesChoicesAreOffered(t *testing.T) {
+	yes := true
+	f, ask, in, _ := onePickForm(t, true, true, true)
+	pick := pickAsForm(in, workspace.FieldAnswer{QuestionID: "where", OptionIDs: []string{"local"}})
+	pick.RequestRev = requestRecord(t, f.s, in.RequestID).Rev
+	if r := must[Receipt](t)(f.s.Accept(ctx, "phone", "k", pick)); r.State != "accepted" || !claim(t, f.s, effectOf(t, f.s, "k"), f, "k").Claimed {
+		t.Fatalf("%+v", r)
+	}
+	ask.Picks = []string{"local"}
+	f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
+	if state, command := requestState(t, f.s, in.RequestID); state != "claimed" || command != "k" {
+		t.Fatalf("the claim became %s of %q", state, command)
+	}
+
+	f, ask, in, _ = onePickForm(t, true, true, true)
+	ask.Picks = []string{"local"}
+	f.read(t, 1, Reading{Requests: []RequestUpdate{ask}})
+	view := func(forms bool) *workspace.Request {
+		return must[workspace.Item](t)(loadProjectedItem(f.s.read, ctx, kindRequest, in.RequestID, 0, forms)).(*workspace.Request)
+	}
+	q := view(true).Form.Questions[0]
+	if q.AllowText || !*q.Required || q.Default != nil || len(q.Options) != 1 || q.Options[0].ID != "local" {
+		t.Fatalf("offered %+v", q)
+	}
+	if old := view(false); len(old.Choices) != 1 || old.Choices[0].ID != "local" || old.ResponseMode != "live" {
+		t.Fatalf("offered an older reader %+v", old)
+	}
+	rev := view(true).Rev
+	for id, a := range map[string][]workspace.FieldAnswer{"blank": {}, "words": {{QuestionID: "where", Text: "x"}}, "other": {{QuestionID: "where", OptionIDs: []string{"remote"}}}} {
+		bad := pickAsForm(in, a...)
+		bad.RequestRev = rev
+		if r := must[Receipt](t)(f.s.Accept(ctx, "phone", id, bad)); r.State != "refused" || r.Reason != PickOne {
+			t.Fatalf("%s: %+v", id, r)
+		}
+	}
+	good := pickAsForm(in, workspace.FieldAnswer{QuestionID: "where", OptionIDs: []string{"local"}})
+	good.RequestRev = rev
+	if r := must[Receipt](t)(f.s.Accept(ctx, "phone", "good", good)); r.State != "accepted" {
+		t.Fatalf("%+v", r)
+	}
+
+	// A plain question answered in words: its outcome names a choice the
+	// closed record still has.
+	s, _ := openTest(t)
+	recovered(t, s)
+	seedConversation(t, s, "c1")
+	g := newFeed(s, "c1")
+	id := openRequest(t, g, "q")
+	u := RequestUpdate{RunNative: "u1", Native: "q", Question: "Which?", Action: workspace.Action{Kind: "question", Target: "shop"}, ResponseMode: "live", State: "open", Picks: []string{"a"},
+		Choices: []workspace.Choice{{ID: "a", Label: "A"}, {ID: "text", Label: "Reply", AcceptsText: &yes}}}
+	g.read(t, 1, Reading{Requests: []RequestUpdate{u}})
+	if got := requestRecord(t, s, id).Choices; len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("offered %+v", got)
+	}
+	u.State, u.Decision, u.ChoiceID = "answered", "answered", "text"
+	g.read(t, 1, Reading{Requests: []RequestUpdate{u}})
+	if got := requestRecord(t, s, id); len(got.Choices) != 2 || got.Outcome == nil || got.Outcome.ChoiceID != "text" {
+		t.Fatalf("closed %+v", got)
+	}
+}
