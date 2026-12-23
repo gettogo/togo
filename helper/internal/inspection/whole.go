@@ -11,10 +11,11 @@ const NotWhole = "Part of this request is not shown here, so it can only be deni
 
 // Whole reports a request a person was shown enough of to agree to: its
 // target is named, none of it is cut off, and it is not hidden altogether.
-// Text with only a part of it hidden is still whole. A request with no
+// Text with only a part of it hidden is still whole. Where a command runs
+// is judged by PlaceCut (PlaceOf). A request with no
 // inspection is a question, or comes from before inspections.
 func Whole(i *wire.Inspection) bool {
-	return i == nil || i.Source != wire.SourceMissing && i.OmittedBytes == 0 && !(i.Redacted && i.Text == redact.Marker)
+	return i == nil || i.Source != wire.SourceMissing && i.OmittedBytes == 0 && !(i.Redacted && i.Text == redact.Marker) && !i.PlaceCut
 }
 
 // MayAnswer is the one rule every way of answering a request follows,

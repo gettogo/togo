@@ -17,6 +17,10 @@ type Inspection struct {
 	// cut, and is not a size to show.
 	OmittedUnknown bool `json:"omittedUnknown,omitempty"`
 	Redacted       bool `json:"redacted,omitempty"`
+	Place
+	// Elsewhere says the command runs in another folder than the session's,
+	// or with variables of its own, or that neither is known.
+	Elsewhere bool `json:"-"`
 }
 
 const MaxInspectionBytes = 16 << 10

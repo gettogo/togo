@@ -91,12 +91,13 @@ func (e *env) dial(t *testing.T) *client {
 
 // dialBuffered sets how many frames may wait unread; with 0 a client that
 // stops reading backs up into the server's writes.
-func (e *env) dialBuffered(t *testing.T, buffer int) *client {
+func (e *env) dialBuffered(t *testing.T, buffer int, caps ...string) *client {
 	t.Helper()
 	reqR, reqW := io.Pipe()
 	respR, respW := io.Pipe()
 	go func() {
-		_ = rpc.Serve(context.Background(), reqR, respW, e.hub.Renewing(e.api), rpc.HelperInfo{Version: "0.0.0-test"})
+		_ = rpc.Serve(context.Background(), reqR, respW, e.hub.Renewing(e.api), rpc.HelperInfo{Version: "0.0.0-test",
+			Optional: []rpc.Optional{{Name: wire.CapCallPlace}}})
 		_ = respW.Close()
 	}()
 	c := &client{t: t, in: reqW, frames: make(chan map[string]json.RawMessage, buffer), nextID: 0}
@@ -115,7 +116,7 @@ func (e *env) dialBuffered(t *testing.T, buffer int) *client {
 		}
 	}()
 	t.Cleanup(c.close)
-	c.call("hello", map[string]any{"protocol": 1, "client": map[string]string{"name": "t", "version": "0"}, "capabilities": []string{}})
+	c.call("hello", map[string]any{"protocol": 1, "client": map[string]string{"name": "t", "version": "0"}, "capabilities": append([]string{}, caps...)})
 	return c
 }
 

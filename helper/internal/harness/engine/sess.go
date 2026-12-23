@@ -174,12 +174,14 @@ type sess struct {
 	srcRows  map[string]map[string]bool // mission rows each section's source listed
 	// sum mirrors the mission summary for readers that must not take mu
 	// (the hub decorates sessions while holding its own lock).
-	sum      atomic.Pointer[harness.Summary]
-	pending  map[string]harness.Item // coalesced partial updates
-	sentText map[string]string       // streaming item id -> the whole text subscribers hold
-	lastPart map[string]time.Time
-	needs    needsState
-	seed     screenSeed
+	sum       atomic.Pointer[harness.Summary]
+	pending   map[string]harness.Item // coalesced partial updates
+	sentText  map[string]string       // streaming item id -> the whole text subscribers hold
+	lastPart  map[string]time.Time
+	needs     needsState
+	calls     map[string]openCall // shell calls without a result (callplace.go)
+	callsHeld bool                // changed while restoring, not told yet
+	seed      screenSeed
 	// dialog is the title of the dialog the typing guard last reported.
 	dialog string
 	// settingUpUntil is the end of a sign-in started here: until then the

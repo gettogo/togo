@@ -83,8 +83,12 @@ export const inspectionSource = oneOf("hook", "dialog", "screen", "missing")
 export const subjectKind = oneOf("command", "file", "url", "text")
 export const inspectedText: Check = (v) =>
   typeof v === "string" && v.length > 0 && new TextEncoder().encode(v).length <= 16384
+// Where a command runs and what it sets, agreed to with callplace.v1.
+export const callPlace = {
+  cwd: str(4096), env: array(object({ name: str(256), value: str(4096) }), { max: 64 }), placeCut: bool, placeRedacted: bool,
+}
 const inspection = object({ kind: subjectKind, text: inspectedText, source: inspectionSource },
-  { redacted: bool, omittedBytes: int(0), omittedUnknown: bool })
+  { redacted: bool, omittedBytes: int(0), omittedUnknown: bool, ...callPlace })
 
 const question = object(
   { id: str(), prompt: str(), options: array(choice), multi: bool, allowText: bool },
@@ -103,7 +107,7 @@ const bodies: Record<string, Check> = {
   }, {
     subject: nullable(subject), output: str(), exitCode: nullable(int()),
     files: array(object({ path: str(), added: int(0), removed: int(0) })), images,
-    cwd: str(800), env: array(object({ name: str(200), value: str(800) }), { max: 16 }), placeCut: bool,
+    cwd: callPlace.cwd, env: callPlace.env, placeCut: bool,
   }),
   turn: object({ state, startedAt: timestamp, endedAt, steps: int(0), filesChanged: int(0) }),
   approval: object({ requestId: pattern(/^r_[a-z2-7]{10}$/) },

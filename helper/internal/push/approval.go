@@ -81,7 +81,7 @@ func inspectionSubject(i *wire.Inspection) *wire.Subject {
 }
 
 func cleanInspection(i *wire.Inspection) bool {
-	return i.CompleteSource() && !i.Redacted && i.OmittedBytes == 0 &&
+	return i.CompleteSource() && !i.Elsewhere && !i.PlaceCut && !i.Redacted && i.OmittedBytes == 0 &&
 		i.Text != "" && utf8.RuneCountInString(i.Text) <= wire.MaxBody &&
 		!strings.ContainsFunc(i.Text, func(r rune) bool { return r != '\n' && (wire.HiddenInCommand(r) || unicode.IsMark(r)) }) &&
 		detect.CleanLine(i.Text) == i.Text

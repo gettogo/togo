@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gettogo/togo/helper/internal/harness"
+	"github.com/gettogo/togo/helper/internal/wire"
 )
 
 // bashCall maps the recorded omp 19 session's bash call with arguments in
@@ -53,27 +54,46 @@ func bashCall(t *testing.T, args string) harness.ToolBody {
 }
 
 // The dialog of a shell command leaves out its folder and its variables:
-// the call's row holds them from the moment the call is recorded.
+// the call holds them from the moment it is recorded.
 func TestABashCallCarriesWhereItRuns(t *testing.T) {
-	// As recorded.
-	if b := bashCall(t, ""); b.Cwd != "/Users/dev/proj" || b.Env != nil || b.PlaceCut {
-		t.Errorf("recorded: cwd %q, env %v, cut %v", b.Cwd, b.Env, b.PlaceCut)
-	}
-	// The arguments drawn in detect/testdata/omp/v19/bash-cwd.txt.
-	b := bashCall(t, `{"command":"touch a.txt","cwd":"/usr/local","env":{"A":"1"},"i":"x"}`)
-	if b.Cwd != "/usr/local" || !reflect.DeepEqual(b.Env, []harness.CallVar{{Name: "A", Value: "1"}}) || b.PlaceCut {
-		t.Errorf("drawn: cwd %q, env %v, cut %v", b.Cwd, b.Env, b.PlaceCut)
-	}
-	b = bashCall(t, `{"command":"ls","env":{"B":2,"A":"x y"}}`)
-	if b.Cwd != "" || !reflect.DeepEqual(b.Env, []harness.CallVar{{Name: "A", Value: "x y"}, {Name: "B", Value: "2"}}) || b.PlaceCut {
-		t.Errorf("two variables: cwd %q, env %v, cut %v", b.Cwd, b.Env, b.PlaceCut)
-	}
-	if b = bashCall(t, `{"command":"ls","cwd":null,"env":null}`); b.Cwd != "" || b.Env != nil || b.PlaceCut {
-		t.Errorf("neither: %+v", b)
-	}
-	for _, args := range []string{`{"command":"ls","env":["A=1"]}`, `{"command":"ls","cwd":{"path":"/etc"}}`} {
-		if b = bashCall(t, args); !b.PlaceCut {
-			t.Errorf("%s: an unknown shape reads as whole", args)
+	const folder = "/Users/dev/project" // the session's (env)
+	for args, want := range map[string]wire.ShellCall{
+		"": {Command: "ls", Cwd: "/Users/dev/proj"}, // as recorded
+		// The arguments drawn in detect/testdata/omp/v19/bash-cwd.txt.
+		`{"command":"touch a.txt","cwd":"/usr/local","env":{"A":"1"},"i":"x"}`: {Command: "touch a.txt", Cwd: "/usr/local", Env: []wire.CallVar{{Name: "A", Value: "1"}}},
+		`{"command":"ls","env":{"B":"","A":"x y"}}`:                            {Command: "ls", Env: []wire.CallVar{{Name: "A", Value: "x y"}, {Name: "B"}}},
+		`{"command":"ls","cwd":null,"env":null}`:                               {Command: "ls"},
+		// A value that is no string is never written as one.
+		`{"command":"ls","env":{"N":5,"A":"1"}}`: {Command: "ls", Env: []wire.CallVar{{Name: "A", Value: "1"}}, Odd: true},
+		`{"command":"ls","env":{"N":null}}`:      {Command: "ls", Odd: true},
+		`{"command":"ls","env":["A=1"]}`:         {Command: "ls", Odd: true},
+		`{"command":"ls","cwd":{"path":"/etc"}}`: {Command: "ls", Odd: true},
+		`{"command":["ls"]}`:                     {Odd: true},
+		// The engine takes a secret out before the call is read.
+		`{"command":"ls","env":{"API_KEY":null}}`: {Command: "ls", Env: []wire.CallVar{{Name: "API_KEY", Value: "[redacted]"}}},
+	} {
+		want.Folder = folder
+		if b := bashCall(t, args); b.Call == nil || !reflect.DeepEqual(*b.Call, want) {
+			t.Errorf("%s: %+v, want %+v", args, b.Call, want)
 		}
+	}
+}
+
+// omp 19.8.4 writes a call before it asks about it, then that it asks, and
+// then how that ended. The recording holds four, the last one still asked.
+func TestOMPRecordsWhichCallItAsksAbout(t *testing.T) {
+	type seen struct{ command, approval, state string }
+	var got, want []seen
+	for _, it := range run(newSession(env()), records(t, "bash-approval-19.jsonl", "session")).Items {
+		if it.Kind == harness.KindTool {
+			got = append(got, seen{it.Tool.Call.Command, it.Tool.Call.Approval, it.Tool.State})
+		}
+	}
+	for _, c := range []string{"printf one", "printf two", "printf three", "printf four"} {
+		want = append(want, seen{c, "", harness.StateRunning}, seen{c, wire.CallAsked, harness.StateRunning},
+			seen{c, wire.CallSettled, harness.StateRunning}, seen{c, wire.CallSettled, harness.StateFailed})
+	}
+	if want = want[:len(want)-2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("read %+v", got)
 	}
 }

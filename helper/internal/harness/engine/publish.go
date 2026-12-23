@@ -103,6 +103,7 @@ func (s *sess) publishLocked(items []harness.Item, ops []harness.Op) {
 	}
 	// Whole items, as the log keeps them, not the tails subscribers get.
 	s.observeLocked(appended, status, mapped, approvals, notice)
+	s.noteCallsLocked(appended)
 	if d := s.mission.apply(s.unshadowLocked(ops)); d != nil {
 		s.missionDeltaLocked(d)
 	}

@@ -1,0 +1,86 @@
+{
+  "description": "A stream that named callplace.v1 is sent where a command runs and the variables it sets.",
+  "setup": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "hello",
+      "params": {
+        "protocol": 1,
+        "client": {
+          "name": "togo-test",
+          "version": "0.0.0-test"
+        },
+        "capabilities": [
+          "callplace.v1"
+        ]
+      }
+    }
+  ],
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "approval.list",
+    "params": {}
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "approvals": [
+        {
+          "requestId": "r_abcdefghij",
+          "sessionId": "s_abcdefghij",
+          "bib": "01",
+          "agent": "omp",
+          "source": "screen",
+          "title": "Allow tool: bash",
+          "detail": "Runs in another folder or with its own variables · touch b.txt\nCheck the full request in the terminal",
+          "subject": {
+            "kind": "command",
+            "text": "touch b.txt"
+          },
+          "snippet": "Command: touch b.txt",
+          "options": [
+            {
+              "n": 1,
+              "label": "Approve",
+              "role": "approve"
+            },
+            {
+              "n": 2,
+              "label": "Approve bash for this session",
+              "role": "approve_always"
+            },
+            {
+              "n": 3,
+              "label": "Deny",
+              "role": "deny"
+            }
+          ],
+          "allowText": false,
+          "createdAt": "2026-11-03T12:00:00Z",
+          "expiresAt": null,
+          "state": "pending",
+          "inspection": {
+            "kind": "command",
+            "text": "touch b.txt",
+            "source": "dialog",
+            "cwd": "/usr/local",
+            "env": [
+              {
+                "name": "API_KEY",
+                "value": "[redacted]"
+              },
+              {
+                "name": "EMPTY",
+                "value": ""
+              }
+            ],
+            "placeRedacted": true
+          }
+        }
+      ]
+    }
+  }
+}

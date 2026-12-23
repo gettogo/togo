@@ -47,6 +47,11 @@ func inspect(a *wire.Approval) {
 			a.Inspection = inspection.New(wire.SubjectCommand, command, wire.SourceDialog)
 		}
 	}
+	if i := a.Inspection; i != nil && a.Elsewhere != i.Elsewhere || i != nil && a.Place != i.Place {
+		placed := *i // the one before may be compared with it
+		placed.Place, placed.Elsewhere = a.Place, a.Elsewhere
+		a.Inspection = &placed
+	}
 	if i := a.Inspection; i != nil {
 		// The pane and earlier summaries may repeat a hidden value.
 		// Do not let an older client prefer them to the marked preview.
@@ -82,6 +87,10 @@ func legacyDetail(i wire.Inspection) string {
 	preview := visible.String()
 	var reason string
 	switch {
+	case i.PlaceCut:
+		reason = "Where it runs is not known"
+	case i.Elsewhere:
+		reason = "Runs in another folder or with its own variables"
 	case i.Redacted:
 		reason = "Hidden text"
 	case i.OmittedUnknown && i.Kind == wire.SubjectCommand:

@@ -1,0 +1,112 @@
+package wire
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+// CapCallPlace is what a client names, in hello for version 1 and in
+// workspace.open for the workspace, when it shows where a command runs and
+// the variables it sets. Only such a client is sent them.
+const CapCallPlace = "callplace.v1"
+
+// CallVar is an environment variable a tool call sets for its command. A
+// secret's value is the redaction marker.
+type CallVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// CallEnv is an ordered list of variables as its JSON, "" for none: a
+// request is compared whole, with ==, before an answer to it goes.
+type CallEnv string
+
+// NewCallEnv is the list of vars, in their order.
+func NewCallEnv(vars []CallVar) CallEnv {
+	if len(vars) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(vars)
+	return CallEnv(b)
+}
+
+// Vars is the list.
+func (e CallEnv) Vars() []CallVar {
+	var vars []CallVar
+	if e != "" {
+		_ = json.Unmarshal([]byte(e), &vars)
+	}
+	return vars
+}
+
+func (e CallEnv) MarshalJSON() ([]byte, error) {
+	if e == "" {
+		return []byte("[]"), nil
+	}
+	return []byte(e), nil
+}
+
+func (e *CallEnv) UnmarshalJSON(b []byte) error {
+	var vars []*CallVar
+	if err := json.Unmarshal(b, &vars); err != nil {
+		return err
+	}
+	out := make([]CallVar, len(vars))
+	for i, v := range vars {
+		if v == nil {
+			return errors.New("a variable is null")
+		}
+		out[i] = *v
+	}
+	*e = NewCallEnv(out)
+	return nil
+}
+
+// Place is where a command runs and with what: the folder and variables
+// its call sets, redacted and held to their limits. It is part of what a
+// person agrees to, beside the command.
+type Place struct {
+	Cwd string  `json:"cwd,omitempty"`
+	Env CallEnv `json:"env,omitempty"`
+	// PlaceCut says that it cannot be agreed to: some of it is missing or
+	// hidden, or it is not known (inspection.PlaceOf).
+	PlaceCut bool `json:"placeCut,omitempty"`
+	// PlaceRedacted says some of the folder, a name or a value was masked.
+	PlaceRedacted bool `json:"placeRedacted,omitempty"`
+}
+
+// ShellCall is a shell call the agent's record holds and has no result
+// for, as the agent will run it. It stays inside the helper.
+type ShellCall struct {
+	Command, Cwd string
+	Env          []CallVar
+	// Folder is the session's own, where a call that names none runs.
+	Folder string
+	// Odd says the call sets a folder or variables in a shape not known.
+	Odd bool
+	// Approval is CallAsked while the record says the call waits for an
+	// approval, CallSettled once it says how that ended, "" when the
+	// record says neither.
+	Approval string
+}
+
+const (
+	CallAsked   = "asked"
+	CallSettled = "settled"
+)
+
+// ForClient is a as a client is sent it: one that did not name
+// CapCallPlace gets no place, and a request that runs elsewhere than it
+// would think comes to it as cut, which it lets a person only deny.
+func (a Approval) ForClient(placed bool) Approval {
+	if placed || a.Inspection == nil || a.Inspection.Place == (Place{}) && !a.Inspection.Elsewhere {
+		return a
+	}
+	i := *a.Inspection
+	i.Place = Place{}
+	if i.Elsewhere {
+		i.OmittedBytes, i.OmittedUnknown = max(1, i.OmittedBytes), true
+	}
+	a.Inspection = &i
+	return a
+}

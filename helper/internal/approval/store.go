@@ -99,7 +99,8 @@ type Store struct {
 	questions map[uint64]*questionWait
 	marks     []questionMark
 	nextWait  uint64
-	commands  map[string][]asked // what each agent is about to run (commands.go)
+	commands  map[string][]asked          // what each agent is about to run (commands.go)
+	calls     map[string][]wire.ShellCall // shell calls without a result (place.go)
 	// pub is Config.Pub without the write that follows each change;
 	// saver writes the open approvals off the lock (persist.go).
 	pub   wire.Publisher
@@ -115,7 +116,7 @@ func New(cfg Config) *Store {
 	if cfg.NewID == nil {
 		cfg.NewID = wire.NewRequestID
 	}
-	s := &Store{cfg: cfg, entries: map[string]*entry{}, questions: map[uint64]*questionWait{}, commands: map[string][]asked{}}
+	s := &Store{cfg: cfg, entries: map[string]*entry{}, questions: map[uint64]*questionWait{}, commands: map[string][]asked{}, calls: map[string][]wire.ShellCall{}}
 	s.pub = cfg.Pub
 	if cfg.Path != "" {
 		s.saver = newSaver(s.logf)
@@ -427,9 +428,10 @@ func (s *Store) base(ctx context.Context, sessionID, source string) wire.Approva
 }
 
 func (s *Store) open(a wire.Approval, fingerprint string, ask chan string, labels map[int]string) wire.Approval {
+	s.mu.Lock()
+	s.placeLocked(&a)
 	inspect(&a)
 	e := &entry{a: a, fingerprint: fingerprint, ask: ask, labels: labels}
-	s.mu.Lock()
 	s.entries[a.RequestID] = e
 	s.expireAfterLocked(a.RequestID, e, s.cfg.TTL)
 	s.cfg.Pub.Publish(wire.EventApprovalOpen, a.SessionID, wire.ApprovalOpenEvent{Approval: a})

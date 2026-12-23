@@ -217,6 +217,9 @@ func (s *session) mapEntry(rec harness.Record, e map[string]any) ([]harness.Item
 			}
 			return s.agentExited(parent, str(obj(e["data"]), "kind"), at)
 		}
+		if items := s.callApproval(e); items != nil {
+			return items, nil
+		}
 		if parent == "" && str(e, "customType") == "user_todo_edit" {
 			if phases, ok := phasesFromDetails(obj(e["data"])); ok {
 				s.todo = phases

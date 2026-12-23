@@ -177,7 +177,7 @@ func (s *Store) typedLocked(e *entry, t Typed) (fingerprint, label, why string) 
 	}
 	for _, o := range e.a.Options {
 		if o.N == t.N {
-			if !mayDecide(e.a.Inspection, wire.Decision{Kind: wire.DecisionOption, N: o.N}, &o) {
+			if refusal(e.a.Inspection, wire.Decision{Kind: wire.DecisionOption, N: o.N}, &o, true) != nil {
 				return "", "", TypedTerminal
 			}
 			return e.fingerprint, o.Label, ""

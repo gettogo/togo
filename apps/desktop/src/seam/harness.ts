@@ -49,6 +49,10 @@ export type Inspection = {
   source: "hook" | "dialog" | "screen" | "missing", omittedBytes?: number, redacted?: boolean,
   // More is missing than omittedBytes counts: words, not a number.
   omittedUnknown?: boolean,
+} & CallPlace
+// Where a command runs and what it sets, sent with callplace.v1.
+export type CallPlace = {
+  cwd?: string, env?: { name: string, value: string }[], placeCut?: boolean, placeRedacted?: boolean,
 }
 export type HarnessItemQuestion = {
   inspection?: Inspection,

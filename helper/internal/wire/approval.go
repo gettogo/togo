@@ -33,6 +33,10 @@ type Approval struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	ExpiresAt  *time.Time `json:"expiresAt"`
 	State      string     `json:"state"`
+	// Place and Elsewhere are what Inspection says of where the command
+	// runs, kept beside it while the inspection is made anew.
+	Place     Place `json:"-"`
+	Elsewhere bool  `json:"-"`
 	// Command is the exact command a permission dialog asks about, when
 	// the agent's hook named it and the dialog on screen shows it whole.
 	// Path and Change are the file and the change, as drawn, of a file
