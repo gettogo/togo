@@ -89,6 +89,10 @@ func TestAFullAnswerOfAnUnpagedRouteSaysOlderMessagesAreNotShown(t *testing.T) {
 			}
 			deliver(id, json.RawMessage(histEvent("e1", "A", "a1", "said 1")))
 			waitFor(t, func() bool { n, _ := chat(); return n == c.records })
+			// The live record alone can make up the count: the conversation
+			// is saved and its past read in the background.
+			waitFor(t, func() bool { return e.loadConversation(id) == "A" })
+			waitFor(t, func() bool { state, _, ok := e.HistoryRead(id); return ok && state != HistoryLoading })
 			if _, notice := chat(); notice != c.notice {
 				t.Errorf("notice shown = %v, want %v", notice, c.notice)
 			}
