@@ -22,21 +22,25 @@ import (
 // terminal.
 
 // Why a dialog on the screen is not answered from the workspace.
+//
+// A person reads these before they try, beside the request: each says what
+// is in the way and where the answer goes instead.
 const (
-	typedNotYet   = "it is answered with keys in the terminal, which the workspace does not type for this agent yet"
-	typedKind     = "the workspace types answers only to an agent's command and file prompts so far; answer it in the terminal"
-	typedPlan     = "the plan is drawn from its markdown, so the screen does not show its text exactly; answer it in the terminal"
-	typedEdit     = "the change is not known whole, from the agent's record and the screen; answer it in the terminal"
-	typedUnknown  = "the whole command is not known for certain, from the agent's record and the screen; answer it in the terminal"
-	typedPart     = "the screen could show another command as well; answer it in the terminal"
-	typedUnread   = "the prompt has not been read from the screen since the helper started; it can be answered once it is"
-	typedScrolled = "the dialog does not fit on the screen whole; answer it in the terminal"
-	typedCut      = "the dialog shows the command cut short; answer it in the terminal"
-	typedOMPPlace = "the dialog does not say which folder or environment the command runs in; answer it in the terminal"
-	typedOMPAsk   = "the question is not in the agent's record yet; answer it in the terminal"
-	typedOMPOne   = "only a question that is one choice of one list, each told apart on the screen, is answered from here; answer it in the terminal"
-	typedOMPAlike = "on the screen this choice reads like another, or cannot be read for certain; answer it in the terminal"
-	typedOMPTool  = "the dialog shows only part of what this tool would do; answer it in the terminal"
+	typedNotYet   = "This agent's prompts cannot be answered from here yet. Answer it in the terminal."
+	typedKind     = "Only an agent's command and file prompts can be answered from here. Answer this one in the terminal."
+	typedPlan     = "The terminal does not show the plan's text exactly, so it cannot be checked from here. Answer it in the terminal."
+	typedEdit     = "The whole change is not known here. Look at it and answer it in the terminal."
+	typedUnknown  = "The whole command is not known for certain here. Look at it and answer it in the terminal."
+	typedNotTaken = "The terminal does not take an answer from here yet. Answer it in the terminal."
+	typedPart     = "The terminal's dialog could stand for another command as well. Look at it and answer it in the terminal."
+	typedUnread   = "The prompt has not been read from the terminal since the helper started. It can be answered here once it is, or in the terminal now."
+	typedScrolled = "The dialog does not fit in the terminal's window. Answer it in the terminal."
+	typedCut      = "The terminal's dialog shows the command cut short. Answer it in the terminal."
+	typedOMPPlace = "The dialog does not say which folder or environment the command runs in. Answer it in the terminal."
+	typedOMPAsk   = "The question is not in the agent's record yet. Answer it in the terminal."
+	typedOMPOne   = "Only one choice from one list can be sent from here, and only when the terminal shows each choice apart. Answer it in the terminal."
+	typedOMPAlike = "In the terminal this choice reads like another, or cannot be read for certain. Answer it in the terminal."
+	typedOMPTool  = "The dialog shows only part of what this tool would do. Answer it in the terminal."
 )
 
 // TypedOffer says why an answer is not typed into the dialog approval a
@@ -45,7 +49,7 @@ const (
 func TypedOffer(a wire.Approval) (why string, lasting bool) {
 	switch {
 	case a.Answerable != nil && !*a.Answerable:
-		return "the terminal does not take an answer from here yet", false
+		return typedNotTaken, false
 	case a.Change != "" && !inspectionMatches(a):
 		return typedEdit, false
 	case a.Command != "" && !inspectionMatches(a):

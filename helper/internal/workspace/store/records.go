@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/gettogo/togo/helper/internal/wire/workspace"
 )
 
 // querier is a read transaction, a write transaction or the reader pool.
@@ -60,17 +63,17 @@ func (tx *wtx) addMessage(conversation string, m message) (string, error) {
 
 type requestRow struct {
 	ID, Conversation, Generation, Run, Native, Question, Action, Choices, State, Mode, Expires, Command string
-	Decision, Choice, Form                                                                              string
+	Decision, Choice, Form, Unanswerable                                                                string
 	Rev                                                                                                 int64
 }
 
 const requestCols = `id, conversation, generation, run, native, question, action, choices, state, mode, expires, command,
-	decision, choice, form, rev`
+	decision, choice, form, unanswerable, rev`
 
 func scanRequest(row interface{ Scan(...any) error }) (requestRow, error) {
 	var r requestRow
 	err := row.Scan(&r.ID, &r.Conversation, &r.Generation, &r.Run, &r.Native, &r.Question, &r.Action, &r.Choices,
-		&r.State, &r.Mode, &r.Expires, &r.Command, &r.Decision, &r.Choice, &r.Form, &r.Rev)
+		&r.State, &r.Mode, &r.Expires, &r.Command, &r.Decision, &r.Choice, &r.Form, &r.Unanswerable, &r.Rev)
 	if err == sql.ErrNoRows {
 		return r, ErrNotFound
 	}
@@ -116,6 +119,21 @@ func (tx *wtx) requestGone(r requestRow) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// mayAnswer holds an answer to what the person was shown, whatever the
+// client offered them: a request not shown whole takes a deny alone.
+func (r requestRow) mayAnswer(in Answer) bool {
+	var action workspace.Action
+	if json.Unmarshal([]byte(r.Action), &action) != nil {
+		return false
+	}
+	if action.Whole() {
+		return true
+	}
+	var choices []workspace.Choice
+	return in.Answers == nil && in.Text == "" && json.Unmarshal([]byte(r.Choices), &choices) == nil &&
+		slices.ContainsFunc(action.Offered(choices), func(c workspace.Choice) bool { return c.ID == in.ChoiceID })
 }
 
 func (r requestRow) hasChoice(id string) bool {

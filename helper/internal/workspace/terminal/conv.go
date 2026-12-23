@@ -373,6 +373,9 @@ func (c *conv) setRequest(r request, it harness.Item, logf func(string, ...any))
 		// person: the store keeps its id.
 		r.updates[0].MovedFrom = e.open.RunNative
 	}
+	if !closed {
+		open.Unanswerable, r.updates[0].Unanswerable = r.unanswerable, r.unanswerable
+	}
 	e.open, e.updates, e.closed, e.dirty = open, r.updates, closed, true
 	if r.unanswerable != "" {
 		c.unanswerable[native] = r.unanswerable

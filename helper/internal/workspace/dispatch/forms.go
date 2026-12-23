@@ -41,7 +41,7 @@ func shownQuestion(q engine.Question, asked store.OpenRequest) bool {
 		want = append(want, workspace.Choice{ID: o.ID, Label: cmp.Or(o.Label, o.ID)})
 	}
 	return q.Count == 1 && !q.Multi && q.Answerable && q.Prompt == asked.Question &&
-		sameChoices(want, q.AllowText || len(q.Options) == 0, asked.Choices)
+		sameChoices(want, q.AllowText || len(q.Options) == 0, asked)
 }
 
 // shownApproval is shownQuestion for an approval the approval store holds.
@@ -58,12 +58,20 @@ func shownApproval(a wire.Approval, asked store.OpenRequest) bool {
 	for _, o := range a.Options {
 		want = append(want, workspace.Choice{ID: strconv.Itoa(o.N), Label: o.Label})
 	}
-	return cmp.Or(question, "Approval") == asked.Question && sameChoices(want, a.AllowText, asked.Choices)
+	return cmp.Or(question, "Approval") == asked.Question && sameChoices(want, a.AllowText, asked)
 }
 
 // sameChoices compares offered choices, and whether a typed reply is one,
-// with the request's.
-func sameChoices(want []workspace.Choice, text bool, asked []workspace.Choice) bool {
+// with the request's. A request not shown whole was recorded with its deny
+// alone, so only that is compared.
+func sameChoices(want []workspace.Choice, text bool, o store.OpenRequest) bool {
+	asked := o.Choices
+	if !o.Action.Whole() {
+		asked, text = o.Action.Offered(asked), false
+		want = slices.DeleteFunc(want, func(w workspace.Choice) bool {
+			return !slices.ContainsFunc(asked, func(c workspace.Choice) bool { return c.ID == w.ID })
+		})
+	}
 	var got []workspace.Choice
 	typed := false
 	for _, c := range asked {

@@ -334,7 +334,8 @@ func (t *Terminal) keepOpen(c *conv, s *sessionState, q engine.WaitingRequest) {
 		open.ResponseMode, r.unanswerable = "live", ""
 	}
 	r.move = move
-	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) && c.unanswerable[q.ID] == r.unanswerable {
+	if e := c.reqs[q.ID]; e != nil && !e.closed && sameRequest(e.open, r.updates[0], it.TurnID) && c.unanswerable[q.ID] == r.unanswerable &&
+		e.open.Unanswerable == r.unanswerable {
 		return
 	}
 	run := c.setRequest(r, it, t.opt.Logf)

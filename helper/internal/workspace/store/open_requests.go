@@ -18,6 +18,8 @@ type OpenRequest struct {
 	Action                            workspace.Action
 	Choices                           []workspace.Choice
 	Form                              *workspace.Form
+	// Unanswerable is why it could not be answered from here when read.
+	Unanswerable string
 	// Rev is the revision these are of: an answer names the one its
 	// person saw.
 	Rev int64
@@ -34,7 +36,7 @@ type OpenRequest struct {
 // reads.
 func (s *Store) OpenRequests(ctx context.Context, session string) ([]OpenRequest, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT q.conversation, q.id, q.generation, r.native, q.native, q.question,
-		q.mode, q.expires, q.action, q.choices, q.form, q.occurrence, q.rev,
+		q.mode, q.expires, q.action, q.choices, q.form, q.occurrence, q.unanswerable, q.rev,
 		COALESCE((SELECT json_extract(m.item, '$.question.requestId') FROM message m WHERE m.conversation = q.conversation AND m.request = q.id
 			AND m.item <> '' LIMIT 1), ''),
 		COALESCE((SELECT json_extract(m.item, '$.at') FROM message m WHERE m.conversation = q.conversation AND m.request = q.id
@@ -50,7 +52,7 @@ func (s *Store) OpenRequests(ctx context.Context, session string) ([]OpenRequest
 		var o OpenRequest
 		var action, choices, form string
 		if err := rows.Scan(&o.ConversationID, &o.ID, &o.Generation, &o.RunNative, &o.Native, &o.Question,
-			&o.ResponseMode, &o.ExpiresAt, &action, &choices, &form, &o.Occurrence, &o.Rev, &o.Linked, &o.AskedAt); err != nil {
+			&o.ResponseMode, &o.ExpiresAt, &action, &choices, &form, &o.Occurrence, &o.Unanswerable, &o.Rev, &o.Linked, &o.AskedAt); err != nil {
 			return nil, unavailable("open requests", err)
 		}
 		if err := json.Unmarshal([]byte(action), &o.Action); err != nil {

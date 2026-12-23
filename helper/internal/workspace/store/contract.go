@@ -93,6 +93,8 @@ type RequestUpdate struct {
 	RunNative, Native, Question, ResponseMode, ExpiresAt string
 	Action                                               workspace.Action
 	Choices                                              []workspace.Choice
+	// Unanswerable is why an open request cannot be answered from here.
+	Unanswerable string
 	// Form holds the full ask. Choices keeps the first question for
 	// clients that did not negotiate forms.
 	Form *workspace.Form
@@ -257,6 +259,9 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 		r := workspace.Request{Identity: workspace.Identity{Kind: kindRequest, ID: id, Rev: rev(row.Rev)},
 			ConversationID: row.Conversation, Generation: row.Generation, RunID: row.Run, Question: row.Question,
 			State: row.State, ResponseMode: row.Mode, ExpiresAt: row.Expires, CommandID: row.Command}
+		if forms && row.State == "open" {
+			r.Unanswerable = row.Unanswerable
+		}
 		if row.Decision != "" {
 			r.Outcome = &workspace.Outcome{Decision: row.Decision, ChoiceID: row.Choice}
 		}
@@ -277,7 +282,16 @@ func loadProjectedItem(q querier, ctx context.Context, kind, id string, inline i
 			}
 			r.ResponseMode = "terminal"
 		}
-		return &r, json.Unmarshal([]byte(row.Choices), &r.Choices)
+		if err := json.Unmarshal([]byte(row.Choices), &r.Choices); err != nil {
+			return nil, err
+		}
+		for i := range r.Choices {
+			if !forms {
+				// Readers from before the field refuse a record with it.
+				r.Choices[i].Role = ""
+			}
+		}
+		return &r, nil
 	case kindMessage:
 		return loadMessage(q, ctx, id, inline)
 	}

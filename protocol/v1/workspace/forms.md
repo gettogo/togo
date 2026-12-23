@@ -4,7 +4,7 @@ A person answers a form once. One request revision covers every question. One co
 
 ## Open a stream
 
-Offer `forms.v1` in the `features` of `workspace.open`. Use it only if the helper returns it on this stream. It adds two [command shapes](form.schema.json) and a form of the existing [request record](record.schema.json). The hello capability stays `workspace.v1`.
+Offer `forms.v1` in the `features` of `workspace.open`. Use it only if the helper returns it on this stream. It adds two [command shapes](form.schema.json) and a form of the existing [request record](record.schema.json). It also adds the `role` of a permission's choices and the `unanswerable` text of a [request](README.md#inspecting-a-permission). The hello capability stays `workspace.v1`.
 
 - With agreement, send the complete `form` in place of `choices` on a form request. Keep `question` as the short summary. Only `action.kind` equal to `question` can carry a form. Permissions and ordinary single choices keep their existing commands.
 - Without agreement, keep the existing first question and choices for display. When a single explicit choice answers the entire question, keep those options live even if the field is optional or has a default. Show only the real options for that fallback. The client sends and resolves a scalar pick. Only the negotiated form can carry an omission or a custom answer to that field. All other form requests stay `terminal` and a scalar answer gets `terminal_only`. Reject unnegotiated form commands as invalid parameters before admission. Never apply just the first field.
