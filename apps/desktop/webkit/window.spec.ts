@@ -23,6 +23,31 @@ for (const [then, where] of [["next", "the next question"], ["dismiss", "a quest
   });
 }
 
+test("a listed answer consumes the mouse events after its button is removed", { tag: ["@sequence"] }, async ({ page }) => {
+  await open(page, { then: "next" });
+  const { shownAt } = await ask(page, { question: "Which branch?", action: { kind: "question", target: "atlas" },
+    choices: [{ id: "branch", label: "Release" }, { id: "other", label: "Main" }] });
+  await settle(page, shownAt);
+  await listenBelow(page);
+  // WebKit can omit both compatibility events when it loses the old
+  // button. Supply them at the same coordinates before this press ends.
+  await page.evaluate(() => {
+    window.addEventListener("pointerup", ({ clientX, clientY }) => {
+      const target = document.elementFromPoint(clientX, clientY)!;
+      for (const type of ["mouseup", "click"]) {
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, detail: 1 }));
+      }
+      document.body.dataset.compatibilitySent = "yes";
+    }, { once: true });
+  });
+  await page.mouse.click(...xy(await center(choice(page, "branch"))));
+  await expect(page.locator("body")).toHaveAttribute("data-compatibility-sent", "yes");
+  await expect(choice(page, "branch")).toHaveCount(0);
+  await expect(choice(page, "allow_once")).toBeVisible();
+  expect(await answers(page)).toEqual(["branch"]);
+  expect(await below(page)).not.toContainEqual(expect.stringMatching(/^(mouseup|click):/));
+});
+
 const click = (page: Page) => choice(page, "allow_once").evaluate((b) => (b as HTMLElement).click());
 
 test("a click with no pointer, as a screen reader sends, answers once and not twice", { tag: ["@activation", "@once"] }, async ({ page }) => {

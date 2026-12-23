@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { conv, itemMsg, msg, refMsg, req, run } from "../data/rows";
 import { jobs, line, question } from "../data/select";
 import type { Snapshot, Stored } from "../data/view";
 import { rowKey } from "../data/store";
 import type { RequestState, Row } from "../seam/records";
-import { toGroups, toItems, toMachine, toQuestion } from "./adapt";
+import { recordedAnswers, toGroups, toItems, toMachine, toQuestion } from "./adapt";
 import { Line } from "./Line";
+import { ReplyMemory } from "./ReplyMemory";
 import { Plate } from "./Plate";
 import type { JobRow, Question } from "./props";
 import { questionStatus, runText, stateText } from "./words";
@@ -147,4 +148,31 @@ describe("machine name", () => {
     expect(toMachine({ connection: first, helperChange: null, sync: "live" } as never).name).toBe("This machine");
     expect(toMachine({ connection: { ...first, machine: "Studio" }, helperChange: null, sync: "live" } as never).name).toBe("Studio");
   });
+});
+
+it("keeps words in this window on return to the same request, never on a replacement", () => {
+  const r = req("q1", { action: {kind:"question",target:"atlas"}, choices: [{id:"type",label:"Other",acceptsText:true}] });
+  const copy = snap([conv("c1"), r]);
+  const q = { ...asQ(copy), answerable: ["type"] };
+  const view = (rev: string | null, s = copy) => (
+    <ReplyMemory snapshot={s}>
+      {rev && <Plate q={{...q,rev}} run={null} arrive={false} inPane now={0} onShowStep={() => {}} onAnswer={() => {}} />}
+    </ReplyMemory>
+  );
+  const ui = render(view("1"));
+  fireEvent.change(ui.getByRole("textbox"), {target:{value:"keep my words"}});
+  ui.rerender(view(null, snap([], {sync:"resyncing"})));
+  ui.rerender(view("1"));
+  expect((ui.getByRole("textbox") as HTMLTextAreaElement).value).toBe("keep my words");
+  ui.rerender(view("2", snap([conv("c1"),{...r,rev:"2"}])));
+  expect((ui.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+});
+
+it("reports the recorded picks and words without deriving an answer from closure", () => {
+  const q = {id:"a",prompt:"Pick",multi:true,allowText:true,options:[{id:"x",label:"Mac"}]};
+  const read = (answer: object) => recordedAnswers([{kind:"message", text:null, live:false, message:itemMsg("m","1",{
+    kind:"question",question:{requestId:"q1",questions:[q],...answer},
+  })}]).get("q1");
+  expect(read({answered:{a:["x"]},answeredInWords:["a"]})).toEqual(["Mac · Answered in words"]);
+  expect(read({answered:{a:[]}})).toBeUndefined();
 });

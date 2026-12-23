@@ -1,5 +1,8 @@
+import type { Answer } from "../seam/types";
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { Rule } from "./answerGuard";
+import { ReplyFields, TypedReply, useReplyFields, type Editor } from "./ReplyFields";
+import { inspectionNotes } from "../data/inspection";
 import { Command } from "./Command";
 import { Icon } from "./Icons";
 import type { FormField, Question, Work } from "./props";
@@ -8,7 +11,7 @@ import { isLive, isRunning } from "./steps";
 import { StandInChoices, standIn } from "./StandIn";
 import { stepState } from "./StepRows";
 import { useAnswerShield, type ShieldOptions } from "./useAnswerShield";
-import { givenWords, lasting, questionStatus, questionWords } from "./words";
+import { choiceWords, givenWords, lasting, questionStatus, questionWords } from "./words";
 
 // The question at the foot of the pane offers only answers the helper can
 // take here. Once the command it allowed has run, it folds into one row
@@ -29,7 +32,7 @@ export interface PlateProps {
   /** The stream the window reads; the same question on a new stream is a new question. */
   readonly stream?: string | null;
   /** Sends one answer for a press the guard let through; absent where this window cannot answer. */
-  readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string) => void;
+  readonly onAnswer?: (shown: { stream: string | null; requestId: string; rev: string }, choiceId: string | Answer) => void;
 }
 
 const RESPONSE = 0.5;
@@ -97,6 +100,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
   // and after its first 550 ms; see useAnswerShield. Everything the plate
   // draws is its signature: any change makes it a new question.
   const sample = import.meta.env.MODE === "sample" ? standIn() : null;
+  const editor = useReplyFields(q);
   const shield: ShieldOptions = {
     request: q.id,
     signature: JSON.stringify([q, others.map((o) => [o.id, o.rev, o.question, o.state]), stream]),
@@ -105,10 +109,18 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
     approving: sample?.approving ?? null,
     ...(sample ? { onAnswer: (choice: string, via: "pointer" | "key" | "activation") => sample.answer(q.id, choice, via), report: sample.report }
       // The guard lets one press through; the choice must still be one this window may send.
-      : onAnswer ? { onAnswer: (choice: string) => { if (q.answerable?.includes(choice)) onAnswer({ stream, requestId: q.id, rev: q.rev }, choice); } } : {}),
+      : onAnswer ? { onAnswer: (choice: string) => {
+          const answer = editor.answer(choice);
+          if (q.answerable && answer) onAnswer({ stream, requestId: q.id, rev: q.rev }, answer);
+        } } : {}),
   };
   // The sample answers every choice with its stand-in; the app only what the record allows.
   const pick: readonly string[] | null = q.state !== "open" ? null : sample ? q.choices.map((c) => c.id) : onAnswer && q.answerable ? q.answerable : null;
+  // Reset the decision and its scroll position. Keep the buttons mounted:
+  // WebKit must deliver the previous press's trailing click to the shield.
+  useLayoutEffect(() => {
+    if (el.current) el.current.scrollTop = 0;
+  }, [stream, q.id, q.rev]);
   useAnswerShield(el, shield);
 
   const setRef = (n: HTMLElement | null) => {
@@ -134,7 +146,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
         {q.state !== "open" && (
           <p className="slot">{allowed ? "Allowed" : questionStatus(q)}{words.how && q.state === "uncertain" ? `. ${words.how}` : ""}</p>
         )}
-        <Details q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} pick={pick} />
+        <Details key={JSON.stringify([stream, q.id, q.rev])} q={q} runningFor={run && isRunning(run) ? lasting(run.startedAt, null, now) : null} atId={`${titleId}-at`} pick={pick} editor={editor} />
         {pick && !listed(q) && (sample ? <StandInChoices q={q} pick={pick} /> : <AnswerKeys q={q} pick={pick} />)}
         {others.length > 0 && <Others qs={others} />}
       </div>
@@ -144,6 +156,7 @@ export const Plate = forwardRef(function Plate({ q, run, arrive, inPane, now, on
 
 /** Where a question points: the project for a command or a choice, the file or address itself otherwise. */
 export function whereOf(q: Question): { icon: "folder" | "file" | "globe"; text: string } | null {
+  if (q.action.source) return q.action.command ? { icon: "folder", text: q.action.target } : null;
   const k = q.action.kind;
   if (k === "command" || k === "question") { const t = q.projectName ?? q.action.target; return t ? { icon: "folder", text: t } : null; }
   if (!q.action.target) return null;
@@ -158,7 +171,7 @@ function AnswerKeys({ q, pick }: { q: Question; pick: readonly string[] }) {
     <div className="keys">
       {choices.map((c) => (
         // No transform on press: the guard reads a pressed button that changes shape as one that moves.
-        <button key={c.id} type="button" tabIndex={0} className="btn" style={{ transform: "none" }} data-choice={c.id}>{c.label}</button>
+        <button key={c.id} type="button" tabIndex={0} className="btn" style={{ transform: "none" }} data-choice={c.id}>{choiceWords(c)}</button>
       ))}
     </div>
   );
@@ -172,26 +185,37 @@ const listed = (q: Question): boolean => !q.action.command && !q.form && q.choic
 function TerminalAnswer({ q }: { q: Question }) {
   const choices = listed(q) ? q.choices : [];
   const [a, b] = choices;
-  const pair = choices.length === 2 && a && b && [a, b].every((c) => /^[\p{L}\p{N}]{1,16}$/u.test(c.label));
-  const instruction = q.form ? "Fill out the form" : pair ? <>Choose {a.label} or {b.label}</> : "Answer";
+  const pair = choices.length === 2 && a && b && [a, b].every((c) => /^[\p{L}\p{N}]{1,16}$/u.test(choiceWords(c)));
+  const instruction = q.form || q.fields ? "Fill out the form" : pair ? <>Choose {a.label} or {b.label}</> : "Answer";
   return (
     <div className="terminal-choices">
-      <p>{instruction} in the <strong>terminal on {q.machine}</strong>.</p>
-      <p>{q.agent ? `Togo can’t send this answer to ${q.agent}.` : "Togo can’t send this answer."}</p>
-      {!pair && choices.length > 0 && <ul aria-label="Choices">{choices.map((c) => <li key={c.id}>{c.label}</li>)}</ul>}
+      {!q.unanswerable && <>
+        <p>{instruction} in the <strong>terminal on {q.machine}</strong>.</p>
+        <p>{q.agent ? `Togo can’t send this answer to ${q.agent}.` : "Togo can’t send this answer."}</p>
+      </>}
+      {!pair && choices.length > 0 && <ul aria-label="Choices">{choices.map((c) => <li key={c.id}>{choiceWords(c)}</li>)}</ul>}
     </div>
   );
 }
 
 // What a question holds, the same for the one that stands open and for the others:
 // the exact command or every choice, where it points and where to answer.
-function Details({ q, runningFor, atId, pick = null }: { q: Question; runningFor: string | null; atId?: string; pick?: readonly string[] | null }) {
+function Details({ q, runningFor, atId, pick = null, editor }: { editor?: Editor; q: Question; runningFor: string | null; atId?: string; pick?: readonly string[] | null }) {
   const where = whereOf(q);
+  const notes = inspectionNotes(q.action);
+  if (q.unanswerable) notes.push(q.unanswerable);
+  const inspected = q.action.source && q.action.source !== "missing";
   const terminal = q.state === "open" && !pick && !q.answerable && !q.given;
   return (
     <>
+      {notes.length > 0 && <p className="inspection-notes">{notes.join(" ")}</p>}
+      {inspected && !q.action.command && <Command text={q.action.target} label="Request text" />}
       {q.action.command ? (
-        <Command text={q.action.command} label="Command" />
+        q.action.source !== "missing" && <Command text={q.action.command} label="Command" />
+      ) : q.fields && (!editor || q.fields.some((f) => f.secret)) ? (
+        <ul className="field-list">{q.fields.map((f) => <li key={f.id}>{f.prompt}</li>)}</ul>
+      ) : q.fields && editor ? (
+        <ReplyFields editor={editor} enabled={!!pick} />
       ) : q.form ? (
         <Form fields={q.form} />
       ) : (
@@ -199,7 +223,9 @@ function Details({ q, runningFor, atId, pick = null }: { q: Question; runningFor
           <ol className="choices" aria-label="Choices">
             {q.choices.map((c) => (
               // Where the window can answer, the line itself is the control; no second row of buttons repeats it.
-              <li key={c.id}>{pick?.includes(c.id) ? <button type="button" tabIndex={0} className="pick" data-choice={c.id}>{c.label}</button> : c.label}</li>
+              <li key={c.id}>{pick?.includes(c.id) && c.acceptsText && editor
+                ? <TypedReply id={c.id} label={choiceWords(c)} editor={editor} />
+                : pick?.includes(c.id) ? <button type="button" tabIndex={0} className="pick" data-choice={c.id}>{choiceWords(c)}</button> : choiceWords(c)}</li>
             ))}
           </ol>
         )
@@ -287,7 +313,7 @@ function Settled({ q, run, titleId, onShowStep }: { q: Question; run: Work | nul
   return (
     <div className="settled">
       <Icon name={yes ? "check" : no ? "x" : "ask"} className={yes ? "ok" : undefined} />
-      <b id={titleId}>{q.question}</b>
+      <b id={titleId}>{q.question}{q.recorded?.map((answer, i) => <small key={i}>{answer}</small>)}</b>
       <span>{questionStatus(q)}</span>
     </div>
   );

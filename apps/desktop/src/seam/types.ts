@@ -23,6 +23,11 @@ export type Event = { stream: string, seq: number } & (
 )
 
 export type Bound = { stream: string }
+export type FormAnswer = { questionId: string, optionIds?: string[], text?: string }
+export type Answer =
+  | { choiceId: string, text?: string, answers?: never }
+  | { answers: FormAnswer[], choiceId?: never, text?: never }
+
 export type Ask =
   | { op: "subscribe" }                                      // channel supplied separately
   | (Bound & { op: "ack", seq: number })
@@ -31,9 +36,9 @@ export type Ask =
   // A change's lines as git prints them, at the revision shown; the reply is a body.
   | (Bound & { op: "patch", changeId: string, rev: string })
   | (Bound & { op: "draft", conversationId: string, base: string | null, text: string, aside?: string })
-  // The page names the request, the revision it showed and the choice. The
-  // native side takes everything else from its own copy and makes the command.
-  | (Bound & { op: "answer", requestId: string, requestRev: string, choiceId: string })
+  // The page sends one answer with the revision it showed. The native side
+  // takes the target from its own copy and makes the command.
+  | (Bound & { op: "answer", requestId: string, requestRev: string } & Answer)
 export type Reply = { stream: string } & ( { ok: true }
   | { items: Entry[], next?: string } | { body: string, rev: string } | { saved: Local }
   | { error: "offline" | "stale" | "limit" | "storage" | "busy" }

@@ -2,6 +2,7 @@
 // props the views take. Only wording and shape happen here; every decision
 // about what is open, waiting or gone was made by the selectors.
 
+import { choiceWords } from "./words";
 import type { DraftView, Job, JobState, Line, LineEntry, Project, QuestionView, Snapshot } from "../data/view";
 import { projectMarkOf, type HarnessItem, type Message, type Receipt, type Run } from "../seam/records";
 import type { Attention, ConversationHead, Draft, DraftConflict, FormField, IndexRow, LineItem, Machine, ProjectGroup, Question, RunSummary, ToolState, Work } from "./props";
@@ -62,7 +63,8 @@ export function toMachine(s: Pick<Snapshot, "connection" | "helperChange" | "syn
 
 export function toQuestion(v: QuestionView, machine: string): Question {
   const r = v.request;
-  const label = v.outcome?.choiceId ? r.choices.find((c) => c.id === v.outcome!.choiceId)?.label : undefined;
+  const taken = v.outcome?.choiceId ? r.choices?.find((c) => c.id === v.outcome!.choiceId) : undefined;
+  const label = taken && choiceWords(taken);
   // Gone from the live set: how it ended is unknown. Pending in a record that
   // is no longer current: not what is asked now.
   const pending = r.state === "open" || r.state === "claimed" || r.state === "uncertain";
@@ -77,8 +79,11 @@ export function toQuestion(v: QuestionView, machine: string): Question {
     projectName: null,
     machine,
     action: r.action,
-    choices: r.choices,
+    choices: r.choices ?? [],
+    generation: r.generation,
+    ...(r.form ? { fields: r.form.questions } : {}),
     responseMode: r.responseMode,
+    ...(r.unanswerable ? { unanswerable: r.unanswerable } : {}),
     state,
     ...(v.outcome ? { outcome: { decision: v.outcome.decision, ...(label ? { choiceLabel: label } : {}) } } : {}),
     ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}),
@@ -252,6 +257,27 @@ export function formsOf(entries: readonly LineEntry[]): Map<string, FormField[]>
       id: q.id, ...(q.header ? { header: q.header } : {}), prompt: q.prompt,
       options: q.options.map((o) => o.label), allowText: q.allowText, multi: q.multi,
     })));
+  }
+  return out;
+}
+
+// Describe only the picks the record names. Typed values never come back
+// through the workspace, and a closure alone proves no particular answer.
+export function recordedAnswers(entries: readonly LineEntry[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const e of entries) {
+    if (e.kind !== "message" || e.message.item?.kind !== "question") continue;
+    const body = e.message.item.question;
+    const id = e.message.requestId ?? body.requestId;
+    if (!id || body.questions.some((q) => q.secret)) continue;
+    const lines: string[] = [];
+    for (const q of body.questions) {
+      const picks = body.answered && Object.hasOwn(body.answered, q.id) ? body.answered[q.id] : undefined;
+      const words = q.options.filter((o) => picks?.includes(o.id)).map((o) => o.label);
+      if (body.answeredInWords?.includes(q.id)) words.push("Answered in words");
+      if (words.length) lines.push([body.questions.length > 1 ? q.header || q.prompt : "", ...words].filter(Boolean).join(" · "));
+    }
+    if (lines.length) out.set(id, lines);
   }
   return out;
 }

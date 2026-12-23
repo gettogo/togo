@@ -148,8 +148,22 @@ fn body(kind: &str, b: &Value) -> bool {
                 && optional(b, "owner", Value::is_string)
         }
         "question" => {
-            array(&b["questions"], question)
-                && optional(b, "answerable", Value::is_boolean)
+            b["questions"].as_array().is_some_and(|qs| {
+                if !qs.iter().any(|q| q["secret"] == true) {
+                    return qs.iter().all(question);
+                }
+                // A private answer must never reach the on-disk copy.
+                b["answerable"] == false
+                    && super::forms::valid_questions(qs, true)
+                    && optional(b, "answeredInWords", |v| {
+                        v.as_array().is_some_and(Vec::is_empty)
+                    })
+                    && optional(b, "answered", |v| {
+                        v.as_object().is_some_and(|a| {
+                            a.values().all(|v| v.as_array().is_some_and(Vec::is_empty))
+                        })
+                    })
+            }) && optional(b, "answerable", Value::is_boolean)
                 && optional(b, "requestId", Value::is_string)
                 && optional(b, "answered", |v| {
                     v.as_object()
@@ -240,11 +254,12 @@ fn timed(b: &Value) -> bool {
         )
 }
 
-fn question(q: &Value) -> bool {
+pub(super) fn question(q: &Value) -> bool {
     strings(q, &["id", "prompt"])
         && q["multi"].is_boolean()
         && q["allowText"].is_boolean()
         && optional(q, "required", Value::is_boolean)
+        && optional(q, "secret", Value::is_boolean)
         && optional(q, "header", Value::is_string)
         && optional(q, "default", |v| array(v, Value::is_string))
         && optional(q, "when", |v| {

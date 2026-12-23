@@ -1,7 +1,7 @@
 // A hand-driven native side for the store's tests: every event and reply is
 // sent by the test, so each rule can be checked on its own.
 
-import type { Port } from "../seam/port";
+import type { AnswerAsk, Port } from "../seam/port";
 import type { Ask, Event, Local, Reply } from "../seam/types";
 
 type DraftAsk = { conversationId: string, base: string | null, text: string, aside?: string }
@@ -70,7 +70,7 @@ export class FakeNative implements Port {
   body(ask: Omit<Extract<Ask, { op: "body" }>, "op">) { return this.hold({ op: "body", ...ask }) }
   patch(ask: Omit<Extract<Ask, { op: "patch" }>, "op">) { return this.hold({ op: "patch", ...ask }) }
   draft(ask: Omit<Extract<Ask, { op: "draft" }>, "op">) { return this.hold({ op: "draft", ...ask }) }
-  answer(ask: Omit<Extract<Ask, { op: "answer" }>, "op">) { return this.hold({ op: "answer", ...ask }) }
+  answer(ask: AnswerAsk) { return this.hold({ op: "answer", ...ask }) }
 
   private hold(ask: Ask): Promise<Reply> {
     return new Promise((resolve, reject) => this.asks.push({ ask, resolve, reject }))

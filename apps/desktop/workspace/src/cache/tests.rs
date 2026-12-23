@@ -14,7 +14,7 @@ fn draft(cache: &mut Cache, text: &str) -> Local {
             rows.insert(key.unwrap(), entry);
         }
     }
-    cache.publish(rows, "s7".into(), true).unwrap();
+    cache.publish(rows, "s7".into(), Some(false)).unwrap();
     cache.save("c2".into(), None, text.into(), None).unwrap()
 }
 
@@ -54,11 +54,12 @@ fn upgrading_an_existing_copy_preserves_drafts_under_their_original_epochs() {
     cache
         .writer()
         .unwrap()
-        .execute_batch("DROP TABLE IF EXISTS archived_local; ALTER TABLE local DROP COLUMN aside")
+        .execute_batch("DROP TABLE IF EXISTS archived_local; ALTER TABLE local DROP COLUMN aside; ALTER TABLE version DROP COLUMN forms")
         .unwrap();
     drop(cache);
 
     let mut cache = open(&home);
+    assert!(!cache.forms);
     assert_eq!(cache.drafts["c2"], first);
     cache.identify("host", "e2", "desk").unwrap();
     assert_empty(&cache);
@@ -226,5 +227,23 @@ fn bootstrap_never_resets_an_established_pin() {
             Cache::open(&home.0, "installation"),
             Err(Fault::Storage)
         ));
+    }
+}
+
+#[test]
+fn a_reopened_cursor_remembers_the_form_projection_and_the_draft() {
+    let home = Home::new();
+    let mut cache = open(&home);
+    cache.identify("h", "e", "desk").unwrap();
+    let draft = draft(&mut cache, "keep on both projections");
+    for forms in [true, false] {
+        cache
+            .publish(Rows::new(), "same".into(), Some(forms))
+            .unwrap();
+        drop(cache);
+        cache = open(&home);
+        assert_eq!(cache.cursor, "same");
+        assert_eq!(cache.forms, forms);
+        assert_eq!(cache.drafts["c2"], draft);
     }
 }

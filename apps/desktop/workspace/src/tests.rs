@@ -23,11 +23,11 @@ fn seeded(home: &Path) -> Cache {
             rows.insert(key.unwrap(), entry);
         }
     }
-    cache.publish(rows, "s7".into(), true).unwrap();
+    cache.publish(rows, "s7".into(), Some(false)).unwrap();
     cache
 }
 
-fn offline(cache: Cache) -> Workspace {
+pub(super) fn offline(cache: Cache) -> Workspace {
     let (jobs, _) = mpsc::sync_channel(1);
     Workspace {
         jobs,
@@ -160,7 +160,7 @@ fn a_patch_read_needs_the_change_at_the_revision_this_stream_saw() {
     let (key, entry) = records::decode(change.clone());
     assert_eq!(entry, change);
     let rows = Rows::from([(key.unwrap(), entry)]);
-    cache.publish(rows, "s7".into(), true).unwrap();
+    cache.publish(rows, "s7".into(), Some(false)).unwrap();
     let work = offline(cache);
     let (id, _rx) = work.subscribe("page");
     let ask = |change: &str, rev: &str| Query::Patch {

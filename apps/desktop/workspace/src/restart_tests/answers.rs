@@ -36,14 +36,13 @@ fn ready(ws: &Workspace, listener: &UnixListener) -> (UnixStream, String) {
 }
 
 #[test]
-fn only_the_four_page_fields_are_accepted() {
+fn the_page_cannot_supply_the_target_or_a_command_id() {
     for field in [
         "commandId",
         "op",
         "conversationId",
         "generation",
         "runId",
-        "text",
         "answers",
     ] {
         let mut raw = json!({"stream":"s","requestId":"q","requestRev":"r3","choiceId":"once"});
@@ -69,7 +68,7 @@ fn refusals_leave_the_wire_untouched() {
     refused(old, true, "closed");
     for choice in ["other", "missing"] {
         let mut bad = ask(&stream);
-        bad.choice_id = choice.into();
+        bad.choice_id = Some(choice.into());
         refused(bad, true, "closed");
     }
     let mut absent = ask(&stream);

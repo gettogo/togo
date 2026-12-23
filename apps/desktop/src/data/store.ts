@@ -1,3 +1,4 @@
+import type { Answer } from "../seam/types";
 // The window's copy of the workspace. Takes the native side's events, keeps
 // the live set, history pages, bodies and drafts, and publishes immutable
 // snapshots. Plain TypeScript; the views read it through selectors.
@@ -53,7 +54,7 @@ export interface Store {
   cancelClosing(): void
   // One answer to an open request, as this window shows it now.
   // The press names the stream and the revision that were on screen.
-  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void>
+  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string | Answer): Promise<void>
 }
 
 export const rowKey = (kind: string, id: string): string => `${kind}\u0000${id}`
@@ -175,7 +176,7 @@ class WindowStore implements Store {
   keepDraft(conversationId: string): Promise<void> { return this.drafts.keep(conversationId) }
   flushDrafts(): Promise<string[]> { return this.drafts.flush() }
   cancelClosing(): void { this.drafts.reopen() }
-  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string): Promise<void> { return this.answers.send(shown, choiceId) }
+  answer(shown: { stream: string | null, requestId: string, rev: string }, choiceId: string | Answer): Promise<void> { return this.answers.send(shown, choiceId) }
 
   // --- Stream
 

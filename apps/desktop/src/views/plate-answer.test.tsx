@@ -12,7 +12,7 @@ const base: Question = {
   choices: [{ id: "allow", label: "Allow once" }, { id: "deny", label: "Deny" }], responseMode: "live", state: "open",
 };
 const list: Question = { ...base, question: "Which branch?", action: { kind: "question", target: "" }, choices: [{ id: "a", label: "main" }, { id: "b", label: "next" }, { id: "o", label: "Other" }] };
-const draw = (q: Question, onAnswer: ((shown: { stream: string | null; requestId: string; rev: string }, c: string) => void) | null = () => {}) =>
+const draw = (q: Question, onAnswer: ((shown: { stream: string | null; requestId: string; rev: string }, c: string | import("../seam/types").Answer) => void) | null = () => {}) =>
   render(<Plate q={q} run={null} arrive={false} inPane now={0} onShowStep={() => {}} {...(onAnswer ? { onAnswer } : {})} />).container;
 const choices = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-choice]")].map((b) => b.dataset.choice);
 
@@ -55,6 +55,24 @@ describe("answers in the question", () => {
     expect(c.querySelector("[data-stand-in]")).toBeNull();
   });
 
+  it("keeps the scope on the button and resets the evidence when the command changes", () => {
+    const detail = "Allows future requests too. The saved rule may cover more than this request.";
+    const label = "Always allow · " + detail;
+    const first = { ...base, choices: [{ id: "always", label: "Always allow", detail }], answerable: ["always"] };
+    const plate = (q: Question) =>
+      <Plate q={q} run={null} arrive={false} inPane now={0} onShowStep={() => {}} onAnswer={() => {}} />;
+    const view = render(plate(first));
+    const button = view.getByRole("button", { name: label });
+    const panel = view.container.querySelector<HTMLElement>(".plate")!;
+    const command = panel.querySelector("pre")!;
+    panel.scrollTop = 100;
+    command.scrollTop = 50;
+    view.rerender(plate({ ...first, rev: "2", action: { ...first.action, command: "make build" } }));
+    expect(view.getByRole("button", { name: label })).toBe(button);
+    expect(panel.scrollTop).toBe(0);
+    expect(panel.querySelector("pre")!.scrollTop).toBe(0);
+  });
+
   it("makes the lines of a list the controls, and leaves a line that needs typed text as words", () => {
     const c = draw({ ...list, answerable: ["a", "b"] });
     expect(choices(c)).toEqual(["a", "b"]);
@@ -84,4 +102,37 @@ describe("answers in the question", () => {
     expect(choices(c)).toEqual(["allow", "deny"]);
     expect(c.querySelector(".given")?.textContent).toBe("Not sent. The helper is not reachable.");
   });
+});
+
+describe("inspecting a request before answering", () => {
+  it("names both kinds of missing text before showing a screen preview", () => {
+    const c = draw({ ...base, action: { ...base.action, source: "screen", redacted: true, omittedBytes: 17 } });
+    const note = c.querySelector(".inspection-notes");
+    expect(note?.textContent).toContain("terminal screen");
+    expect(note?.textContent).toContain("17 bytes not shown");
+    expect(note?.textContent).toContain("Some text is hidden");
+    expect(c.textContent!.indexOf("Some text is hidden")).toBeLessThan(c.textContent!.indexOf("make test"));
+  });
+
+  it("shows the inspected text of a permission delivered as a question, even with a project name", () => {
+    const c = draw({ ...list, action: { kind: "question", subjectKind: "file", source: "hook", target: "a/b  c.txt" } });
+    expect(c.querySelector(".cmd pre")?.textContent).toContain("a/b  c.txt");
+  });
+
+  it("leaves a secret in the terminal without even a disabled input", () => {
+    const c = draw({ ...list, choices: [], responseMode: "terminal", fields: [
+      { id: "private", prompt: "Sign in?", options: [], secret: true, multi: false, allowText: true },
+    ] });
+    expect(c.textContent).toContain("Sign in?");
+    expect(c.querySelector("textarea, input, [data-choice]")).toBeNull();
+  });
+});
+
+it("explains a refused plan before the person can press anything", () => {
+  const why = "The terminal does not show the plan’s text exactly. Answer in the terminal.";
+  const c = draw({ ...list, responseMode: "terminal", unanswerable: why,
+    action: { kind: "question", source: "hook", subjectKind: "text", target: "Review the plan." } });
+  expect(c.textContent).toContain(why);
+  expect(c.textContent).toContain("Review the plan.");
+  expect(choices(c)).toEqual([]);
 });

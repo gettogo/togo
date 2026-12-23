@@ -101,7 +101,7 @@ export type PatchState =
 // sending: on its way. sent: the helper took it. refused: nothing was sent or
 // the helper turned it down, with its reason. unknown: it may have arrived;
 // it is not sent again for this revision.
-export type AnswerState = { rev: string, choiceId: string, phase: "sending" | "sent" | "refused" | "unknown", reason?: string }
+export type AnswerState = { rev: string, choiceId?: string, phase: "sending" | "sent" | "refused" | "unknown", reason?: string }
 
 // --- Selector results
 

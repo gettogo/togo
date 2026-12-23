@@ -1,0 +1,27 @@
+/* Keep the question and its submit control in view as fields scroll. */
+.reply-fields, .typed-reply { display: grid; gap: 10px; min-width: 0; margin-top: 12px; }
+.typed-reply { margin: 0; flex: 1; }
+.field-list { max-height: min(40vh, 440px); overflow: auto; overscroll-behavior: contain; padding: 3px; }
+.reply-fields fieldset { min-inline-size: 0; border: 0; padding: 0; overflow-wrap: anywhere; }
+.reply-fields fieldset + fieldset { margin-top: 20px; }
+.reply-fields legend { width: 100%; font-weight: 600; white-space: pre-wrap; }
+.reply-fields small, .typed-reply small { display: block; color: var(--ink-2); font-size: var(--t-small); font-weight: 400; }
+.reply-fields label { display: flex; align-items: baseline; gap: 9px; padding: 6px 0; white-space: pre-wrap; }
+.reply-fields input { accent-color: var(--ring); flex-shrink: 0; }
+.reply-fields .written, .typed-reply label { display: grid; gap: 5px; }
+.reply-fields textarea, .typed-reply textarea { width: 100%; min-width: 0; font: inherit; resize: vertical; color: var(--ink); background: var(--fill); padding: 8px; border: 1px solid var(--hair); border-radius: var(--r3); }
+.plate .keys .btn { max-width: 100%; overflow-wrap: anywhere; padding-block: 5px; }
+.plate .send-answer { justify-self: end; }
+.plate .send-answer:disabled { opacity: .55; cursor: default; }
+.plate .clear-option { color: var(--ink-2); text-decoration: underline; }
+.inspection-notes { margin-top: 8px; font-size: var(--t-why); font-weight: 500; }
+.plate .settled small { display: block; color: var(--ink-2); font-weight: 400; }
+
+/* The shield needs the first line and any warning beside the choices.
+   Scroll long content within that space and keep Copy in reach. */
+.plate-in > .choices, .plate-in > .cmd pre {
+  max-height: min(30vh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.plate-in > .cmd pre { max-height: min(22vh, 300px); }

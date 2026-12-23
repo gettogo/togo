@@ -2,6 +2,7 @@
 // always gives equal results.
 
 import type { Change, Conversation, Message, Receipt, Request, Run } from "../seam/records";
+import { denyOnly, hiddenTarget } from "./inspection";
 import { projectMarkOf } from "../seam/records";
 import { byPosition, isMessage } from "./text";
 import type {
@@ -196,6 +197,18 @@ export function anchorFor(l: Line, messageId: string, position: string): string 
   return later?.id ?? null
 }
 
+// Earlier helpers sent the whole OMP dialog, including its Other row and
+// optional field. The workspace can only press one fixed choice. Keep the
+// original record for history and use the same offer for display and send.
+export function offeredRequest(r: Request, agent: string): Request {
+  if (agent !== "omp" || r.action.kind !== "question" || r.state !== "open" || r.responseMode !== "live") return r
+  if (!r.form) return { ...r, choices: (r.choices ?? []).filter((c) => !c.acceptsText) }
+  const [field] = r.form.questions
+  if (!field || r.form.questions.length !== 1 || field.multi || field.when || field.options.length < 2)
+    return { ...r, responseMode: "terminal" }
+  return { ...r, form: { questions: [{ ...field, allowText: false, required: true }] } }
+}
+
 // One request as the facing page shows it, open or closed.
 export function question(s: Snapshot, requestId: string): QuestionView | null {
   const live = s.rows.get(`request\u0000${requestId}`)
@@ -206,11 +219,13 @@ export function question(s: Snapshot, requestId: string): QuestionView | null {
     : request.state === "uncertain" || request.state === "claimed" ? "uncertain" : "closed"
   const receipt = all(s, "receipt").find((r) => r.requestId === requestId) ?? null
   const c = s.rows.get(`conversation\u0000${request.conversationId}`)
+  const active = !gone && c?.kind === "conversation" && current(c, request)
+  const shown = active ? offeredRequest(request, c.agent) : request
   return {
-    request, phase, gone, receipt,
-    current: !gone && c?.kind === "conversation" && current(c, request),
+    request: shown, phase, gone, receipt,
+    current: active,
     outcome: !gone && request.state === "answered" ? request.outcome ?? null : null,
-    terminalOnly: request.responseMode === "terminal",
+    terminalOnly: shown.responseMode === "terminal",
   }
 }
 
@@ -229,16 +244,25 @@ export function openQuestion(s: Snapshot, conversationId: string): QuestionView 
 }
 
 // The request as this window may answer it now, or null: its revision and
-// the choices that need no typed text. Anything in doubt keeps it off.
+// the answer IDs the helper offers. Anything in doubt keeps it off.
 export function answerable(s: Snapshot, requestId: string): { rev: string, choices: string[] } | null {
   if (!s.answering || s.connection?.phase !== "following" || decisionsBlocked(s, requestId)) return null
-  const r = s.rows.get(`request\u0000${requestId}`)
-  if (r?.kind !== "request" || r.state !== "open" || r.responseMode !== "live") return null
-  const c = s.rows.get(`conversation\u0000${r.conversationId}`)
-  if (c?.kind !== "conversation" || !current(c, r) || !c.actions.includes("answer")) return null
+  const row = s.rows.get(`request\u0000${requestId}`)
+  if (row?.kind !== "request" || row.state !== "open") return null
+  const c = s.rows.get(`conversation\u0000${row.conversationId}`)
+  if (c?.kind !== "conversation" || !current(c, row) || !c.actions.includes("answer")) return null
+  const r = offeredRequest(row, c.agent)
+  if (r.responseMode !== "live") return null
+  if (c.activeRunId && c.activeRunId !== r.runId) return null
   const a = s.answers.get(requestId)
   if (a && a.rev === r.rev && (a.phase === "sending" || a.phase === "sent" || a.phase === "unknown")) return null
-  const choices = r.choices.filter((x) => !x.acceptsText).map((x) => x.id)
+  if (hiddenTarget(r.action)) return null
+  if (denyOnly(r.action)) {
+    const choices = (r.choices ?? []).filter((x) => x.role === "deny" && !x.acceptsText).map((x) => x.id)
+    return choices.length ? { rev: r.rev, choices } : null
+  }
+  if (r.form) return r.form.questions.some((q) => q.secret) ? null : { rev: r.rev, choices: [] }
+  const choices = (r.choices ?? []).filter((x) => !x.acceptsText || r.action.kind === "question").map((x) => x.id)
   return choices.length ? { rev: r.rev, choices } : null
 }
 

@@ -323,8 +323,8 @@ export function samplePort(options: SampleOptions = {}): SamplePort {
       if (!bound(stream)) return { stream, error: "stale" }
       if (!s.online) return { stream, error: "offline" }
       const r = s.row<Request>("request", requestId)
-      const choice = r?.choices.find((c) => c.id === choiceId)
-      if (!r || r.state !== "open" || r.rev !== requestRev || !choice || choice.acceptsText) return { stream, error: "closed" }
+      const choice = r?.choices?.find((c) => c.id === choiceId)
+      if (!r || r.state !== "open" || r.rev !== requestRev || !choiceId || !choice || choice.acceptsText) return { stream, error: "closed" }
       const decision = r.action.command === undefined ? "answered" : choiceId === "deny" ? "denied" : "allowed"
       const commandId = `sample-${requestId}-${requestRev}`
       s.change({ put: [{ ...r, rev: `${requestRev}a`, state: "answered", commandId, outcome: { decision, choiceId } }] })

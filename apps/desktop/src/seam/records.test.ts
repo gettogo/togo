@@ -4,8 +4,10 @@ import { isRow, projectMarkOf, recoverKey, type Conversation } from "./records";
 type Frame = { params?: unknown, result?: unknown }
 type Fixture = { description: string, frames: Frame[] }
 
-const fixtures = import.meta.glob<Fixture>(
-  "../../../../protocol/v1/workspace/fixtures/*.json", { eager: true, import: "default" })
+const fixtures = import.meta.glob<Fixture>([
+  "../../../../protocol/v1/workspace/fixtures/*.json",
+  "../../../../protocol/v1/workspace/fixtures/forms/*.json",
+], { eager: true, import: "default" })
 const mixed = import.meta.glob<{ params: { put: unknown[] } }>(
   "../../../../protocol/v1/workspace/receive/mixed.json", { eager: true, import: "default" })
 
@@ -31,6 +33,7 @@ describe("records", () => {
   it("finds the fixtures", () => {
     expect(Object.keys(fixtures).length).toBeGreaterThanOrEqual(31)
     expect(all.length).toBeGreaterThanOrEqual(112)
+    expect(all.some(([file, row]) => file === "whole.json" && obj(row).form)).toBe(true)
   })
 
   it("accepts every record in the fixtures", () => {
@@ -76,6 +79,19 @@ describe("records", () => {
     // Matches the schema: an unknown kind, null choices and a string for files fail.
     expect(verdicts).toEqual([["rich2", true], ["unknown", false], ["q2", false], ["rich14", false], ["rich4", true]])
     expect(recoverKey(put[2])).toEqual({ kind: "request", id: "q2" })
+  })
+
+  it("keeps a choice’s scope and rejects an unreadable scope", () => {
+    const request = {
+      kind: "request", id: "q", rev: "1", conversationId: "c", generation: "g", runId: "r",
+      question: "Run?", action: { kind: "command", target: "atlas", command: "make" },
+      state: "open", responseMode: "live",
+    }
+    const row = (detail: unknown) => ({
+      ...request, choices: [{ id: "always", label: "Always allow", role: "other", detail }],
+    })
+    expect(isRow(row("Allows future requests too."))).toBe(true)
+    for (const bad of [false, null, ""]) expect(isRow(row(bad))).toBe(false)
   })
 
   const message = {

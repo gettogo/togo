@@ -31,6 +31,7 @@ pub(crate) enum Error {
 pub(crate) struct Opened {
     pub(crate) host_id: String,
     pub(crate) epoch: String,
+    pub(crate) forms: bool,
     pub(crate) machine: String,
 }
 
@@ -125,7 +126,7 @@ impl Request<'_> {
             ),
             Self::Open => (
                 "workspace.open",
-                json!({"features":[], "maxFrame":MAX_FRAME}),
+                json!({"features":["forms.v1"], "maxFrame":MAX_FRAME}),
             ),
             Self::Answer(command) => ("workspace.command", command.params()),
             Self::Read(query) => ("workspace.read", query.params()?),
@@ -268,11 +269,13 @@ impl Connection {
         if !(1..=MAX_FRAME as u64).contains(&limit) {
             return Err(Error::Limit);
         }
-        if open["features"] != json!([]) || !open["routes"].is_array() {
+        let forms = open["features"] == json!(["forms.v1"]);
+        if (!forms && open["features"] != json!([])) || !open["routes"].is_array() {
             return Err(Error::Invalid);
         }
         conn.limit = limit as usize;
         let opened = Opened {
+            forms,
             host_id: required(open["hostId"].as_str().ok_or(Error::Invalid)?)?.to_owned(),
             epoch: required(open["epoch"].as_str().ok_or(Error::Invalid)?)?.to_owned(),
             machine,

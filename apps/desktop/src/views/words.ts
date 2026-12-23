@@ -3,6 +3,11 @@
 
 import type { Attention, JobRow, Machine, Question, QuestionState, RunSummary } from "./props";
 
+/** An option can apply beyond this request. Keep its scope beside the label. */
+export function choiceWords(choice: Question["choices"][number]): string {
+  return choice.detail ? choice.label + " · " + choice.detail : choice.label;
+}
+
 const clockFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
 const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });

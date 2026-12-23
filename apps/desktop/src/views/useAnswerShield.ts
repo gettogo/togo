@@ -117,10 +117,11 @@ export function useAnswerShield(el: RefObject<HTMLElement | null>, o: ShieldOpti
     seq.off = off("sequence");
 
     // What is being answered: the exact command when there is one, else the question.
-    const evidence = () => node.querySelector<HTMLElement>(".cmd") ?? node.querySelector<HTMLElement>("h2, .settled");
+    const evidence = () => node.querySelector<HTMLElement>(":scope > .plate-in > .cmd") ?? node.querySelector<HTMLElement>("h2, .settled");
+    const warning = () => node.querySelector<HTMLElement>(":scope > .plate-in > .inspection-notes");
     const measure = (): Box => {
       const out: number[] = [];
-      for (const x of [node, evidence(), ...node.querySelectorAll<HTMLElement>(CHOICE)]) {
+      for (const x of [node, evidence(), warning(), ...node.querySelectorAll<HTMLElement>(CHOICE)]) {
         if (!x) continue;
         const r = x.getBoundingClientRect();
         out.push(r.left, r.top, r.width, r.height);
@@ -152,11 +153,14 @@ export function useAnswerShield(el: RefObject<HTMLElement | null>, o: ShieldOpti
     // inside the question's own scrolled view and inside the window.
     const visible = (): boolean => {
       const ev = evidence();
-      if (!ev) return false;
+      if (!ev || (ev.querySelector("pre")?.scrollTop ?? 0) !== 0) return false;
       const r = ev.getBoundingClientRect();
       const v = node.getBoundingClientRect();
-      const line = Math.min(r.height, 20);
-      return r.width > 0 && r.top >= Math.max(v.top, 0) - 0.5 && r.top + line <= Math.min(v.bottom, window.innerHeight) + 0.5;
+      const top = Math.max(v.top, 0) - 0.5;
+      const bottom = Math.min(v.bottom, window.innerHeight) + 0.5;
+      const note = warning()?.getBoundingClientRect();
+      if (note && (note.top < top || note.bottom > bottom)) return false;
+      return r.width > 0 && r.top >= top && r.top + Math.min(r.height, 20) <= bottom;
     };
 
     // The box can move with no observer seeing it; compare with what was last seen.
@@ -193,7 +197,12 @@ export function useAnswerShield(el: RefObject<HTMLElement | null>, o: ShieldOpti
         if (!off("swallow")) { swallowing = e.pointerId; swallow(e); }
       } else if (r.kind === "held") seq.owner = node;
     };
-    const onMouseDown = (e: MouseEvent) => { if (swallowing !== null) swallow(e); };
+    const onMouseDown = (e: MouseEvent) => {
+      if (swallowing !== null) swallow(e);
+      // A click on Send must not blur the field being submitted halfway
+      // through the press. An actual focus change still cancels the press.
+      else if (heldEl && node.contains(document.activeElement) && document.activeElement?.matches("textarea, input")) e.preventDefault();
+    };
     const onPointerUp = (e: PointerEvent) => {
       if (swallowing === e.pointerId) { swallow(e); return; }
       if (!pressedHere) return;
@@ -249,6 +258,7 @@ export function useAnswerShield(el: RefObject<HTMLElement | null>, o: ShieldOpti
       p.cancel("focus");
       if (!(e.relatedTarget instanceof Node && node.contains(e.relatedTarget))) p.disarm();
     };
+    const onEdit = () => { p.cancel("changed"); start(); };
     const onComposition = () => p.cancel("composing");
     const onWindowKey = (e: KeyboardEvent) => { if (MODIFIERS.has(e.key)) p.cancel("key"); };
     // Only the window's own focus, not that of an element inside it.
@@ -275,6 +285,7 @@ export function useAnswerShield(el: RefObject<HTMLElement | null>, o: ShieldOpti
       [node, "pointerup", onPointerUp as EventListener], [node, "mouseup", onMouseUp as EventListener],
       [node, "click", onClick as EventListener], [node, "pointerout", onLeave as EventListener],
       [node, "pointercancel", onLost], [node, "lostpointercapture", onLost],
+      [node, "input", onEdit],
       [node, "keydown", onKey as EventListener], [node, "keyup", onKey as EventListener],
       [node, "focusin", onFocusIn], [node, "focusout", onFocusOut as EventListener],
       [document, "compositionstart", onComposition], [document, "compositionupdate", onComposition],

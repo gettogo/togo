@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Receipt } from "../seam/records";
 import { FakeNative, flush, ManualTimers } from "./fake-native";
 import { conv, req, state } from "./rows";
-import { answerable } from "./select";
+import { answerable, question } from "./select";
 import { createStore, type Store } from "./store";
 
 let native: FakeNative
@@ -40,6 +40,7 @@ beforeEach(() => {
 
 describe("what may be answered from here", () => {
   const off: [string, unknown[], ReturnType<typeof state>?][] = [
+    ["a new run has replaced the one that asked", [conv("c1", { actions: ["answer"], activeRunId: "other" }), req("q1")]],
     ["the conversation does not offer answers", [conv("c1"), req("q1")]],
     ["the question is answered in the terminal only", [conv("c1", { actions: ["answer"] }), req("q1", { responseMode: "terminal" })]],
     ["the question waits for a message", [conv("c1", { actions: ["answer"] }), req("q1", { responseMode: "message" })]],
@@ -234,5 +235,102 @@ describe("an answer and its record", () => {
     native.reply("answer", { receipt: receipt() }, "w1")
     await done
     expect(entry()).toBeUndefined()
+  })
+})
+
+describe("forms and typed replies", () => {
+  const action = { kind: "question", target: "Choose a branch" }
+  const conversation = conv("c1", { agent: "claude", actions: ["answer"] })
+  const field = { id: "q", prompt: "Branch?", options: [{ id: "one", label: "Main" }], multi: false, allowText: true }
+  const { choices: _choices, ...whole } = req("q1", { action, form: { questions: [field] } })
+  const omp = conv("c1", { agent: "omp", actions: ["answer"] })
+  const colors = [{ id: "r", label: "Red" }, { id: "g", label: "Green" }]
+  it("offers only fixed choices on an older OMP list", async () => {
+    await open([omp, req("q1", { action, choices: [...colors, { id: "reply", label: "Reply", acceptsText: true }] })])
+    expect(question(store.getSnapshot(), "q1")?.request.choices).toEqual(colors)
+    expect(answerable(store.getSnapshot(), "q1")?.choices).toEqual(["r", "g"])
+    await store.answer(shown(), { choiceId: "reply", text: "purple" })
+    expect(sent()).toEqual([])
+    void store.answer(shown(), "g")
+    expect(sent()).toMatchObject([{ choiceId: "g" }])
+  })
+  it("requires one fixed OMP answer even if an older helper advertises optional text", async () => {
+    const old = { ...field, options: colors, required: false }
+    await open([omp, { ...whole, form: { questions: [old] } }])
+    expect(question(store.getSnapshot(), "q1")?.request.form?.questions).toEqual([
+      { ...old, required: true, allowText: false },
+    ])
+    await store.answer(shown(), { answers: [] })
+    await store.answer(shown(), { answers: [{ questionId: "q", text: "purple" }] })
+    expect(sent()).toEqual([])
+    const answers = [{ questionId: "q", optionIds: ["g"] }]
+    void store.answer(shown(), { answers })
+    expect(sent()).toMatchObject([{ answers }])
+  })
+  it("leaves OMP forms outside the single choice route in the terminal", async () => {
+    const multi = { ...field, options: colors, multi: true }
+    await open([omp, { ...whole, form: { questions: [multi] } }])
+    expect(question(store.getSnapshot(), "q1")?.terminalOnly).toBe(true)
+    expect(answerable(store.getSnapshot(), "q1")).toBeNull()
+    await store.answer(shown(), { answers: [{ questionId: "q", optionIds: ["r"] }] })
+    expect(sent()).toEqual([])
+  })
+  it("sends a form once and keeps the answer out of the snapshot", async () => {
+    await open([conversation,whole])
+    await store.answer(shown(), "one")
+    await store.answer(shown(), { answers: [] })
+    await store.answer(shown(), { answers: [{ questionId: "q", text: " Main " }] })
+    expect(sent()).toHaveLength(0)
+    const answers = [{ questionId: "q", text: "  work\n" }]
+    void store.answer(shown(), { answers })
+    void store.answer(shown(), { answers })
+    expect(sent()).toEqual([{ op: "answer", stream: "w1", requestId: "q1", requestRev: "1", answers }])
+    expect(entry()).toEqual({ rev: "1", phase: "sending" })
+  })
+  it("refuses a stale press even if the new form has identical options", async () => {
+    await open([conversation,whole])
+    const old = shown()
+    native.emit(batch([{ ...whole, rev: "2" }]))
+    await store.answer(old, { answers: [{ questionId: "q", optionIds: ["one"] }] })
+    expect(sent()).toEqual([])
+  })
+  it("requires the text choice and its words together", async () => {
+    await open([conversation,req("q1",{ action, choices:[...field.options, {id:"type",label:"Other",acceptsText:true}] })])
+    await store.answer(shown(), { choiceId: "one", text: "extra" })
+    await store.answer(shown(), { choiceId: "type", text: "Main" })
+    await store.answer(shown(), "type")
+    expect(sent()).toHaveLength(0)
+    void store.answer(shown(), { choiceId: "type", text: " next " })
+    expect(sent()).toEqual([{ op: "answer", stream: "w1", requestId: "q1", requestRev: "1", choiceId: "type", text: " next " }])
+  })
+})
+
+describe("an incomplete target can only be denied", () => {
+  const choices = [
+    { id: "deny", label: "Deny", role: "allow" as const },
+    { id: "always", label: "Always allow", role: "other" as const },
+    { id: "stop", label: "No", role: "deny" as const },
+  ]
+  const action = { kind: "question", subjectKind: "text", target: "part", source: "hook" as const }
+  for (const change of [{source:"missing" as const}, {omittedBytes: 1}]) {
+    it("uses the declared role even when the ID looks like a denial", async () => {
+      await open([can[0], req("q1", { action: {...action, ...change}, choices })])
+      expect(answerable(store.getSnapshot(), "q1")?.choices).toEqual(["stop"])
+      await store.answer(shown(), "deny")
+      await store.answer(shown(), "always")
+      expect(sent()).toEqual([])
+      void store.answer(shown(), "stop")
+      expect(sent()).toHaveLength(1)
+    })
+  }
+  it("cannot even deny a fully hidden target", async () => {
+    await open([can[0], req("q1", { action: {...action, redacted:true, target:"[redacted]"}, choices })])
+    expect(answerable(store.getSnapshot(), "q1")).toBeNull()
+    await store.answer(shown(), "stop")
+    expect(sent()).toEqual([])
+  })
+  it("leaves a partly hidden but uncut request available", async () => {
+    await open([can[0], req("q1", { action: {...action, redacted:true, target:"send [redacted]"}, choices })])
+    expect(answerable(store.getSnapshot(), "q1")?.choices).toEqual(["deny","always","stop"])
   })
 })
