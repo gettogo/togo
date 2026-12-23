@@ -94,7 +94,7 @@ func (s *sess) questionLocked(it *harness.Item) []harness.Op {
 			continue
 		}
 		if s.offersLocked(it.ID, a) || sameQuestion(*it.Question, a) {
-			n.request[it.ID] = a.RequestID
+			s.linkQuestionLocked(it.ID, a)
 			it.Question.RequestID = a.RequestID
 			n.relink = append(n.relink, a.RequestID)
 			return ops
@@ -138,6 +138,15 @@ func (s *sess) questionRow(it harness.Item) *harness.Row {
 	return &row
 }
 
+// Remember only the first link from the reserved offer itself. A matching
+// title or a screen prompt taking its place cannot inherit the answer pin.
+func (s *sess) linkQuestionLocked(id string, a wire.Approval) {
+	if o := s.needs.offers[id]; o != nil && o.linked == "" && o.token == a.OfferID {
+		o.linked = a.RequestID
+	}
+	s.needs.request[id] = a.RequestID
+}
+
 // ownerLocked names the open question item a new approval is, and links
 // the question to it. A prompt the watcher found on screen takes over
 // from an ask the engine offered for the same question: the screen one is
@@ -166,7 +175,7 @@ func (s *sess) ownerLocked(a wire.Approval) string {
 		if n.request[id] == a.RequestID {
 			return id
 		}
-		n.request[id] = a.RequestID
+		s.linkQuestionLocked(id, a)
 		if it, ok := s.e.log.Get(s.id, id); ok && it.Question != nil {
 			body := *it.Question
 			body.RequestID = a.RequestID

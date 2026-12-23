@@ -98,16 +98,16 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 	it, found := e.log.Get(s.id, req.Target)
 	it = harness.Clone(it)
 	_, open := s.needs.open[req.Target]
+	print := ""
+	if found {
+		print = s.answerPrintLocked(it)
+	}
 	s.mu.Unlock()
 	// A phone may still have a question from before the helper restarted.
 	// OpenCode 2 routes by the native ids in the target, so only a request
 	// the session itself still reports can choose a reply path.
 	if s.openCode2() && (!found || it.Question == nil || !open && len(it.Question.Answered) == 0) {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
-	}
-	print := ""
-	if found {
-		print = printOf(it)
 	}
 	if found && it.Question != nil && len(it.Question.Answered) == 0 {
 		key := questionIdentity(it)
@@ -123,7 +123,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 			defer s.mu.Unlock()
 			current, ok := e.log.Get(s.id, req.Target)
 			return ok && !s.answering[req.Target] && current.Question != nil &&
-				len(current.Question.Answered) == 0 && printOf(current) == print
+				len(current.Question.Answered) == 0 && s.answerPrintLocked(current) == print
 		})
 	}
 	if found && it.Question != nil {
@@ -223,7 +223,21 @@ func (s *sess) answeredSeenLocked(it harness.Item) {
 	}
 }
 
-// printOf is questionPrint of an item already read: its kind, id and the
+// A reply to OpenCode 2 can start before the phone copy opens. Pin the
+// reservation from the start, so opening its own copy doesn't invalidate
+// the HTTP check or forget an answer already sent. A screen or hook can
+// take over with the same words, so keep every other RequestID in the pin.
+// This process-local token never enters the durable question identity.
+func (s *sess) answerPrintLocked(it harness.Item) string {
+	if s.openCode2() && it.Question != nil {
+		if o := s.needs.offers[it.ID]; o != nil && o.token != "" && o.linked == it.Question.RequestID {
+			return "offer:" + o.token + "|" + asksOf(it)
+		}
+	}
+	return printOf(it)
+}
+
+// printOf identifies an item already read: its kind, id and the
 // time it was asked, and everything its question or approval holds, every
 // field walked by reflection, so a field added later is in it by itself.
 // The answered flag is left out on purpose: whether it was answered is
@@ -320,10 +334,9 @@ func printValue(b *strings.Builder, v reflect.Value) {
 func (e *Engine) questionPrint(s *sess, target string) string {
 	s.mu.Lock()
 	it, ok := e.log.Get(s.id, target)
-	it = harness.Clone(it)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 	if !ok {
 		return ""
 	}
-	return printOf(it)
+	return s.answerPrintLocked(it)
 }
