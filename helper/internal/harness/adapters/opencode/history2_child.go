@@ -63,6 +63,11 @@ func (e *Events2) pastSession(conv string, raw json.RawMessage) ([]harness.Item,
 	if json.Unmarshal(raw, &c) != nil || conv == "" || conv != e.main {
 		return nil, nil
 	}
+	// A reconnect asks whether a live turn ended. A different session
+	// or an object with only creation times cannot settle that turn.
+	if e.lost && (c.ID != conv || c.Time.Busy <= 0 && c.Time.Idle <= 0) {
+		return nil, nil
+	}
 	if c.ID == "" || c.ID == conv {
 		e.state["title"] = ownTitle(c.Title)
 	}
@@ -77,7 +82,11 @@ func (e *Events2) pastSession(conv string, raw json.RawMessage) ([]harness.Item,
 // stream ends it.
 func (e *Events2) settle(sess string, c child2) ([]harness.Item, []harness.Op) {
 	if c.Time.Busy > c.Time.Idle {
-		e.running(sess) // the stream came back in the middle of the turn
+		// HTTP can overtake the stream. The session is busy, but only
+		// ordered stream activity can tell which execution is running.
+		if e.lost && sess == e.main {
+			e.state["working"], e.state["idle"] = "true", "false"
+		}
 		return nil, nil
 	}
 	p := e.pastOf(sess)

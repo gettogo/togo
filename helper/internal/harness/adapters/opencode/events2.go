@@ -358,7 +358,7 @@ func (e *Events2) enqueued(d ev2, at time.Time) ([]harness.Item, []harness.Op) {
 		e.inbox[d.SessionID] = turn
 	}
 	x := textItem(d.InboxID, turn, e.parent(d.SessionID), harness.KindUser, at, d.Item.Payload.Text, false)
-	if e.lost && d.SessionID == e.main {
+	if e.lost && d.SessionID == e.main && e.turnOf[d.SessionID] != "" {
 		e.lostPrompt = x
 	}
 	return append(e.prompted(d, at), x), nil
@@ -380,6 +380,7 @@ func (e *Events2) ended(sess, state string, at time.Time) ([]harness.Item, []har
 		return nil, nil
 	}
 	if sess == e.main {
+		e.lost, e.lostPrompt = false, harness.Item{}
 		e.state["working"], e.state["idle"] = "false", "true"
 	}
 	items := e.flushTexts(sess)
@@ -482,7 +483,7 @@ func (e *Events2) lostTrack() {
 func (e *Events2) running(sess string) {
 	if e.lost && sess == e.main {
 		e.state["working"], e.state["idle"] = "true", "false"
-		e.lost = false
+		e.lost, e.lostPrompt = false, harness.Item{}
 	}
 }
 
