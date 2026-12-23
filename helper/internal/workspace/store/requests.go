@@ -142,16 +142,21 @@ func (tx *wtx) upsertRequest(r Reading, generation string, u RequestUpdate) erro
 		}
 	}
 	// A request the store had stopped trusting is open after all.
-	if state == stateUncertain {
-		var command string
-		if err := tx.row(`SELECT command FROM request WHERE id = ?`, id).Scan(&command); err != nil {
-			return err
-		}
-		if command == "" {
-			return tx.setRequestState(id, "open", "")
-		}
+	_, err = tx.reopenUntouched(id)
+	return err
+}
+
+// reopenUntouched opens a request the store had stopped trusting when no
+// answer to it is in doubt.
+func (tx *wtx) reopenUntouched(id string) (bool, error) {
+	var state, command string
+	if err := tx.row(`SELECT state, command FROM request WHERE id = ?`, id).Scan(&state, &command); err != nil {
+		return false, err
 	}
-	return nil
+	if state != stateUncertain || command != "" {
+		return false, nil
+	}
+	return true, tx.setRequestState(id, "open", "")
 }
 
 // changeRequest records a request whose question, target or choices
@@ -200,6 +205,11 @@ func (tx *wtx) requestRenewed(id string) error {
 		}
 	}
 	if len(sent) == 0 {
+		// One a restore stopped trusting, with no answer of its own, is
+		// open after all: its source just said so.
+		if reopened, err := tx.reopenUntouched(id); err != nil || reopened {
+			return err
+		}
 		return tx.requestChanged(id)
 	}
 	return tx.setRequestState(id, "open", "")
