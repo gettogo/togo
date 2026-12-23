@@ -146,10 +146,9 @@ func (e *Engine) answerScreenQuestion(ctx context.Context, s *sess, target strin
 	built := pinnedTo(ctx)
 	open := func() bool {
 		s.mu.Lock()
+		defer s.mu.Unlock()
 		it, ok := e.log.Get(s.id, target)
-		it = harness.Clone(it)
-		s.mu.Unlock()
-		return ok && it.Question != nil && len(it.Question.Answered) == 0 && (built == "" || printOf(it) == built)
+		return ok && it.Question != nil && len(it.Question.Answered) == 0 && (built == "" || s.answerPrintLocked(it) == built)
 	}
 	if k, ok := e.cfg.Approvals.(openChoiceKeyer); ok {
 		// One answer per question at a time: the driver gives the pane
@@ -264,16 +263,16 @@ func (e *Engine) openQuestion(ctx context.Context, s *sess, target string) (*har
 		return nil, harness.ActionResult{Result: harness.ResultFallback}, nil
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	it, ok := e.log.Get(s.id, target)
 	it = harness.Clone(it)
-	s.mu.Unlock()
 	if !ok || it.Question == nil || len(it.Question.Questions) == 0 {
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question is no longer open", Reason: harness.ReasonClosed}, nil
 	}
 	if len(it.Question.Answered) > 0 {
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered", Reason: harness.ReasonAnswered}, nil
 	}
-	if pin := pinnedTo(ctx); pin != "" && pin != printOf(it) {
+	if pin := pinnedTo(ctx); pin != "" && pin != s.answerPrintLocked(it) {
 		// Asked anew since the answer was pinned: the copy read here is
 		// what the keys or the hook's answers are built from.
 		return nil, harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil

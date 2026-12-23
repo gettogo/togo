@@ -173,7 +173,7 @@ func (s *Service) answer(ctx context.Context, principal, id string, in store.Ans
 		s.beforeCall()
 	}
 	// The last look, after the claim and right before the reply goes.
-	if why := s.unchanged(locked, t, w.EffectID, apr, eng); why != "" {
+	if why := s.unchanged(locked, &t, w.EffectID, apr, eng); why != "" {
 		outcome := store.AnswerNotSent
 		if why == answeredElsewhere {
 			outcome = store.AnswerElsewhere
@@ -374,7 +374,7 @@ func askedThen(q engine.Question, asked store.OpenRequest) bool {
 // stands, the agent process, the request in the store, the approval and the
 // question item are what was pinned. Anything else is another question,
 // which this answer never reaches.
-func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Approvals, eng Answerer) string {
+func (s *Service) unchanged(ctx context.Context, t *target, effect string, apr Approvals, eng Answerer) string {
 	if held, err := s.db.AnswerHeld(ctx, effect); err != nil || !held {
 		return requestChanged
 	}
@@ -400,7 +400,7 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 	}
 	// Last, one look at the request itself, right before the call: open,
 	// unanswered and the very one pinned, all from the same read.
-	why, q, a := observe(ctx, t, apr, eng)
+	why, q, a := observe(ctx, *t, apr, eng)
 	switch {
 	case why != "":
 		return why
@@ -411,15 +411,7 @@ func (s *Service) unchanged(ctx context.Context, t target, effect string, apr Ap
 	case t.form != nil && (t.adapter != q.FormAdapter || !q.Answerable || !reflect.DeepEqual(t.form, terminal.QuestionForm(q.Fields))):
 		return requestChanged
 	}
-	return ""
-}
-
-// sameRequest compares what a person sees of a request: its question,
-// target, choices and their labels, deadline and how it is answered.
-func sameRequest(a, b store.OpenRequest) bool {
-	return a.Occurrence == b.Occurrence && a.Native == b.Native && a.RunNative == b.RunNative && a.Generation == b.Generation && a.Question == b.Question &&
-		a.ResponseMode == b.ResponseMode && a.ExpiresAt == b.ExpiresAt && a.Linked == b.Linked &&
-		reflect.DeepEqual(a.Form, b.Form) && reflect.DeepEqual(a.Action, b.Action) && reflect.DeepEqual(a.Choices, b.Choices)
+	return t.checkLink(open[i].Linked, q, apr)
 }
 
 func ended(apr Approvals, id string) string {

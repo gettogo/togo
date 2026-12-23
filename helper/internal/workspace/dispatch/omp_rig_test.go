@@ -270,9 +270,8 @@ func (r *ompRig) request(t *testing.T, offered bool) *workspace.Request {
 				can = can || slices.Contains(x.Actions, "answer")
 			}
 		}
-		// The engine links the question to the ask it offers the phone a
-		// moment later, which makes it a changed question for an answer: this
-		// very request must name that ask.
+		// Most tests start with the phone copy already linked. Tests of
+		// the opening itself hold the link until after the answer claim.
 		if offered && !r.held && (q == nil || !r.linked(t, q.ID)) {
 			continue
 		}

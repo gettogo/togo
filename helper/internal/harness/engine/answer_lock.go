@@ -126,6 +126,7 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 				len(current.Question.Answered) == 0 && s.answerPrintLocked(current) == print
 		})
 	}
+	pin := pinnedTo(ctx)
 	if found && it.Question != nil {
 		asks := asksOf(it)
 		ctx = approval.WithStillOpen(ctx, func() bool {
@@ -135,14 +136,22 @@ func (e *Engine) answerLocked(ctx context.Context, s *sess, req harness.ActionRe
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			now, ok := e.log.Get(s.id, req.Target)
-			return ok && !s.answering[req.Target] && now.Question != nil && len(now.Question.Answered) == 0 && asksOf(now) == asks
+			if !ok || s.answering[req.Target] || now.Question == nil || len(now.Question.Answered) != 0 {
+				return false
+			}
+			// A replacement can take the link between the last movement
+			// and Enter without changing a word on the screen.
+			if pin != "" {
+				return s.answerPrintLocked(now) == pin
+			}
+			return asksOf(now) == asks
 		})
 	}
 	if e.answeredHereAs(s, req.Target, print) || found && it.Question != nil && len(it.Question.Answered) > 0 {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question was already answered",
 			Reason: harness.ReasonAnswered}, nil
 	}
-	if pin := pinnedTo(ctx); pin != "" && pin != print {
+	if pin != "" && pin != print {
 		return harness.ActionResult{Result: harness.ResultFailed, Message: "The question changed", Reason: harness.ReasonChanged}, nil
 	}
 	if found && it.Question != nil {
@@ -223,18 +232,23 @@ func (s *sess) answeredSeenLocked(it harness.Item) {
 	}
 }
 
-// A reply to OpenCode 2 can start before the phone copy opens. Pin the
+func (s *sess) answerPrintLocked(it harness.Item) string {
+	print, _ := s.answerPinLocked(it)
+	return print
+}
+
+// A reply can start before the phone copy opens. Pin the
 // reservation from the start, so opening its own copy doesn't invalidate
-// the HTTP check or forget an answer already sent. A screen or hook can
+// a pending answer or forget an answer already sent. A screen or hook can
 // take over with the same words, so keep every other RequestID in the pin.
 // This process-local token never enters the durable question identity.
-func (s *sess) answerPrintLocked(it harness.Item) string {
-	if s.openCode2() && it.Question != nil {
+func (s *sess) answerPinLocked(it harness.Item) (print, linked string) {
+	if it.Question != nil {
 		if o := s.needs.offers[it.ID]; o != nil && o.token != "" && o.linked == it.Question.RequestID {
-			return "offer:" + o.token + "|" + asksOf(it)
+			return "offer:" + o.token + "|" + asksOf(it), o.linked
 		}
 	}
-	return printOf(it)
+	return printOf(it), ""
 }
 
 // printOf identifies an item already read: its kind, id and the

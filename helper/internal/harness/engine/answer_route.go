@@ -95,6 +95,9 @@ type Question struct {
 	// Print identifies what the item asks, and when it was asked: an
 	// answer pinned to one print is never sent to another.
 	Print string
+	// OfferLink is the phone request opened by the reservation in Print.
+	// A screen or hook taking its place cannot set this.
+	OfferLink string
 	// Prompt, Options and AllowText are what its first question asks, as
 	// the workspace shows it to a person: the prompt, else the header,
 	// else "Question".
@@ -129,9 +132,9 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 	it, ok := e.log.Get(s.id, target)
 	it = harness.Clone(it)
 	endpoint := s.env.Endpoint
-	var adapter, print string
+	var adapter, print, linked string
 	if ok {
-		print = s.answerPrintLocked(it)
+		print, linked = s.answerPinLocked(it)
 		adapter = s.formAdapterLocked(it)
 	}
 	s.mu.Unlock()
@@ -143,7 +146,7 @@ func (e *Engine) QuestionAt(ctx context.Context, session, target string) (Questi
 		afterQuestionRead()
 	}
 	first := it.Question.Questions[0]
-	q := Question{Inspection: it.Question.Inspection, Fields: it.Question.Questions, FormAdapter: adapter, First: first.ID, Occurrence: it.Question.Occurrence, Open: len(it.Question.Answered) == 0, Print: print,
+	q := Question{Inspection: it.Question.Inspection, Fields: it.Question.Questions, FormAdapter: adapter, First: first.ID, Occurrence: it.Question.Occurrence, Open: len(it.Question.Answered) == 0, Print: print, OfferLink: linked,
 		Prompt: cmp.Or(first.Prompt, first.Header, "Question"), Options: first.Options, AllowText: first.AllowText,
 		Count: len(it.Question.Questions), Multi: first.Multi, Answerable: it.Question.Answerable == nil || *it.Question.Answerable,
 		At: it.At}
