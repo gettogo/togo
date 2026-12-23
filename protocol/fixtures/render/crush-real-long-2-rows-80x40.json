@@ -1,0 +1,23 @@
+{
+  "name": "crush/real-long-2-rows-80x40",
+  "plaintext": {
+    "v": 1,
+    "kind": "needs_you",
+    "sessionId": "s_aaaaaaaaaa",
+    "bib": "03",
+    "agent": "crush",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 wo end",
+    "requestId": "r_render0001",
+    "ts": 1793871000000,
+    "host": "studio",
+    "expires": 1793874600,
+    "options": []
+  },
+  "expect": {
+    "title": "03 Crush",
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 wo end",
+    "category": "togo.info"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "agentVersion": "3.0.77",
+  "keys": {
+    "1": [
+      "y"
+    ],
+    "2": [
+      "n"
+    ]
+  },
+  "kind": "permission",
+  "match": true,
+  "options": [
+    {
+      "n": 1,
+      "label": "Approve",
+      "role": "approve"
+    },
+    {
+      "n": 2,
+      "label": "Deny",
+      "role": "deny"
+    }
+  ],
+  "source": "real",
+  "title": "Approve tool call?",
+  "subject": {"kind":"command","text":"tee /dev/null \u003c\u003c'EOF'\nfirst line\nindented line"},
+  "cut": true
+}

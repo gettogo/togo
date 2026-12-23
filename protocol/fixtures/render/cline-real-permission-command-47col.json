@@ -7,7 +7,7 @@
     "bib": "03",
     "agent": "cline",
     "title": "Check the full request in the terminal",
-    "body": "Screen preview · touch x.txt",
+    "body": "1 bytes missing · touch x.txt",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
@@ -17,7 +17,7 @@
   "expect": {
     "title": "03 Cline",
     "subtitle": "Check the full request in the terminal",
-    "body": "Screen preview · touch x.txt",
+    "body": "1 bytes missing · touch x.txt",
     "category": "togo.info"
   }
 }

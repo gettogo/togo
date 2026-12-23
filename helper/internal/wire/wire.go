@@ -266,12 +266,12 @@ const (
 )
 
 // Subject is the one thing an approval asks about, structured so that
-// notifications, the Live Activity and the Watch can show it without any
-// screen text.
+// notifications and the Watch can show it without any screen text.
 type Subject struct {
 	Kind    string `json:"kind"`
 	Text    string `json:"text"`
-	Omitted int    `json:"-"` // bytes known missing from Text, 1 if uncounted; sent as Inspection.OmittedBytes
+	Whole   string `json:"-"` // all of it, where Text is cut or cleaned; sent as Inspection.Text
+	Omitted int    `json:"-"` // bytes known missing, 1 if uncounted; sent as Inspection.OmittedBytes
 }
 
 // Validate checks s against the schema: a known kind and 1-1024 runes

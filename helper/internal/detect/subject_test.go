@@ -17,6 +17,8 @@ type subjectExpectation struct {
 	Source  string          `json:"source"`
 	Match   bool            `json:"match"`
 	Subject json.RawMessage `json:"subject"`
+	// Cut is set where the dialog shows, or may show, only part of it.
+	Cut bool `json:"cut"`
 }
 
 // TestRealFixturesSubjects checks every capture, real or synthetic: a
@@ -66,8 +68,8 @@ func TestRealFixturesSubjects(t *testing.T) {
 				t.Errorf("subject = %+v, want none", *p.Subject)
 			case ws != nil && p.Subject == nil:
 				t.Errorf("no subject, want %+v", *ws)
-			case ws != nil && *p.Subject != *ws:
-				t.Errorf("subject = %+v, want %+v", *p.Subject, *ws)
+			case ws != nil && (p.Subject.Kind != ws.Kind || p.Subject.Text != ws.Text || p.Subject.Omitted > 0 != want.Cut):
+				t.Errorf("subject = %+v, want %+v, cut %v", *p.Subject, *ws, want.Cut)
 			}
 		})
 	}

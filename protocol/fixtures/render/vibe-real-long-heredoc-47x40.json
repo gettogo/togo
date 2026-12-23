@@ -1,0 +1,23 @@
+{
+  "name": "vibe/real-long-heredoc-47x40",
+  "plaintext": {
+    "v": 1,
+    "kind": "needs_you",
+    "sessionId": "s_aaaaaaaaaa",
+    "bib": "03",
+    "agent": "vibe",
+    "title": "Check the full request in the terminal",
+    "body": "Screen preview · tee /dev/null \u003c\u003c'EOF' first line indented line last line EOF",
+    "requestId": "r_render0001",
+    "ts": 1793871000000,
+    "host": "studio",
+    "expires": 1793874600,
+    "options": []
+  },
+  "expect": {
+    "title": "03 Mistral Vibe",
+    "subtitle": "Check the full request in the terminal",
+    "body": "Screen preview · tee /dev/null <<'EOF' first line indented line last line EOF",
+    "category": "togo.info"
+  }
+}

@@ -1,0 +1,40 @@
+
+ ⢠⢢    ⡔⢄⠔⡄   Mistral Vibe v3.1.0
+ ⢸⢸⣀⡔⢉⠱⣃⡐⣔⡣   standin[off]
+ ⠈⠒⠒⠣⠤⠵⠤⠬⠮⠆   Type /help for more information
+
+
+
+> CASE:w2-47: please
+───────────────────────────────────────────────
+
+⏵ Ran printf %s word00 word01 word02 word03 wo…
+
+  ok
+
+
+> CASE:w3-47: please
+───────────────────────────────────────────────
+
+■ Running printf %s word00 word01 word02 word03
+          word04 word05 word06 word07 word08
+          word09 word10 word11 word12 word end
+
+
+
+⢀⣀ Running command… (0s Esc/Ctrl+C to interrupt
+┌─────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool    │
+│ (printf *)                                  │
+│ printf %s word00 word01 word02 word03       │
+│ word04 word05 word06 word07 word08 word09   │
+│ word10 word11 word12 word end               │
+│                                             │
+│   1. Allow once                             │
+│   2. Allow for remainder of this session    │
+│   3. Always allow                           │
+│   4. Deny                                   │
+│                                             │
+│ ↑↓/jk navigate  Enter select  Esc reject    │
+└─────────────────────────────────────────────┘
+~/proj ⧉                      ctx ▏      15/68k

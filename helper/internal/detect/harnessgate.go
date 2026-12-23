@@ -45,8 +45,11 @@ var (
 
 // matchHarness reads the prompts above.
 func matchHarness(screen string, raw, lines []string) (Prompt, bool) {
+	if p, ok := clinePermission(screen); ok {
+		return p, true
+	}
 	for _, f := range []func(raw, lines []string) (Prompt, bool){
-		clinePermission, cursorAsk, cursorKeyed, droidPermission, droidTrust, copilotField,
+		cursorAsk, cursorKeyed, droidPermission, droidTrust, copilotField,
 	} {
 		if p, ok := f(raw, lines); ok {
 			return p, true
@@ -90,7 +93,7 @@ func matchHarness(screen string, raw, lines []string) (Prompt, bool) {
 				p.Options[i].Role = wire.RoleApproveAlways
 			}
 		}
-		p.Subject, p.region = vibeSubject(raw, lines, c)
+		p.Subject, p.region = vibeSubject(screen, c)
 	case strings.HasPrefix(c.Prompt, "Propose Specification"):
 		for i := range p.Options {
 			p.Options[i].Role = wire.RoleOther

@@ -190,7 +190,7 @@ func vibeChoice(raw, lines []string) (Choice, bool) {
 	if len(rows) == 0 {
 		return Choice{}, false
 	}
-	boxTop := boxTopAbove(raw, top)
+	boxTop := vibeTop(raw, top)
 	if boxTop < 0 {
 		return Choice{}, false
 	}

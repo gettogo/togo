@@ -1,0 +1,40 @@
+          printf line52
+          printf line53
+          printf line54
+          printf line55
+          printf line56
+          printf line57
+          printf line58
+          printf line59
+          printf line60
+
+ ⠹ Running command… (0s Esc/Ctrl+C to interrupt
+┌─────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool    │
+│ (printf *)                                  │
+│ printf line01                               │
+│ printf line02                               │
+│ printf line03                               │
+│ printf line04                               │
+│ printf line05                             ▁ │
+│ printf line06                               │
+│ printf line07                               │
+│ printf line08                               │
+│ printf line09                               │
+│ printf line10                               │
+│ printf line11                               │
+│ printf line12                               │
+│ printf line13                               │
+│ printf line14                               │
+│ printf line15                               │
+│ printf line16                               │
+│ printf line17                               │
+│                                             │
+│   1. Allow once                             │
+│   2. Allow for remainder of this session    │
+│   3. Always allow                           │
+│   4. Deny                                   │
+│                                             │
+│ ↑↓/jk navigate  Enter select  Esc reject    │
+└─────────────────────────────────────────────┘
+~/proj ⧉                      ctx ▏      15/68k

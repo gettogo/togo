@@ -92,7 +92,7 @@ func TestAResizedPromptIsStillAnswered(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"amp/real-approval-80", "amp/real-approval-47"},
 		{"omp/real-allow-tool-80x24", "omp/real-allow-tool-47col"},
-		{"cline/real-permission-command", "cline/real-permission-command-47col"},
+		{"cline/real-long-short-80x40", "cline/real-long-short-47x40"},
 		{"droid/real-permission-command-80x24", "droid/real-permission-command-47"},
 		{"aider/real-model-warning-url", "aider/real-model-warning-url-47col"},
 		{"auggie/real-perm-80", "auggie/real-perm-47"},

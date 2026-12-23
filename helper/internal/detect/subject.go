@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -238,7 +239,7 @@ func SameSubject(hook, screen *wire.Subject) bool {
 	if hook == nil || screen == nil || screen.Omitted > 0 {
 		return false
 	}
-	h, s := strings.Fields(hook.Text), strings.Fields(screen.Text)
+	h, s := strings.Fields(hook.Text), strings.Fields(cmp.Or(screen.Whole, screen.Text))
 	if len(h) == 0 || len(s) == 0 {
 		return false
 	}

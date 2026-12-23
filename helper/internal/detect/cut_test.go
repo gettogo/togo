@@ -1,6 +1,9 @@
 package detect
 
 import (
+	"cmp"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,8 +27,8 @@ func boxedRow(pre string, width int, post string) func(string) string {
 func cutCases(t *testing.T) []cutCase {
 	t.Helper()
 	cases := []cutCase{
-		{"cline/real-permission-command", "   $ touch x.txt", func(s string) string { return "   " + s }, 76},
-		{"cline/real-permission-command-47col", "   $ touch x.txt", func(s string) string { return "   " + s }, 43},
+		{"cline/real-long-short-80x40", "   $ printf one", func(s string) string { return " " + s }, 78},
+		{"cline/real-long-short-47x40", "   $ printf one", func(s string) string { return " " + s }, 45},
 		{"cursor/real-run-command", " $  npm test -- test/users.test.ts in .", func(s string) string { return " " + s }, 78},
 		{"cursor/real-run-command-47", " $  touch x.txt in .", func(s string) string { return " " + s }, 45},
 		{"vibe/real-permission-80", "", boxedRow("│ ", 76, " │"), 76},
@@ -54,7 +57,7 @@ func cutCases(t *testing.T) []cutCase {
 func (c cutCase) lead() string {
 	switch {
 	case strings.HasPrefix(c.file, "cline/"):
-		return "$ "
+		return "  $ "
 	case strings.HasPrefix(c.file, "cursor/"):
 		return "$  "
 	}
@@ -78,9 +81,8 @@ func wrapAt(s string, width int) []string {
 	return rows
 }
 
-// A request is never whole while part of its command is not read: no
-// drawing of a longer command may come back as an approval of its first
-// row alone.
+// A request is never whole while a drawn row of its command is not read:
+// whatever is drawn, the request holds all of it or says it is cut.
 func TestACutCommandNeverReadsAsWhole(t *testing.T) {
 	long := "make release " + strings.Repeat("TARGET=all ", 14) + "&& rm -rf build"
 	for _, c := range cutCases(t) {
@@ -103,6 +105,7 @@ func TestACutCommandNeverReadsAsWhole(t *testing.T) {
 		}
 		for name, rows := range drawings {
 			t.Run(c.file+"/"+name, func(t *testing.T) {
+				all := strings.Join(rows, "\n")
 				screen := c.draw(t, rows...)
 				panes := map[string]string{"all": screen}
 				// The top of a tall dialog leaves a pane of 24 rows.
@@ -111,7 +114,11 @@ func TestACutCommandNeverReadsAsWhole(t *testing.T) {
 				}
 				for pane, s := range panes {
 					// A dialog read with nothing to choose is the terminal's.
-					if p, ok := Detect(s); ok && len(p.Options) > 0 && (p.Subject == nil || p.Subject.Omitted == 0) {
+					p, ok := Detect(s)
+					if !ok || len(p.Options) == 0 || p.Subject != nil && p.Subject.Omitted > 0 {
+						continue
+					}
+					if p.Subject == nil || squash(shownWhole(p.Subject)) != squash(strings.TrimPrefix(strings.TrimSpace(all), "$")) {
 						t.Errorf("%s: read as whole: %q %+v", pane, p.Title, p.Subject)
 					}
 				}
@@ -132,29 +139,105 @@ func TestCutCommandsAreToldApartByWhatIsDrawn(t *testing.T) {
 	}
 }
 
-// The recordings hold commands of one short row: read as before, whole.
+func shownWhole(s *wire.Subject) string { return cmp.Or(s.Whole, s.Text) }
+
+// The first recordings hold commands of one short row: read as before.
 func TestRecordedCommandsStayWhole(t *testing.T) {
 	for file, want := range map[string]string{
-		"cline/real-permission-command":       "touch x.txt",
-		"cline/real-permission-command-47col": "touch x.txt",
-		"cline/real-permission-edit":          "/Users/jamie/proj/hello.py",
-		"cursor/real-run-command":             "npm test -- test/users.test.ts in .",
-		"cursor/real-run-command-47":          "touch x.txt in .",
-		"vibe/real-permission-80":             "touch x.txt",
-		"vibe/real-permission-47":             "touch x.txt",
-		"crush/real-permission":               "touch conformance-approval.txt",
+		"cursor/real-run-command":    "npm test -- test/users.test.ts in .",
+		"cursor/real-run-command-47": "touch x.txt in .",
+		"vibe/real-permission-80":    "touch x.txt",
+		"vibe/real-permission-47":    "touch x.txt",
+		"crush/real-permission":      "touch conformance-approval.txt",
 	} {
 		p := mustDetect(t, fixture(t, file))
-		if p.Subject == nil || p.Subject.Text != want || p.Subject.Omitted != 0 {
+		if p.Subject == nil || p.Subject.Text != want || p.Subject.Omitted != 0 || p.Subject.Whole != "" {
 			t.Errorf("%s: %+v", file, p.Subject)
 		}
 	}
 	for _, c := range cutCases(t) {
 		// Three dots that belong to the command are not a cut.
-		p := mustDetect(t, c.draw(t, c.lead()+"touch ./..."))
+		p := mustDetect(t, c.draw(t, c.lead()+"printf ./..."))
 		if p.Subject == nil || p.Subject.Omitted != 0 {
 			t.Errorf("%s: a short command reads as cut: %+v", c.file, p.Subject)
 		}
+	}
+}
+
+// Every recorded long command: whole where the dialog shows all of it, cut
+// where it leaves rows out, or where it could have without a sign.
+func TestRecordedLongCommands(t *testing.T) {
+	cut := map[string]string{ // why
+		"cline/real-long-short-80x24":     "drawn as the first of two lines is",
+		"cline/real-long-lines-2-80x24":   "one line left out",
+		"cline/real-long-multiwrap-47x40": "the last line left out",
+		"cline/real-long-lines-4-80x40":   "all there, in a dialog that is full",
+		"cline/real-long-lines-7-80x40":   "two lines left out",
+		"cline/real-long-heredoc-120x40":  "the last line left out",
+		"crush/real-long-lines-2-80x24":   "all there, beside a scroll bar",
+		"crush/real-long-tall-47x40":      "scrolls",
+		"crush/real-long-tall-120x40":     "scrolls",
+		"vibe/real-long-lines-6-80x24":    "all there, in a box that is full",
+		"vibe/real-long-lines-8-80x24":    "two lines left out",
+		"vibe/real-long-tall-80x24":       "54 lines left out",
+		"vibe/real-long-tall-47x40":       "43 lines left out",
+	}
+	files, _ := filepath.Glob("testdata/*/real-long-*.txt")
+	if len(files) != 32 {
+		t.Fatalf("%d recordings", len(files))
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(strings.TrimPrefix(f, "testdata/"), ".txt")
+		command, err := os.ReadFile(strings.TrimSuffix(f, ".txt") + ".cmd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := mustDetect(t, fixture(t, name)).Subject
+		if s == nil || s.Kind != wire.SubjectCommand {
+			t.Errorf("%s: %+v", name, s)
+			continue
+		}
+		why, isCut := cut[name]
+		if isCut != (s.Omitted > 0) {
+			t.Errorf("%s: %d bytes left out, %s", name, s.Omitted, why)
+		}
+		if !isCut && squash(shownWhole(s)) != squash(string(command)) {
+			t.Errorf("%s: read as %q", name, shownWhole(s))
+		}
+		if isCut && !strings.HasPrefix(squash(string(command)), squash(shownWhole(s))) {
+			t.Errorf("%s: shows %q", name, shownWhole(s))
+		}
+	}
+	// Spaces and blank lines are the command's own.
+	for name, want := range map[string]string{
+		"crush/real-long-spaces-80x40":  "printf a    b   'c     d'",
+		"crush/real-long-heredoc-47x40": "tee /dev/null <<'EOF'\nfirst line\n\n  indented line\nlast line\nEOF",
+		"vibe/real-long-heredoc-47x40":  "tee /dev/null <<'EOF'\nfirst line\n\n  indented line\nlast line\nEOF",
+		"cline/real-long-multi-80x40":   "printf one\nprintf two\nprintf three",
+	} {
+		if got := shownWhole(mustDetect(t, fixture(t, name)).Subject); got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// Cline draws a short command in 24 rows as it does the first line of
+	// two, so neither is taken for whole.
+	dialog := func(name string) string {
+		_, d, _ := strings.Cut(fixture(t, name), "Cline needs permission")
+		return strings.ReplaceAll(d, "line01", "one")
+	}
+	if dialog("cline/real-long-short-80x24") != dialog("cline/real-long-lines-2-80x24") {
+		t.Error("the two can be told apart: the rule can be looser")
+	}
+}
+
+// A request read whole and one that is cut are never the same request,
+// though the rows on screen are.
+func TestAPaneOfAnotherHeightOpensAnotherRequest(t *testing.T) {
+	whole := fixture(t, "vibe/real-long-3-rows-47x40")
+	short := strings.Join(paneLines(whole)[24:], "\n") + "\n"
+	a, b := mustDetect(t, whole), mustDetect(t, short)
+	if a.Subject.Omitted != 0 || b.Subject.Omitted == 0 || a.Subject.Text != b.Subject.Text || a.Fingerprint == b.Fingerprint {
+		t.Errorf("whole %+v, cut %+v", a.Subject, b.Subject)
 	}
 }
 
@@ -165,8 +248,9 @@ func TestVibeCommandInParenthesesIsNotATitle(t *testing.T) {
 	row := boxedRow("│ ", 43, " │\n")
 	screen := fixture(t, "vibe/real-permission-47")
 	for _, first := range []string{"(cd /tmp)", "(touch *", "(* )"} {
+		// Read as the title's or the command's: never left out in silence.
 		p := mustDetect(t, strings.Replace(screen, title, row("Permission for the file_system.bash tool")+row(first), 1))
-		if p.Subject == nil || p.Subject.Omitted == 0 {
+		if p.Subject == nil || p.Subject.Omitted == 0 && !strings.HasPrefix(shownWhole(p.Subject), first) {
 			t.Errorf("%q: read as whole: %+v", first, p.Subject)
 		}
 	}
@@ -190,13 +274,13 @@ func TestCrushRowsAreReadByColumn(t *testing.T) {
 	for _, side := range []string{"                    ", "   界界界界界界界   "} {
 		row := side + "│   && rm -rf build │ tee log                              │\n"
 		p := mustDetect(t, screen[:at]+row+screen[at+len(blank):])
-		if p.Subject == nil || p.Subject.Text != "touch conformance-approval.txt" || p.Subject.Omitted != len("\n&& rm -rf build │ tee log") {
+		if p.Subject == nil || !strings.HasSuffix(p.Subject.Whole, "&& rm -rf build │ tee log") {
 			t.Errorf("a second row is not counted: %+v", p.Subject)
 		}
 	}
 	p := mustDetect(t, strings.Replace(screen, "  touch conformance-approval.txt         ", "  touch a          │ tee log             ", 1))
-	if p.Subject == nil || p.Subject.Text != "touch a tee log" || p.Subject.Omitted == 0 {
-		t.Errorf("a command without its bar reads as whole: %+v", p.Subject)
+	if p.Subject == nil || p.Subject.Whole != "touch a          │ tee log" {
+		t.Errorf("a command lost its bar: %+v", p.Subject)
 	}
 }
 

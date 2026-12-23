@@ -126,7 +126,7 @@ func Detect(screen string) (Prompt, bool) {
 		p, ok = matchWordButtons(lines)
 	}
 	if !ok {
-		p, ok = matchCrushPermission(raw)
+		p, ok = matchCrushPermission(screen)
 	}
 	if !ok {
 		p, ok = matchBulletBox(raw)
@@ -176,7 +176,7 @@ func Detect(screen string) (Prompt, bool) {
 	}
 	p.Snippet = snippet(raw)
 	p.drawn = claudeDrawn(p, screen)
-	if p.Subject == nil || p.Subject.Omitted > 0 && p.region == "" {
+	if p.Subject == nil || (p.Subject.Omitted > 0 || p.Subject.Whole != "") && p.region == "" {
 		p.region = promptRegion(screen, p)
 	}
 	if p.Form != nil {
@@ -191,14 +191,17 @@ var ansiSeq = regexp.MustCompile(`\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07
 
 // window returns the last windowLines non-empty lines with escape
 // sequences, control bytes and trailing space removed.
-func window(screen string) []string {
+func window(screen string) []string { return lastLines(screen, windowLines) }
+
+// lastLines is window for the last n lines.
+func lastLines(screen string, n int) []string {
 	if len(screen) > maxScreenBytes {
 		screen = screen[len(screen)-maxScreenBytes:]
 	}
 	screen = ansiSeq.ReplaceAllString(screen, "")
 	all := strings.Split(screen, "\n")
 	var out []string
-	for i := len(all) - 1; i >= 0 && len(out) < windowLines; i-- {
+	for i := len(all) - 1; i >= 0 && len(out) < n; i-- {
 		l := strings.TrimRight(stripControls(all[i]), " \t")
 		if strings.TrimSpace(l) == "" {
 			continue
@@ -315,6 +318,15 @@ func fingerprint(p Prompt) string {
 	if s := p.Subject; s != nil {
 		h.Write([]byte{2})
 		h.Write([]byte(s.Kind + "\x00" + squash(s.Text)))
+		if s.Whole != "" {
+			h.Write([]byte{5})
+			h.Write([]byte(squash(s.Whole)))
+		}
+		if s.Omitted > 0 {
+			// The same rows can be all of one command and the start of
+			// another.
+			h.Write([]byte{6})
+		}
 	}
 	if p.Form != nil {
 		h.Write([]byte{4})

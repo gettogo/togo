@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -133,7 +134,7 @@ func sameInspection(a, b *wire.Inspection) bool {
 // screenTarget is a subject read off the screen, with what is known to be
 // missing from it: the apps offer no approval for a target that is cut.
 func screenTarget(s wire.Subject) *wire.Inspection {
-	i := inspection.New(s.Kind, s.Text, wire.SourceScreen)
+	i := inspection.New(s.Kind, cmp.Or(s.Whole, s.Text), wire.SourceScreen)
 	if i != nil {
 		i.OmittedBytes += s.Omitted
 	}

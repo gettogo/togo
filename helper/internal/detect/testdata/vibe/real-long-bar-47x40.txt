@@ -1,0 +1,40 @@
+  ok
+
+
+> CASE:paren: please
+──────────────────────────────────────────────
+
+⏵ Ran (cd /tmp && printf hi)
+
+  ok
+
+
+> CASE:tall: please
+──────────────────────────────────────────────
+
+⏵ Ran printf line01 printf line02 printf line…
+
+  ok
+                                              ▇
+
+> CASE:bar: please
+──────────────────────────────────────────────
+
+■ Running printf 'a │ b'
+          printf '───'
+
+⠇  Running command… (0s Esc/Ctrl+C to interrupt
+┌─────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool    │
+│ (printf *)                                  │
+│ printf 'a │ b'                              │
+│ printf '───'                                │
+│                                             │
+│   1. Allow once                             │
+│   2. Allow for remainder of this session    │
+│   3. Always allow                           │
+│   4. Deny                                   │
+│                                             │
+│ ↑↓/jk navigate  Enter select  Esc reject    │
+└─────────────────────────────────────────────┘
+~/proj ⧉                      ctx ▏      15/68k
