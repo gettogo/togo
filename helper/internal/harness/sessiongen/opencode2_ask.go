@@ -88,7 +88,7 @@ func (p *OpenCode2) AskWith(l *Layout, spec AskSpec) (string, error) {
 		}
 		id = ocID(g, "per")
 		err = p.emit(g, g.Tick(), "permission.asked", true, map[string]any{"id": id, "sessionID": p.main, "action": "shell",
-			"resources": []any{cmd}, "source": map[string]any{"type": "tool", "id": a.call}})
+			"resources": []any{cmd}, "source": map[string]any{"type": "tool", "messageID": msg, "id": a.call}})
 	case AskQuestion:
 		a.form = true
 		question := cmp.Or(spec.Question, "Do you prefer red or blue?")
