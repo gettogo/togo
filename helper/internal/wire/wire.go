@@ -269,8 +269,9 @@ const (
 // notifications, the Live Activity and the Watch can show it without any
 // screen text.
 type Subject struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	Omitted int    `json:"-"` // bytes known missing from Text, 1 if uncounted; sent as Inspection.OmittedBytes
 }
 
 // Validate checks s against the schema: a known kind and 1-1024 runes

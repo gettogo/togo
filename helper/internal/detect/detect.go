@@ -80,8 +80,8 @@ type Prompt struct {
 	// drawn is what a Claude Code file dialog draws of its change, which
 	// the fingerprint covers (drawn.go).
 	drawn string
-	// region is what a prompt with no subject draws from its question to
-	// its first choice (region.go).
+	// region is what a prompt with no subject, or one that is cut, draws
+	// from its question to its first choice (region.go, cut.go).
 	region string
 }
 
@@ -176,7 +176,7 @@ func Detect(screen string) (Prompt, bool) {
 	}
 	p.Snippet = snippet(raw)
 	p.drawn = claudeDrawn(p, screen)
-	if p.Subject == nil {
+	if p.Subject == nil || p.Subject.Omitted > 0 && p.region == "" {
 		p.region = promptRegion(screen, p)
 	}
 	if p.Form != nil {

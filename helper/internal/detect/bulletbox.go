@@ -182,5 +182,7 @@ func commandSubject(tool string, cmd []string) *wire.Subject {
 	if !strings.EqualFold(tool, "bash") && !strings.EqualFold(tool, "shell") {
 		kind = wire.SubjectText
 	}
-	return &wire.Subject{Kind: kind, Text: strings.Join(cmd, "\n")}
+	whole := strings.Join(cmd, "\n")
+	text := truncate(whole, wire.MaxSubjectText)
+	return &wire.Subject{Kind: kind, Text: text, Omitted: len(whole) - len(text)}
 }

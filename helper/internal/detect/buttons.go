@@ -3,7 +3,6 @@ package detect
 import (
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/gettogo/togo/helper/internal/wire"
 )
@@ -91,20 +90,17 @@ func matchCrushPermission(raw []string) (Prompt, bool) {
 		if loc == nil {
 			continue
 		}
-		col := utf8.RuneCountInString(raw[i][:loc[0]])
+		// The box's edges, in columns: the chat beside it can hold
+		// characters two columns wide, and a command its own "│".
+		col := cells(raw[i][:loc[0]])
+		right := col + cells(raw[i][loc[0]:loc[1]]) - 1
 		// inside is a row's text between the box's edges, untrimmed.
 		inside := func(l string) (string, bool) {
-			r := []rune(l)
-			if col >= len(r) || r[col] != '│' {
+			from, to := cellAt(l, col), cellAt(l, right)
+			if from < 0 || to < 0 || !strings.HasPrefix(l[from:], "│") || !strings.HasPrefix(l[to:], "│") {
 				return "", false
 			}
-			rest := r[col+1:]
-			for j, c := range rest {
-				if c == '│' {
-					return strings.TrimRight(string(rest[:j]), " "), true
-				}
-			}
-			return "", false
+			return l[from+len("│") : to], true
 		}
 		top := -1
 		for j := i - 1; j >= max(0, i-crushSpan) && top < 0; j-- {
@@ -117,21 +113,23 @@ func matchCrushPermission(raw []string) (Prompt, bool) {
 		}
 		// Labelled fields ("Tool bash", "Path …" and its wrapped
 		// lines, "Desc …"), then after a blank row the command itself.
-		var tool, command string
-		fields, blank := false, false
+		var tool string
+		var rows []shownRow
+		fields, blank, known := false, false, true
 		for j := top + 1; j < i; j++ {
 			t, ok := inside(raw[j])
 			switch {
 			case !ok:
+				known = false // a row of the dialog that cannot be read
 			case strings.TrimSpace(t) == "":
 				blank = fields
-			case crushField.MatchString(t):
+			case len(rows) == 0 && crushField.MatchString(t):
 				fields, blank = true, false
 				if strings.HasPrefix(t, " Tool ") {
 					tool = strings.TrimSpace(strings.TrimPrefix(t, " Tool "))
 				}
-			case blank && command == "":
-				command = strings.TrimSpace(t)
+			case blank || len(rows) > 0:
+				rows = append(rows, shownRow{strings.TrimSpace(t), cells(t) - cells(strings.TrimRight(t, " "))})
 			}
 		}
 		title := "Permission Required"
@@ -148,9 +146,7 @@ func matchCrushPermission(raw []string) (Prompt, bool) {
 			},
 			Keys: map[int][]string{1: {"a"}, 2: {"s"}, 3: {"d"}},
 		}
-		if command != "" {
-			p.Subject = NewSubject(SubjectKindForTool(tool), command)
-		}
+		p.Subject, p.region = shownSubject(SubjectKindForTool(tool), title, rows, known), drawnRows(rows)
 		return p, true
 	}
 	return Prompt{}, false

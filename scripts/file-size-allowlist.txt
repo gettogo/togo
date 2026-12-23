@@ -8,7 +8,6 @@
 577 helper/cmd/togo/workspace_kill_test.go
 509 helper/internal/awake/manager_test.go
 510 helper/internal/daemon/compose.go
-514 helper/internal/detect/harnessgate.go
 840 helper/internal/detect/shapes.go
 529 helper/internal/gitx/gitx_test.go
 565 helper/internal/gitx/write.go

@@ -39,7 +39,7 @@ func inspect(a *wire.Approval) {
 	case a.Path != "":
 		a.Inspection = inspection.New(wire.SubjectFile, a.Path, wire.SourceHook)
 	case a.Inspection == nil && a.Subject != nil && a.Subject.Kind != wire.SubjectText:
-		a.Inspection = inspection.New(a.Subject.Kind, a.Subject.Text, wire.SourceScreen)
+		a.Inspection = screenTarget(*a.Subject)
 	}
 	if a.Inspection == nil || a.Inspection.Source == wire.SourceScreen {
 		if command := detect.VerifiedDialogCommand(a.Agent, a.Snippet); command != "" {
@@ -130,6 +130,16 @@ func sameInspection(a, b *wire.Inspection) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 
+// screenTarget is a subject read off the screen, with what is known to be
+// missing from it: the apps offer no approval for a target that is cut.
+func screenTarget(s wire.Subject) *wire.Inspection {
+	i := inspection.New(s.Kind, s.Text, wire.SourceScreen)
+	if i != nil {
+		i.OmittedBytes += s.Omitted
+	}
+	return i
+}
+
 // screenInspection labels a permission even if the detector could only
 // recover a title. Do not mistake a question or sign-in for a command.
 func screenInspection(a *wire.Approval) {
@@ -137,7 +147,7 @@ func screenInspection(a *wire.Approval) {
 		return
 	}
 	if a.Subject != nil {
-		a.Inspection = inspection.New(a.Subject.Kind, a.Subject.Text, wire.SourceScreen)
+		a.Inspection = screenTarget(*a.Subject)
 	} else if a.Detail != nil {
 		a.Inspection = inspection.New(wire.SubjectText, *a.Detail, wire.SourceScreen)
 	} else {

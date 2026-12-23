@@ -26,6 +26,11 @@ var displayANSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]?|\x1b\\][^\x07\x1
 // most three lines kept. It is the twin of the app's PromptText.clean;
 // protocol/fixtures/render/clean.json is the table both are tested on.
 func CleanLine(s string) string {
+	return strings.Join(cleanRows(s, 3), "\n")
+}
+
+// cleanRows is CleanLine's lines, at most n of them, all for 0.
+func cleanRows(s string, n int) []string {
 	var lines []string
 	s = displayANSI.ReplaceAllString(strings.ToValidUTF8(s, ""), "")
 	for line := range strings.SplitSeq(s, "\n") {
@@ -48,22 +53,25 @@ func CleanLine(s string) string {
 		if line = strings.Join(strings.Fields(line), " "); line == "" {
 			continue
 		}
-		if lines = append(lines, line); len(lines) == 3 {
+		if lines = append(lines, line); len(lines) == n {
 			break
 		}
 	}
-	return strings.Join(lines, "\n")
+	return lines
 }
 
 // NewSubject cleans text with CleanLine and caps it to the schema's length,
-// so the result always passes wire.Subject.Validate. It returns nil when
-// nothing readable is left or kind is unknown.
+// so the result always passes wire.Subject.Validate. What the lines and
+// the length leave out is counted in Omitted. It returns nil when nothing
+// readable is left or kind is unknown.
 func NewSubject(kind, text string) *wire.Subject {
 	if kind != wire.SubjectCommand {
 		// A key-hint footer read off the screen is never what is asked about.
 		text = DropKeyHints(text)
 	}
+	whole := strings.Join(cleanRows(text, 0), "\n")
 	s := wire.Subject{Kind: kind, Text: truncate(CleanLine(text), wire.MaxSubjectText)}
+	s.Omitted = len(whole) - len(s.Text)
 	if s.Text == "" || s.Validate() != nil {
 		return nil
 	}
@@ -224,9 +232,10 @@ func scan(lines []string, bottomUp bool) *wire.Subject {
 // another width moves the line breaks, never the words). The screen may
 // add the folder a command runs in ("<command> in <folder>", Cursor) and
 // may show a file relative to the session's folder. Anything cut short on
-// screen ("…", "...") is not taken as the same: when unsure, it is not.
+// screen ("…", "...", or more rows than were read) is not taken as the
+// same: when unsure, it is not.
 func SameSubject(hook, screen *wire.Subject) bool {
-	if hook == nil || screen == nil {
+	if hook == nil || screen == nil || screen.Omitted > 0 {
 		return false
 	}
 	h, s := strings.Fields(hook.Text), strings.Fields(screen.Text)
