@@ -75,7 +75,8 @@ func TestDoubtEndsWithoutADecision(t *testing.T) {
 					t.Error(err)
 				}
 			}
-			if rec, _, err := r.lane.Submit(ctx, "u", "x", "now", "mine"); !errors.Is(err, ErrUncertain) || rec.State != "uncertain" {
+			rec, _, err := r.lane.Submit(ctx, "u", "x", "now", "mine")
+			if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" {
 				t.Fatal(rec.State, err)
 			}
 			r.notice(t, uncertainText)
@@ -113,7 +114,9 @@ func TestDoubtEndsWithoutADecision(t *testing.T) {
 			}
 			r.phoneGoes(t, "next", why, 10*time.Second)
 			want = append(want, "next")
-			r.wantReceipt(t, "x", "uncertain", store.Unconfirmed)
+			if current, err := r.db.ReadReceipt(ctx, "x"); err != nil || current != rec {
+				t.Fatalf("quiet changed the receipt: %+v -> %+v, %v", rec, current, err)
+			}
 			r.notice(t, store.Unconfirmed)
 			// The same words again are a new prompt, proven on its own.
 			for until := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {

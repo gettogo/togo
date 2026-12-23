@@ -105,6 +105,7 @@ type Ledger interface {
 	WithdrawPrompt(context.Context, string) (bool, error)
 	RefusePrompt(context.Context, string, string) (bool, error)
 	LeaveUnconfirmed(context.Context, string) (bool, error)
+	PromptRetired(context.Context, string) (bool, error)
 	Select(context.Context, int) ([]store.Work, error)
 	Claim(context.Context, store.ClaimRequest) (store.ClaimResult, error)
 	RecordDispatch(context.Context, string, store.Outcome) error

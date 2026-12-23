@@ -51,9 +51,8 @@ func (s *Store) LeaveUnconfirmed(ctx context.Context, effectID string) (bool, er
 			e.Conversation, e.Message); err != nil {
 			return err
 		}
-		if err := tx.setCommand(e.Command, stateUncertain, Unconfirmed); err != nil {
-			return err
-		}
+		// The lane can move on without changing what the person saw.
+		// A decision against the original receipt revision still stands.
 		left = true
 		return tx.refreshHolds(e.Conversation)
 	})

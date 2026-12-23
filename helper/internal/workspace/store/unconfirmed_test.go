@@ -27,3 +27,32 @@ func TestUnconfirmedRetryLeavesTheSameWordsFreeForANewPrompt(t *testing.T) {
 		t.Fatalf("original message became %s", got)
 	}
 }
+
+func TestQuietDoesNotChangeAPersonsPendingDecision(t *testing.T) {
+	for _, decision := range []string{"arrived", "send_again"} {
+		t.Run(decision, func(t *testing.T) {
+			s, _ := openTest(t)
+			recovered(t, s)
+			seedConversation(t, s, "c1")
+			f := newFeed(s, "c1")
+			claimSent(t, s, f, "first", "Check again")
+			s = reopen(t, s)
+			recovered(t, s)
+			before := must[Receipt](t)(s.ReadReceipt(ctx, "first"))
+			if before.State != "uncertain" || before.Reason == "" {
+				t.Fatal(before)
+			}
+			if !must[bool](t)(s.LeaveUnconfirmed(ctx, effectOf(t, s, "first"))) {
+				t.Fatal("the prompt did not leave the lane")
+			}
+			if got := must[Receipt](t)(s.ReadReceipt(ctx, "first")); got != before {
+				t.Fatalf("quiet changed the receipt: %+v -> %+v", before, got)
+			}
+			r := must[Receipt](t)(s.Accept(ctx, "phone", "decide", Resolve{ConversationID: "c1", Generation: "g1",
+				OriginalCommandID: "first", ReceiptRev: before.Rev, Decision: decision}))
+			if r.State == "refused" || must[Receipt](t)(s.ReadReceipt(ctx, "first")).Resolution != decision {
+				t.Fatalf("resolution using the receipt already shown: %+v", r)
+			}
+		})
+	}
+}

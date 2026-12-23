@@ -143,8 +143,10 @@ func (l *Lane) observe(r reader) (bool, error) {
 	if err != nil {
 		return true, nil
 	}
-	if prior.Reason == store.Unconfirmed {
-		return false, nil // given up: a new prompt may have the same words
+	if prior.State == "uncertain" {
+		if retired, err := l.ledger.PromptRetired(ctx, r.work.CommandID); err != nil || retired {
+			return err != nil, nil // a new prompt may have the same words
+		}
 	}
 	if prior.State == "applied" || prior.Resolution != "" || prior.State == "withdrawn" {
 		// A deliberate retry shares the message id, not the effect.
@@ -220,8 +222,13 @@ func (l *Lane) doubt(ctx context.Context, r reader, again bool) (bool, error) {
 		if err != nil {
 			return true, ErrUncertain
 		}
-		if prior.Resolution != "" || prior.Reason == store.Unconfirmed || prior.State == "applied" || prior.State == "withdrawn" {
+		if prior.Resolution != "" || prior.State == "applied" || prior.State == "withdrawn" {
 			return false, nil
+		}
+		if prior.State == "uncertain" {
+			if retired, err := l.ledger.PromptRetired(ctx, r.work.CommandID); err != nil || retired {
+				return err != nil, err
+			}
 		}
 		l.unproven(r)
 		if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
@@ -258,7 +265,14 @@ func (l *Lane) held(ctx context.Context) bool {
 		return true
 	}
 	if r.State != "applied" && r.Resolution == "" {
-		return true
+		retired, err := l.ledger.PromptRetired(ctx, id)
+		if err != nil {
+			l.storageFailure(err)
+			return true
+		}
+		if !retired {
+			return true
+		}
 	}
 	l.mu.Lock()
 	if l.uncertain == id {

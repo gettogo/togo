@@ -53,3 +53,14 @@ func (s *Store) ProofPosition(ctx context.Context, conversation, feed string) (M
 	}
 	return m, err
 }
+
+// PromptRetired reports whether later evidence must no longer be used for
+// this prompt. Retirement belongs to the attempts, not the person's receipt.
+func (s *Store) PromptRetired(ctx context.Context, command string) (bool, error) {
+	var stale bool
+	err := s.read.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM effect WHERE kind='prompt' AND command=? AND stale=1)", command).Scan(&stale)
+	if err != nil {
+		return false, unavailable("prompt retirement", err)
+	}
+	return stale, nil
+}
