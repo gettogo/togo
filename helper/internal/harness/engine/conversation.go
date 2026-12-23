@@ -176,6 +176,7 @@ func (s *sess) startOverLocked(mapper string) harness.Mapper {
 		s.withdrawOfferLocked(id, "")
 	}
 	s.convGen++
+	s.unread = nil
 	s.e.log.Forget(s.id)
 	var fresh harness.Mapper
 	if mapper != "" {

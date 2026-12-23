@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/gettogo/togo/helper/internal/harness"
 	"github.com/gettogo/togo/helper/internal/harness/source"
 )
 
@@ -11,13 +12,14 @@ import (
 // proof can be ahead of the chat, which says whether the agent works. It
 // belongs to the session, not to a prompt route: a route handed back and
 // attached again finds it. A relaunch makes a new session, whose first
-// read takes in the whole record.
+// read takes in the whole record. Another conversation in the same session
+// ends it (startOverLocked): what ran in the old one holds nothing there.
 type unreadPrompt struct {
 	proof source.PromptIntake
 	// until ends the wait, and is set when a prompt first has to wait: the
 	// turn itself may run for hours before anything asks.
 	until time.Time
-	// changed is when another file or conversation was found in its place.
+	// changed is when another file was found in its place.
 	changed time.Time
 }
 
@@ -35,11 +37,14 @@ const (
 	BarrierChanged
 )
 
-// Proved notes a proven prompt before its receipt lets the next one go.
+// Proved notes a proven prompt before its receipt lets the next one go. A
+// proof that arrives after the agent moved on is of the old conversation.
 func (t *PromptTarget) Proved(got source.PromptIntake) {
 	t.s.mu.Lock()
-	t.s.unread = &unreadPrompt{proof: got}
-	t.s.mu.Unlock()
+	defer t.s.mu.Unlock()
+	if t.s.conv == "" || t.s.conv == got.Native {
+		t.s.unread = &unreadPrompt{proof: got}
+	}
 }
 
 // Barrier decides for a prompt a person sent at admitted (zero: before a
@@ -49,6 +54,9 @@ func (t *PromptTarget) Proved(got source.PromptIntake) {
 func (t *PromptTarget) Barrier(ctx context.Context, admitted time.Time, patience time.Duration) Barrier {
 	s := t.s
 	s.mu.Lock()
+	if u := s.unread; u != nil && s.conv != "" && s.conv != u.proof.Native {
+		s.unread = nil // first named after the proof, as another one
+	}
 	u := s.unread
 	s.mu.Unlock()
 	if u == nil {
@@ -96,23 +104,12 @@ func (t *PromptTarget) readPast(ctx context.Context, got source.PromptIntake) (r
 		// enough: the turn it starts is an event of its own.
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.conv == "" {
-			return false, true
-		}
-		id := got.ID
-		if own, ok := s.phoneAlias[id]; ok {
-			id = own
-		}
-		it, ok := s.e.log.Get(s.id, id)
-		if !ok || it.TurnID == "" {
-			return false, s.conv == got.Native
-		}
-		turn, ok := s.e.log.Get(s.id, it.TurnID)
-		return ok && turn.Turn != nil, s.conv == got.Native
+		m, ok := s.mappers[s.ad.Feeds["events"].Mapper].(harness.TurnReader)
+		return ok && m.TurnRead(got.ID), true
 	}
 	end, err := s.e.SourceEnd(ctx, s.id)
 	if err != nil {
 		return false, true
 	}
-	return end.Read.Position >= got.Position, end.Conversation == got.Native && end.Identity == got.Identity
+	return end.Read.Position >= got.Position, end.Identity == got.Identity
 }

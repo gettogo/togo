@@ -99,7 +99,7 @@ func (s *Service) prompt(ctx context.Context, principal, id string, in store.Int
 		case !ok && !refuse:
 			gate.Refuse = notReady
 		case mode != "" && l.held(ctx):
-			gate.Refuse = ErrUncertain.Error()
+			gate.Refuse = l.heldBack(ctx).Error()
 		case block != "":
 			gate.Refuse = block
 		case n >= engine.MaxQueued:

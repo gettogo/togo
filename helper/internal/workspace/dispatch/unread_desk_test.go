@@ -103,8 +103,8 @@ func TestDeskTypingWhenATurnStartsUnderThePrompt(t *testing.T) {
 			if !seen || len(r.Term.KeysSent()) != 0 || r.Term.Line() != left {
 				t.Fatalf("err=%v line=%q keys=%q", err, r.Term.Line(), r.Term.KeysSent())
 			}
-			if desk == "replaces" {
-				// It may have been sent before their own text came.
+			if desk == "replaces" || desk == "adds" {
+				// It may have been sent before what is there now came.
 				if !errors.Is(err, ErrUncertain) {
 					t.Fatal(err)
 				}

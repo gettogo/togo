@@ -32,6 +32,7 @@ func (e *Events2) started(evID string, d ev2, at time.Time) ([]harness.Item, []h
 	if d.SessionID == e.main {
 		e.state["turn"] = id
 		e.state["working"], e.state["idle"] = "true", "false"
+		e.begun.turn()
 	}
 	return []harness.Item{e.turnItem(id, tu, nil)}, nil
 }

@@ -15,6 +15,7 @@ import (
 
 // The desk replaces the draft after the paste appeared and before the
 // final check. Even when the binding stays current, the draft is theirs.
+// They may also have sent ours first and typed since: it is in doubt.
 func TestDraftReplacedBeforeEnter(t *testing.T) {
 	for _, agent := range []string{"pi", "opencode", "claude"} {
 		for _, phase := range []string{"submit", "withdraw", "command"} {
@@ -46,7 +47,7 @@ func TestDraftReplacedBeforeEnter(t *testing.T) {
 					}
 				}
 				rec, _, err := r.lane.Submit(ctx, "user", "one", "now", text)
-				if !errors.Is(err, errEditor) || rec.State != "withdrawn" || rec.Reason != store.EditorFailure ||
+				if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" ||
 					len(r.Term.Submitted()) != 0 || len(r.Term.KeysSent()) != 0 || r.Term.Line() != text+" desk" {
 					t.Fatalf("state=%s reason=%s err=%v line=%q keys=%q", rec.State, rec.Reason, err, r.Term.Line(), r.Term.KeysSent())
 				}
@@ -113,7 +114,7 @@ func TestOpenCodeFoldedDraft(t *testing.T) {
 				if swap == "before enter" {
 					want = []string{"BSpace"}
 				}
-				if !errors.Is(err, errEditor) || rec.State != "withdrawn" || !slices.Equal(keys, want) || len(r.Term.Submitted()) > 0 {
+				if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" || !slices.Equal(keys, want) || len(r.Term.Submitted()) > 0 {
 					t.Fatal(rec.State, err, keys)
 				}
 			}
@@ -150,7 +151,7 @@ func TestDraftReplacedByAnotherNumberedPaste(t *testing.T) {
 				}
 			}
 			rec, _, err := r.lane.Submit(t.Context(), "user", "one", "now", strings.Repeat("x", 1010))
-			if !errors.Is(err, errEditor) || rec.State != "withdrawn" || len(r.Term.KeysSent()) != 0 || r.Term.Line() != next {
+			if !errors.Is(err, ErrUncertain) || rec.State != "uncertain" || len(r.Term.KeysSent()) != 0 || r.Term.Line() != next {
 				t.Fatal(rec.State, err, r.Term.KeysSent(), r.Term.Line())
 			}
 		})

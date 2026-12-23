@@ -48,16 +48,25 @@ func (r reader) encode() (string, error) {
 }
 
 func (l *Lane) resume(p store.PendingPrompt) error {
-	var r reader
-	if !p.Released || json.Unmarshal([]byte(p.Proof), &r) != nil || r.Anchor.Identity == "" {
+	r := l.readerOf(p)
+	if !p.Released || r == nil {
 		return harness.ErrBusy
+	}
+	l.writing.Lock()
+	defer l.writing.Unlock()
+	l.watch(*r)
+	return nil
+}
+
+// readerOf restores the reader kept with a claim, or nil.
+func (l *Lane) readerOf(p store.PendingPrompt) *reader {
+	var r reader
+	if json.Unmarshal([]byte(p.Proof), &r) != nil || r.Anchor.Identity == "" {
+		return nil
 	}
 	r.work = store.Work{EffectID: p.EffectID, CommandID: p.CommandID, Generation: p.Generation, ConversationID: l.initial.ConversationID, Text: p.Text}
 	r.itemID, r.correlation = p.MessageID, p.Correlation
-	l.writing.Lock()
-	defer l.writing.Unlock()
-	l.watch(r)
-	return nil
+	return &r
 }
 
 // Look once before returning a receipt. If the agent is still working, continue
@@ -134,6 +143,9 @@ func (l *Lane) observe(r reader) (bool, error) {
 	if err != nil {
 		return true, nil
 	}
+	if prior.Reason == store.Unconfirmed {
+		return false, nil // given up: a new prompt may have the same words
+	}
 	if prior.State == "applied" || prior.Resolution != "" || prior.State == "withdrawn" {
 		// A deliberate retry shares the message id, not the effect.
 		l.mu.Lock()
@@ -200,21 +212,25 @@ func (l *Lane) doubt(ctx context.Context, r reader, again bool) (bool, error) {
 	notified := l.uncertain == r.work.CommandID
 	l.mu.Unlock()
 	if !notified {
+		l.unproven(r)
 		if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
 			l.storageFailure(err)
 			return false, ErrUncertain
 		}
-		l.unproven(r.work.CommandID, r.itemID, r.work.Text)
 	}
 	return again, ErrUncertain
 }
 
-func (l *Lane) unproven(command, id, text string) {
+// unproven shows a prompt as in doubt. It comes before the store says so:
+// from then on the person may send it again, under the same message, and
+// nothing here may touch that second attempt.
+func (l *Lane) unproven(r reader) {
 	l.mu.Lock()
-	l.uncertain = command
-	delete(l.items, id)
+	l.uncertain = r.work.CommandID
+	delete(l.items, r.itemID)
 	l.mu.Unlock()
-	l.target.Uncertain(id, text)
+	l.target.Uncertain(r.itemID, r.work.Text)
+	l.awaitQuiet(doubted{command: r.work.CommandID, effect: r.work.EffectID, reader: &r})
 }
 
 // A manual resolution or a later unique reading releases the lane.

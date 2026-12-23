@@ -27,6 +27,33 @@ func (s *Store) RefusePrompt(ctx context.Context, effectID, reason string) (bool
 	return withdrawn && err == nil, err
 }
 
+// LeaveUnconfirmed ends the wait for a prompt in doubt. It stays uncertain,
+// and a person can still say which it was, but it holds nothing back, and
+// no later record is taken for it: that may be of a new prompt with the
+// same words. False means it is not in doubt, or was decided.
+func (s *Store) LeaveUnconfirmed(ctx context.Context, effectID string) (bool, error) {
+	left := false
+	err := s.write(ctx, func(tx *wtx) error {
+		e, err := tx.effect(effectID)
+		if err != nil || e.Kind != kindPrompt || e.State != stateUncertain {
+			return err
+		}
+		var resolution string
+		if err := tx.row(`SELECT resolution FROM command WHERE id = ?`, e.Command).Scan(&resolution); err != nil || resolution != "" {
+			return err
+		}
+		if _, err := tx.exec(`UPDATE effect SET stale = 1, rev = rev + 1 WHERE id = ?`, e.ID); err != nil {
+			return err
+		}
+		if err := tx.setCommand(e.Command, stateUncertain, Unconfirmed); err != nil {
+			return err
+		}
+		left = true
+		return tx.refreshHolds(e.Conversation)
+	})
+	return left && err == nil, err
+}
+
 // Nothing accepted before startup reconciliation could go immediately.
 // Only explicit queue entries may survive startup. Claims are handled
 // separately by Recover because they may already have reached the agent.

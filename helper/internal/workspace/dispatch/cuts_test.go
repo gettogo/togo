@@ -22,6 +22,7 @@ type cut struct {
 	proved    func()
 	selecting func()
 	accepted  func()
+	recorded  func(store.Outcome)
 }
 
 func (c *cut) wrap(db Ledger) Ledger { c.Ledger = db; return c }
@@ -58,7 +59,11 @@ func (c *cut) RecordDispatch(ctx context.Context, id string, outcome store.Outco
 	if c.where == "dispatch" {
 		return store.ErrUnavailable
 	}
-	return c.Ledger.RecordDispatch(ctx, id, outcome)
+	err := c.Ledger.RecordDispatch(ctx, id, outcome)
+	if err == nil && c.recorded != nil {
+		c.recorded(outcome)
+	}
+	return err
 }
 func (c *cut) RecordReading(ctx context.Context, r store.Reading) error {
 	if c.where == "proof" {
@@ -428,7 +433,12 @@ func TestFailedBeforeEnterWithdrawsWithoutRetryingThePaste(t *testing.T) {
 				}
 			}
 			receipt, _, err := r.lane.Submit(ctx, "user", "x", mode, "mine")
-			if !errors.Is(err, errEditor) || receipt.State != "withdrawn" || receipt.Reason != store.EditorFailure {
+			if extra != "" {
+				// Edited at the desk, where it may have been sent first.
+				if !errors.Is(err, ErrUncertain) || receipt.State != "uncertain" {
+					t.Fatal(mode, receipt, err)
+				}
+			} else if !errors.Is(err, errEditor) || receipt.State != "withdrawn" || receipt.Reason != store.EditorFailure {
 				t.Fatal(mode, receipt, err)
 			}
 			r.bind.b.Pending = 0

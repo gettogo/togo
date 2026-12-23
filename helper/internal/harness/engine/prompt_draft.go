@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -27,40 +28,31 @@ func (leftover) Unwrap() []error {
 type Draft int
 
 const (
-	// DraftHidden: the input line could not be read, or never showed it.
-	DraftHidden Draft = iota
-	// DraftThere: the line holds the text, perhaps with more typed to it.
+	// DraftUnknown: the line does not show the text exactly as it was put
+	// there. Togo clears nothing, so someone at the desk may have sent it,
+	// and may have typed since.
+	DraftUnknown Draft = iota
+	// DraftThere: the line still shows exactly what was put there.
 	DraftThere
-	// DraftReplaced: the line holds something else.
-	DraftReplaced
-	// DraftGone: the text was seen on the line and the line is empty now.
-	// Togo clears nothing, so someone at the desk removed or sent it.
-	DraftGone
+	// DraftNeverShown: a whole second went by with something else on the
+	// line and never this text, as when an agent draws a paste in a way
+	// that is not known.
+	DraftNeverShown
 )
 
 func (s *sess) draftNow(ctx context.Context, text string, proof pasteProof) Draft {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
-	shown := proof.visible != "" || proof.badge != ""
-	if s.promptEmpty(ctx) {
-		if shown {
-			return DraftGone
+	if proof.visible != "" || proof.badge != "" {
+		if got, ok := s.readPaste(ctx, text); ok && got == proof {
+			return DraftThere
 		}
-		return DraftHidden
+		return DraftUnknown
 	}
-	agent, body, ok := s.inputBody(ctx)
-	if !ok {
-		return DraftHidden
+	if _, body, ok := s.inputBody(ctx); ok && strings.TrimSpace(body) != "" && !s.promptEmpty(ctx) {
+		return DraftNeverShown
 	}
-	want := proof.badge
-	if want == "" {
-		want = editorText(agent, text)
-	}
-	// However the editor wrapped it.
-	if strings.Contains(unspaced(body), unspaced(want)) {
-		return DraftThere
-	}
-	return DraftReplaced
+	return DraftUnknown
 }
 
 func (s *sess) inputBody(ctx context.Context) (agent, body string, ok bool) {
@@ -103,4 +95,22 @@ func (s *sess) handbackBlock(ctx context.Context, selected dispatchToken) error 
 		return errLeftover
 	}
 	return harness.ErrBusy
+}
+
+// Quiet reports an agent that is idle, asks nothing and shows an empty
+// input line. The hub's word that the pane is at work counts here at once:
+// for a while after a turn's end idleNow does not take it.
+func (t *PromptTarget) Quiet(ctx context.Context) bool {
+	s := t.s
+	return t.Current() && s.hubStatus() != "working" && s.e.idleNow(s) && s.e.asking(ctx, s, false) == "" && s.promptEmpty(ctx)
+}
+
+// RecordEnd names where the agent's record ends, to see it stand still. A
+// record that cannot be read, or is not there yet, stands still too.
+func (t *PromptTarget) RecordEnd(ctx context.Context) string {
+	end, err := t.s.e.SourceEnd(ctx, t.s.id)
+	if err != nil {
+		return "none"
+	}
+	return fmt.Sprintf("%s/%s/%d/%s", end.Conversation, end.Identity, end.Size, end.Native)
 }

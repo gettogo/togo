@@ -29,6 +29,12 @@ func openCodeScreen() enginetest.Screen {
 
 func openCodeRig(t *testing.T, c *cut) *rig {
 	t.Helper()
+	return openCodeRigOf(t, c, 0)
+}
+
+// openCodeRigOf keeps only so many items in the chat; 0 is the usual.
+func openCodeRigOf(t *testing.T, c *cut, items int) *rig {
+	t.Helper()
 	ctx := t.Context()
 	env := support.NewEnv(t, 10*time.Minute)
 	pids := support.ProcsOf(t)
@@ -37,7 +43,7 @@ func openCodeRig(t *testing.T, c *cut) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := env.RigWith(t, enginetest.Options{Agent: "opencode2", PanePIDs: pids, NoRedact: true})
+	r := env.RigWith(t, enginetest.Options{Agent: "opencode2", PanePIDs: pids, NoRedact: true, MaxItems: items})
 	support.SettleUntil(r, 1)
 	r.Term.Show(openCodeScreen())
 	r.Term.OnSubmit = func(text string) {

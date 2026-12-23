@@ -104,6 +104,7 @@ type Ledger interface {
 	PendingPrompts(context.Context, string) ([]store.PendingPrompt, error)
 	WithdrawPrompt(context.Context, string) (bool, error)
 	RefusePrompt(context.Context, string, string) (bool, error)
+	LeaveUnconfirmed(context.Context, string) (bool, error)
 	Select(context.Context, int) ([]store.Work, error)
 	Claim(context.Context, store.ClaimRequest) (store.ClaimResult, error)
 	RecordDispatch(context.Context, string, store.Outcome) error
@@ -128,6 +129,7 @@ type Lane struct {
 	target     *engine.PromptTarget
 	enabled    atomic.Bool
 	patience   time.Duration // unreadPatience; a test shortens it
+	quiet      time.Duration // doubtQuiet; a test shortens it
 	uncertain  string
 	closed     chan struct{}
 	native     string
@@ -183,7 +185,7 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	if err != nil || b.ConversationID != conversation || !b.usable() {
 		return nil, ErrUnavailable
 	}
-	l := &Lane{wake: make(chan struct{}, 1), look: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, patience: unreadPatience, items: make(map[string]*projection)}
+	l := &Lane{wake: make(chan struct{}, 1), look: make(chan struct{}, 1), closed: make(chan struct{}), ledger: db, bind: binder, initial: b, native: b.Native, patience: unreadPatience, quiet: doubtQuiet, items: make(map[string]*projection)}
 	l.target, err = e.BindPrompt(ctx, b.SessionID, b.Agent, l)
 	if err != nil {
 		return nil, err
@@ -232,6 +234,9 @@ func Attach(ctx context.Context, on bool, e *engine.Engine, db Ledger, binder Bi
 	}
 	l.enabled.Store(true)
 	for _, p := range pending {
+		if p.State == "uncertain" && p.CommandID == l.uncertain {
+			l.awaitQuiet(doubted{command: p.CommandID, effect: p.EffectID, reader: l.readerOf(p)})
+		}
 		if p.Released && p.State != "queued" {
 			if err := l.resume(p); err != nil {
 				l.Handback()
@@ -289,7 +294,7 @@ func (l *Lane) Send(ctx context.Context, r harness.SendRequest) (harness.SendRes
 		return harness.SendResult{}, ErrUnavailable
 	}
 	_, result, err := l.submit(ctx, "phone", rand.Text(), r.Mode, r.Text, r.Images)
-	if errors.Is(err, ErrUncertain) {
+	if errors.Is(err, ErrUncertain) && !errors.Is(err, errEarlier) {
 		err = &refusal{uncertainText, err}
 	}
 	return result, err
@@ -316,7 +321,7 @@ func (l *Lane) submit(ctx context.Context, principal, id, mode, text string, ima
 		// command, only Run may try it when its turn comes.
 		var sent harness.SendResult
 		sent, err = l.deliver(ctx, p)
-		if errors.Is(err, harness.ErrBusy) {
+		if errors.Is(err, harness.ErrBusy) || errors.Is(err, errEarlier) {
 			return r, out, nil
 		}
 		if err == nil {
@@ -396,7 +401,7 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 	n := len(l.items)
 	l.mu.Unlock()
 	if l.held(ctx) {
-		return workspace.Receipt{}, nil, ErrUncertain
+		return workspace.Receipt{}, nil, l.heldBack(ctx)
 	}
 	if n >= engine.MaxQueued || mode == "now" && (n > 0 || refuse || !b.idle()) {
 		return workspace.Receipt{}, nil, harness.ErrBusy
@@ -429,46 +434,6 @@ func (l *Lane) accept(ctx context.Context, principal, id, mode, text string, ima
 		}
 	}
 	return r, nil, ErrUncertain
-}
-
-// withdraw takes the send back. took says this call did: only then is it
-// certain the send was cancelled here, and only then may a caller tell a
-// person so. The lane also lets go of a send whose receipt already says
-// withdrawn, so it does not stay busy: the store took it back for a
-// question or a new generation, or recorded a terminal result. untyped
-// says nothing of it was typed: this call took it, or the store took it
-// back before this lane ever claimed it. After a claim Enter may have
-// gone, and the writer settles its projection itself.
-func (l *Lane) withdraw(ctx context.Context, p *projection) (took, untyped bool, err error) {
-	return l.withdrawAs(ctx, p, "")
-}
-
-// withdrawAs is withdraw with a reason for the receipt.
-func (l *Lane) withdrawAs(ctx context.Context, p *projection, reason string) (took, untyped bool, err error) {
-	if reason == "" {
-		took, err = l.ledger.WithdrawPrompt(ctx, p.effect)
-	} else {
-		took, err = l.ledger.RefusePrompt(ctx, p.effect, reason)
-	}
-	gone := took
-	if err == nil && !took && p.command != "" {
-		var r workspace.Receipt
-		if r, err = l.ledger.ReadReceipt(ctx, p.command); err == nil {
-			gone = r.State == "withdrawn"
-		}
-	}
-	if err != nil {
-		l.storageFailure(err)
-		return false, false, err
-	}
-	untyped = took || gone && !p.claimed.Load()
-	if untyped {
-		l.target.Withdraw(p.item)
-	}
-	if gone {
-		l.forget(p.item.ID)
-	}
-	return took, untyped, nil
 }
 
 // Stop competes directly with the claim. It never waits for the writer.

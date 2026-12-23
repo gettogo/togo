@@ -277,6 +277,7 @@ const EditorFailure = "Not sent. The draft could not be confirmed before Enter. 
 const (
 	WorkingTextLeft = "Not sent. The agent started working before Enter was pressed. The text is on the agent's input line in the terminal. Clear it or send it there before you send anything else."
 	TurnUnread      = "Not sent. Togo could not read in time whether the agent had finished the prompt before it. Nothing was typed."
+	Unconfirmed     = "Togo could not confirm that the agent got an earlier prompt. Check the conversation before you send that one again. New prompts can be sent."
 	RecordMissing   = "The chat record was unavailable. Nothing was sent."
 	QueueLost       = "The queued prompt could not be restored. Nothing was sent."
 	RecordReplaced  = "Not sent. The agent's chat record was replaced before Togo had read the prompt before this one. Nothing was typed."

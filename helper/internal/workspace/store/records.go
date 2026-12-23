@@ -151,7 +151,7 @@ func (tx *wtx) promptHold(conversation, mode string) (reason, blocking string, e
 		err := tx.row(`SELECT active_run, availability, offered,
 			EXISTS(SELECT 1 FROM effect e JOIN command c ON c.id = e.command
 				WHERE e.conversation = v.id AND e.generation = v.generation AND e.kind = 'prompt'
-				AND e.state IN ('claimed','uncertain') AND c.resolution = ''
+				AND e.state IN ('claimed','uncertain') AND e.stale = 0 AND c.resolution = ''
 				AND (e.state = 'uncertain' OR c.reason = ?))
 			FROM conversation v WHERE v.id = ?`, AwaitingAgent, conversation).Scan(&active, &availability, &offered, &unproven)
 		if err != nil {

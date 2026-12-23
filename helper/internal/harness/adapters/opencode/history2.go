@@ -178,6 +178,10 @@ func (e *Events2) pastMessage(conv string, raw json.RawMessage) ([]harness.Item,
 		return e.pastEnd(conv, m.ID, m.Outcome, at)
 	case "user":
 		id, items := e.pastBegin(conv, "turn-"+m.ID, at)
+		if conv == e.main {
+			e.begun.came(m.ID)
+			e.begun.turn()
+		}
 		if m.Text == "" {
 			return items, nil
 		}

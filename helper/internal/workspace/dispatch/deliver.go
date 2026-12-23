@@ -179,7 +179,7 @@ func (l *Lane) deliver(ctx context.Context, requested *projection) (harness.Send
 	}
 	defer l.writing.Unlock()
 	if l.held(ctx) {
-		return none, ErrUncertain
+		return none, l.heldBack(ctx)
 	}
 	b, ok := l.binding(ctx)
 	if atWork(b) {
@@ -311,10 +311,13 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 	defer cancel()
 	if !out.Attempted && (out.Staged || !terminal && !l.current()) {
 		working := out.Working || ran
-		if out.Staged && (out.Draft == engine.DraftGone || working && out.Draft != engine.DraftThere) {
-			// Someone at the desk may have pressed Enter on it.
+		if out.Staged {
 			r := reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation}
-			return l.maybeEntered(finish, p, r, terminal, out.Result)
+			// Someone at the desk may have pressed Enter on it, unless it
+			// is still there or never was. The agent's record outranks both.
+			if out.Draft == engine.DraftUnknown || working && out.Draft == engine.DraftNeverShown || !terminal && l.recorded(finish, r) {
+				return l.maybeEntered(finish, p, r, terminal, out.Result)
+			}
 		}
 		outcome, reason := store.EditorFailed, store.EditorFailure
 		if working && out.Staged {
@@ -345,6 +348,9 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 			outcome = store.TerminalSent
 		}
 	}
+	if outcome == store.Ambiguous {
+		l.unproven(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation})
+	}
 	if saveErr := l.ledger.RecordDispatch(finish, w.EffectID, outcome); saveErr != nil {
 		l.storageFailure(saveErr)
 		return out.Result, ErrUncertain
@@ -367,7 +373,6 @@ func (l *Lane) write(ctx context.Context, b Binding, p *projection, w store.Work
 		return out.Result, err
 	}
 	if !out.Released {
-		l.unproven(w.CommandID, p.item.ID, w.Text)
 		return out.Result, ErrUncertain
 	}
 	return out.Result, l.watch(reader{Anchor: out.Anchor, PID: process.PID, Started: process.Started, Birth: process.Birth, work: w, itemID: p.item.ID, correlation: correlation})

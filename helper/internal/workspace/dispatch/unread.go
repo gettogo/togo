@@ -29,13 +29,24 @@ type refusal struct {
 
 func (r *refusal) Error() string { return r.reason }
 func (r *refusal) Unwrap() []error {
-	return []error{r.kind, &harness.FallbackError{Reason: "source", Detail: r.reason}}
+	// Its own words first: the kind may be a refusal with others.
+	return []error{&harness.FallbackError{Reason: "source", Detail: r.reason}, r.kind}
 }
 
 var errNotRead = errors.New(store.TurnUnread)
 
 // uncertainText is what version 1 is told of a prompt in doubt.
 const uncertainText = "The agent may already have this prompt. Check the terminal before sending it again."
+
+// recorded reports whether the agent's record already has the prompt.
+func (l *Lane) recorded(ctx context.Context, r reader) bool {
+	b, changed, ready := l.inspect(ctx, r)
+	if changed || !ready {
+		return false
+	}
+	_, err := l.target.Intake(ctx, r.promptProcess(b), r.Anchor, r.work.Text)
+	return err == nil
+}
 
 // settled lets the next prompt go once the chat has read the turn before
 // it, so that nothing is typed while it is unknown whether that turn runs.
@@ -66,6 +77,10 @@ func (l *Lane) refuse(ctx context.Context, p *projection, text, reason string, k
 
 // giveUp takes back a "now" send that could not go in time.
 func (l *Lane) giveUp(ctx context.Context, p *projection, why error) (untyped bool, out, err error) {
+	if errors.Is(why, errEarlier) {
+		_, untyped, err = l.withdrawAs(ctx, p, why.Error())
+		return untyped, why, err
+	}
 	if !errors.Is(why, errUnread) {
 		_, untyped, err = l.withdraw(ctx, p)
 		return untyped, why, err
@@ -83,12 +98,14 @@ func (l *Lane) maybeEntered(ctx context.Context, p *projection, r reader, termin
 	if terminal || !l.current() {
 		outcome = store.Ambiguous // no record to look in, or not ours to read
 	}
+	if outcome == store.Ambiguous {
+		l.unproven(r)
+	}
 	if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, outcome); err != nil {
 		l.storageFailure(err)
 		return sent, ErrUncertain
 	}
 	if outcome == store.Ambiguous {
-		l.unproven(r.work.CommandID, r.itemID, r.work.Text)
 		return sent, ErrUncertain
 	}
 	again, err := l.observe(r)
