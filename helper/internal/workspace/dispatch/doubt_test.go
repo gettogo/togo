@@ -165,3 +165,67 @@ func TestDoubtStaysWhileTheAgentIsBusy(t *testing.T) {
 	r.SetHubStatus("idle")
 	r.phoneGoes(t, "next", earlierText, 10*time.Second)
 }
+
+// While the last look waits for the writer, a desk turn writes a new
+// record and ends. This is a new quiet interval, not the end of the old one.
+func TestDoubtChecksTheSameQuietInterval(t *testing.T) {
+	r := newRig(t, false, nil)
+	ctx := t.Context()
+	r.inDoubt(t, "x", "mine")
+	pending, err := r.db.PendingPrompts(ctx, "chat")
+	if err != nil || len(pending) != 1 {
+		t.Fatal(err, len(pending))
+	}
+	look := r.lane.readerOf(pending[0])
+	if look == nil {
+		t.Fatal("missing reader")
+	}
+	d := doubted{command: "x", effect: look.work.EffectID, reader: look}
+	_, first := r.lane.quietNow(ctx, d)
+	if first == "" {
+		t.Fatal("not quiet")
+	}
+	r.Term.OnSubmit("desk")
+	r.waitTurnEnd(t, "desk")
+	_, last := r.lane.quietNow(ctx, d)
+	if last == "" || first == last {
+		t.Fatal("expected a new quiet state", first, last)
+	}
+	if r.lane.giveUpDoubt(d, first) || !r.lane.held(ctx) {
+		t.Fatal("released on the old quiet interval")
+	}
+	if !r.lane.giveUpDoubt(d, last) || r.lane.held(ctx) {
+		t.Fatal("still held after the new quiet interval")
+	}
+}
+
+// An old reader saw the first receipt still unresolved, but by the time
+// it finishes looking, the user has already asked for another attempt.
+func TestLateDoubtDoesNotWithdrawARetry(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t, false, nil)
+	s := r.serveLane(t)
+	r.inDoubt(t, "x", "mine")
+	r.lane.writing.Lock()
+	defer r.lane.writing.Unlock()
+	pending, err := r.db.PendingPrompts(ctx, "chat")
+	if err != nil || len(pending) != 1 {
+		t.Fatal(err, len(pending))
+	}
+	look := r.lane.readerOf(pending[0])
+	if look == nil {
+		t.Fatal("missing reader")
+	}
+	prior, err := r.db.ReadReceipt(ctx, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.Command(ctx, "u", "again", store.Resolve{ConversationID: "chat", Generation: "g", OriginalCommandID: "x", ReceiptRev: prior.Rev, Decision: "send_again"})
+	if err != nil || again.State != "accepted" || r.lane.held(ctx) {
+		t.Fatal(again, err)
+	}
+	_, _ = r.lane.doubt(ctx, *look, true)
+	if p := r.lane.lookup(again.MessageID); p == nil || p.command != "again" {
+		t.Fatal("the old reader withdrew the new attempt")
+	}
+}

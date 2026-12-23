@@ -214,6 +214,15 @@ func (l *Lane) doubt(ctx context.Context, r reader, again bool) (bool, error) {
 	notified := l.uncertain == r.work.CommandID
 	l.mu.Unlock()
 	if !notified {
+		// During intake the person could have resolved an earlier notice
+		// and sent the same message again. Leave that new attempt alone.
+		prior, err := l.ledger.ReadReceipt(ctx, r.work.CommandID)
+		if err != nil {
+			return true, ErrUncertain
+		}
+		if prior.Resolution != "" || prior.Reason == store.Unconfirmed || prior.State == "applied" || prior.State == "withdrawn" {
+			return false, nil
+		}
 		l.unproven(r)
 		if err := l.ledger.RecordDispatch(ctx, r.work.EffectID, store.Ambiguous); err != nil {
 			l.storageFailure(err)

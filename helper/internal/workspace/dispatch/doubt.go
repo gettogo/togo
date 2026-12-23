@@ -60,7 +60,7 @@ func (l *Lane) awaitQuiet(d doubted) {
 			case now == "" || now != last || since.IsZero():
 				since, last = time.Now(), now
 			case time.Since(since) >= quiet:
-				done = l.giveUpDoubt(ctx, d)
+				done = l.giveUpDoubt(d, last)
 			}
 			cancel()
 			if done {
@@ -87,13 +87,17 @@ func (l *Lane) quietNow(ctx context.Context, d doubted) (over bool, state string
 }
 
 // giveUpDoubt looks for the record once more and then lets go.
-func (l *Lane) giveUpDoubt(ctx context.Context, d doubted) (over bool) {
+func (l *Lane) giveUpDoubt(d doubted, expected string) (over bool) {
 	l.writing.Lock()
 	defer l.writing.Unlock()
 	if d.reader != nil {
 		_, _ = l.observe(*d.reader)
 	}
-	if over, state := l.quietNow(ctx, d); over || state == "" {
+	// Waiting for the writer and reading the record can outlast both
+	// the earlier check's deadline and the idle spell it measured.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if over, state := l.quietNow(ctx, d); over || state == "" || state != expected {
 		return over
 	}
 	gone, err := l.ledger.LeaveUnconfirmed(ctx, d.effect)
