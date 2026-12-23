@@ -84,7 +84,7 @@ export const subjectKind = oneOf("command", "file", "url", "text")
 export const inspectedText: Check = (v) =>
   typeof v === "string" && v.length > 0 && new TextEncoder().encode(v).length <= 16384
 const inspection = object({ kind: subjectKind, text: inspectedText, source: inspectionSource },
-  { redacted: bool, omittedBytes: int(0) })
+  { redacted: bool, omittedBytes: int(0), omittedUnknown: bool })
 
 const question = object(
   { id: str(), prompt: str(), options: array(choice), multi: bool, allowText: bool },

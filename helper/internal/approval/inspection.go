@@ -84,6 +84,12 @@ func legacyDetail(i wire.Inspection) string {
 	switch {
 	case i.Redacted:
 		reason = "Hidden text"
+	case i.OmittedUnknown && i.Kind == wire.SubjectCommand:
+		reason = "Part of this command is not shown"
+	case i.OmittedUnknown:
+		reason = "Part of this request is not shown"
+	case i.OmittedBytes == 1:
+		reason = "1 byte missing"
 	case i.OmittedBytes > 0:
 		reason = fmt.Sprintf("%d bytes missing", i.OmittedBytes)
 	case i.Source == wire.SourceMissing:
@@ -135,7 +141,11 @@ func sameInspection(a, b *wire.Inspection) bool {
 // missing from it: the apps offer no approval for a target that is cut.
 func screenTarget(s wire.Subject) *wire.Inspection {
 	i := inspection.New(s.Kind, cmp.Or(s.Whole, s.Text), wire.SourceScreen)
-	if i != nil {
+	switch {
+	case i == nil:
+	case s.Omitted < 0:
+		i.OmittedBytes, i.OmittedUnknown = max(1, i.OmittedBytes), true
+	default:
 		i.OmittedBytes += s.Omitted
 	}
 	return i

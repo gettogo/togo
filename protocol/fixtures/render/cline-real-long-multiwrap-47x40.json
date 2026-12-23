@@ -7,7 +7,7 @@
     "bib": "03",
     "agent": "cline",
     "title": "Check the full request in the terminal",
-    "body": "1 bytes missing · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 w end",
+    "body": "Part of this command is not shown · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 w end",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
@@ -17,7 +17,7 @@
   "expect": {
     "title": "03 Cline",
     "subtitle": "Check the full request in the terminal",
-    "body": "1 bytes missing · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 w end",
+    "body": "Part of this command is not shown · printf %s word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 w end",
     "category": "togo.info"
   }
 }

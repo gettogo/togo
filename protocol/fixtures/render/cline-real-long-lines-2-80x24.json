@@ -7,7 +7,7 @@
     "bib": "03",
     "agent": "cline",
     "title": "Check the full request in the terminal",
-    "body": "1 bytes missing · printf line01",
+    "body": "Part of this command is not shown · printf line01",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
@@ -17,7 +17,7 @@
   "expect": {
     "title": "03 Cline",
     "subtitle": "Check the full request in the terminal",
-    "body": "1 bytes missing · printf line01",
+    "body": "Part of this command is not shown · printf line01",
     "category": "togo.info"
   }
 }

@@ -28,7 +28,7 @@ func shownSubject(kind, title string, rows []string, known bool) *wire.Subject {
 	s := NewSubject(kind, whole)
 	if s == nil {
 		if s = NewSubject(wire.SubjectText, title); s != nil {
-			s.Omitted = max(1, s.Omitted)
+			s.Omitted = -1
 		}
 		return s
 	}
@@ -37,7 +37,7 @@ func shownSubject(kind, title string, rows []string, known bool) *wire.Subject {
 		s.Whole = whole
 	}
 	if !known {
-		s.Omitted = 1
+		s.Omitted = -1 // how much more is not on screen
 	}
 	return s
 }

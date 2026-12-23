@@ -68,7 +68,7 @@ func TestRealFixturesSubjects(t *testing.T) {
 				t.Errorf("subject = %+v, want none", *p.Subject)
 			case ws != nil && p.Subject == nil:
 				t.Errorf("no subject, want %+v", *ws)
-			case ws != nil && (p.Subject.Kind != ws.Kind || p.Subject.Text != ws.Text || p.Subject.Omitted > 0 != want.Cut):
+			case ws != nil && (p.Subject.Kind != ws.Kind || p.Subject.Text != ws.Text || (p.Subject.Omitted != 0) != want.Cut):
 				t.Errorf("subject = %+v, want %+v, cut %v", *p.Subject, *ws, want.Cut)
 			}
 		})

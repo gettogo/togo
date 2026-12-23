@@ -271,7 +271,7 @@ type Subject struct {
 	Kind    string `json:"kind"`
 	Text    string `json:"text"`
 	Whole   string `json:"-"` // all of it, where Text is cut or cleaned; sent as Inspection.Text
-	Omitted int    `json:"-"` // bytes known missing, 1 if uncounted; sent as Inspection.OmittedBytes
+	Omitted int    `json:"-"` // bytes missing, -1 when not counted; sent as Inspection.OmittedBytes
 }
 
 // Validate checks s against the schema: a known kind and 1-1024 runes

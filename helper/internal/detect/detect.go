@@ -176,7 +176,7 @@ func Detect(screen string) (Prompt, bool) {
 	}
 	p.Snippet = snippet(raw)
 	p.drawn = claudeDrawn(p, screen)
-	if p.Subject == nil || (p.Subject.Omitted > 0 || p.Subject.Whole != "") && p.region == "" {
+	if p.Subject == nil || (p.Subject.Omitted != 0 || p.Subject.Whole != "") && p.region == "" {
 		p.region = promptRegion(screen, p)
 	}
 	if p.Form != nil {
@@ -322,7 +322,7 @@ func fingerprint(p Prompt) string {
 			h.Write([]byte{5})
 			h.Write([]byte(squash(s.Whole)))
 		}
-		if s.Omitted > 0 {
+		if s.Omitted != 0 {
 			// The same rows can be all of one command and the start of
 			// another.
 			h.Write([]byte{6})

@@ -47,6 +47,8 @@ export type HarnessQuestion = {
 export type Inspection = {
   kind: "command" | "file" | "url" | "text", text: string,
   source: "hook" | "dialog" | "screen" | "missing", omittedBytes?: number, redacted?: boolean,
+  // More is missing than omittedBytes counts: words, not a number.
+  omittedUnknown?: boolean,
 }
 export type HarnessItemQuestion = {
   inspection?: Inspection,

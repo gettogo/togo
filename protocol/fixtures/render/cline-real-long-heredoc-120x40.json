@@ -7,7 +7,7 @@
     "bib": "03",
     "agent": "cline",
     "title": "Check the full request in the terminal",
-    "body": "1 bytes missing · tee /dev/null \u003c\u003c'EOF' first line indented line last line",
+    "body": "Part of this command is not shown · tee /dev/null \u003c\u003c'EOF' first line indented line last line",
     "requestId": "r_render0001",
     "ts": 1793871000000,
     "host": "studio",
@@ -17,7 +17,7 @@
   "expect": {
     "title": "03 Cline",
     "subtitle": "Check the full request in the terminal",
-    "body": "1 bytes missing · tee /dev/null <<'EOF' first line indented line last line",
+    "body": "Part of this command is not shown · tee /dev/null <<'EOF' first line indented line last line",
     "category": "togo.info"
   }
 }

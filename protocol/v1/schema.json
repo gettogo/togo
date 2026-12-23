@@ -879,7 +879,8 @@
         "kind": { "enum": ["command", "file", "url", "text"] },
         "text": { "type": "string", "minLength": 1, "maxLength": 16384 },
         "source": { "enum": ["hook", "dialog", "screen", "missing"] },
-        "omittedBytes": { "description": "Bytes missing from the end of the masked input.", "type": "integer", "minimum": 0 },
+        "omittedBytes": { "description": "Bytes missing from the end of the masked input. With omittedUnknown it is at least 1 and not a size to show.", "type": "integer", "minimum": 0 },
+        "omittedUnknown": { "description": "More is missing than was counted: the dialog on screen leaves some out. Say so in words, without a number.", "type": "boolean" },
         "redacted": { "description": "Some text was hidden for privacy.", "type": "boolean" }
       },
       "required": ["kind", "text", "source"],

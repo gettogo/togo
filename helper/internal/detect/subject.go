@@ -236,7 +236,7 @@ func scan(lines []string, bottomUp bool) *wire.Subject {
 // screen ("…", "...", or more rows than were read) is not taken as the
 // same: when unsure, it is not.
 func SameSubject(hook, screen *wire.Subject) bool {
-	if hook == nil || screen == nil || screen.Omitted > 0 {
+	if hook == nil || screen == nil || screen.Omitted != 0 {
 		return false
 	}
 	h, s := strings.Fields(hook.Text), strings.Fields(cmp.Or(screen.Whole, screen.Text))

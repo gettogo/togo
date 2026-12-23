@@ -84,7 +84,7 @@ func OldFingerprint(p Prompt) string {
 // words are not found on one line comes back as DrawnUnread, which no
 // screen matches.
 func Drawn(screen string, p Prompt) string {
-	if p.Subject == nil || p.region != "" && (p.Subject.Omitted > 0 || p.Subject.Whole != "" || strings.Contains(p.Subject.Text, "\n")) {
+	if p.Subject == nil || p.region != "" && (p.Subject.Omitted != 0 || p.Subject.Whole != "" || strings.Contains(p.Subject.Text, "\n")) {
 		// Read from the whole screen when the prompt was detected.
 		return p.region
 	}

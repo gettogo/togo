@@ -115,7 +115,7 @@ func TestACutCommandNeverReadsAsWhole(t *testing.T) {
 				for pane, s := range panes {
 					// A dialog read with nothing to choose is the terminal's.
 					p, ok := Detect(s)
-					if !ok || len(p.Options) == 0 || p.Subject != nil && p.Subject.Omitted > 0 {
+					if !ok || len(p.Options) == 0 || p.Subject != nil && p.Subject.Omitted != 0 {
 						continue
 					}
 					if p.Subject == nil || squash(shownWhole(p.Subject)) != squash(strings.TrimPrefix(strings.TrimSpace(all), "$")) {
@@ -198,8 +198,11 @@ func TestRecordedLongCommands(t *testing.T) {
 			continue
 		}
 		why, isCut := cut[name]
-		if isCut != (s.Omitted > 0) {
+		if isCut != (s.Omitted != 0) {
 			t.Errorf("%s: %d bytes left out, %s", name, s.Omitted, why)
+		}
+		if isCut && s.Omitted != -1 {
+			t.Errorf("%s: %d bytes left out, and nothing on screen says how many", name, s.Omitted)
 		}
 		if !isCut && squash(shownWhole(s)) != squash(string(command)) {
 			t.Errorf("%s: read as %q", name, shownWhole(s))
