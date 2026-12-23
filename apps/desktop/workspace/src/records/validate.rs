@@ -160,10 +160,6 @@ fn message(v: &Value) -> bool {
 }
 
 fn request(v: &Value) -> bool {
-    let Some(choices) = v["choices"].as_array() else {
-        return false;
-    };
-    let mut offered = BTreeSet::new();
     let action = &v["action"];
     required(v, &["conversationId", "generation", "runId", "question"])
         && required(action, &["kind", "target"])
@@ -185,7 +181,19 @@ fn request(v: &Value) -> bool {
             timestamp(at).is_some() && at.as_str().is_some_and(|s| s.ends_with('Z'))
         })
         && references(v, &["commandId"])
-        && !choices.is_empty()
+        && if v.get("form").is_some() {
+            super::forms::valid(v)
+        } else {
+            scalar(v)
+        }
+}
+
+fn scalar(v: &Value) -> bool {
+    let Some(choices) = v["choices"].as_array() else {
+        return false;
+    };
+    let mut offered = BTreeSet::new();
+    !choices.is_empty()
         && choices.iter().all(|choice| {
             nonempty(&choice["id"]).is_some_and(|id| offered.insert(id))
                 && nonempty(&choice["label"]).is_some()

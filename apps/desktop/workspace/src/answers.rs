@@ -1,8 +1,8 @@
-//! The page can select a live, fixed choice. The native copy supplies the
+//! The page can answer a live request. The native copy supplies the
 //! target, and only the current helper connection can write the answer.
 use crate::{
     error, follow,
-    records::{self, Key},
+    records::{self, forms, Key},
     reply,
     wire::{Connection, Error},
     Core, Workspace,
@@ -27,7 +27,38 @@ pub(super) struct Ask {
     pub stream: String,
     pub request_id: String,
     pub request_rev: String,
-    pub choice_id: String,
+    #[serde(default, deserialize_with = "forms::present")]
+    pub choice_id: Option<String>,
+    #[serde(default, deserialize_with = "forms::present")]
+    text: Option<String>,
+    #[serde(default, deserialize_with = "forms::present")]
+    answers: Option<Vec<forms::Field>>,
+}
+
+impl Ask {
+    fn offered(&self, request: &Value, negotiated: bool) -> bool {
+        match (
+            self.choice_id.as_ref(),
+            self.answers.as_deref(),
+            request.get("form"),
+        ) {
+            (None, Some(fields), Some(form)) => {
+                negotiated && self.text.is_none() && forms::accepts(form, fields)
+            }
+            (Some(id), None, None) => {
+                self.text
+                    .as_ref()
+                    .is_none_or(|s| request["action"]["kind"] == "question" && forms::value(s))
+                    && request["choices"].as_array().is_some_and(|choices| {
+                        choices.iter().any(|choice| {
+                            choice["id"] == id.as_str()
+                                && (choice["acceptsText"] == true) == self.text.is_some()
+                        })
+                    })
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(PartialEq)]
@@ -45,12 +76,21 @@ pub(super) struct Command {
 
 impl Command {
     pub(super) fn params(&self) -> Value {
-        json!({
+        let mut params = json!({
             "op":"answer", "commandId":self.id,
             "conversationId":self.target.conversation, "generation":self.target.generation,
             "runId":self.target.run, "requestId":self.ask.request_id,
-            "requestRev":self.ask.request_rev, "choiceId":self.ask.choice_id,
-        })
+            "requestRev":self.ask.request_rev,
+        });
+        if let Some(fields) = &self.ask.answers {
+            params["answers"] = json!(fields);
+        } else {
+            params["choiceId"] = json!(self.ask.choice_id);
+            if let Some(text) = &self.ask.text {
+                params["text"] = json!(text);
+            }
+        }
+        params
     }
 
     fn receipt(&self, raw: Value) -> Result<Value, Error> {
@@ -106,12 +146,7 @@ impl Core {
         if q["state"] != "open"
             || q["rev"] != ask.request_rev
             || q["responseMode"] != "live"
-            || q.get("form").is_some()
-            || !q["choices"].as_array().is_some_and(|choices| {
-                choices
-                    .iter()
-                    .any(|choice| choice["id"] == ask.choice_id && choice["acceptsText"] != true)
-            })
+            || !ask.offered(q, self.cache.forms)
         {
             return Err("closed");
         }

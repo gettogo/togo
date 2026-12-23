@@ -98,7 +98,7 @@ fn connect(
         core.cache
             .identify(&open.host_id, &open.epoch, &open.machine)
             .map_err(|_| Error::Offline)?;
-        if *refresh || core.cache.cursor.is_empty() {
+        if *refresh || core.cache.cursor.is_empty() || core.cache.forms != open.forms {
             core.phase("refreshing");
             Ok(String::new())
         } else {
@@ -106,11 +106,14 @@ fn connect(
         }
     })??;
     let after = if cursor.is_empty() {
-        let (rows, cursor) = snapshot(&mut socket, shared)?;
+        let (mut rows, cursor) = snapshot(&mut socket, shared)?;
+        if !open.forms {
+            records::legacy(&mut rows);
+        }
         with(shared, |core| {
             let replacing = !core.cache.cursor.is_empty();
             core.cache
-                .publish(rows, cursor.clone(), true)
+                .publish(rows, cursor.clone(), Some(open.forms))
                 .map_err(|_| Error::Offline)?;
             if replacing {
                 core.invalidate("refresh");
@@ -233,6 +236,9 @@ pub(super) fn apply(socket: &mut Connection, shared: &Shared, event: Value) -> R
         // A window may have paged past the cache's last 100 messages.
         // Preserve explicit mutations there, even when the committed
         // working set has no such row on either side of this event.
+        if !core.cache.forms {
+            records::legacy(&mut rows);
+        }
         core.pending.update(&core.cache.rows, &rows, growth);
         for raw in event["remove"].as_array().ok_or(Error::Invalid)? {
             let key: records::Key =
@@ -264,7 +270,7 @@ pub(super) fn apply(socket: &mut Connection, shared: &Shared, event: Value) -> R
         // Eviction only bounds future copies. Existing readers retain
         // their rows and run markers until a wire removal reaches them.
         records::trim(&mut rows);
-        if core.cache.publish(rows, next.into(), false).is_err() {
+        if core.cache.publish(rows, next.into(), None).is_err() {
             core.pending = Default::default();
             core.invalidate("refresh");
             return Err(Error::Expired);

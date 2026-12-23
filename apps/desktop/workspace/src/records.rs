@@ -6,6 +6,7 @@ use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+pub(crate) mod forms;
 mod harness;
 #[cfg(test)]
 mod tests;
@@ -58,6 +59,23 @@ pub(crate) fn decode(row: Value) -> (Option<Key>, Value) {
         _ => json!({"kind": "unreadable", "key": key}),
     };
     (key, entry)
+}
+
+// Even a well-formed question is not a live offer if this helper did
+// not agree to forms. Retire its previous entry just like a bad record.
+pub(crate) fn legacy(rows: &mut Rows) {
+    let first = Key {
+        kind: "request".into(),
+        id: String::new(),
+    };
+    for (key, row) in rows.range_mut(first..) {
+        if key.kind != "request" {
+            break;
+        }
+        if row.get("form").is_some() {
+            *row = json!({"kind": "unreadable", "key": key});
+        }
+    }
 }
 
 // A missing identity cannot address any existing entry. The empty kind is

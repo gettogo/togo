@@ -108,7 +108,7 @@ fn open(s: &mut UnixStream, limit: usize) {
     hello(s, json!(["session.v1", "workspace.v1"]));
     assert_eq!(
         receive(s, 2, "workspace.open"),
-        json!({"features":[],"maxFrame":MAX_FRAME})
+        json!({"features":["forms.v1"],"maxFrame":MAX_FRAME})
     );
     reply(
         s,

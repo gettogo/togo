@@ -44,6 +44,15 @@ fn start() -> (Home, UnixListener, Workspace) {
 }
 
 fn accept(listener: &UnixListener, host: &str, epoch: &str) -> UnixStream {
+    accept_features(listener, host, epoch, json!([]))
+}
+
+fn accept_features(
+    listener: &UnixListener,
+    host: &str,
+    epoch: &str,
+    features: Value,
+) -> UnixStream {
     let until = Instant::now() + WAIT;
     let mut peer = loop {
         match listener.accept() {
@@ -61,13 +70,13 @@ fn accept(listener: &UnixListener, host: &str, epoch: &str) -> UnixStream {
     hello(&mut peer, json!(["workspace.v1"]));
     assert_eq!(
         receive(&mut peer, 2, "workspace.open"),
-        json!({"features":[],"maxFrame":1048576})
+        json!({"features":["forms.v1"],"maxFrame":1048576})
     );
     reply(
         &mut peer,
         2,
         json!({
-            "hostId":host, "epoch":epoch, "features":[], "maxFrame":1048576, "routes":[]
+            "hostId":host, "epoch":epoch, "features":features, "maxFrame":1048576, "routes":[]
         }),
     );
     peer
@@ -396,4 +405,5 @@ fn a_replacement_before_a_body_reply_makes_the_old_read_stale() {
 }
 
 mod answers;
+mod forms;
 mod history;

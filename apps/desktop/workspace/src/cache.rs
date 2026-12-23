@@ -59,6 +59,7 @@ pub(crate) struct Cache {
     pub epoch: String,
     pub machine: String,
     pub cursor: String,
+    pub forms: bool,
     pub verified: Option<String>,
     pub rows: Rows,
     pub drafts: BTreeMap<String, Local>,
@@ -205,6 +206,16 @@ impl Cache {
                 upgrade.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN aside TEXT"))?;
             }
         }
+        // A cursor spans two projections. A pre-forms copy is always
+        // the first-question projection, even if it has no requests.
+        if !upgrade.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('version') WHERE name='forms')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )? {
+            upgrade
+                .execute_batch("ALTER TABLE version ADD COLUMN forms INTEGER NOT NULL DEFAULT 0")?;
+        }
         upgrade.commit()?;
         // Unlike the revocable restoration permit, this marker survives
         // scope loss. Never rebuild an established but truncated pin.
@@ -247,11 +258,12 @@ impl Cache {
             ..Default::default()
         };
         let count: i64 = db.query_row("SELECT count(*) FROM entries", [], |r| r.get(0))?;
-        let (cursor, verified, expected): (String, Option<String>, i64) = db.query_row(
-            "SELECT cursor,verified,records FROM version WHERE id=1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
+        let (cursor, verified, expected, forms): (String, Option<String>, i64, bool) = db
+            .query_row(
+                "SELECT cursor,verified,records,forms FROM version WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
         if cache.host.is_empty() && !cache.epoch.is_empty()
             || cache.epoch.is_empty()
                 && (!cursor.is_empty() || !cache.drafts.is_empty() || count != 0)
@@ -262,6 +274,7 @@ impl Cache {
             if let Some(rows) = restore(&db)? {
                 cache.rows = rows;
                 cache.cursor = cursor;
+                cache.forms = forms;
                 cache.verified = verified;
             }
         }
@@ -322,7 +335,16 @@ impl Cache {
         create_marker(&self.permit)
     }
 
-    pub fn publish(&mut self, rows: Rows, cursor: String, replace: bool) -> Result<(), Fault> {
+    // A snapshot commits the negotiated projection with its rows and
+    // cursor. An incremental update keeps the same projection.
+    pub fn publish(
+        &mut self,
+        rows: Rows,
+        cursor: String,
+        snapshot_forms: Option<bool>,
+    ) -> Result<(), Fault> {
+        let replace = snapshot_forms.is_some();
+        let forms = snapshot_forms.unwrap_or(self.forms);
         if self.epoch.is_empty() || cursor.is_empty() {
             return Err(Fault::Stale);
         }
@@ -345,11 +367,12 @@ impl Cache {
             }
         }
         tx.execute(
-            "UPDATE version SET cursor=?1,verified=?2,records=?3",
-            params![cursor, verified, rows.len()],
+            "UPDATE version SET cursor=?1,verified=?2,records=?3,forms=?4",
+            params![cursor, verified, rows.len(), forms],
         )?;
         tx.commit()?;
         self.cursor = cursor;
+        self.forms = forms;
         self.rows = rows;
         self.verified = Some(verified);
         Ok(())
