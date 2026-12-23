@@ -134,6 +134,9 @@ type Waiting struct {
 	// Linked names pending approvals a question item stands for: the
 	// same prompt, recorded once, as the question.
 	Linked []string
+	// MissingQuestions means a source could not be read. Items are live
+	// but an absent question cannot be declared closed.
+	MissingQuestions bool
 }
 
 // WaitingRequest is one open question or approval. Item is the chat's
@@ -166,7 +169,9 @@ func (e *Engine) Waiting(session string) (Waiting, bool) {
 		return Waiting{}, false
 	}
 	s.mu.Lock()
-	if s.ctx.Err() != nil {
+	// A first read of OpenCode's pending lists can outlast the workspace
+	// close grace. An empty set during that read is not a cancellation.
+	if s.ctx.Err() != nil || s.openCode2() && (s.held != nil || s.histGate.waiting != nil || s.histGate.early) {
 		s.mu.Unlock()
 		return Waiting{}, false
 	}
@@ -184,6 +189,7 @@ func (s *sess) waitingLocked() Waiting {
 	e := s.e
 	st, _ := s.mapperStateLocked()
 	w := Waiting{Session: s.id, Conversation: st[StateConversation], Named: true, Generation: s.convGen}
+	w.MissingQuestions = s.histGate.pending != nil
 	if w.Conversation == "" {
 		w.Conversation = st["harness_session"]
 		w.Named = s.claudePathLocked(w.Conversation) != ""

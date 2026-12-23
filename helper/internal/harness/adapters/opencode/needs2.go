@@ -193,6 +193,9 @@ func (e *Events2) form(d ev2, loc *location2, at time.Time) ([]harness.Item, []h
 // answered from the phone opens the terminal instead of offering Answer.
 func (e *Events2) need2(id, sess string, qs []harness.Question, answerable bool, title, subtitle string, at time.Time) ([]harness.Item, []harness.Op) {
 	body, row := waitingQuestion(e.env.SessionID, id, qs, answerable, title, subtitle, at)
+	// The event has a timestamp, but the pending list after a restart
+	// has none. The form or permission id and its owner identify the ask.
+	body.UnrecordedTime = true
 	x := harness.Item{ID: id, TurnID: e.turnFor(sess), Parent: e.parent(sess), Kind: harness.KindQuestion, At: at, Question: body}
 	e.open[id] = x
 	return []harness.Item{x}, []harness.Op{{Op: harness.OpUpsert, Section: harness.SectionNeeds, Row: row}}

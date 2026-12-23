@@ -370,3 +370,33 @@ func TestFormFieldLimitCountsShownFields(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 }
+
+// A form made through the form API can be the first thing in a chat.
+// There is no past message to name the conversation in that case.
+func TestPendingFormInAnEmptyConversation(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, parent string
+		want             bool
+	}{
+		{"own session", formsSession, "", true},
+		{"wrong session", "ses_else", "", false},
+		{"child", formsSession, "ses_parent", false},
+		{"unknown", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := NewEvents2(harness.Env{})
+			e.Map(pastRec(t, historyInfo, formsSession, map[string]string{"id": tc.id, "parentID": tc.parent}))
+			for _, rec := range recordedSSE(t, "testdata/v2/forms.sse") {
+				if !strings.Contains(string(rec.Data), "form.created") {
+					continue
+				}
+				items, _ := e.Map(rec)
+				if (len(items) == 1 && items[0].ID == formPlain) != tc.want {
+					t.Fatalf("got %d items, want pending form: %v", len(items), tc.want)
+				}
+				return
+			}
+			t.Fatal("recording has no form")
+		})
+	}
+}

@@ -120,6 +120,7 @@ func (s *sess) withdrawOfferLocked(id, replacedBy string) {
 
 type offerReservation struct {
 	token      string
+	linked     string // first request opened for this reservation, under s.mu
 	replacedBy string // under s.mu, only for a matched takeover during OpenAsk
 	// The question can change under the same item ID before OpenAsk returns.
 	occurrence, question, prompt string

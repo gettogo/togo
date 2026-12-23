@@ -60,7 +60,15 @@ func (e *Events2) pastChild(conv string, raw json.RawMessage) ([]harness.Item, [
 // conversation's: a resumed chat not renamed since has it only here.
 func (e *Events2) pastSession(conv string, raw json.RawMessage) ([]harness.Item, []harness.Op) {
 	var c child2
-	if json.Unmarshal(raw, &c) != nil || conv == "" || conv != e.main {
+	if json.Unmarshal(raw, &c) != nil || conv == "" {
+		return nil, nil
+	}
+	// A form may precede the first message. Only the saved chat's own
+	// session object can name it then, never a request or a child.
+	if (e.main == "" || e.flagMain) && c.ID == conv && c.ParentID == "" {
+		e.setMain(conv)
+	}
+	if conv != e.main {
 		return nil, nil
 	}
 	if c.ID == "" || c.ID == conv {

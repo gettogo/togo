@@ -258,6 +258,7 @@ func (e *Events2) pastTool(conv, turnID, parent string, m message2, id, name str
 	if x.Tool.State == harness.StateRunning {
 		// The stream's later events of the call find it as it was.
 		e.tools[id] = x
+		e.commands.remember(id, conv, m.ID, name, st.Input)
 		if len(st.Input) > 0 {
 			e.inputs[id] = st.Input
 		}
