@@ -136,6 +136,7 @@ func (s *sess) resumeHistory() {
 }
 
 func (e *Engine) hydrate(s *sess, mapper, feed, conv string, gen uint64) {
+	defer e.historySlot(s)()
 	ctx, cancel := context.WithTimeout(s.ctx, historyTimeout)
 	events, partial, err := e.readHistory(ctx, s, s.ad.Feeds[feed].History, conv)
 	var missing []pendingList

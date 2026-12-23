@@ -14,6 +14,7 @@ type sessionState struct {
 	// so a session that never produced output never gets an idle verdict.
 	awaitingIdle bool
 	lastOutput   time.Time
+	drew         time.Time // the last output; lastOutput also moves when a silence is looked at again
 	// screenCheck asks the next tick to look for a prompt that was drawn
 	// before the tap was attached, such as one left on screen across a
 	// daemon restart. Nothing else reveals it while the agent waits.

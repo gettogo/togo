@@ -331,6 +331,7 @@ func (e *Engine) retireEndpoint(id string) {
 	e.eps.mu.Lock()
 	ep, had := e.eps.byID[id]
 	e.eps.mu.Unlock()
+	e.dropLaunchStream(id)
 	e.stopServer(id)
 	e.forgetEndpointRecord(id, ep.generation)
 	e.eps.mu.Lock()

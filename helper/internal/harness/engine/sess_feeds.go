@@ -58,6 +58,7 @@ func (s *sess) syncFeedsLocked() {
 		})
 		ctx = harness.WithReadFailed(ctx, func(error) {
 			s.mu.Lock()
+			s.streamLostLocked()
 			s.feedTriedLocked(r)
 			s.mu.Unlock()
 		})
@@ -96,7 +97,13 @@ func (s *sess) runFeed(ctx context.Context, run *feedRun, spec harness.SourceSpe
 	}
 	backoff := time.Second
 	for {
-		err := r.Watch(ctx, spec, s.recordsEnvLocked(), func(rec harness.Record) { s.record(ctx, mapper, rec) })
+		env, emit := s.recordsEnvLocked(), func(rec harness.Record) { s.record(ctx, mapper, rec) }
+		var err error
+		if ls := s.e.takeLaunchStream(s.id, spec, env); ls != nil {
+			err = ls.attach(ctx, emit)
+		} else {
+			err = r.Watch(ctx, spec, env, emit)
+		}
 		if ctx.Err() != nil || err == nil {
 			return
 		}

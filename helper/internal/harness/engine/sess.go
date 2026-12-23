@@ -52,7 +52,12 @@ type sess struct {
 	// history.go).
 	hydrated string
 	held     *heldRecords
-	histGate historyGate // a read waiting for its stream (history_stream.go)
+	// background: served for its stream alone (ServeStream); asked closes
+	// when a client asks for it, and its history then waits for no other.
+	background atomic.Bool
+	asked      chan struct{}
+	askOnce    sync.Once
+	histGate   historyGate // a read waiting for its stream (history_stream.go)
 	// resume is the conversation the session showed before the helper
 	// (or the agent's endpoint) restarted, kept while the chat does not
 	// yet know its own: a read of its past that failed is tried again on
@@ -111,6 +116,11 @@ type sess struct {
 	// feedEndedAt when they last said it ended (see feedTrust).
 	feedWorking bool
 	feedEndedAt time.Time
+	// said is the turn last called done from the agent's own event stream
+	// (turn_said.go).
+	said saidTurn
+	// drifts counts the losses of the stream in the middle of a turn.
+	drifts uint64
 	// awaitReply is set when a prompt from the phone was typed and
 	// nothing the agent said has arrived since (see replyMissingLocked).
 	awaitReply bool
@@ -248,7 +258,7 @@ type feedRun struct {
 // found it.
 func newSess(ctx context.Context, cancel context.CancelFunc, e *Engine, info session.Session) *sess {
 	s := &sess{
-		e: e, id: info.ID, info: info, ctx: ctx, cancel: cancel, ready: make(chan struct{}),
+		e: e, id: info.ID, info: info, ctx: ctx, cancel: cancel, ready: make(chan struct{}), asked: make(chan struct{}),
 		degraded: map[string]bool{}, mappers: map[string]harness.Mapper{}, feeds: map[string]*feedRun{},
 		last: map[string]json.RawMessage{}, anchors: map[string]*harness.Anchor{},
 		subs: map[harness.Subscriber]*subQueue{}, pending: map[string]harness.Item{}, lastPart: map[string]time.Time{}, sentText: map[string]string{},

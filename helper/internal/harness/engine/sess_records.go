@@ -42,7 +42,7 @@ func (s *sess) recordLocked(mapper string, rec harness.Record) {
 	if m == nil {
 		return
 	}
-	pre := replayMark(m)
+	pre, ran := replayMark(m), s.feedWorking
 	items, ops := safeMap(m, rec, s.e.cfg.Logf)
 	if s.movedLocked() {
 		m = s.startOverLocked(mapper)
@@ -67,6 +67,7 @@ func (s *sess) recordLocked(mapper string, rec harness.Record) {
 		s.hookFiredLocked()
 	}
 	s.afterRecordLocked()
+	s.followTurnLocked(mapper, rec, ran, items)
 	if run := s.feeds[rec.Source]; run != nil {
 		run.failures = 0
 		s.recoverLocked(run)

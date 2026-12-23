@@ -87,6 +87,7 @@ type Sender struct {
 	Remind *Reminders
 
 	initOnce sync.Once
+	subOnce  sync.Once
 	queue    chan wire.Event
 	host     *string
 
@@ -138,12 +139,20 @@ func (s *Sender) init() {
 	})
 }
 
+// Subscribe has the Sender hear the hub, which repeats no event, from now
+// on: what comes before Run waits in its queue. Remind must be set.
+func (s *Sender) Subscribe() {
+	s.subOnce.Do(func() {
+		s.init()
+		s.Hub.OnEvent(s.enqueue)
+	})
+}
+
 // Run subscribes to the hub and sends pushes until ctx ends. Events are
 // queued so the publisher never waits on the network; when the queue is
 // full the event is dropped.
 func (s *Sender) Run(ctx context.Context) {
-	s.init()
-	s.Hub.OnEvent(s.enqueue)
+	s.Subscribe()
 	// Update tokens stored before this process stay: an activity that ended
 	// meanwhile is reported through the mailbox or refused by APNs, and the
 	// app reports its running activities again when it reconnects.
