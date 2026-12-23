@@ -124,12 +124,12 @@ func TestAShellPermissionShowsEveryCommand(t *testing.T) {
 		items, _ := m.Map(harness.Record{Data: json.RawMessage(raw)})
 		return items
 	}
-	send(`{"type":"message.part.updated","properties":{"part":{"sessionID":"s","messageID":"m","id":"p","callID":"c","type":"tool","tool":"bash","state":{"status":"running","input":{"command":"make && rm -rf build"}}}}}`)
+	send(`{"type":"message.part.updated","properties":{"part":{"sessionID":"s","messageID":"m","id":"p","callID":"c","type":"tool","tool":"bash","state":{"status":"running","input":{"command":"printf first && printf second > output.txt"}}}}}`)
 	ask := func(patterns ...string) *wire.Inspection {
 		b, _ := json.Marshal(patterns)
-		return send(`{"type":"permission.asked","properties":{"id":"per","sessionID":"s","permission":"bash","patterns":` + string(b) + `,"metadata":{},"tool":{"messageID":"m","callID":"c"}}}`)[0].Question.Inspection
+		return send(`{"type":"permission.asked","properties":{"id":"per","sessionID":"s","permission":"bash","patterns":` + string(b) + `,"always":["printf *"],"metadata":{},"tool":{"messageID":"m","callID":"c"}}}`)[0].Question.Inspection
 	}
-	if i := ask("make", "rm -rf build"); i == nil || i.Text != "permission: bash\npattern: make\npattern: rm -rf build" || i.Kind != wire.SubjectText || !inspection.MayAnswer(i, false) {
+	if i := ask("printf first", "printf second"); i == nil || i.Text != "permission: bash\ncommand: printf first && printf second > output.txt\npattern: printf first\npattern: printf second\nalways: printf *" || i.Kind != wire.SubjectText || !inspection.MayAnswer(i, false) {
 		t.Errorf("%+v", i)
 	}
 	if i := ask("make", strings.Repeat("x", wire.MaxInspectionBytes)); i == nil || i.OmittedBytes == 0 || inspection.MayAnswer(i, false) {
@@ -146,7 +146,35 @@ func TestAShellPermissionShowsEveryCommand(t *testing.T) {
 	run(m2, recs[:at])
 	d.Resources = append(d.Resources, "echo again")
 	items, _ := m2.permission2(d, recs[at].At)
-	if i := items[0].Question.Inspection; i == nil || i.Text != "permission: shell\npattern: echo hi > a.txt\npattern: echo again" {
+	if i := items[0].Question.Inspection; i == nil || i.Text != "permission: shell\ncommand: echo hi > a.txt\npattern: echo hi > a.txt\npattern: echo again\nalways: echo *" {
 		t.Errorf("2.x: %+v", i)
+	}
+}
+
+func TestMissingPermissionTargetsMayOnlyBeDenied(t *testing.T) {
+	for _, path := range []any{"a\nb", "a\rb", "a\u200bb", []string{"a", "b"}} {
+		props := recordedPermission(t)
+		props["metadata"] = map[string]any{"filepath": path}
+		i := inspected(t, props)
+		if i == nil || !i.OmittedUnknown || inspection.MayAnswer(i, false) || !inspection.MayAnswer(i, true) {
+			t.Errorf("incomplete target: %+v", i)
+		}
+	}
+}
+
+func TestSeveralPatternsCannotStandInForAMissingCommand(t *testing.T) {
+	var calls shellCalls
+	for _, command := range []string{"", strings.Repeat("x", wire.MaxInspectionBytes+1), "make"} {
+		raw, _ := json.Marshal(map[string]string{"command": command})
+		calls.remember("c", "s", "m", "bash", raw)
+		if command == "make" {
+			// A copy that is no longer the command of this call.
+			call := calls["c"]
+			call.command = "other"
+			calls["c"] = call
+		}
+		if i := calls.inspection("c", "s", "m", "bash", []string{"first", "second"}, nil, nil); i != nil {
+			t.Fatal("allowed patterns without a verified command")
+		}
 	}
 }

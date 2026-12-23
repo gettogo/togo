@@ -68,6 +68,7 @@ func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, 
 		ID         string          `json:"id"`
 		SessionID  string          `json:"sessionID"`
 		Permission string          `json:"permission"`
+		Always     []string        `json:"always"`
 		Patterns   []string        `json:"patterns"`
 		Metadata   json.RawMessage `json:"metadata"`
 		Tool       *toolRef        `json:"tool"`
@@ -96,7 +97,7 @@ func (e *Events) permission(raw json.RawMessage, at time.Time) ([]harness.Item, 
 	// The tool that asked waits for the answer.
 	if p.Tool != nil {
 		if p.Permission == "bash" || p.Permission == "shell" {
-			items[0].Question.Inspection = e.commands.inspection(p.Tool.CallID, p.SessionID, p.Tool.MessageID, p.Permission, p.Patterns, p.Metadata)
+			items[0].Question.Inspection = e.commands.inspection(p.Tool.CallID, p.SessionID, p.Tool.MessageID, p.Permission, p.Patterns, p.Metadata, p.Always)
 		}
 		if x, ok := e.tools[p.Tool.CallID]; ok {
 			b := *x.Tool

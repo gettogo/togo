@@ -47,6 +47,7 @@ type ev2 struct {
 	RequestID   string          `json:"requestID"`
 	Reply       string          `json:"reply"`
 	Action      string          `json:"action"`
+	Save        []string        `json:"save"`
 	Resources   []string        `json:"resources"`
 	Source      *source2        `json:"source"`
 	Form        *form2          `json:"form"`
